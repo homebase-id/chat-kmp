@@ -1,6 +1,12 @@
 package id.homebase.core.ui.screens.feed
 
 import android.content.Context
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import android.content.MutableContextWrapper
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
@@ -59,7 +65,10 @@ internal actual fun createSpareFeedWebView(onCreated: (NativeWebView) -> Unit) {
     WebViewCompat.startUpWebView(context, config) { onCreated(KeepableWebView(MutableContextWrapper(context))) }
 }
 
-internal actual fun loadFeedWebView(view: NativeWebView, url: String) = view.loadUrl(url)
+// Waits for KeptFeedWebViewAnchor to put the view in the window: a page loaded outside one never runs.
+internal actual fun loadFeedWebView(view: NativeWebView, url: String) {
+    view.post { view.loadUrl(url) }
+}
 
 internal actual fun runInFeedWebView(view: NativeWebView, script: String) = view.evaluateJavascript(script, null)
 
@@ -82,4 +91,18 @@ internal actual fun parkFeedWebView(view: NativeWebView, onBroken: () -> Unit) {
 internal actual fun destroyFeedWebView(view: NativeWebView) {
     (view.parent as? ViewGroup)?.removeView(view)
     (view as? KeepableWebView)?.destroyNow() ?: view.destroy()
+}
+
+@Composable
+actual fun KeptFeedWebViewAnchor() {
+    val view = FeedWebViewPool.keptView ?: return
+    key(view) {
+        AndroidView(
+            factory = { context ->
+                adoptFeedWebView(view, WebViewFactoryParam(context))
+                view
+            },
+            modifier = Modifier.size(0.dp),
+        )
+    }
 }

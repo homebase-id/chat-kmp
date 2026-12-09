@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed
 
+import androidx.compose.runtime.Composable
 import io.github.kdroidfilter.webview.web.NativeWebView
 import io.github.kdroidfilter.webview.web.WebViewFactoryParam
 import io.github.kdroidfilter.webview.web.defaultWebViewFactory
@@ -84,3 +85,6 @@ private class KeptPageDelegate(private val onBroken: () -> Unit) : NSObject(), W
 
     override fun webViewWebContentProcessDidTerminate(webView: WKWebView) = onBroken()
 }
+
+@Composable
+actual fun KeptFeedWebViewAnchor() = Unit

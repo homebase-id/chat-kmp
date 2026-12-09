@@ -151,6 +151,7 @@ private fun articleIsDark(): Boolean {
  */
 @Composable
 internal fun WarmArticlePage(posts: List<FeedPostItem>) {
+    KeptFeedWebViewAnchor()
     val first = posts.firstOrNull { it.type == PostType.Article } ?: return
     val credentialsManager = koinInject<CredentialsManager>()
     val isDark = articleIsDark()

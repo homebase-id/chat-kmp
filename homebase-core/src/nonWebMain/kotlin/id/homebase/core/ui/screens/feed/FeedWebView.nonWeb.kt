@@ -3,7 +3,10 @@ package id.homebase.core.ui.screens.feed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.kdroidfilter.webview.request.RequestInterceptor
 import io.github.kdroidfilter.webview.request.WebRequest
@@ -163,8 +166,11 @@ internal class FeedWebViewSpare(
  * an old theme into a new screen; any other is destroyed.
  */
 internal object FeedWebViewPool {
-    private var spare: FeedWebViewSpare? = null
+    private var spare by mutableStateOf<FeedWebViewSpare?>(null)
     private var warming = false
+
+    /** The kept view, for [KeptFeedWebViewAnchor] to hold; null once a screen takes it. */
+    val keptView: NativeWebView? get() = spare?.view
 
     fun take(startScript: FeedStartScript): FeedWebViewSpare? {
         val taken = spare ?: return null
