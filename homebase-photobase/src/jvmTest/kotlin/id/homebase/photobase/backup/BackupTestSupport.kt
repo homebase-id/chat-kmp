@@ -53,7 +53,7 @@ internal fun fullListing(vararg assets: DeviceAsset, checkpoint: Map<String, Str
     assets = assets.toList(),
     deletedIds = emptyList(),
     newCheckpoint = checkpoint,
-    currentIds = assets.mapTo(mutableSetOf()) { it.id },
+    listing = assets.mapTo(mutableSetOf()) { it.id }.let { DeviceListing(it, it) },
 )
 
 internal class FakeSource(var next: DeviceChanges = fullListing()) : DeviceChangeSource {
@@ -62,20 +62,24 @@ internal class FakeSource(var next: DeviceChanges = fullListing()) : DeviceChang
     var duringChanges: suspend () -> Unit = {}
     var failure: Exception? = null
     val onlyInCloud = mutableSetOf<String>()
+    val onACardThatIsOut = mutableSetOf<String>()
+    val exportsAsked = mutableListOf<String>()
     /** Holds a run in its scan until completed, so a test can act while it's going. */
     var scanGate: CompletableDeferred<Unit>? = null
 
-    override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantCurrentIds: Boolean): DeviceChanges {
+    override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantListing: Boolean): DeviceChanges {
         checkpointsSeen += checkpoint
-        listingsAsked += wantCurrentIds
+        listingsAsked += wantListing
         scanGate?.await()
         failure?.let { throw it }
         duringChanges()
         // A delta lists every id only when asked; a full scan (iOS album choices, a new MediaStore version) always does.
-        return if (wantCurrentIds || checkpoint.isEmpty()) next else next.copy(currentIds = null)
+        return if (wantListing || checkpoint.isEmpty()) next else next.copy(listing = null)
     }
 
     override suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset {
+        exportsAsked += assetId
+        if (assetId in onACardThatIsOut) throw StorageOutException()
         if (assetId in onlyInCloud && currentCoroutineContext()[NoCloudDownloads] != null) throw AssetNotOnDeviceException()
         return ExportedAsset(listOf(ExportedPart(ExportedPartRole.Primary, assetId, "image/jpeg", isTemporary = false)), assetId)
     }

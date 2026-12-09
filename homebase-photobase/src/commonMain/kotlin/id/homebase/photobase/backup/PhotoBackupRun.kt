@@ -203,8 +203,8 @@ class PhotoBackupRun(
         refreshStatus()
     }
 
+    /** The run that answers it lists the album choice, and only Done photos in it go back through the server check. */
     suspend fun recheckDrive() {
-        ledger.recheckDone()
         ledger.requestDeletionCheck()
         refreshStatus()
     }
@@ -394,8 +394,12 @@ class PhotoBackupRun(
             val changes = source.changes(ledger.deviceCheckpoint(current.albumIds, fullScan), current.albumIds, findDeletions || fullScan)
             ledger.apply(changes, current.onlyNewFromMs)
             ledger.saveDeviceCheckpoint(changes.newCheckpoint, current.albumIds)
-            // A full scan lists every id anyway, so it counts as the day's check.
-            if (changes.currentIds != null) ledger.markDeletionsChecked(answered = pendingRequest)
+            // A pass that lists the whole device anyway counts as the day's check.
+            val listing = changes.listing
+            if (listing?.onDevice != null) {
+                if (pendingRequest != null) ledger.recheckDone(listing.inChoice)
+                ledger.markDeletionsChecked(answered = pendingRequest)
+            }
         }
         if (interactive) ledger.requeueFailed()
         if (request.mayDownloadFromCloud) ledger.clearNotOnDeviceDeferrals()
@@ -711,6 +715,8 @@ class PhotoBackupRun(
             ledger.markSkipped(row.deviceAssetId, e.reason)
         } catch (e: AssetNotOnDeviceException) {
             ledger.deferUntilOnDevice(row)
+        } catch (e: StorageOutException) {
+            ledger.deferUntilStorageBack(row)
         } catch (e: VideoWorkYieldedException) {
             ledger.deferForOtherVideoWork(row)
         } catch (e: Exception) {

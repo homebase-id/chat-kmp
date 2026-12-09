@@ -82,9 +82,24 @@ class BackupLedger(
      * a crash between the two redoes the delta, and re-applying it changes nothing.
      */
     suspend fun apply(changes: DeviceChanges, onlyNewFromMs: Long?) {
-        val gone = changes.deletedIds.toSet() + changes.currentIds?.let {
-            store.selectAllIdsExcept(BackupState.DeletedOnDevice.code).toSet() - it
-        }.orEmpty()
+        var gone = changes.deletedIds.toSet()
+        var forgotten = emptySet<String>()
+        var storageBack = emptyList<String>()
+        var crashedLeft = emptyList<String>()
+        var crashedBack = emptyList<String>()
+        changes.listing?.let { listing ->
+            listing.onDevice?.let { onDevice ->
+                gone += store.selectAllIdsExcept(BackupState.DeletedOnDevice.code).filter { listing.checked(it) && it !in onDevice }
+            }
+            val unsent = store.selectIdsInStates(NOT_HANDED_OFF).filter { listing.checked(it.deviceAssetId) }
+            // Outside the album choice: kept if sent, forgotten if not, so a wider choice lists it as new again.
+            // One that crashed the app stays failed, or a wider choice would crash it again; marked so Retry leaves it out.
+            val (inChoice, outside) = unsent.partition { it.deviceAssetId in listing.inChoice }
+            forgotten = outside.filter { it.lastError !in CRASHED }.mapTo(mutableSetOf()) { it.deviceAssetId } - gone
+            crashedLeft = outside.filter { it.lastError == CRASHED_PREPARING }.map { it.deviceAssetId }
+            crashedBack = inChoice.filter { it.lastError == CRASHED_OUTSIDE_CHOICE }.map { it.deviceAssetId }
+            storageBack = unsent.filter { it.lastError == STORAGE_OUT }.map { it.deviceAssetId }
+        }
         val listedAssets = changes.assets
         // A full listing can be a whole library, so one read beats a read per asset.
         val existing = if (listedAssets.size > SINGLE_READ_LIMIT) {
@@ -115,6 +130,10 @@ class BackupLedger(
             for (id in gone - listedAssets.map { it.id }.toSet()) {
                 setState(BackupState.DeletedOnDevice.code, null, 0, 0, id)
             }
+            for (id in forgotten) deleteInStates(id, NOT_HANDED_OFF)
+            for (id in storageBack) clearBackoffOf(id, STORAGE_OUT)
+            for (id in crashedLeft) relabelError(CRASHED_OUTSIDE_CHOICE, id, CRASHED_PREPARING)
+            for (id in crashedBack) relabelError(CRASHED_PREPARING, id, CRASHED_OUTSIDE_CHOICE)
         }
         if (restarts > 0) Logger.i(tag = TAG) { "restarted $restarts of ${listedAssets.size} listed" }
         changed()
@@ -287,6 +306,12 @@ class BackupLedger(
         changed()
     }
 
+    /** Counts no attempt. Unlike [deferUntilOnDevice], a run that may download doesn't clear it: no download brings a card back. */
+    suspend fun deferUntilStorageBack(row: DeviceBackupAsset) {
+        store.setState(row.deviceAssetId, row.state, STORAGE_OUT, row.attempts, nowMs() + NOT_ON_DEVICE_RETRY.inWholeMilliseconds)
+        changed()
+    }
+
     /** Counts no attempt: the video was fine, and something a person sent went first. */
     suspend fun deferForOtherVideoWork(row: DeviceBackupAsset) {
         val retryAt = nowMs() + VIDEO_YIELD_RETRY.inWholeMilliseconds
@@ -388,14 +413,17 @@ class BackupLedger(
     /** [alsoCrashed]: the user asked, so what ended the app gets another go too, with its count reset. */
     suspend fun requeueFailed(alsoCrashed: Boolean = false) {
         if (alsoCrashed) store.clearAllPrepareStarts()
-        val keep = if (alsoCrashed) emptyList() else listOf(CRASHED_PREPARING)
+        val keep = if (alsoCrashed) listOf(CRASHED_OUTSIDE_CHOICE) else CRASHED
         store.requeueFailed(BackupState.Failed.code, BackupState.New.code, BackupState.Hashed.code, keep)
         changed()
     }
 
-    /** Done is only what the phone remembers: this sends every Done row back through the server check. */
-    suspend fun recheckDone() {
-        store.recheckDone(BackupState.Done.code, BackupState.New.code, BackupState.Hashed.code)
+    /** Done is only what the phone remembers: this sends the Done rows in [inChoice] back through the server check. */
+    suspend fun recheckDone(inChoice: Set<String>) {
+        val done = store.selectIdsInStates(listOf(BackupState.Done.code)).map { it.deviceAssetId }.filter { it in inChoice }
+        store.inTransaction {
+            for (id in done) recheckDone(BackupState.New.code, BackupState.Hashed.code, id, BackupState.Done.code)
+        }
         changed()
     }
 
@@ -417,14 +445,15 @@ class BackupLedger(
             inOutbox = count(BackupState.Queued),
             uploading = count(BackupState.Uploading),
             done = count(BackupState.Done),
-            failed = count(BackupState.Failed),
+            // Outside the album choice it isn't part of the backup: no failure to show, and no work left.
+            failed = count(BackupState.Failed) - store.countWithError(BackupState.Failed.code, CRASHED_OUTSIDE_CHOICE),
             doneBytes = bytes(listOf(BackupState.Done)),
             remainingBytes = bytes(listOf(BackupState.New, BackupState.Hashed, BackupState.Queued, BackupState.Uploading)),
         )
     }
 
     suspend fun failures(limit: Int): List<BackupFailure> =
-        store.selectFailures(BackupState.Failed.code, limit.toLong()).map { BackupFailure(it.deviceAssetId, it.lastError.orEmpty()) }
+        store.selectFailures(BackupState.Failed.code, CRASHED_OUTSIDE_CHOICE, limit.toLong()).map { BackupFailure(it.deviceAssetId, it.lastError.orEmpty()) }
 
     companion object {
         fun albumIdsOf(row: DeviceBackupAsset): List<String> = row.albumIds.split(ALBUM_SEPARATOR).filter { it.isNotEmpty() }
@@ -433,7 +462,10 @@ class BackupLedger(
         private const val SINGLE_READ_LIMIT = 500
         const val MAX_ATTEMPTS = 10
         private const val NOT_ON_DEVICE = "not on this device"
+        private const val STORAGE_OUT = "its storage isn't there"
         const val CRASHED_PREPARING = "the app stopped while preparing it"
+        const val CRASHED_OUTSIDE_CHOICE = "the app stopped while preparing it; its album isn't chosen now"
+        private val CRASHED = listOf(CRASHED_PREPARING, CRASHED_OUTSIDE_CHOICE)
         private val NOT_ON_DEVICE_RETRY = 6.hours
         private val VIDEO_YIELD_RETRY = 1.minutes
         private val OUTAGE_RETRY = 5.minutes
@@ -457,6 +489,7 @@ class BackupLedger(
         private const val MAX_EARLY_VERDICTS = 64
         private val EARLY_VERDICT_LIFETIME = 1.minutes
         private val IN_OUTBOX = listOf(BackupState.Queued.code, BackupState.Uploading.code)
+        private val NOT_HANDED_OFF = listOf(BackupState.New.code, BackupState.Hashed.code, BackupState.Failed.code)
         private val PENDING = listOf(BackupState.New.code, BackupState.Hashed.code)
 
         fun backoff(attempts: Long): Duration {
