@@ -49,6 +49,7 @@ sqlite-jdbc-crypt = "3.53.4.0"
 junit = "4.13.2"
 kotlin = "2.4.21"
 browser = "1.10.0"
+androidx-webkit = "1.14.0"
 okio = "3.18.2"
 # richeditorCompose: Compose 1.12+ needs richeditor >= 1.2 (upstream #799). Kept as the WYSIWYG
 # composer/editor (the only CMP library that does true inline editing on all
@@ -171,6 +172,7 @@ ktor-server-cio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
 ktor-server-html-builder = { module = "io.ktor:ktor-server-html-builder", version.ref = "ktor" }
 ktor-logging = { module = "io.ktor:ktor-client-logging", version.ref = "ktor" }
 androidx-browser = { group = "androidx.browser", name = "browser", version.ref = "browser" }
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "androidx-webkit" }
 atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "atomicfu" }
 kermit = { module = "co.touchlab:kermit", version.ref = "kermit" }
 kermit-io = { module = "co.touchlab:kermit-io", version.ref = "kermit" }
