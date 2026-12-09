@@ -8,6 +8,7 @@ import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioInputStream
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
+import javax.sound.sampled.Line
 import javax.sound.sampled.TargetDataLine
 
 class JvmAudioRecorder : AudioRecorder {
@@ -26,13 +27,11 @@ class JvmAudioRecorder : AudioRecorder {
         Logger.d(tag = TAG) { "Starting recording to: $fileName" }
 
         try {
-            // Find a suitable audio format
-            val format = findSupportedFormat()
-                ?: throw IllegalStateException("No supported audio input format found")
+            val opened = openInputLine()
+            line = opened
+            val format = opened.format
+            val bufferSize = oneSecondBuffer(format)
             Logger.d(tag = TAG) { "Using format: ${format.sampleRate}Hz, ${format.channels} channel(s), ${format.sampleSizeInBits} bit" }
-
-            val bufferSize = (format.sampleRate * format.frameSize).toInt()
-            line = openInputLine(format, bufferSize)
 
             line?.start()
             Logger.d(tag = TAG) { "Started line - isActive: ${line?.isActive}, isOpen: ${line?.isOpen}" }
@@ -127,51 +126,38 @@ class JvmAudioRecorder : AudioRecorder {
         return audioFileName
     }
 
-    private fun findSupportedFormat(): AudioFormat? {
-        // Preferred formats in order of preference
-        val formats = listOf(
-            AudioFormat(44100.0f, 16, 1, true, false), // mono, 44.1kHz
-            AudioFormat(48000.0f, 16, 1, true, false), // mono, 48kHz
-            AudioFormat(16000.0f, 16, 1, true, false), // mono, 16kHz
-            AudioFormat(44100.0f, 16, 2, true, false), // stereo, 44.1kHz
-            AudioFormat(8000.0f, 16, 1, true, false),  // mono, 8kHz (lower quality fallback)
-        )
-
-        for (format in formats) {
-            val info = DataLine.Info(TargetDataLine::class.java, format)
-            if (AudioSystem.isLineSupported(info)) {
-                Logger.d(tag = TAG) { "Found supported format: ${format.sampleRate}Hz, ${format.channels}ch" }
-                return format
-            }
-        }
-
-        Logger.e(tag = TAG) { "No supported format found!" }
-        return null
-    }
-
-    // The mixer-less line is the OS default input (macOS "Default Audio Device", Windows "Primary Sound Capture
-    // Driver"), re-read on every open, so it follows the input chosen in the system's sound settings.
-    private fun openInputLine(format: AudioFormat, bufferSize: Int): TargetDataLine {
-        val info = DataLine.Info(TargetDataLine::class.java, format)
-        val default = runCatching { (AudioSystem.getLine(info) as TargetDataLine).apply { open(format, bufferSize) } }
-        default.getOrNull()?.let {
+    // The mixer-less line is the OS default input, re-read on every open: the input chosen in system settings.
+    private fun openInputLine(): TargetDataLine {
+        openFirstFormat(AudioSystem::getLine)?.let {
             Logger.d(tag = TAG) { "Recording from the system default input" }
             return it
         }
-        Logger.w(throwable = default.exceptionOrNull(), tag = TAG) { "System default input won't open; trying each input" }
+        Logger.w(tag = TAG) { "System default input won't open; trying each input" }
         for (mixerInfo in AudioSystem.getMixerInfo()) {
-            val mixer = AudioSystem.getMixer(mixerInfo)
-            if (!mixer.isLineSupported(info)) continue
-            val line = runCatching { (mixer.getLine(info) as TargetDataLine).apply { open(format, bufferSize) } }.getOrNull()
-            if (line != null) {
+            openFirstFormat(AudioSystem.getMixer(mixerInfo)::getLine)?.let {
                 Logger.d(tag = TAG) { "Recording from ${mixerInfo.name}" }
-                return line
+                return it
             }
         }
-        throw IllegalStateException("No audio input device could be opened", default.exceptionOrNull())
+        throw IllegalStateException("No audio input device could be opened")
     }
+
+    private fun openFirstFormat(getLine: (Line.Info) -> Line): TargetDataLine? = PREFERRED_FORMATS.firstNotNullOfOrNull { format ->
+        runCatching {
+            (getLine(DataLine.Info(TargetDataLine::class.java, format)) as TargetDataLine).apply { open(format, oneSecondBuffer(format)) }
+        }.getOrNull()
+    }
+
+    private fun oneSecondBuffer(format: AudioFormat) = (format.sampleRate * format.frameSize).toInt()
 
     companion object {
         const val TAG = "JvmAudioRecorder"
+        private val PREFERRED_FORMATS = listOf(
+            AudioFormat(44100.0f, 16, 1, true, false),
+            AudioFormat(48000.0f, 16, 1, true, false),
+            AudioFormat(16000.0f, 16, 1, true, false),
+            AudioFormat(44100.0f, 16, 2, true, false),
+            AudioFormat(8000.0f, 16, 1, true, false),
+        )
     }
 }
