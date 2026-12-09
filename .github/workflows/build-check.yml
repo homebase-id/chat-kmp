@@ -98,8 +98,10 @@ jobs:
             name: iOS
             build-command: ./gradlew :homebase-core:linkDebugFrameworkIosArm64
       fail-fast: false
+    # matrix.os stays in the name: "Build iOS on macos-latest" is a required check. The iOS leg runs on the Mac mini;
+    # a fork's PR stays on GitHub's Mac so it never runs on our machine.
     name: Build ${{ matrix.name }} on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os != 'macos-latest' && matrix.os || ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'macos-latest' || fromJSON('["self-hosted","macOS","ARM64"]')) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5

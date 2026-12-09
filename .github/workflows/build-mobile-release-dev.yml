@@ -93,8 +93,15 @@ jobs:
         run: ./gradlew publishDevBundle --artifact-dir androidApp/build/outputs/bundle/dev
 
   build-ios:
-    runs-on: macos-15
+    # The Mac mini. It outlives the job, unlike GitHub's VMs: the first and last steps clear what a run leaves behind.
+    runs-on: [self-hosted, macOS, ARM64]
     steps:
+      - name: Clear what an earlier run left
+        run: |
+          rm -rf /Users/runner/work/jvm-dumps
+          # The build action creates this keychain and fails if it is already there.
+          security delete-keychain ios-build.keychain 2>/dev/null || true
+
       - uses: actions/checkout@v5
 
       - name: Set up Java 17
@@ -243,6 +250,8 @@ jobs:
       # the freshly created keychain is unlocked).
       - name: Defuse build-keychain auto-lock (background watcher)
         run: |
+          # The build action makes its keychain the default one; the last step puts this one back.
+          security default-keychain -d user | sed 's/^ *"//; s/"$//' > "$RUNNER_TEMP/default-keychain"
           nohup bash -c '
             kc="$HOME/Library/Keychains/ios-build.keychain-db"
             while true; do
@@ -254,6 +263,7 @@ jobs:
               sleep 60
             done
           ' >> "$RUNNER_TEMP/keychain-watcher.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/keychain-watcher.pid"
           echo "keychain watcher started (log: $RUNNER_TEMP/keychain-watcher.log)"
 
       - name: Build iOS
@@ -329,3 +339,12 @@ jobs:
             --apiIssuer "${{ secrets.APPSTORE_API_ISSUER_ID }}"
         env:
           API_PRIVATE_KEYS_DIR: ${{ runner.temp }}/private_keys
+
+      # The signing certificate, its keychain and the watcher would otherwise stay on the Mac mini after the job.
+      - name: Remove the signing keychain and files
+        if: always()
+        run: |
+          [ -f "$RUNNER_TEMP/keychain-watcher.pid" ] && kill "$(cat "$RUNNER_TEMP/keychain-watcher.pid")" || true
+          security delete-keychain ios-build.keychain || true
+          [ -s "$RUNNER_TEMP/default-keychain" ] && security default-keychain -d user -s "$(cat "$RUNNER_TEMP/default-keychain")" || true
+          rm -rf ios-build*.p12 ios-build*.cer ios-build-*.mobileprovision fastlane

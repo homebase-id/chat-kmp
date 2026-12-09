@@ -42,7 +42,8 @@ concurrency:
 jobs:
   test:
     name: iosAppTests on a simulator
-    runs-on: macos-15
+    # The Mac mini; a fork's PR stays on GitHub's Mac so it never runs on our machine.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'macos-15' || fromJSON('["self-hosted","macOS","ARM64"]') }}
     timeout-minutes: 120
     steps:
       - name: Checkout
@@ -84,8 +85,10 @@ jobs:
         env:
           JDK_21: ${{ env.JAVA_HOME }}
 
+      # The Mac mini outlives the job: a simulator left booted by a cancelled run would fail the boot below.
       - name: Boot a simulator
         run: |
+          xcrun simctl shutdown all
           udid=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
           devices = json.load(sys.stdin)["devices"]
@@ -143,3 +146,7 @@ jobs:
             build/xcodebuild-test.log
             build/xcodebuild-build.log
           if-no-files-found: ignore
+
+      - name: Shut the simulator down
+        if: always()
+        run: xcrun simctl shutdown all
