@@ -1528,6 +1528,8 @@ val appModule = module {
             reportingUrlProvider = get(),
             permissionService = get(),
             driveSyncManager = get(),
+            channelPostQueryService = get(),
+            origin = params.getOrNull(),
         )
     }
     viewModel { params ->

@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed.widget
 
+import id.homebase.core.ui.navigation.Route
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ColumnScope
@@ -66,6 +67,7 @@ internal fun CommentsDialog(
     onAuthorClick: (OdinId) -> Unit,
     onMediaClick: (post: FeedPostItem, index: Int, title: String) -> Unit,
     onOpenArticle: () -> Unit,
+    onOpenQuoted: (Route.PostDetail) -> Unit,
     openAtThread: Boolean,
     onOpenedAtThread: () -> Unit,
 ) {
@@ -96,6 +98,7 @@ internal fun CommentsDialog(
                 onMediaClick = onMediaClick,
                 shareLink = rememberShareLink(snackbarHostState),
                 onPostClick = { if (uiState.post?.type == PostType.Article) onOpenArticle() },
+                onOpenQuoted = onOpenQuoted,
             )
         }
         uiState.reactorsSheet?.let { reactors ->

@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed
 
+import id.homebase.core.ui.navigation.Route
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
@@ -108,6 +109,7 @@ fun FeedTimelineScreen(
     onNavigateToComposer: () -> Unit,
     onRepost: (FeedPostItem) -> Unit,
     onAuthorClick: (OdinId) -> Unit,
+    onOpenQuoted: (Route.PostDetail) -> Unit,
     scrollToTop: Boolean = false,
     onScrollToTopHandled: () -> Unit = {},
 ) {
@@ -310,6 +312,7 @@ fun FeedTimelineScreen(
                         onRepost = onRepost,
                         shareLink = shareLink,
                         onAuthorClick = onAuthorClick,
+                        onOpenQuoted = onOpenQuoted,
                         onDeletePost = viewModel::deletePost,
                         onReportPost = { post ->
                             preparedUrl = uriHandler.prepareOpenUrl()
@@ -348,6 +351,10 @@ fun FeedTimelineScreen(
                     onOpenArticle = {
                         commentsPostId = null
                         viewModel.onPostClick(pid)
+                    },
+                    onOpenQuoted = { route ->
+                        commentsPostId = null
+                        onOpenQuoted(route)
                     },
                     openAtThread = commentsAtThread,
                     onOpenedAtThread = { commentsAtThread = false },
@@ -420,6 +427,7 @@ internal fun FeedTimelineList(
     onRepost: (FeedPostItem) -> Unit,
     shareLink: ((String) -> Unit)? = null,
     onAuthorClick: (OdinId) -> Unit,
+    onOpenQuoted: (Route.PostDetail) -> Unit,
     onDeletePost: (FeedPostItem) -> Unit,
     onReportPost: (FeedPostItem) -> Unit,
     onBlockAuthor: (OdinId) -> Unit,
@@ -445,8 +453,6 @@ internal fun FeedTimelineList(
         onRefresh = onRefresh,
         modifier = modifier,
     ) {
-      // The darker band fills the full width while the post column is centered and capped, so the gaps between
-      // posts and the side margins read as the same separator colour.
       FeedWidthContainer(wide) { columnModifier ->
         LazyColumn(
             state = listState,
@@ -486,6 +492,7 @@ internal fun FeedTimelineList(
                     embeddedAuthorName = post.embeddedPost?.authorOdinId
                         ?.takeIf { OdinId.isValid(it) }
                         ?.let { displayNames[OdinId(it)]?.takeIf { n -> n.isNotBlank() } },
+                    onOpenQuoted = onOpenQuoted,
                     isOwnPost = isOwnPost,
                     selfOdinId = selfOdinId,
                     onEditPost = null,

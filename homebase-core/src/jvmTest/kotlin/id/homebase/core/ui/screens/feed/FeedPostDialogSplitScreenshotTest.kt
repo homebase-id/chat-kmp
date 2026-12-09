@@ -240,7 +240,7 @@ class FeedPostDialogSplitScreenshotTest {
                                 threadState = remember { CommentThreadState() },
                                 composerFocus = remember { ComposerFocusRequest() },
                                 draft = remember { CommentDraft() },
-                                actions = PostDetailActions({}, {}, {}, { _, _ -> }, {}, {}, { _, _ -> }, {}, { _, _ -> }),
+                                actions = PostDetailActions({}, {}, {}, { _, _ -> }, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}),
                                 onMediaClick = { _, _, _ -> },
                             )
                         }

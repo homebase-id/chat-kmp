@@ -237,7 +237,13 @@ sealed class Route {
 
     @Serializable
     @SerialName("post_detail")
-    data class PostDetail(val postId: String) : Route()
+    data class PostDetail(
+        val postId: String,
+        // Set for a quoted post that may be on none of our drives: read from its author over peer.
+        val authorOdinId: String? = null,
+        val channelId: String? = null,
+        val permalink: String? = null,
+    ) : Route()
 
     @Serializable
     @SerialName("post_compose")

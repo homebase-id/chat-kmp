@@ -1,6 +1,7 @@
 package id.homebase.photobase.backup
 
 import id.homebase.api.sync.database.DeviceBackupAsset
+import id.homebase.api.sync.database.OUTBOX_BULK_SENDING
 import kotlin.time.Duration
 import kotlin.uuid.Uuid
 
@@ -22,8 +23,8 @@ typealias TranscodeGuard = suspend (transcode: suspend () -> HandOffResult) -> H
 
 val Unguarded: TranscodeGuard = { it() }
 
-/** How many rows may wait on the Outbox at once: each is an encrypted copy on disk. */
-const val MAX_OUTBOX_HANDED_OFF = 6
+/** Rows with the Outbox at once: those it sends and two ready behind them, so it always has the next one. */
+const val MAX_OUTBOX_HANDED_OFF = OUTBOX_BULK_SENDING + 2
 
 /**
  * Takes a HASHED asset to where it will be sent without more work from the run: the Outbox, or the
