@@ -9,6 +9,7 @@ import javax.sound.sampled.AudioInputStream
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
 import javax.sound.sampled.Line
+import javax.sound.sampled.LineUnavailableException
 import javax.sound.sampled.TargetDataLine
 
 class JvmAudioRecorder : AudioRecorder {
@@ -126,26 +127,29 @@ class JvmAudioRecorder : AudioRecorder {
         return audioFileName
     }
 
-    // The mixer-less line is the OS default input, re-read on every open: the input chosen in system settings.
+    // The JDK lists the OS default input first ("Default Audio Device", "Primary Sound Capture Driver"), resolved per open.
     private fun openInputLine(): TargetDataLine {
-        openFirstFormat(AudioSystem::getLine)?.let {
-            Logger.d(tag = TAG) { "Recording from the system default input" }
-            return it
+        val inputs = AudioSystem.getMixerInfo().filter {
+            AudioSystem.getMixer(it).isLineSupported(Line.Info(TargetDataLine::class.java))
         }
-        Logger.w(tag = TAG) { "System default input won't open; trying each input" }
-        for (mixerInfo in AudioSystem.getMixerInfo()) {
-            openFirstFormat(AudioSystem.getMixer(mixerInfo)::getLine)?.let {
-                Logger.d(tag = TAG) { "Recording from ${mixerInfo.name}" }
-                return it
+        var lastError: Exception? = null
+        for ((index, mixerInfo) in inputs.withIndex()) {
+            if (index == 1) Logger.w(throwable = lastError, tag = TAG) { "${inputs[0].name} won't open; trying each input" }
+            val mixer = AudioSystem.getMixer(mixerInfo)
+            for (format in PREFERRED_FORMATS) {
+                try {
+                    val line = mixer.getLine(DataLine.Info(TargetDataLine::class.java, format)) as TargetDataLine
+                    line.open(format, oneSecondBuffer(format))
+                    Logger.d(tag = TAG) { "Recording from ${mixerInfo.name}" }
+                    return line
+                } catch (e: LineUnavailableException) {
+                    lastError = e
+                } catch (e: IllegalArgumentException) {
+                    lastError = e
+                }
             }
         }
-        throw IllegalStateException("No audio input device could be opened")
-    }
-
-    private fun openFirstFormat(getLine: (Line.Info) -> Line): TargetDataLine? = PREFERRED_FORMATS.firstNotNullOfOrNull { format ->
-        runCatching {
-            (getLine(DataLine.Info(TargetDataLine::class.java, format)) as TargetDataLine).apply { open(format, oneSecondBuffer(format)) }
-        }.getOrNull()
+        throw IllegalStateException("No audio input device could be opened", lastError)
     }
 
     private fun oneSecondBuffer(format: AudioFormat) = (format.sampleRate * format.frameSize).toInt()
