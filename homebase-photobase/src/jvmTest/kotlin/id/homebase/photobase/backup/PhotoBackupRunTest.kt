@@ -1083,6 +1083,46 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun aPhotosClipGivesWayBeforeItsThumbnailsAreBuilt() = runTest {
+        source.next = fullListing(asset("video", mediaType = BackupMediaType.Video), asset("live", mediaType = BackupMediaType.LivePhoto))
+        val uploader = uploader()
+        uploader.transcodes = true
+        val video = CompletableDeferred<Unit>()
+        uploader.handOffTime = { if (it.deviceAssetId == "live") 1.seconds else Duration.ZERO }
+        uploader.duringTranscode = { if (it.deviceAssetId == "video") video.await() }
+        val (run, _) = newRun(uploader)
+
+        backgroundScope.launch { run.run(request(trigger = BackupTrigger.Foreground)) }
+        advanceTimeBy(2.seconds)
+
+        assertEquals(listOf("video"), uploader.pastGiveWay, "the photo gave way before any work its clip would waste")
+        assertTrue(ledger.row("live")!!.nextAttemptAt > now)
+        assertEquals(0L, ledger.row("live")!!.attempts)
+        video.complete(Unit)
+    }
+
+    @Test
+    fun aClipThatFindsTheVideoLockTakenGivesWayInsteadOfWaiting() = runTest {
+        source.next = fullListing(asset("video", mediaType = BackupMediaType.Video), asset("live", mediaType = BackupMediaType.LivePhoto))
+        val uploader = uploader()
+        uploader.transcodes = true
+        val video = CompletableDeferred<Unit>()
+        // The photo passes the early check while nothing holds the lock; the video takes it before the clip's transcode.
+        uploader.handOffTime = { if (it.deviceAssetId == "video") 1.seconds else Duration.ZERO }
+        uploader.beforeTranscode = { if (it.deviceAssetId == "live") delay(2.seconds) }
+        uploader.duringTranscode = { if (it.deviceAssetId == "video") video.await() }
+        val (run, _) = newRun(uploader)
+
+        backgroundScope.launch { run.run(request(trigger = BackupTrigger.Foreground)) }
+        advanceTimeBy(3.seconds)
+
+        assertTrue("live" in uploader.pastGiveWay)
+        assertTrue(ledger.row("live")!!.nextAttemptAt > now, "the clip gave way, not waiting out the video's hand-off")
+        assertEquals(0L, ledger.unfinishedPrepares(idOf("live")))
+        video.complete(Unit)
+    }
+
+    @Test
     fun aVideoThatGaveWayToAChatSendIsRetriedWithoutCountingAFailure() = runTest {
         source.next = fullListing(asset("clip"))
         val uploader = uploader()

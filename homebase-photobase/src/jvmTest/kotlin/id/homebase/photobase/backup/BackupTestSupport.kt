@@ -124,6 +124,8 @@ internal class FakeUploader(
     var transcodes = false
     var beforeTranscode: suspend (DeviceBackupAsset) -> Unit = {}
     var duringTranscode: suspend (DeviceBackupAsset) -> Unit = {}
+    /** Rows that went past the guard's give-way check, to their thumbnails. */
+    val pastGiveWay = mutableListOf<String>()
     /** Rows the guard held back: their clip had stopped the app before. */
     val clipsHeld = mutableListOf<String>()
     override var outlivesProcess = false
@@ -135,6 +137,8 @@ internal class FakeUploader(
         handOffGate?.let { gate -> withContext(NonCancellable) { gate.await() } }
         markedBackground = currentCoroutineContext()[id.homebase.api.video.BackgroundVideoWork.Key] != null
         val outcome = if (transcodes) {
+            transcoding.giveWayIfBusy()
+            pastGiveWay += row.deviceAssetId
             beforeTranscode(row)
             transcoding { duringTranscode(row); result(row) } ?: HandOffResult.Queued.also { clipsHeld += row.deviceAssetId }
         } else {

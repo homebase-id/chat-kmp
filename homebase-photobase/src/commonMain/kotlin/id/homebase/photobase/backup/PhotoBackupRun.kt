@@ -682,11 +682,14 @@ class PhotoBackupRun(
                     }
                 } else {
                     var clipHeld = false
-                    handOff(row, uniqueId) { transcode ->
-                        // A clip doesn't wait out a video's whole hand-off: the photo comes back once the video is done.
-                        if (videoPrepare.isLocked) throw VideoWorkYieldedException()
-                        crashGuarded(row, uniqueId, transcode).also { clipHeld = it == null }
-                    }
+                    handOff(row, uniqueId, object : TranscodeGuard {
+                        override fun giveWayIfBusy() {
+                            if (videoPrepare.isLocked) throw VideoWorkYieldedException()
+                        }
+
+                        override suspend fun invoke(transcode: suspend () -> HandOffResult) =
+                            crashGuarded(row, uniqueId, giveWay = true, transcode).also { clipHeld = it == null }
+                    })
                     // Queued without its clip: a later resend tries the clip again.
                     if (clipHeld) ledger.prepareEnded(uniqueId)
                 }
@@ -697,33 +700,44 @@ class PhotoBackupRun(
     }
 
     // One at a time, so a process death points at the transcode that ran and no other. Null once earlier tries never ended.
-    private suspend fun <T : Any> crashGuarded(row: DeviceBackupAsset, uniqueId: Uuid, block: suspend () -> T): T? = videoPrepare.withLock {
-        coroutineScope {
-            val unfinished = ledger.unfinishedPrepares(uniqueId)
-            if (unfinished >= MAX_UNFINISHED_PREPARES) {
-                Logger.w(tag = TAG) { "asset ${row.deviceAssetId}: $unfinished prepares never ended" }
-                return@coroutineScope null
-            }
-            ledger.prepareStarting(uniqueId)
-            // Ended on cancel, not on return: a cancelled ffmpeg can take 30 s to stop, and the app being killed then is no crash.
-            val ended = launch(start = CoroutineStart.UNDISPATCHED) {
-                try {
-                    awaitCancellation()
-                } finally {
-                    withContext(NonCancellable) {
-                        try {
-                            ledger.prepareEnded(uniqueId)
-                        } catch (e: Exception) {
-                            Logger.w(tag = TAG, throwable = e) { "couldn't clear the prepare count of ${row.deviceAssetId}" }
+    // [giveWay]: a clip doesn't wait out a video's whole hand-off; the photo comes back once the video is done.
+    private suspend fun <T : Any> crashGuarded(
+        row: DeviceBackupAsset,
+        uniqueId: Uuid,
+        giveWay: Boolean = false,
+        block: suspend () -> T,
+    ): T? {
+        if (!giveWay) videoPrepare.lock() else if (!videoPrepare.tryLock()) throw VideoWorkYieldedException()
+        try {
+            return coroutineScope {
+                val unfinished = ledger.unfinishedPrepares(uniqueId)
+                if (unfinished >= MAX_UNFINISHED_PREPARES) {
+                    Logger.w(tag = TAG) { "asset ${row.deviceAssetId}: $unfinished prepares never ended" }
+                    return@coroutineScope null
+                }
+                ledger.prepareStarting(uniqueId)
+                // Ended on cancel, not on return: a cancelled ffmpeg can take 30 s to stop, and the app being killed then is no crash.
+                val ended = launch(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        withContext(NonCancellable) {
+                            try {
+                                ledger.prepareEnded(uniqueId)
+                            } catch (e: Exception) {
+                                Logger.w(tag = TAG, throwable = e) { "couldn't clear the prepare count of ${row.deviceAssetId}" }
+                            }
                         }
                     }
                 }
+                try {
+                    block()
+                } finally {
+                    ended.cancel()
+                }
             }
-            try {
-                block()
-            } finally {
-                ended.cancel()
-            }
+        } finally {
+            videoPrepare.unlock()
         }
     }
 

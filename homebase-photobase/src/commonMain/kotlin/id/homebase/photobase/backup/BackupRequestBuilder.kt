@@ -140,6 +140,7 @@ class BackupRequestBuilder(
             val paired = exported.parts.withIndex().firstOrNull { it.value.role == ExportedPartRole.PairedVideo }
             val clip = paired?.let { (index, part) -> Clip(part.path, part.contentType, pairedPart = index) }
                 ?: cutClip(primary)?.also { temps += it.path }
+            if (clip != null) transcoding.giveWayIfBusy()
             return attempt(clip)
         } finally {
             temps.forEach { runCatching { fileOps.deleteTempFile(it) } }
