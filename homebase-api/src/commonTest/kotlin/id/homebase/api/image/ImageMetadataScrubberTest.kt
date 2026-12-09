@@ -246,6 +246,27 @@ class ImageMetadataScrubberTest {
     }
 
     @Test
+    fun jpeg_anAndroidUltraHdrComesOutLaidOutAsTheWriterLaysItOut() {
+        val android = LibraryPhoto.ANDROID_ULTRA_HDR.bytes
+        fun ByteArray.markers() = mutableListOf<Pair<Int, String>>().also { list ->
+            walkJpegSegments(this) { marker, payload, end -> list += marker to decodeToString(payload, minOf(end, payload + 4)); true }
+        }
+        fun ByteArray.mpfBeforeTables() = markers().let { m -> m.indexOfFirst { it.second == "MPF\u0000" } in 0 until m.indexOfFirst { it.first == 0xDB } }
+        assertFalse(android.mpfBeforeTables(), "the fixture is laid out as Android writes it")
+
+        val out = ImageMetadataScrubber.scrub(android)
+
+        assertTrue(out.mpfBeforeTables(), "the MPF index is ahead of the tables")
+        assertEquals(0xE0 to "JFIF", out.markers().first())
+        assertTrue(out.indexOfSub("AMPF".encodeToByteArray()) in 0 until out.indexOfSub("MPF".encodeToByteArray() + byteArrayOf(0)))
+        val (before, after) = UltraHdr.gainmapOf(android)!! to UltraHdr.gainmapOf(out)!!
+        assertEquals(before.metadata, after.metadata)
+        val scan = { jpeg: ByteArray -> jpeg.copyOfRange(jpeg.indexOfSub(byteArrayOf(0xFF.toByte(), 0xDA.toByte())), jpeg.size) }
+        assertContentEquals(scan(before.jpeg), scan(after.jpeg), "the gain map's pixels are untouched")
+        assertIs<ImageMetadataScrubber.Outcome.NothingToStrip>(ImageMetadataScrubber.scrubWithOutcome(out), "scrubbing again changes nothing")
+    }
+
+    @Test
     fun jpeg_dropsAnXmpThatDeclaresNoGainmap() {
         assertFalse("xmpmeta" in ImageMetadataScrubber.scrub(jpeg(xmp = ultraHdrXmp.replace("hdr-gain-map", "nothing-here"))).decodeToString())
     }

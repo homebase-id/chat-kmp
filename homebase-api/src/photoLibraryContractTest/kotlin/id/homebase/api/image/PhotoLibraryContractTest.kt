@@ -83,6 +83,7 @@ class PhotoLibraryContractTest {
                 UltraHdr.gainmapOf(scrubbed)?.metadata?.hdrCapacityMax
             }
             assertStops(photo, assertNotNull(stops, "$photo: the gain map after scrubbing"), photo.name)
+            if (!photo.isHeic) ThisPhone.decoderSeesGainmap(scrubbed)?.let { assertTrue(it, "$photo: this phone's own decoder finds the gain map after scrubbing") }
         }
     }
 

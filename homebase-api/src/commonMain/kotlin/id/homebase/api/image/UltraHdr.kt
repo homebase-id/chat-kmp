@@ -101,6 +101,18 @@ internal object UltraHdr {
         return assemble(primaryPieces.head + Piece.Literal(mpf) + primaryPieces.rest + gainmapPieces)
     }
 
+    /**
+     * [jpeg] laid out as [join] lays out an Ultra HDR JPEG, which ImageIO before iOS 27 needs, with anything after its
+     * gain map kept; [jpeg] itself when it has no gain map or is laid out so already.
+     */
+    fun inJoinLayout(jpeg: ByteArray): ByteArray {
+        val range = gainmapRange(jpeg)?.takeIf { it.last < jpeg.size } ?: return jpeg
+        val gainmap = jpeg.copyOfRange(range.first.toInt(), range.last.toInt() + 1)
+        val metadata = metadataOf(gainmap) ?: return jpeg
+        val joined = join(jpeg.copyOfRange(0, range.first.toInt()), gainmap, metadata) + jpeg.copyOfRange(range.last.toInt() + 1, jpeg.size)
+        return if (joined.contentEquals(jpeg)) jpeg else joined
+    }
+
     private class Pieces(val head: List<Piece>, val rest: List<Piece>)
 
     // [jpeg] as pieces: SOI, any JFIF (with [multiPicture], always one) and [added]; then its other segments without the

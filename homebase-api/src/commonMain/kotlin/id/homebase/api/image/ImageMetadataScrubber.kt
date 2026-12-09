@@ -206,11 +206,12 @@ object ImageMetadataScrubber {
             i = segmentEnd
         }
 
-        if (!droppedAnything) return Outcome.NothingToStrip
-        mpf?.let { span ->
+        if (droppedAnything) mpf?.let { span ->
             if (resized != 0 || resizedAfterMpf != 0) pieces[pieces.indexOf(span)] = Piece.Literal(movedMpf(src, span, resized, resizedAfterMpf))
         }
-        return Outcome.Scrubbed(assemble(pieces))
+        // An Ultra HDR file as Android writes it has its MPF index behind the tables, where ImageIO before iOS 27 misses it.
+        val out = UltraHdr.inJoinLayout(if (droppedAnything) assemble(pieces) else src)
+        return if (out.contentEquals(src)) Outcome.NothingToStrip else Outcome.Scrubbed(out)
     }
 
 
