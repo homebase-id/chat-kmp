@@ -3710,7 +3710,7 @@
     <string name="photobase_info_backed_up_body">Stored on your Homebase</string>
     <string name="photobase_info_live">Live photo</string>
     <string name="photobase_info_live_body">Plays its clip when it opens, and again from the Live button</string>
-    <string name="photobase_info_live_body_still">Its clip plays on Android and iPhone</string>
+    <string name="photobase_info_live_body_still">Its clip doesn't play on desktop</string>
     <string name="photobase_info_software">Software</string>
     <string name="photobase_info_replay">Play the live photo</string>
     <string name="photobase_info_quality_untouched">Original, untouched</string>

@@ -1,5 +1,12 @@
 package id.homebase.chat.widget.video
 
+import id.homebase.api.client.payload.PayloadReader
+import id.homebase.api.util.toBlobObjectUrl
+import id.homebase.api.video.VideoContent
+import id.homebase.api.video.resolveVideoContent
+import id.homebase.api.video.videoAccess
+import id.homebase.chat.conversationlist.FullScreenOverlay
+
 /*
  * DOM bridge for web video playback.
  *
@@ -101,3 +108,19 @@ internal fun removeVideoOverlay(el: JsAny): Unit = js(
 internal fun viewportHeightPx(): Double = js("window.innerHeight")
 
 internal fun revokeObjectUrlJs(url: String): Unit = js("{ URL.revokeObjectURL(url); }")
+
+/**
+ * The video's MP4 as a blob URL for the caller to revoke, or null when it is HLS, which a `<video>` can't play
+ * from a blob. An MP4 over the render limit throws `PayloadTooLargeException` rather than OOM the tab.
+ */
+internal suspend fun PayloadReader.mp4BlobUrl(
+    data: FullScreenOverlay.VideoPlayerData,
+    onDownloadProgress: ((Float) -> Unit)? = null,
+): String? {
+    val videoData = data.toVideoData()
+    return when (val content = resolveVideoContent(videoData, videoAccess(videoData.location), preferBytes = true, onDownloadProgress = onDownloadProgress)) {
+        is VideoContent.Mp4Bytes -> content.bytes.toBlobObjectUrl(content.metadata.mimeType.ifBlank { "video/mp4" })
+        is VideoContent.Hls -> null
+        is VideoContent.Mp4File -> error("Mp4File is the file-backed variant — web passes preferBytes")
+    }
+}

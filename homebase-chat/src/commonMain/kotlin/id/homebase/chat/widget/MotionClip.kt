@@ -20,7 +20,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.video.VideoPreloader
 import id.homebase.chat.conversationlist.FullScreenOverlay
-import id.homebase.chat.widget.video.VideoPlayerSurface
+import id.homebase.chat.widget.video.MotionClipPlayer
 import id.homebase.chat.widget.video.playsMotionClips
 import id.homebase.chat.widget.video.toVideoData
 import kotlinx.coroutines.Dispatchers
@@ -93,17 +93,12 @@ internal fun Modifier.stopsMotionOnTouch(motion: MotionState?): Modifier =
 internal fun MotionClipUnderPhoto(motion: MotionState, modifier: Modifier) {
     // A new player per opening: onFirstFrame fires once per mount.
     key(motion) {
-        VideoPlayerSurface(
+        MotionClipPlayer(
             data = motion.clip,
             modifier = modifier,
-            muted = true,
-            useNativeControls = false,
-            // iOS: report the first frame only once the clip is ready, and keep a muted clip's audio decoder off.
-            useInlineOptimizations = true,
-            useZoomFill = true,
             onFirstFrame = motion::onFirstFrame,
             onEnded = motion::stop,
-            onError = { motion.stop() },
+            onError = motion::stop,
         )
     }
 }

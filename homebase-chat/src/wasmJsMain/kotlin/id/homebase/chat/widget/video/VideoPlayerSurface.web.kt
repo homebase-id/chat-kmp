@@ -21,11 +21,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import id.homebase.api.browser.guardJsCallback
 import id.homebase.api.client.payload.PayloadReader
-import id.homebase.api.util.toBlobObjectUrl
-import id.homebase.api.video.VideoContent
-import id.homebase.api.video.VideoPlayerData
-import id.homebase.api.video.resolveVideoContent
-import id.homebase.api.video.videoAccess
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.core.util.showHtmlOverlay
 import id.homebase.resources.MR
@@ -91,45 +86,25 @@ actual fun VideoPlayerSurface(
     LaunchedEffect(data) {
         onProgress(0f)
         try {
-            val videoData = data.toVideoData()
-            val content = resolveVideoContent(
-                videoData,
-                payloadReader.videoAccess(videoData.location),
-                // Web builds a Blob object URL, so it needs bytes (the wasm FS
-                // is RAM-backed anyway). The render-limit guard bounds it: an
-                // oversized MP4 throws PayloadTooLargeException into the catch
-                // below → unplayable message instead of OOM-ing the tab (#845).
-                preferBytes = true,
-                onDownloadProgress = { onProgress(it * 0.9f) },
-            )
-            when (content) {
-                is VideoContent.Mp4File -> error("Mp4File is the file-backed variant — web passes preferBytes")
-                is VideoContent.Mp4Bytes -> {
-                    val mime = content.metadata.mimeType.ifBlank { "video/mp4" }
-                    val url = content.bytes.toBlobObjectUrl(mime)
-                    objectUrl = url
-                    val el = createVideoOverlay(muted, controls = true)
-                    addVideoOverlayProgressListener(el) { _, _ ->
-                        guardJsCallback("video.progress") { onProgress(1f) }
-                    }
-                    addVideoOverlayEndedListener(el) { guardJsCallback("video.ended") { onEnded() } }
-                    setVideoOverlaySrc(el, url)
-                    // NOTE: do NOT play here — the element has no on-screen bounds yet, so it
-                    // would play through invisibly and end before it's ever shown. Play is kicked
-                    // off from the bounds effect below, once the element has real (non-zero) bounds.
-                    element = el
-                    state = WebVps.Mp4Playing
-                    onProgress(1f)
+            val url = payloadReader.mp4BlobUrl(data, onDownloadProgress = { onProgress(it * 0.9f) })
+            if (url == null) {
+                state = WebVps.HlsUnsupported
+                onError(VideoFailure(hlsUnsupportedError))
+                onProgress(1f)
+            } else {
+                objectUrl = url
+                val el = createVideoOverlay(muted, controls = true)
+                addVideoOverlayProgressListener(el) { _, _ ->
+                    guardJsCallback("video.progress") { onProgress(1f) }
                 }
-
-                is VideoContent.Hls -> {
-                    // >5 MB clips ship as encrypted HLS; a native browser <video> can't play an
-                    // .m3u8 blob and we don't remux on web yet. Show a message instead of a dark
-                    // stuck player.
-                    state = WebVps.HlsUnsupported
-                    onError(VideoFailure(hlsUnsupportedError))
-                    onProgress(1f)
-                }
+                addVideoOverlayEndedListener(el) { guardJsCallback("video.ended") { onEnded() } }
+                setVideoOverlaySrc(el, url)
+                // NOTE: do NOT play here — the element has no on-screen bounds yet, so it
+                // would play through invisibly and end before it's ever shown. Play is kicked
+                // off from the bounds effect below, once the element has real (non-zero) bounds.
+                element = el
+                state = WebVps.Mp4Playing
+                onProgress(1f)
             }
         } catch (e: CancellationException) {
             throw e
@@ -202,4 +177,4 @@ actual fun VideoPlayerSurface(
 
 actual val platformVideoControlsStyle: VideoControlsStyle? = null
 
-actual val playsMotionClips: Boolean = false
+actual val playsMotionClips: Boolean = true
