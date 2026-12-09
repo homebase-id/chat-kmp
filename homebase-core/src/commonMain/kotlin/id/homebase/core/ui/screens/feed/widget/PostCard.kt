@@ -62,6 +62,9 @@ import id.homebase.core.ui.screens.moments.widget.MomentMediaItem
 import id.homebase.core.ui.screens.moments.widget.MomentMediaGallery
 import id.homebase.core.ui.screens.moments.widget.feedMediaMaxHeight
 import id.homebase.core.util.formatTimestamp
+import id.homebase.core.util.LinkBrowser
+import id.homebase.core.util.OpenUrlFailures
+import id.homebase.core.util.WarmLinkWhileShown
 import id.homebase.core.util.getUriHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -558,6 +561,8 @@ private fun PostLinkPreview(
     // governs the image fetch only — the descriptor text renders either way.
     val keyHeader = remember(payload.iv, post.keyHeader) { payload.keyHeaderIn(post.keyHeader) }
 
+    // Warming contacts the linked site before any tap; a private post's link must not leak that way.
+    if (!post.isEncrypted) WarmLinkWhileShown(descriptor.url)
     LinkPreviewCard(
         descriptor = descriptor,
         fileId = post.fileId,
@@ -567,6 +572,7 @@ private fun PostLinkPreview(
         previewThumbnail = payload.previewThumbnail?.toEmbeddedThumb(),
         modifier = modifier,
         imageMaxHeight = feedMediaMaxHeight(),
+        onOpen = { url -> LinkBrowser.open(url) { OpenUrlFailures.report() } },
     )
 }
 

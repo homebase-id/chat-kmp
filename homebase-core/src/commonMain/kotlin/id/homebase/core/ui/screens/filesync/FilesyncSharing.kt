@@ -599,6 +599,80 @@ class FilesyncSharing(
         )
     }
 
+    /** Those of the [audiences] something is shared with now, Recently deleted counted: restored, its file is shared again. */
+    suspend fun sharedWithNow(): List<FilesyncAudience> {
+        requireSignedIn()
+        val sharing = audienceCircles().entries.chunked(PARALLEL).flatMap { chunk ->
+            coroutineScope { chunk.map { (id, audience) -> async { audience.takeIf { sharesAnything(id) } } }.awaitAll() }
+        }
+        return sharing.filterNotNull()
+    }
+
+    /**
+     * Ends everything shared with [audience], what's in Recently deleted too. Its circle stays: a member's computer
+     * hears that a share ended only while a row and a circle still name them.
+     */
+    suspend fun stopSharingWith(audience: FilesyncAudience) {
+        requireSignedIn()
+        val circleId = circleOf(audience) ?: error("no circle of $audience")
+        var failed: Exception? = null
+        try {
+            // Read again after each pass: a share written meanwhile would outlive a single one.
+            repeat(STOP_PASSES + 1) { pass ->
+                val shared = withRetryResult(RETRY, TAG) {
+                    buildList {
+                        filesyncQuery.forEachFilesyncPage(nodesSharedWith(circleId, liveOnly = false), BY_CREATION.copy(maxRecords = PAGE)) { page ->
+                            addAll(page.searchResults.map { it.fileId })
+                            true
+                        }
+                    }
+                }.getOrThrow().orEmpty()
+                if (shared.isEmpty()) return
+                if (pass == STOP_PASSES) throw failed ?: IllegalStateException("shares with $circleId keep being written")
+                failed = withdrawEach(shared, circleId) ?: failed
+            }
+        } finally {
+            // However it ended, nobody keeps Write on the drive for Edit shares that are gone.
+            withContext(NonCancellable) { editorsMayHaveChanged(removalsOnly = true) }
+        }
+    }
+
+    // A row refused, its file deleted for good meanwhile, is passed over; with the server out of reach, each few after would wait as long to fail.
+    private suspend fun withdrawEach(fileIds: List<Uuid>, circleId: Uuid): Exception? {
+        var failed: Exception? = null
+        fileIds.chunked(PARALLEL).forEach { chunk ->
+            val failures = coroutineScope {
+                chunk.map { fileId ->
+                    async { (withRetryResult(RETRY, TAG) { filesyncShares.withdraw(FilesyncProtocol.DriveAlias, fileId, circleId) } as? RetryResult.Failure)?.exception }
+                }.awaitAll()
+            }.filterNotNull()
+            if (failures.size == chunk.size && failures.all { UNREACHED(it) || it is UnauthorizedException }) throw failures.first()
+            failed = failed ?: failures.firstOrNull()
+        }
+        return failed
+    }
+
+    // Yes when it can't be read: one audience's failed answer mustn't hide the others. A refused sign-in is passed on.
+    private suspend fun sharesAnything(circleId: Uuid): Boolean {
+        val asked = withRetryResult(RETRY, TAG) {
+            filesyncQuery.queryBatch(
+                FilesyncProtocol.DriveAlias,
+                QueryBatchRequest(nodesSharedWith(circleId, liveOnly = false), BY_CREATION.copy(maxRecords = 1)),
+            ).searchResults.isNotEmpty()
+        }
+        if (asked !is RetryResult.Failure) return asked.getOrNull() == true
+        if (asked.exception is UnauthorizedException) throw asked.exception
+        Logger.w(asked.exception, TAG) { "whether anything is shared with $circleId couldn't be read" }
+        return true
+    }
+
+    private fun nodesSharedWith(circleId: Uuid, liveOnly: Boolean) = FileQueryParams(
+        fileType = listOf(FilesyncProtocol.FolderFileType, FilesyncProtocol.FileFileType),
+        fileState = listOf(FileState.Active),
+        sharedWith = listOf(circleId),
+        archivalStatus = FilesyncStatus.Live.archivalStatus.takeIf { liveOnly },
+    )
+
     /** Whom [circleId] shares with, when it's one of this identity's. */
     suspend fun audienceOf(circleId: Uuid): FilesyncAudience? {
         requireSignedIn()
@@ -611,14 +685,10 @@ class FilesyncSharing(
         val circleId = circleOf(audience) ?: return emptyList()
         val found = mutableListOf<FilesyncSharedFile>()
         filesyncQuery.forEachFilesyncPage(
-            FileQueryParams(
-                fileType = listOf(FilesyncProtocol.FolderFileType, FilesyncProtocol.FileFileType),
-                sharedWith = listOf(circleId),
-                archivalStatus = FilesyncStatus.Live.archivalStatus,
-            ),
+            nodesSharedWith(circleId, liveOnly = true),
             QueryBatchResultOptionsRequest(maxRecords = PAGE, includeMetadataHeader = true, includeShares = true),
         ) { page ->
-            page.searchResults.filter { it.fileState == FileState.Active }.forEach { file ->
+            page.searchResults.forEach { file ->
                 val row = file.shares.orEmpty().firstOrNull { it.circleId == circleId } ?: return@forEach
                 val access = row.access() ?: return@forEach
                 file.toFilesyncNode()?.let { (node, handle) -> found += FilesyncSharedFile(node, handle, access, row.expiresAt) }
@@ -984,9 +1054,13 @@ class FilesyncSharing(
         private const val PAGE = 1000
         private const val MARKER_ATTEMPTS = 3
         private const val SYNC_KEY = "sync"
-        private val RETRY = RetryConfig(maxRetries = 3, retryOn = { it.isTransientNetworkFailure() || it is ServerException })
+        private val UNREACHED: (Exception) -> Boolean = { it.isTransientNetworkFailure() || it is ServerException }
+        private val RETRY = RetryConfig(maxRetries = 3, retryOn = UNREACHED)
         private const val ADD_MANY_LIMIT = 500
         private const val PARALLEL = 8
+        private const val STOP_PASSES = 3
+        // Sorted by change date, a query leaves out what changed in its last instant: no order for one that says nothing is shared.
+        private val BY_CREATION = QueryBatchResultOptionsRequest(sorting = QueryBatchSortField.CreatedDate)
         private val recipientsDeclared = filesyncAppRegistration.circles.single { it.slug == FilesyncProtocol.CircleSlug }
         // The recipients and editors circles' slugs never look like this; nothing else of Filesync's may.
         private val GROUP_SLUG = Regex("g[0-9a-f]{13}")

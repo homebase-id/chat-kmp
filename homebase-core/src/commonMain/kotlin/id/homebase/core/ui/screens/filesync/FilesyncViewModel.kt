@@ -18,6 +18,7 @@ import id.homebase.core.share.ShareContentProcessor
 import id.homebase.core.share.SharedContentDescriptor
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -69,6 +70,7 @@ class FilesyncViewModel(
     sharingSetup: FilesyncSharingSetup,
     shareMessages: FilesyncShareMessages,
     peerSends: FilesyncPeerSends,
+    writeScope: CoroutineScope,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -135,6 +137,7 @@ class FilesyncViewModel(
         // A folder's sharing reaches what's in Recently deleted too, so a restore brings it back as it was.
         listFolders = { repository.listFolders(it, includeRemoved = true) },
         tell = shareMessages::send,
+        writeScope = writeScope,
         state = { _uiState.value.sharing },
         update = { change -> _uiState.update { it.copy(sharing = change(it.sharing)) } },
         send = _events::send,
@@ -239,6 +242,9 @@ class FilesyncViewModel(
         }
     }
 
+    /** The page for the screen to open inside this press, if any. */
+    fun turnOnSharing(): FilesyncSharingPage? = sharing.turnOn()
+
     fun onAction(action: FilesyncUiAction) {
         when (action) {
             FilesyncUiAction.SetupClicked -> {
@@ -267,6 +273,7 @@ class FilesyncViewModel(
             FilesyncUiAction.Refresh -> {
                 missingKey.reset()
                 loadCurrentFolder()
+                sharing.loadRecipients()
             }
 
             FilesyncUiAction.NavigateUp -> {
@@ -444,7 +451,7 @@ class FilesyncViewModel(
                 if (url != null) _events.trySend(FilesyncUiEvent.OpenOwnerConsole(url))
             }
 
-            FilesyncUiAction.TurnOnSharing -> sharing.turnOn()
+            is FilesyncUiAction.SharingPageBlocked -> sharing.pageBlocked(action.page)
 
             is FilesyncUiAction.ShareWithConnection -> sharing.ask(action.nodes)
 
@@ -468,6 +475,7 @@ class FilesyncViewModel(
             is FilesyncUiAction.SetGroupMembers -> sharing.setGroupMembers(action.group, action.members)
 
             is FilesyncUiAction.StopSharing -> sharing.stopSharing(action.nodeId)
+            FilesyncUiAction.StopSharingAll -> sharing.stopSharingAll()
 
             is FilesyncUiAction.ChangeExpiry -> sharing.changeExpiry(action.nodeId, action.expiry)
 

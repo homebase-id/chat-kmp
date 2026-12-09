@@ -1378,6 +1378,25 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun statusSaysThePhotosWaitToBeTriedAgainEvenWithALargeVideoDue() = runTest {
+        val large = DeviceAsset("large", BackupMediaType.Video, 1000, 1000, sizeBytes = MAX_BACKGROUND_VIDEO_BYTES + 1)
+        val (run, _) = newRun(uploader())
+        ledger.apply(fullListing(asset("photo"), large), onlyNewFromMs = null)
+
+        run.refreshStatus()
+        assertNull(run.status.value.retryAtMs, "the photo is due")
+
+        ledger.recordFailure(ledger.row("photo")!!, "Invalid drive id")
+        run.refreshStatus()
+        assertEquals(now + 1.minutes.inWholeMilliseconds, run.status.value.retryAtMs)
+        assertNull(run.status.value.heldVideos, "more than videos are left")
+
+        ledger.apply(fullListing(asset("photo"), large, asset("small", mediaType = BackupMediaType.Video)), onlyNewFromMs = null)
+        run.refreshStatus()
+        assertNull(run.status.value.retryAtMs, "a background run would start on the small video")
+    }
+
+    @Test
     fun theFirstBackupGoesNewestFirstByDefault() = runTest {
         source.next = fullListing(asset("old", createdAtMs = 1), asset("new", createdAtMs = 2))
         val uploader = uploader()

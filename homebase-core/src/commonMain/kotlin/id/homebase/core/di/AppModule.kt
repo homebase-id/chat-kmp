@@ -7,6 +7,7 @@ import id.homebase.api.coroutines.backgroundCpuDispatcher
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.core.startup.ForegroundSession
+import id.homebase.photobase.ui.PhotoDeviceSave
 import id.homebase.photobase.ui.PhotoShareExport
 import org.koin.core.scope.Scope
 import id.homebase.api.client.storage.StorageQuota
@@ -1741,6 +1742,7 @@ val appModule = module {
             sharingSetup = get(),
             shareMessages = get(),
             peerSends = get(),
+            writeScope = get(),
         )
     }
     single<OpenedFileGateway> { DefaultOpenedFileGateway(get(), get(), get(), get(), get(), get(), get()) }
@@ -1862,7 +1864,7 @@ private fun Scope.photoBackupController(): PhotoBackupController {
         }
         val exports = HashedExports(backup.source, get())
         val hasher = AssetHasher(exports, get())
-        val folders = PhoneFolders(albums = { backup.source.albums() }, settings = { settings.settings.value }, ensure = get<PhotobaseRecord>()::ensurePhoneFolder)
+        val folders = PhoneFolders(albums = { backup.source.albums() }, ensure = get<PhotobaseRecord>()::ensurePhoneFolder)
         val requests = BackupRequestBuilder(get(), hasher, settings = { settings.settings.value }, phoneFolders = folders)
         val outbox = OutboxBackupUploader(get(), exports, hasher, requests, get(), get(), scope)
         val uploader = backup.uploader?.invoke(BackgroundUploaderContext(outbox, requests, exports, get(), get()) { settings.settings.value.wifiOnly }) ?: outbox
@@ -1970,6 +1972,7 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
     val drives = get<DriveSyncManager>()
     val downloads = get<PayloadDownloadService>()
     val opened = get<PhotoGalleries>().of(gallery)
+    val deviceSave = PhotoDeviceSave(get(), get(), get())
     val index = opened.days
     return PhotoGalleryViewModel(
         source = opened.store,
@@ -1988,5 +1991,7 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         actions = get(),
         photoInfo = get(),
         exportForShare = PhotoShareExport(downloads, get())::export,
+        saveToDevice = deviceSave::save,
+        discardRefused = deviceSave::discard,
     )
 }
