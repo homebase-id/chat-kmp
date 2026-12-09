@@ -41,7 +41,6 @@ import io.ktor.client.request.parameter
 import io.ktor.utils.io.charsets.Charsets
 import io.ktor.utils.io.charsets.name
 import kotlinx.coroutines.CancellationException
-import kotlinx.io.IOException
 
 typealias UploadProgress = suspend (bytesSent: Long, totalBytes: Long?) -> Unit
 
@@ -106,10 +105,8 @@ abstract class OdinApiProviderBase(
             block()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: IOException) {
-            throw NetworkException(e)
         } catch (e: Throwable) {
-            // Some engines raise connect-time transport failures that are NOT IOExceptions —
+            // IOExceptions, and connect-time transport failures that are NOT IOExceptions —
             // Ktor CIO throws UnresolvedAddressException (an IllegalArgumentException)
             // on DNS/offline, and the Js engine a kotlin.Error, not even an Exception, for a
             // failed fetch. Wrap those too so every engine surfaces one typed NetworkException;

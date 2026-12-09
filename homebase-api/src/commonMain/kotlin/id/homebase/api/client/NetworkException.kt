@@ -55,8 +55,6 @@ fun Throwable.isTransientNetworkFailure(): Boolean {
  */
 private fun Throwable.isConnectTimeNetworkType(): Boolean {
     val name = this::class.qualifiedName?.lowercase() ?: return false
-    return "unresolvedaddressexception" in name || name == KTOR_JS_ERROR
+    // Ktor's Js engine (web) attaches JsError as the cause when a fetch or a body read rejects.
+    return "unresolvedaddressexception" in name || name == "io.ktor.client.engine.js.jserror"
 }
-
-// The cause the Ktor Js engine (web) attaches when a fetch or a response body read rejects.
-private const val KTOR_JS_ERROR = "io.ktor.client.engine.js.jserror"
