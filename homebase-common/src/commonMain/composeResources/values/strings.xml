@@ -2452,7 +2452,7 @@
     <string name="feed_reactors_unreachable">Couldn't reach your Homebase to load who reacted. Check your connection and try again.</string>
     <string name="feed_reactors_busy">Couldn't load who reacted: the Homebase didn't answer. Try again in a moment.</string>
     <string name="feed_reactors_sign_in">Couldn't load who reacted. Sign in again to see it.</string>
-    <string name="feed_reactors_no_access">Couldn't load who reacted: you don't have access to this post's reactions. Its author decides who can see them.</string>
+    <string name="feed_reactors_no_access">Couldn't load who reacted: you don't have access to this post's reactions.</string>
     <string name="feed_reactors_failed">Couldn't load who reacted: %1$s</string>
     <string name="feed_reactors_retry">Try again</string>
     <string name="feed_comments_dialog_title">%1$s's post</string>
