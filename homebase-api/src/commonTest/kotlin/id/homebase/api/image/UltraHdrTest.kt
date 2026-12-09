@@ -57,6 +57,27 @@ class UltraHdrTest {
         val fromNoJfif = UltraHdr.join(noJfif, jpeg(2), metadata)
         assertContentEquals("JFIF".encodeToByteArray() + bytes(0, 1, 1, 0, 0, 1, 0, 1, 0, 0) + "AMPF".encodeToByteArray(), fromNoJfif.app0Payload())
         assertNotNull(UltraHdr.gainmapOf(fromNoJfif))
+
+        val thumbnail = bytes(0xFF, 0xE0, 0, 22, 0x4A, 0x46, 0x49, 0x46, 0, 1, 2, 1, 0, 72, 0, 72, 1, 1, 9, 9, 9, 0x41, 0x4D, 0x50, 0x46)
+        val exifFirst = bytes(0xFF, 0xD8, 0xFF, 0xE1, 0, 4, 0x45, 0x78) + thumbnail + jpeg(1).copyOfRange(2 + JFIF.size, jpeg(1).size)
+        val fromExifFirst = UltraHdr.join(exifFirst, jpeg(2), metadata)
+        assertContentEquals(JFIF.copyOfRange(4, JFIF.size) + "AMPF".encodeToByteArray(), fromExifFirst.app0Payload(), "its fields, no thumbnail")
+        val app0s = mutableListOf<Int>()
+        walkJpegSegments(fromExifFirst) { marker, _, _ -> if (marker == MARKER_APP0) app0s += marker; true }
+        assertEquals(1, app0s.size, "one JFIF in the primary")
+
+        val gainmap = assertNotNull(UltraHdr.gainmapOf(joined)).jpeg
+        assertContentEquals(JFIF.copyOfRange(4, JFIF.size), gainmap.app0Payload(), "the gain map's JFIF as it was")
+    }
+
+    @Test
+    fun aPrimarysOtherApp0StaysBehindItsJfif() {
+        val avi1 = bytes(0xFF, 0xE0, 0, 6, 0x41, 0x56, 0x49, 0x31)
+        val primary = bytes(0xFF, 0xD8) + avi1 + bytes(0xFF, 0xDB, 0, 4, 1, 2) + scan(1)
+        val joined = UltraHdr.join(primary, jpeg(2), metadata)
+        val primaryBytes = joined.copyOfRange(0, UltraHdr.gainmapRange(joined)!!.first.toInt())
+        assertTrue(primaryBytes.decodeToString().contains("AVI1"), "kept")
+        assertEquals("JFIF", primaryBytes.app0Payload().decodeToString(0, 4), "the JFIF comes first")
     }
 
     @Test

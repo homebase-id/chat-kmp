@@ -80,7 +80,8 @@ internal object UltraHdr {
 
     /**
      * One Ultra HDR JPEG from an SDR [primary] JPEG and a [gainmap] JPEG: the primary's JFIF, XMP, ISO version block and
-     * MPF index, ahead of its other segments; the gain map's XMP and ISO metadata after its SOI. Any gain-map, MPF or ISO segments the inputs already had are dropped.
+     * MPF index, ahead of its other segments; the gain map's XMP and ISO metadata after its SOI. Any gain-map, MPF or ISO
+     * segments the inputs already had are dropped.
      */
     fun join(primary: ByteArray, gainmap: ByteArray, metadata: GainmapMetadata): ByteArray {
         require(isJpeg(primary) && isJpeg(gainmap)) { "both images must be JPEGs" }
@@ -107,15 +108,17 @@ internal object UltraHdr {
     private fun withSegments(jpeg: ByteArray, added: List<ByteArray>, multiPicture: Boolean = false): Pieces {
         val head = mutableListOf<Piece>(Piece.Span(jpeg, 0, 2))
         val kept = mutableListOf<Piece>()
-        var jfif = DEFAULT_JFIF
+        var jfif: ByteArray? = null
         var at = 2
         walkJpegSegments(jpeg) { marker, payload, end ->
             val start = payload - 4
             val ours = (marker == MARKER_APP1 && startsWith(jpeg, payload, end, XMP_JPEG_HEADER)) ||
                 (marker == MARKER_APP2 && (startsWith(jpeg, payload, end, ISO_NAMESPACE) || startsWith(jpeg, payload, end, MPF_HEADER)))
             when {
-                multiPicture && marker == MARKER_APP0 && start == 2 && startsWith(jpeg, payload, end, JFIF_HEADER) ->
-                    jfif = jpeg.copyOfRange(payload, if (startsWith(jpeg, end - AMPF.size, end, AMPF)) end - AMPF.size else end)
+                // Its fields only, wherever it sat: no thumbnail, no second JFIF.
+                multiPicture && marker == MARKER_APP0 && startsWith(jpeg, payload, end, JFIF_HEADER) -> if (jfif == null) {
+                    jfif = if (end - payload >= JFIF_FIELDS) jpeg.copyOfRange(payload, payload + JFIF_FIELDS) + byteArrayOf(0, 0) else DEFAULT_JFIF
+                }
                 !multiPicture && marker == MARKER_APP0 && start == 2 -> head += Piece.Span(jpeg, start, end)
                 !ours -> kept += Piece.Span(jpeg, start, end)
             }
@@ -123,7 +126,7 @@ internal object UltraHdr {
             true
         }
         // ImageIO on iOS 18 looks for a gain map only in a file whose JFIF ends in "AMPF", as Apple's own do.
-        if (multiPicture) head += Piece.Literal(jpegSegment(MARKER_APP0, jfif + AMPF))
+        if (multiPicture) head += Piece.Literal(jpegSegment(MARKER_APP0, (jfif ?: DEFAULT_JFIF) + AMPF))
         return Pieces(head + added.map { Piece.Literal(it) }, kept + Piece.Span(jpeg, at, jpeg.size))
     }
 
@@ -159,6 +162,8 @@ internal object UltraHdr {
     private val JFIF_HEADER = "JFIF\u0000".encodeToByteArray()
     // JFIF 1.01, no units, a 1:1 pixel aspect, no thumbnail.
     private val DEFAULT_JFIF = JFIF_HEADER + byteArrayOf(1, 1, 0, 0, 1, 0, 1, 0, 0)
+    // "JFIF\0", version, units and density: what's kept of a primary's JFIF, before a 0 x 0 thumbnail.
+    private const val JFIF_FIELDS = 12
     private val AMPF = "AMPF".encodeToByteArray()
 }
 
