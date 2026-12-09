@@ -101,12 +101,12 @@ jobs:
           SIM_DEVICE: iPhone 18 Pro
         run: |
           udid=$(python3 scripts/ci-pick-simulator.py)
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
           # The Mac mini keeps its simulators: one left booted would fail the boot, and an earlier run's app and data would stay.
           xcrun simctl shutdown "$udid" 2>/dev/null || true
           xcrun simctl erase "$udid"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
-          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
 
       # Debug framework: Dev.xcconfig asks for the release link, the slowest step of the iOS build.
       # Signed ad hoc, not unsigned: without its entitlements the app gets no Keychain (OSStatus -34018), so its

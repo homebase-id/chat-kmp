@@ -155,7 +155,12 @@ jobs:
       - name: Run iOS simulator tests
         if: ${{ matrix.name == 'iOS' }}
         run: |
-          [ -z "$SIM_RUNTIME" ] || export IOS_SIMULATOR_UDID=$(python3 scripts/ci-pick-simulator.py)
+          if [ -n "$SIM_RUNTIME" ]; then
+            udid=$(python3 scripts/ci-pick-simulator.py)
+            # The plugin's standalone spawn boots the device itself: one left booted by iOS app tests would refuse it.
+            xcrun simctl shutdown "$udid" 2>/dev/null || true
+            export IOS_SIMULATOR_UDID=$udid
+          fi
           ./gradlew --continue :homebase-api:iosSimulatorArm64Test :homebase-notifshared:iosSimulatorArm64Test
         env:
           JDK_21: ${{ env.JAVA_HOME }}

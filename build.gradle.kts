@@ -34,7 +34,7 @@ subprojects {
         systemProperty("homebase.secureStorage", "file")
     }
 
-    providers.environmentVariable("IOS_SIMULATOR_UDID").orNull?.let { udid ->
+    providers.environmentVariable("IOS_SIMULATOR_UDID").orNull?.takeIf { it.isNotBlank() }?.let { udid ->
         tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach { device.set(udid) }
     }
 
