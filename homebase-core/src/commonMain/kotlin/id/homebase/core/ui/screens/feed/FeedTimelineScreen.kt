@@ -432,6 +432,8 @@ internal fun FeedTimelineList(
     animatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier = Modifier,
 ) {
+    WarmArticlePage(uiState.posts)
+
     // The snapshotFlow body returns a coarse Boolean "near the end" key, which snapshotFlow already self-dedups
     // — so no trailing distinctUntilChanged.
     LaunchedEffect(listState, uiState.endReached, uiState.posts.size) {

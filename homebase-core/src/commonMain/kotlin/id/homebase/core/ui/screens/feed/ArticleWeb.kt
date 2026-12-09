@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -10,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
@@ -18,13 +20,16 @@ import id.homebase.core.settings.ThemeState
 import id.homebase.core.settings.UserPreferences
 import id.homebase.core.util.getUriHandler
 import io.ktor.http.encodeURLPathPart
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.concurrent.Volatile
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 /**
@@ -83,9 +88,29 @@ internal data class ArticleWebUiState(
     val isLoading: Boolean = false,
 )
 
+/** A null [url] means the post has no page. */
+internal class ArticlePage(val url: String?, val injectionScript: String)
+
+/** The article's page and the script that signs it in, in [isDark]'s theme. */
+internal fun articlePage(credentials: ApiCredentials, post: FeedPostItem, isDark: Boolean): ArticlePage =
+    ArticlePage(
+        url = articleWebUrl(
+            ownDomain = credentials.domain.domainName,
+            authorDomain = post.authorOdinId?.domainName,
+            type = post.type,
+            channelId = post.channelId,
+            slug = post.slug,
+            postId = post.id.toString(),
+        ),
+        injectionScript = buildFeedInjectionScript(
+            sharedSecretBase64 = credentials.sharedSecret.base64Encode(),
+            authToken = credentials.clientAccessToken,
+            isDark = isDark,
+        ),
+    )
+
 class ArticleWebViewModel(
     private val credentialsManager: CredentialsManager,
-    private val userPreferences: UserPreferences,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ArticleWebUiState())
     internal val uiState: StateFlow<ArticleWebUiState> = _uiState.asStateFlow()
@@ -97,28 +122,12 @@ class ArticleWebViewModel(
     internal fun onPageError(message: String) =
         _uiState.update { it.copy(isLoading = false, error = message) }
 
-    internal fun load(post: FeedPostItem, isSystemDark: Boolean) {
+    internal fun load(post: FeedPostItem, isDark: Boolean) {
         ArticleOpenTrace.step("load start")
         viewModelScope.launch {
             try {
-                val credentials = credentialsManager.requireActiveCredentials()
-                val url = articleWebUrl(
-                    ownDomain = credentials.domain.domainName,
-                    authorDomain = post.authorOdinId?.domainName,
-                    type = post.type,
-                    channelId = post.channelId,
-                    slug = post.slug,
-                    postId = post.id.toString(),
-                )
-                val isDark = resolveIsDark(userPreferences.theme, isSystemDark)
-                _uiState.value = ArticleWebUiState(
-                    url = url,
-                    injectionScript = buildFeedInjectionScript(
-                        sharedSecretBase64 = credentials.sharedSecret.base64Encode(),
-                        authToken = credentials.clientAccessToken,
-                        isDark = isDark,
-                    ),
-                )
+                val page = articlePage(credentialsManager.requireActiveCredentials(), post, isDark)
+                _uiState.value = ArticleWebUiState(url = page.url, injectionScript = page.injectionScript)
                 ArticleOpenTrace.step("url and credentials ready")
             } catch (e: Exception) {
                 Logger.e(e, tag = "ArticleWebViewModel") { "Failed to prepare the article page" }
@@ -129,19 +138,44 @@ class ArticleWebViewModel(
     }
 }
 
+/** The app's theme as the article page takes it: the user's choice, else the system's. */
+@Composable
+private fun articleIsDark(): Boolean {
+    val prefs by koinInject<UserPreferences>().preferenceState.collectAsStateWithLifecycle()
+    return resolveIsDark(prefs.theme, isSystemInDarkTheme())
+}
+
+/**
+ * Loads the page of the first article in [posts] into a hidden view, after the feed has settled, so that
+ * opening it (or any article after it) only changes the page's route. Does nothing where views aren't kept.
+ */
+@Composable
+internal fun WarmArticlePage(posts: List<FeedPostItem>) {
+    val first = posts.firstOrNull { it.type == PostType.Article } ?: return
+    val credentialsManager = koinInject<CredentialsManager>()
+    val isDark = articleIsDark()
+    LaunchedEffect(first.id, isDark) {
+        delay(2.seconds)
+        val credentials = credentialsManager.getActiveCredentials() ?: return@LaunchedEffect
+        val page = articlePage(credentials, first, isDark)
+        val url = page.url ?: return@LaunchedEffect
+        if (feedStartScriptSupported()) feedStartScript(url, page.injectionScript)?.let { warmFeedWebView(url, it) }
+    }
+}
+
 /** Embedded WebView where the platform has one; otherwise the article opens in the browser and [onClosed] fires. */
 @Composable
 internal fun ArticleWebContent(
     post: FeedPostItem,
-    isSystemDark: Boolean,
     onClosed: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ArticleWebViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
+    val isDark = articleIsDark()
     LaunchedEffect(Unit) { ArticleOpenTrace.step("article composed") }
-    LaunchedEffect(post.id) { viewModel.load(post, isSystemDark) }
+    LaunchedEffect(post.id, isDark) { viewModel.load(post, isDark) }
 
     val url = state.url
     if (!FeedWebViewAvailable) {
@@ -160,7 +194,7 @@ internal fun ArticleWebContent(
         when {
             error != null -> FeedErrorView(
                 errorMessage = error,
-                onRetry = { viewModel.load(post, isSystemDark) },
+                onRetry = { viewModel.load(post, isDark) },
             )
             url != null -> FeedWebView(
                 url = url,
@@ -168,6 +202,7 @@ internal fun ArticleWebContent(
                 isLoading = state.isLoading,
                 minDisplayMs = 0,
                 identityHosts = setOfNotNull(post.authorOdinId?.domainName?.lowercase()),
+                reusable = true,
                 onAction = { action ->
                     when (action) {
                         FeedUiAction.PageStarted -> viewModel.onPageStarted()

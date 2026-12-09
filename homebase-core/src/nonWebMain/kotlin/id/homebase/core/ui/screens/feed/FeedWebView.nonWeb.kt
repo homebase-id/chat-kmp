@@ -2,34 +2,47 @@ package id.homebase.core.ui.screens.feed
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import io.github.kdroidfilter.webview.request.RequestInterceptor
 import io.github.kdroidfilter.webview.request.WebRequest
 import io.github.kdroidfilter.webview.request.WebRequestInterceptResult
-import io.github.kdroidfilter.webview.web.WebView
+import io.github.kdroidfilter.webview.web.LoadingState
 import io.github.kdroidfilter.webview.web.NativeWebView
+import io.github.kdroidfilter.webview.web.WebContent
+import io.github.kdroidfilter.webview.web.WebView
+import io.github.kdroidfilter.webview.web.WebViewFactoryParam
 import io.github.kdroidfilter.webview.web.WebViewNavigator
 import io.github.kdroidfilter.webview.web.WebViewState
 import io.github.kdroidfilter.webview.web.rememberWebViewNavigator
 import io.github.kdroidfilter.webview.web.rememberWebViewState
+import kotlinx.serialization.json.JsonPrimitive
 
 @Composable
 actual fun rememberFeedWebView(
     url: String,
     interceptor: (FeedWebRequest) -> FeedWebRequestDecision,
     startScript: FeedStartScript?,
+    reusable: Boolean,
 ): FeedWebView {
     val surface = MaterialTheme.colorScheme.surface
-    val state = rememberWebViewState(url)
-    // Not in onCreated, which every engine paints over; set once, as desktop rebuilds the view on a change.
+    // Taken once: the screen keeps the view it opened with.
+    val spare = remember { startScript?.takeIf { reusable }?.let(FeedWebViewPool::take) }
+    // A taken view already shows a page, so the library must not load [url] into it.
+    val state = if (spare != null) remember { WebViewState(WebContent.NavigatorOnly) } else rememberWebViewState(url)
+    // Not in onCreated, which every engine paints over.
     remember(state) { state.webSettings.backgroundColor = surface }
+    // Desktop builds its view with the colour and would rebuild it for a new one.
+    if (feedWebViewTakesNewBackground) SideEffect { state.webSettings.backgroundColor = surface }
     val nativeInterceptor = remember(interceptor) { interceptor.toRequestInterceptor() }
     val navigator = rememberWebViewNavigator(requestInterceptor = nativeInterceptor)
     return remember(state, navigator) {
-        KdroidfilterFeedWebView(state, navigator, startScript)
+        KdroidfilterFeedWebView(state, navigator, url, startScript, reusable, spare)
     }
 }
+
+actual fun warmFeedWebView(url: String, startScript: FeedStartScript) = FeedWebViewPool.warm(url, startScript)
 
 @Composable
 actual fun PlatformFeedWebView(
@@ -41,11 +54,9 @@ actual fun PlatformFeedWebView(
         state = handle.nativeState,
         modifier = modifier,
         navigator = handle.nativeNavigator,
-        onCreated = { view: NativeWebView ->
-            ArticleOpenTrace.step("webview created")
-            enableDomStorage(view)
-            handle.attach(view)
-        },
+        onCreated = handle::attach,
+        onDispose = handle::release,
+        factory = handle.factory,
     )
 }
 
@@ -59,14 +70,40 @@ actual fun PlatformFeedWebView(
 internal class KdroidfilterFeedWebView(
     val nativeState: WebViewState,
     val nativeNavigator: WebViewNavigator,
+    private val url: String,
     private var startScript: FeedStartScript?,
+    private val reusable: Boolean,
+    private val spare: FeedWebViewSpare?,
 ) : FeedWebView {
     private var view: NativeWebView? = null
-    private var registered: StartScriptRegistration? = null
+    private var registered: StartScriptRegistration? = spare?.registration
+
+    val factory: (WebViewFactoryParam) -> NativeWebView = { param ->
+        spare?.view?.also { adoptFeedWebView(it, param) } ?: newFeedWebView(param)
+    }
 
     fun attach(view: NativeWebView) {
         this.view = view
+        if (spare != null) {
+            ArticleOpenTrace.step("webview reused")
+            runInFeedWebView(view, inPageNavigation(url))
+            return
+        }
+        ArticleOpenTrace.step("webview created")
+        enableDomStorage(view)
         registered = startScript?.let { addStartScript(view, it) }
+    }
+
+    fun release(view: NativeWebView) {
+        val script = startScript
+        val registration = registered
+        val loadedCleanly = !state.isLoading && state.mainFrameErrors.isEmpty() &&
+            script != null && state.lastLoadedUrl?.startsWith("${script.origin}/") == true
+        if (reusable && loadedCleanly && registration != null && feedWebViewReusable) {
+            FeedWebViewPool.park(FeedWebViewSpare(view, script, registration))
+        } else {
+            destroyFeedWebView(view)
+        }
     }
 
     override fun replaceStartScript(startScript: FeedStartScript) {
@@ -78,8 +115,10 @@ internal class KdroidfilterFeedWebView(
     }
 
     override val state: FeedWebViewState = object : FeedWebViewState {
-        override val isLoading: Boolean get() = nativeState.isLoading
-        override val lastLoadedUrl: String? get() = nativeState.lastLoadedUrl
+        // A taken view's page finished loading before this screen; the library never saw it load.
+        private val pageWasLoaded get() = spare != null && nativeState.loadingState is LoadingState.Initializing
+        override val isLoading: Boolean get() = !pageWasLoaded && nativeState.isLoading
+        override val lastLoadedUrl: String? get() = nativeState.lastLoadedUrl ?: url.takeIf { pageWasLoaded }
         override val mainFrameErrors: List<FeedWebError>
             get() = nativeState.errorsForCurrentRequest
                 .filter { it.isFromMainFrame }
@@ -93,6 +132,74 @@ internal class KdroidfilterFeedWebView(
         }
         override fun stopLoading() = nativeNavigator.stopLoading()
         override fun navigateBack() = nativeNavigator.navigateBack()
+    }
+}
+
+/**
+ * Moves the web app already on the page to [url] without a page load, as its own links do, and keeps
+ * [NAV_PENDING] set until the new route has painted, so the page isn't shown with the previous article.
+ */
+internal fun inPageNavigation(url: String): String {
+    val target = JsonPrimitive(url).toString()
+    return """
+        if (location.href !== $target) {
+            window.$NAV_PENDING = true;
+            history.replaceState(null, '', $target);
+            dispatchEvent(new PopStateEvent('popstate'));
+            requestAnimationFrame(() => requestAnimationFrame(() => { window.$NAV_PENDING = false; }));
+        }
+    """.trimIndent()
+}
+
+internal class FeedWebViewSpare(
+    val view: NativeWebView,
+    val startScript: FeedStartScript,
+    val registration: StartScriptRegistration,
+)
+
+/**
+ * At most one signed-in feed page kept alive between article opens (main thread only). A kept page is only
+ * handed to a screen with the very same start script, so it never carries another identity's credentials or
+ * an old theme into a new screen; any other is destroyed.
+ */
+internal object FeedWebViewPool {
+    private var spare: FeedWebViewSpare? = null
+    private var warming = false
+
+    fun take(startScript: FeedStartScript): FeedWebViewSpare? {
+        val taken = spare ?: return null
+        spare = null
+        if (taken.startScript.script == startScript.script) return taken
+        destroyFeedWebView(taken.view)
+        return null
+    }
+
+    fun park(kept: FeedWebViewSpare) {
+        spare?.let { destroyFeedWebView(it.view) }
+        spare = kept
+        parkFeedWebView(kept.view) { discard(kept.view) }
+    }
+
+    fun warm(url: String, startScript: FeedStartScript) {
+        if (spare != null || warming || !feedWebViewReusable) return
+        warming = true
+        createSpareFeedWebView { view ->
+            warming = false
+            if (spare != null) {
+                destroyFeedWebView(view)
+                return@createSpareFeedWebView
+            }
+            enableDomStorage(view)
+            val registration = addStartScript(view, startScript)
+            park(FeedWebViewSpare(view, startScript, registration))
+            loadFeedWebView(view, url)
+        }
+    }
+
+    private fun discard(view: NativeWebView) {
+        if (spare?.view !== view) return
+        spare = null
+        destroyFeedWebView(view)
     }
 }
 
@@ -121,4 +228,28 @@ internal expect fun addStartScript(view: NativeWebView, startScript: FeedStartSc
 
 /** Android's WebView ships with DOM storage (localStorage) off; desktop and iOS engines default it on. */
 internal expect fun enableDomStorage(view: NativeWebView)
+
+/** True on Android and iOS, where a view outlives its screen and [FeedWebViewPool] keeps one. */
+internal expect val feedWebViewReusable: Boolean
+
+/** True on Android and iOS, which repaint a live view in a new background colour. */
+internal expect val feedWebViewTakesNewBackground: Boolean
+
+/** A view that [parkFeedWebView] and [destroyFeedWebView] can handle, for the library to create a screen's view with. */
+internal expect fun newFeedWebView(param: WebViewFactoryParam): NativeWebView
+
+/** Readies a kept view to show on a new screen, whose host [param] describes. */
+internal expect fun adoptFeedWebView(view: NativeWebView, param: WebViewFactoryParam)
+
+/** Creates a hidden view for [FeedWebViewPool.warm], on the main thread; never calls [onCreated] where views aren't reusable. */
+internal expect fun createSpareFeedWebView(onCreated: (NativeWebView) -> Unit)
+
+internal expect fun loadFeedWebView(view: NativeWebView, url: String)
+
+internal expect fun runInFeedWebView(view: NativeWebView, script: String)
+
+/** Detaches a kept view from its last screen; [onBroken] fires if its page then fails or its renderer dies. */
+internal expect fun parkFeedWebView(view: NativeWebView, onBroken: () -> Unit)
+
+internal expect fun destroyFeedWebView(view: NativeWebView)
 actual val FeedWebViewAvailable: Boolean = true

@@ -138,6 +138,7 @@ internal fun FeedWebView(
     reloadKey: Int = 0,
     minDisplayMs: Long = 700,
     identityHosts: Set<String> = emptySet(),
+    reusable: Boolean = false,
 ) {
     val uriHandler = getUriHandler()
     val feedHost = remember(url) { extractHost(url) }
@@ -155,7 +156,7 @@ internal fun FeedWebView(
     val startScript = remember(url) {
         injectionScript?.takeIf { feedStartScriptSupported() }?.let { feedStartScript(url, it) }
     }
-    val webView = rememberFeedWebView(url, interceptor, startScript)
+    val webView = rememberFeedWebView(url, interceptor, startScript, reusable)
     // With a start script the first load is the signed-in one, so there is no reload to wait for.
     var reloadIssued by remember { mutableStateOf(startScript != null) }
     val handoffPending = startScript != null && lastInjectedScript == null
@@ -209,7 +210,7 @@ internal fun FeedWebView(
         while (!isReady) {
             // A number, not a boolean: a boolean reads "1" on iOS but "true" elsewhere.
             webView.controller.evaluateJavaScript(
-                "$onFeedOrigin!window.$PRE_AUTH_MARKER && document.readyState === 'complete' ? 1 : 0"
+                "$onFeedOrigin!window.$PRE_AUTH_MARKER && !window.$NAV_PENDING && document.readyState === 'complete' ? 1 : 0"
             ) { if (isJsOne(it)) isReady = true }
             delay(100)
         }
@@ -233,12 +234,14 @@ internal fun FeedWebView(
     LaunchedEffect(isReady) {
         if (!isReady || !ArticleOpenTrace.active) return@LaunchedEffect
         ArticleOpenTrace.step("overlay gone")
-        while (ArticleOpenTrace.active) {
+        repeat(200) {
+            if (!ArticleOpenTrace.active) return@LaunchedEffect
             webView.controller.evaluateJavaScript("document.querySelector('article h1') ? 1 : 0") {
                 if (isJsOne(it)) ArticleOpenTrace.end("content visible")
             }
             delay(50)
         }
+        ArticleOpenTrace.end("content not seen")
     }
 
     LaunchedEffect(webView.state.lastLoadedUrl) {
@@ -337,6 +340,9 @@ private fun FeedLoadingOverlay() {
 }
 
 private const val PRE_AUTH_MARKER = "homebasePreAuth"
+
+/** Set while a reused page moves to its new route, until that route has painted. */
+internal const val NAV_PENDING = "homebaseNavPending"
 
 /** Null unless [url] is https: the credentials go to that one origin and nowhere else. */
 internal fun feedStartScript(url: String, injectionScript: String): FeedStartScript? {

@@ -67,14 +67,27 @@ interface FeedWebView {
  * Constructs the platform WebView state + controller for [url], wiring the
  * given [interceptor] for main-frame navigation decisions. On platforms
  * without a real WebView (wasmJs) returns a no-op handle. Elsewhere the native view's background is the
- * theme's surface colour at this first call, from its first frame; a later theme change does not reach it.
+ * theme's surface colour from its first frame; on Android and iOS it follows a later theme change too.
+ *
+ * With [reusable] and a [startScript], on Android and iOS: the view may be the page [warmFeedWebView] or a
+ * closed screen left signed in with the same [startScript], which then only changes its route to [url]
+ * (no page load); and when this screen closes, a page that loaded cleanly is kept for the next one.
+ * Desktop and web always load [url] in a new view.
  */
 @Composable
 expect fun rememberFeedWebView(
     url: String,
     interceptor: (FeedWebRequest) -> FeedWebRequestDecision,
     startScript: FeedStartScript? = null,
+    reusable: Boolean = false,
 ): FeedWebView
+
+/**
+ * Loads [url] signed in with [startScript] in a hidden view, unless one is already kept, for the next
+ * reusable [rememberFeedWebView] to take: the web app's code is then fetched, cached and running before the
+ * first open. Does nothing on desktop and web.
+ */
+expect fun warmFeedWebView(url: String, startScript: FeedStartScript)
 
 /**
  * [script] runs at document start of every frame from [origin] and no other: the engine filters where it can

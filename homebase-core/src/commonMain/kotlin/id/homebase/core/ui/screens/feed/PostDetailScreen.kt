@@ -1,6 +1,5 @@
 package id.homebase.core.ui.screens.feed
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -265,7 +264,7 @@ fun PostDetailScreen(
                         feedMediaOverlay(post = mediaPost, index = index, title = title)?.let { overlay = it; overlayPost = mediaPost }
                     },
                     articlePage = { article ->
-                        ArticleWebContent(post = article, isSystemDark = isSystemInDarkTheme(), onClosed = onBack)
+                        ArticleWebContent(post = article, onClosed = onBack)
                     },
                     sharedTransitionScope = sharedScope,
                     animatedVisibilityScope = visibilityScope,
