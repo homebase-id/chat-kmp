@@ -36,6 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -127,7 +130,12 @@ private fun ReactorsFailed(failure: ReactorsFailure, onRetry: () -> Unit, horizo
         else -> stringResource(MR.string.feed_reactors_failed, failure.reason ?: stringResource(MR.string.error_unknown))
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = horizontalInset, vertical = 8.dp)) {
-        Text(message, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            message,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         if (failure.kind.clearsUpByItself) {
             TextButton(onClick = onRetry, modifier = Modifier.align(Alignment.End)) {
                 Text(stringResource(MR.string.feed_reactors_retry))
