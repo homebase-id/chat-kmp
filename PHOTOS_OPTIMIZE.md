@@ -129,6 +129,19 @@ The bin is a photo with `archivalStatus = 2`, so every day query also filters on
   builds it at its first start with this version: 1.5 s on this 562 MB database, inside the database open at
   startup. A device with no photos still reads the table, but builds an empty index.
 
+### 2026-12-08, the archive and the bin hold two statuses (JVM query plans only)
+
+A photo from a phone app folder has its shelf's status plus 10 (`PhotobaseProtocol.PhoneFolderStatus`): 10 in its
+folder, 11 archived, 12 binned. So the archive and the bin read `archivalStatus IN (1, 11)` and `IN (2, 12)`; the
+library still reads one status, which SQLite treats as `=`, so its plans are unchanged.
+
+- **With two statuses SQLite left `IdxPhotoShelf`** for one day's count and a page (`Idx2`, the page's whole date
+  range, library photos too) and for the bin's headers (`Idx3`, every active photo: Empty bin would read the whole
+  library). `photosOnDay`, `photosOnDays` and `headersOnShelf` say `INDEXED BY IdxPhotoShelf`; the day counts kept it
+  on their own. `PhotoDaysWrapperTest.aShelfOfTwoStatusesHoldsBothAndReadsAsAShelfOfOneDoes` pins the plans.
+- **Not measured on a phone** (PhotoGridDbBench): the archive and the bin are small; the library's queries are as
+  before.
+
 ### 2026-11-25, albums: what a tag costs, and indexes (measureAlbums), same phone and library
 
 Albums and Favorites are local tags (`DriveLocalTagIndex`, only `UNIQUE(identityId, driveId, fileId, tagId)`). The
@@ -204,6 +217,14 @@ Not tried:
 - **Running totals kept as rows change state.** Ten statements change `state` or `size`, four of them bulk updates,
   so it needs triggers and a backfill. Totals can drift, and only a recount repairs them. An index-only scan of
   40,000 entries is a few milliseconds.
+
+**2026-12-08, added to that refresh: when waiting photos are tried again.** Not measured on a phone; `nextRetry`'s
+plan is pinned, `anyDue`'s is not. While anything is due, `anyDue` ends at the first row a run would take. Only when
+everything waits does `nextRetry` run, once per pending state: with `state = ?` the order comes from
+`idx_device_backup_due` and the read stops at the first row a run would take
+(`theNextRetryIsReadInTheDueIndexsOrderWithoutASort`). Both read past videos over the run's limit, row by row, to get
+there. Asked as `state IN (New, Hashed)` in one query, `nextRetry` sorts every waiting row, 40,000 of them when a
+whole library has failed once.
 
 ### 2026-12-02, Recently added (PhotoAddedSinceBench, JVM, in-memory SQLite 3.51.2), synthetic 40K photos
 

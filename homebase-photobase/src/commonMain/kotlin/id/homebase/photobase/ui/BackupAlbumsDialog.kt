@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -16,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
 import id.homebase.photobase.backup.AlbumScope
 import id.homebase.photobase.backup.DeviceAlbum
 import id.homebase.photobase.backup.coversAll
@@ -23,6 +26,7 @@ import id.homebase.photobase.backup.toggleBackupAlbum
 import id.homebase.resources.MR
 import id.homebase.resources.photobase_backup_albums
 import id.homebase.resources.photobase_backup_albums_all
+import id.homebase.resources.photobase_backup_albums_folders_note
 import id.homebase.resources.photobase_backup_albums_default
 import id.homebase.resources.photobase_backup_albums_some
 import id.homebase.resources.photobase_backup_dialog_done
@@ -56,6 +60,15 @@ internal fun BackupAlbumsDialog(
                     checked = scope.all || scope.camera,
                     enabled = !scope.all && toggle(AlbumScope.CAMERA) != selected,
                 ) { selected = toggle(AlbumScope.CAMERA) }
+                // Where the camera roll holds every album (iOS), its photos come without their albums: no folders.
+                if (albums.isNotEmpty() && !(cameraCoversAllAlbums && scope.camera)) {
+                    Text(
+                        stringResource(MR.string.photobase_backup_albums_folders_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
                 for (album in albums) {
                     AlbumRow(album.name, checked = scope.all || album.id in scope.albumIds, enabled = !scope.all) {
                         selected = toggle(album.id)

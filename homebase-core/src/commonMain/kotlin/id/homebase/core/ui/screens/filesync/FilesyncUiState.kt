@@ -172,18 +172,28 @@ data class FilesyncUiState(
     }
 }
 
+data class FilesyncSharingPage(val kind: Kind, val url: String) {
+    enum class Kind { SignIn, Permission }
+}
+
 /** Sharing files with people, and what they share with this identity. */
 @Immutable
 data class FilesyncSharingState(
     /** Signed in to Filesync as well, which sharing writes as. */
     val on: Boolean = false,
     val turningOn: Boolean = false,
+    /** Signed in, and Filesync still lacks a permission only the owner's page grants. */
+    val needsPermission: Boolean = false,
+    /** A press didn't open its page: said until the next one. */
+    val pageFailed: Boolean = false,
     /** Asks whom to share these files with. */
     val shareWith: List<FilesyncNode>? = null,
     /** Null until read; empty then needs the owner's permission. */
     val offered: List<FilesyncAccess>? = null,
     val offerFailed: Boolean = false,
     val sending: Boolean = false,
+    /** The audience everything shared with is being ended for, by its id. */
+    val stoppingAll: String? = null,
     /** A file and the audience whose sharing of it is being stopped or changed: busy until it ends. */
     val working: Set<Pair<Uuid, String>> = emptySet(),
     /** Who the file the info pane shows is shared with; null until loaded. */
@@ -207,6 +217,8 @@ data class FilesyncSharingState(
     val sharedIds: Set<Uuid> = emptySet(),
     /** The groups and people this identity shares files with. */
     val recipients: List<FilesyncAudience> = emptyList(),
+    /** Those of [recipients] something is shared with now: the ones listed beside the files. */
+    val sharedWithNow: List<FilesyncAudience> = emptyList(),
     /** Whom this identity's shared files are shown for. */
     val recipient: FilesyncAudience? = null,
     /** Null while they load. */
@@ -312,7 +324,7 @@ sealed interface FilesyncUiAction {
     /** The info pane shows [nodeId]: who it's shared with loads. */
     data class ShowSharedWith(val nodeId: Uuid) : FilesyncDiscussionAction
     data class Unshare(val node: FilesyncNode, val recipient: FilesyncAudience) : FilesyncDiscussionAction
-    data object TurnOnSharing : FilesyncUiAction
+    data class SharingPageBlocked(val page: FilesyncSharingPage) : FilesyncUiAction
     data class ShareWithConnection(val nodes: List<FilesyncNode>) : FilesyncUiAction
     data class ShareWith(val audience: FilesyncAudience, val access: FilesyncAccess, val expiry: FilesyncExpiry, val note: String) : FilesyncUiAction
     data class ShareWithNewGroup(val name: String, val members: List<OdinId>, val access: FilesyncAccess, val expiry: FilesyncExpiry, val note: String) : FilesyncUiAction
@@ -327,6 +339,7 @@ sealed interface FilesyncUiAction {
     data class OpenRecipient(val recipient: FilesyncAudience) : FilesyncUiAction
     data class SetGroupMembers(val group: FilesyncAudience.Group, val members: List<OdinId>) : FilesyncUiAction
     data class StopSharing(val nodeId: Uuid) : FilesyncUiAction
+    data object StopSharingAll : FilesyncUiAction
     data class ChangeExpiry(val nodeId: Uuid, val expiry: FilesyncExpiry) : FilesyncUiAction
     data class SaveShared(val node: FilesyncNode) : FilesyncUiAction
     /** Into the sharer's folder shown. */
@@ -343,7 +356,7 @@ data class FilesyncKept(val folders: List<FilesyncNode>, val rest: List<Filesync
 enum class FilesyncError {
     MoveFailed, DownloadFailed, Damaged, UploadFailed, TooLarge, TooLargeHere, StorageFull, FolderFailed, RestoreFailed, DeleteFailed, DeleteCheckFailed,
     SignInAgainFailed, ReactionFailed, CommentFailed, SharingFailed, InheritFailed,
-    MoveCheckFailed, MoveSharingFailed, SyncChoiceFailed, UnshareFailed, ExpiryFailed, GroupFailed, GroupGone, PermissionStillMissing,
+    MoveCheckFailed, MoveSharingFailed, SyncChoiceFailed, UnshareFailed, StopAllFailed, ExpiryFailed, GroupFailed, GroupGone, PermissionStillMissing,
 }
 
 /** What a finished restore or delete tells the user; [ChangedElsewhere] when some items were skipped. */
@@ -361,6 +374,8 @@ sealed interface FilesyncUiEvent {
     data object OpenWebDrop : FilesyncUiEvent
     data class OpenSignIn(val url: String) : FilesyncUiEvent
     data class OpenOwnerConsole(val url: String) : FilesyncUiEvent
+    /** Answered with [FilesyncUiAction.SharingPageBlocked] when the platform won't open it. */
+    data class OpenSharingPage(val page: FilesyncSharingPage) : FilesyncUiEvent
     /** [reason] is the server's own words, when it gave any (UI_BEHAVIORS.md §3). */
     data class Error(
         val error: FilesyncError,
@@ -381,6 +396,7 @@ sealed interface FilesyncUiEvent {
 
     /** Shared, but the chat message telling [recipients] didn't go out. */
     data class NotTold(val recipients: List<OdinId>) : FilesyncUiEvent
+    data class StoppedSharing(val audience: FilesyncAudience) : FilesyncUiEvent
     data class Notice(val notice: FilesyncNotice) : FilesyncUiEvent
     /** [name] failed its hash check, so the ZIP holding it was thrown away. */
     data class ArchiveDamaged(val name: String) : FilesyncUiEvent

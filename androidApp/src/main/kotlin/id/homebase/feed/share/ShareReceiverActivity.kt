@@ -275,7 +275,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         }
 
         val entry = ShareEntry.of(intent.component)
-        val entryDestination = entry.destination
+        val entryDestination = entry.destinationFor(sharedContent)
         if (entryDestination != null && entryDestination != ShareDestination.Chat && sharedContact == null && directShareConvoId == null) {
             Logger.d(tag = COLD_TAG) { "initShareFlow: entry=$entry skips the picker" }
             if (!sharedContent.hasFiles && entryDestination != ShareDestination.Feed) {
@@ -345,10 +345,8 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                             sharedContent = sharedContent,
                             hasFiles = sharedContent.hasFiles,
                             isSending = isSending,
-                            // Moments need media — only offer "New Moment" when the
-                            // share carries files and the feature is activated.
                             showNewMomentOption = !chatOnly && sharedContent.hasFiles &&
-                                momentsActivated,
+                                sharedContent.filesAreAllMedia && momentsActivated,
                             // Same rule for WebDrop: a drop IS its files.
                             showNewWebDropOption = !chatOnly && sharedContent.hasFiles &&
                                 webDropActivated,

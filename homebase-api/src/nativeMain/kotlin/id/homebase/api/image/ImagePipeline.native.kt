@@ -38,7 +38,7 @@ private class ImageIoSource(
     // The header read only for a comment, so a backup reads no more of each photo.
     // A failed read of it loses the comment's correction, not the rest, as on Android.
     override fun metadata(): ImageMetadata? = source.readMetadata()?.let { read ->
-        if (read.userComment == null) read else runCatching { read.withJpegComment(header()) }.getOrDefault(read)
+        if (read.userComment == null) read else runCatching { read.withJpegComment(header()) }.getOrElse { read.withJpegComment(null) }
     }
 
     override fun close() {

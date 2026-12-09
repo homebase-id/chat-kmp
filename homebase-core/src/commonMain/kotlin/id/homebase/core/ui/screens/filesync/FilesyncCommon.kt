@@ -6,9 +6,11 @@ import id.homebase.resources.filesync_kept_rest
 import id.homebase.resources.filesync_computer_desktop_kept
 import id.homebase.resources.filesync_desktops_kept
 import id.homebase.resources.filesync_special_folder_kept
+import id.homebase.resources.filesync_top_folder_nested_kept
 import id.homebase.core.contacts.LocalPeopleNames
 import id.homebase.core.contacts.PeopleNames
 import androidx.compose.runtime.rememberUpdatedState
+import id.homebase.core.ui.screens.privatedrive.SignInAgainLauncher
 import id.homebase.core.widget.BusyIcon
 import id.homebase.resources.filesync_restoring
 import id.homebase.resources.filesync_unshare_failed
@@ -151,6 +153,8 @@ import id.homebase.resources.filesync_not_reviewed_by
 import id.homebase.resources.filesync_not_sealed_yet
 import id.homebase.resources.filesync_share_waiting
 import id.homebase.resources.filesync_share_not_told
+import id.homebase.resources.filesync_stop_all_done
+import id.homebase.resources.filesync_stop_all_failed
 import id.homebase.resources.filesync_removed
 import id.homebase.resources.filesync_restore
 import id.homebase.resources.filesync_restore_failed
@@ -216,6 +220,7 @@ internal fun FilesyncError.message(): StringResource = when (this) {
     FilesyncError.MoveSharingFailed -> MR.string.filesync_move_sharing_failed
     FilesyncError.SyncChoiceFailed -> MR.string.filesync_sync_sharer_failed
     FilesyncError.UnshareFailed -> MR.string.filesync_unshare_failed
+    FilesyncError.StopAllFailed -> MR.string.filesync_stop_all_failed
     FilesyncError.ExpiryFailed -> MR.string.filesync_expiry_failed
     FilesyncError.GroupFailed -> MR.string.filesync_group_failed
     FilesyncError.PermissionStillMissing -> MR.string.filesync_permission_still_missing
@@ -229,6 +234,21 @@ internal val FilesyncTileSize = 40.dp
 internal fun animatedRowColor(target: Color): Color =
     animateColorAsState(target, MaterialTheme.motionScheme.defaultEffectsSpec()).value
 
+/** Opens a page turning sharing on needs; one the platform won't open goes to [onBlocked]. */
+@Composable
+internal fun rememberSharingPageOpener(signIn: SignInAgainLauncher, onBlocked: (FilesyncSharingPage) -> Unit): (FilesyncSharingPage) -> Unit {
+    val handler by rememberUpdatedState(getUriHandler())
+    val blocked by rememberUpdatedState(onBlocked)
+    return remember(signIn) {
+        { page ->
+            when (page.kind) {
+                FilesyncSharingPage.Kind.SignIn -> if (!signIn.tryOpen(page.url)) blocked(page)
+                FilesyncSharingPage.Kind.Permission -> handler.openUrl(page.url) { blocked(page) }
+            }
+        }
+    }
+}
+
 /** Hands finished downloads to the OS or a preview, and shows every message a Filesync screen can get. */
 @Composable
 internal fun FilesyncEventsEffect(
@@ -238,6 +258,7 @@ internal fun FilesyncEventsEffect(
     onSendToChat: (path: String, name: String) -> Unit = { _, _ -> },
     onUndoRemove: (Set<Uuid>) -> Unit = {},
     onOpenSignIn: (String) -> Unit = {},
+    onOpenSharingPage: (FilesyncSharingPage) -> Unit = {},
     onPreviewGone: (String) -> Unit,
 ) {
     val fileSystemHandler = getUriHandler()
@@ -295,6 +316,7 @@ internal fun FilesyncEventsEffect(
                 is FilesyncUiEvent.SendToChat -> onSendToChat(event.path, event.name)
                 is FilesyncUiEvent.OpenSignIn -> onOpenSignIn(event.url)
                 is FilesyncUiEvent.OpenOwnerConsole -> fileSystemHandler.openUrl(event.url)
+                is FilesyncUiEvent.OpenSharingPage -> onOpenSharingPage(event.page)
                 is FilesyncUiEvent.Error -> showError(event)
                 is FilesyncUiEvent.Notice -> show(
                     when (event.notice) {
@@ -322,6 +344,9 @@ internal fun FilesyncEventsEffect(
                 is FilesyncUiEvent.Waiting -> showAbout(MR.string.filesync_share_waiting, event.recipients)
                 is FilesyncUiEvent.NotReviewedBy -> showAbout(MR.string.filesync_not_reviewed_by, listOf(event.owner))
                 is FilesyncUiEvent.NotTold -> showAbout(MR.string.filesync_share_not_told, event.recipients)
+                is FilesyncUiEvent.StoppedSharing -> scope.launch {
+                    snackbarHostState.showSnackbar(getString(MR.string.filesync_stop_all_done, names[event.audience]))
+                }
                 is FilesyncUiEvent.PeerSent -> scope.launch { snackbarHostState.showSnackbar(event.outcomes.message(names)) }
             }
         }
@@ -661,8 +686,9 @@ internal fun pluralOfNames(plural: PluralStringResource, names: List<String>): S
 /** Each kind of special folder has its own way out. */
 @Composable
 internal fun keptFoldersText(folders: List<FilesyncNode>, restFollows: Boolean): String = listOfNotNull(
-    namedPlural(MR.plurals.filesync_special_folder_kept, folders.filter { it.role != null }),
-    stringResource(MR.string.filesync_desktops_kept).takeIf { folders.any { it.isDesktops } },
+    namedPlural(MR.plurals.filesync_special_folder_kept, folders.filter { it.role != null && it.atTop }),
+    stringResource(MR.string.filesync_desktops_kept).takeIf { folders.any { it.isDesktops && it.atTop } },
+    namedPlural(MR.plurals.filesync_top_folder_nested_kept, folders.filter { it.isTopFolder && !it.atTop }),
     namedPlural(MR.plurals.filesync_computer_desktop_kept, folders.filter { it.isComputerDesktop }),
     stringResource(MR.string.filesync_kept_rest).takeIf { restFollows },
 ).joinToString("\n\n")

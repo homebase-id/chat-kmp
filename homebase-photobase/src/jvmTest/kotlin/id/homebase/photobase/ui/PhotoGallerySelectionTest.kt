@@ -146,6 +146,19 @@ class PhotoGallerySelectionTest {
     }
 
     @Test
+    fun aPhoneFoldersToolbarMovesToTheLibraryInPlaceOfArchiving() = runComposeUiTest {
+        val actions = mutableListOf<PhotoGalleryUiAction>()
+        setContent {
+            SelectionToolbar(PhotoGallery.PhoneFolder(Uuid.random()), enabled = true, allFavorite = false, onAction = { actions += it }, onConfirm = { actions += it }, onAddToAlbum = {})
+        }
+
+        for (action in listOf("Add to favorites", "Add to album", "Move to library", "Move to bin")) onNodeWithContentDescription(action).assertExists()
+        onNodeWithContentDescription("Archive").assertDoesNotExist()
+        onNodeWithContentDescription("Move to library").performClick()
+        assertEquals(listOf<PhotoGalleryUiAction>(PhotoGalleryUiAction.MoveSelectedToTimeline), actions)
+    }
+
+    @Test
     fun moveToBinAsksFirstAndCancelKeepsTheSelection() = runComposeUiTest {
         Dispatchers.setMain(Dispatchers.Unconfined)
         val moved = mutableListOf<Uuid>()

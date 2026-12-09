@@ -57,6 +57,30 @@ class ShareClaimTest {
         assertNotNull(processor.claimPendingContent())
     }
 
+    @Test
+    fun aClaimGivesFlatStagedFilesTheirCleanedOriginalNames() = runBlocking<Unit> {
+        val staged = listOf("share_1_0.pdf", "share_1_1.dat", "share_1_2.vcf", "share_1_3.jpg")
+        staged.forEach { File(processor.resolveFilePath(it)).writeText("x") }
+        processor.writeContent(
+            SharedContentDescriptor(
+                contentType = SharedContentType.FILE,
+                fileNames = staged,
+                mimeTypes = listOf("application/pdf", "application/octet-stream", "text/vcard", "image/jpeg"),
+                originalNames = listOf("../a/Q3: plan.pdf", null, "St. John", "IMG_1.JPG"),
+            )
+        )
+
+        val claimed = assertNotNull(processor.claimPendingContent())
+
+        assertEquals(
+            listOf("share_1_0/Q3_ plan.pdf", "share_1_1.dat", "share_1_2/St. John.vcf", "share_1_3/IMG_1.JPG"),
+            claimed.fileNames,
+        )
+        assertTrue(claimed.fileNames.all { File(processor.resolveFilePath(it)).exists() })
+        processor.cleanup(claimed)
+        assertTrue(claimed.fileNames.none { File(processor.resolveFilePath(it.substringBefore('/'))).exists() })
+    }
+
     private fun exists(share: SharedContentDescriptor) = File(processor.resolveFilePath(share.fileNames.single())).exists()
 
     @Test

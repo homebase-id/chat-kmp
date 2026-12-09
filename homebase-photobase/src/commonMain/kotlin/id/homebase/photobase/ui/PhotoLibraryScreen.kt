@@ -34,6 +34,7 @@ import id.homebase.resources.photobase_albums_none
 import id.homebase.resources.photobase_albums_title
 import id.homebase.resources.photobase_album_failed
 import id.homebase.resources.photobase_library_count
+import id.homebase.resources.photobase_phone_folders_title
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -42,6 +43,7 @@ import org.jetbrains.compose.resources.stringResource
 fun PhotoLibraryScreen(viewModel: PhotoLibraryViewModel, onOpen: (PhotoGallery) -> Unit, onBack: () -> Unit) {
     val counts by viewModel.counts.collectAsStateWithLifecycle()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
+    val phoneFolders by viewModel.phoneFolders.collectAsStateWithLifecycle()
     var naming by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) { viewModel.createFailed.collect { snackbar.showSnackbar(getString(MR.string.photobase_album_failed)) } }
@@ -82,6 +84,15 @@ fun PhotoLibraryScreen(viewModel: PhotoLibraryViewModel, onOpen: (PhotoGallery) 
             }
             items(albums.orEmpty(), key = { it.id.toString() }) { album ->
                 AlbumCard(album, onOpen = { onOpen(PhotoGallery.Album(album.id)) }, modifier = Modifier.padding(8.dp))
+            }
+            if (!phoneFolders.isNullOrEmpty()) {
+                item(key = "phone", span = { GridItemSpan(maxLineSpan) }) {
+                    SettingsSectionHeader(stringResource(MR.string.photobase_phone_folders_title), Modifier.padding(start = 16.dp, top = 16.dp))
+                }
+            }
+            items(phoneFolders.orEmpty(), key = { PhotoGallery.PhoneFolder(it.id).key }) { folder ->
+                val name = folder.name.ifBlank { stringResource(MR.string.photobase_phone_folders_title) }
+                AlbumCard(folder.copy(name = name), onOpen = { onOpen(PhotoGallery.PhoneFolder(folder.id)) }, modifier = Modifier.padding(8.dp))
             }
         }
     }

@@ -191,6 +191,8 @@ fun FullScreenMediaViewer(
     uncropsTile: Boolean = false,
     // Paged inside a host's own pager (Photos), whose flight would restart in a nested one.
     insidePager: Boolean = false,
+    // False when the host draws [FullScreenMediaBars] itself, outside its pager.
+    drawsBars: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
@@ -202,7 +204,6 @@ fun FullScreenMediaViewer(
     val barsWait by rememberUpdatedState(barsHeld || !landed)
     var pressedWhileWaiting by remember { mutableStateOf(false) }
     val toggleUI = { if (!barsWait && !pressedWhileWaiting) showUI = !showUI }
-    var showMenu by remember { mutableStateOf(false) }
 
     val initialPage = remember(data) {
         data.payloads.indexOfFirst { it.key == data.selectedPayloadKey }.coerceAtLeast(0)
@@ -215,20 +216,13 @@ fun FullScreenMediaViewer(
 
     val currentPayloadKey = data.payloads.getOrNull(pagerState.currentPage)?.key ?: data.selectedPayloadKey
     val currentPayload = data.payloads.firstOrNull { it.key == currentPayloadKey }
-    fun currentImageAction(action: ((messageId: Uuid, payloadKey: String) -> Unit)?): (() -> Unit)? =
-        imageOnlyAction(currentPayload?.contentType, action?.let { act ->
-            {
-                showMenu = false
-                act(data.messageId, currentPayloadKey)
-            }
-        })
-    val copyAction = currentImageAction(onCopyImage)
+    val copyAction = imageOnlyAction(currentPayload?.contentType, onCopyImage?.let { copy -> { copy(data.messageId, currentPayloadKey) } })
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusRequester, isFocused) { if (isFocused) focusRequester.requestFocus() }
 
     val backdrop = viewerBackdrop(showUI, barsMayHide = isFocused && !closing, onBarsRevealed = { showUI = true })
 
-    BoxWithConstraints(
+    Box(
         // Deliberate divergence from the chat bubble: the bubble renders stickers transparently,
         // but the viewer keeps a solid backdrop for all media (a maximised cut-out sits on a
         // predictable surface), going black while the chrome is hidden.
@@ -251,8 +245,6 @@ fun FullScreenMediaViewer(
             // Not focusable(): on focus it scrolls a pager around the viewer to this page, cutting off a fling under way.
             .focusTarget()
     ) {
-        val maxCaptionHeight = (maxHeight * 0.15f).coerceAtLeast(60.dp)
-
         MediaPager(
             pageCount = data.payloads.size,
             modifier = Modifier.fillMaxSize().then(mediaModifier),
@@ -328,7 +320,72 @@ fun FullScreenMediaViewer(
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         }
 
-        ViewerBar(visible = showUI, waiting = barsWait, modifier = Modifier.align(Alignment.TopCenter)) {
+        if (drawsBars) FullScreenMediaBars(
+            data = data,
+            showUI = showUI,
+            waiting = barsWait,
+            page = pagerState.currentPage,
+            onPage = { scope.launch { pagerState.animateScrollToPage(it) } },
+            onDismiss = onDismiss,
+            onShare = onShare,
+            onSave = onSave,
+            onSaveSticker = onSaveSticker,
+            onSaveToVault = onSaveToVault,
+            onCopyImage = onCopyImage,
+            onDelete = onDelete,
+            onReply = onReply,
+            onNavigateToMessage = onNavigateToMessage,
+            extraActions = extraActions,
+            menuItems = menuItems,
+            actions = actions,
+            titledByDay = titledByDay,
+            animatedVisibilityScope = animatedVisibilityScope,
+        )
+    }
+}
+
+/** The viewer's top and bottom bars. A host paging whole viewers (Photos) draws them once, over its pager, so they stay put. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FullScreenMediaBars(
+    data: FullScreenOverlay.ViewMessageData,
+    showUI: Boolean,
+    // The picture is flying in or out (see [ViewerBar]).
+    waiting: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    page: Int = 0,
+    onPage: (Int) -> Unit = {},
+    onShare: ((messageId: Uuid, payloadKey: String) -> Unit)? = null,
+    onSave: ((messageId: Uuid, payloadKey: String) -> Unit)? = null,
+    onSaveSticker: (messageId: Uuid, payloadKey: String) -> Unit = { _, _ -> },
+    onSaveToVault: ((messageId: Uuid, payloadKey: String) -> Unit)? = null,
+    onCopyImage: ((messageId: Uuid, payloadKey: String) -> Unit)? = null,
+    onDelete: ((messageId: Uuid) -> Unit)? = null,
+    onReply: ((messageId: Uuid, payloadKey: String) -> Unit)? = null,
+    onNavigateToMessage: (() -> Unit)? = null,
+    extraActions: @Composable () -> Unit = {},
+    menuItems: List<ViewerMenuItem> = emptyList(),
+    actions: List<ViewerAction> = emptyList(),
+    titledByDay: Boolean = false,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+) {
+    var showMenu by remember { mutableStateOf(false) }
+    val currentPayloadKey = data.payloads.getOrNull(page)?.key ?: data.selectedPayloadKey
+    val currentPayload = data.payloads.firstOrNull { it.key == currentPayloadKey }
+    fun currentImageAction(action: ((messageId: Uuid, payloadKey: String) -> Unit)?): (() -> Unit)? =
+        imageOnlyAction(currentPayload?.contentType, action?.let { act ->
+            {
+                showMenu = false
+                act(data.messageId, currentPayloadKey)
+            }
+        })
+    val copyAction = currentImageAction(onCopyImage)
+
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val maxCaptionHeight = (maxHeight * 0.15f).coerceAtLeast(60.dp)
+
+        ViewerBar(visible = showUI, waiting = waiting, modifier = Modifier.align(Alignment.TopCenter)) {
             TopAppBar(
                 title = { ViewerTitle(data.title, data.userDate, currentPayload?.badgedQuality()?.let { stringResource(it.label) }, titledByDay) },
                 navigationIcon = {
@@ -409,7 +466,7 @@ fun FullScreenMediaViewer(
 
         ViewerBar(
             visible = showUI && hasBottomChrome(data.content, data.payloads.size, onShare != null, actions.isNotEmpty()),
-            waiting = barsWait,
+            waiting = waiting,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),
@@ -443,9 +500,9 @@ fun FullScreenMediaViewer(
                     }
                     MediaRail(
                         items = railItems,
-                        selectedIndex = pagerState.currentPage,
+                        selectedIndex = page,
                         onItemSelected = { index ->
-                            scope.launch { pagerState.animateScrollToPage(index) }
+                            onPage(index)
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) { _, index, isSelected ->

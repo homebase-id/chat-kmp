@@ -7,6 +7,7 @@ import id.homebase.api.coroutines.backgroundCpuDispatcher
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.core.startup.ForegroundSession
+import id.homebase.photobase.ui.PhotoDeviceSave
 import id.homebase.photobase.ui.PhotoShareExport
 import org.koin.core.scope.Scope
 import id.homebase.api.client.storage.StorageQuota
@@ -233,10 +234,14 @@ import id.homebase.api.client.drives.files.FileVersionTag
 import id.homebase.photobase.PhotobaseRecord
 import id.homebase.photobase.social.PhotoActionService
 import id.homebase.photobase.social.PhotoCommentsService
+import id.homebase.photobase.gallery.PhotoAlbumList
 import id.homebase.photobase.gallery.PhotoAlbumSource
 import id.homebase.photobase.gallery.PhotoAlbums
 import id.homebase.photobase.gallery.photosTagged
 import id.homebase.photobase.gallery.OpenGallery
+import id.homebase.photobase.gallery.AlbumKind
+import id.homebase.photobase.backup.PhoneFolders
+import id.homebase.photobase.gallery.ensurePhoneFolder
 import id.homebase.photobase.gallery.PhotoGalleries
 import id.homebase.photobase.backup.AssetHasher
 import id.homebase.photobase.backup.BackgroundUploaderContext
@@ -416,6 +421,7 @@ val WebDropPermissionQualifier = named("webDropPermission")
 val CirclePermissionQualifier = named("circlePermission")
 val FilesyncPermissionQualifier = named("filesyncPermission")
 val PhotobasePermissionQualifier = named("photobasePermission")
+val PhoneFoldersQualifier = named("phoneFolders")
 
 val EmailPermissionQualifier = named("emailPermission")
 
@@ -1600,6 +1606,7 @@ val appModule = module {
                 get<PhotoGalleryStore>().forget()
                 get<PhotoGalleries>().forget()
                 get<PhotoAlbumSource>().forget()
+                get<PhotoAlbumList>(PhoneFoldersQualifier).forget()
                 get<PhotoBackupEntry>().forgetDrive()
                 // Also when a 403 took the drive out of this session, or it would stay in the list every device mounts from.
                 val registry = get<DriveRegistry>()
@@ -1650,17 +1657,8 @@ val appModule = module {
             },
         )
     }
-    single<PhotoAlbumSource> {
-        PhotoAlbums(
-            store = get(),
-            record = get(),
-            mover = get(),
-            taggedOnServer = { get<DriveQueryProvider>().photosTagged(it) },
-            changes = get<EventBus>().events.newPhotoRecords(),
-            scope = get(),
-            sync = { syncPhotos() },
-        )
-    }
+    single<PhotoAlbumSource> { photoAlbums(AlbumKind.Album) }
+    single<PhotoAlbumList>(PhoneFoldersQualifier) { photoAlbums(AlbumKind.PhoneFolder) }
     single { PhotoCommentsService(get(), get(), get(), get(), get(), get(), get(), get()) }
     single { PhotoActionService(get(), get(), get(), get(), get()) }
     factory<PhotoInfoSource> {
@@ -1677,7 +1675,7 @@ val appModule = module {
     viewModel { params -> photoGalleryViewModel(params.getOrNull<PhotoGallery>() ?: PhotoGallery.Library) }
     viewModel {
         val galleries = get<PhotoGalleries>()
-        PhotoLibraryViewModel(PhotoGallery.away.map { it to galleries.of(it).days.days }, get(), writeScope = get())
+        PhotoLibraryViewModel(PhotoGallery.away.map { it to galleries.of(it).days.days }, get(), get(PhoneFoldersQualifier), writeScope = get())
     }
     viewModel(FilesyncPermissionQualifier) {
         val drives = get<DriveQueryProvider>()
@@ -1744,6 +1742,7 @@ val appModule = module {
             sharingSetup = get(),
             shareMessages = get(),
             peerSends = get(),
+            writeScope = get(),
         )
     }
     single<OpenedFileGateway> { DefaultOpenedFileGateway(get(), get(), get(), get(), get(), get(), get()) }
@@ -1865,7 +1864,8 @@ private fun Scope.photoBackupController(): PhotoBackupController {
         }
         val exports = HashedExports(backup.source, get())
         val hasher = AssetHasher(exports, get())
-        val requests = BackupRequestBuilder(get(), hasher, settings = { settings.settings.value })
+        val folders = PhoneFolders(albums = { backup.source.albums() }, ensure = get<PhotobaseRecord>()::ensurePhoneFolder)
+        val requests = BackupRequestBuilder(get(), hasher, settings = { settings.settings.value }, phoneFolders = folders)
         val outbox = OutboxBackupUploader(get(), exports, hasher, requests, get(), get(), scope)
         val uploader = backup.uploader?.invoke(BackgroundUploaderContext(outbox, requests, exports, get(), get()) { settings.settings.value.wifiOnly }) ?: outbox
         val storageQuota = get<StorageQuota>()
@@ -1891,6 +1891,7 @@ private fun Scope.photoBackupController(): PhotoBackupController {
             },
             drive = PhotosDrive,
             workDispatcher = backgroundCpuDispatcher,
+            onReset = folders::forget,
         )
     }
     val configFile = PhotobaseConfigFile(get())
@@ -1955,11 +1956,23 @@ private fun Scope.syncPhotos() {
     if (photosMounted()) runCatching { get<DriveSyncManager>().syncDrive(PhotobaseProtocol.DriveAlias) }
 }
 
+private fun Scope.photoAlbums(kind: AlbumKind) = PhotoAlbums(
+    store = get(),
+    record = get(),
+    mover = get(),
+    taggedOnServer = { get<DriveQueryProvider>().photosTagged(it) },
+    changes = get<EventBus>().events.newPhotoRecords(),
+    scope = get(),
+    sync = { syncPhotos() },
+    kind = kind,
+)
+
 /** Each gallery has its own store and day index. */
 private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryViewModel {
     val drives = get<DriveSyncManager>()
     val downloads = get<PayloadDownloadService>()
     val opened = get<PhotoGalleries>().of(gallery)
+    val deviceSave = PhotoDeviceSave(get(), get(), get())
     val index = opened.days
     return PhotoGalleryViewModel(
         source = opened.store,
@@ -1973,9 +1986,12 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         recount = index::recount,
         moveScope = get(),
         albumSource = get(),
+        phoneFolders = get(PhoneFoldersQualifier),
         comments = get(),
         actions = get(),
         photoInfo = get(),
         exportForShare = PhotoShareExport(downloads, get())::export,
+        saveToDevice = deviceSave::save,
+        discardRefused = deviceSave::discard,
     )
 }

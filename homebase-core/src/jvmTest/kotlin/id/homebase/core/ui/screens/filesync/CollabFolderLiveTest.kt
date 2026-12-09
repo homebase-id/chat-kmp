@@ -4,10 +4,8 @@ import id.homebase.api.client.HttpClientProvider
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.drives.query.DriveQueryProvider
-import id.homebase.api.client.connections.CircleShareKeyProvider
 import id.homebase.api.client.drives.shares.DriveShareProvider
 import id.homebase.api.client.drives.shares.ShareRequest
 import id.homebase.api.client.drives.upload.DriveUploadProvider
@@ -95,10 +93,7 @@ class CollabFolderLiveTest {
 
         // Tom reads them through his circles: format 3, opened by the global transit id
         useKeys(writeOnly = tomJson.obj("filesyncDrive").str("writeOnlyPrivateKeyPkcs8"))
-        val sharing = FilesyncSharing(
-            http, asTom, ConnectionNetworkProvider(http, asTom), CircleShareKeyProvider(http, asTom),
-            PeerDriveQueryProvider(http, asTom), DriveQueryProvider(http, asTom), DriveUploadProvider(http, asTom, fileOps),
-        )
+        val sharing = filesyncSharing(http, asTom, DriveUploadProvider(http, asTom, fileOps))
         val peer = PeerDriveQueryProvider(http, asTom)
         val listed = sharing.sharedBy(pippin).associate { (node, handle) -> node.nodeId to (node to handle) }
         val (folderNode, folderHandle) = listed.getValue(folderId)
