@@ -745,8 +745,7 @@ class PhotoBackupRun(
                 if (!awaitActivity(seen, room, limit = request.budget.remaining, onProgress = false)) return false
                 continue
             }
-            // Rows an earlier process left with the Outbox get their verdicts here too.
-            val waitingIsUseful = if (uploader.outlivesProcess) request.isInteractive else results.unsettled.value.isNotEmpty() || ledger.sendingCount() > 0
+            val waitingIsUseful = if (uploader.outlivesProcess) request.isInteractive else results.unsettled.value.isNotEmpty()
             if (!waitingIsUseful || !awaitActivity(seen, room)) return false
         }
     }
