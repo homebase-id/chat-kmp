@@ -20,6 +20,7 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.authorOdinId
+import id.homebase.core.session.IdentityScoped
 import id.homebase.core.settings.ThemeState
 import id.homebase.core.settings.UserPreferences
 import id.homebase.core.util.getUriHandler
@@ -178,7 +179,7 @@ internal fun WarmArticlePage(posts: List<FeedPostItem>, listState: LazyListState
 }
 
 /** Lives in the identity's session, which drops the kept page when it closes: it is signed in as that identity. */
-class KeptArticlePage
+class KeptArticlePage : IdentityScoped
 
 /** Wherever a page can be kept, so the session's end always drops it. */
 @Composable
