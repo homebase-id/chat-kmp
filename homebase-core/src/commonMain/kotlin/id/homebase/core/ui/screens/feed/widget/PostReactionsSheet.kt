@@ -82,6 +82,13 @@ internal fun PostReactionsSheet(
         onDismiss()
         onContactClick(it)
     }
+    val body: @Composable ColumnScope.(Dp) -> Unit = { inset ->
+        if (failure != null) {
+            ReactorsFailed(failure, onRetry, inset)
+        } else {
+            PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, displayNames, openProfile, inset)
+        }
+    }
     if (isExpandedLayout()) {
         FeedDialog(
             title = stringResource(MR.string.chat_reactions_title),
@@ -89,11 +96,7 @@ internal fun PostReactionsSheet(
             maxWidth = 520.dp,
             maxHeightFraction = 0.8f,
         ) {
-            if (failure != null) {
-                ReactorsFailed(failure, onRetry, horizontalInset = 16.dp)
-            } else {
-                PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, displayNames, openProfile, horizontalInset = 16.dp)
-            }
+            body(16.dp)
         }
     } else {
         ModalBottomSheet(
@@ -108,18 +111,14 @@ internal fun PostReactionsSheet(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(12.dp))
-                if (failure != null) {
-                    ReactorsFailed(failure, onRetry)
-                } else {
-                    PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, displayNames, openProfile)
-                }
+                body(0.dp)
             }
         }
     }
 }
 
 @Composable
-private fun ReactorsFailed(failure: ReactorsFailure, onRetry: () -> Unit, horizontalInset: Dp = 0.dp) {
+private fun ReactorsFailed(failure: ReactorsFailure, onRetry: () -> Unit, horizontalInset: Dp) {
     val message = when (failure.kind) {
         FailureKind.Network -> stringResource(MR.string.feed_reactors_unreachable)
         FailureKind.Server -> stringResource(MR.string.feed_reactors_busy)
