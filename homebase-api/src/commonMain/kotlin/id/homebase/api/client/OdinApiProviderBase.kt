@@ -106,12 +106,9 @@ abstract class OdinApiProviderBase(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            // IOExceptions, and connect-time transport failures that are NOT IOExceptions —
-            // Ktor CIO throws UnresolvedAddressException (an IllegalArgumentException)
-            // on DNS/offline, and the Js engine a kotlin.Error, not even an Exception, for a
-            // failed fetch. Wrap those too so every engine surfaces one typed NetworkException;
-            // anything that isn't a transport failure rethrows unchanged.
-            if (e.isTransientNetworkFailure()) throw NetworkException(e)
+            // Web fails a fetch with Error(cause = JsError); any other Error stays fatal even when an IOException caused it.
+            val transport = if (e is Error) e.cause?.isEngineTransportFailure() == true else e.isTransientNetworkFailure()
+            if (transport) throw NetworkException(e)
             throw e
         }
 

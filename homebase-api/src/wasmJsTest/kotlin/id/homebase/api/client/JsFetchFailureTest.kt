@@ -15,11 +15,11 @@ class JsFetchFailureTest {
         suspend fun ping(url: String): ApiResponse = request(block = { httpClient.get(url) }, secret = null)
     }
 
-    // Nothing listens on port 9, so the browser rejects the fetch the way it does offline.
+    // A closed high port: Chrome refuses the connection, as it does offline (low ports like 9 are blocked before connecting).
     @Test
     fun aFetchThatNeverReachesTheServer_isANetworkException() = runTest(timeout = 30.seconds) {
-        assertFailsWith<NetworkException> {
-            TestProvider(HttpClient(Js)).ping("http://127.0.0.1:9/api/v2/health/ping")
+        HttpClient(Js).use { client ->
+            assertFailsWith<NetworkException> { TestProvider(client).ping("http://127.0.0.1:59999/api/v2/health/ping") }
         }
     }
 }
