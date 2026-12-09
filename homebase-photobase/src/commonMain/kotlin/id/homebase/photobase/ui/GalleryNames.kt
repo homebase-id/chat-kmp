@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PhotoAlbum
 import androidx.compose.material.icons.outlined.Schedule
 import id.homebase.core.ui.assets.HomebaseIcons
@@ -22,6 +23,8 @@ import id.homebase.resources.photobase_favorites_empty_state
 import id.homebase.resources.photobase_favorites_title
 import id.homebase.resources.photobase_gallery_empty
 import id.homebase.resources.photobase_label
+import id.homebase.resources.photobase_phone_folder_empty_state
+import id.homebase.resources.photobase_phone_folders_title
 import id.homebase.resources.photobase_recently_added_empty_state
 import id.homebase.resources.photobase_recently_added_title
 import org.jetbrains.compose.resources.StringResource
@@ -39,4 +42,5 @@ internal val PhotoGallery.look: GalleryLook
         PhotoGallery.RecentlyAdded -> GalleryLook(MR.string.photobase_recently_added_title, MR.string.photobase_recently_added_empty_state, Icons.Outlined.Schedule)
         // Its own name, once the albums are read.
         is PhotoGallery.Album -> GalleryLook(MR.string.photobase_album_title, MR.string.photobase_album_empty_state, Icons.Outlined.PhotoAlbum)
+        is PhotoGallery.PhoneFolder -> GalleryLook(MR.string.photobase_phone_folders_title, MR.string.photobase_phone_folder_empty_state, Icons.Outlined.PhoneAndroid)
     }

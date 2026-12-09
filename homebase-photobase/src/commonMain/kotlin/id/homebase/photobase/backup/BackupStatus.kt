@@ -56,6 +56,8 @@ data class BackupStatus(
     val backgroundRefreshOff: Boolean = false,
     val working: List<BackupWork> = emptyList(),
     val heldVideos: HeldVideos? = null,
+    /** When the first pending photo is tried again, while all a background run would take wait for that. */
+    val retryAtMs: Long? = null,
 ) {
     private val preparingCount: Long
         get() = working.count { it.stage == BackupWorkStage.Preparing }.toLong()
@@ -94,6 +96,8 @@ sealed class BackupPhase(val indicator: BackupIndicator) {
     data class Failing(val count: Long) : BackupPhase(BackupIndicator.NeedsAttention)
 
     data object UpToDate : BackupPhase(BackupIndicator.UpToDate)
+
+    data class Retrying(val atMs: Long) : BackupPhase(BackupIndicator.Waiting)
 
     data class VideosHeld(val need: HeldVideos) : BackupPhase(BackupIndicator.Paused)
 
@@ -134,6 +138,7 @@ fun backupPhaseOf(status: BackupStatus, backupEnabled: Boolean): BackupPhase {
         status.isAllBackedUp -> BackupPhase.UpToDate
         status.pendingCount > 0 && status.heldVideos != null -> BackupPhase.VideosHeld(status.heldVideos)
         status.pendingCount > 0 && status.backgroundRefreshOff -> BackupPhase.BackgroundRefreshOff
+        status.pendingCount > 0 && status.retryAtMs != null -> BackupPhase.Retrying(status.retryAtMs)
         else -> BackupPhase.Waiting
     }
 }

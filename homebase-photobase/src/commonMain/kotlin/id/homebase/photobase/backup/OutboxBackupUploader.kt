@@ -102,7 +102,8 @@ class OutboxBackupUploader(
         val part = exported.parts.single()
         val options = requests.options()
         if (!options.originalVideo && !hasher.matches(exported, part, expectedDigest)) return HandOffResult.ChangedUnderUs
-        val metadata = photoMetadata(uniqueId, PhotobaseProtocol.VideoDataType, row.createdAt, PhotoContent.of(metadataReader.video(part.path), exported.facts))
+        val content = PhotoContent.of(metadataReader.video(part.path), exported.facts)
+        val metadata = photoMetadata(uniqueId, PhotobaseProtocol.VideoDataType, row.createdAt, content, folder = requests.folderOf(row))
         return try {
             upload(uniqueId, exported, expectedDigest, metadata, options, untouched = false)
         } catch (e: VideoCompressionFailedException) {

@@ -70,6 +70,8 @@ class PhotoGalleryItemTest {
         assertEquals(9_000, item.changedAtMs)
         assertEquals(3_200, item.storedBytes)
         assertEquals(true, item.archived)
+        assertEquals(true, galleryTestFile(1).at(ArchivalStatus(11)).toGalleryItem()!!.archived, "archived from a phone folder")
+        assertEquals(false, galleryTestFile(1).at(ArchivalStatus(10)).toGalleryItem()!!.archived)
         assertNull(galleryTestFile(1).toGalleryItem()!!.storedBytes, "nothing written: unknown, not 0 bytes")
     }
 

@@ -1,12 +1,12 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.client.ClientException
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.ServerException
 import id.homebase.api.client.UnauthorizedException
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.connections.CircleShareKeyProvider
-import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.ServerFile
@@ -16,9 +16,7 @@ import id.homebase.api.client.drives.files.AppFileMetaData
 import id.homebase.api.client.drives.files.FileMetadata
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.PayloadHash
-import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
-import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.client.drives.files.SecurityGroupType
@@ -62,15 +60,19 @@ import id.homebase.api.client.eventbus.EventBus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -103,6 +105,20 @@ class FilesyncSharingTest {
     }
 
     private val sharedPages = ConcurrentLinkedQueue<String>()
+    // The circles a "does it share anything" query finds nothing for; every other circle shares something.
+    @Volatile private var nothingSharedWith = emptySet<Uuid>()
+    @Volatile private var withdrawsRefusedFor = emptySet<Uuid>()
+    @Volatile private var withdrawsTheServerFailsOn = emptySet<Uuid>()
+    private val sharesAnythingFailures = AtomicInteger()
+    @Volatile private var sharesAnythingFailsWith = io.ktor.http.HttpStatusCode.InternalServerError
+    private val pageReadFailures = AtomicInteger()
+
+    // The one circle a "does it share anything" query asks about: one record, shared with one circle.
+    private suspend fun Call.sharesAnythingAsked(): Uuid? {
+        val query = (decryptedOrNull(this) as? JsonObject)?.takeIf { asFilesync } ?: return null
+        if (query["resultOptionsRequest"]?.jsonObject?.get("maxRecords")?.jsonPrimitive?.int != 1) return null
+        return (query["queryParams"]?.jsonObject?.get("sharedWith") as? JsonArray)?.singleOrNull()?.let { Uuid.parse(it.jsonPrimitive.content) }
+    }
 
     private fun sharedFile(
         name: String,
@@ -165,7 +181,6 @@ class FilesyncSharingTest {
     private var updatesRefusedFor = emptySet<Uuid>()
     private var groupDisabled = false
     private var groupName = "Hiking"
-    private var groupMembers = listOf("merry.test", "sam.test")
     // A second group, when a test needs one: whether its circle grants Write.
     private val otherGroup = Uuid.random()
     @Volatile private var otherGroupWrites: Boolean? = null
@@ -241,13 +256,26 @@ class FilesyncSharingTest {
             path.endsWith("/share-key") && request.method == HttpMethod.Get -> """{"appKeyLockedShareKey":${storedShareKey?.let { "\"$it\"" } ?: "null"}}"""
             path.endsWith("/share-key") -> "{}".also { storedShareKey = decrypted(call, filesyncSecret).jsonObject["appKeyLockedShareKey"]!!.jsonPrimitive.content }
             path.endsWith("/share-key/members") || path.endsWith("/shares") -> "{}"
-            "/shares/" in path && request.method == HttpMethod.Delete -> "{}"
+            "/shares/" in path && request.method == HttpMethod.Delete ->
+                if (withdrawsRefusedFor.any { "/files/$it/" in path }) return@MockEngine respond("""{"title":"refused","errorCode":"argumentError"}""", io.ktor.http.HttpStatusCode.BadRequest, json)
+                else if (withdrawsTheServerFailsOn.any { "/files/$it/" in path }) return@MockEngine respond("""{"title":"down"}""", io.ktor.http.HttpStatusCode.InternalServerError, json)
+                else "{}"
             path.endsWith("/circles/with-members") -> {
                 circlesRead.complete(Unit)
                 if (filesyncRefused && call.asFilesync) return@MockEngine respond("""{"title":"Unauthorized"}""", io.ktor.http.HttpStatusCode.Unauthorized, json)
                 circles.also { afterCirclesRead?.let { change -> afterCirclesRead = null; change() } }
             }
-            path.endsWith("/query-batch") -> sharedPages.poll() ?: """{"searchResults":[],"hasMoreRows":false}"""
+            path.endsWith("/query-batch") -> {
+                val circle = call.sharesAnythingAsked()
+                when {
+                    circle == null ->
+                        if (pageReadFailures.getAndDecrement() > 0) return@MockEngine respond("""{"title":"down"}""", io.ktor.http.HttpStatusCode.InternalServerError, json)
+                        else sharedPages.poll() ?: NO_FILES
+                    sharesAnythingFailures.getAndDecrement() > 0 -> return@MockEngine respond("""{"title":"failed"}""", sharesAnythingFailsWith, json)
+                    circle in nothingSharedWith -> NO_FILES
+                    else -> """{"searchResults":[${sharedFile("any.txt", null, "read")}],"hasMoreRows":false}"""
+                }
+            }
             path.endsWith("/files") -> """{"fileId":"${Uuid.random()}","driveId":"${SystemDriveConstants.transientTempDrive.alias}","newVersionTag":"${Uuid.random()}"}"""
             // Only a marker's in-place update is expected; any other PATCH falls through to "unexpected".
             request.method == HttpMethod.Patch && path.substringAfterLast('/').let { id -> markerFileIds.any { it.toString() == id } } ->
@@ -265,24 +293,10 @@ class FilesyncSharingTest {
     private val http = HttpClient(engine)
     private val upload = DriveUploadProvider(http, appCredentials, NoFiles)
 
-    private val sharing = FilesyncSharing(
-        http, appCredentials,
-        ConnectionNetworkProvider(http, appCredentials), CircleShareKeyProvider(http, appCredentials),
-        PeerDriveQueryProvider(http, appCredentials), DriveQueryProvider(http, appCredentials),
-        upload,
-    )
-
-    // Never the machine's real secure storage: a dev app's Filesync sign-in lives there.
-    private val stored = mutableMapOf<String, String>()
+    private val sharing = filesyncSharing(http, appCredentials, upload)
 
     @BeforeTest
-    fun keepTheSignInInMemory() {
-        FilesyncSession.store = object : FilesyncSession.Store {
-            override fun get(key: String) = stored[key]
-            override fun put(key: String, value: String) { stored[key] = value }
-            override fun remove(key: String) { stored.remove(key) }
-        }
-    }
+    fun keepTheSignInInMemory() = keepFilesyncSignInInMemory()
 
     @BeforeTest
     fun signIn() = runBlocking {
@@ -330,6 +344,8 @@ class FilesyncSharingTest {
         body["circleId"]!!.jsonPrimitive.content to body["odinId"]!!.jsonPrimitive.content
     }
 
+    private suspend fun additions() = calls.filter { it.path.endsWith("/add-many") }.map { it.addedTo() }
+
     private suspend fun revocations() = calls.filter { it.path.endsWith("/revoke") }.map { it.revoked() }
 
     @Test
@@ -338,11 +354,13 @@ class FilesyncSharingTest {
 
         assertEquals(listOf(merry), sharing.setGroupMembers(hiking, listOf(sam, merry)))
 
-        val added = calls.filter { it.path.endsWith("/add-many") }.map { it.addedTo() }
+        val added = additions()
         assertEquals(listOf(recipientsCircle.toString() to listOf("merry.test"), groupCircle.toString() to listOf("merry.test")), added)
         val sealed = decrypted(calls.single { it.path.endsWith("/share-key/members") }, filesyncSecret).jsonObject["members"]!!.jsonArray
         assertEquals(listOf("merry.test"), sealed.map { it.jsonObject["odinId"]!!.jsonPrimitive.content })
         assertTrue(calls.none { it.path.endsWith("/revoke") })
+        // Whatever the group may edit, the newcomer may through its circle: no shares to read.
+        assertTrue(calls.none { it.path.endsWith("/query-batch") })
     }
 
     @Test
@@ -360,7 +378,7 @@ class FilesyncSharingTest {
 
         assertEquals(listOf(merry, pippin), sharing.setGroupMembers(hiking, listOf(sam, merry, pippin)))
 
-        assertTrue(calls.filter { it.path.endsWith("/add-many") }.all { it.addedTo().second == listOf("merry.test", "pippin.test") })
+        assertTrue(additions().all { it.second == listOf("merry.test", "pippin.test") })
         val sealed = decrypted(calls.single { it.path.endsWith("/share-key/members") }, filesyncSecret).jsonObject["members"]!!.jsonArray
         assertEquals(listOf("merry.test"), sealed.map { it.jsonObject["odinId"]!!.jsonPrimitive.content })
     }
@@ -386,12 +404,12 @@ class FilesyncSharingTest {
     fun anEditShareLetsSamWriteThroughTheEditorsCircleAndAViewShareDoesnt() = runTest {
         ceiling = true
         sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null)
-        assertTrue(calls.filter { it.path.endsWith("/add-many") }.none { it.addedTo().first == editorsCircle.toString() })
+        assertTrue(additions().none { it.first == editorsCircle.toString() })
 
         sharing.share(listOf(file), toSam, FilesyncAccess.Edit, expiresAt = null)
 
         assertEquals(setOf("sam.test"), editors)
-        assertEquals(editorsCircle.toString() to listOf("sam.test"), calls.filter { it.path.endsWith("/add-many") }.last().addedTo())
+        assertEquals(editorsCircle.toString() to listOf("sam.test"), additions().last())
         val created = calls.filter { it.path.endsWith("/circles/create") }.map { decrypted(it, filesyncSecret).jsonObject }
             .single { it["slug"]!!.jsonPrimitive.content == FilesyncProtocol.EditorsCircleSlug }
         val granted = created["driveGrants"]!!.jsonArray.single().jsonObject["permissionedDrive"]!!.jsonObject["permission"]!!
@@ -472,14 +490,14 @@ class FilesyncSharingTest {
         val other = otherGroupWrites?.let { """{"circle":{"id":"$otherGroup","name":"Climbing","slug":"gfedcba9876543","appId":"$appId","driveGrants":${grant(it)}},"members":["pippin.test"]},""" }.orEmpty()
         circles = """[
             {"circle":{"id":"$samsCircle","name":"sam.test","designation":"individual","appId":"$appId"},"members":["sam.test"]},
-            {"circle":{"id":"$groupCircle","name":"$groupName","slug":"g0123456789abc","disabled":$groupDisabled,"appId":"$appId","driveGrants":${grant(groupWrites)}},"members":[${groupMembers.joinToString { "\"$it\"" }}]},
+            {"circle":{"id":"$groupCircle","name":"$groupName","slug":"g0123456789abc","disabled":$groupDisabled,"appId":"$appId","driveGrants":${grant(groupWrites)}},"members":["merry.test","sam.test"]},
             $other
             {"circle":{"id":"$editorsCircle","name":"Filesync editors","slug":"${FilesyncProtocol.EditorsCircleSlug}","appId":"$appId"},"members":[${members.joinToString { "\"$it\"" }}]}
         ]"""
     }
 
     @Test
-    fun anEditShareWithAGroupGivesItsCircleWriteBeforeItsRows() = runTest {
+    fun anEditShareWithAGroupGivesItsCircleWriteBeforeItsRowsAndMakesNoOneAnEditor() = runTest {
         ceiling = true
         editorsAre()
 
@@ -487,7 +505,7 @@ class FilesyncSharingTest {
         sharing.share(listOf(file), hikingBoth, FilesyncAccess.Edit, expiresAt = null)
 
         assertEquals(listOf(viewGrant + DrivePermission.Write), groupGrants())
-        assertEquals(setOf("merry.test", "sam.test"), editors)
+        assertTrue(additions().none { it.first == editorsCircle.toString() })
     }
 
     @Test
@@ -499,14 +517,13 @@ class FilesyncSharingTest {
         assertFails { sharing.share(listOf(file), hikingBoth, FilesyncAccess.Edit, expiresAt = null) }
 
         assertEquals(listOf(viewGrant + DrivePermission.Write, viewGrant), groupGrants())
-        assertEquals(emptySet(), editors)
     }
 
     @Test
     fun aViewShareReplacingAGroupsEditTakesItsCirclesWriteOnceTheRowsAreDown() = runTest {
         ceiling = true
         groupWrites = true
-        editorsAre("merry.test", "sam.test")
+        editorsAre()
         sharedPages += """{"searchResults":[${sharedFile("map.png", groupCircle, "read")}],"hasMoreRows":false}"""
 
         sharing.share(listOf(file), hikingBoth, FilesyncAccess.View, expiresAt = null)
@@ -514,7 +531,6 @@ class FilesyncSharingTest {
         assertEquals(listOf(viewGrant), groupGrants())
         // A member's computer that still read the rows at Edit sends its next file with them: refused once Write is gone.
         assertTrue(calls.indexOfFirst { it.path.endsWith("/shares") } < calls.indexOfFirst { it.path.endsWith("/definitions/update") })
-        assertEquals(emptySet(), editors)
     }
 
     @Test
@@ -527,7 +543,7 @@ class FilesyncSharingTest {
 
         calls.clear()
         groupWrites = true
-        editorsAre("merry.test", "sam.test")
+        editorsAre()
         sharedPages += """{"searchResults":[${sharedFile("map.png", groupCircle, "readWrite")}],"hasMoreRows":false}"""
         sharing.syncEditors()
         assertEquals(emptyList(), groupGrants())
@@ -552,7 +568,6 @@ class FilesyncSharingTest {
         calls.clear()
         val e = assertFailsWith<FilesyncSharingException.GroupGone> { sharing.share(listOf(file), hikingBoth, FilesyncAccess.Edit, expiresAt = null) }
         assertEquals(groupCircle, e.circleId)
-        assertTrue(calls.none { it.path.endsWith("/add-many") && it.addedTo().first == editorsCircle.toString() }, "no one becomes an editor for rows that are refused")
         assertEquals(emptyList(), groupGrants())
     }
 
@@ -595,21 +610,22 @@ class FilesyncSharingTest {
     }
 
     @Test
-    fun someoneWhoLeftTheGroupSinceTheScreenReadItDoesNotBecomeAnEditor() = runTest {
-        ceiling = true
-        groupMembers = listOf("sam.test")
-        editorsAre()
+    fun membersAnEarlierVersionMadeEditorsForAGroupLeaveTheEditorsAndTheGroupKeepsItsWrite() = runTest {
+        groupWrites = true
+        editorsAre("merry.test", "sam.test")
+        sharedPages += """{"searchResults":[${sharedFile("map.png", groupCircle, "readWrite")}],"hasMoreRows":false}"""
 
-        sharing.share(listOf(file), hikingBoth, FilesyncAccess.Edit, expiresAt = null)
+        sharing.syncEditors()
 
-        assertEquals(setOf("sam.test"), editors)
+        assertEquals(setOf("merry.test", "sam.test"), revocations().map { it.second }.toSet())
+        assertEquals(emptyList(), groupGrants())
     }
 
     @Test
     fun aViewShareLeavesTheGroupItsWriteWhileAnotherOfItsSharesIsStillEdit() = runTest {
         ceiling = true
         groupWrites = true
-        editorsAre("merry.test", "sam.test")
+        editorsAre()
         // The Edit row is on the second page: the check reads on until every group with Write is accounted for.
         sharedPages += """{"searchResults":[${sharedFile("plan.pdf", groupCircle, "read")}],"cursorState":"next","hasMoreRows":true}"""
         sharedPages += """{"searchResults":[${sharedFile("map.png", groupCircle, "readWrite")}],"hasMoreRows":false}"""
@@ -617,7 +633,6 @@ class FilesyncSharingTest {
         sharing.share(listOf(file), hikingBoth, FilesyncAccess.View, expiresAt = null)
 
         assertEquals(emptyList(), groupGrants())
-        assertEquals(setOf("merry.test", "sam.test"), editors)
     }
 
     @Test
@@ -635,13 +650,12 @@ class FilesyncSharingTest {
     fun aViewShareThatFailsStillTakesTheWriteItsRowsNoLongerAsk() = runTest {
         ceiling = true
         groupWrites = true
-        editorsAre("merry.test", "sam.test")
+        editorsAre()
         rowsRefused = true
 
         assertFails { sharing.share(listOf(file), hikingBoth, FilesyncAccess.View, expiresAt = null) }
 
         assertEquals(listOf(viewGrant), groupGrants())
-        assertEquals(emptySet(), editors)
     }
 
     @Test
@@ -652,7 +666,7 @@ class FilesyncSharingTest {
         sharing.renew(file, hikingBoth, FilesyncAccess.Edit, expiresAt = null)
 
         assertEquals(listOf(viewGrant + DrivePermission.Write), groupGrants())
-        assertEquals(setOf("merry.test", "sam.test"), editors)
+        assertEquals(emptySet(), editors)
     }
 
     @Test
@@ -667,16 +681,17 @@ class FilesyncSharingTest {
     }
 
     @Test
-    fun theEditorsAreThePeopleALiveEditShareReachesThroughAGroupToo() = runTest {
-        editorsAre("sam.test", "pippin.test")
-        sharedPages += """{"searchResults":[${sharedFile("plan.pdf", samsCircle, "read")}],"cursorState":"next","hasMoreRows":true}"""
+    fun theEditorsAreThePeopleALiveEditShareReachesOnTheirOwn() = runTest {
+        editorsAre("pippin.test")
+        sharedPages += """{"searchResults":[${sharedFile("plan.pdf", samsCircle, "readWrite")}],"cursorState":"next","hasMoreRows":true}"""
         sharedPages += """{"searchResults":[${sharedFile("map.png", groupCircle, "readWrite")}],"hasMoreRows":false}"""
 
         sharing.syncEditors()
 
         val asked = decrypted(calls.first { it.path.endsWith("/query-batch") }, filesyncSecret).jsonObject["queryParams"]!!.jsonObject
         assertEquals(setOf(samsCircle.toString(), groupCircle.toString()), asked["sharedWith"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet())
-        assertEquals(listOf(editorsCircle.toString() to listOf("merry.test")), calls.filter { it.path.endsWith("/add-many") }.map { it.addedTo() })
+        // Sam has his own Edit share; Merry, only the group's.
+        assertEquals(listOf(editorsCircle.toString() to listOf("sam.test")), additions())
         assertEquals(listOf(editorsCircle.toString() to "pippin.test"), revocations())
         // A group found with an Edit row and no Write (another device took it) gets it back.
         assertEquals(listOf(viewGrant + DrivePermission.Write), groupGrants())
@@ -815,8 +830,9 @@ class FilesyncSharingTest {
         assertTrue(asked.all { q -> q["queryParams"]!!.jsonObject["sharedWith"]!!.jsonArray.map { it.jsonPrimitive.content } == listOf(samsCircle.toString()) })
         assertTrue(asked.all { it["resultOptionsRequest"]!!.jsonObject["includeShares"]!!.jsonPrimitive.content.toBoolean() })
         assertEquals("next", asked[1]["resultOptionsRequest"]!!.jsonObject["cursorState"]!!.jsonPrimitive.content)
-        // Shared folders are listed too, and nothing in Recently deleted.
+        // Shared folders are listed too, and nothing in Recently deleted or deleted for good.
         val params = asked.first()["queryParams"]!!.jsonObject
+        assertEquals(listOf("active"), params["fileState"]!!.jsonArray.map { it.jsonPrimitive.content })
         assertEquals(setOf(FilesyncProtocol.FolderFileType, FilesyncProtocol.FileFileType), params["fileType"]!!.jsonArray.map { it.jsonPrimitive.int }.toSet())
         assertEquals(FilesyncStatus.Live.archivalStatus.toSet(), params["archivalStatus"]!!.jsonArray.map { it.jsonPrimitive.int }.toSet())
     }
@@ -1320,6 +1336,256 @@ class FilesyncSharingTest {
         assertEquals(FilesyncSharing.markerId(frodo, sam), FilesyncSharing.markerId(OdinId("Frodo.Test"), sam))
         assertTrue(FilesyncSharing.markerId(frodo, sam) != FilesyncSharing.markerId(sam, frodo))
         assertEquals(14, FilesyncSharing.individualSlug(sam).length)
+    }
+
+    @Test
+    fun stoppingSharingWithSamEndsEveryShareOfHisAndKeepsHisCircle() = runTest {
+        val plan = Uuid.random()
+        val binned = Uuid.random()
+        sharedPages += """{"searchResults":[${sharedFile("plan.pdf", samsCircle, "read", fileId = plan)},${sharedFile("old.pdf", samsCircle, "read", fileId = binned)}],"hasMoreRows":false}"""
+
+        sharing.stopSharingWith(toSam)
+
+        assertEquals(
+            setOf("/files/$plan/shares/$samsCircle", "/files/$binned/shares/$samsCircle"),
+            calls.filter { it.request.method == HttpMethod.Delete }.map { it.path.substringAfter(FilesyncProtocol.DriveAlias.toString()) }.toSet(),
+        )
+        val query = decrypted(calls.first { it.path.endsWith("/query-batch") }, filesyncSecret).jsonObject
+        assertEquals("createdDate", query["resultOptionsRequest"]!!.jsonObject["sorting"]!!.jsonPrimitive.content, "by change date, the server leaves out a share just written")
+        val asked = query["queryParams"]!!.jsonObject
+        assertEquals(samsCircle.toString(), asked["sharedWith"]!!.jsonArray.single().jsonPrimitive.content)
+        assertTrue(asked["archivalStatus"].let { it == null || it is JsonNull }, "what's in Recently deleted stops being shared too")
+        assertTrue(calls.none { "/connections/circles/delete" in it.path })
+    }
+
+    @Test
+    fun sharesWrittenWhileItStopsAreEndedInLaterPasses() = runTest {
+        val ids = List(3) { Uuid.random() }
+        ids.forEach { sharedPages += """{"searchResults":[${sharedFile("f.pdf", samsCircle, "read", fileId = it)}],"hasMoreRows":false}""" }
+
+        sharing.stopSharingWith(toSam)
+
+        assertEquals(
+            ids.map { "/files/$it/shares/$samsCircle" },
+            calls.filter { it.request.method == HttpMethod.Delete }.map { it.path.substringAfter(FilesyncProtocol.DriveAlias.toString()) },
+            "the third pass's withdrawal counts: the read after it finds nothing",
+        )
+    }
+
+    @Test
+    fun aShareThatCantBeEndedFailsTheStopButTheRestEndsAndSoDoesItsWrite() = runTest {
+        ceiling = true
+        editorsAre("sam.test")
+        val edited = Uuid.random()
+        val stuck = Uuid.random()
+        val stuckRow = sharedFile("stuck.pdf", samsCircle, "read", fileId = stuck)
+        // The stuck share first, the Edit share past the few ended at a time with it.
+        val between = List(7) { sharedFile("f.pdf", samsCircle, "read") }
+        sharedPages += """{"searchResults":[${(listOf(stuckRow) + between + sharedFile("plan.pdf", samsCircle, "readWrite", fileId = edited)).joinToString(",")}],"hasMoreRows":false}"""
+        // Every later read, the editors' check's too, finds only the stuck share.
+        repeat(4) { sharedPages += """{"searchResults":[$stuckRow],"hasMoreRows":false}""" }
+        withdrawsRefusedFor = setOf(stuck)
+
+        assertFailsWith<ClientException> { sharing.stopSharingWith(toSam) }
+
+        assertTrue(calls.any { it.request.method == HttpMethod.Delete && "/files/$edited/" in it.path }, "the share after the stuck one was still ended")
+        assertEquals(emptySet(), editors, "his Edit share is gone, so he isn't an editor")
+    }
+
+    @Test
+    fun aStopNoneOfWhoseFirstFewGoThroughEndsThereAndLeavesTheRowsAfterUntried() = runTest {
+        val ids = List(9) { Uuid.random() }
+        sharedPages += """{"searchResults":[${ids.joinToString(",") { sharedFile("f.pdf", samsCircle, "read", fileId = it) }}],"hasMoreRows":false}"""
+        withdrawsTheServerFailsOn = ids.take(8).toSet()
+
+        assertFailsWith<ServerException> { sharing.stopSharingWith(toSam) }
+
+        val tried = calls.filter { it.request.method == HttpMethod.Delete }
+        assertEquals(4, tried.count { "/files/${ids.first()}/" in it.path }, "tried and retried")
+        assertTrue(tried.none { "/files/${ids.last()}/" in it.path }, "the next few at a time would each wait as long to fail")
+    }
+
+    @Test
+    fun aShareRefusedBecauseItsFileWentMeanwhileDoesNotFailTheStop() = runTest {
+        val gone = Uuid.random()
+        sharedPages += """{"searchResults":[${sharedFile("gone.pdf", samsCircle, "read", fileId = gone)}],"hasMoreRows":false}"""
+        withdrawsRefusedFor = setOf(gone)
+
+        sharing.stopSharingWith(toSam)
+
+        assertEquals(1, calls.count { it.request.method == HttpMethod.Delete }, "the read after it found nothing left")
+    }
+
+    @Test
+    fun sharesThatKeepBeingWrittenFailTheStopAfterItsLastPass() = runTest {
+        repeat(4) { sharedPages += """{"searchResults":[${sharedFile("f.pdf", samsCircle, "read")}],"hasMoreRows":false}""" }
+
+        assertFailsWith<IllegalStateException> { sharing.stopSharingWith(toSam) }
+
+        assertEquals(3, calls.count { it.request.method == HttpMethod.Delete })
+    }
+
+    @Test
+    fun aReadOfWhatIsSharedThatFailsOnceIsAskedAgain() = runTest {
+        sharedPages += """{"searchResults":[${sharedFile("f.pdf", samsCircle, "read")}],"hasMoreRows":false}"""
+        pageReadFailures.set(1)
+
+        sharing.stopSharingWith(toSam)
+
+        assertEquals(1, calls.count { it.request.method == HttpMethod.Delete })
+    }
+
+    @Test
+    fun stoppingWithSomeoneWhoseCircleIsNotFoundFailsAndDoesNotSayItStopped() = runTest {
+        assertFailsWith<IllegalStateException> { sharing.stopSharingWith(FilesyncAudience.Person(OdinId("nobody.test"))) }
+        assertTrue(calls.none { it.request.method == HttpMethod.Delete })
+    }
+
+    @Test
+    fun oneFailedAnswerDoesNotHideEveryoneSharedWithNow() = runTest {
+        sharesAnythingFailures.set(1)
+        assertEquals(listOf<FilesyncAudience>(toSam), sharing.sharedWithNow())
+    }
+
+    @Test
+    fun someoneWhoseAnswerNeverComesStaysListed() = runTest {
+        nothingSharedWith = setOf(samsCircle)
+        sharesAnythingFailures.set(4)
+        assertEquals(listOf<FilesyncAudience>(toSam), sharing.sharedWithNow())
+    }
+
+    @Test
+    fun aRefusedSignInIsNotTakenForSomeoneSharedWith() = runTest {
+        sharesAnythingFailsWith = io.ktor.http.HttpStatusCode.Unauthorized
+        sharesAnythingFailures.set(1)
+        assertFailsWith<UnauthorizedException> { sharing.sharedWithNow() }
+    }
+
+    @Test
+    fun someoneNothingIsSharedWithIsNotAmongThoseSharedWithNowButCanStillBePicked() = runTest {
+        nothingSharedWith = setOf(samsCircle)
+        assertEquals(emptyList(), sharing.sharedWithNow())
+        assertEquals(listOf<FilesyncAudience>(toSam), sharing.audiences(), "the share sheet lists them as before")
+
+        nothingSharedWith = emptySet()
+        assertEquals(listOf<FilesyncAudience>(toSam), sharing.sharedWithNow())
+        val query = calls.last { it.path.endsWith("/query-batch") }.let { decrypted(it, filesyncSecret) }.jsonObject
+        assertEquals("createdDate", query["resultOptionsRequest"]!!.jsonObject["sorting"]!!.jsonPrimitive.content)
+        val asked = query["queryParams"]!!.jsonObject
+        assertTrue(asked["archivalStatus"].let { it == null || it is JsonNull }, "a share on something in Recently deleted counts: restored, it's shared again")
+    }
+
+    // The screen's side of it, over the same server.
+    @Volatile private var shown = FilesyncSharingState()
+    private val events = Channel<FilesyncUiEvent>(Channel.UNLIMITED)
+
+    private fun TestScope.controller() = FilesyncSharingController(
+        backgroundScope, sharing,
+        object : FilesyncSharingSteps {
+            override suspend fun restore() = true
+            override suspend fun signInUrl(onDone: suspend (Boolean) -> Unit) = error("nothing here signs in")
+            override suspend fun permission(): FilesyncSharingPermission? = null
+        },
+        handles = { emptyMap() },
+        listFolders = { FilesyncNodes(emptyMap(), emptyMap()) },
+        tell = { _, _ -> emptyList() },
+        writeScope = backgroundScope,
+        state = { shown },
+        update = { change -> shown = change(shown) },
+        send = events::send,
+    )
+
+    // In real time: the server answers on its own threads.
+    private suspend fun nextEvent() = withContext(Dispatchers.Default) { withTimeout(5_000) { events.receive() } }
+    private suspend fun until(what: String, reached: () -> Boolean) =
+        withContext(Dispatchers.Default) { assertTrue(withTimeoutOrNull(5_000) { while (!reached()) delay(10) } != null, what) }
+
+    private fun sharedWithSam(name: String, node: Uuid = Uuid.random(), file: Uuid = Uuid.random()) =
+        """{"searchResults":[${sharedFile(name, samsCircle, "read", uniqueId = node, fileId = file)}],"hasMoreRows":false}"""
+
+    @Test
+    fun stopSharingFromTheirViewIsBusyBeforeItRunsThenClosesTheViewAndSaysSo() = runTest {
+        shown = FilesyncSharingState(on = true, recipient = toSam, recipientFiles = emptyList(), sharedWithNow = listOf(toSam))
+        sharedPages += sharedWithSam("plan.pdf")
+        nothingSharedWith = setOf(samsCircle)
+        val controller = controller()
+
+        controller.stopSharingAll()
+        assertEquals(toSam.id, shown.stoppingAll, "before any of it has run")
+        controller.stopSharingAll()
+
+        assertEquals<FilesyncUiEvent>(FilesyncUiEvent.StoppedSharing(toSam), nextEvent())
+        assertNull(shown.recipient, "their view is closed")
+        until("it's no longer busy and they're no longer listed") { shown.stoppingAll == null && shown.sharedWithNow.isEmpty() }
+        assertEquals(1, calls.count { it.request.method == HttpMethod.Delete }, "the second press started nothing")
+        assertNull(events.tryReceive().getOrNull())
+    }
+
+    @Test
+    fun aStopThatFailsSaysSoAndShowsWhatIsStillShared() = runTest {
+        shown = FilesyncSharingState(on = true, recipient = toSam, recipientFiles = emptyList())
+        val stuck = Uuid.random()
+        // Every read, the view's after it too, finds the share that can't be ended.
+        repeat(8) { sharedPages += sharedWithSam("stuck.pdf", file = stuck) }
+        withdrawsRefusedFor = setOf(stuck)
+
+        controller().stopSharingAll()
+
+        assertEquals(FilesyncError.StopAllFailed, (nextEvent() as FilesyncUiEvent.Error).error)
+        assertEquals(toSam, shown.recipient, "the view stays")
+        until("the view lists what's left") { shown.stoppingAll == null && shown.recipientFiles?.map { it.node.name } == listOf("stuck.pdf") }
+    }
+
+    @Test
+    fun aShareWithThoseBeingStoppedStartsNothingAndOneWithSomeoneElseDoes() = runTest {
+        val asked = FilesyncSharingState(on = true, shareWith = listOf(moved), stoppingAll = toSam.id)
+        shown = asked
+        val controller = controller()
+
+        controller.share(toSam, FilesyncAccess.View, FilesyncExpiry.Never, "")
+        assertEquals(asked, shown)
+
+        controller.share(hikingBoth, FilesyncAccess.View, FilesyncExpiry.Never, "")
+        assertTrue(shown.sending)
+    }
+
+    @Test
+    fun stoppingOneFileTakesItOutOfTheListItWasStoppedIn() = runTest {
+        val node = Uuid.random()
+        val file = Uuid.random()
+        repeat(2) { sharedPages += sharedWithSam("plan.pdf", node, file) }
+        shown = FilesyncSharingState(on = true)
+        val controller = controller()
+        controller.openRecipient(toSam)
+        until("their files are listed") { shown.recipientFiles?.size == 1 }
+
+        controller.stopSharing(node)
+
+        until("it left the list") { shown.recipientFiles?.isEmpty() == true }
+        assertEquals(1, calls.count { it.request.method == HttpMethod.Delete })
+    }
+
+    @Test
+    fun stoppingOneFileWithAnotherViewOpenedMeanwhileLeavesThatViewsListAndReadsWhoIsSharedWith() = runTest {
+        val node = Uuid.random()
+        val file = Uuid.random()
+        repeat(2) { sharedPages += sharedWithSam("plan.pdf", node, file) }
+        shown = FilesyncSharingState(on = true, sharedWithNow = listOf(toSam))
+        nothingSharedWith = setOf(samsCircle, groupCircle)
+        val controller = controller()
+        controller.openRecipient(toSam)
+        until("their files are listed") { shown.recipientFiles?.size == 1 }
+
+        controller.stopSharing(node)
+        // The group's view, opened before the answer; the same file is shared with it.
+        shown = shown.copy(recipient = hikingBoth)
+
+        until("who is shared with was read again") { shown.sharedWithNow.isEmpty() }
+        assertEquals(listOf(node), shown.recipientFiles?.map { it.node.nodeId }, "the group's list isn't the one it was stopped in")
+    }
+
+    private companion object {
+        const val NO_FILES = """{"searchResults":[],"hasMoreRows":false}"""
     }
 
     private suspend fun decrypted(call: Call, secret: ByteArray): JsonElement =

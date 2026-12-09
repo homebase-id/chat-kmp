@@ -15,6 +15,7 @@ import id.homebase.resources.photobase_status_paused_library
 import id.homebase.resources.photobase_status_paused_network
 import id.homebase.resources.photobase_status_paused_off
 import id.homebase.resources.photobase_status_paused_storage
+import id.homebase.resources.photobase_status_retrying
 import id.homebase.resources.photobase_status_running
 import id.homebase.resources.photobase_status_up_to_date
 import id.homebase.resources.photobase_status_videos_app_open
@@ -131,6 +132,24 @@ class BackupHeadlineTest {
             BackupIndicator.Paused,
         ),
         Case("work left", workLeft, plain(MR.string.photobase_status_up_to_date), BackupIndicator.Waiting),
+        Case(
+            "everything left waits to be tried again",
+            workLeft.copy(retryAtMs = 5),
+            plain(MR.string.photobase_status_retrying),
+            BackupIndicator.Waiting,
+        ),
+        Case(
+            "everything left waits to be tried again, Background App Refresh off",
+            workLeft.copy(retryAtMs = 5, backgroundRefreshOff = true),
+            plain(MR.string.photobase_status_paused_background_refresh),
+            BackupIndicator.Paused,
+        ),
+        Case(
+            "a pause comes before a wait to try again",
+            workLeft.copy(retryAtMs = 5, pauseReason = BackupPauseReason.NoNetwork),
+            plain(MR.string.photobase_status_paused_network),
+            BackupIndicator.Paused,
+        ),
         Case("just turned on", BackupStatus(), plain(MR.string.photobase_status_up_to_date), BackupIndicator.Waiting),
         Case(
             "only videos left, on cellular",

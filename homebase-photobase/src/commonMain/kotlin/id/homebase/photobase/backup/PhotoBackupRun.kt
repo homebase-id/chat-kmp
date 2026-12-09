@@ -79,6 +79,8 @@ class PhotoBackupRun(
     private val isStorageFull: suspend (interactive: Boolean) -> Boolean,
     private val drive: BackupDrive = BackupDrive.Ready,
     private val workDispatcher: CoroutineDispatcher? = null,
+    /** On sign-out and when Photobase is gone: what was learned of the drive no longer holds. */
+    private val onReset: () -> Unit = {},
 ) {
     private val mutex = Mutex()
     private val videoPrepare = Mutex()
@@ -110,7 +112,7 @@ class PhotoBackupRun(
     }
 
     /** Returns once the run that was going has written its last row, so a wipe after this can't be written over. */
-    suspend fun stop() = exclusively {}
+    suspend fun stop() = exclusively { onReset() }
 
     /** Runs already waiting for the lock give way rather than start, so they can't get in ahead of [block]. */
     private suspend fun <T> exclusively(block: suspend () -> T): T {
@@ -156,7 +158,7 @@ class PhotoBackupRun(
         val lastSuccess = ledger.lastSuccessMs()
         val access = probe.libraryAccess()
         val refreshOff = settings().enabled && probe.isBackgroundRefreshOff()
-        val heldVideos = if (counts.pending > 0 && counts.inOutbox == 0L) heldVideos() else null
+        val (heldVideos, retryAtMs) = if (counts.pending > 0 && counts.inOutbox == 0L) whyNothingStarts() else null to null
         return _status.updateAndGet {
             it.copy(
                 pendingCount = counts.pending + counts.inOutbox,
@@ -172,19 +174,20 @@ class PhotoBackupRun(
                 photoLocationsWithheld = access != LibraryAccess.None && probe.photoLocationsWithheld(),
                 backgroundRefreshOff = refreshOff,
                 heldVideos = heldVideos,
+                retryAtMs = retryAtMs,
             )
         }
     }
 
-    /** Null when a background run would find something to start on. */
-    private suspend fun heldVideos(): HeldVideos? {
+    /** Why a background run would start on nothing: it takes none of the videos left, or all it takes wait to be tried again. */
+    private suspend fun whyNothingStarts(): Pair<HeldVideos?, Long?> {
         val current = settings()
         val state = probe.state()
         val backgroundLimit = backgroundVideoBytes(current, state).takeUnless { current.wifiOnly && !state.isUnmetered }
         return when {
-            ledger.hasPendingWithin(backgroundLimit) -> null
-            backgroundLimit != null -> HeldVideos.AppOpen
-            else -> HeldVideos.Wifi
+            ledger.hasPendingWithin(backgroundLimit) -> null to ledger.retryAt(backgroundLimit)
+            backgroundLimit != null -> HeldVideos.AppOpen to null
+            else -> HeldVideos.Wifi to null
         }
     }
 
@@ -195,7 +198,10 @@ class PhotoBackupRun(
 
     /** Under the run's lock, so a run that was going can't write a row back after the wipe. */
     suspend fun forget() {
-        exclusively { ledger.clear() }
+        exclusively {
+            ledger.clear()
+            onReset()
+        }
         resetStatus()
     }
 

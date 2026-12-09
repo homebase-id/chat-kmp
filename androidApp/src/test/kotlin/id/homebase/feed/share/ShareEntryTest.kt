@@ -11,6 +11,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -78,5 +80,17 @@ class ShareEntryTest {
             ShareEntry.entries.toSet(),
             targetsFor(Intent.ACTION_SEND_MULTIPLE, "image/png"),
         )
+    }
+
+    @Test
+    fun `a mixed share offers the Moments row, which sends it to the picker unless it is all images and videos`() {
+        ShareAliasSync(context).apply(setOf(ShareDestination.Moments))
+        assertTrue(ShareEntry.Moments in targetsFor(Intent.ACTION_SEND_MULTIPLE, "*/*"))
+
+        fun share(vararg mimeTypes: String) = SharedContent(files = mimeTypes.map { SharedFile("/tmp/f", it, "f") })
+        assertNull(ShareEntry.Moments.destinationFor(share("image/jpeg", "application/pdf")))
+        assertNull(ShareEntry.Moments.destinationFor(share("*/*")))
+        assertEquals(ShareDestination.Moments, ShareEntry.Moments.destinationFor(share("image/jpeg", "video/mp4")))
+        assertEquals(ShareDestination.Vault, ShareEntry.Vault.destinationFor(share("image/jpeg", "application/pdf")))
     }
 }

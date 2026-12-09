@@ -330,6 +330,70 @@ class PhotoMoverTest {
         assertEquals(PhotoMoveResult(done = 0, changedElsewhere = 1), mover.move(listOf(photo.fileId), PhotoShelf.Archive, PhotoShelf.Bin).counts())
         assertEquals(ArchivalStatus.None, statusOnServer(photo))
     }
+
+    private val inFolder = PhotoShelf.Library.inPhoneFolder
+
+    @Test
+    fun aPhoneFolderPhotoKeepsItsFolderThroughTheArchiveAndTheBin() = runTest {
+        val photo = photo(inFolder)
+
+        mover.move(listOf(photo.fileId), PhotoShelf.Library, PhotoShelf.Archive)
+        assertEquals(ArchivalStatus(11), statusOnServer(photo))
+        device[photo.fileId] = server.files.getValue(photo.fileId)
+        mover.move(listOf(photo.fileId), PhotoShelf.Archive, PhotoShelf.Bin)
+        assertEquals(ArchivalStatus(12), statusOnServer(photo))
+        device[photo.fileId] = server.files.getValue(photo.fileId)
+        assertEquals(PhotoMoveResult(done = 1), mover.move(listOf(photo.fileId), PhotoShelf.Bin, PhotoShelf.Library).counts())
+        assertEquals(inFolder, statusOnServer(photo), "back in its folder, not on the timeline")
+    }
+
+    @Test
+    fun restoringABinOfBothKindsSendsEachPhotoBackWhereItCameFrom() = runTest {
+        val library = photo(ArchivalStatus.Removed)
+        val folder = photo(ArchivalStatus(12))
+
+        assertEquals(PhotoMoveResult(done = 2), mover.move(listOf(library.fileId, folder.fileId), PhotoShelf.Bin, PhotoShelf.Library).counts())
+        assertEquals(listOf(ArchivalStatus.None, inFolder), listOf(library, folder).map(::statusOnServer))
+        assertEquals(2, server.sent.size, "one request per place")
+        assertEquals(1, syncs)
+    }
+
+    @Test
+    fun aPhotoLeavesItsFolderForTheTimelineAndUndoPutsItBack() = runTest {
+        val photo = photo(inFolder)
+
+        assertEquals(PhotoMoveResult(done = 1), mover.toTimeline(listOf(photo.fileId)).counts())
+        assertEquals(ArchivalStatus.None, statusOnServer(photo))
+        assertEquals(PhotoMoveResult(done = 1), mover.toTimeline(listOf(photo.fileId), back = true).counts())
+        assertEquals(inFolder, statusOnServer(photo))
+    }
+
+    @Test
+    fun aPhotoOnlyInTheArchiveIsNotTakenToTheTimeline() = runTest {
+        val photo = photo(ArchivalStatus.Archived)
+
+        assertEquals(PhotoMoveResult(done = 0, changedElsewhere = 1), mover.toTimeline(listOf(photo.fileId)).counts())
+        assertEquals(ArchivalStatus.Archived, statusOnServer(photo))
+    }
+
+    @Test
+    fun emptyingTheBinDeletesAPhoneFolderPhotoInItToo() = runTest {
+        val library = photo(ArchivalStatus.Removed)
+        val folder = photo(ArchivalStatus(12))
+        val kept = photo(inFolder)
+
+        assertEquals(PhotoMoveResult(done = 2), mover.empty().counts())
+        assertEquals(listOf(null, null, inFolder), listOf(library, folder, kept).map(::statusOnServer))
+    }
+
+    @Test
+    fun aPhotoAnotherDeviceMovedIntoItsFolderIsLeftThereByAMoveFromTheTimeline() = runTest {
+        val photo = photo(ArchivalStatus.None)
+        server.files[photo.fileId] = server.files.getValue(photo.fileId).at(inFolder).newVersion()
+
+        assertEquals(PhotoMoveResult(done = 0, changedElsewhere = 1), mover.move(listOf(photo.fileId), PhotoShelf.Library, PhotoShelf.Archive).counts())
+        assertEquals(inFolder, statusOnServer(photo))
+    }
 }
 
 private fun PhotoMoveResult.counts() = copy(written = emptySet())

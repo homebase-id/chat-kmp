@@ -18,34 +18,44 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+/** What turning sharing on asks of the server. */
+internal interface FilesyncSharingSteps {
+    suspend fun restore(): Boolean
+
+    /** The page that signs this device in to Filesync; [onDone] hears whether it did. */
+    suspend fun signInUrl(onDone: suspend (Boolean) -> Unit): String
+
+    /** Null when it can't be read. */
+    suspend fun permission(): FilesyncSharingPermission?
+}
+
+/**
+ * [ownerPage] builds the owner's page granting Filesync what sharing still needs; null once it needs nothing. Built
+ * when it's opened: its return address is live only then.
+ */
+class FilesyncSharingPermission(val ownerPage: (() -> String)?)
 
 /** Turning sharing on: signing in to Filesync too ([FilesyncSession]), and the permission its registration may lack. */
 class FilesyncSharingSetup(
     private val flow: YouAuthFlowManager,
     private val httpClient: HttpClient,
     private val appCredentials: CredentialsManager,
-) {
+) : FilesyncSharingSteps {
     suspend fun identity(): OdinId? = appCredentials.getActiveCredentials()?.domain
 
-    suspend fun restore(): Boolean = FilesyncSession.restoreFor(appCredentials)
+    override suspend fun restore(): Boolean = FilesyncSession.restoreFor(appCredentials)
 
-    suspend fun signInUrl(onDone: suspend (Boolean) -> Unit): String =
+    override suspend fun signInUrl(onDone: suspend (Boolean) -> Unit): String =
         FilesyncSession.signInUrl(flow, checkNotNull(identity()) { "signed out" }, onDone)
 
-    /** The owner's page granting Filesync what sharing needs, or null once it has it. */
-    suspend fun missingPermissionsUrl(): String? = when (val result = check()) {
-        PermissionCheckResult.AllGranted -> null
-        is PermissionCheckResult.Missing -> result.details.buildExtendPermissionUrl()
-        PermissionCheckResult.Unknown -> error("couldn't read Filesync's permissions")
-    }
-
-    // Building the page's URL starts the desktop callback server: only when the page opens.
-    suspend fun lacksPermission(): Boolean? = when (check()) {
-        is PermissionCheckResult.Missing -> true
-        PermissionCheckResult.AllGranted -> false
+    override suspend fun permission(): FilesyncSharingPermission? = when (val result = check()) {
+        PermissionCheckResult.AllGranted -> FilesyncSharingPermission(ownerPage = null)
+        is PermissionCheckResult.Missing -> FilesyncSharingPermission(result.details.buildExtendPermissionUrl)
         PermissionCheckResult.Unknown -> null
     }
 
@@ -73,17 +83,24 @@ class FilesyncSharingSetup(
 internal class FilesyncSharingController(
     private val scope: CoroutineScope,
     private val sharing: FilesyncSharing,
-    private val setup: FilesyncSharingSetup,
+    private val setup: FilesyncSharingSteps,
     private val handles: () -> Map<Uuid, FilesyncHandle>,
     private val listFolders: suspend (List<Uuid>) -> FilesyncNodes,
     /** Tells the people a share reaches about it; the ones it couldn't. */
     private val tell: suspend (List<OdinId>, FileShareDescriptor) -> List<OdinId>,
+    /** Outlives the screen: for work that mustn't end half done when Drive is left. */
+    private val writeScope: CoroutineScope,
     private val state: () -> FilesyncSharingState,
     private val update: ((FilesyncSharingState) -> FilesyncSharingState) -> Unit,
     private val send: suspend (FilesyncUiEvent) -> Unit,
 ) {
     private var awaitingOwner = false
     private var awaitingSignIn = false
+    private var pageFollowsPress = false
+    private var sentOwnerPage: (() -> String)? = null
+    // A page that didn't open, kept until it answers: the next press opens it itself.
+    private var blockedSignIn: String? = null
+    private var blockedOwnerPage: (() -> String)? = null
     private var sharedWithJob: Job? = null
     private var offeredJob: Job? = null
     private var sharedFilesJob: Job? = null
@@ -92,6 +109,7 @@ internal class FilesyncSharingController(
     private var shownFolder: Uuid? = null
     private var sharedInJob: Job? = null
     private var sharersJob: Job? = null
+    private var recipientsJob: Job? = null
     private var recipientFilesJob: Job? = null
     private val recipientHandles = mutableMapOf<Uuid, FilesyncHandle>()
     private var pendingMove: (suspend () -> Unit)? = null
@@ -113,19 +131,45 @@ internal class FilesyncSharingController(
     /** Asks whom to share [nodes]' files with, turning sharing on first when it's off. */
     fun ask(nodes: List<FilesyncNode>) {
         val live = nodes.filter { it.removedMs == null }.takeIf { it.isNotEmpty() } ?: return
-        update { it.copy(shareWith = live, offered = null, offerFailed = false) }
+        update { it.copy(shareWith = live, offered = null, offerFailed = false, pageFailed = false) }
         if (state().on) loadOffered()
     }
 
     fun dismiss() {
         offeredJob?.cancel()
+        forgetBlockedOwnerPage()
         update { it.copy(shareWith = null) }
     }
 
-    // Pressable again while the browser is out: a sign-in or owner's page left unfinished sends nothing back.
-    fun turnOn() {
-        if (state().turningOn && !awaitingOwner && !awaitingSignIn) return
-        update { it.copy(turningOn = true) }
+    // Never opened, it has no answer to wait for.
+    private fun forgetBlockedOwnerPage() {
+        if (blockedOwnerPage == null) return
+        blockedOwnerPage = null
+        awaitingOwner = false
+    }
+
+    /**
+     * The page for the screen to open inside this press, when it's known already: after a request, a browser may
+     * refuse to open one. Otherwise null, and the page arrives as an event.
+     */
+    fun turnOn(): FilesyncSharingPage? {
+        // Pressable again while the browser is out: a sign-in or owner's page left unfinished sends nothing back.
+        if (state().turningOn && !awaitingOwner && !awaitingSignIn) return null
+        update { it.copy(turningOn = true, pageFailed = false) }
+        pageFollowsPress = true
+        // Signed in or out meanwhile, the kept page is the wrong one: the press works out the right one.
+        if (FilesyncSession.signedIn.value) blockedSignIn = null else forgetBlockedOwnerPage()
+        // Handed out once: a page that opened is no longer one that didn't.
+        blockedSignIn?.let { url ->
+            blockedSignIn = null
+            awaitingSignIn = true
+            return FilesyncSharingPage(FilesyncSharingPage.Kind.SignIn, url)
+        }
+        blockedOwnerPage?.let { build ->
+            blockedOwnerPage = null
+            awaitingOwner = true
+            return FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, build())
+        }
         scope.launch {
             if (FilesyncSession.signedIn.value) {
                 finishTurningOn()
@@ -134,12 +178,34 @@ internal class FilesyncSharingController(
             val url = guarded(onFailure = { failed(FilesyncError.SharingFailed, it) }) {
                 setup.signInUrl { ok ->
                     awaitingSignIn = false
+                    // Its answer is spent: a blocked one isn't opened again.
+                    blockedSignIn = null
+                    // The owner's page follows this answer, not a press.
+                    pageFollowsPress = false
                     if (ok) finishTurningOn() else failed(FilesyncError.SharingFailed)
                 }
             } ?: return@launch
             awaitingSignIn = true
-            send(FilesyncUiEvent.OpenSignIn(url))
+            send(FilesyncUiEvent.OpenSharingPage(FilesyncSharingPage(FilesyncSharingPage.Kind.SignIn, url)))
         }
+        return null
+    }
+
+    /** [page] didn't open: it stops spinning, and the next press opens it. */
+    fun pageBlocked(page: FilesyncSharingPage) {
+        when (page.kind) {
+            FilesyncSharingPage.Kind.SignIn -> {
+                if (!awaitingSignIn) return
+                awaitingSignIn = false
+                blockedSignIn = page.url
+            }
+            // Still awaited: the owner may grant it on a page opened another way.
+            FilesyncSharingPage.Kind.Permission -> {
+                if (!awaitingOwner) return
+                blockedOwnerPage = sentOwnerPage
+            }
+        }
+        update { it.copy(turningOn = false, pageFailed = pageFollowsPress) }
     }
 
     /** Reads again what sharing shows, once a missing permission is granted: a read refused for want of it failed. */
@@ -162,7 +228,7 @@ internal class FilesyncSharingController(
     fun resumed() {
         if (!awaitingOwner) return
         scope.launch {
-            if (guarded { setup.lacksPermission() } == false) ownerAnswered(canceled = false)
+            if (lacksPermission() == false) ownerAnswered(canceled = false)
             else if (awaitingOwner) update { it.copy(turningOn = false) }
         }
     }
@@ -171,12 +237,16 @@ internal class FilesyncSharingController(
     fun ownerAnswered(canceled: Boolean) {
         if (!awaitingOwner) return
         awaitingOwner = false
-        if (canceled) return update { it.copy(turningOn = false) }
-        update { it.copy(turningOn = true) }
-        scope.launch { finishTurningOn(openOwnerPage = false) }
+        blockedOwnerPage = null
+        update { it.copy(turningOn = !canceled, pageFailed = false) }
+        if (!canceled) scope.launch { finishTurningOn(openOwnerPage = false) }
     }
 
-    fun share(audience: FilesyncAudience, access: FilesyncAccess, expiry: FilesyncExpiry, note: String) = share(access, expiry, note) { audience }
+    fun share(audience: FilesyncAudience, access: FilesyncAccess, expiry: FilesyncExpiry, note: String) {
+        // Their stop under way would end this share too.
+        if (state().stoppingAll == audience.id) return
+        share(access, expiry, note) { audience }
+    }
 
     fun shareWithNewGroup(name: String, members: List<OdinId>, access: FilesyncAccess, expiry: FilesyncExpiry, note: String) =
         share(access, expiry, note) { sharing.createGroup(name, members) }
@@ -215,7 +285,10 @@ internal class FilesyncSharingController(
             val go: suspend () -> Unit = {
                 val moved = move()
                 if (moved.isNotEmpty() && plan !== FilesyncMoveSharing.None) {
-                    attempt("sharing ${moved.size} moved nodes like $into", FilesyncError.MoveSharingFailed) { sharing.applyMove(plan, moved) }?.let { loadSharedIn() }
+                    attempt("sharing ${moved.size} moved nodes like $into", FilesyncError.MoveSharingFailed) { sharing.applyMove(plan, moved) }?.let {
+                        loadSharedIn()
+                        loadRecipients()
+                    }
                 }
             }
             if (plan.losingAccess.isEmpty()) {
@@ -248,10 +321,11 @@ internal class FilesyncSharingController(
 
     fun unshare(node: FilesyncNode, recipient: FilesyncAudience) {
         scope.launch {
-            working(node.nodeId to recipient.id, "withdrawing ${node.nodeId} from $recipient", FilesyncError.UnshareFailed) {
+            val stopped = working(node.nodeId to recipient.id, "withdrawing ${node.nodeId} from $recipient", FilesyncError.UnshareFailed) {
                 sharing.withdraw(withDescendants(listOf(node)), recipient)
             } ?: return@launch
             loadSharedWith(node.nodeId)
+            if (stopped.isNotEmpty()) loadRecipients()
             loadSharedIn()
         }
     }
@@ -299,7 +373,12 @@ internal class FilesyncSharingController(
 
     fun loadRecipients() {
         if (!state().on) return
-        scope.launch { guarded { sharing.audiences() }?.let { recipients -> update { it.copy(recipients = recipients) } } }
+        // The newest read wins: an older one may have seen a share that has ended since.
+        recipientsJob?.cancel()
+        recipientsJob = scope.launch {
+            guarded { sharing.audiences() }?.let { recipients -> update { it.copy(recipients = recipients) } }
+            guarded { sharing.sharedWithNow() }?.let { now -> update { it.copy(sharedWithNow = now) } }
+        }
     }
 
     fun setGroupMembers(group: FilesyncAudience.Group, members: List<OdinId>) {
@@ -310,7 +389,11 @@ internal class FilesyncSharingController(
             val recipients = guarded { sharing.audiences() } ?: return@launch
             update { s ->
                 val shown = (s.recipient as? FilesyncAudience.Group)?.takeIf { it.circleId == group.circleId }
-                s.copy(recipients = recipients, recipient = shown?.let { recipients.firstOrNull { r -> r is FilesyncAudience.Group && r.circleId == group.circleId } ?: it } ?: s.recipient)
+                s.copy(
+                    recipients = recipients,
+                    sharedWithNow = s.sharedWithNow.mapNotNull { listed -> recipients.firstOrNull { it.id == listed.id } },
+                    recipient = shown?.let { recipients.firstOrNull { r -> r is FilesyncAudience.Group && r.circleId == group.circleId } ?: it } ?: s.recipient,
+                )
             }
         }
     }
@@ -364,8 +447,35 @@ internal class FilesyncSharingController(
             val stopped = working(nodeId to recipient.id, "withdrawing $nodeId from $recipient", FilesyncError.UnshareFailed) {
                 sharing.withdraw(withDescendants(listOf(node), recipientHandles, listFolders), recipient)
             } ?: return@launch
-            update { s -> s.copy(recipientFiles = s.recipientFiles?.filter { it.node.nodeId !in stopped }) }
+            val shown = state().recipient?.id == recipient.id
+            if (shown) update { s -> s.copy(recipientFiles = s.recipientFiles?.filter { it.node.nodeId !in stopped }) }
+            // Only the last file's stop changes who is shared with; with another view open, which it was isn't known.
+            if (!shown || state().recipientFiles.isNullOrEmpty()) loadRecipients()
             loadSharedIn()
+        }
+    }
+
+    fun stopSharingAll() {
+        val recipient = state().recipient ?: return
+        if (state().stoppingAll != null || state().sending) return
+        scope.launchBusy({ on -> update { it.copy(stoppingAll = recipient.id.takeIf { on }) } }) {
+            // In the app's scope: leaving Drive mustn't end it with part still shared.
+            val ended = writeScope.async {
+                runCatching { sharing.stopSharingWith(recipient) }.onFailure { Logger.w(it, TAG) { "ending everything shared with $recipient failed" } }
+            }
+            val stopped = attempt("ending everything shared with $recipient", FilesyncError.StopAllFailed) { ended.await().getOrThrow() }
+            // By id: a group's members may have been edited meanwhile.
+            val shown = state().recipient?.id == recipient.id
+            if (stopped != null) {
+                if (shown) closeViews()
+                send(FilesyncUiEvent.StoppedSharing(recipient))
+            } else if (shown) {
+                // Stopped part way, the view shows what's left.
+                state().recipient?.let(::openRecipient)
+            }
+            loadRecipients()
+            loadSharedIn()
+            state().sharedWith?.nodeId?.let { loadSharedWith(it) }
         }
     }
 
@@ -476,22 +586,26 @@ internal class FilesyncSharingController(
     fun sharedHandle(nodeId: Uuid): FilesyncHandle? = sharedHandles[nodeId]
 
     private suspend fun finishTurningOn(openOwnerPage: Boolean = true) {
-        val permissionsUrl = try {
-            setup.missingPermissionsUrl()
+        val permission = try {
+            setup.permission()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.e(e, TAG) { "checking Filesync's permissions failed" }
             return failed(FilesyncError.SharingFailed, e)
-        }
-        if (permissionsUrl != null) {
+        } ?: return failed(FilesyncError.SharingFailed)
+        read(permission)
+        val build = permission.ownerPage
+        if (build != null) {
             // The owner answered, yet the grant is still missing: trying again opens the same page.
             if (!openOwnerPage) return failed(FilesyncError.PermissionStillMissing)
             awaitingOwner = true
-            send(FilesyncUiEvent.OpenOwnerConsole(permissionsUrl))
+            sentOwnerPage = build
+            blockedOwnerPage = null
+            send(FilesyncUiEvent.OpenSharingPage(FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, build())))
             return
         }
-        update { it.copy(on = true, turningOn = false) }
+        update { it.copy(on = true, turningOn = false, pageFailed = false) }
         reloadShown()
     }
 
@@ -500,7 +614,7 @@ internal class FilesyncSharingController(
         update { it.copy(offered = null, offerFailed = false) }
         offeredJob = scope.launch {
             // Without Filesync's own grant nothing can be offered or widened: offering nothing asks for the owner's page.
-            val lacks = guarded { setup.lacksPermission() }
+            val lacks = lacksPermission()
             val offered = when (lacks) {
                 true -> emptyList()
                 false -> guarded { sharing.offeredAccess() }?.takeIf { it.isNotEmpty() }
@@ -526,8 +640,20 @@ internal class FilesyncSharingController(
         }
     }
 
+    // Null when it couldn't be read.
+    private suspend fun lacksPermission(): Boolean? = guarded { setup.permission() }?.let { permission ->
+        read(permission)
+        permission.ownerPage != null
+    }
+
+    // Missing, an open sheet asks for the grant, whatever it showed.
+    private fun read(permission: FilesyncSharingPermission) {
+        update { if (permission.ownerPage != null) it.copy(needsPermission = true, offered = emptyList(), offerFailed = false) else it.copy(needsPermission = false) }
+    }
+
     private suspend fun failed(error: FilesyncError, cause: Throwable? = null) {
         awaitingOwner = false
+        blockedOwnerPage = null
         update { it.copy(turningOn = false) }
         send(cause?.let(error::dueTo) ?: FilesyncUiEvent.Error(error))
     }
@@ -567,7 +693,11 @@ internal class FilesyncSharingController(
     // The owner revoked Filesync or its token ran out: sharing is off until the user turns it on and signs in again.
     private suspend fun forgetIfRevoked(e: Exception) {
         if (!sharing.signOutIfRefused(e)) return
-        update { it.copy(on = false, turningOn = false, offered = null) }
+        blockedSignIn = null
+        blockedOwnerPage = null
+        awaitingSignIn = false
+        awaitingOwner = false
+        update { it.copy(on = false, turningOn = false, needsPermission = false, pageFailed = false, offered = null) }
     }
 
     private companion object {

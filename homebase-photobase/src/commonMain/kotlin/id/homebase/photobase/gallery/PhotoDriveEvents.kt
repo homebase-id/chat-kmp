@@ -32,15 +32,21 @@ fun Flow<BackendEvent>.newPhotoRecords(photosDriveId: Uuid = PhotobaseProtocol.D
     }
 }
 
-// A backup's new photos can't be in an album yet, and counting one of their days costs a whole album lookup.
-internal fun Flow<PhotoChange>.heardBy(gallery: PhotoGallery): Flow<PhotoChange> =
-    if (gallery is PhotoGallery.Tagged) thatMayChangeTags() else this
+// A backup's new photos can't be in an album yet, and counting one of their days costs a whole album lookup; a phone
+// folder hears only its own photos.
+internal fun Flow<PhotoChange>.heardBy(gallery: PhotoGallery): Flow<PhotoChange> = when (gallery) {
+    is PhotoGallery.Tagged -> thatMayChangeTags()
+    is PhotoGallery.PhoneFolder -> only { it.fileMetadata.appData.groupId == gallery.id }
+    else -> this
+}
 
 /** Only the arrivals that may change a tag: a photo whose local metadata was never written carries none. */
-fun Flow<PhotoChange>.thatMayChangeTags(): Flow<PhotoChange> = mapNotNull { change ->
+fun Flow<PhotoChange>.thatMayChangeTags(): Flow<PhotoChange> = only { it.mayChangeTags() }
+
+private fun Flow<PhotoChange>.only(heard: (HomebaseFile) -> Boolean): Flow<PhotoChange> = mapNotNull { change ->
     when (change) {
         PhotoChange.RoundFinished -> change
-        is PhotoChange.FilesArrived -> change.files.filter { it.mayChangeTags() }.takeIf { it.isNotEmpty() }?.let(PhotoChange::FilesArrived)
+        is PhotoChange.FilesArrived -> change.files.filter(heard).takeIf { it.isNotEmpty() }?.let(PhotoChange::FilesArrived)
     }
 }
 

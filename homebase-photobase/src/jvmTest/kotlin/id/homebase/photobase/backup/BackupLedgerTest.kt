@@ -229,6 +229,61 @@ class BackupLedgerTest {
     }
 
     @Test
+    fun onceEveryPendingPhotoWaitsTheLedgerSaysWhenTheFirstIsTriedAgain() = runTest {
+        ledger.apply(fullListing(asset("a"), asset("b")), null)
+        assertNull(ledger.retryAt(null), "both are due")
+
+        ledger.recordFailure(ledger.row("a")!!, "Invalid drive id")
+        assertNull(ledger.retryAt(null), "b is still due")
+
+        repeat(2) { ledger.recordFailure(ledger.row("b")!!, "later") }
+        assertEquals(now + 1.minutes.inWholeMilliseconds, ledger.retryAt(null))
+
+        now += 1.minutes.inWholeMilliseconds
+        assertNull(ledger.retryAt(null), "a is due again")
+    }
+
+    @Test
+    fun theFirstToBeTriedAgainIsFoundAcrossNewAndHashed() = runTest {
+        ledger.apply(fullListing(asset("new"), asset("hashed")), null)
+        ledger.markHashed("hashed", "hash", Uuid.random(), 10)
+        repeat(2) { ledger.recordFailure(ledger.row("new")!!, "nope") }
+        ledger.recordFailure(ledger.row("hashed")!!, "nope")
+
+        assertEquals(now + 1.minutes.inWholeMilliseconds, ledger.retryAt(null), "the hashed one's minute, not the new one's two")
+    }
+
+    @Test
+    fun aVideoTheRunWouldNotTakeDoesNotHideThatThePhotosWait() = runTest {
+        ledger.apply(fullListing(asset("photo"), asset("video", mediaType = BackupMediaType.Video)), null)
+        ledger.recordFailure(ledger.row("photo")!!, "nope")
+
+        assertEquals(now + 1.minutes.inWholeMilliseconds, ledger.retryAt(maxVideoBytes = null))
+        assertNull(ledger.retryAt(maxVideoBytes = 10), "a run that takes the video has it to start on")
+    }
+
+    @Test
+    fun aPhotoHeldUntilItIsOnTheDeviceGivesNoTime() = runTest {
+        ledger.apply(fullListing(asset("a")), null)
+        ledger.deferUntilOnDevice(ledger.row("a")!!)
+
+        assertNull(ledger.retryAt(null), "most runs lift the hold before they look for work")
+    }
+
+    @Test
+    fun withAHoldAmongTheWaitsTheTimeIsGivenOnlyWhenARetryComesFirst() = runTest {
+        ledger.apply(fullListing(asset("held"), asset("failed")), null)
+        ledger.deferUntilOnDevice(ledger.row("held")!!)
+        ledger.recordFailure(ledger.row("failed")!!, "nope")
+        assertEquals(now + 1.minutes.inWholeMilliseconds, ledger.retryAt(null), "the retry comes first")
+
+        // Two minutes before the hold ends, a third failure waits four: the hold is now the first to end.
+        now += (6.hours - 2.minutes).inWholeMilliseconds
+        repeat(2) { ledger.recordFailure(ledger.row("failed")!!, "nope") }
+        assertNull(ledger.retryAt(null), "the hold comes first")
+    }
+
+    @Test
     fun repeatedFailuresBackOffUpToSixHoursThenStopUntilRetried() = runTest {
         assertEquals(1.minutes, BackupLedger.backoff(1))
         assertEquals(2.minutes, BackupLedger.backoff(2))

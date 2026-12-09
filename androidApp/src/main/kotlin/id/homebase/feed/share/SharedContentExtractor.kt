@@ -8,6 +8,7 @@ import id.homebase.api.file.copyInLargeChunks
 import id.homebase.api.file.extensionForContentType
 import id.homebase.api.util.safeFileName
 import id.homebase.api.util.splitExtension
+import id.homebase.core.ui.screens.openedfile.reserveStagedPath
 import java.io.File
 
 /**
@@ -78,16 +79,12 @@ object SharedContentExtractor {
         tempDir: File,
     ): SharedFile? {
         return try {
-            tempDir.mkdirs()
-
             val rawName = queryDisplayName(uri, contentResolver)
             val mimeType = contentResolver.getType(uri) ?: fallbackMimeType
             val sentName = rawName?.takeIf { it.isNotBlank() }?.let { safeFileName(it) }
             val (stem, ownExtension) = splitExtension(sentName ?: "share")
             val extension = ownExtension.removePrefix(".").ifEmpty { extensionForContentType(mimeType) }
-            // The timestamp leads, so a long name's cut can't drop it.
-            val uniqueName = safeFileName("${System.currentTimeMillis()}_$stem", extension = extension)
-            val tempFile = File(tempDir, uniqueName)
+            val tempFile = File(reserveStagedPath(tempDir.path, safeFileName(stem, extension = extension)))
 
             contentResolver.openInputStream(uri)?.use { input ->
                 tempFile.outputStream().use { output ->
@@ -98,7 +95,7 @@ object SharedContentExtractor {
             SharedFile(
                 path = tempFile.absolutePath,
                 mimeType = mimeType,
-                displayName = sentName ?: uniqueName,
+                displayName = sentName ?: tempFile.name,
             )
         } catch (e: Exception) {
             Logger.e(tag = TAG) { "Failed to copy shared URI: ${e.message}" }
@@ -127,6 +124,7 @@ data class SharedContent(
     val hasFiles: Boolean get() = files.isNotEmpty()
     val hasText: Boolean get() = !text.isNullOrBlank()
     val isEmpty: Boolean get() = !hasFiles && !hasText
+    val filesAreAllMedia: Boolean get() = files.all { it.mimeType.startsWith("image/") || it.mimeType.startsWith("video/") }
 }
 
 data class SharedFile(
