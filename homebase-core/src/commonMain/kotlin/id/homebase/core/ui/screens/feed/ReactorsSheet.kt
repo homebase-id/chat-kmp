@@ -1,0 +1,53 @@
+package id.homebase.core.ui.screens.feed
+
+import id.homebase.core.widget.ReactionDisplayItem
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+// [list] null == closed, non-null (possibly empty) == open.
+internal data class ReactorsState(
+    val list: List<ReactionDisplayItem>? = null,
+    val loading: Boolean = false,
+    /** Exact per-emoji tallies off the post header; a roster read is capped at one page. */
+    val counts: Map<String, Int> = emptyMap(),
+)
+
+// One load at a time: opening or dismissing cancels the one in flight, so it can't fill a sheet opened for another post.
+internal class ReactorsSheet(private val scope: CoroutineScope) {
+    private val _state = MutableStateFlow(ReactorsState())
+    val state: StateFlow<ReactorsState> = _state.asStateFlow()
+
+    private var load: Job? = null
+
+    fun show(
+        counts: Map<String, Int>,
+        onFailure: (Exception) -> Unit,
+        fetch: suspend () -> List<ReactionDisplayItem>,
+    ) {
+        load?.cancel()
+        val opened = ReactorsState(list = emptyList(), loading = true, counts = counts)
+        _state.value = opened
+        load = scope.launch {
+            val reactors = try {
+                fetch()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value = ReactorsState()
+                onFailure(e)
+                return@launch
+            }
+            _state.value = opened.copy(list = reactors, loading = false)
+        }
+    }
+
+    fun dismiss() {
+        load?.cancel()
+        _state.value = ReactorsState()
+    }
+}

@@ -86,6 +86,8 @@ class FeedTimelineViewModel(
 
     private val ownReactionResolver = PostOwnReactionResolver(reactionService)
 
+    private val reactors = ReactorsSheet(viewModelScope)
+
     private var rawPosts: List<FeedPostItem> = emptyList()
 
     private var reactionWindow = REACTION_WINDOW
@@ -128,6 +130,13 @@ class FeedTimelineViewModel(
         viewModelScope.launch {
             ownReactionResolver.ownReactions.collect {
                 _uiState.update { it.copy(posts = overlayOwnReactions(rawPosts)) }
+            }
+        }
+        viewModelScope.launch {
+            reactors.state.collect { sheet ->
+                _uiState.update {
+                    it.copy(reactorsSheet = sheet.list, isReactorsLoading = sheet.loading, reactorsCounts = sheet.counts)
+                }
             }
         }
         viewModelScope.launch {
@@ -235,48 +244,24 @@ class FeedTimelineViewModel(
     }
 
     fun showReactors(post: FeedPostItem) {
-        _uiState.update {
-            it.copy(
-                reactorsSheet = emptyList(),
-                isReactorsLoading = true,
-                reactorsCounts = post.reactionPreview.emojiCounts(),
-            )
-        }
-        viewModelScope.launch {
-            try {
-                val reactors = reactionService.listReactors(post, null).map {
-                    ReactionDisplayItem(
-                        odinId = it.odinId.domainName,
-                        // The sheet shows the name from displayNames.
-                        displayName = it.odinId.domainName,
-                        emoji = it.emoji,
-                    )
-                }
-                _uiState.update {
-                    if (it.reactorsSheet != null) {
-                        it.copy(reactorsSheet = reactors, isReactorsLoading = false)
-                    } else {
-                        it
-                    }
-                }
-            } catch (t: Throwable) {
-                Logger.e(throwable = t, tag = TAG) {
-                    "showReactors failed for post=${post.id}: ${t.message}"
-                }
-                _uiState.update { it.copy(reactorsSheet = null, isReactorsLoading = false) }
+        reactors.show(
+            counts = post.reactionPreview.emojiCounts(),
+            onFailure = { e ->
+                Logger.e(throwable = e, tag = TAG) { "showReactors failed for post=${post.id}: ${e.message}" }
+            },
+        ) {
+            reactionService.listReactors(post, null).map {
+                ReactionDisplayItem(
+                    odinId = it.odinId.domainName,
+                    // The sheet shows the name from displayNames.
+                    displayName = it.odinId.domainName,
+                    emoji = it.emoji,
+                )
             }
         }
     }
 
-    fun dismissReactors() {
-        _uiState.update {
-            it.copy(
-                reactorsSheet = null,
-                isReactorsLoading = false,
-                reactorsCounts = emptyMap(),
-            )
-        }
-    }
+    fun dismissReactors() = reactors.dismiss()
 
     // [FeedPostItem.driveId] is the channel drive the post lives on — the correct channelId to delete against.
     fun deletePost(post: FeedPostItem) {
