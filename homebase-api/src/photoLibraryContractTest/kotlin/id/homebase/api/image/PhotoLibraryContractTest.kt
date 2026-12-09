@@ -22,36 +22,38 @@ class PhotoLibraryContractTest {
         for (photo in LibraryPhoto.entries) {
             assertEquals(photo.displayed, ImageUtils.getNaturalSize(photo.bytes), "$photo: displayed size")
             val metadata = readImageMetadata(photo.bytes)
-            assertEquals(photo.orientation ?: 1, metadata?.orientation ?: 1, "$photo: orientation")
+            assertEquals(photo.orientation, metadata?.orientation ?: 1, "$photo: orientation")
             assertEquals(photo.hasLocation, metadata?.latitude != null, "$photo: location")
         }
     }
 
     @Test
     fun everyPhotoComesOutUprightAndKeepsTheGainmapsThisPhoneReads() = runTest(timeout = 5.minutes) {
-        for (photo in LibraryPhoto.entries) for (setting in MediaQuality.entries) {
-            val label = "$photo $setting"
-            val images = createMediaImages(photo.bytes, "k", setting, hdr = true)
-            assertEquals(photo.displayed, images.displayedSize, label)
-            // The final image, or at Original, where viewers never step up to the file, the largest thumbnail.
-            val viewed = images.finalImage?.bytes ?: images.thumbnails.maxBy { it.pixelWidth }.thumbnailBytes
-            val size = ImageUtils.getNaturalSize(viewed)
-            assertEquals(photo.displayed.pixelWidth > photo.displayed.pixelHeight, size.pixelWidth > size.pixelHeight, "$label: upright, came out $size")
-            for (thumb in images.thumbnails.map { it.thumbnailBytes }.filter { it !== viewed }) {
-                assertNull(UltraHdr.gainmapOf(thumb), "$label: smaller thumbnails stay SDR")
+        for (photo in LibraryPhoto.entries) {
+            // Only an HDR photo's images differ by setting in what this checks.
+            for (setting in if (photo.hdrStops != null) MediaQuality.entries else listOf(MediaQuality.HD)) {
+                val label = "$photo $setting"
+                val images = createMediaImages(photo.bytes, "k", setting, hdr = true)
+                assertEquals(photo.displayed, images.displayedSize, label)
+                // The final image, or at Original, where viewers never step up to the file, the largest thumbnail.
+                val viewed = images.finalImage?.bytes ?: images.thumbnails.maxBy { it.pixelWidth }.thumbnailBytes
+                val size = ImageUtils.getNaturalSize(viewed)
+                assertEquals(photo.displayed.pixelWidth > photo.displayed.pixelHeight, size.pixelWidth > size.pixelHeight, "$label: upright, came out $size")
+                for (thumb in images.thumbnails.map { it.thumbnailBytes }.filter { it !== viewed }) {
+                    assertNull(UltraHdr.gainmapOf(thumb), "$label: smaller thumbnails stay SDR")
+                }
+                val gainmap = UltraHdr.gainmapOf(viewed)
+                if (setting == MediaQuality.STANDARD || !ThisPhone.readsGainmapOf(photo)) {
+                    assertNull(gainmap, "$label: SDR")
+                    continue
+                }
+                assertNotNull(gainmap, "$label: the viewed image keeps the gain map")
+                assertStops(photo, gainmap.metadata.hdrCapacityMax, label)
+                ThisPhone.decoderSeesGainmap(viewed)?.let { assertTrue(it, "$label: this phone's own decoder finds the gain map") }
+                val map = assertNotNull(ImageUtils.decodeToArgb(gainmap.jpeg), "$label: the gain map decodes")
+                val (top, bottom) = map.green(map.width / 2, 1) to map.green(map.width / 2, map.height - 2)
+                assertTrue(top > bottom + 100, "$label: the gain map turned upright with the photo, top $top, bottom $bottom")
             }
-            val gainmap = UltraHdr.gainmapOf(viewed)
-            val stops = photo.hdrStops
-            if (stops == null || setting == MediaQuality.STANDARD || !ThisPhone.readsGainmapOf(photo)) {
-                assertNull(gainmap, "$label: SDR")
-                continue
-            }
-            assertNotNull(gainmap, "$label: the viewed image keeps the gain map")
-            assertTrue(abs(gainmap.metadata.hdrCapacityMax - stops) < 0.05, "$label: headroom ${gainmap.metadata.hdrCapacityMax} stops, the source's $stops")
-            ThisPhone.decoderSeesGainmap(viewed)?.let { assertTrue(it, "$label: this phone's own decoder finds the gain map") }
-            val map = assertNotNull(ImageUtils.decodeToArgb(gainmap.jpeg), "$label: the gain map decodes")
-            val (top, bottom) = map.green(map.width / 2, 1) to map.green(map.width / 2, map.height - 2)
-            assertTrue(top > bottom + 100, "$label: the gain map turned upright with the photo, top $top, bottom $bottom")
         }
     }
 
@@ -66,31 +68,26 @@ class PhotoLibraryContractTest {
     }
 
     @Test
-    fun scrubbedEveryPhotoLosesWhereAndWhenAndKeepsItsOrientationAndGainmap() {
+    fun scrubbedEveryPhotoLosesWhereAndWhenAndKeepsItsOrientationAndTheGainmapsThisPhoneReads() {
         for (photo in LibraryPhoto.entries) {
             val scrubbed = ImageMetadataScrubber.scrub(photo.bytes)
             assertEquals(photo.displayed, ImageUtils.getNaturalSize(scrubbed), "$photo: displayed size")
             val metadata = readImageMetadata(scrubbed)
             assertNull(metadata?.latitude, "$photo: location")
             assertNull(metadata?.capturedAt, "$photo: capture time")
-            assertEquals(photo.orientation ?: 1, metadata?.orientation ?: 1, "$photo: orientation")
-            if (photo.hdrStops != null && !photo.isHeic) {
-                val gainmap = assertNotNull(UltraHdr.gainmapOf(scrubbed), "$photo: gain map")
-                assertTrue(abs(gainmap.metadata.hdrCapacityMax - photo.hdrStops) < 0.05, "$photo: headroom ${gainmap.metadata.hdrCapacityMax}")
+            assertEquals(photo.orientation, metadata?.orientation ?: 1, "$photo: orientation")
+            if (!ThisPhone.readsGainmapOf(photo)) continue
+            val stops = if (photo.isHeic) {
+                openImageSource(scrubbed).use { source -> HdrGainmap.auxiliaryOf(source)?.use { it.metadata.hdrCapacityMax } }
+            } else {
+                UltraHdr.gainmapOf(scrubbed)?.metadata?.hdrCapacityMax
             }
+            assertStops(photo, assertNotNull(stops, "$photo: the gain map after scrubbing"), photo.name)
         }
     }
 
-    private fun ArgbImage.green(x: Int, y: Int) = (pixels[y * width + x] shr 8) and 0xFF
-
-    private fun ArgbImage.redness(x: Int, y: Int, w: Int, h: Int): Double {
-        var red = 0L
-        var green = 0L
-        for (row in y until y + h) for (col in x until x + w) {
-            val pixel = pixels[row * width + col]
-            red += (pixel shr 16) and 0xFF
-            green += (pixel shr 8) and 0xFF
-        }
-        return red.toDouble() / (green + 1)
+    private fun assertStops(photo: LibraryPhoto, stops: Double, label: String) {
+        val expected = assertNotNull(photo.hdrStops)
+        assertTrue(abs(stops - expected) < 0.05, "$label: headroom $stops stops, the source's $expected")
     }
 }

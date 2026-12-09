@@ -29,8 +29,8 @@ val fetchSqlCipherXcframework by tasks.registering(Exec::class) {
     commandLine("sh", script.absolutePath, url, sqlCipherIosSha256, out.absolutePath)
 }
 
-// The photo library every platform's tests share, as bytes in Kotlin: one copy of each photo reaches iOS, Android,
-// desktop and web alike. Chunked, as one JVM string constant holds at most 64 KB.
+// The shared test photos (src/testPhotos) as Kotlin, the one way to reach web too.
+// Chunked: a JVM string constant holds 64 KB.
 val generateTestPhotos = tasks.register("generateTestPhotos") {
     val photos = file("src/testPhotos")
     val out = layout.buildDirectory.dir("generated/testPhotos/kotlin")
@@ -349,7 +349,7 @@ kotlin {
         commonTest.get().kotlin.srcDir("src/exifFixture/kotlin")
         getByName("androidDeviceTest").kotlin.srcDir("src/exifFixture/kotlin")
         getByName("androidDeviceTest").kotlin.srcDir("src/hasherContractTest/kotlin")
-        // The shared photo library (src/testPhotos) for every target, and its contract on the phones' own decoders.
+        // androidDeviceTest can't depend on commonTest, so it gets the photos as its own source.
         listOf(commonTest.get(), getByName("androidDeviceTest")).forEach {
             it.kotlin.srcDir(generateTestPhotos)
             it.kotlin.srcDir("src/testPhotoLibrary/kotlin")

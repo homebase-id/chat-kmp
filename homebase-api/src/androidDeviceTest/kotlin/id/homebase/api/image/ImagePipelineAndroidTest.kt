@@ -17,20 +17,6 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ImagePipelineAndroidTest {
 
-    private fun heic(): ByteArray = LibraryPhoto.LANDSCAPE_6_HEIC.bytes
-
-    @Test
-    fun aRotatedHeicReportsItsDisplayedSizeWithoutDecoding() {
-        assertEquals(ImageSize(600, 450), ImageUtils.getNaturalSize(heic()))
-    }
-
-    @Test
-    fun aRotatedHeicComesOutUpright() = runTest {
-        val image = renderImages(heic()) { listOf(ImageOutput(320, 240, 90, Int.MAX_VALUE)) }.images.single()
-        val decoded = BitmapFactory.decodeByteArray(image.bytes, 0, image.bytes.size)
-        assertEquals(320 to 240, decoded.width to decoded.height)
-    }
-
     @Test
     fun aJpegSampledOnDecodeStillAverages() = runTest {
         val checkerboard = Bitmap.createBitmap(3200, 3200, Bitmap.Config.ARGB_8888)

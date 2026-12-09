@@ -471,11 +471,11 @@ class ImageMetadataScrubberTest {
     // The send path warns on both, so neither a new format nor a broken file leaks silently.
     @Test
     fun outcome_tellsUnsupportedAndUnparseableApartFromClean() {
-        listOf(jpeg(), png(), webp(), HeicFixtures.geotaggedRotated).forEach {
+        listOf(jpeg(), png(), webp(), LibraryPhoto.HEIC_GEOTAGGED.bytes).forEach {
             assertIs<ImageMetadataScrubber.Outcome.Scrubbed>(ImageMetadataScrubber.scrubWithOutcome(it), ImageFormatDetector.detectFormat(it))
         }
         assertEquals(ImageMetadataScrubber.Outcome.NothingToStrip, ImageMetadataScrubber.scrubWithOutcome(jpeg(withExif = false, withComment = false)))
-        val avif = HeicFixtures.geotaggedRotated.copyOf().also { "avif".encodeToByteArray().copyInto(it, 8) }
+        val avif = LibraryPhoto.HEIC_GEOTAGGED.bytes.copyOf().also { "avif".encodeToByteArray().copyInto(it, 8) }
         val bmp = "BM".encodeToByteArray() + ByteArray(30)
         val gif = "GIF89a".encodeToByteArray() + ByteArray(20) { 4 }
         listOf(gif, bmp, avif, ByteArray(0)).forEach {

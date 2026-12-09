@@ -52,6 +52,8 @@ kotlin {
         commonTest.dependencies {
             implementation(libs.kotlin.test)
         }
+        // homebase-api's shared test photos, not a copy of them.
+        jvmTest.get().resources.srcDir(rootProject.file("homebase-api/src/testPhotos"))
         jvmTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)
             implementation(libs.ktor.client.mock)
