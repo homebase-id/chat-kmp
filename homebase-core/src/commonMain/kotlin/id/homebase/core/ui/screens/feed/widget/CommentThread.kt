@@ -69,6 +69,7 @@ fun LazyListScope.commentThreadItems(
     onBlockAuthor: (OdinId) -> Unit,
     canReply: Boolean,
     permission: CanReact?,
+    canEditOwn: Boolean = true,
     // Added to the rows' own start and end padding.
     inset: Dp = 0.dp,
 ) {
@@ -79,7 +80,7 @@ fun LazyListScope.commentThreadItems(
             comment = comment,
             displayName = displayNameFor(author),
             isReply = isReply,
-            isMine = mine,
+            isMine = mine && canEditOwn,
             // An orphan's root isn't loaded, so an answer to it couldn't be filed under that root.
             canReply = canReply && (isReply || comment.replyToId == null),
             canReact = permission?.allowsEmoji ?: true,

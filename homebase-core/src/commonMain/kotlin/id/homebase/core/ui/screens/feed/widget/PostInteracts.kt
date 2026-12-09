@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -147,7 +148,7 @@ fun PostInteracts(
                         Text(
                             text = commentLabel,
                             style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = idleActionTint(),
                         )
                     }
                 } else {
@@ -193,11 +194,7 @@ private fun FeedActionButton(
         label = "feed-action-scale",
     )
     val tint by animateColorAsState(
-        targetValue = if (pressed) {
-            MaterialTheme.colorScheme.onSurface
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
+        targetValue = if (pressed) MaterialTheme.colorScheme.onSurface else idleActionTint(),
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "feed-action-tint",
     )
@@ -247,8 +244,7 @@ private fun LikeButton(
         label = "like-scale",
     )
     val tint by animateColorAsState(
-        targetValue = if (pressed) MaterialTheme.colorScheme.onSurface
-        else MaterialTheme.colorScheme.onSurfaceVariant,
+        targetValue = if (pressed) MaterialTheme.colorScheme.onSurface else idleActionTint(),
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "like-tint",
     )
@@ -329,7 +325,7 @@ private fun PostReactionSummary(
                 Text(
                     text = total.toString(),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = idleActionTint(),
                 )
             }
         }
@@ -352,3 +348,8 @@ private fun ReactionSummary.toFacepile(): Facepile? {
 
 internal const val FeedHeart = "❤️"
 internal val FeedQuickReactions = listOf(FeedHeart, "😆", "😥").toImmutableList()
+
+// A step below the text, so the post's words lead.
+@Composable
+@ReadOnlyComposable
+private fun idleActionTint() = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f)

@@ -68,7 +68,7 @@ class OutboxBulkSlotTest {
         drain()
 
         assertEquals(6, uploader.uploaded.size)
-        assertEquals(2, uploader.maxActive)
+        assertEquals(OUTBOX_BULK_SENDING, uploader.maxActive)
     }
 
     @Test
@@ -96,13 +96,13 @@ class OutboxBulkSlotTest {
         repeat(6) { db.enqueue(OUTBOX_BULK_PRIORITY) }
         sync.send()
         runCurrent()
-        assertEquals(2, uploader.maxActive)
+        assertEquals(OUTBOX_BULK_SENDING, uploader.maxActive)
 
         val message = db.enqueue(priority = 1)
         sync.send()
         advanceTimeBy(1001)
 
-        assertEquals(3, uploader.maxActive)
+        assertEquals(OUTBOX_BULK_SENDING + 1, uploader.maxActive)
         assertTrue(uploader.uploaded.any { it.uniqueId == message }, "the message finished within one upload's time")
         drain()
         assertEquals(7, uploader.uploaded.size)
@@ -116,7 +116,7 @@ class OutboxBulkSlotTest {
         drain()
 
         assertEquals(5, uploader.uploaded.size)
-        assertEquals(3, uploader.maxActive)
+        assertEquals(OUTBOX_BULK_SENDING + 1, uploader.maxActive)
     }
 
     @Test
