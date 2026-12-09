@@ -2,6 +2,7 @@ package id.homebase.core.audio
 
 import id.homebase.api.file.writeWebFileBytes
 import id.homebase.api.util.jsUint8ArrayToByteArray
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.await
 import kotlin.js.Promise
 
@@ -16,7 +17,13 @@ class WebAudioRecorder : AudioRecorder {
         recording?.let { finishCapture(it.first) }
         recording = null
         val mine = ++session
-        val opened = openCapture().await<JsAny>()
+        val pending = openCapture()
+        val opened = try {
+            pending.await<JsAny>()
+        } catch (e: CancellationException) {
+            closeWhenOpened(pending)
+            throw e
+        }
         val error = captureError(opened)
         if (error == null) {
             if (mine == session) recording = opened to fileName else finishCapture(opened)
@@ -40,6 +47,10 @@ class WebAudioRecorder : AudioRecorder {
         return path
     }
 }
+
+private fun closeWhenOpened(pending: Promise<JsAny>): Unit = js(
+    "{ pending.then((c) => { if (c.stream) { c.stream.getTracks().forEach((t) => t.stop()); c.ctx.close(); } }); }"
+)
 
 // Resolves to the capture, or to { error, message } so the DOMException's name survives the trip into Kotlin.
 private fun openCapture(): Promise<JsAny> = js(

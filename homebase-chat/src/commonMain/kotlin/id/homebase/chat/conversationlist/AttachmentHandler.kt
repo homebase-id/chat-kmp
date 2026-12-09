@@ -41,6 +41,7 @@ import id.homebase.resources.chat_message_audio_recording_help
 import id.homebase.resources.chat_remove_background_failed
 import io.github.vinceglb.filekit.PlatformFile
 import kotlinx.coroutines.CancellationException
+import id.homebase.core.util.isWeb
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -714,6 +715,8 @@ internal class AttachmentHandler(
                     it.copy(recordingData = RecordingData(path = path, conversationId = action.conversationId))
                 }
                 audioRecorder.startRecording(path)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: MicrophoneBlockedException) {
                 Logger.w("Microphone refused", e)
                 failRecording(path, ShowErrorMessage(MR.string.chat_error_microphone_blocked))
@@ -750,6 +753,8 @@ internal class AttachmentHandler(
                 val recorded = audioRecorder.stopRecording()
                 recordingData?.takeIf { recorded != null }?.let { recordingData ->
                     val audioFile = platformFileFromPath(recordingData.path)
+                    // A web PlatformFile holds its own copy; the in-memory file would stay until reload.
+                    if (isWeb()) fileOperationsProvider.deleteTempFile(recordingData.path)
                     var waveFormImageFile: PlatformFile? = null
                     var audioInfo: AudioFileInfo? = null
                     try {
@@ -763,6 +768,7 @@ internal class AttachmentHandler(
                             "${fileOperationsProvider.scratchDir(AppCacheDirs.AUDIO)}/waveform-${Uuid.generateV4()}.png"
                         fileOperationsProvider.writeStream(waveformPath, flowOf(waveFormImageBytes))
                         waveFormImageFile = platformFileFromPath(waveformPath)
+                        if (isWeb()) fileOperationsProvider.deleteTempFile(waveformPath)
                     } catch (e: Exception) {
                         Logger.e("Failed to generate waveform", e)
                     }
