@@ -1,6 +1,5 @@
 package id.homebase.core.ui.screens.feed
 
-import androidx.compose.runtime.Composable
 import io.github.kdroidfilter.webview.web.NativeWebView
 import io.github.kdroidfilter.webview.web.WebViewFactoryParam
 import io.github.kdroidfilter.webview.web.defaultWebViewFactory
@@ -29,6 +28,3 @@ internal actual fun parkFeedWebView(view: NativeWebView, onBroken: () -> Unit) =
 
 // The library disposes of a desktop view itself.
 internal actual fun destroyFeedWebView(view: NativeWebView) = Unit
-
-@Composable
-actual fun KeptFeedWebViewAnchor() = Unit

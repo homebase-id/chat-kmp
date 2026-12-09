@@ -1,13 +1,6 @@
 package id.homebase.core.ui.screens.feed
 
 import android.content.Context
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.viewinterop.AndroidView
 import android.content.MutableContextWrapper
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
@@ -63,13 +56,14 @@ internal actual fun adoptFeedWebView(view: NativeWebView, param: WebViewFactoryP
 internal actual fun createSpareFeedWebView(onCreated: (NativeWebView) -> Unit) {
     val context = appContext
     val config = WebViewStartUpConfig.Builder(Dispatchers.IO.asExecutor()).build()
-    WebViewCompat.startUpWebView(context, config) { onCreated(KeepableWebView(MutableContextWrapper(context))) }
+    WebViewCompat.startUpWebView(context, config) {
+        // Off by default; the library turns it on only for the views it creates.
+        val view = KeepableWebView(MutableContextWrapper(context)).apply { settings.javaScriptEnabled = true }
+        onCreated(view)
+    }
 }
 
-// Waits for KeptFeedWebViewAnchor to put the view in the window: a page loaded outside one never runs.
-internal actual fun loadFeedWebView(view: NativeWebView, url: String) {
-    view.post { view.loadUrl(url) }
-}
+internal actual fun loadFeedWebView(view: NativeWebView, url: String) = view.loadUrl(url)
 
 internal actual fun runInFeedWebView(view: NativeWebView, script: String) = view.evaluateJavascript(script, null)
 
@@ -92,23 +86,4 @@ internal actual fun parkFeedWebView(view: NativeWebView, onBroken: () -> Unit) {
 internal actual fun destroyFeedWebView(view: NativeWebView) {
     (view.parent as? ViewGroup)?.removeView(view)
     (view as? KeepableWebView)?.destroyNow() ?: view.destroy()
-}
-
-@Composable
-actual fun KeptFeedWebViewAnchor() {
-    val view = FeedWebViewPool.keptView ?: return
-    val window = LocalWindowInfo.current.containerSize
-    key(view) {
-        AndroidView(
-            factory = { context ->
-                adoptFeedWebView(view, WebViewFactoryParam(context))
-                view
-            },
-            // Window-sized beside the window, taking no room: a page laid out at no size never runs its tasks.
-            modifier = Modifier.layout { measurable, _ ->
-                val placeable = measurable.measure(Constraints.fixed(window.width, window.height))
-                layout(0, 0) { placeable.place(-window.width, 0) }
-            },
-        )
-    }
 }

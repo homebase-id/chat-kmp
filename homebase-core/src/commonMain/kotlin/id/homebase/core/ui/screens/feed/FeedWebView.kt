@@ -90,13 +90,6 @@ expect fun rememberFeedWebView(
 expect fun warmFeedWebView(url: String, startScript: FeedStartScript)
 
 /**
- * Holds the view [warmFeedWebView] keeps in the window, out of sight, while this is composed: Android's
- * WebView doesn't run a page it hasn't laid out in a window. Shows nothing and takes no room on any platform.
- */
-@Composable
-expect fun KeptFeedWebViewAnchor()
-
-/**
  * [script] runs at document start of every frame from [origin] and no other: the engine filters where it can
  * (Android), the script always. Stays registered for every later load until replaced.
  */

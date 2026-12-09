@@ -70,6 +70,3 @@ private object NoopFeedWebView : FeedWebView {
 }
 
 actual val FeedWebViewAvailable: Boolean = false
-
-@Composable
-actual fun KeptFeedWebViewAnchor() = Unit
