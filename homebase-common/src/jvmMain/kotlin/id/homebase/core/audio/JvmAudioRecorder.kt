@@ -132,9 +132,9 @@ class JvmAudioRecorder : AudioRecorder {
         val inputs = AudioSystem.getMixerInfo().filter {
             AudioSystem.getMixer(it).isLineSupported(Line.Info(TargetDataLine::class.java))
         }
-        var lastError: Exception? = null
+        var firstError: Exception? = null
         for ((index, mixerInfo) in inputs.withIndex()) {
-            if (index == 1) Logger.w(throwable = lastError, tag = TAG) { "${inputs[0].name} won't open; trying each input" }
+            if (index == 1) Logger.w(throwable = firstError, tag = TAG) { "${inputs[0].name} won't open; trying each input" }
             val mixer = AudioSystem.getMixer(mixerInfo)
             for (format in PREFERRED_FORMATS) {
                 try {
@@ -143,13 +143,13 @@ class JvmAudioRecorder : AudioRecorder {
                     Logger.d(tag = TAG) { "Recording from ${mixerInfo.name}" }
                     return line
                 } catch (e: LineUnavailableException) {
-                    lastError = e
+                    firstError = firstError ?: e
                 } catch (e: IllegalArgumentException) {
-                    lastError = e
+                    firstError = firstError ?: e
                 }
             }
         }
-        throw IllegalStateException("No audio input device could be opened", lastError)
+        throw IllegalStateException("No audio input device could be opened", firstError)
     }
 
     private fun oneSecondBuffer(format: AudioFormat) = (format.sampleRate * format.frameSize).toInt()
