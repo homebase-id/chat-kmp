@@ -381,7 +381,7 @@ class PhotoBackupRun(
         val pause = localPause ?: drive.notReady
         if (pause != null) {
             if (!signedIn.await()) return@coroutineScope paused(BackupPauseReason.SignedOut)
-            scheduler.rearm(current)
+            scheduler.rearm(settings())
             return@coroutineScope paused(pause)
         }
 
@@ -425,7 +425,7 @@ class PhotoBackupRun(
             // A failing network can hold this read for minutes: a short wake is better spent preparing photos.
             withTimeoutOrNull(minOf(request.budget.remaining, DRIVE_CHECK_LIMIT)) { drive.notReadyNow() }?.let { return@coroutineScope notReady(hashing, it) }
         }
-        scheduler.rearm(current)
+        scheduler.rearm(settings())
         if (isStorageFull(interactive)) {
             hashing.cancelAndJoin()
             return@coroutineScope paused(BackupPauseReason.StorageFull)
