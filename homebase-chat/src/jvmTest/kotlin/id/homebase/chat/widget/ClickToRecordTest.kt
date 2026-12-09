@@ -68,15 +68,26 @@ class ClickToRecordTest {
         onNodeWithTag("recording_bar").assertExists()
         assertEquals(1, calls.started)
 
+        pastDoubleClickGuard()
         onNodeWithTag("recording_send").performClick()
         onNodeWithTag("recording_bar").assertDoesNotExist()
         assertEquals(1 to 0, calls.sent to calls.cancelled)
     }
 
     @Test
+    fun doubleClickOnTheMicDoesNotSendAnEmptyTake() = runComposeUiTest {
+        val calls = composer()
+        onNodeWithTag("mic_button").performClick()
+        onNodeWithTag("recording_send").performClick()
+        onNodeWithTag("recording_bar").assertExists()
+        assertEquals(0, calls.sent)
+    }
+
+    @Test
     fun doubleClickOnSendDoesNotStartAnotherRecording() = runComposeUiTest {
         val calls = composer()
         onNodeWithTag("mic_button").performClick()
+        pastDoubleClickGuard()
         onNodeWithTag("recording_send").performClick()
         onNodeWithTag("mic_button").performClick()
         onNodeWithTag("recording_bar").assertDoesNotExist()
@@ -87,6 +98,7 @@ class ClickToRecordTest {
     fun cancelButtonDiscards() = runComposeUiTest {
         val calls = composer()
         onNodeWithTag("mic_button").performClick()
+        pastDoubleClickGuard()
         onNodeWithTag("recording_cancel").performClick()
         onNodeWithTag("recording_bar").assertDoesNotExist()
         assertEquals(0 to 1, calls.sent to calls.cancelled)
@@ -96,12 +108,14 @@ class ClickToRecordTest {
     fun escapeCancelsAndEnterSends() = runComposeUiTest {
         val calls = composer()
         onNodeWithTag("mic_button").performClick()
+        pastDoubleClickGuard()
         onNodeWithTag("recording_bar").performKeyInput { pressKey(Key.Escape) }
         assertEquals(0 to 1, calls.sent to calls.cancelled)
         onNode(hasSetTextAction()).assertIsFocused()
 
-        Thread.sleep(600) // past the guard against a double-click on Send landing on the mic
+        pastDoubleClickGuard()
         onNodeWithTag("mic_button").performClick()
+        pastDoubleClickGuard()
         onNodeWithTag("recording_bar").performKeyInput { pressKey(Key.Enter) }
         assertEquals(1 to 1, calls.sent to calls.cancelled)
         assertEquals(2, calls.started)
@@ -111,6 +125,7 @@ class ClickToRecordTest {
     fun enterFollowsTheSendPreference() = runComposeUiTest {
         val calls = composer(enterSendsMessage = false)
         onNodeWithTag("mic_button").performClick()
+        pastDoubleClickGuard()
         onNodeWithTag("recording_bar").performKeyInput { pressKey(Key.Enter) }
         assertEquals(0, calls.sent)
 
@@ -158,4 +173,6 @@ class ClickToRecordTest {
         waitForIdle()
         assertEquals(1, calls.cancelled)
     }
+
+    private fun pastDoubleClickGuard() = Thread.sleep(600)
 }

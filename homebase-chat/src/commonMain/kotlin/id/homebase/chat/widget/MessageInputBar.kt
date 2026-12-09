@@ -676,7 +676,7 @@ fun MessageTextFieldCompact(
     var isMicrophonePressed by remember { mutableStateOf(false) }
     var isRecordingActive by remember { mutableStateOf(false) }
     var recordingByClick by remember { mutableStateOf(false) }
-    var clickRecordingEnded by remember { mutableStateOf<TimeMark?>(null) }
+    var clickModeToggled by remember { mutableStateOf<TimeMark?>(null) }
     var recordingSeconds by remember { mutableStateOf(0) }
     var dragOffset by remember { mutableStateOf(0f) }
     val haptics = rememberHaptics()
@@ -749,15 +749,18 @@ fun MessageTextFieldCompact(
             recordAudioPermissionState.requestPermission()
         } else {
             recordingByClick = byClick
+            if (byClick) clickModeToggled = TimeSource.Monotonic.markNow()
             isRecordingActive = true
             onRecordingStarted()
             Logger.d("Recording started")
         }
     }
+    // The bar's Send sits where the mic was: the second click of a double-click lands on the other one.
+    val justToggled = { clickModeToggled?.let { it.elapsedNow() < 500.milliseconds } == true }
     val endClickRecording: (send: Boolean) -> Unit = end@{ send ->
-        if (!isRecordingActive) return@end
+        if (!isRecordingActive || justToggled()) return@end
         isRecordingActive = false
-        clickRecordingEnded = TimeSource.Monotonic.markNow()
+        clickModeToggled = TimeSource.Monotonic.markNow()
         if (send) onRecordingStopped() else onRecordingCancelled()
         focusRequester.requestFocus()
     }
@@ -824,9 +827,7 @@ fun MessageTextFieldCompact(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Bottom,
         ) {
-            // Left area: text field (normal) or recording progress (while recording).
-            // These are siblings in a Box so the recording overlay never covers the mic
-            // button on the right, which keeps its pointerInput alive throughout the gesture.
+            // Left area: text field (normal), with the recording bar drawn over it and the mic.
             Box(modifier = Modifier.weight(1f)) {
                 Column {
                     if (editExistingMode && showActionButtons) {
@@ -981,9 +982,7 @@ fun MessageTextFieldCompact(
                                         if (pointerUx) Modifier
                                             .focusProperties { canFocus = !isRecordingActive }
                                             .clickable(role = Role.Button) {
-                                                // The second click of a double-click on Send lands here.
-                                                val justEnded = clickRecordingEnded?.let { it.elapsedNow() < 500.milliseconds } == true
-                                                if (!justEnded) startRecording(true)
+                                                if (!justToggled()) startRecording(true)
                                             }
                                         else Modifier
                                     )
