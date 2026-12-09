@@ -102,7 +102,7 @@ class ShareViewController: UIViewController {
             conversationIds: conversationIds
         ) { [weak self] success in
             if success {
-                self?.openMainApp(conversationIds: joinedIds)
+                self?.openMainApp("send?conversationIds=\(joinedIds)")
             } else {
                 self?.showError(
                     title: "Error",
@@ -130,7 +130,7 @@ class ShareViewController: UIViewController {
             destination: destination
         ) { [weak self] success in
             if success {
-                self?.openMainApp(host: host ?? destination.lowercased())
+                self?.openMainApp(host ?? destination.lowercased())
             } else {
                 self?.showError(
                     title: "Error",
@@ -149,23 +149,11 @@ class ShareViewController: UIViewController {
         SharedContentSaver.appGroupId.hasSuffix(".dev") ? "homebase-share-dev" : "homebase-share"
     }
 
-    private func openMainApp(host: String) {
-        guard let url = URL(string: "\(shareUrlScheme)://\(host)") else {
+    private func openMainApp(_ path: String) {
+        guard let url = URL(string: "\(shareUrlScheme)://\(path)") else {
             cancelExtension()
             return
         }
-        handOff(url)
-    }
-
-    private func openMainApp(conversationIds: String) {
-        guard let url = URL(string: "\(shareUrlScheme)://send?conversationIds=\(conversationIds)") else {
-            cancelExtension()
-            return
-        }
-        handOff(url)
-    }
-
-    private func handOff(_ url: URL) {
         ShareHandoff.open(url, with: openURL) { [weak self] opened in
             guard let self else { return }
             if opened {
