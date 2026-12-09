@@ -278,6 +278,8 @@ fun PostDetailScreen(
                 isLoading = uiState.isReactorsLoading,
                 ownerOdinId = uiState.selfOdinId?.domainName,
                 summaryCounts = uiState.reactorsCounts,
+                failure = uiState.reactorsFailure,
+                onRetry = viewModel::retryReactors,
                 displayNames = uiState.displayNames,
                 onContactClick = { onAuthorClick(OdinId(it)) },
                 onDismiss = viewModel::dismissReactors,

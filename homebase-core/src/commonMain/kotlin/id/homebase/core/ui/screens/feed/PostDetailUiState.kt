@@ -22,6 +22,7 @@ data class PostDetailUiState(
     val reactorsSheet: List<ReactionDisplayItem>? = null,
     val isReactorsLoading: Boolean = false,
     val reactorsCounts: Map<String, Int> = emptyMap(),
+    val reactorsFailure: ReactorsFailure? = null,
     val errorMessage: String? = null,
 ) {
     // Answering a top-level comment needs no mention: the thread already says who it answers.

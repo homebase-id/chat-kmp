@@ -134,7 +134,12 @@ class FeedTimelineViewModel(
         viewModelScope.launch {
             reactors.state.collect { sheet ->
                 _uiState.update {
-                    it.copy(reactorsSheet = sheet.list, isReactorsLoading = sheet.loading, reactorsCounts = sheet.counts)
+                    it.copy(
+                        reactorsSheet = sheet.list,
+                        isReactorsLoading = sheet.loading,
+                        reactorsCounts = sheet.counts,
+                        reactorsFailure = sheet.failure,
+                    )
                 }
             }
         }
@@ -250,6 +255,8 @@ class FeedTimelineViewModel(
             },
         ) { reactionService.reactorItems(post) }
     }
+
+    fun retryReactors() = reactors.retry()
 
     fun dismissReactors() = reactors.dismiss()
 

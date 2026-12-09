@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,18 +39,27 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import id.homebase.api.client.FailureKind
 import id.homebase.api.common.OdinId
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.avatars.OwnerAvatar
 import id.homebase.core.ui.theme.withEmojiFont
+import id.homebase.core.ui.screens.feed.ReactorsFailure
 import id.homebase.core.util.initials
 import id.homebase.core.util.isExpandedLayout
 import id.homebase.core.widget.ReactionDisplayItem
 import id.homebase.resources.MR
 import id.homebase.resources.chat_reactions_all
 import id.homebase.resources.chat_reactions_title
+import id.homebase.resources.error_unknown
 import id.homebase.resources.feed_reactions_chip
+import id.homebase.resources.feed_reactors_busy
+import id.homebase.resources.feed_reactors_failed
+import id.homebase.resources.feed_reactors_no_access
+import id.homebase.resources.feed_reactors_retry
+import id.homebase.resources.feed_reactors_sign_in
+import id.homebase.resources.feed_reactors_unreachable
 import id.homebase.resources.you
 import org.jetbrains.compose.resources.stringResource
 
@@ -61,8 +71,10 @@ internal fun PostReactionsSheet(
     isLoading: Boolean,
     ownerOdinId: String?,
     summaryCounts: Map<String, Int>?,
+    failure: ReactorsFailure?,
     displayNames: Map<OdinId, String>,
     onContactClick: (odinId: String) -> Unit,
+    onRetry: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     // Closed first: a dialog would stay over the profile while it slides in.
@@ -77,7 +89,11 @@ internal fun PostReactionsSheet(
             maxWidth = 520.dp,
             maxHeightFraction = 0.8f,
         ) {
-            PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, displayNames, openProfile, horizontalInset = 16.dp)
+            if (failure != null) {
+                ReactorsFailed(failure, onRetry, horizontalInset = 16.dp)
+            } else {
+                PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, displayNames, openProfile, horizontalInset = 16.dp)
+            }
         }
     } else {
         ModalBottomSheet(
@@ -92,7 +108,30 @@ internal fun PostReactionsSheet(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(12.dp))
-                PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, displayNames, openProfile)
+                if (failure != null) {
+                    ReactorsFailed(failure, onRetry)
+                } else {
+                    PostReactions(reactions, isLoading, ownerOdinId, summaryCounts, displayNames, openProfile)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReactorsFailed(failure: ReactorsFailure, onRetry: () -> Unit, horizontalInset: Dp = 0.dp) {
+    val message = when (failure.kind) {
+        FailureKind.Network -> stringResource(MR.string.feed_reactors_unreachable)
+        FailureKind.Server -> stringResource(MR.string.feed_reactors_busy)
+        FailureKind.SessionExpired, FailureKind.NoDriveKey -> stringResource(MR.string.feed_reactors_sign_in)
+        FailureKind.PermissionDenied -> stringResource(MR.string.feed_reactors_no_access)
+        else -> stringResource(MR.string.feed_reactors_failed, failure.reason ?: stringResource(MR.string.error_unknown))
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = horizontalInset, vertical = 8.dp)) {
+        Text(message, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (failure.kind.clearsUpByItself) {
+            TextButton(onClick = onRetry, modifier = Modifier.align(Alignment.End)) {
+                Text(stringResource(MR.string.feed_reactors_retry))
             }
         }
     }

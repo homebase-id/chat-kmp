@@ -2804,6 +2804,12 @@
     <string name="feed_comment_denied_unknown">Vi kunne ikke afgøre, om du kan kommentere dette opslag.</string>
     <string name="feed_comments_title">Kommentarer</string>
     <string name="feed_reactions_chip">%1$s %2$d</string>
+    <string name="feed_reactors_unreachable">Kunne ikke nå din Homebase for at hente, hvem der reagerede. Tjek din forbindelse, og prøv igen.</string>
+    <string name="feed_reactors_busy">Kunne ikke hente, hvem der reagerede: Homebase svarede ikke. Prøv igen om lidt.</string>
+    <string name="feed_reactors_sign_in">Kunne ikke hente, hvem der reagerede. Log ind igen for at se det.</string>
+    <string name="feed_reactors_no_access">Kunne ikke hente, hvem der reagerede: du har ikke længere adgang til dette opslags reaktioner.</string>
+    <string name="feed_reactors_failed">Kunne ikke hente, hvem der reagerede: %1$s</string>
+    <string name="feed_reactors_retry">Prøv igen</string>
     <string name="feed_comments_dialog_title">Opslag fra %1$s</string>
     <string name="feed_comments_empty_title">Ingen kommentarer endnu</string>
     <string name="feed_comments_empty_body">Vær den første til at kommentere.</string>

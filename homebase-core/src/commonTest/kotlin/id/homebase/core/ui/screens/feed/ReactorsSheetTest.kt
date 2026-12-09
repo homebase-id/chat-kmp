@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.feed
 
+import id.homebase.api.client.FailureKind
+import id.homebase.api.client.NetworkException
 import id.homebase.core.widget.ReactionDisplayItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -8,6 +10,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 class ReactorsSheetTest {
@@ -64,13 +67,41 @@ class ReactorsSheetTest {
     }
 
     @Test
-    fun aCancellationFromTheClientNotTheSheet_closesItAsAFailure() = runTest {
+    fun aCancellationFromTheClientNotTheSheet_isShownAsAFailure() = runTest {
         val sheet = ReactorsSheet(this)
         val failures = mutableListOf<Exception>()
         sheet.show(emptyMap(), { failures += it }) { throw CancellationException("client closed") }
         advanceUntilIdle()
 
-        assertNull(sheet.state.value.list)
+        assertEquals(FailureKind.Other, sheet.state.value.failure?.kind)
         assertEquals(1, failures.size)
+    }
+
+    @Test
+    fun aFailedLoad_keepsTheSheetOpenAndSaysWhy() = runTest {
+        val sheet = ReactorsSheet(this)
+        sheet.show(mapOf("❤️" to 1), {}) { throw NetworkException(RuntimeException("offline")) }
+        advanceUntilIdle()
+
+        val state = sheet.state.value
+        assertEquals(emptyList(), state.list)
+        assertFalse(state.loading)
+        assertEquals(FailureKind.Network, state.failure?.kind)
+    }
+
+    @Test
+    fun retry_loadsAgainAndClearsTheFailure() = runTest {
+        val sheet = ReactorsSheet(this)
+        var calls = 0
+        sheet.show(emptyMap(), {}) {
+            if (calls++ == 0) throw NetworkException(RuntimeException("offline")) else listOf(alice)
+        }
+        advanceUntilIdle()
+
+        sheet.retry()
+        advanceUntilIdle()
+
+        assertEquals(listOf(alice), sheet.state.value.list)
+        assertNull(sheet.state.value.failure)
     }
 }
