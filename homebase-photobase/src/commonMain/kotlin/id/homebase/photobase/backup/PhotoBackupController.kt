@@ -10,10 +10,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,6 +41,12 @@ class PhotoBackupController(
     @Volatile private var runStarted = false
     // Waits out the run under way, so a change it read too late gets one more run.
     private var rerunJob: Job? = null
+    // Stops the run kept going after the app was left once its video is handed off.
+    @Volatile private var videoWatch: Job? = null
+    // The watch whose job started: offline it never does, and nothing then keeps the app running.
+    @Volatile private var heldWatch: Job? = null
+    // Before any run's crash check: a run counting the held video first would take it as crashed.
+    private val heldVideoTakenBack = scope.async(start = CoroutineStart.LAZY) { takeBackHeldVideo() }
 
     private var inForeground = false
 
@@ -57,9 +66,11 @@ class PhotoBackupController(
     /** [runAfter]: the first opening shows its first screens first; leaving before then cancels the run. */
     fun onAppForeground(runAfter: Duration = Duration.ZERO) {
         inForeground = true
+        letAppGo()
         if (runNotBefore == null && runAfter > Duration.ZERO) runNotBefore = timeSource.markNow() + runAfter
         val run = run ?: return
-        if (foregroundJob?.isActive == true) return
+        val previous = foregroundJob
+        if (previous?.isActive == true) return
         val settings = settingsStore.settings.value
         if (!settings.enabled) {
             scope.launch { run.refreshStatus() }
@@ -67,10 +78,13 @@ class PhotoBackupController(
         }
         runStarted = false
         foregroundJob = scope.launch {
+            // One still stopping would turn this run away.
+            previous?.join()
             runNotBefore?.let { delay(-it.elapsedNow()) }
             runStarted = true
             launch { pushSchedule.ensure(adoptSharedInterval()) }
             val fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
+            heldVideoTakenBack.await()
             run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null), forceFullScan = fullScan))
             // A photo held for video work is due in a minute, and nothing else in the app would run then.
             while (true) {
@@ -133,13 +147,71 @@ class PhotoBackupController(
         }
     }
 
-    /** Off screen a foreground run has no time budget at all, so it stops and a background run takes over. */
+    /** A video under way finishes first where the platform keeps the app running: a cut-off transcode starts over. */
     fun onAppBackground() {
         inForeground = false
         rerunJob?.cancel()
+        if (!keepRunningForVideo()) stopInAppRun()
+    }
+
+    private fun stopInAppRun() {
         foregroundJob?.cancel()
-        foregroundJob = null
         continueInBackground()
+    }
+
+    private fun keepRunningForVideo(): Boolean {
+        val run = run ?: return false
+        val running = foregroundJob?.takeIf { it.isActive } ?: return false
+        // Not started yet, it waits for the run before it to stop: the video is that one's, and is cut off anyway.
+        if (!runStarted) return false
+        val video = run.videoPreparingInApp.value ?: return false
+        val kept = try {
+            triggers?.keepAppRunningForVideo(settingsStore.settings.value, video) == true
+        } catch (e: Exception) {
+            Logger.w(tag = TAG, throwable = e) { "couldn't keep the app running for the video" }
+            false
+        }
+        if (!kept) return false
+        Logger.i(tag = TAG) { "left the app mid-transcode: the run goes on until the video is handed off" }
+        // Armed now: the job may never start, and the process can die before the video is handed off.
+        continueInBackground()
+        videoWatch = scope.launch(Dispatchers.Main) {
+            run.videoPreparingInApp.first { it != video }
+            running.cancelAndJoin()
+            videoWatch = null
+            triggers?.stopKeepingAppRunning()
+            // Background runs turned away while held left the rest to this.
+            continueInBackground()
+        }
+        return true
+    }
+
+    private fun letAppGo() {
+        val watch = videoWatch ?: return
+        watch.cancel()
+        videoWatch = null
+        triggers?.stopKeepingAppRunning()
+    }
+
+    private suspend fun letAppGoFromAnyThread() {
+        if (videoWatch != null) withContext(Dispatchers.Main) { letAppGo() }
+    }
+
+    /** Stopped by the OS first, the run stops as leaving would have stopped it. */
+    suspend fun holdAppForVideo() {
+        val watch = withContext(Dispatchers.Main) { videoWatch?.also { heldWatch = it } } ?: return
+        try {
+            watch.join()
+        } finally {
+            withContext(NonCancellable + Dispatchers.Main) {
+                if (videoWatch === watch && watch.isActive) {
+                    watch.cancel()
+                    videoWatch = null
+                    triggers?.stopKeepingAppRunning()
+                    stopInAppRun()
+                }
+            }
+        }
     }
 
     private fun continueInBackground() {
@@ -150,17 +222,49 @@ class PhotoBackupController(
     }
 
     suspend fun runFromBackground(request: BackupRunRequest) {
+        val watch = videoWatch
+        if (watch != null) {
+            if (!request.budget.remaining.isFinite()) watch.join() else if (!stopInAppRunUnlessHeld()) return
+        }
         if (triggers?.rescansAfterBackgroundWake == true) run?.markWokenInBackground()
         // Another phone turning backup off or logging out cancels the identity's one schedule.
         if (settingsStore.settings.value.enabled && request.trigger.restoresPushSchedule) {
             scope.launch { pushSchedule.ensure(adoptSharedInterval()) }
         }
+        heldVideoTakenBack.await()
         run?.run(request)
+    }
+
+    /** False while the hold keeps the app running: its end arms the background again, so a window isn't spent waiting. */
+    private suspend fun stopInAppRunUnlessHeld(): Boolean {
+        var held = false
+        val stopping = withContext(Dispatchers.Main) {
+            val watch = videoWatch ?: return@withContext null
+            held = watch === heldWatch
+            if (held) return@withContext null
+            letAppGo()
+            foregroundJob?.also { it.cancel() }
+        }
+        stopping?.join()
+        return !held
+    }
+
+    private suspend fun takeBackHeldVideo() {
+        try {
+            val killed = triggers?.takeVideoHeldWhenKilled()
+            triggers?.stopKeepingAppRunning()
+            if (killed != null) run?.killedWhileHeld(killed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(tag = TAG, throwable = e) { "couldn't take back the video held when the last process ended" }
+        }
     }
 
     fun backUpNow() {
         val run = run ?: return
         val inApp: suspend () -> Unit = {
+            heldVideoTakenBack.await()
             run.run(BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null)))
         }
         val progress = run.status.map { it.progress }.distinctUntilChanged()
@@ -181,6 +285,7 @@ class PhotoBackupController(
 
     /** Re-arms what a process death can lose. */
     fun onProcessStart() {
+        heldVideoTakenBack.start()
         val settings = settingsStore.settings.value
         if (settings.enabled) triggers?.rearm(settings)
     }
@@ -198,6 +303,7 @@ class PhotoBackupController(
 
     suspend fun forgetDrive() {
         rerunJob?.cancel()
+        letAppGoFromAnyThread()
         foregroundJob?.cancel()
         run?.forget()
     }
@@ -221,6 +327,7 @@ class PhotoBackupController(
                 before.enabled && !after.enabled -> {
                     pushSchedule.cancel()
                     rerunJob?.cancel()
+                    letAppGoFromAnyThread()
                     foregroundJob?.cancel()
                 }
                 !before.enabled && after.enabled -> {
@@ -274,6 +381,7 @@ class PhotoBackupController(
     /** Runs before logout wipes anything: nothing here may outlive the identity. */
     suspend fun onBeforeLogout(hasSession: Boolean = true) {
         rerunJob?.cancel()
+        letAppGoFromAnyThread()
         foregroundJob?.cancel()
         run?.stop()
         triggers?.rearm(BackupSettings(enabled = false))
@@ -283,6 +391,7 @@ class PhotoBackupController(
 
     fun onPostAuthenticated() {
         rerunJob?.cancel()
+        letAppGo()
         foregroundJob?.cancel()
         settingsStore.reset()
         results.reset()

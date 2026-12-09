@@ -16,6 +16,9 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -39,6 +42,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 class PhotoBackupControllerTest {
@@ -594,6 +598,14 @@ class PhotoBackupControllerTest {
     }
 
     @Test
+    fun aProcessStartWithdrawsAVideoHoldLeftByTheLastProcess() = runTest {
+        controller().onProcessStart()
+        runCurrent()
+
+        assertEquals(1, triggers.videoKeepsStopped)
+    }
+
+    @Test
     fun aProcessStartLeavesTriggersAloneWhenBackupIsOff() = runTest {
         controller().onProcessStart()
 
@@ -623,5 +635,454 @@ class PhotoBackupControllerTest {
         runCurrent()
 
         assertEquals(listOf<BackupStatus?>(null, null), calls)
+    }
+
+    private val transcodes = mutableMapOf<String, CompletableDeferred<Unit>>()
+
+    /**
+     * Videos waiting in the open app's run; returns the one being transcoded and another. [slowToStop]: the transcodes
+     * ignore cancel until completed, as a cancelled ffmpeg can.
+     */
+    private suspend fun TestScope.transcodingInApp(
+        controller: PhotoBackupController,
+        ids: List<String> = listOf("a", "b"),
+        slowToStop: Boolean = false,
+    ): Pair<String, String> {
+        enable(controller)
+        val videos = fullListing(*ids.mapIndexed { i, id -> asset(id, createdAtMs = 1_000L * (i + 1), mediaType = BackupMediaType.Video) }.toTypedArray())
+        source.next = videos
+        ledger.apply(videos, null)
+        for (id in ids) {
+            ledger.markHashed(id, "hash-$id", kotlin.uuid.Uuid.random(), 10)
+            transcodes[id] = CompletableDeferred()
+        }
+        uploader.transcodes = true
+        uploader.duringTranscode = {
+            val transcode = transcodes.getValue(it.deviceAssetId)
+            if (slowToStop) withContext(NonCancellable) { transcode.await() } else transcode.await()
+        }
+        controller.onAppForeground()
+        advanceTimeBy(1.seconds)
+        runCurrent()
+        // The first run's take-back withdrew a hold the last process may have left.
+        triggers.videoKeepsStopped = 0
+        val first = uploader.handedOff.single()
+        return first to ids.first { it != first }
+    }
+
+    private suspend fun state(id: String) = BackupState.entries.first { it.code == ledger.row(id)?.state }
+
+    @Test
+    fun leavingMidTranscodeFinishesThatVideoThenStops() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.keepsAppForVideo = true
+            val controller = controller()
+            val (first, second) = transcodingInApp(controller)
+
+            controller.onAppBackground()
+            val hold = backgroundScope.async { controller.holdAppForVideo() }
+            advanceTimeBy(10.minutes)
+            runCurrent()
+            assertEquals(1, triggers.videoKeeps)
+            assertFalse(hold.isCompleted, "the app is kept running while the video transcodes")
+
+            transcodes.getValue(first).complete(Unit)
+            advanceTimeBy(5.seconds)
+            runCurrent()
+
+            assertTrue(state(first) in setOf(BackupState.Queued, BackupState.Done), "the video was handed off: ${state(first)}")
+            assertEquals(BackupState.Hashed, state(second), "the next video waits for a later run")
+            assertTrue(hold.isCompleted)
+            assertFalse(controller.status!!.value.isRunning)
+            assertTrue(triggers.continuations > 0, "the rest goes to a background run")
+            assertEquals(1, triggers.videoKeepsStopped, "a job still waiting for its network is withdrawn")
+            controller.holdAppForVideo()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun leavingMidTranscodeCancelsItWhereThePlatformCantKeepTheAppRunning() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = controller()
+            val (first, _) = transcodingInApp(controller)
+
+            controller.onAppBackground()
+            controller.holdAppForVideo()
+            transcodes.getValue(first).complete(Unit)
+            advanceTimeBy(5.seconds)
+            runCurrent()
+
+            assertEquals(1, triggers.videoKeeps)
+            assertEquals(BackupState.Hashed, state(first))
+            assertFalse(controller.status!!.value.isRunning)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun comingBackMidTranscodeKeepsTheRunGoingAndLetsTheHoldGo() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.keepsAppForVideo = true
+            val controller = controller()
+            val (first, second) = transcodingInApp(controller)
+
+            controller.onAppBackground()
+            val hold = backgroundScope.async { controller.holdAppForVideo() }
+            runCurrent()
+            controller.onAppForeground()
+            runCurrent()
+            assertTrue(hold.isCompleted)
+            assertEquals(1, triggers.videoKeepsStopped)
+
+            transcodes.getValue(first).complete(Unit)
+            transcodes.getValue(second).complete(Unit)
+            advanceTimeBy(5.seconds)
+            runCurrent()
+
+            assertTrue(state(second) in setOf(BackupState.Queued, BackupState.Done), "the open app's run went on: ${state(second)}")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun theOsStoppingTheHoldStopsTheRun() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.keepsAppForVideo = true
+            val controller = controller()
+            val (first, _) = transcodingInApp(controller)
+
+            controller.onAppBackground()
+            val hold = backgroundScope.async { controller.holdAppForVideo() }
+            runCurrent()
+            hold.cancel()
+            runCurrent()
+            transcodes.getValue(first).complete(Unit)
+            advanceTimeBy(5.seconds)
+            runCurrent()
+
+            assertEquals(BackupState.Hashed, state(first))
+            assertFalse(controller.status!!.value.isRunning)
+            assertTrue(triggers.continuations > 0)
+            assertEquals(1, triggers.videoKeepsStopped, "never started again for a run that has stopped")
+            assertNull(triggers.heldVideo, "the hold is forgotten")
+            assertEquals(0L, prepareStarts(first), "a stopped prepare isn't a crash")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun leavingMidTranscodeArmsTheBackgroundRunAtOnceInCaseTheJobNeverStarts() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.keepsAppForVideo = true
+            val controller = controller()
+            transcodingInApp(controller)
+
+            controller.onAppBackground()
+            runCurrent()
+
+            assertTrue(controller.status!!.value.isRunning, "the video is still transcoding")
+            assertTrue(triggers.continuations > 0)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun backUpNowsJobStartingMidTranscodeWaitsForTheVideoThenTakesOver() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.keepsAppForVideo = true
+            val controller = controller()
+            val (first, second) = transcodingInApp(controller)
+
+            controller.onAppBackground()
+            val background = backgroundScope.async {
+                controller.runFromBackground(BackupRunRequest(BackupTrigger.Continuation, BackupBudget(null)))
+            }
+            runCurrent()
+            assertFalse(background.isCompleted, "it waits rather than give way")
+
+            transcodes.getValue(first).complete(Unit)
+            transcodes.getValue(second).complete(Unit)
+            advanceTimeBy(5.seconds)
+            runCurrent()
+
+            assertTrue(state(second) in setOf(BackupState.Queued, BackupState.Done), "the background run took the rest: ${state(second)}")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun aWorkerStartingWhileHeldReturnsAtOnceAndTheHoldsEndArmsTheBackgroundAgain() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.keepsAppForVideo = true
+            val controller = controller()
+            val (first, second) = transcodingInApp(controller)
+
+            controller.onAppBackground()
+            backgroundScope.launch { controller.holdAppForVideo() }
+            runCurrent()
+            val armedAsLeft = triggers.continuations
+            val worker = backgroundScope.async {
+                controller.runFromBackground(BackupRunRequest(BackupTrigger.Continuation, BackupBudget(PhotoBackupRun.WORKER_BUDGET)))
+            }
+            runCurrent()
+            assertTrue(worker.isCompleted, "its window isn't spent waiting")
+            worker.await()
+            controller.onProcessStart()
+            assertEquals(0, triggers.videoKeepsStopped, "a process start in the same process keeps the hold")
+
+            transcodes.getValue(first).complete(Unit)
+            advanceTimeBy(5.seconds)
+            runCurrent()
+
+            assertEquals(BackupState.Hashed, state(second))
+            assertTrue(triggers.continuations > armedAsLeft, "the hold's end arms the background again")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun aWorkerStartingBeforeTheHoldsJobStartedStopsTheVideoAndRuns() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.keepsAppForVideo = true
+            val controller = controller()
+            val (first, _) = transcodingInApp(controller)
+
+            controller.onAppBackground()
+            runCurrent()
+            val worker = backgroundScope.async {
+                controller.runFromBackground(BackupRunRequest(BackupTrigger.Continuation, BackupBudget(PhotoBackupRun.WORKER_BUDGET)))
+            }
+            runCurrent()
+            assertFalse(worker.isCompleted, "it runs rather than return")
+            assertEquals(1, triggers.videoKeepsStopped, "the job that never started is withdrawn")
+            assertNull(triggers.heldVideo)
+
+            transcodes.values.forEach { it.complete(Unit) }
+            advanceTimeBy(5.seconds)
+            runCurrent()
+
+            assertTrue(worker.isCompleted)
+            assertTrue(state(first) in setOf(BackupState.Queued, BackupState.Done), "the worker's run took the video: ${state(first)}")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun comingBackWhileTheRunIsStoppingStartsAFreshOne() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.keepsAppForVideo = true
+            val controller = controller()
+            val (_, second) = transcodingInApp(controller, slowToStop = true)
+
+            controller.onAppBackground()
+            val hold = backgroundScope.async { controller.holdAppForVideo() }
+            runCurrent()
+            hold.cancel()
+            runCurrent()
+            assertTrue(controller.status!!.value.isRunning, "the transcode holds up the stop")
+
+            controller.onAppForeground()
+            runCurrent()
+            transcodes.values.forEach { it.complete(Unit) }
+            advanceTimeBy(5.seconds)
+            runCurrent()
+
+            assertTrue(state(second) in setOf(BackupState.Queued, BackupState.Done), "a run went on in the open app: ${state(second)}")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun tearingDownMidTranscodeLetsTheAppGo(teardown: suspend PhotoBackupController.() -> Unit) = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.keepsAppForVideo = true
+            val controller = controller()
+            transcodingInApp(controller, slowToStop = true)
+
+            controller.onAppBackground()
+            val hold = backgroundScope.async { controller.holdAppForVideo() }
+            runCurrent()
+            backgroundScope.launch { controller.teardown() }
+            runCurrent()
+
+            assertTrue(hold.isCompleted, "not held up by a transcode slow to stop")
+            assertEquals(1, triggers.videoKeepsStopped)
+            transcodes.values.forEach { it.complete(Unit) }
+            runCurrent()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun loggingOutMidTranscodeLetsTheAppGo() = tearingDownMidTranscodeLetsTheAppGo { onBeforeLogout() }
+
+    @Test
+    fun forgettingTheDriveMidTranscodeLetsTheAppGo() = tearingDownMidTranscodeLetsTheAppGo { forgetDrive() }
+
+    @Test
+    fun signingInAgainMidTranscodeLetsTheAppGo() = tearingDownMidTranscodeLetsTheAppGo { onPostAuthenticated() }
+
+    @Test
+    fun turningBackupOffMidTranscodeLetsTheAppGo() = tearingDownMidTranscodeLetsTheAppGo { update { it.copy(enabled = false) }.join() }
+
+    private suspend fun prepareStarts(id: String) = ledger.unfinishedPrepares(kotlin.uuid.Uuid.parse(ledger.row(id)!!.uniqueId!!))
+
+    @Test
+    fun leavingMidTranscodeKeepsCountingItsPrepareWhileHeld() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.keepsAppForVideo = true
+            val controller = controller()
+            val (first, _) = transcodingInApp(controller)
+
+            controller.onAppBackground()
+            runCurrent()
+
+            assertTrue(controller.status!!.value.isRunning, "still transcoding")
+            assertEquals(1L, prepareStarts(first), "a crash while held still counts")
+            assertEquals(kotlin.uuid.Uuid.parse(ledger.row(first)!!.uniqueId!!), triggers.heldVideo)
+
+            controller.onAppForeground()
+            runCurrent()
+            assertNull(triggers.heldVideo, "returning ends the hold")
+            assertEquals(1L, prepareStarts(first))
+
+            transcodes.values.forEach { it.complete(Unit) }
+            advanceTimeBy(5.seconds)
+            runCurrent()
+            assertEquals(0L, prepareStarts(first), "the video was handed off")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    /** A video whose last two prepares never ended, the second while the app was held for it. */
+    private suspend fun TestScope.videoThatStoppedTwoProcesses(controller: PhotoBackupController): kotlin.uuid.Uuid {
+        enable(controller)
+        val videos = fullListing(asset("a", createdAtMs = 1_000L, mediaType = BackupMediaType.Video))
+        source.next = videos
+        ledger.apply(videos, null)
+        val id = kotlin.uuid.Uuid.random()
+        ledger.markHashed("a", "hash-a", id, 10)
+        repeat(2) { ledger.prepareStarting(id) }
+        return id
+    }
+
+    @Test
+    fun aHeldVideoWhoseProcessTheSystemEndedIsPreparedAgainAtTheNextStart() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = controller()
+            triggers.videoHeldWhenKilled = videoThatStoppedTwoProcesses(controller)
+
+            controller.onProcessStart()
+            controller.onAppForeground()
+            advanceTimeBy(5.seconds)
+            runCurrent()
+
+            assertTrue(state("a") in setOf(BackupState.Queued, BackupState.Done), "only one crash counted: ${state("a")}")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun aBackgroundRunStartingBeforeTheProcessStartCallTakesTheHeldVideoBackFirst() = runTest {
+        val controller = controller()
+        triggers.videoHeldWhenKilled = videoThatStoppedTwoProcesses(controller)
+
+        controller.runFromBackground(BackupRunRequest(BackupTrigger.Continuation, BackupBudget(null)))
+        controller.onProcessStart()
+
+        assertTrue(state("a") in setOf(BackupState.Queued, BackupState.Done), "only one crash counted: ${state("a")}")
+    }
+
+    @Test
+    fun aVideoNotHeldOrThatCrashedWhileHeldKeepsItsCountAtTheNextStart() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = controller()
+            videoThatStoppedTwoProcesses(controller)
+
+            controller.onProcessStart()
+            controller.onAppForeground()
+            advanceTimeBy(5.seconds)
+            runCurrent()
+
+            assertEquals(BackupState.Failed, state("a"))
+            assertEquals(2L, prepareStarts("a"))
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun leavingStopsTheRunWhenKeepingTheAppRunningThrows() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.keepsAppForVideo = true
+            triggers.keepingAppFails = IllegalStateException("refused")
+            val controller = controller()
+            val (first, _) = transcodingInApp(controller)
+
+            controller.onAppBackground()
+            transcodes.getValue(first).complete(Unit)
+            advanceTimeBy(5.seconds)
+            runCurrent()
+
+            assertEquals(BackupState.Hashed, state(first))
+            assertFalse(controller.status!!.value.isRunning)
+            assertTrue(triggers.continuations > 0)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun leavingAgainWhileTheLastRunIsStoppingDoesntHoldForItsVideo() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.keepsAppForVideo = true
+            val controller = controller()
+            transcodingInApp(controller, slowToStop = true)
+
+            controller.onAppBackground()
+            val hold = backgroundScope.async { controller.holdAppForVideo() }
+            runCurrent()
+            hold.cancel()
+            runCurrent()
+            controller.onAppForeground()
+            runCurrent()
+            assertTrue(controller.status!!.value.isRunning, "the cancelled transcode is still stopping")
+
+            controller.onAppBackground()
+            runCurrent()
+
+            assertEquals(1, triggers.videoKeeps)
+            transcodes.values.forEach { it.complete(Unit) }
+            runCurrent()
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 }

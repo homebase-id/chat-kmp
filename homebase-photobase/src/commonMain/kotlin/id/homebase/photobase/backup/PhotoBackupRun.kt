@@ -87,6 +87,13 @@ class PhotoBackupRun(
     private val pace = MutableStateFlow(BackupPace.Full)
     private val videosPreparing = MutableStateFlow(0)
 
+    private val _videoPreparingInApp = MutableStateFlow<Uuid?>(null)
+    /** The video a foreground run is transcoding and handing off right now. */
+    val videoPreparingInApp: StateFlow<Uuid?> = _videoPreparingInApp.asStateFlow()
+
+    /** The last process ended while holding the app for [video], and not by a crash: that attempt isn't counted as one. */
+    suspend fun killedWhileHeld(video: Uuid) = videoPrepare.withLock { ledger.prepareUncounted(video) }
+
     private val _status = MutableStateFlow(BackupStatus())
     val status: StateFlow<BackupStatus> = _status.asStateFlow()
 
@@ -529,7 +536,7 @@ class PhotoBackupRun(
                             toPrepare.cancel()
                             return@launch
                         }
-                        prepare(row, uniqueId)
+                        prepare(row, uniqueId, inApp = request.trigger == BackupTrigger.Foreground)
                     } finally {
                         if (taken) room.release(isVideo)
                     }
@@ -633,7 +640,7 @@ class PhotoBackupRun(
         }
     }
 
-    private suspend fun prepare(row: DeviceBackupAsset, uniqueId: Uuid) {
+    private suspend fun prepare(row: DeviceBackupAsset, uniqueId: Uuid, inApp: Boolean) {
         val isVideo = BackupMediaType.ofCode(row.mediaType) == BackupMediaType.Video
         results.onPreparing(uniqueId, isVideo)
         try {
@@ -641,7 +648,14 @@ class PhotoBackupRun(
                 if (isVideo) {
                     videosPreparing.update { it + 1 }
                     try {
-                        crashGuarded(row, uniqueId) { handOff(row, uniqueId, Unguarded) } ?: ledger.markCrashedPreparing(row.deviceAssetId)
+                        crashGuarded(row, uniqueId) {
+                            if (inApp) _videoPreparingInApp.value = uniqueId
+                            try {
+                                handOff(row, uniqueId, Unguarded)
+                            } finally {
+                                _videoPreparingInApp.value = null
+                            }
+                        } ?: ledger.markCrashedPreparing(row.deviceAssetId)
                     } finally {
                         videosPreparing.update { it - 1 }
                     }

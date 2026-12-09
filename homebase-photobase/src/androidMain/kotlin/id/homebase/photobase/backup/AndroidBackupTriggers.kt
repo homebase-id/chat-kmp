@@ -1,5 +1,7 @@
 package id.homebase.photobase.backup
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.job.JobInfo
 import android.app.job.JobScheduler
 import android.content.ComponentName
@@ -9,6 +11,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import android.os.PowerManager
+import android.os.Process
 import android.provider.MediaStore
 import android.provider.Settings
 import androidx.work.BackoffPolicy
@@ -29,6 +32,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
+import kotlin.uuid.Uuid
 
 class AndroidBackupTriggers(
     private val context: Context,
@@ -46,6 +50,7 @@ class AndroidBackupTriggers(
             ALL_WORK.forEach(workManager::cancelUniqueWork)
             prefs.edit().remove(ARMED_KEY).apply()
             jobScheduler.cancel(USER_INITIATED_JOB_ID)
+            stopKeepingAppRunning()
             jobScheduler.cancel(LIBRARY_WATCH_JOB_ID)
             cancelBackupStuckNotification(context)
             return
@@ -117,10 +122,43 @@ class AndroidBackupTriggers(
     }
 
     // Below Android 14 it stays in the app: queued work could start later in the background, refused a foreground service.
-    override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
-        return scheduleUserJob(settings)
+    override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean =
+        scheduleUserInitiated(USER_INITIATED_JOB_ID, wifiOnly = settings.wifiOnly)
+
+    // Its own id, so it can't replace a "Back up now" waiting for its network. Any network: it only keeps the process alive.
+    override fun keepAppRunningForVideo(settings: BackupSettings, video: Uuid): Boolean =
+        scheduleUserInitiated(VIDEO_JOB_ID, wifiOnly = false).also { if (it) rememberHold(video) }
+
+    // On disk before returning: the process this keeps can be killed at any moment after.
+    private fun rememberHold(video: Uuid) {
+        prefs.edit()
+            .putString(HELD_VIDEO_KEY, video.toString())
+            .putInt(HELD_PID_KEY, Process.myPid())
+            .putLong(HELD_SINCE_KEY, System.currentTimeMillis())
+            .commit()
     }
+
+    override fun stopKeepingAppRunning() {
+        jobScheduler.cancel(VIDEO_JOB_ID)
+        forgetHold()
+    }
+
+    override fun takeVideoHeldWhenKilled(): Uuid? {
+        val video = prefs.getString(HELD_VIDEO_KEY, null)?.let(Uuid::parseOrNull) ?: return null
+        val pid = prefs.getInt(HELD_PID_KEY, 0)
+        val since = prefs.getLong(HELD_SINCE_KEY, 0)
+        forgetHold()
+        // No exit reasons below Android 11: a kill isn't counted, nor is a crash.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return video
+        val exit = context.getSystemService(ActivityManager::class.java)
+            .getHistoricalProcessExitReasons(context.packageName, pid, 1)
+            .firstOrNull { it.timestamp >= since }
+        Logger.i(tag = TAG) { "the process held for video $video ended: reason=${exit?.reason}" }
+        return video.takeUnless { exit?.reason in CRASH_REASONS }
+    }
+
+    private fun forgetHold() = prefs.edit().remove(HELD_VIDEO_KEY).remove(HELD_PID_KEY).remove(HELD_SINCE_KEY).apply()
+
 
     // Rescheduling a running job would stop it mid-upload; one the system starts between the check and the schedule
     // still restarts, as JobScheduler has no replace-if-waiting. Refused from the background, the waiting job stays.
@@ -130,20 +168,21 @@ class AndroidBackupTriggers(
         if (executing(USER_INITIATED_JOB_ID)) return
         // Not NetworkRequest equality: the system adds the app's uid to the copy it keeps.
         if (waiting.requiredNetwork?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == settings.wifiOnly) return
-        scheduleUserJob(settings)
+        scheduleUserInitiated(USER_INITIATED_JOB_ID, wifiOnly = settings.wifiOnly)
     }
 
-    private fun scheduleUserJob(settings: BackupSettings): Boolean {
+    private fun scheduleUserInitiated(id: Int, wifiOnly: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
         val network = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .apply { if (settings.wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
+            .apply { if (wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
             .build()
-        val job = JobInfo.Builder(USER_INITIATED_JOB_ID, ComponentName(context, PhotoBackupJobService::class.java))
+        val job = JobInfo.Builder(id, ComponentName(context, PhotoBackupJobService::class.java))
             .setUserInitiated(true)
             .setRequiredNetwork(network)
             .build()
         val scheduled = jobScheduler.schedule(job)
-        if (scheduled != JobScheduler.RESULT_SUCCESS) Logger.w(tag = TAG) { "user-initiated job refused: $scheduled" }
+        if (scheduled != JobScheduler.RESULT_SUCCESS) Logger.w(tag = TAG) { "user-initiated job $id refused: $scheduled" }
         return scheduled == JobScheduler.RESULT_SUCCESS
     }
 
@@ -197,6 +236,12 @@ class AndroidBackupTriggers(
         const val CONTINUATION_WORK = "photobase-continuation"
         val ALL_WORK = listOf(MEDIA_CHANGED_WORK, PERIODIC_WORK, OVERNIGHT_WORK, PUSH_WORK, CONTINUATION_WORK)
         const val USER_INITIATED_JOB_ID = 72011
+        const val VIDEO_JOB_ID = 72013
+        private const val HELD_VIDEO_KEY = "held-video"
+        private const val HELD_PID_KEY = "held-video-pid"
+        private const val HELD_SINCE_KEY = "held-video-since"
+        // Everything else (low memory, the freezer's or LMK's signal, the user, excess CPU, ...) is the system ending it.
+        val CRASH_REASONS = setOf(ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_ANR)
         val SAFETY_NET_PERIOD = 1.hours
         val OVERNIGHT_PERIOD = 8.hours
         val FIRST_RETRY = 1.minutes

@@ -35,6 +35,7 @@ import platform.Foundation.dateWithTimeIntervalSinceNow
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
+import kotlin.uuid.Uuid
 
 /** Also listed in Info.plist's BGTaskSchedulerPermittedIdentifiers. Registered from `AppDelegate`, before launch finishes. */
 val backupRefreshTaskId: String get() = "${NSBundle.mainBundle.bundleIdentifier}.backup.refresh"
@@ -170,6 +171,12 @@ class IosBackupTriggers : BackupTriggers {
         }
         return true
     }
+
+    override fun keepAppRunningForVideo(settings: BackupSettings, video: Uuid): Boolean = false
+
+    override fun stopKeepingAppRunning() {}
+
+    override fun takeVideoHeldWhenKilled(): Uuid? = null
 
     override fun batteryGuidance(): BatteryGuidance? = null
 
