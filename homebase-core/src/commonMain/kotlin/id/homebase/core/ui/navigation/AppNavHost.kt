@@ -249,6 +249,8 @@ import id.homebase.photobase.ui.PhotoGalleryScreen
 import id.homebase.resources.photobase_label
 import id.homebase.photobase.backup.BackupPauseReason
 import id.homebase.photobase.backup.BackupPhase
+import id.homebase.photobase.backup.BackupSettings
+import id.homebase.photobase.backup.BackupStatus
 import id.homebase.photobase.backup.PhotoBackupController
 import id.homebase.photobase.backup.backupPhaseOf
 import id.homebase.photobase.ui.BackupIndicatorButton
@@ -343,7 +345,6 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
 import androidx.navigation.toRoute
@@ -2875,15 +2876,16 @@ private fun FilesyncSetupGate(onDismiss: () -> Unit, installed: @Composable (Fil
 // One Boolean, not the status: the status changes every second of a run, and this sits above the whole gallery.
 private val PERMISSION_PAUSES = setOf(BackupPauseReason.NoLibraryAccess, BackupPauseReason.LocationsWithheld)
 
+private fun pausedForPermissions(status: BackupStatus, settings: BackupSettings) =
+    (backupPhaseOf(status, settings.enabled) as? BackupPhase.Paused)?.reason in PERMISSION_PAUSES
+
 @Composable
 private fun photoBackupPausedForPermissions(): Boolean {
     val photoBackup = koinInject<PhotoBackupController>()
-    val paused = remember(photoBackup) {
-        val status = photoBackup.status ?: return@remember flowOf(false)
-        status.combine(photoBackup.settings) { s, settings -> (backupPhaseOf(s, settings.enabled) as? BackupPhase.Paused)?.reason in PERMISSION_PAUSES }
-            .distinctUntilChanged()
-    }
-    return paused.collectAsStateWithLifecycle(false).value
+    val status = photoBackup.status ?: return false
+    val paused = remember(photoBackup) { status.combine(photoBackup.settings, ::pausedForPermissions).distinctUntilChanged() }
+    // Starts at the current answer: a false first frame would tell the gallery the pause had ended.
+    return paused.collectAsStateWithLifecycle(pausedForPermissions(status.value, photoBackup.settings.value)).value
 }
 
 @Composable
