@@ -1491,19 +1491,19 @@ class PhotoBackupRunTest {
 
         run.run(request())
 
-        assertEquals(3, uploader.handedOff.size)
+        assertEquals(uploader.maxHandedOff, uploader.handedOff.size)
     }
 
     @Test
     fun rowsTheOutboxIsBackingOffDoNotStopNewUploads() = runTest {
-        val first = List(6) { asset("a$it") }
+        val first = List(MAX_OUTBOX_HANDED_OFF) { asset("a$it") }
         source.next = fullListing(*first.toTypedArray())
         val uploader = uploader()
         uploader.sendsFail = true
         val (run, _) = newRun(uploader)
         run.run(request())
         advanceUntilIdle()
-        assertEquals(6, ledger.rowsInOutbox().size)
+        assertEquals(MAX_OUTBOX_HANDED_OFF, ledger.rowsInOutbox().size)
 
         uploader.sendsFail = false
         uploader.stillSending = true
@@ -1524,7 +1524,7 @@ class PhotoBackupRunTest {
         run.run(request())
         advanceUntilIdle()
 
-        assertTrue(uploader.handedOff.size <= MAX_OUTBOX_HANDED_OFF * 2, "handed off ${uploader.handedOff.size}")
+        assertTrue(uploader.handedOff.size <= uploader.maxHandedOff * 2, "handed off ${uploader.handedOff.size}")
     }
 
     @Test

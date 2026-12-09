@@ -525,7 +525,7 @@ class PhotoBackupRun(
                         }
                         prepare(row, uniqueId)
                     } finally {
-                        if (taken) room.preparing.update { it - 1 }
+                        if (taken) room.release()
                     }
                 }
             }
@@ -728,25 +728,31 @@ class PhotoBackupRun(
 
     /** Rows being prepared count against the limit, so the prepare workers together never pass it. */
     private class UploadRoom {
-        val check = Mutex()
+        private val check = Mutex()
         val preparing = MutableStateFlow(0)
+
+        /** Takes a place if [fits] says one more fits beside the rows being prepared now. */
+        suspend fun take(fits: suspend (preparing: Int) -> Boolean): Boolean = check.withLock {
+            fits(preparing.value).also { if (it) preparing.update { n -> n + 1 } }
+        }
+
+        fun release() = preparing.update { it - 1 }
     }
 
     /**
-     * Small batches, so a whole library is never encrypted up front. True takes a place in [room] for the caller to give
-     * back once the row is handed off; false: nothing is moving, so stop until a later run.
+     * Small batches, so a whole library is never encrypted up front. True takes a place in [room], to be released when
+     * the caller is done with the row; false: nothing is moving, so stop until a later run.
      */
     private suspend fun awaitUploadRoom(row: DeviceBackupAsset, interactive: Boolean, room: UploadRoom): Boolean {
         // Videos stay on the Outbox whatever the uploader's own limit.
         val isVideo = BackupMediaType.ofCode(row.mediaType) == BackupMediaType.Video
         while (true) {
-            val taken = room.check.withLock {
-                val preparing = room.preparing.value
+            val taken = room.take { preparing ->
                 val outboxHasRoom = !isVideo || results.unsettled.value.size + preparing < MAX_OUTBOX_HANDED_OFF
                 // Rows the Outbox is backing off don't hold up the rest; twice the limit stops an outage staging the library.
                 val hasRoom = ledger.sendingCount() + preparing < uploader.maxHandedOff &&
                     ledger.handedOffCount() + preparing < uploader.maxHandedOff * 2
-                (hasRoom && outboxHasRoom).also { if (it) room.preparing.update { n -> n + 1 } }
+                hasRoom && outboxHasRoom
             }
             if (taken) return true
             val waitingIsUseful = if (uploader.outlivesProcess) interactive else results.unsettled.value.isNotEmpty()
