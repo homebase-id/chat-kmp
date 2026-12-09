@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.feed
 
+import id.homebase.core.feed.services.FeedPostItem
+import id.homebase.core.feed.services.PostReactionService
 import id.homebase.core.widget.ReactionDisplayItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -51,3 +53,9 @@ internal class ReactorsSheet(private val scope: CoroutineScope) {
         _state.value = ReactorsState()
     }
 }
+
+// The sheet shows the name from displayNames.
+internal suspend fun PostReactionService.reactorItems(post: FeedPostItem): List<ReactionDisplayItem> =
+    listReactors(post, null).map {
+        ReactionDisplayItem(odinId = it.odinId.domainName, displayName = it.odinId.domainName, emoji = it.emoji)
+    }

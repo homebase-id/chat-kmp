@@ -23,7 +23,6 @@ import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.feed.services.withOwnReactions
 import id.homebase.core.sync.OptionalDriveActivation
-import id.homebase.core.widget.ReactionDisplayItem
 import id.homebase.resources.MR
 import id.homebase.resources.feed_open_link_failed
 import id.homebase.resources.feed_post_delete_failed
@@ -249,16 +248,7 @@ class FeedTimelineViewModel(
             onFailure = { e ->
                 Logger.e(throwable = e, tag = TAG) { "showReactors failed for post=${post.id}: ${e.message}" }
             },
-        ) {
-            reactionService.listReactors(post, null).map {
-                ReactionDisplayItem(
-                    odinId = it.odinId.domainName,
-                    // The sheet shows the name from displayNames.
-                    displayName = it.odinId.domainName,
-                    emoji = it.emoji,
-                )
-            }
-        }
+        ) { reactionService.reactorItems(post) }
     }
 
     fun dismissReactors() = reactors.dismiss()

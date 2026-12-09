@@ -26,7 +26,6 @@ import id.homebase.core.feed.services.isAuthoredBy
 import id.homebase.core.feed.services.threadRootId
 import id.homebase.core.feed.services.threadRootIn
 import id.homebase.core.feed.services.withOwnReactions
-import id.homebase.core.widget.ReactionDisplayItem
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -379,16 +378,7 @@ class PostDetailViewModel(
                 Logger.e(throwable = e, tag = TAG) { "showReactors failed: ${e.message}" }
                 _events.tryEmit(PostDetailEvent.ShowSnackbar(e.message))
             },
-        ) {
-            reactionService.listReactors(post, null).map {
-                ReactionDisplayItem(
-                    odinId = it.odinId.domainName,
-                    // The sheet shows the name from displayNames.
-                    displayName = it.odinId.domainName,
-                    emoji = it.emoji,
-                )
-            }
-        }
+        ) { reactionService.reactorItems(post) }
     }
 
     fun dismissReactors() = reactors.dismiss()
