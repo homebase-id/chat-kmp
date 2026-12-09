@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DeviceThermostat
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.Videocam
@@ -62,6 +63,8 @@ import id.homebase.resources.photobase_backup_albums_left_out_only_new
 import id.homebase.resources.photobase_backup_charging_only
 import id.homebase.resources.photobase_backup_keep_cool
 import id.homebase.resources.photobase_backup_keep_cool_desc
+import id.homebase.resources.photobase_backup_locations
+import id.homebase.resources.photobase_backup_locations_desc
 import id.homebase.resources.photobase_backup_quality_confirm_body
 import id.homebase.resources.photobase_quality_confirm_start
 import id.homebase.resources.photobase_quality_confirm_title
@@ -86,6 +89,7 @@ import id.homebase.resources.photobase_library_limited
 import id.homebase.resources.photobase_library_none
 import id.homebase.resources.photobase_location_allow
 import id.homebase.resources.photobase_location_included
+import id.homebase.resources.photobase_location_paused
 import id.homebase.resources.photobase_location_withheld
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
@@ -105,15 +109,7 @@ fun BackupSettingsSection(
     val onAction = viewModel::onAction
 
     val onPermissionChanged = { onAction(BackupSettingsUiAction.PermissionChanged) }
-    val currentRequestPhotoLocations by rememberUpdatedState(
-        rememberPhotoLocationAccess { granted -> onAction(BackupSettingsUiAction.LocationAnswered(granted)) },
-    )
-    LaunchedEffect(viewModel) { viewModel.photoLocationRequests.collect { tapped -> currentRequestPhotoLocations(tapped) } }
-    // A grant made in system settings sends no answer.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onAction(BackupSettingsUiAction.Resumed) }
-    LaunchedEffect(viewModel, snackbar) {
-        viewModel.photoLocationsIncluded.collect { snackbar.showSnackbar(getString(MR.string.photobase_location_included)) }
-    }
+    PhotoLocationRequests(viewModel, snackbar)
     // Without photo access there is nothing to count, and asking could raise the system prompt.
     val canLeaveAlbumsOut = settings.enabled && !uiState.cameraCoversAllAlbums && !AlbumScope.of(settings.albumIds).all &&
         uiState.status.libraryAccess != LibraryAccess.None
@@ -127,7 +123,7 @@ fun BackupSettingsSection(
         )
     }
     LibraryAccessRow(uiState.status.libraryAccess, onPermissionChanged)
-    if (settings.enabled && uiState.status.photoLocationsWithheld) PhotoLocationRow(enabled = !uiState.locationRequestOpen) { onAction(BackupSettingsUiAction.IncludeLocations) }
+    PhotoLocationRow(uiState, onAction)
     RowGroup {
         SettingsRow(
             icon = Icons.Outlined.CloudUpload,
@@ -271,12 +267,47 @@ private fun LibraryAccessRow(access: LibraryAccess, onChanged: () -> Unit) {
 }
 
 @Composable
-private fun PhotoLocationRow(enabled: Boolean, onAllow: () -> Unit) {
-    ListItem(
-        supportingContent = {
-            Button(onClick = onAllow, enabled = enabled) { Text(stringResource(MR.string.photobase_location_allow)) }
-        },
-    ) { Text(stringResource(MR.string.photobase_location_withheld)) }
+internal fun PhotoLocationRequests(viewModel: BackupSettingsViewModel, snackbar: SnackbarHostState) {
+    val onAction = viewModel::onAction
+    val currentRequestPhotoLocations by rememberUpdatedState(
+        rememberPhotoLocationAccess { granted -> onAction(BackupSettingsUiAction.LocationAnswered(granted)) },
+    )
+    LaunchedEffect(viewModel) { viewModel.photoLocationRequests.collect { tapped -> currentRequestPhotoLocations(tapped) } }
+    // A grant made in system settings sends no answer.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onAction(BackupSettingsUiAction.Resumed) }
+    LaunchedEffect(viewModel, snackbar) {
+        viewModel.photoLocationsIncluded.collect { snackbar.showSnackbar(getString(MR.string.photobase_location_included)) }
+    }
+}
+
+/** Needs [PhotoLocationRequests] on the same screen. */
+@Composable
+internal fun PhotoLocationRow(uiState: BackupSettingsUiState, onAction: (BackupSettingsUiAction) -> Unit) {
+    if (!uiState.settings.enabled || !uiState.status.photoLocationsWithheld) return
+    val include = uiState.settings.includeLocations
+    Column {
+        ListItem(
+            modifier = Modifier.testTag("photoLocationsWithheld"),
+            supportingContent = {
+                Button(
+                    onClick = { onAction(BackupSettingsUiAction.IncludeLocations) },
+                    enabled = !uiState.locationRequestOpen,
+                    modifier = Modifier.testTag("allowLocations"),
+                ) {
+                    Text(stringResource(MR.string.photobase_location_allow))
+                }
+            },
+        ) { Text(stringResource(if (include) MR.string.photobase_location_paused else MR.string.photobase_location_withheld)) }
+        RowGroup {
+            SettingsRow(
+                icon = Icons.Outlined.LocationOn,
+                title = stringResource(MR.string.photobase_backup_locations),
+                supportingText = stringResource(MR.string.photobase_backup_locations_desc),
+                action = SettingsRowAction.Toggle(include) { onAction(BackupSettingsUiAction.SetIncludeLocations(it)) },
+                modifier = Modifier.testTag("includeLocations"),
+            )
+        }
+    }
 }
 
 @Composable

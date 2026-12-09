@@ -3542,6 +3542,10 @@
     <string name="photobase_library_allow_all">Allow all photos</string>
     <string name="photobase_location_withheld">Backups don't include where your photos were taken.</string>
     <string name="photobase_location_allow">Include locations</string>
+    <string name="photobase_location_paused">Backup is paused until Android lets Homebase read where your photos were taken.</string>
+    <string name="photobase_backup_locations">Back up locations</string>
+    <string name="photobase_backup_locations_desc">Wait for where photos were taken rather than back them up without it</string>
+    <string name="photobase_gallery_backup_paused_permissions">Backup paused due to missing permissions</string>
     <string name="photobase_location_included">Locations will be included in backups</string>
     <string name="photobase_status_title">Backup status</string>
     <string name="photobase_status_running">Backing up</string>
@@ -3550,6 +3554,7 @@
     <string name="photobase_status_retry_after">Backup tries again after %1$s.</string>
     <string name="photobase_status_paused_off">Backup is off</string>
     <string name="photobase_status_paused_library">Paused: no access to your photos</string>
+    <string name="photobase_status_paused_locations">Paused: Android withholds where your photos were taken</string>
     <string name="photobase_status_paused_auth">Paused: signed out</string>
     <string name="photobase_status_paused_sign_in">Paused: sign in again to back up to your private Photos drive</string>
     <string name="photobase_sign_in_again_title">Sign in again to back up your photos</string>

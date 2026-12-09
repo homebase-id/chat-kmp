@@ -251,7 +251,12 @@ import id.homebase.photobase.ui.PhotoGalleryEvent
 import id.homebase.photobase.ui.PhotoGalleryScreen
 import id.homebase.photobase.ui.showSaveOutcome
 import id.homebase.resources.photobase_label
+import id.homebase.photobase.backup.BackupPauseReason
+import id.homebase.photobase.backup.BackupPhase
+import id.homebase.photobase.backup.BackupSettings
+import id.homebase.photobase.backup.BackupStatus
 import id.homebase.photobase.backup.PhotoBackupController
+import id.homebase.photobase.backup.backupPhaseOf
 import id.homebase.photobase.ui.BackupIndicatorButton
 import id.homebase.photobase.ui.BackupStatusScreen
 import id.homebase.photobase.ui.KeepOpenBackupScreen
@@ -346,6 +351,8 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
 import androidx.navigation.toRoute
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -2445,6 +2452,7 @@ fun AppNavHost(
                                             backupIndicator = { PhotobaseBackupIndicator { navController.navigate(Route.PhotoBackupStatus) } },
                                             onOpenLibrary = { navController.navigate(Route.PhotoLibrary) },
                                             drops = koinInject(),
+                                            backupPausedForPermissions = photoBackupPausedForPermissions(),
                                         )
                                     }
                                 }
@@ -2895,6 +2903,21 @@ private fun FilesyncSetupGate(onDismiss: () -> Unit, installed: @Composable (Fil
             true -> installed(filesyncViewModel)
         }
     }
+}
+
+// One Boolean, not the status: the status changes every second of a run, and this sits above the whole gallery.
+private val PERMISSION_PAUSES = setOf(BackupPauseReason.NoLibraryAccess, BackupPauseReason.LocationsWithheld)
+
+private fun pausedForPermissions(status: BackupStatus, settings: BackupSettings) =
+    (backupPhaseOf(status, settings.enabled) as? BackupPhase.Paused)?.reason in PERMISSION_PAUSES
+
+@Composable
+private fun photoBackupPausedForPermissions(): Boolean {
+    val photoBackup = koinInject<PhotoBackupController>()
+    val status = photoBackup.status ?: return false
+    val paused = remember(photoBackup) { status.combine(photoBackup.settings, ::pausedForPermissions).distinctUntilChanged() }
+    // Starts at the current answer: a false first frame would tell the gallery the pause had ended.
+    return paused.collectAsStateWithLifecycle(pausedForPermissions(status.value, photoBackup.settings.value)).value
 }
 
 @Composable

@@ -23,6 +23,7 @@ data class BackupSettings(
     val videosOnCellular: Boolean = false,
     val chargingOnly: Boolean = false,
     val keepPhoneCool: Boolean = true,
+    val includeLocations: Boolean = true,
     val pushIntervalMs: Long = DEFAULT_PUSH_INTERVAL.inWholeMilliseconds,
     /** "Only back up new items from now": older assets become SKIPPED. Null backs up everything. */
     val onlyNewFromMs: Long? = null,

@@ -432,6 +432,11 @@ Settings (per identity): backup on/off · which albums (default: Camera / Recent
 Status screen: last successful run time, pending count, uploading now, failures with reason and
 "retry", and **why it's paused** (no network, waiting for Wi-Fi, low battery, Low Power Mode,
 Background App Refresh off, battery optimisation on, limited library access, storage full).
+While Android withholds photo locations (no `ACCESS_MEDIA_LOCATION`), the status screen and the backup
+settings both say so, with **Include locations**. With **Back up locations** on (the default), backup
+pauses until they're allowed (`LocationsWithheld`), turning it back on stops a run going without them, and
+the gallery says "Backup paused due to missing permissions" once per pause (for `NoLibraryAccess` too);
+turned off, backup goes on without them.
 
 User guidance shown in-app (every serious app ends up here — Google Photos, Dropbox, OneDrive,
 Immich, Ente all say it): don't swipe the app away; keep Background App Refresh on; plug in and

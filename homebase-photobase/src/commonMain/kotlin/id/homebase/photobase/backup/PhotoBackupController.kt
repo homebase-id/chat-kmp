@@ -227,7 +227,10 @@ class PhotoBackupController(
                     pushSchedule.schedule(adoptSharedInterval())
                     backUpNow()
                 }
-                after.enabled && (before.albumIds != after.albumIds || before.onlyNewFromMs != after.onlyNewFromMs) -> backUpNow()
+                after.enabled && (
+                    before.albumIds != after.albumIds || before.onlyNewFromMs != after.onlyNewFromMs ||
+                        (before.includeLocations && !after.includeLocations)
+                    ) -> backUpNow()
                 // On Wi-Fi a looser rule for mobile data changes nothing.
                 after.enabled && after.allowsMoreOnCellularThan(before) && run?.isOnMobileData() == true ->
                     withContext(Dispatchers.Main) { if (inForeground) runAgainInApp() }

@@ -23,6 +23,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -76,6 +78,7 @@ import id.homebase.resources.photobase_status_paused_background_refresh
 import id.homebase.resources.photobase_status_paused_battery
 import id.homebase.resources.photobase_status_paused_charging
 import id.homebase.resources.photobase_status_paused_library
+import id.homebase.resources.photobase_status_paused_locations
 import id.homebase.resources.photobase_status_paused_low_power
 import id.homebase.resources.photobase_status_paused_network
 import id.homebase.resources.photobase_status_paused_off
@@ -111,6 +114,8 @@ import org.jetbrains.compose.resources.stringResource
 fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, banner: @Composable () -> Unit = {}) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val onAction = viewModel::onAction
+    val snackbar = remember { SnackbarHostState() }
+    PhotoLocationRequests(viewModel, snackbar)
     var showAlbums by remember { mutableStateOf(false) }
     var confirmCheckMissing by remember { mutableStateOf(false) }
     // Names are needed only for albums chosen by id; the camera roll says so itself.
@@ -135,6 +140,7 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -144,6 +150,7 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
                 .verticalScroll(rememberScrollState()),
         ) {
             banner()
+            PhotoLocationRow(uiState, onAction)
             BackupStatusContent(
                 uiState.status,
                 enabled,
@@ -429,6 +436,7 @@ private fun pauseHeadline(reason: BackupPauseReason): StringResource = when (rea
     BackupPauseReason.NoLibraryAccess -> MR.string.photobase_status_paused_library
     BackupPauseReason.SignedOut -> MR.string.photobase_status_paused_auth
     BackupPauseReason.NeedsSignIn -> MR.string.photobase_status_paused_sign_in
+    BackupPauseReason.LocationsWithheld -> MR.string.photobase_status_paused_locations
     BackupPauseReason.NoNetwork -> MR.string.photobase_status_paused_network
     BackupPauseReason.WaitingForWifi -> MR.string.photobase_status_paused_wifi
     BackupPauseReason.WaitingForCharging -> MR.string.photobase_status_paused_charging

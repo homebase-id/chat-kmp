@@ -3531,6 +3531,10 @@
     <string name="photobase_library_allow_all">Tillad alle billeder</string>
     <string name="photobase_location_withheld">Backups indeholder ikke, hvor dine billeder blev taget.</string>
     <string name="photobase_location_allow">Medtag placeringer</string>
+    <string name="photobase_location_paused">Backup er sat på pause, indtil Android lader Homebase læse, hvor dine billeder er taget.</string>
+    <string name="photobase_backup_locations">Tag backup af placeringer</string>
+    <string name="photobase_backup_locations_desc">Vent på, hvor billederne er taget, i stedet for at tage backup af dem uden</string>
+    <string name="photobase_gallery_backup_paused_permissions">Backup sat på pause på grund af manglende tilladelser</string>
     <string name="photobase_location_included">Placeringer kommer med i backups</string>
     <string name="photobase_status_title">Backupstatus</string>
     <string name="photobase_status_running">Tager backup</string>
@@ -3539,6 +3543,7 @@
     <string name="photobase_status_retry_after">Backup prøver igen efter %1$s.</string>
     <string name="photobase_status_paused_off">Backup er slået fra</string>
     <string name="photobase_status_paused_library">På pause: ingen adgang til dine billeder</string>
+    <string name="photobase_status_paused_locations">På pause: Android tilbageholder, hvor dine billeder er taget</string>
     <string name="photobase_status_paused_auth">På pause: logget ud</string>
     <string name="photobase_status_paused_network">På pause: intet netværk</string>
     <string name="photobase_status_paused_wifi">På pause: venter på Wi-Fi</string>

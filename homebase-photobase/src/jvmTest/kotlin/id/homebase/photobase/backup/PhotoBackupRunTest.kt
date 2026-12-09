@@ -707,6 +707,24 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun turningBackUpLocationsBackOnStopsARunGoingWithout() = runTest {
+        hashGates["slow"] = CompletableDeferred()
+        source.next = fullListing(asset("slow"))
+        probe.locationsWithheld = true
+        settings = settings.copy(includeLocations = false)
+        val (run, _) = newRun(uploader())
+
+        val outcome = async { run.run(request()) }
+        advanceTimeBy(1.seconds)
+        settings = settings.copy(includeLocations = true)
+        advanceTimeBy(6.seconds)
+
+        assertEquals(BackupRunOutcome.Paused, outcome.await())
+        assertEquals(BackupPauseReason.LocationsWithheld, run.status.value.pauseReason)
+        assertEquals(BackupState.New.code, state("slow"))
+    }
+
+    @Test
     fun turningBackupOffStopsARunThatIsGoing() = runTest {
         hashGates["slow"] = CompletableDeferred()
         source.next = fullListing(asset("slow"))
@@ -1312,6 +1330,27 @@ class PhotoBackupRunTest {
         probe.state = probe.state.copy(isOverheated = false)
         assertEquals(BackupRunOutcome.Finished, run.run(request()))
         assertEquals(BackupState.Done.code, state("a"))
+    }
+
+    @Test
+    fun withheldLocationsPauseBackupUntilAllowedOrNoLongerWanted() = runTest {
+        source.next = fullListing(asset("a"))
+        probe.locationsWithheld = true
+        val (run, _) = newRun(uploader())
+
+        assertEquals(BackupRunOutcome.Paused, run.run(request()))
+        assertEquals(BackupPauseReason.LocationsWithheld, run.status.value.pauseReason)
+        assertNull(state("a"), "nothing is even listed, let alone sent without its location")
+
+        probe.locationsWithheld = false
+        assertEquals(BackupRunOutcome.Finished, run.run(request()))
+        assertEquals(BackupState.Done.code, state("a"))
+
+        source.next = fullListing(asset("a"), asset("b"))
+        probe.locationsWithheld = true
+        settings = settings.copy(includeLocations = false)
+        assertEquals(BackupRunOutcome.Finished, run.run(request()), "with the switch off, it goes without")
+        assertEquals(BackupState.Done.code, state("b"))
     }
 
     @Test

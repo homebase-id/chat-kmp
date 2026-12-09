@@ -46,6 +46,7 @@ import id.homebase.resources.media_carousel_next
 import id.homebase.resources.media_carousel_previous
 import id.homebase.resources.photobase_action_add_to
 import id.homebase.resources.photobase_bin_title
+import id.homebase.resources.photobase_gallery_backup_paused_permissions
 import id.homebase.resources.photobase_share_menu_failed
 import id.homebase.resources.photobase_share_preparing
 import id.homebase.resources.photobase_save_saving
@@ -253,6 +254,7 @@ fun PhotoGalleryScreen(
     onBack: (() -> Unit)? = null,
     haptics: Haptics = rememberHaptics(),
     drops: PhotoDrops? = null,
+    backupPausedForPermissions: Boolean = false,
 ) {
     val state = viewModel.uiState.collectAsStateWithLifecycle()
     val uiState by state
@@ -297,6 +299,16 @@ fun PhotoGalleryScreen(
                     else -> snackbar.show(event, onAction)
                 }
             }
+        }
+    }
+    // Saved, so coming back to the gallery doesn't say it again during the same pause.
+    var pauseNoticeShown by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(backupPausedForPermissions) {
+        if (!backupPausedForPermissions) {
+            pauseNoticeShown = false
+        } else if (!pauseNoticeShown) {
+            pauseNoticeShown = true
+            snackbar.showSnackbar(getString(MR.string.photobase_gallery_backup_paused_permissions))
         }
     }
     val dropOutcome = drops?.outcome?.collectAsStateWithLifecycle()?.value

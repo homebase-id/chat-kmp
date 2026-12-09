@@ -12,6 +12,8 @@ enum class BackupPauseReason {
     SignedOut,
     /** The Photos drive is private and this device has no key for it: only a sign-in again brings one. */
     NeedsSignIn,
+    /** Locations are to be backed up ([BackupSettings.includeLocations]) and the OS withholds them. */
+    LocationsWithheld,
     NoNetwork,
     WaitingForWifi,
     WaitingForCharging,
@@ -111,6 +113,7 @@ private val NEEDS_THE_USER = setOf(
     BackupPauseReason.NoLibraryAccess,
     BackupPauseReason.PhoneStorageLow,
     BackupPauseReason.NeedsSignIn,
+    BackupPauseReason.LocationsWithheld,
 )
 
 /** The Outbox carries on with what it was handed after the run ends. */
