@@ -21,12 +21,14 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
@@ -509,16 +511,22 @@ class PhotoBackupRun(
                 toPrepare.close()
             }
         }
+        val room = UploadRoom()
         repeat(BackupPace.Full.prepare) { worker ->
             // On the worker, not withContext around the hand-off: that would throw away a result if cancelled on the way out.
             launch(BackgroundVideoWork) {
                 while (true) {
                     val (row, uniqueId) = paced.receive(worker) ?: break
-                    if (request.budget.isExpired || !timed(BackupStage.WaitForRoom) { awaitUploadRoom(row, request.isInteractive) } || isStorageFull(false)) {
-                        toPrepare.cancel()
-                        return@launch
+                    val taken = !request.budget.isExpired && timed(BackupStage.WaitForRoom) { awaitUploadRoom(row, request.isInteractive, room) }
+                    try {
+                        if (!taken || isStorageFull(false)) {
+                            toPrepare.cancel()
+                            return@launch
+                        }
+                        prepare(row, uniqueId)
+                    } finally {
+                        if (taken) room.preparing.update { it - 1 }
                     }
-                    prepare(row, uniqueId)
                 }
             }
         }
@@ -718,17 +726,31 @@ class PhotoBackupRun(
         }
     }
 
-    /** Small batches, so a whole library is never encrypted up front. False: nothing is moving, so stop until a later run. */
-    private suspend fun awaitUploadRoom(row: DeviceBackupAsset, interactive: Boolean): Boolean {
+    /** Rows being prepared count against the limit, so the prepare workers together never pass it. */
+    private class UploadRoom {
+        val check = Mutex()
+        val preparing = MutableStateFlow(0)
+    }
+
+    /**
+     * Small batches, so a whole library is never encrypted up front. True takes a place in [room] for the caller to give
+     * back once the row is handed off; false: nothing is moving, so stop until a later run.
+     */
+    private suspend fun awaitUploadRoom(row: DeviceBackupAsset, interactive: Boolean, room: UploadRoom): Boolean {
         // Videos stay on the Outbox whatever the uploader's own limit.
         val isVideo = BackupMediaType.ofCode(row.mediaType) == BackupMediaType.Video
         while (true) {
-            val outboxHasRoom = !isVideo || results.unsettled.value.size < MAX_OUTBOX_HANDED_OFF
-            // Rows the Outbox is backing off don't hold up the rest; twice the limit stops an outage staging the library.
-            val hasRoom = ledger.sendingCount() < uploader.maxHandedOff && ledger.handedOffCount() < uploader.maxHandedOff * 2
-            if (hasRoom && outboxHasRoom) return true
+            val taken = room.check.withLock {
+                val preparing = room.preparing.value
+                val outboxHasRoom = !isVideo || results.unsettled.value.size + preparing < MAX_OUTBOX_HANDED_OFF
+                // Rows the Outbox is backing off don't hold up the rest; twice the limit stops an outage staging the library.
+                val hasRoom = ledger.sendingCount() + preparing < uploader.maxHandedOff &&
+                    ledger.handedOffCount() + preparing < uploader.maxHandedOff * 2
+                (hasRoom && outboxHasRoom).also { if (it) room.preparing.update { n -> n + 1 } }
+            }
+            if (taken) return true
             val waitingIsUseful = if (uploader.outlivesProcess) interactive else results.unsettled.value.isNotEmpty()
-            if (!waitingIsUseful || !awaitActivity()) return false
+            if (!waitingIsUseful || !awaitActivity(room.preparing)) return false
         }
     }
 
@@ -750,8 +772,8 @@ class PhotoBackupRun(
         Logger.i(tag = TAG) { "pace hash=${next.hash} prepare=${next.prepare}" }
     }
 
-    private suspend fun awaitActivity(): Boolean = withTimeoutOrNull(NO_PROGRESS_LIMIT) {
-        combine(results.progress, results.unsettled, ledger.changes) { _, _, _ -> Unit }.drop(1).first()
+    private suspend fun awaitActivity(preparing: Flow<Int> = flowOf(0)): Boolean = withTimeoutOrNull(NO_PROGRESS_LIMIT) {
+        combine(results.progress, results.unsettled, ledger.changes, preparing) { _, _, _, _ -> Unit }.drop(1).first()
         true
     } ?: false
 

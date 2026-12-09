@@ -58,6 +58,9 @@ import kotlin.uuid.Uuid
 /** Rows at or above this are bulk work, like photo backup: they never take the last upload slot, so they can't hold up a message. */
 const val OUTBOX_BULK_PRIORITY = 1000L
 
+/** How many bulk rows the Outbox sends at once. */
+const val OUTBOX_BULK_SENDING = 2
+
 interface OutboxUploader {
     suspend fun upload(outboxRecord: Outbox, eventBus: EventBus): Unit
 }
@@ -172,8 +175,8 @@ class OutboxSync(
      *  "waiting for connection" rather than a meaningless backoff countdown. */
     fun isCurrentlyOnline(): Boolean = isOnline
 
-    private val MAX_SENDING_THREADS = 3
-    private val MAX_BULK_SENDING = MAX_SENDING_THREADS - 1
+    private val MAX_SENDING_THREADS = OUTBOX_BULK_SENDING + 1
+    private val MAX_BULK_SENDING = OUTBOX_BULK_SENDING
     private val HOLD_CHECK_TIMEOUT = 5.seconds
     private val BASE_DELAY_SECONDS = 30L        // first retry after 30s
     private val MAX_DELAY_SECONDS = 14400L      // 4 hours cap

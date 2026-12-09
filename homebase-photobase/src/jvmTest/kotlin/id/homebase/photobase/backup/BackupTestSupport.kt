@@ -106,6 +106,8 @@ internal class FakeUploader(
     val handedOff = mutableListOf<String>()
     var result: (DeviceBackupAsset) -> HandOffResult = { HandOffResult.Queued }
     var sendsComplete = true
+    /** How long each hand-off takes, as encrypting a photo does. */
+    var handOffTime = Duration.ZERO
     var sendsFail = false
     var stillSending = false
     /** Answers before handOff returns, as a busy Outbox can for a small photo. */
@@ -121,10 +123,11 @@ internal class FakeUploader(
     /** Rows the guard held back: their clip had stopped the app before. */
     val clipsHeld = mutableListOf<String>()
     override var outlivesProcess = false
-    override var maxHandedOff = 6
+    override var maxHandedOff = MAX_OUTBOX_HANDED_OFF
 
     override suspend fun handOff(row: DeviceBackupAsset, uniqueId: Uuid, transcoding: TranscodeGuard): HandOffResult {
         handedOff += row.deviceAssetId
+        delay(handOffTime)
         handOffGate?.let { gate -> withContext(NonCancellable) { gate.await() } }
         markedBackground = currentCoroutineContext()[id.homebase.api.video.BackgroundVideoWork.Key] != null
         val outcome = if (transcodes) {

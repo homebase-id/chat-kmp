@@ -1476,7 +1476,22 @@ class PhotoBackupRunTest {
         val outcome = run.run(request())
 
         assertEquals(BackupRunOutcome.Finished, outcome)
-        assertTrue(uploader.handedOff.size <= 8, "handed off ${uploader.handedOff.size}")
+        assertEquals(MAX_OUTBOX_HANDED_OFF, uploader.handedOff.size, "two sending and two ready, none over while being prepared")
+    }
+
+    @Test
+    fun photosStillBeingPreparedCountAgainstTheLimit() = runTest {
+        source.next = fullListing(*List(20) { asset("a$it") }.toTypedArray())
+        val uploader = uploader()
+        uploader.sendsComplete = false
+        // Odd, and slow to hand off: both prepare workers ask for room with two in and one place left.
+        uploader.maxHandedOff = 3
+        uploader.handOffTime = 1.seconds
+        val (run, _) = newRun(uploader)
+
+        run.run(request())
+
+        assertEquals(3, uploader.handedOff.size)
     }
 
     @Test
@@ -1509,7 +1524,7 @@ class PhotoBackupRunTest {
         run.run(request())
         advanceUntilIdle()
 
-        assertTrue(uploader.handedOff.size <= 14, "handed off ${uploader.handedOff.size}")
+        assertTrue(uploader.handedOff.size <= MAX_OUTBOX_HANDED_OFF * 2, "handed off ${uploader.handedOff.size}")
     }
 
     @Test
@@ -1529,7 +1544,7 @@ class PhotoBackupRunTest {
         assertEquals(Duration.ZERO, started.elapsedNow())
         assertTrue(results.unsettled.value.isEmpty())
         val counts = ledger.counts()
-        assertTrue(counts.uploading in 4..5, "a batch, not the library: $counts")
+        assertEquals(4L, counts.uploading, "a batch, not the library: $counts")
         assertEquals(7, ledger.rowsInOutbox().first().uploadTaskId)
     }
 
@@ -1566,7 +1581,7 @@ class PhotoBackupRunTest {
 
         assertEquals(BackupRunOutcome.Finished, run.run(request(trigger = BackupTrigger.Foreground)))
 
-        assertTrue(uploader.handedOff.size in 4..5, "handed off ${uploader.handedOff.size}")
+        assertEquals(4, uploader.handedOff.size)
         assertFalse(ledger.isInitialBackupDone())
     }
 
@@ -1613,7 +1628,7 @@ class PhotoBackupRunTest {
 
         run.run(request(trigger = BackupTrigger.Foreground))
 
-        assertTrue(uploader.handedOff.size <= MAX_OUTBOX_HANDED_OFF + 2, "handed off ${uploader.handedOff.size}")
+        assertTrue(uploader.handedOff.size <= MAX_OUTBOX_HANDED_OFF, "handed off ${uploader.handedOff.size}")
     }
 
     @Test
