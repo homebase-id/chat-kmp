@@ -445,8 +445,6 @@ internal fun FeedTimelineList(
         onRefresh = onRefresh,
         modifier = modifier,
     ) {
-      // The darker band fills the full width while the post column is centered and capped, so the gaps between
-      // posts and the side margins read as the same separator colour.
       FeedWidthContainer(wide) { columnModifier ->
         LazyColumn(
             state = listState,

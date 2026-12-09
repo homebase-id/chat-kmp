@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -95,8 +96,7 @@ internal const val FeedMinMediaAspect = MaxFeedMediaAspect
 // Which part of a post a card draws: the post dialog's wide layout puts the media and the rest in separate panes.
 enum class PostCardPart { Whole, MediaOnly, WithoutMedia }
 
-// Deliberately NOT a Material Card: each post is a flat full-bleed band on `surface`, with the list painting
-// the gap between posts.
+// Deliberately NOT a Material Card: each post is a flat full-bleed band on `surface`, and the list separates them.
 @Composable
 fun PostCard(
     post: FeedPostItem,
@@ -125,20 +125,42 @@ fun PostCard(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     showCommentPreview: Boolean = true,
-    // Text, links and the action row; media always spans the card.
+    // The card's start and end inset; beside, the text starts after the avatar.
     textInset: Dp = 16.dp,
     part: PostCardPart = PostCardPart.Whole,
+    // X's list layout; an opened post keeps the avatar in its header.
+    avatarBeside: Boolean = true,
 ) {
-    val showsMedia = part != PostCardPart.WithoutMedia
-    val showsRest = part != PostCardPart.MediaOnly
+    @Composable
+    fun media(mediaModifier: Modifier, shape: Shape = RectangleShape) = PostMedia(
+        post = post,
+        shape = shape,
+        // The timeline crops, as X does; an opened post shows the whole picture.
+        cropToCell = avatarBeside,
+        onMediaClick = onMediaClick,
+        onDoubleTapLike = { if (FeedHeart !in post.ownReactions) onToggleReaction(FeedHeart) },
+        sharedTransitionScope = sharedTransitionScope,
+        animatedVisibilityScope = animatedVisibilityScope,
+        modifier = mediaModifier,
+    )
+    if (part == PostCardPart.MediaOnly) {
+        media(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 4.dp))
+        return
+    }
+    val beside = avatarBeside && post.authorOdinId != null
+    // Beside, everything under the header starts where the header's name does.
+    val textStart = if (beside) textInset + PostAvatarSize + PostAvatarGap else textInset
+    val textEdges = Modifier.padding(start = textStart, end = textInset)
+    // Media and an article's header run edge to edge in the opened post, and sit rounded in the text's column beside.
+    val mediaEdges = if (beside) textEdges else Modifier
+    val mediaShape = if (beside) MaterialTheme.shapes.medium else RectangleShape
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .padding(bottom = 4.dp),
     ) {
-        val authorOdinId = post.authorOdinId
-        if (authorOdinId != null && showsRest) {
+        post.authorOdinId?.let { authorOdinId ->
             PostAuthorHeader(
                 authorOdinId = authorOdinId,
                 displayName = displayName,
@@ -152,7 +174,7 @@ fun PostCard(
                 isPublic = isPublic,
                 isOwnPost = isOwnPost,
                 // Only the author sees the audience: on someone else's post the ACL we hold is just our copy's.
-                audience = post.acl.toPostAudience().takeIf { isOwnPost },
+                audience = if (isOwnPost) post.acl.toPostAudience() else null,
                 onEditPost = onEditPost,
                 onDeletePost = onDeletePost,
                 onReportPost = onReportPost,
@@ -164,8 +186,9 @@ fun PostCard(
             ArticleCardBody(
                 post = post,
                 onClick = onPostClick,
-                textInset = textInset,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                textInset = if (beside) 0.dp else textInset,
+                headerShape = mediaShape,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).then(mediaEdges),
             )
         } else {
             // Drop a caption that is nothing but the URL the link card already shows; a URL embedded in real
@@ -174,44 +197,30 @@ fun PostCard(
             val captionIsLoneUrl = post.caption.trim().let { c ->
                 c.startsWith("http", ignoreCase = true) && c.none { it.isWhitespace() }
             }
-            if (showsRest && post.caption.isNotBlank() && !(hasLinkCard && captionIsLoneUrl)) {
+            if (post.caption.isNotBlank() && !(hasLinkCard && captionIsLoneUrl)) {
                 PostBody(
                     caption = post.caption,
                     onExpandFetchFullText = onExpandFetchFullText,
-                    modifier = Modifier.padding(horizontal = textInset, vertical = 8.dp),
+                    modifier = textEdges.padding(top = if (beside) 4.dp else 8.dp, bottom = 8.dp),
                 )
             }
 
-            post.embeddedPost?.takeIf { showsRest }?.let { embedded ->
+            post.embeddedPost?.let { embedded ->
                 QuotedPost(
                     embedded = embedded,
                     authorName = embeddedAuthorName,
                     selfOdinId = selfOdinId,
-                    modifier = Modifier.padding(horizontal = textInset, vertical = 4.dp),
+                    modifier = textEdges.padding(vertical = 4.dp),
                 )
             }
 
             // Mutually exclusive with media: the sender saves one or the other.
-            if (showsRest) {
-                PostLinkPreview(
-                    post = post,
-                    modifier = Modifier.padding(horizontal = textInset, vertical = 4.dp),
-                )
-            }
+            PostLinkPreview(post = post, modifier = textEdges.padding(vertical = 4.dp))
 
-            if (showsMedia) {
-                PostMedia(
-                    post = post,
-                    onMediaClick = onMediaClick,
-                    onDoubleTapLike = { if (FeedHeart !in post.ownReactions) onToggleReaction(FeedHeart) },
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                )
-            }
+            if (part == PostCardPart.Whole) media(Modifier.fillMaxWidth().padding(top = 4.dp).then(mediaEdges), mediaShape)
         }
 
-        if (showsRest) PostInteracts(
+        PostInteracts(
             reactionSummary = post.reactionPreview,
             ownReactions = post.ownReactions,
             commentCount = post.commentCount,
@@ -223,15 +232,15 @@ fun PostCard(
             onShare = onShare,
             permission = permission,
             // The icon buttons' own 8dp puts their glyphs on the text line.
-            modifier = Modifier.padding(horizontal = textInset - 8.dp, vertical = 2.dp),
+            modifier = Modifier.padding(start = textStart - 8.dp, end = textInset - 8.dp, top = 2.dp, bottom = 2.dp),
         )
 
-        if (showsRest && showCommentPreview) {
+        if (showCommentPreview) {
             PostCommentPreview(
                 summary = post.reactionPreview,
                 displayNames = displayNames,
                 onViewAll = onOpenComments,
-                modifier = Modifier.padding(start = textInset, end = textInset, bottom = 6.dp),
+                modifier = textEdges.padding(bottom = 6.dp),
             )
         }
     }
@@ -244,6 +253,7 @@ private fun ArticleCardBody(
     post: FeedPostItem,
     onClick: () -> Unit,
     textInset: Dp,
+    headerShape: Shape,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -262,7 +272,7 @@ private fun ArticleCardBody(
                 isEncrypted = post.isEncrypted,
                 // Decorative: the card's own label already says it opens the article.
                 modifier = Modifier.fillMaxWidth().aspectRatio(2f).clearAndSetSemantics { testTag = ArticleHeaderTag },
-                shape = RectangleShape,
+                shape = headerShape,
                 sharedTransitionScope = null,
                 animatedVisibilityScope = null,
                 messageId = post.id,
@@ -583,6 +593,8 @@ private fun PostMedia(
     onDoubleTapLike: () -> Unit,
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
+    shape: Shape,
+    cropToCell: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val mediaPayloads: List<PayloadDescriptor> =
@@ -618,6 +630,8 @@ private fun PostMedia(
                     downloadingFiles = emptySet(),
                     minAspect = FeedMinMediaAspect,
                     peer = source.peer,
+                    shape = shape,
+                    cropToCell = cropToCell,
                 )
                 DoubleTapHeartBurst(tick = burstTick)
             }
