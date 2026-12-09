@@ -8,7 +8,6 @@ import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioInputStream
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
-import javax.sound.sampled.Mixer
 import javax.sound.sampled.TargetDataLine
 
 class JvmAudioRecorder : AudioRecorder {
@@ -32,21 +31,8 @@ class JvmAudioRecorder : AudioRecorder {
                 ?: throw IllegalStateException("No supported audio input format found")
             Logger.d(tag = TAG) { "Using format: ${format.sampleRate}Hz, ${format.channels} channel(s), ${format.sampleSizeInBits} bit" }
 
-            // Find the best mixer that supports this format
-            val mixer = findBestMixerForRecording(format)
-                ?: throw IllegalStateException("No audio input device found for recording")
-            Logger.d(tag = TAG) { "Using mixer: ${mixer.mixerInfo.name}" }
-
-            val info = DataLine.Info(TargetDataLine::class.java, format)
-
-            // Get line from the specific mixer
-            line = mixer.getLine(info) as TargetDataLine
-            Logger.d(tag = TAG) { "Got TargetDataLine from mixer" }
-
-            // Open with explicit buffer size (1 second of audio)
             val bufferSize = (format.sampleRate * format.frameSize).toInt()
-            line?.open(format, bufferSize)
-            Logger.d(tag = TAG) { "Opened line with buffer size: $bufferSize bytes" }
+            line = openInputLine(format, bufferSize)
 
             line?.start()
             Logger.d(tag = TAG) { "Started line - isActive: ${line?.isActive}, isOpen: ${line?.isOpen}" }
@@ -163,56 +149,28 @@ class JvmAudioRecorder : AudioRecorder {
         return null
     }
 
-    /**
-     * Finds the best mixer for recording audio.
-     * Prioritizes mixers with "microphone" or "input" in their name.
-     */
-    private fun findBestMixerForRecording(format: AudioFormat): Mixer? {
-        val mixerInfos = AudioSystem.getMixerInfo()
+    // The mixer-less line is the OS default input (macOS "Default Audio Device", Windows "Primary Sound Capture
+    // Driver"), re-read on every open, so it follows the input chosen in the system's sound settings.
+    private fun openInputLine(format: AudioFormat, bufferSize: Int): TargetDataLine {
         val info = DataLine.Info(TargetDataLine::class.java, format)
-
-        Logger.d(tag = TAG) { "Scanning ${mixerInfos.size} audio mixers..." }
-
-
-        val candidates = mutableListOf<Pair<Mixer.Info, Int>>()
-
-        for (mixerInfo in mixerInfos) {
+        val default = runCatching { (AudioSystem.getLine(info) as TargetDataLine).apply { open(format, bufferSize) } }
+        default.getOrNull()?.let {
+            Logger.d(tag = TAG) { "Recording from the system default input" }
+            return it
+        }
+        Logger.w(throwable = default.exceptionOrNull(), tag = TAG) { "System default input won't open; trying each input" }
+        for (mixerInfo in AudioSystem.getMixerInfo()) {
             val mixer = AudioSystem.getMixer(mixerInfo)
-
-            // Check if this mixer supports TargetDataLine (input)
-            val supportsInput = mixer.isLineSupported(info)
-            Logger.d(tag = TAG) { "  - ${mixerInfo.name} | ${mixerInfo.description} (supports input: $supportsInput)" }
-
-            if (supportsInput) {
-                // Score mixers to prefer likely microphone devices
-                var score: Int
-                val nameLower = mixerInfo.name.lowercase()
-
-                score = when {
-                    nameLower.contains("microphone") || nameLower.contains("mic") -> 100
-                    nameLower.contains("input") || nameLower.contains("capture") -> 50
-                    nameLower.contains("chat") -> 40
-                    nameLower.contains("built-in") -> 25
-                    else -> 10
-                }
-
-                candidates.add(mixerInfo to score)
-                Logger.d(tag = TAG) { "    -> Candidate with score: $score" }
+            if (!mixer.isLineSupported(info)) continue
+            val line = runCatching { (mixer.getLine(info) as TargetDataLine).apply { open(format, bufferSize) } }.getOrNull()
+            if (line != null) {
+                Logger.d(tag = TAG) { "Recording from ${mixerInfo.name}" }
+                return line
             }
         }
-
-        // Return the mixer with the highest score
-        val bestMixer = candidates.maxByOrNull { it.second }?.first
-
-        if (bestMixer != null) {
-            Logger.d(tag = TAG) { "✓ Selected mixer: ${bestMixer.name}" }
-            return AudioSystem.getMixer(bestMixer)
-        }
-
-        Logger.e(tag = TAG) { "✗ No suitable mixer found for recording" }
-        return null
+        throw IllegalStateException("No audio input device could be opened", default.exceptionOrNull())
     }
-    
+
     companion object {
         const val TAG = "JvmAudioRecorder"
     }
