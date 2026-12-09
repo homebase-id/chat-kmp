@@ -17,13 +17,13 @@ internal actual fun newFeedWebView(param: WebViewFactoryParam): NativeWebView = 
 
 internal actual fun adoptFeedWebView(view: NativeWebView, param: WebViewFactoryParam) = Unit
 
-internal actual fun createSpareFeedWebView(onCreated: (NativeWebView) -> Unit) = Unit
+internal actual fun createSpareFeedWebView(onCreated: (NativeWebView?) -> Unit) = Unit
 
 internal actual fun loadFeedWebView(view: NativeWebView, url: String) = Unit
 
 internal actual fun runInFeedWebView(view: NativeWebView, script: String) = Unit
 
-internal actual fun parkFeedWebView(view: NativeWebView, onBroken: () -> Unit) = Unit
+internal actual fun parkFeedWebView(view: NativeWebView, onPageFinished: (String) -> Unit, onBroken: () -> Unit) = Unit
 
 // The library disposes of a desktop view itself.
 internal actual fun destroyFeedWebView(view: NativeWebView) = Unit

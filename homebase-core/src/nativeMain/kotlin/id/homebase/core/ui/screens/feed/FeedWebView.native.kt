@@ -48,7 +48,7 @@ internal actual fun adoptFeedWebView(view: NativeWebView, param: WebViewFactoryP
 
 // At the screen's size, as it will show: else the page relays out on the open.
 @OptIn(ExperimentalForeignApi::class)
-internal actual fun createSpareFeedWebView(onCreated: (NativeWebView) -> Unit) =
+internal actual fun createSpareFeedWebView(onCreated: (NativeWebView?) -> Unit) =
     onCreated(WKWebView(frame = UIScreen.mainScreen.bounds, configuration = WKWebViewConfiguration()))
 
 internal actual fun loadFeedWebView(view: NativeWebView, url: String) {
@@ -61,8 +61,9 @@ internal actual fun runInFeedWebView(view: NativeWebView, script: String) = view
 // The delegate is weak in WebKit, so the view's own entry keeps it alive while the view is kept.
 private val keptDelegates = mutableMapOf<NativeWebView, KeptPageDelegate>()
 
-internal actual fun parkFeedWebView(view: NativeWebView, onBroken: () -> Unit) {
-    val delegate = KeptPageDelegate(onBroken)
+internal actual fun parkFeedWebView(view: NativeWebView, onPageFinished: (String) -> Unit, onBroken: () -> Unit) {
+    view.removeFromSuperview()
+    val delegate = KeptPageDelegate(onPageFinished, onBroken)
     keptDelegates[view] = delegate
     view.navigationDelegate = delegate
 }
@@ -74,7 +75,14 @@ internal actual fun destroyFeedWebView(view: NativeWebView) {
     view.removeFromSuperview()
 }
 
-private class KeptPageDelegate(private val onBroken: () -> Unit) : NSObject(), WKNavigationDelegateProtocol {
+private class KeptPageDelegate(
+    private val onPageFinished: (String) -> Unit,
+    private val onBroken: () -> Unit,
+) : NSObject(), WKNavigationDelegateProtocol {
+    @ObjCSignatureOverride
+    override fun webView(webView: WKWebView, didFinishNavigation: WKNavigation?) =
+        onPageFinished(webView.URL?.absoluteString.orEmpty())
+
     @ObjCSignatureOverride
     override fun webView(webView: WKWebView, didFailProvisionalNavigation: WKNavigation?, withError: NSError) = onBroken()
 

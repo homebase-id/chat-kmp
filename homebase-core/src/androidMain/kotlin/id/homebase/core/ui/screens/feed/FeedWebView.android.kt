@@ -2,6 +2,8 @@ package id.homebase.core.ui.screens.feed
 
 import android.content.Context
 import android.content.MutableContextWrapper
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
@@ -12,8 +14,11 @@ import android.webkit.WebViewClient
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import androidx.webkit.WebViewStartUpConfig
+import co.touchlab.kermit.Logger
 import io.github.kdroidfilter.webview.web.NativeWebView
 import io.github.kdroidfilter.webview.web.WebViewFactoryParam
+import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import org.koin.mp.KoinPlatformTools
@@ -53,10 +58,22 @@ internal actual fun adoptFeedWebView(view: NativeWebView, param: WebViewFactoryP
 
 // Loads WebView's code off the main thread first, which on a slow phone is most of a first view's cost.
 @OptIn(WebViewCompat.ExperimentalAsyncStartUp::class)
-internal actual fun createSpareFeedWebView(onCreated: (NativeWebView) -> Unit) {
+internal actual fun createSpareFeedWebView(onCreated: (NativeWebView?) -> Unit) {
     val context = appContext
-    val config = WebViewStartUpConfig.Builder(Dispatchers.IO.asExecutor()).build()
-    WebViewCompat.startUpWebView(context, config) {
+    val failed = AtomicBoolean(false)
+    // A missing or updating WebView package throws here, on a pool thread that would take the app down.
+    val startUp = Executor { task ->
+        Dispatchers.IO.asExecutor().execute {
+            try {
+                task.run()
+            } catch (e: Exception) {
+                Logger.w(e, tag = "FeedWebView") { "WebView failed to start; no page is kept" }
+                if (failed.compareAndSet(false, true)) Handler(Looper.getMainLooper()).post { onCreated(null) }
+            }
+        }
+    }
+    WebViewCompat.startUpWebView(context, WebViewStartUpConfig.Builder(startUp).build()) {
+        if (failed.get()) return@startUpWebView
         // Off by default; the library turns it on only for the views it creates.
         val view = KeepableWebView(MutableContextWrapper(context)).apply {
             settings.javaScriptEnabled = true
@@ -75,10 +92,13 @@ internal actual fun loadFeedWebView(view: NativeWebView, url: String) = view.loa
 
 internal actual fun runInFeedWebView(view: NativeWebView, script: String) = view.evaluateJavascript(script, null)
 
-internal actual fun parkFeedWebView(view: NativeWebView, onBroken: () -> Unit) {
+internal actual fun parkFeedWebView(view: NativeWebView, onPageFinished: (String) -> Unit, onBroken: () -> Unit) {
+    (view.parent as? ViewGroup)?.removeView(view)
     (view.context as MutableContextWrapper).baseContext = appContext
     view.webChromeClient = null
     view.webViewClient = object : WebViewClient() {
+        override fun onPageFinished(view: WebView, url: String) = onPageFinished(url)
+
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame) onBroken()
         }

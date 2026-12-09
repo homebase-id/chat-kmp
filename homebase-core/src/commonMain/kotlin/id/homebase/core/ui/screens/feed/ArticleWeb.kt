@@ -153,9 +153,7 @@ private fun articleIsDark(): Boolean {
  */
 @Composable
 internal fun WarmArticlePage(posts: List<FeedPostItem>, listState: LazyListState) {
-    // getOrNull: while logging out this can recompose with the session's scope already gone.
-    val scope = currentKoinScope()
-    remember(scope) { scope.getOrNull<KeptArticlePage>() }
+    KeepArticlePagesForSession()
     val credentialsManager = koinInject<CredentialsManager>()
     val isDark = articleIsDark()
     val currentPosts by rememberUpdatedState(posts)
@@ -182,6 +180,14 @@ internal fun WarmArticlePage(posts: List<FeedPostItem>, listState: LazyListState
 /** Lives in the identity's session, which drops the kept page when it closes: it is signed in as that identity. */
 class KeptArticlePage
 
+/** Wherever a page can be kept, so the session's end always drops it. */
+@Composable
+private fun KeepArticlePagesForSession() {
+    // getOrNull: while logging out this can recompose with the session's scope already gone.
+    val scope = currentKoinScope()
+    remember(scope) { scope.getOrNull<KeptArticlePage>() }
+}
+
 // Long enough that a card scrolled past isn't fetched; short enough to be ready before a tap.
 private val ArticleWarmDelay = 600.milliseconds
 
@@ -193,6 +199,7 @@ internal fun ArticleWebContent(
     modifier: Modifier = Modifier,
     viewModel: ArticleWebViewModel = koinViewModel(),
 ) {
+    KeepArticlePagesForSession()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
     val isDark = articleIsDark()

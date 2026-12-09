@@ -49,7 +49,7 @@ actual fun warmFeedWebView(url: String, startScript: FeedStartScript) = FeedWebV
 private val mainScope = MainScope()
 
 actual fun dropKeptFeedWebView() {
-    mainScope.launch { FeedWebViewPool.drop() }
+    mainScope.launch { FeedWebViewPool.endSession() }
 }
 
 @Composable
@@ -85,6 +85,7 @@ internal class KdroidfilterFeedWebView(
 ) : FeedWebView {
     private var view: NativeWebView? = null
     private var registered: StartScriptRegistration? = spare?.registration
+    private val session = FeedWebViewPool.session
 
     val factory: (WebViewFactoryParam) -> NativeWebView = { param ->
         spare?.view?.also { adoptFeedWebView(it, param) } ?: newFeedWebView(param)
@@ -108,7 +109,7 @@ internal class KdroidfilterFeedWebView(
         val loadedCleanly = !state.isLoading && state.mainFrameErrors.isEmpty() &&
             script != null && state.lastLoadedUrl?.startsWith("${script.origin}/") == true
         if (reusable && loadedCleanly && registration != null && feedWebViewReusable) {
-            FeedWebViewPool.park(FeedWebViewSpare(view, script, registration))
+            FeedWebViewPool.park(FeedWebViewSpare(view, script, registration), session)
         } else {
             destroyFeedWebView(view)
         }
@@ -153,6 +154,7 @@ internal fun inPageNavigation(url: String): String {
         if (location.href !== $target) {
             window.$NAV_PENDING = true;
             history.replaceState(null, '', $target);
+            scrollTo(0, 0);
             dispatchEvent(new PopStateEvent('popstate'));
             requestAnimationFrame(() => requestAnimationFrame(() => { window.$NAV_PENDING = false; }));
         }
@@ -163,39 +165,60 @@ internal class FeedWebViewSpare(
     val view: NativeWebView,
     val startScript: FeedStartScript,
     val registration: StartScriptRegistration,
-)
+) {
+    /** False until its first load lands on the feed app: before that it can't move to another article. */
+    var ready = true
+}
 
 /** One signed-in page kept between article opens, main thread only; only reused with the very same start script. */
 internal object FeedWebViewPool {
     private var spare: FeedWebViewSpare? = null
     private var warming = false
 
-    fun take(startScript: FeedStartScript): FeedWebViewSpare? = keptFor(startScript)?.also { spare = null }
+    /** Moves on when the identity's session ends, so a page signed in before it is never kept after it. */
+    var session = 0
+        private set
 
-    fun park(kept: FeedWebViewSpare) {
+    fun take(startScript: FeedStartScript): FeedWebViewSpare? =
+        keptFor(startScript)?.takeIf { it.ready }?.also { spare = null }
+
+    fun park(kept: FeedWebViewSpare, session: Int) {
         drop()
+        if (session != this.session) return destroyFeedWebView(kept.view)
         spare = kept
-        parkFeedWebView(kept.view) { discard(kept.view) }
+        val feedApp = "${kept.startScript.origin}/apps/feed"
+        parkFeedWebView(
+            kept.view,
+            onPageFinished = { url -> if (url.startsWith(feedApp)) kept.ready = true else discard(kept.view) },
+            onBroken = { discard(kept.view) },
+        )
     }
 
     fun warm(url: String, startScript: FeedStartScript) {
         if (warming || !feedWebViewReusable) return
-        keptFor(startScript)?.let { return runInFeedWebView(it.view, inPageNavigation(url)) }
+        keptFor(startScript)?.let { kept ->
+            if (kept.ready) runInFeedWebView(kept.view, inPageNavigation(url))
+            return
+        }
         warming = true
+        val session = session
         createSpareFeedWebView { view ->
             warming = false
-            if (spare != null) {
-                destroyFeedWebView(view)
-                return@createSpareFeedWebView
-            }
+            if (view == null) return@createSpareFeedWebView
+            if (spare != null) return@createSpareFeedWebView destroyFeedWebView(view)
             enableDomStorage(view)
-            val registration = addStartScript(view, startScript)
-            park(FeedWebViewSpare(view, startScript, registration))
-            loadFeedWebView(view, url)
+            val kept = FeedWebViewSpare(view, startScript, addStartScript(view, startScript)).apply { ready = false }
+            park(kept, session)
+            if (spare === kept) loadFeedWebView(view, url)
         }
     }
 
-    fun drop() {
+    fun endSession() {
+        session++
+        drop()
+    }
+
+    private fun drop() {
         spare?.let { discard(it.view) }
     }
 
@@ -248,8 +271,11 @@ internal expect fun newFeedWebView(param: WebViewFactoryParam): NativeWebView
 /** Readies a kept view to show on a new screen, whose host [param] describes. */
 internal expect fun adoptFeedWebView(view: NativeWebView, param: WebViewFactoryParam)
 
-/** Creates a hidden view for [FeedWebViewPool.warm], on the main thread; never calls [onCreated] where views aren't reusable. */
-internal expect fun createSpareFeedWebView(onCreated: (NativeWebView) -> Unit)
+/**
+ * Creates a hidden view for [FeedWebViewPool.warm] and calls [onCreated] once on the main thread, with null
+ * if the engine failed to start. Never calls it where views aren't reusable.
+ */
+internal expect fun createSpareFeedWebView(onCreated: (NativeWebView?) -> Unit)
 
 /** Starts loading [url] in a kept view; the main thread only. */
 internal expect fun loadFeedWebView(view: NativeWebView, url: String)
@@ -257,8 +283,11 @@ internal expect fun loadFeedWebView(view: NativeWebView, url: String)
 /** Runs [script] in a kept view's page and ignores its result; the main thread only. */
 internal expect fun runInFeedWebView(view: NativeWebView, script: String)
 
-/** Detaches a kept view from its last screen; [onBroken] fires if its page then fails or its renderer dies. */
-internal expect fun parkFeedWebView(view: NativeWebView, onBroken: () -> Unit)
+/**
+ * Detaches a kept view from its last screen. [onPageFinished] gets the URL of each main-frame load that then
+ * finishes; [onBroken] fires if one fails or the renderer dies.
+ */
+internal expect fun parkFeedWebView(view: NativeWebView, onPageFinished: (String) -> Unit, onBroken: () -> Unit)
 
 /** Frees a view no screen will show again; the main thread only, once per view. */
 internal expect fun destroyFeedWebView(view: NativeWebView)
