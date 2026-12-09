@@ -1486,12 +1486,44 @@ class PhotoBackupRunTest {
         uploader.sendsComplete = false
         // Odd, and slow to hand off: both prepare workers ask for room with two in and one place left.
         uploader.maxHandedOff = 3
-        uploader.handOffTime = 1.seconds
+        uploader.handOffTime = { 1.seconds }
         val (run, _) = newRun(uploader)
 
         run.run(request())
 
         assertEquals(uploader.maxHandedOff, uploader.handedOff.size)
+    }
+
+    @Test
+    fun aWorkerWaitsForTheOtherWorkersPlaceRatherThanEndTheRun() = runTest {
+        val earlier = List(MAX_OUTBOX_HANDED_OFF - 1) { asset("old$it") }
+        source.next = fullListing(*earlier.toTypedArray())
+        val uploader = uploader()
+        uploader.sendsComplete = false
+        newRun(uploader).first.run(request())
+        assertEquals(earlier.size, ledger.rowsInOutbox().size)
+
+        // A new process: its results know nothing of the rows still with the Outbox, so only the other worker's place blocks.
+        uploader.sendsComplete = true
+        uploader.stillSending = true
+        uploader.handOffTime = { 1.seconds }
+        val later = List(6) { asset("new$it") }
+        source.next = fullListing(*(earlier + later).toTypedArray())
+        newRun(uploader).first.run(request())
+
+        assertEquals(later.map { BackupState.Done.code }, later.map { state(it.id) })
+    }
+
+    @Test
+    fun aVideoBeingPreparedHoldsNoPhotosPlace() = runTest {
+        val room = UploadRoom()
+        val onePlace: suspend (Int) -> Boolean = { preparing -> preparing < 1 }
+
+        assertTrue(room.take(isVideo = true, onePlace))
+        assertTrue(room.take(isVideo = false, onePlace))
+        assertFalse(room.take(isVideo = false, onePlace))
+        room.release(isVideo = false)
+        assertTrue(room.take(isVideo = false, onePlace))
     }
 
     @Test
