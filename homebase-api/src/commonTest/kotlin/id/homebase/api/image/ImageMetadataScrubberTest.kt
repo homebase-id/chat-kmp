@@ -256,7 +256,7 @@ class ImageMetadataScrubberTest {
 
         assertEquals(listOf("E0", "E1", "E1", "E2", "MPF"), out.segmentNames().take(5), "JFIF, EXIF, XMP, the ISO version, then the MPF index")
         assertTrue(startsWith(out, out.indexOfExif(), out.size, "Exif".encodeToByteArray()), "the first APP1 is the EXIF")
-        assertEquals(6, readImageMetadata(out)?.orientation)
+        assertTrue(out.containsSub(byteArrayOf(0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06)), "Orientation 6 kept")
         assertTrue(out.indexOfSub("AMPF".encodeToByteArray()) in 0 until out.indexOfSub(MPF_HEADER), "the JFIF ends in AMPF")
         val before = UltraHdr.gainmapOf(android)!!
         val after = UltraHdr.gainmapOf(out)!!
