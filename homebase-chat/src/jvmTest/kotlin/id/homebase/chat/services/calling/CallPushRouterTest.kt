@@ -82,7 +82,7 @@ class CallPushRouterTest {
     }
 
     @Test
-    fun voipTokenInvalidatedBeforeTheSinkIsReplayedOnAttach() {
+    fun voipTokenInvalidationIsDeliveredAndReplayedOnAttach() {
         val relay = VoipTokenRelay()
         val received = mutableListOf<String?>()
 

@@ -426,10 +426,11 @@ class NotificationService(
 
     fun onVoipTokenInvalidated() {
         voipToken = null
+        userPreferences.pushVoipToken = null
         Logger.i(tag = "NotificationService") { "VoIP token invalidated" }
         launchRegistration {
-            // Under the send lock, so a registration already in flight can't store the dead token back.
-            sendInOrder.withLock { userPreferences.pushVoipToken = null }
+            // A send already in flight may have stored the dead token back; a newer PushKit token stays.
+            sendInOrder.withLock { if (voipToken == null) userPreferences.pushVoipToken = null }
             getToken()?.let { registerToken(it, Send.IfChanged) }
         }
     }
