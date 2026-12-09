@@ -21,7 +21,7 @@ expect object InAppBrowser {
     fun open(url: String, onError: (Throwable) -> Unit)
 }
 
-internal fun requireHttpUrl(url: String) =
-    require(url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)) {
-        "Not an http(s) URL: $url"
-    }
+internal fun isHttpUrl(url: String) =
+    url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
+
+internal fun requireHttpUrl(url: String) = require(isHttpUrl(url)) { "Not an http(s) URL: $url" }
