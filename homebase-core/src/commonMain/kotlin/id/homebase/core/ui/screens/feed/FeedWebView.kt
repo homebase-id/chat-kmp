@@ -89,6 +89,9 @@ expect fun rememberFeedWebView(
  */
 expect fun warmFeedWebView(url: String, startScript: FeedStartScript)
 
+/** Destroys the page [warmFeedWebView] or a closed screen kept, from any thread. */
+expect fun dropKeptFeedWebView()
+
 /**
  * [script] runs at document start of every frame from [origin] and no other: the engine filters where it can
  * (Android), the script always. Stays registered for every later load until replaced.

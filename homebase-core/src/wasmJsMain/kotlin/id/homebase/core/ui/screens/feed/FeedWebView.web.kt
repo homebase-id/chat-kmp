@@ -31,6 +31,8 @@ actual fun rememberFeedWebView(
 
 actual fun warmFeedWebView(url: String, startScript: FeedStartScript) = Unit
 
+actual fun dropKeptFeedWebView() = Unit
+
 @Composable
 actual fun PlatformFeedWebView(
     webView: FeedWebView,

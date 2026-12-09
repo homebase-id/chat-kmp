@@ -17,6 +17,8 @@ import io.github.kdroidfilter.webview.web.WebViewNavigator
 import io.github.kdroidfilter.webview.web.WebViewState
 import io.github.kdroidfilter.webview.web.rememberWebViewNavigator
 import io.github.kdroidfilter.webview.web.rememberWebViewState
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 
 @Composable
@@ -43,6 +45,10 @@ actual fun rememberFeedWebView(
 }
 
 actual fun warmFeedWebView(url: String, startScript: FeedStartScript) = FeedWebViewPool.warm(url, startScript)
+
+actual fun dropKeptFeedWebView() {
+    MainScope().launch { FeedWebViewPool.drop() }
+}
 
 @Composable
 actual fun PlatformFeedWebView(
@@ -201,6 +207,10 @@ internal object FeedWebViewPool {
             park(FeedWebViewSpare(view, startScript, registration))
             loadFeedWebView(view, url)
         }
+    }
+
+    fun drop() {
+        spare?.let { discard(it.view) }
     }
 
     private fun discard(view: NativeWebView) {

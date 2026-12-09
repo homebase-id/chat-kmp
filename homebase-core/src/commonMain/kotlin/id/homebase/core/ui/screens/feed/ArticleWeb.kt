@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.koin.compose.currentKoinScope
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.concurrent.Volatile
@@ -155,6 +157,9 @@ private fun articleIsDark(): Boolean {
  */
 @Composable
 internal fun WarmArticlePage(posts: List<FeedPostItem>, listState: LazyListState) {
+    // getOrNull: while logging out this can recompose with the session's scope already gone.
+    val scope = currentKoinScope()
+    remember(scope) { scope.getOrNull<KeptArticlePage>() }
     val credentialsManager = koinInject<CredentialsManager>()
     val isDark = articleIsDark()
     val currentPosts by rememberUpdatedState(posts)
@@ -176,6 +181,9 @@ internal fun WarmArticlePage(posts: List<FeedPostItem>, listState: LazyListState
         }
     }
 }
+
+/** Lives in the identity's session, which drops the kept page when it closes: it is signed in as that identity. */
+class KeptArticlePage
 
 // Long enough that a card scrolled past isn't fetched; short enough to be ready before a tap.
 private val ArticleWarmDelay = 600.milliseconds
