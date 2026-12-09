@@ -671,6 +671,24 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun turningBackUpLocationsBackOnStopsARunGoingWithout() = runTest {
+        hashGates["slow"] = CompletableDeferred()
+        source.next = fullListing(asset("slow"))
+        probe.locationsWithheld = true
+        settings = settings.copy(includeLocations = false)
+        val (run, _) = newRun(uploader())
+
+        val outcome = async { run.run(request()) }
+        advanceTimeBy(1.seconds)
+        settings = settings.copy(includeLocations = true)
+        advanceTimeBy(6.seconds)
+
+        assertEquals(BackupRunOutcome.Paused, outcome.await())
+        assertEquals(BackupPauseReason.LocationsWithheld, run.status.value.pauseReason)
+        assertEquals(BackupState.New.code, state("slow"))
+    }
+
+    @Test
     fun turningBackupOffStopsARunThatIsGoing() = runTest {
         hashGates["slow"] = CompletableDeferred()
         source.next = fullListing(asset("slow"))

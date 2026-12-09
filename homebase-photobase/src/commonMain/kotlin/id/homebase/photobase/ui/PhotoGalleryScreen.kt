@@ -296,8 +296,15 @@ fun PhotoGalleryScreen(
             }
         }
     }
+    // Saved, so coming back to the gallery doesn't say it again during the same pause.
+    var pauseNoticeShown by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(backupPausedForPermissions) {
-        if (backupPausedForPermissions) snackbar.showSnackbar(getString(MR.string.photobase_gallery_backup_paused_permissions))
+        if (!backupPausedForPermissions) {
+            pauseNoticeShown = false
+        } else if (!pauseNoticeShown) {
+            pauseNoticeShown = true
+            snackbar.showSnackbar(getString(MR.string.photobase_gallery_backup_paused_permissions))
+        }
     }
     val dropOutcome = drops?.outcome?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(dropOutcome) {

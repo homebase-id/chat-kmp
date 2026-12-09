@@ -350,6 +350,7 @@ class PhotoBackupRun(
             val state = probe.state()
             setPace(backupPace(current, state))
             if (!current.enabled) return BackupPauseReason.BackupOff
+            if (current.includeLocations && probe.photoLocationsWithheld()) return BackupPauseReason.LocationsWithheld
             val reason = backupPauseReason(current, state, interactive = true)
             if (reason in PAUSES_MID_RUN) return reason
             if (videosWereAllowed && !networkAllowsVideos(current, state)) return null

@@ -2873,12 +2873,14 @@ private fun FilesyncSetupGate(onDismiss: () -> Unit, installed: @Composable (Fil
 }
 
 // One Boolean, not the status: the status changes every second of a run, and this sits above the whole gallery.
+private val PERMISSION_PAUSES = setOf(BackupPauseReason.NoLibraryAccess, BackupPauseReason.LocationsWithheld)
+
 @Composable
 private fun photoBackupPausedForPermissions(): Boolean {
     val photoBackup = koinInject<PhotoBackupController>()
     val paused = remember(photoBackup) {
         val status = photoBackup.status ?: return@remember flowOf(false)
-        status.combine(photoBackup.settings) { s, settings -> backupPhaseOf(s, settings.enabled) == BackupPhase.Paused(BackupPauseReason.LocationsWithheld) }
+        status.combine(photoBackup.settings) { s, settings -> (backupPhaseOf(s, settings.enabled) as? BackupPhase.Paused)?.reason in PERMISSION_PAUSES }
             .distinctUntilChanged()
     }
     return paused.collectAsStateWithLifecycle(false).value

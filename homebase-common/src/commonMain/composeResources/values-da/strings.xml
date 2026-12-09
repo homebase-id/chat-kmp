@@ -3497,10 +3497,10 @@
     <string name="photobase_library_allow_all">Tillad alle billeder</string>
     <string name="photobase_location_withheld">Backups indeholder ikke, hvor dine billeder blev taget.</string>
     <string name="photobase_location_allow">Medtag placeringer</string>
-    <string name="photobase_location_paused">Sikkerhedskopieringen er sat på pause, indtil Android lader Homebase læse, hvor dine billeder er taget.</string>
-    <string name="photobase_backup_locations">Sikkerhedskopiér placeringer</string>
-    <string name="photobase_backup_locations_desc">Vent på, hvor billederne er taget, i stedet for at sikkerhedskopiere dem uden</string>
-    <string name="photobase_gallery_backup_paused_permissions">Sikkerhedskopiering sat på pause på grund af manglende tilladelser</string>
+    <string name="photobase_location_paused">Backup er sat på pause, indtil Android lader Homebase læse, hvor dine billeder er taget.</string>
+    <string name="photobase_backup_locations">Tag backup af placeringer</string>
+    <string name="photobase_backup_locations_desc">Vent på, hvor billederne er taget, i stedet for at tage backup af dem uden</string>
+    <string name="photobase_gallery_backup_paused_permissions">Backup sat på pause på grund af manglende tilladelser</string>
     <string name="photobase_location_included">Placeringer kommer med i backups</string>
     <string name="photobase_status_title">Backupstatus</string>
     <string name="photobase_status_running">Tager backup</string>
