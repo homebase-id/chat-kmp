@@ -53,7 +53,7 @@ class UltraHdrTest {
         val joined = UltraHdr.join(jpeg(1), jpeg(2), metadata)
         assertContentEquals(JFIF.copyOfRange(4, JFIF.size) + "AMPF".encodeToByteArray(), joined.app0Payload())
 
-        val noJfif = bytes(0xFF, 0xD8) + jpeg(1).copyOfRange(2 + JFIF.size, jpeg(1).size)
+        val noJfif = bytes(0xFF, 0xD8, 0xFF, 0xDB, 0, 4, 1, 2) + scan(1)
         val fromNoJfif = UltraHdr.join(noJfif, jpeg(2), metadata)
         assertContentEquals("JFIF".encodeToByteArray() + bytes(0, 1, 1, 0, 0, 1, 0, 1, 0, 0) + "AMPF".encodeToByteArray(), fromNoJfif.app0Payload())
         assertNotNull(UltraHdr.gainmapOf(fromNoJfif))
@@ -154,8 +154,10 @@ class UltraHdrTest {
     private fun jpeg(vararg data: Int) = bytes(0xFF, 0xD8) + JFIF + bytes(0xFF, 0xDB, 0, 4, 1, 2) + scan(*data)
 
     private fun ByteArray.app0Payload(): ByteArray {
-        assertEquals(0xE0, this[3].toInt() and 0xFF, "APP0 right after SOI")
-        return copyOfRange(6, 4 + (((this[4].toInt() and 0xFF) shl 8) or (this[5].toInt() and 0xFF)))
+        var first: Pair<Int, ByteArray>? = null
+        walkJpegSegments(this) { marker, payload, end -> first = marker to copyOfRange(payload, end); false }
+        assertEquals(MARKER_APP0, first?.first, "APP0 right after SOI")
+        return first!!.second
     }
 
     private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
