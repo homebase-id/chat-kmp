@@ -39,12 +39,9 @@ class UltraHdrTest {
         val primaryEnd = UltraHdr.gainmapRange(joined)!!.first.toInt()
         val primary = joined.copyOfRange(0, primaryEnd)
 
-        val segments = mutableListOf<String>()
-        walkJpegSegments(primary) { marker, payload, end ->
-            segments += if (startsWith(primary, payload, end, MPF_HEADER)) "MPF" else marker.toString(16).uppercase()
-            true
-        }
-        assertEquals(listOf("E0", "E1", "E2", "MPF", "E1"), segments.take(5), "JFIF, XMP, the ISO version, the MPF index, then the primary's EXIF")
+        val segments = primary.segmentNames()
+        assertEquals(listOf("E0", "E1", "E1", "E2", "MPF"), segments.take(5), "JFIF, the primary's EXIF, XMP, the ISO version, then the MPF index")
+        assertTrue(startsWith(primary, primary.indexOfExif(), primary.size, "Exif".encodeToByteArray()), "the first APP1 is the EXIF")
         assertTrue(segments.indexOf("MPF") < segments.indexOf("DB"), "the MPF index comes before the first quantization table")
     }
 
@@ -194,4 +191,19 @@ class UltraHdrTest {
             "$message: expected $expected, got $actual",
         )
     }
+}
+
+/** The segments ahead of the scan, by marker ("E0", "DB") or "MPF" for the MPF index. */
+internal fun ByteArray.segmentNames(): List<String> = mutableListOf<String>().also { names ->
+    walkJpegSegments(this) { marker, payload, end ->
+        names += if (startsWith(this, payload, end, MPF_HEADER)) "MPF" else marker.toString(16).uppercase()
+        true
+    }
+}
+
+/** Where the first APP1's payload starts. */
+internal fun ByteArray.indexOfExif(): Int {
+    var at = -1
+    walkJpegSegments(this) { marker, payload, _ -> if (marker == MARKER_APP1) at = payload; at < 0 }
+    return at
 }

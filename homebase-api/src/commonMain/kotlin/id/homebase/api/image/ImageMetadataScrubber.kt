@@ -17,7 +17,8 @@ import id.homebase.api.util.ByteBuilder
  *
  * Kept because they affect how the image decodes rather than who took it: JFIF (APP0),
  * ICC colour profiles (APP2) and the Adobe colour-transform marker (APP14). An HDR JPEG's
- * gain map is declared in its XMP, so that XMP is rebuilt with only the gain-map fields. An iPhone HEIC's
+ * gain map is declared in its XMP, so that XMP is rebuilt with only the gain-map fields; one laid out as Android
+ * writes it is then laid out as the shared writer does ([UltraHdr.inJoinLayout]). An iPhone HEIC's
  * gain map keeps its own XMP's gain-map fields and the MakerNote's headroom; an ISO one is in its own item.
  *
  * Unknown or malformed input is returned unchanged — this must never be able to corrupt a
@@ -183,17 +184,15 @@ object ImageMetadataScrubber {
                 break
             }
 
-            val rebuiltXmp = if (marker == MARKER_APP1) gainmapXmpApp1(src, i + 2, segmentEnd) else null
-            // Already rebuilt, so scrubbing twice changes nothing.
-            val unchanged = rebuiltXmp != null && rebuiltXmp.contentEquals(src.copyOfRange(j - 1, segmentEnd))
-            val gainmapXmp = rebuiltXmp.takeUnless { unchanged }
-            if (gainmapXmp == null && !unchanged && shouldDropSegment(marker)) {
+            val gainmapXmp = if (marker == MARKER_APP1) gainmapXmpApp1(src, i + 2, segmentEnd) else null
+            val writersXmp = gainmapXmp != null && HdrgmXmp.isPrimary(src.decodeToString(i + 2 + XMP_JPEG_HEADER.size, segmentEnd))
+            if (gainmapXmp == null && shouldDropSegment(marker)) {
                 droppedAnything = true
                 resize(segmentStart - segmentEnd)
             } else {
                 // Re-emitted EXIF belongs after JFIF but before everything else.
                 if (marker != MARKER_APP0) emitOrientation()
-                if (gainmapXmp != null) {
+                if (gainmapXmp != null && !writersXmp) {
                     droppedAnything = true
                     pieces += Piece.Literal(gainmapXmp)
                     resize(gainmapXmp.size - (segmentEnd - segmentStart))
@@ -206,11 +205,14 @@ object ImageMetadataScrubber {
             i = segmentEnd
         }
 
-        if (!droppedAnything) return Outcome.NothingToStrip
-        mpf?.let { span ->
-            if (resized != 0 || resizedAfterMpf != 0) pieces[pieces.indexOf(span)] = Piece.Literal(movedMpf(src, span, resized, resizedAfterMpf))
+        val scrubbed = if (!droppedAnything) src else {
+            val span = mpf
+            if (span != null && (resized != 0 || resizedAfterMpf != 0)) pieces[pieces.indexOf(span)] = Piece.Literal(movedMpf(src, span, resized, resizedAfterMpf))
+            assemble(pieces)
         }
-        return Outcome.Scrubbed(assemble(pieces))
+        // Android writes its MPF index behind the tables.
+        val out = UltraHdr.inJoinLayout(scrubbed)
+        return if (out.contentEquals(src)) Outcome.NothingToStrip else Outcome.Scrubbed(out)
     }
 
 
