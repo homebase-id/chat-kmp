@@ -139,6 +139,7 @@ fun FeedTimelineScreen(
     var overlayPost by remember { mutableStateOf<FeedPostItem?>(null) }
     // Above [FeedMediaFullScreenHost]: the scroll-to-top effect, outside it, drives the list.
     val listState = rememberLazyListState()
+    WarmArticlePage(uiState.posts, listState)
 
     LaunchedEffect(scrollToTop) {
         if (scrollToTop) {
@@ -432,8 +433,6 @@ internal fun FeedTimelineList(
     animatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier = Modifier,
 ) {
-    WarmArticlePage(uiState.posts, listState)
-
     // The snapshotFlow body returns a coarse Boolean "near the end" key, which snapshotFlow already self-dedups
     // — so no trailing distinctUntilChanged.
     LaunchedEffect(listState, uiState.endReached, uiState.posts.size) {
