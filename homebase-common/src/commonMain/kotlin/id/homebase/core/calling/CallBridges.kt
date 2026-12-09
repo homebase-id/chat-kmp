@@ -54,14 +54,18 @@ class VoipTokenRelay {
     fun onInvalidated() = report(Report(null))
 
     // One lock: PushKit reports on main, attach may run elsewhere, and a stale replay must not land after a newer report.
-    private fun report(report: Report) = synchronized(lock) {
-        last = report
-        sink?.invoke(report.token)
+    private fun report(report: Report) {
+        synchronized(lock) {
+            last = report
+            sink?.invoke(report.token)
+        }
     }
 
-    fun attach(sink: (String?) -> Unit) = synchronized(lock) {
-        this.sink = sink
-        last?.let { sink(it.token) }
+    fun attach(sink: (String?) -> Unit) {
+        synchronized(lock) {
+            this.sink = sink
+            last?.let { sink(it.token) }
+        }
     }
 }
 

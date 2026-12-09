@@ -79,6 +79,7 @@ final class CallKitManager: NSObject, CXProviderDelegate, PKPushRegistryDelegate
     }
 
     func pushRegistry(_ registry: PKPushRegistry, didInvalidatePushTokenFor type: PKPushType) {
+        guard type == .voIP else { return }
         CallBridges.shared.voipToken.onInvalidated()
     }
 
