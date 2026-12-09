@@ -10,6 +10,10 @@ on:
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   test:
     name: iOS 18.2 simulator tests
@@ -24,6 +28,12 @@ jobs:
         with:
           java-version: "21"
           distribution: "temurin"
+
+      # For its wrapper check; the Mac mini keeps its own Gradle home.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-disabled: true
 
       - name: Run iOS simulator tests
         run: scripts/ci-ios-simulator-tests.sh
