@@ -79,9 +79,9 @@ internal object UltraHdr {
     }
 
     /**
-     * One Ultra HDR JPEG from an SDR [primary] JPEG and a [gainmap] JPEG: the primary's XMP, ISO version block and MPF
-     * index right after SOI (and any JFIF), ahead of its other segments; the gain map's XMP and ISO metadata after its
-     * SOI. Any gain-map, MPF or ISO segments the inputs already had are dropped.
+     * One Ultra HDR JPEG from an SDR [primary] JPEG and a [gainmap] JPEG: the primary's JFIF, XMP, ISO version block and
+     * MPF index, ahead of its other segments; the gain map's XMP and ISO metadata after its SOI. Any gain-map, MPF or ISO
+     * segments the inputs already had are dropped.
      */
     fun join(primary: ByteArray, gainmap: ByteArray, metadata: GainmapMetadata): ByteArray {
         require(isJpeg(primary) && isJpeg(gainmap)) { "both images must be JPEGs" }
@@ -93,7 +93,7 @@ internal object UltraHdr {
         val primaryPieces = withSegments(primary, listOf(
             jpegSegment(MARKER_APP1, XMP_JPEG_HEADER + HdrgmXmp.encodePrimary(gainmapSize)),
             jpegSegment(MARKER_APP2, ISO_NAMESPACE + ISO_VERSION),
-        ))
+        ), multiPicture = true)
         // ImageIO before iOS 27 finds the MPF index only ahead of the image's tables. Its offsets count from after "MPF\0".
         val mpfAt = primaryPieces.head.sumOf { it.size }
         val primarySize = mpfAt + MPF_SEGMENT_SIZE + primaryPieces.rest.sumOf { it.size }
@@ -103,23 +103,30 @@ internal object UltraHdr {
 
     private class Pieces(val head: List<Piece>, val rest: List<Piece>)
 
-    // [jpeg] as pieces: SOI, any JFIF and [added]; then its other segments without the XMP, ISO and MPF ones the join
-    // writes itself, and last its scan to the end.
-    private fun withSegments(jpeg: ByteArray, added: List<ByteArray>): Pieces {
+    // [jpeg] as pieces: SOI, any JFIF (with [multiPicture], always one) and [added]; then its other segments without the
+    // XMP, ISO and MPF ones the join writes itself, and last its scan to the end.
+    private fun withSegments(jpeg: ByteArray, added: List<ByteArray>, multiPicture: Boolean = false): Pieces {
         val head = mutableListOf<Piece>(Piece.Span(jpeg, 0, 2))
         val kept = mutableListOf<Piece>()
+        var jfif: ByteArray? = null
         var at = 2
         walkJpegSegments(jpeg) { marker, payload, end ->
             val start = payload - 4
             val ours = (marker == MARKER_APP1 && startsWith(jpeg, payload, end, XMP_JPEG_HEADER)) ||
                 (marker == MARKER_APP2 && (startsWith(jpeg, payload, end, ISO_NAMESPACE) || startsWith(jpeg, payload, end, MPF_HEADER)))
             when {
-                marker == MARKER_APP0 && start == 2 -> head += Piece.Span(jpeg, start, end)
+                // Its fields only, wherever it sat: no thumbnail, no second JFIF.
+                multiPicture && marker == MARKER_APP0 && startsWith(jpeg, payload, end, JFIF_HEADER) -> if (jfif == null) {
+                    jfif = if (end - payload >= JFIF_FIELDS) jpeg.copyOfRange(payload, payload + JFIF_FIELDS) + byteArrayOf(0, 0) else DEFAULT_JFIF
+                }
+                !multiPicture && marker == MARKER_APP0 && start == 2 -> head += Piece.Span(jpeg, start, end)
                 !ours -> kept += Piece.Span(jpeg, start, end)
             }
             at = end
             true
         }
+        // ImageIO on iOS 18 looks for a gain map only in a file whose JFIF ends in "AMPF", as Apple's own do.
+        if (multiPicture) head += Piece.Literal(jpegSegment(MARKER_APP0, (jfif ?: DEFAULT_JFIF) + AMPF))
         return Pieces(head + added.map { Piece.Literal(it) }, kept + Piece.Span(jpeg, at, jpeg.size))
     }
 
@@ -152,6 +159,12 @@ internal object UltraHdr {
     private const val MPF_SEGMENT_SIZE = 4 + 4 + MP_ENTRIES_OFFSET + 2 * 16
     private val ISO_NAMESPACE = "urn:iso:std:iso:ts:21496:-1\u0000".encodeToByteArray()
     private val ISO_VERSION = byteArrayOf(0, 0, 0, 0)
+    private val JFIF_HEADER = "JFIF\u0000".encodeToByteArray()
+    // JFIF 1.01, no units, a 1:1 pixel aspect, no thumbnail.
+    private val DEFAULT_JFIF = JFIF_HEADER + byteArrayOf(1, 1, 0, 0, 1, 0, 1, 0, 0)
+    // "JFIF\0", version, units and density: what's kept of a primary's JFIF, before a 0 x 0 thumbnail.
+    private const val JFIF_FIELDS = 12
+    private val AMPF = "AMPF".encodeToByteArray()
 }
 
 /** The ISO 21496-1 metadata block: big-endian, every value a fraction. */
