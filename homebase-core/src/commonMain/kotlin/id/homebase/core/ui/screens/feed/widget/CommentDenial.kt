@@ -4,6 +4,7 @@ import id.homebase.core.feed.services.CanReact
 import id.homebase.core.feed.services.DenyReason
 import id.homebase.resources.MR
 import id.homebase.resources.feed_comment_denied_anonymous
+import id.homebase.resources.feed_comment_read_only
 import id.homebase.resources.feed_comment_denied_no_access
 import id.homebase.resources.feed_comment_denied_unknown
 import id.homebase.resources.feed_post_detail_comments_disabled
@@ -14,10 +15,11 @@ internal fun commentDenial(
     hasPost: Boolean,
     postAllowsComment: Boolean,
     canReact: CanReact?,
+    readFromAuthor: Boolean = false,
 ): StringResource? = when {
     !hasPost -> null
     !postAllowsComment -> MR.string.feed_post_detail_comments_disabled
-    canReact == null || canReact.allowsComment -> null
+    canReact == null || canReact.allowsComment -> if (readFromAuthor) MR.string.feed_comment_read_only else null
     canReact !is CanReact.Denied -> MR.string.feed_post_detail_comments_disabled
     else -> when (canReact.reason) {
         DenyReason.NotAuthenticated -> MR.string.feed_comment_denied_anonymous

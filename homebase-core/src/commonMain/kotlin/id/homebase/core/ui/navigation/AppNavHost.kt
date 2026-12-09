@@ -169,6 +169,7 @@ import id.homebase.core.ui.screens.feed.FeedTimelineScreen
 import id.homebase.core.ui.screens.feed.PostComposeDialogWidth
 import id.homebase.core.ui.screens.feed.PostComposeScreen
 import id.homebase.core.ui.screens.feed.PostDetailScreen
+import id.homebase.core.ui.screens.feed.origin
 import id.homebase.core.ui.screens.feed.following.FollowingScreen
 import id.homebase.core.ui.screens.home.HomeScreen
 import id.homebase.core.ui.screens.loading.AppLoadingScreen
@@ -1288,6 +1289,7 @@ fun AppNavHost(
                                             onNavigateToDetail = {
                                                 navController.navigate(Route.PostDetail(it.toString()))
                                             },
+                                            onOpenQuoted = { navController.navigate(it) },
                                             onNavigateToFollowing = {
                                                 navController.navigate(Route.Following)
                                             },
@@ -1338,12 +1340,14 @@ fun AppNavHost(
                                     val r = entry.toRoute<Route.PostDetail>()
                                     PostDetailScreen(
                                         viewModel = koinViewModel(key = "post-detail-" + r.postId) {
-                                            parametersOf(Uuid.parse(r.postId))
+                                            val origin = r.origin()
+                                            if (origin != null) parametersOf(Uuid.parse(r.postId), origin) else parametersOf(Uuid.parse(r.postId))
                                         },
                                         onBack = { navController.popBackStack() },
                                         onAuthorClick = {
                                             navController.navigateToIdentity(it.domainName)
                                         },
+                                        onOpenQuoted = { navController.navigate(it) },
                                     )
                                 }
                             }
