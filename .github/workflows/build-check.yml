@@ -98,8 +98,11 @@ jobs:
             name: iOS
             build-command: ./gradlew :homebase-core:linkDebugFrameworkIosArm64
       fail-fast: false
+    # matrix.os stays in the name: "Build iOS on macos-latest" is a required check.
     name: Build ${{ matrix.name }} on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    # One Mac mini serves every PR: a hung job mustn't hold it for the default six hours.
+    timeout-minutes: 90
+    runs-on: ${{ matrix.os == 'macos-latest' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macOS","ARM64"]') || matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -110,11 +113,17 @@ jobs:
           java-version: "21"
           distribution: "temurin"
 
+      - name: Pick Xcode 27.2 on the Mac mini
+        if: runner.environment == 'self-hosted'
+        run: echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
+
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-disabled: ${{ runner.environment == 'self-hosted' }}
 
       - name: Cache Kotlin/Native
-        if: matrix.os == 'macos-latest'
+        if: matrix.os == 'macos-latest' && runner.environment == 'github-hosted'
         uses: actions/cache@v5
         with:
           path: ~/.konan
@@ -123,7 +132,7 @@ jobs:
             konan-${{ runner.os }}-
 
       - name: Cache SQLCipher xcframework
-        if: matrix.os == 'macos-latest'
+        if: matrix.os == 'macos-latest' && runner.environment == 'github-hosted'
         uses: actions/cache@v5
         with:
           path: ~/.cache/homebase-sqlcipher
@@ -144,9 +153,11 @@ jobs:
       # Not homebase-common's: they can't link outside the app (Firebase), so its checks run in iosAppTests.
       - name: Run iOS simulator tests
         if: ${{ matrix.name == 'iOS' }}
-        run: ./gradlew --continue :homebase-api:iosSimulatorArm64Test :homebase-notifshared:iosSimulatorArm64Test
+        run: scripts/ci-ios-simulator-tests.sh
         env:
           JDK_21: ${{ env.JAVA_HOME }}
+          SIM_RUNTIME: ${{ runner.environment == 'self-hosted' && 'com.apple.CoreSimulator.SimRuntime.iOS-27-2' || '' }}
+          SIM_DEVICE: iPhone 18 Pro
 
       # Kept so the numbers measurement tests print (memory, quality) can be read after the run.
       - name: Upload iOS test reports

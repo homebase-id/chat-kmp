@@ -33,6 +33,7 @@ import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ReactAccess
 import id.homebase.resources.MR
+import id.homebase.resources.feed_article_label
 import id.homebase.resources.feed_open_article
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -59,6 +60,7 @@ class PostCardArticleTest {
 
     private val scope = CoroutineScope(SupervisorJob())
     private val openArticle = runBlocking { getString(MR.string.feed_open_article) }
+    private val articleLabel = runBlocking { getString(MR.string.feed_article_label) }
 
     private val koin = koinApplication {
         modules(
@@ -164,11 +166,17 @@ class PostCardArticleTest {
     }
 
     @Test
-    fun articleHeader_isCroppedToTwoByOne() {
+    fun articleHeader_isCroppedToSixteenByNine() {
         render(post(hasHeader = true)) {
             val bounds = onNodeWithTag(ArticleHeaderTag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            assertEquals(2f, bounds.width / bounds.height, 0.01f)
+            assertEquals(16f / 9f, bounds.width / bounds.height, 0.01f)
         }
+    }
+
+    @Test
+    fun articleCard_isLabelledAnArticle_withOrWithoutAHeader() {
+        render(post(hasHeader = true)) { onNodeWithText(articleLabel, useUnmergedTree = true).assertIsDisplayed() }
+        render(post()) { onNodeWithText(articleLabel, useUnmergedTree = true).assertIsDisplayed() }
     }
 
     @Test
@@ -205,6 +213,7 @@ class PostCardArticleTest {
     fun otherPostTypes_stillShowCaption() {
         render(post(type = PostType.Tweet, caption = "Plain caption")) {
             onNodeWithText("Plain caption").assertIsDisplayed()
+            onNodeWithText(articleLabel, useUnmergedTree = true).assertDoesNotExist()
         }
     }
 }

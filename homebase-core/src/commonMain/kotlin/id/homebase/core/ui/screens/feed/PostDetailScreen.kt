@@ -1,6 +1,6 @@
 package id.homebase.core.ui.screens.feed
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import id.homebase.core.ui.navigation.Route
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -29,7 +29,11 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.text.style.TextAlign
+import id.homebase.api.client.FailureKind
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -98,6 +102,15 @@ import id.homebase.resources.feed_post_report
 import id.homebase.resources.feed_post_detail_delete
 import id.homebase.resources.feed_post_detail_more_actions
 import id.homebase.resources.feed_post_detail_not_found
+import id.homebase.resources.feed_post_detail_not_shared
+import id.homebase.resources.feed_post_detail_unreachable
+import id.homebase.resources.feed_post_detail_author_down
+import id.homebase.resources.feed_post_detail_no_access
+import id.homebase.resources.feed_post_detail_load_failed
+import id.homebase.resources.feed_post_detail_load_failed_plain
+import id.homebase.resources.feed_post_detail_sign_in_again
+import id.homebase.resources.feed_post_detail_retry
+import id.homebase.resources.feed_post_detail_open_web
 import id.homebase.resources.feed_post_detail_title
 import id.homebase.resources.menu_back
 import kotlinx.coroutines.flow.first
@@ -113,6 +126,7 @@ fun PostDetailScreen(
     viewModel: PostDetailViewModel = koinViewModel(),
     onBack: () -> Unit,
     onAuthorClick: (OdinId) -> Unit,
+    onOpenQuoted: (Route.PostDetail) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val channelService = koinInject<ChannelDefinitionService>()
@@ -130,6 +144,7 @@ fun PostDetailScreen(
     val threadState = rememberCommentThreadState()
     val actionFailedMessage = stringResource(MR.string.feed_comment_action_failed)
     val composerFocus = remember { ComposerFocusRequest() }
+    LaunchedEffect(Unit) { ArticleOpenTrace.step("detail composed") }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -264,8 +279,9 @@ fun PostDetailScreen(
                         feedMediaOverlay(post = mediaPost, index = index, title = title)?.let { overlay = it; overlayPost = mediaPost }
                     },
                     articlePage = { article ->
-                        ArticleWebContent(post = article, isSystemDark = isSystemInDarkTheme(), onClosed = onBack)
+                        ArticleWebContent(post = article, onClosed = onBack)
                     },
+                    onOpenQuoted = onOpenQuoted,
                     sharedTransitionScope = sharedScope,
                     animatedVisibilityScope = visibilityScope,
                 )
@@ -278,6 +294,8 @@ fun PostDetailScreen(
                 isLoading = uiState.isReactorsLoading,
                 ownerOdinId = uiState.selfOdinId?.domainName,
                 summaryCounts = uiState.reactorsCounts,
+                failure = uiState.reactorsFailure,
+                onRetry = viewModel::retryReactors,
                 displayNames = uiState.displayNames,
                 onContactClick = { onAuthorClick(OdinId(it)) },
                 onDismiss = viewModel::dismissReactors,
@@ -300,6 +318,7 @@ internal fun PostDetailBody(
     // Null shows an article as its card, as the feed does.
     articlePage: (@Composable (FeedPostItem) -> Unit)? = null,
     onPostClick: () -> Unit = {},
+    onOpenQuoted: ((Route.PostDetail) -> Unit)? = null,
     inDialog: Boolean = false,
     // The post on one side, its thread and composer on the other; a post with nothing to show beside the thread stays one column.
     sideBySide: Boolean = false,
@@ -321,8 +340,8 @@ internal fun PostDetailBody(
     val showsArticlePage = post?.type == PostType.Article && articlePage != null
     // Permissive while the verdict resolves: showing the composer and hiding it a beat later reads worse than
     // a denied user seeing it briefly.
-    val canComment = !showsArticlePage && postAllowsComment && uiState.canReact?.allowsComment != false
-    val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact)
+    val canComment = !showsArticlePage && postAllowsComment && uiState.canReact?.allowsComment != false && !uiState.readFromAuthor
+    val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact, uiState.readFromAuthor)
     val displayNameFor: (OdinId?) -> String = uiState::displayNameFor
     val split = sideBySide && post?.splitsFromThread() == true
 
@@ -362,16 +381,14 @@ internal fun PostDetailBody(
                     )
                 }
 
-                post == null -> {
-                    Text(
-                        text = stringResource(MR.string.feed_post_detail_not_found),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(24.dp),
-                    )
-                }
+                post == null -> PostNotLoaded(
+                    failure = uiState.loadFailure,
+                    authorName = displayNameFor(uiState.loadFailure?.author),
+                    webLink = uiState.webLink,
+                    onRetry = actions.retryLoad,
+                    onOpenWeb = { link -> uriHandler.openUrl(link) },
+                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                )
 
                 showsArticlePage -> articlePage(post)
 
@@ -404,6 +421,7 @@ internal fun PostDetailBody(
                             .takeUnless { isPublicChannel }
                             ?.let { channels[it]?.name }
                         PostCard(
+                            avatarBeside = false,
                             post = post,
                             displayName = displayNameFor(authorOdinId),
                             channelName = channelName,
@@ -426,6 +444,7 @@ internal fun PostDetailBody(
                                 ?.takeIf { OdinId.isValid(it) }
                                 ?.let { displayNameFor(OdinId(it)) },
                             selfOdinId = uiState.selfOdinId,
+                            onOpenQuoted = onOpenQuoted,
                             onShare = shareLink?.let { post.shareAction(it) },
                             showCommentPreview = false,
                             textInset = textInset,
@@ -444,6 +463,7 @@ internal fun PostDetailBody(
                             state = threadState,
                             displayNameFor = displayNameFor,
                             isMine = { it.isAuthoredBy(uiState.selfOdinId) },
+                            canEditOwn = !uiState.readFromAuthor,
                             onToggleCommentReaction = actions.toggleCommentReaction,
                             onReply = { comment ->
                                 actions.startReply(comment)
@@ -520,6 +540,7 @@ internal class PostDetailActions(
     val editComment: (PostCommentItem, String) -> Unit,
     val deleteComment: (PostCommentItem) -> Unit,
     val postComment: (String, AttachmentInput?) -> Unit,
+    val retryLoad: () -> Unit,
 )
 
 internal fun PostDetailViewModel.actions() = PostDetailActions(
@@ -532,4 +553,46 @@ internal fun PostDetailViewModel.actions() = PostDetailActions(
     editComment = ::editComment,
     deleteComment = ::deleteComment,
     postComment = ::postComment,
+    retryLoad = ::retryLoad,
 )
+
+@Composable
+private fun PostNotLoaded(
+    failure: PostLoadFailure?,
+    authorName: String,
+    webLink: String?,
+    onRetry: () -> Unit,
+    onOpenWeb: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val author = authorName
+    val message = when {
+        failure == null -> stringResource(MR.string.feed_post_detail_not_found)
+        failure.kind == null -> stringResource(MR.string.feed_post_detail_not_shared, author)
+        failure.kind == FailureKind.Network -> stringResource(MR.string.feed_post_detail_unreachable)
+        failure.kind == FailureKind.Server -> stringResource(MR.string.feed_post_detail_author_down, author)
+        failure.kind == FailureKind.PermissionDenied -> stringResource(MR.string.feed_post_detail_no_access, author)
+        failure.kind == FailureKind.SessionExpired || failure.kind == FailureKind.NoDriveKey ->
+            stringResource(MR.string.feed_post_detail_sign_in_again)
+        failure.reason != null -> stringResource(MR.string.feed_post_detail_load_failed, author, failure.reason)
+        else -> stringResource(MR.string.feed_post_detail_load_failed_plain, author)
+    }
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        if (failure?.kind?.clearsUpByItself == true) {
+            Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) {
+                Text(stringResource(MR.string.feed_post_detail_retry))
+            }
+        }
+        webLink?.let { link ->
+            OutlinedButton(onClick = { onOpenWeb(link) }, modifier = Modifier.padding(top = 8.dp)) {
+                Text(stringResource(MR.string.feed_post_detail_open_web))
+            }
+        }
+    }
+}

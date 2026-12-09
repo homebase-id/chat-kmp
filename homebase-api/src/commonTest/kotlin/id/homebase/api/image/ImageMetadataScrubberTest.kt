@@ -218,6 +218,34 @@ class ImageMetadataScrubberTest {
     }
 
     @Test
+    fun jpeg_movesTheMpfIndexWhenWhatWentAheadOfItWasDroppedBehindIt() {
+        // The orientation EXIF behind the index is dropped and re-emitted ahead of it, the same size: the primary keeps
+        // its size, but the gain map is nearer the index.
+        val soiEoi = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())
+        val exif = ImageMetadataScrubber.withOrientation(soiEoi, 6).let { it.copyOfRange(2, it.size - 2) }
+        val secondary = byteArrayOf(0xFF.toByte(), 0xD8.toByte()) + ByteArray(40) { 7 } + byteArrayOf(0xFF.toByte(), 0xD9.toByte())
+        fun build(primarySize: Int, offset: Int): ByteArray {
+            val tiff = byteArrayOf(0x4D, 0x4D, 0, 0x2A, 0, 0, 0, 8, 0, 1, 0xB0.toByte(), 0x02, 0, 7, 0, 0, 0, 32, 0, 0, 0, 26, 0, 0, 0, 0)
+            fun u32(v: Int) = byteArrayOf((v ushr 24).toByte(), (v ushr 16).toByte(), (v ushr 8).toByte(), v.toByte())
+            val entries = u32(0x00030000) + u32(primarySize) + u32(0) + ByteArray(4) + u32(0) + u32(secondary.size) + u32(offset) + ByteArray(4)
+            var out = byteArrayOf(0xFF.toByte(), 0xD8.toByte())
+            out += seg(0xE2, "MPF".encodeToByteArray() + byteArrayOf(0) + tiff + entries)
+            out += exif
+            out += seg(0xDB, ByteArray(65) { 3 }) + seg(0xC0, byteArrayOf(8, 0, 16, 0, 16, 1, 0x11, 0))
+            out += byteArrayOf(0xFF.toByte(), 0xDA.toByte(), 0x00, 0x08, 1, 1, 0, 0, 0x3F, 0) + scanData + byteArrayOf(0xFF.toByte(), 0xD9.toByte())
+            return out
+        }
+        val primary = build(0, 0).size
+        val src = build(primary, primary - (2 + 4 + 4)) + secondary
+
+        val out = ImageMetadataScrubber.scrub(src)
+        assertEquals(src.size, out.size, "the EXIF moved, the same size")
+        val tiffAt = out.indexOfSub("MPF".encodeToByteArray() + byteArrayOf(0)) + 4
+        fun u32(at: Int) = ((out[at].toInt() and 0xFF) shl 24) or ((out[at + 1].toInt() and 0xFF) shl 16) or ((out[at + 2].toInt() and 0xFF) shl 8) or (out[at + 3].toInt() and 0xFF)
+        assertEquals(primary, tiffAt + u32(tiffAt + 26 + 16 + 8), "the gain map's offset lands on its SOI")
+    }
+
+    @Test
     fun jpeg_dropsAnXmpThatDeclaresNoGainmap() {
         assertFalse("xmpmeta" in ImageMetadataScrubber.scrub(jpeg(xmp = ultraHdrXmp.replace("hdr-gain-map", "nothing-here"))).decodeToString())
     }

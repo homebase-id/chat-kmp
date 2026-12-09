@@ -42,6 +42,8 @@ import id.homebase.resources.MR
 import id.homebase.resources.feed_error_retry
 import id.homebase.resources.feed_error_title
 import id.homebase.resources.feed_loading
+import io.ktor.http.URLProtocol
+import io.ktor.http.Url
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
@@ -136,11 +138,11 @@ internal fun FeedWebView(
     reloadKey: Int = 0,
     minDisplayMs: Long = 700,
     identityHosts: Set<String> = emptySet(),
+    reusable: Boolean = false,
 ) {
     val uriHandler = getUriHandler()
     val feedHost = remember(url) { extractHost(url) }
     var lastInjectedScript by remember { mutableStateOf<String?>(null) }
-    var reloadIssued by remember { mutableStateOf(false) }
     var isReady by remember { mutableStateOf(false) }
     val interceptor = remember(feedHost) {
         feedRequestInterceptor(
@@ -150,7 +152,14 @@ internal fun FeedWebView(
             openExternally = { externalUrl: String -> uriHandler.openUrl(externalUrl) },
         )
     }
-    val webView = rememberFeedWebView(url, interceptor)
+    // The first script only: a later one (theme change) goes through the inject-and-reload below.
+    val startScript = remember(url) {
+        injectionScript?.takeIf { feedStartScriptSupported() }?.let { feedStartScript(url, it) }
+    }
+    val webView = rememberFeedWebView(url, interceptor, startScript, reusable)
+    // With a start script the first load is the signed-in one, so there is no reload to wait for.
+    var reloadIssued by remember { mutableStateOf(startScript != null) }
+    val handoffPending = startScript != null && lastInjectedScript == null
     var minDisplayElapsed by remember { mutableStateOf(false) }
 
     LaunchedEffect(reloadKey) {
@@ -172,12 +181,17 @@ internal fun FeedWebView(
         }
     }
 
-    // On first load completion: inject credentials into localStorage, then reload.
-    // evaluateJavaScript is async (callback-based, not suspend), so we reload
-    // in the callback to ensure localStorage is populated before the page reloads.
-    LaunchedEffect(webView.state.isLoading, injectionScript) {
-        if (!webView.state.isLoading && injectionScript != null && injectionScript != lastInjectedScript) {
+    // Without a start script: after the first load, inject into localStorage, then reload from the callback
+    // (evaluateJavaScript is async) so the reload sees it. With one: only a later, changed script lands here.
+    LaunchedEffect(webView.state.isLoading, injectionScript, handoffPending) {
+        if (!webView.state.isLoading && injectionScript != null && injectionScript != lastInjectedScript && !handoffPending) {
             lastInjectedScript = injectionScript
+            if (startScript != null) {
+                // Else the registered start script writes the old values back on every later load.
+                feedStartScript(url, injectionScript)?.let(webView::replaceStartScript)
+                webView.controller.loadUrl(url)
+                return@LaunchedEffect
+            }
             webView.controller.evaluateJavaScript("$injectionScript\nwindow.$PRE_AUTH_MARKER = true;") {
                 // Navigate explicitly rather than reload(): the SPA may have
                 // client-side-redirected to /owner/login before our injection ran,
@@ -188,14 +202,15 @@ internal fun FeedWebView(
         }
     }
 
-    // The first load is unauthenticated, and isLoading can miss the reload entirely (desktop polls it), so ready
-    // means the reloaded document, the one without the marker, has finished loading.
+    // Without a start script the first load is unauthenticated, and isLoading can miss the reload entirely
+    // (desktop polls it), so ready means the reloaded document, the one without the marker, has finished loading.
     LaunchedEffect(reloadIssued) {
         if (!reloadIssued) return@LaunchedEffect
+        val onFeedOrigin = startScript?.let { "${it.originCheck} && " }.orEmpty()
         while (!isReady) {
             // A number, not a boolean: a boolean reads "1" on iOS but "true" elsewhere.
             webView.controller.evaluateJavaScript(
-                "!window.$PRE_AUTH_MARKER && document.readyState === 'complete' ? 1 : 0"
+                "$onFeedOrigin!window.$PRE_AUTH_MARKER && !window.$NAV_PENDING && document.readyState === 'complete' ? 1 : 0"
             ) { if (isJsOne(it)) isReady = true }
             delay(100)
         }
@@ -203,10 +218,30 @@ internal fun FeedWebView(
 
     LaunchedEffect(webView.state.isLoading) {
         if (webView.state.isLoading) {
+            ArticleOpenTrace.step("navigation start")
             onAction(FeedUiAction.PageStarted)
-        } else if (lastInjectedScript != null) {
-            onAction(FeedUiAction.PageFinished)
+        } else {
+            if (webView.state.lastLoadedUrl != null) ArticleOpenTrace.step("page finished")
+            // With the start script, the first finished load was already signed in: that is the handoff.
+            // Android finishes a failed load too; that one is left to the error reporting below.
+            if (handoffPending && webView.state.lastLoadedUrl != null && webView.state.mainFrameErrors.isEmpty()) {
+                lastInjectedScript = startScript?.injectionScript
+            }
+            if (lastInjectedScript != null) onAction(FeedUiAction.PageFinished)
         }
+    }
+
+    LaunchedEffect(isReady) {
+        if (!isReady || !ArticleOpenTrace.active) return@LaunchedEffect
+        ArticleOpenTrace.step("overlay gone")
+        repeat(200) {
+            if (!ArticleOpenTrace.active) return@LaunchedEffect
+            webView.controller.evaluateJavaScript("document.querySelector('article h1') ? 1 : 0") {
+                if (isJsOne(it)) ArticleOpenTrace.end("content visible")
+            }
+            delay(50)
+        }
+        ArticleOpenTrace.end("content not seen")
     }
 
     LaunchedEffect(webView.state.lastLoadedUrl) {
@@ -305,6 +340,18 @@ private fun FeedLoadingOverlay() {
 }
 
 private const val PRE_AUTH_MARKER = "homebasePreAuth"
+
+/** Set while a reused page moves to its new route, until that route has painted. */
+internal const val NAV_PENDING = "homebaseNavPending"
+
+/** Null unless [url] is https: the credentials go to that one origin and nowhere else. */
+internal fun feedStartScript(url: String, injectionScript: String): FeedStartScript? {
+    val parsed = runCatching { Url(url) }.getOrNull()?.takeIf { it.protocol == URLProtocol.HTTPS } ?: return null
+    // ASCII hosts only: an IDN's location.origin is punycode, and the origin goes into a JS string literal.
+    if (!parsed.host.lowercase().all { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-' }) return null
+    val port = if (parsed.port == URLProtocol.HTTPS.defaultPort) "" else ":${parsed.port}"
+    return FeedStartScript(origin = "https://${parsed.host.lowercase()}$port", injectionScript = injectionScript)
+}
 
 private fun feedRequestInterceptor(
     allowedHost: String?,
