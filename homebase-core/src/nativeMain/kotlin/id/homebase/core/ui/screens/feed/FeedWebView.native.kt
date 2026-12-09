@@ -5,8 +5,6 @@ import io.github.kdroidfilter.webview.web.WebViewFactoryParam
 import io.github.kdroidfilter.webview.web.defaultWebViewFactory
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCSignatureOverride
-import kotlinx.cinterop.readValue
-import platform.CoreGraphics.CGRectZero
 import platform.Foundation.NSError
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
@@ -16,6 +14,7 @@ import platform.WebKit.WKUserScript
 import platform.WebKit.WKUserScriptInjectionTime
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
+import platform.UIKit.UIScreen
 import platform.darwin.NSObject
 
 internal actual fun enableDomStorage(view: NativeWebView) = Unit
@@ -48,9 +47,10 @@ internal actual fun adoptFeedWebView(view: NativeWebView, param: WebViewFactoryP
     view.removeFromSuperview()
 }
 
+// At the screen's size, as it will show: else the page relays out on the open.
 @OptIn(ExperimentalForeignApi::class)
 internal actual fun createSpareFeedWebView(onCreated: (NativeWebView) -> Unit) =
-    onCreated(WKWebView(frame = CGRectZero.readValue(), configuration = WKWebViewConfiguration()))
+    onCreated(WKWebView(frame = UIScreen.mainScreen.bounds, configuration = WKWebViewConfiguration()))
 
 internal actual fun loadFeedWebView(view: NativeWebView, url: String) {
     val nsUrl = NSURL.URLWithString(url) ?: return
