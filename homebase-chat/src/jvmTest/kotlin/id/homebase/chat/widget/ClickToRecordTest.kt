@@ -1,15 +1,21 @@
 package id.homebase.chat.widget
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.withKeyDown
 import com.mohamedrejeb.richeditor.model.rememberRichTextState
 import id.homebase.core.ui.theme.HomebaseTheme
 import kotlin.test.Test
@@ -24,10 +30,10 @@ class ClickToRecordTest {
         var cancelled = 0
     }
 
-    private fun ComposeUiTest.composer(): Calls {
+    private fun ComposeUiTest.composer(enterSendsMessage: Boolean = true): Calls {
         val calls = Calls()
         setContent {
-            WithComposerPreferences {
+            WithComposerPreferences(enterSendsMessage) {
                 HomebaseTheme {
                     MessageTextFieldCompact(
                         focusRequester = remember { FocusRequester() },
@@ -82,10 +88,60 @@ class ClickToRecordTest {
         onNodeWithTag("mic_button").performClick()
         onNodeWithTag("recording_bar").performKeyInput { pressKey(Key.Escape) }
         assertEquals(0 to 1, calls.sent to calls.cancelled)
+        onNode(hasSetTextAction()).assertIsFocused()
 
         onNodeWithTag("mic_button").performClick()
         onNodeWithTag("recording_bar").performKeyInput { pressKey(Key.Enter) }
         assertEquals(1 to 1, calls.sent to calls.cancelled)
         assertEquals(2, calls.started)
+    }
+
+    @Test
+    fun enterFollowsTheSendPreference() = runComposeUiTest {
+        val calls = composer(enterSendsMessage = false)
+        onNodeWithTag("mic_button").performClick()
+        onNodeWithTag("recording_bar").performKeyInput { pressKey(Key.Enter) }
+        assertEquals(0, calls.sent)
+
+        onNodeWithTag("recording_bar").performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Enter) } }
+        assertEquals(1, calls.sent)
+    }
+
+    @Test
+    fun leavingWhileRecordingCancels() = runComposeUiTest {
+        var shown by mutableStateOf(true)
+        val calls = Calls()
+        setContent {
+            WithComposerPreferences {
+                HomebaseTheme {
+                    if (shown) {
+                        MessageTextFieldCompact(
+                            focusRequester = remember { FocusRequester() },
+                            state = rememberRichTextState(),
+                            mentionTargets = emptyList(),
+                            payloadRenderers = emptyList(),
+                            recordingData = null,
+                            onCancelAttachment = {},
+                            editExistingMode = false,
+                            showingEmojiSheet = false,
+                            onEmojiClick = {},
+                            onKeyboardClick = {},
+                            onAddAttachmentClick = {},
+                            onCameraClick = {},
+                            onRecordingStarted = { calls.started++ },
+                            onRecordingStopped = { calls.sent++ },
+                            onRecordingCancelled = { calls.cancelled++ },
+                            onRecordingHelp = {},
+                            onSendMessage = {},
+                            onCancelEdit = {},
+                        )
+                    }
+                }
+            }
+        }
+        onNodeWithTag("mic_button").performClick()
+        runOnIdle { shown = false }
+        waitForIdle()
+        assertEquals(1, calls.cancelled)
     }
 }

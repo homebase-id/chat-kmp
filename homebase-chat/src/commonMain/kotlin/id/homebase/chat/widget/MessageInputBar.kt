@@ -77,6 +77,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -92,12 +93,16 @@ import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
@@ -730,7 +735,8 @@ fun MessageTextFieldCompact(
         }
     }
 
-    val startRecording = {
+    val startRecording: () -> Unit = start@{
+        if (isRecordingActive) return@start
         if (!recordAudioPermissionState.hasPermission) {
             recordAudioPermissionState.requestPermission()
         } else {
@@ -743,6 +749,12 @@ fun MessageTextFieldCompact(
         isRecordingActive = false
         if (send) onRecordingStopped() else onRecordingCancelled()
         focusRequester.requestFocus()
+    }
+
+    val currentOnRecordingCancelled by rememberUpdatedState(onRecordingCancelled)
+    // No finger holds a click-started recording, so leaving the conversation must stop the mic.
+    DisposableEffect(Unit) {
+        onDispose { if (isRecordingActive) currentOnRecordingCancelled() }
     }
 
     // Starts recording after a 300 ms hold. Cancelled automatically if the finger
@@ -832,6 +844,7 @@ fun MessageTextFieldCompact(
                                         .then(pasteModifier)
                                         .pasteMenuItem(state, onPasteImage)
                                         .focusRequester(focusRequester)
+                                        .focusProperties { canFocus = !(pointerUx && isRecordingActive) }
                                         .onFocusChanged { focusState ->
                                             isKeyboardFocused = focusState.isFocused
                                             if (focusState.isFocused) {
@@ -936,9 +949,9 @@ fun MessageTextFieldCompact(
                             )
                         }
                         if (showRecordingButton) {
-                            // Mouse: a click starts recording. Touch: a single pointerInput handles the full gesture (press,
-                            // hold to record, slide-left to cancel, release to stop). It is always
-                            // outside the recording overlay so Compose never cancels the pointer.
+                            // Mouse: a click starts recording. Touch: one pointerInput handles the whole
+                            // gesture (hold to record, slide left to cancel, release to send); the overlay
+                            // is a sibling, so it never cancels that pointer.
                             Box(
                                 modifier = Modifier
                                     .size(micButtonSize)
@@ -952,7 +965,9 @@ fun MessageTextFieldCompact(
                                     )
                                     .drawBehind { drawRect(micButtonColor) }
                                     .then(
-                                        if (pointerUx) Modifier.clickable(role = Role.Button, onClick = startRecording)
+                                        if (pointerUx) Modifier
+                                            .focusProperties { canFocus = !isRecordingActive }
+                                            .clickable(role = Role.Button, onClick = startRecording)
                                         else Modifier
                                     )
                                     .pointerInput(pointerUx) {
@@ -1025,8 +1040,6 @@ fun MessageTextFieldCompact(
                     }
                 }
 
-                // Recording progress overlay – covers only the text field Box so the
-                // mic button on the right stays fully accessible to pointer events.
                 // Must be instant (no animation): matchParentSize() requires BoxScope,
                 // and the overlay must appear immediately to block text field input
                 // during the active pointer gesture.
@@ -1037,6 +1050,7 @@ fun MessageTextFieldCompact(
                         cancelThresholdPx,
                         recordingData?.isProcessing ?: false,
                         clickControls = if (pointerUx) endClickRecording else null,
+                        enterSendsMessage = enterSendsMessage,
                     )
                 }
             }
@@ -1134,6 +1148,7 @@ private fun BoxScope.RecordingInProgress(
     isProcessing: Boolean,
     // Null on touch, which slides to cancel instead.
     clickControls: ((send: Boolean) -> Unit)?,
+    enterSendsMessage: Boolean,
 ) {
     val controlsFocus = remember { FocusRequester() }
     if (clickControls != null) {
@@ -1169,7 +1184,10 @@ private fun BoxScope.RecordingInProgress(
                         if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                         when (event.key) {
                             Key.Escape -> clickControls(false)
-                            Key.Enter, Key.NumPadEnter -> clickControls(true)
+                            Key.Enter, Key.NumPadEnter ->
+                                if (event.isCtrlPressed || event.isMetaPressed ||
+                                    event.isShiftPressed != enterSendsMessage
+                                ) clickControls(true) else return@onKeyEvent false
                             else -> return@onKeyEvent false
                         }
                         true
