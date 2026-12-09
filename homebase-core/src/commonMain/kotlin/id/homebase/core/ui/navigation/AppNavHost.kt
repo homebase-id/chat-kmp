@@ -247,6 +247,7 @@ import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.photobase.ui.PhotoLibraryScreen
 import id.homebase.photobase.ui.PhotoGalleryScreen
 import id.homebase.resources.photobase_label
+import id.homebase.photobase.backup.BackupPauseReason
 import id.homebase.photobase.backup.PhotoBackupController
 import id.homebase.photobase.ui.BackupIndicatorButton
 import id.homebase.photobase.ui.BackupStatusScreen
@@ -2413,6 +2414,7 @@ fun AppNavHost(
                                             backupIndicator = { PhotobaseBackupIndicator { navController.navigate(Route.PhotoBackupStatus) } },
                                             onOpenLibrary = { navController.navigate(Route.PhotoLibrary) },
                                             drops = koinInject(),
+                                            backupPausedForPermissions = photoBackupPausedForPermissions(),
                                         )
                                     }
                                 }
@@ -2863,6 +2865,14 @@ private fun FilesyncSetupGate(onDismiss: () -> Unit, installed: @Composable (Fil
             true -> installed(filesyncViewModel)
         }
     }
+}
+
+@Composable
+private fun photoBackupPausedForPermissions(): Boolean {
+    val photoBackup = koinInject<PhotoBackupController>()
+    val status = photoBackup.status?.collectAsStateWithLifecycle()?.value ?: return false
+    val settings by photoBackup.settings.collectAsStateWithLifecycle()
+    return settings.enabled && status.pauseReason == BackupPauseReason.LocationsWithheld
 }
 
 @Composable

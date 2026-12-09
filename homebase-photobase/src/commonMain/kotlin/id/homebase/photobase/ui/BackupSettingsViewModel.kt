@@ -42,6 +42,7 @@ sealed interface BackupSettingsUiAction {
     data class SetVideosOnCellular(val allowed: Boolean) : BackupSettingsUiAction
     data class SetChargingOnly(val chargingOnly: Boolean) : BackupSettingsUiAction
     data class SetKeepPhoneCool(val keepPhoneCool: Boolean) : BackupSettingsUiAction
+    data class SetIncludeLocations(val include: Boolean) : BackupSettingsUiAction
     data class SetNewestFirst(val newestFirst: Boolean) : BackupSettingsUiAction
     data class SetOnlyNewFromNow(val onlyNew: Boolean) : BackupSettingsUiAction
     data class SetAlbums(val albumIds: Set<String>) : BackupSettingsUiAction
@@ -119,6 +120,7 @@ class BackupSettingsViewModel(
             is BackupSettingsUiAction.SetVideosOnCellular -> controller.update { it.copy(videosOnCellular = action.allowed) }
             is BackupSettingsUiAction.SetChargingOnly -> controller.update { it.copy(chargingOnly = action.chargingOnly) }
             is BackupSettingsUiAction.SetKeepPhoneCool -> controller.update { it.copy(keepPhoneCool = action.keepPhoneCool) }
+            is BackupSettingsUiAction.SetIncludeLocations -> controller.update { it.copy(includeLocations = action.include) }
             is BackupSettingsUiAction.SetNewestFirst -> controller.update { it.copy(newestFirst = action.newestFirst) }
             is BackupSettingsUiAction.SetOnlyNewFromNow -> controller.update {
                 it.copy(onlyNewFromMs = if (action.onlyNew) clock.now().toEpochMilliseconds() else null)

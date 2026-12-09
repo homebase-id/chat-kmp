@@ -6,8 +6,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -28,14 +29,27 @@ class PhotoLocationRowTest {
         setContent { HomebaseTheme { PhotoLocationRow(state) { actions += it } } }
 
         onNodeWithTag(ROW).assertIsDisplayed()
-        onNode(hasClickAction()).assertIsEnabled().performClick()
+        onNodeWithTag(BUTTON).assertIsEnabled().performClick()
         assertEquals(listOf<BackupSettingsUiAction>(BackupSettingsUiAction.IncludeLocations), actions)
 
         state = state.copy(locationRequestOpen = true)
-        onNode(hasClickAction()).assertIsNotEnabled()
+        onNodeWithTag(BUTTON).assertIsNotEnabled()
 
         state = state.copy(status = state.status.copy(photoLocationsWithheld = false), locationRequestOpen = false)
         onNodeWithTag(ROW).assertDoesNotExist()
+    }
+
+    @Test
+    fun itsSwitchTurnsTheWaitForLocationsOffAndOn() = runComposeUiTest {
+        var state by mutableStateOf(withheld)
+        val actions = mutableListOf<BackupSettingsUiAction>()
+        setContent { HomebaseTheme { PhotoLocationRow(state) { actions += it } } }
+
+        onNodeWithTag(SWITCH).assertIsOn().performClick()
+        state = state.copy(settings = state.settings.copy(includeLocations = false))
+        onNodeWithTag(SWITCH).assertIsOff().performClick()
+
+        assertEquals(listOf<BackupSettingsUiAction>(BackupSettingsUiAction.SetIncludeLocations(false), BackupSettingsUiAction.SetIncludeLocations(true)), actions)
     }
 
     @Test
@@ -47,5 +61,7 @@ class PhotoLocationRowTest {
 
     private companion object {
         const val ROW = "photoLocationsWithheld"
+        const val BUTTON = "includeLocations"
+        const val SWITCH = "backupLocations"
     }
 }

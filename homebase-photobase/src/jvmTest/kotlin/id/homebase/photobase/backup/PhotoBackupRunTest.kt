@@ -1261,6 +1261,27 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun withheldLocationsPauseBackupUntilAllowedOrNoLongerWanted() = runTest {
+        source.next = fullListing(asset("a"))
+        probe.locationsWithheld = true
+        val (run, _) = newRun(uploader())
+
+        assertEquals(BackupRunOutcome.Paused, run.run(request()))
+        assertEquals(BackupPauseReason.LocationsWithheld, run.status.value.pauseReason)
+        assertNull(state("a"), "nothing is even listed, let alone sent without its location")
+
+        probe.locationsWithheld = false
+        assertEquals(BackupRunOutcome.Finished, run.run(request()))
+        assertEquals(BackupState.Done.code, state("a"))
+
+        source.next = fullListing(asset("a"), asset("b"))
+        probe.locationsWithheld = true
+        settings = settings.copy(includeLocations = false)
+        assertEquals(BackupRunOutcome.Finished, run.run(request()), "with the switch off, it goes without")
+        assertEquals(BackupState.Done.code, state("b"))
+    }
+
+    @Test
     fun statusSaysWhenPhotoLocationsAreWithheld() = runTest {
         val (run, _) = newRun(uploader())
 

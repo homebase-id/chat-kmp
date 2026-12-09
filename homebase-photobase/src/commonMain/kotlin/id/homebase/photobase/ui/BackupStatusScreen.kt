@@ -76,6 +76,7 @@ import id.homebase.resources.photobase_status_paused_background_refresh
 import id.homebase.resources.photobase_status_paused_battery
 import id.homebase.resources.photobase_status_paused_charging
 import id.homebase.resources.photobase_status_paused_library
+import id.homebase.resources.photobase_status_paused_locations
 import id.homebase.resources.photobase_status_paused_low_power
 import id.homebase.resources.photobase_status_paused_network
 import id.homebase.resources.photobase_status_paused_off
@@ -428,6 +429,7 @@ private fun pauseHeadline(reason: BackupPauseReason): StringResource = when (rea
     BackupPauseReason.NoLibraryAccess -> MR.string.photobase_status_paused_library
     BackupPauseReason.SignedOut -> MR.string.photobase_status_paused_auth
     BackupPauseReason.NeedsSignIn -> MR.string.photobase_status_paused_sign_in
+    BackupPauseReason.LocationsWithheld -> MR.string.photobase_status_paused_locations
     BackupPauseReason.NoNetwork -> MR.string.photobase_status_paused_network
     BackupPauseReason.WaitingForWifi -> MR.string.photobase_status_paused_wifi
     BackupPauseReason.WaitingForCharging -> MR.string.photobase_status_paused_charging

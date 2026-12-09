@@ -368,6 +368,8 @@ class PhotoBackupRun(
         val localPause = when {
             !current.enabled -> BackupPauseReason.BackupOff
             probe.libraryAccess() == LibraryAccess.None -> BackupPauseReason.NoLibraryAccess
+            // Sent now, a photo's location would be missing from its backup for good.
+            current.includeLocations && probe.photoLocationsWithheld() -> BackupPauseReason.LocationsWithheld
             else -> backupPauseReason(current, deviceState, interactive)
                 ?: BackupPauseReason.StorageFull.takeIf { isStorageFull(false) }
         }

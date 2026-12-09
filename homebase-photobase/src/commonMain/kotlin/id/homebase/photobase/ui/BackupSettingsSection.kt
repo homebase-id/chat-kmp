@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DeviceThermostat
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.Videocam
@@ -61,6 +62,9 @@ import id.homebase.resources.photobase_backup_albums_left_out
 import id.homebase.resources.photobase_backup_albums_left_out_only_new
 import id.homebase.resources.photobase_backup_charging_only
 import id.homebase.resources.photobase_backup_keep_cool
+import id.homebase.resources.photobase_backup_locations
+import id.homebase.resources.photobase_backup_locations_desc
+import id.homebase.resources.photobase_location_paused
 import id.homebase.resources.photobase_backup_keep_cool_desc
 import id.homebase.resources.photobase_backup_quality_confirm_body
 import id.homebase.resources.photobase_quality_confirm_start
@@ -280,14 +284,30 @@ internal fun PhotoLocationRequests(viewModel: BackupSettingsViewModel, snackbar:
 @Composable
 internal fun PhotoLocationRow(uiState: BackupSettingsUiState, onAction: (BackupSettingsUiAction) -> Unit) {
     if (!uiState.settings.enabled || !uiState.status.photoLocationsWithheld) return
-    ListItem(
-        modifier = Modifier.testTag("photoLocationsWithheld"),
-        supportingContent = {
-            Button(onClick = { onAction(BackupSettingsUiAction.IncludeLocations) }, enabled = !uiState.locationRequestOpen) {
-                Text(stringResource(MR.string.photobase_location_allow))
-            }
-        },
-    ) { Text(stringResource(MR.string.photobase_location_withheld)) }
+    val include = uiState.settings.includeLocations
+    Column {
+        ListItem(
+            modifier = Modifier.testTag("photoLocationsWithheld"),
+            supportingContent = {
+                Button(
+                    onClick = { onAction(BackupSettingsUiAction.IncludeLocations) },
+                    enabled = !uiState.locationRequestOpen,
+                    modifier = Modifier.testTag("includeLocations"),
+                ) {
+                    Text(stringResource(MR.string.photobase_location_allow))
+                }
+            },
+        ) { Text(stringResource(if (include) MR.string.photobase_location_paused else MR.string.photobase_location_withheld)) }
+        RowGroup {
+            SettingsRow(
+                icon = Icons.Outlined.LocationOn,
+                title = stringResource(MR.string.photobase_backup_locations),
+                supportingText = stringResource(MR.string.photobase_backup_locations_desc),
+                action = SettingsRowAction.Toggle(include) { onAction(BackupSettingsUiAction.SetIncludeLocations(it)) },
+                modifier = Modifier.testTag("backupLocations"),
+            )
+        }
+    }
 }
 
 @Composable
