@@ -108,6 +108,7 @@ class FeedTimelineArticleReactorsTest {
                         SharedTransitionLayout {
                             AnimatedVisibility(visible = true) {
                                 FeedTimelineList(
+                                    onOpenQuoted = {},
                                     uiState = FeedTimelineUiState(posts = listOf(article), endReached = true),
                                     wide = false,
                                     listState = rememberLazyListState(),
