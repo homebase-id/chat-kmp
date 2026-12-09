@@ -98,10 +98,9 @@ jobs:
             name: iOS
             build-command: ./gradlew :homebase-core:linkDebugFrameworkIosArm64
       fail-fast: false
-    # matrix.os stays in the name: "Build iOS on macos-latest" is a required check. The iOS leg runs on the Mac mini;
-    # a fork's PR stays on GitHub's Mac so it never runs on our machine.
+    # matrix.os stays in the name: "Build iOS on macos-latest" is a required check.
     name: Build ${{ matrix.name }} on ${{ matrix.os }}
-    runs-on: ${{ matrix.os != 'macos-latest' && matrix.os || ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'macos-latest' || fromJSON('["self-hosted","macOS","ARM64"]')) }}
+    runs-on: ${{ matrix.os == 'macos-latest' && !github.event.pull_request.head.repo.fork && fromJSON('["self-hosted","macOS","ARM64"]') || matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -116,7 +115,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v5
 
       - name: Cache Kotlin/Native
-        if: matrix.os == 'macos-latest'
+        if: matrix.os == 'macos-latest' && runner.environment == 'github-hosted'
         uses: actions/cache@v5
         with:
           path: ~/.konan
@@ -125,7 +124,7 @@ jobs:
             konan-${{ runner.os }}-
 
       - name: Cache SQLCipher xcframework
-        if: matrix.os == 'macos-latest'
+        if: matrix.os == 'macos-latest' && runner.environment == 'github-hosted'
         uses: actions/cache@v5
         with:
           path: ~/.cache/homebase-sqlcipher

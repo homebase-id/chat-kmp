@@ -43,7 +43,7 @@ jobs:
   test:
     name: iosAppTests on a simulator
     # The Mac mini; a fork's PR stays on GitHub's Mac so it never runs on our machine.
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'macos-15' || fromJSON('["self-hosted","macOS","ARM64"]') }}
+    runs-on: ${{ !github.event.pull_request.head.repo.fork && fromJSON('["self-hosted","macOS","ARM64"]') || 'macos-15' }}
     timeout-minutes: 120
     steps:
       - name: Checkout
@@ -64,6 +64,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v5
 
       - name: Cache Kotlin/Native
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v5
         with:
           path: ~/.konan
@@ -72,6 +73,7 @@ jobs:
             konan-${{ runner.os }}-
 
       - name: Cache SQLCipher xcframework
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v5
         with:
           path: ~/.cache/homebase-sqlcipher

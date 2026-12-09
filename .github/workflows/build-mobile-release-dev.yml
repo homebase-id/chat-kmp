@@ -93,14 +93,11 @@ jobs:
         run: ./gradlew publishDevBundle --artifact-dir androidApp/build/outputs/bundle/dev
 
   build-ios:
-    # The Mac mini. It outlives the job, unlike GitHub's VMs: the first and last steps clear what a run leaves behind.
     runs-on: [self-hosted, macOS, ARM64]
     steps:
-      - name: Clear what an earlier run left
-        run: |
-          rm -rf /Users/runner/work/jvm-dumps
-          # The build action creates this keychain and fails if it is already there.
-          security delete-keychain ios-build.keychain 2>/dev/null || true
+      # The build action creates this keychain and fails if a cancelled run left it.
+      - name: Remove a leftover signing keychain
+        run: security delete-keychain ios-build.keychain 2>/dev/null || true
 
       - uses: actions/checkout@v5
 
@@ -113,38 +110,10 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Cache Gradle (KMP)
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
-
-      - name: Cache Kotlin/Native
-        uses: actions/cache@v5
-        with:
-          path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', '**/gradle.properties') }}
-          restore-keys: |
-            konan-${{ runner.os }}-
-
       - name: Setup Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: "26.3"
-
-      - name: Cache CocoaPods
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.cocoapods
-            iosApp/Pods
-          key: pods-${{ runner.os }}-${{ hashFiles('**/Podfile.lock') }}
-          restore-keys: |
-            pods-${{ runner.os }}-
 
       # DerivedData cache intentionally NOT used: restoring pre-signed
       # `.framework` artifacts collides with
@@ -194,8 +163,6 @@ jobs:
       # time so the repo's gradle.properties stays untouched for local dev;
       # in a Java properties file the LAST occurrence of a key wins.
       # Rollback: delete this step and the "Upload JVM OOM diagnostics" step.
-      # Must run AFTER the Kotlin/Native cache step — its key hashes
-      # gradle.properties and should see the pristine file.
       # Mirrors build-mobile-release-prod.yml's "Apply iOS CI memory
       # overrides" — this Dev workflow had no memory tuning at all and was
       # inheriting the repo's local-dev gradle.properties (8g Gradle daemon +
@@ -205,7 +172,7 @@ jobs:
       # replaced objects").
       - name: Apply iOS CI memory overrides
         run: |
-          mkdir -p /Users/runner/work/jvm-dumps
+          rm -rf /Users/runner/work/jvm-dumps && mkdir -p /Users/runner/work/jvm-dumps
           cat >> gradle.properties << 'EOF'
 
           # --- CI-only overrides (appended by "Apply iOS CI memory overrides") ---
@@ -250,8 +217,6 @@ jobs:
       # the freshly created keychain is unlocked).
       - name: Defuse build-keychain auto-lock (background watcher)
         run: |
-          # The build action makes its keychain the default one; the last step puts this one back.
-          security default-keychain -d user | sed 's/^ *"//; s/"$//' > "$RUNNER_TEMP/default-keychain"
           nohup bash -c '
             kc="$HOME/Library/Keychains/ios-build.keychain-db"
             while true; do
@@ -340,11 +305,11 @@ jobs:
         env:
           API_PRIVATE_KEYS_DIR: ${{ runner.temp }}/private_keys
 
-      # The signing certificate, its keychain and the watcher would otherwise stay on the Mac mini after the job.
       - name: Remove the signing keychain and files
         if: always()
         run: |
           [ -f "$RUNNER_TEMP/keychain-watcher.pid" ] && kill "$(cat "$RUNNER_TEMP/keychain-watcher.pid")" || true
           security delete-keychain ios-build.keychain || true
-          [ -s "$RUNNER_TEMP/default-keychain" ] && security default-keychain -d user -s "$(cat "$RUNNER_TEMP/default-keychain")" || true
+          # The build action made its keychain the default one.
+          security default-keychain -d user -s login.keychain || true
           rm -rf ios-build*.p12 ios-build*.cer ios-build-*.mobileprovision fastlane
