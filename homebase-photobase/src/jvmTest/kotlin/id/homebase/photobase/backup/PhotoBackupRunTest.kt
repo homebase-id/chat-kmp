@@ -1534,6 +1534,42 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun aVideoBeingPreparedHoldsNoPhotosPlace() = runTest {
+        val room = UploadRoom()
+        val onePlace: suspend (Int) -> Boolean = { preparing -> preparing < 1 }
+
+        assertNull(room.take(isVideo = true, onePlace))
+        assertNull(room.take(isVideo = false, onePlace))
+        assertEquals(1, room.take(isVideo = false, onePlace))
+        room.release(isVideo = false)
+        assertNull(room.take(isVideo = false, onePlace))
+    }
+
+    @Test
+    fun aRunAfterARestartWaitsForTheRowsTheEarlierProcessLeft() = runTest {
+        val earlier = List(MAX_OUTBOX_HANDED_OFF) { asset("old$it") }
+        source.next = fullListing(*earlier.toTypedArray())
+        val uploader = uploader()
+        uploader.sendsComplete = false
+        newRun(uploader).first.run(request())
+        val left = ledger.rowsInOutbox()
+        assertEquals(MAX_OUTBOX_HANDED_OFF, left.size)
+
+        // A new process: the Outbox finishes the earlier rows, and only the ledger hears of it.
+        uploader.sendsComplete = true
+        uploader.stillSending = true
+        backgroundScope.launch {
+            delay(1.seconds)
+            left.forEach { eventBus.emit(BackendEvent.OutboxEvent.ItemCompleted(PhotobaseProtocol.DriveAlias, Uuid.parse(it.uniqueId!!))) }
+        }
+        val later = List(3) { asset("new$it") }
+        source.next = fullListing(*(earlier + later).toTypedArray())
+        newRun(uploader).first.run(request())
+
+        assertEquals(later.map { BackupState.Done.code }, later.map { state(it.id) })
+    }
+
+    @Test
     fun rowsTheOutboxIsBackingOffDoNotStopNewUploads() = runTest {
         val first = List(MAX_OUTBOX_HANDED_OFF) { asset("a$it") }
         source.next = fullListing(*first.toTypedArray())
@@ -1667,7 +1703,7 @@ class PhotoBackupRunTest {
 
         run.run(request(trigger = BackupTrigger.Foreground))
 
-        assertTrue(uploader.handedOff.size <= MAX_OUTBOX_HANDED_OFF, "handed off ${uploader.handedOff.size}")
+        assertEquals(MAX_OUTBOX_HANDED_OFF, uploader.handedOff.size)
     }
 
     @Test
