@@ -271,6 +271,7 @@ class PostDetailViewModel(
             reactorsSheet = aux.reactors.list,
             isReactorsLoading = aux.reactors.loading,
             reactorsCounts = aux.reactors.counts,
+            reactorsFailure = aux.reactors.failure,
             canReact = aux.canReact,
             errorMessage = null,
             loadFailure = aux.authorRead.failure.takeIf { post == null },
@@ -421,11 +422,12 @@ class PostDetailViewModel(
         reactors.show(
             counts = post.reactionPreview.emojiCounts(),
             onFailure = { e ->
-                Logger.e(throwable = e, tag = TAG) { "showReactors failed: ${e.message}" }
-                _events.tryEmit(PostDetailEvent.ShowSnackbar(e.message))
+                Logger.w(throwable = e, tag = TAG) { "showReactors failed for post=${post.id}: ${e.message}" }
             },
         ) { reactionService.reactorItems(post) }
     }
+
+    fun retryReactors() = reactors.retry()
 
     fun dismissReactors() = reactors.dismiss()
 

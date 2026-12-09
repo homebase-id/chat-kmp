@@ -19,5 +19,6 @@ data class FeedTimelineUiState(
     val reactorsSheet: List<ReactionDisplayItem>? = null,
     val isReactorsLoading: Boolean = false,
     val reactorsCounts: Map<String, Int> = emptyMap(),
+    val reactorsFailure: ReactorsFailure? = null,
     val selfOdinId: OdinId? = null,
 )

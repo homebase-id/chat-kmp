@@ -134,7 +134,12 @@ class FeedTimelineViewModel(
         viewModelScope.launch {
             reactors.state.collect { sheet ->
                 _uiState.update {
-                    it.copy(reactorsSheet = sheet.list, isReactorsLoading = sheet.loading, reactorsCounts = sheet.counts)
+                    it.copy(
+                        reactorsSheet = sheet.list,
+                        isReactorsLoading = sheet.loading,
+                        reactorsCounts = sheet.counts,
+                        reactorsFailure = sheet.failure,
+                    )
                 }
             }
         }
@@ -246,10 +251,12 @@ class FeedTimelineViewModel(
         reactors.show(
             counts = post.reactionPreview.emojiCounts(),
             onFailure = { e ->
-                Logger.e(throwable = e, tag = TAG) { "showReactors failed for post=${post.id}: ${e.message}" }
+                Logger.w(throwable = e, tag = TAG) { "showReactors failed for post=${post.id}: ${e.message}" }
             },
         ) { reactionService.reactorItems(post) }
     }
+
+    fun retryReactors() = reactors.retry()
 
     fun dismissReactors() = reactors.dismiss()
 

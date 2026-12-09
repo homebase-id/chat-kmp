@@ -375,6 +375,8 @@ fun FeedTimelineScreen(
                 isLoading = uiState.isReactorsLoading,
                 ownerOdinId = uiState.selfOdinId?.domainName,
                 summaryCounts = uiState.reactorsCounts,
+                failure = uiState.reactorsFailure,
+                onRetry = viewModel::retryReactors,
                 displayNames = displayNames,
                 onContactClick = { onAuthorClick(OdinId(it)) },
                 onDismiss = viewModel::dismissReactors,
