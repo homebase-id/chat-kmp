@@ -304,8 +304,7 @@
         }
         // Booting without an opener: the router would otherwise keep this path for the whole session.
         if (isPermissionCallback || isDataUpgradeCallback) history.replaceState(null, "", document.baseURI);
-        // Compose's own WebGL2 check, run first: on failure ComposeViewport only writes a note under
-        // the splash and never composes, so bootDone() never runs and nothing is thrown or logged.
+        // Compose's own check: failing it, ComposeViewport never composes (no bootDone, no log, no throw).
         if (!document.createElement("canvas").getContext("webgl2")) {
             console.warn("[homebase] WebGL2 is unavailable; not starting the app");
             window.__homebaseBootError(
