@@ -3,9 +3,9 @@ package id.homebase.core.ui.screens.feed
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostReactionService
 import id.homebase.core.widget.ReactionDisplayItem
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,9 +37,9 @@ internal class ReactorsSheet(private val scope: CoroutineScope) {
         load = scope.launch {
             val reactors = try {
                 fetch()
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                // Only our own cancellation stays silent; a torn-down client's CancellationException is a failure.
+                ensureActive()
                 _state.value = ReactorsState()
                 onFailure(e)
                 return@launch

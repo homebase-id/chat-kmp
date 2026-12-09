@@ -186,8 +186,8 @@ class PostDetailViewModel(
         reactors.state,
         namesWithYou(contactService, ownerSession),
         _postAux,
-    ) { self, reactors, names, (liveReactions, canReact, ownReactions) ->
-        DetailAux(self, reactors, names, liveReactions, canReact, ownReactions)
+    ) { self, sheet, names, (liveReactions, canReact, ownReactions) ->
+        DetailAux(self, sheet, names, liveReactions, canReact, ownReactions)
     }
 
     // Needs the resolved post, not just [postId]: routing a peer comment read wants author/channel/globalTransitId.

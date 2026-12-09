@@ -1,6 +1,7 @@
 package id.homebase.core.ui.screens.feed
 
 import id.homebase.core.widget.ReactionDisplayItem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -60,5 +61,16 @@ class ReactorsSheetTest {
         advanceUntilIdle()
 
         assertNull(sheet.state.value.list)
+    }
+
+    @Test
+    fun aCancellationFromTheClientNotTheSheet_closesItAsAFailure() = runTest {
+        val sheet = ReactorsSheet(this)
+        val failures = mutableListOf<Exception>()
+        sheet.show(emptyMap(), { failures += it }) { throw CancellationException("client closed") }
+        advanceUntilIdle()
+
+        assertNull(sheet.state.value.list)
+        assertEquals(1, failures.size)
     }
 }
