@@ -1515,15 +1515,22 @@ class PhotoBackupRunTest {
     }
 
     @Test
-    fun aVideoBeingPreparedHoldsNoPhotosPlace() = runTest {
-        val room = UploadRoom()
-        val onePlace: suspend (Int) -> Boolean = { preparing -> preparing < 1 }
+    fun aWorkerWaitsOutTheOtherWorkersLongTranscode() = runTest {
+        val earlier = List(MAX_OUTBOX_HANDED_OFF - 1) { asset("old$it") }
+        source.next = fullListing(*earlier.toTypedArray())
+        val uploader = uploader()
+        uploader.sendsComplete = false
+        newRun(uploader).first.run(request())
 
-        assertTrue(room.take(isVideo = true, onePlace))
-        assertTrue(room.take(isVideo = false, onePlace))
-        assertFalse(room.take(isVideo = false, onePlace))
-        room.release(isVideo = false)
-        assertTrue(room.take(isVideo = false, onePlace))
+        // Nothing moves while a video transcodes: only the other worker's place coming back ends the wait.
+        uploader.sendsComplete = true
+        uploader.stillSending = true
+        uploader.handOffTime = { if (it.mediaType == BackupMediaType.Video.code) 5.minutes else Duration.ZERO }
+        val videos = List(3) { asset("v$it", mediaType = BackupMediaType.Video) }
+        source.next = fullListing(*(earlier + videos).toTypedArray())
+        newRun(uploader).first.run(request(trigger = BackupTrigger.Foreground))
+
+        assertEquals(videos.map { BackupState.Done.code }, videos.map { state(it.id) })
     }
 
     @Test
