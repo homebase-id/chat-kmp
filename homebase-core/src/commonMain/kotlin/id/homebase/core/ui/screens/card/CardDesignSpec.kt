@@ -61,7 +61,6 @@ object CardDesignSpecs {
     const val DEFAULT_PORTRAIT_SIZE = "medium"
     val SOCIALS_STYLES = listOf("glyphs", "bar", "wordmark", "handles")
     val PRESENTATIONS = listOf("bare", "boxed", "row", "button", "label")
-    /** The presentations drawn as buttons, the only ones the BUTTON_* options change. */
     val BUTTON_PRESENTATIONS = listOf("boxed", "button", "label")
     val BUTTON_FILLS = listOf("solid", "glass", "outline")
     val BUTTON_CORNERS = listOf("square", "slight", "rounded", "pill")
@@ -227,7 +226,7 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
             fill = buttons?.fill?.takeIf { has(CardOption.BUTTON_FILL) },
             corners = buttons?.corners?.takeIf { has(CardOption.BUTTON_CORNERS) },
             shadow = buttons?.shadow?.takeIf { has(CardOption.BUTTON_SHADOW) },
-        ).takeUnless { it == CardButtons() },
+        ).orNull(),
     )
 }
 

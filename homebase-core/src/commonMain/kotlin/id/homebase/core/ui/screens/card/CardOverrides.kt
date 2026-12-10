@@ -69,7 +69,7 @@ data class CardOverrides(
                         corners = o.strictString("corners")?.takeIf { it in CardDesignSpecs.BUTTON_CORNERS },
                         shadow = o.strictString("shadow")?.takeIf { it in CardDesignSpecs.BUTTON_SHADOWS },
                     )
-                }?.takeUnless { it == CardButtons() },
+                }?.orNull(),
             )
 
         // The web's colour(): anything but #RRGGBB is dropped, and the app's hexToArgb would throw on it.
@@ -131,7 +131,9 @@ data class CardBlock(val kind: String, val presentation: String? = null)
 
 /** How boxed, button and label blocks are drawn; a missing part keeps the block's own look. */
 @Serializable
-data class CardButtons(val fill: String? = null, val corners: String? = null, val shadow: String? = null)
+data class CardButtons(val fill: String? = null, val corners: String? = null, val shadow: String? = null) {
+    fun orNull(): CardButtons? = takeUnless { it == CardButtons() }
+}
 
 @Serializable
 data class CardFields(val order: List<String>? = null, val hidden: List<String>? = null, val hiddenSections: List<String>? = null)

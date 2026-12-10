@@ -55,7 +55,7 @@ fun CardOverrides.with(
 }
 
 private fun CardOverrides.withButtons(edit: (CardButtons) -> CardButtons): CardOverrides =
-    copy(buttons = edit(buttons ?: CardButtons()).takeUnless { it == CardButtons() })
+    copy(buttons = edit(buttons ?: CardButtons()).orNull())
 
 private fun CardOverrides.withPortrait(edit: (CardPortrait) -> CardPortrait): CardOverrides {
     val all = portraits.orEmpty()

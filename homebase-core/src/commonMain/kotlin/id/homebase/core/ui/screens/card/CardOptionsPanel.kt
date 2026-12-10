@@ -383,7 +383,6 @@ private fun OptionControl(
         ) { style ->
             SegmentLabel(stringResource(presentationLabel(style.orEmpty())))
         }
-        // Fill and corners share one row of glyphs, so the whole button look fits under the style row.
         CardOption.BUTTON_FILL -> if (showsButtons(design, overrides)) {
             val cornersPreset = CardDesignSpecs.of(design)?.defaults?.get(CardOption.BUTTON_CORNERS)
             ScrollableChoiceRow(
@@ -411,7 +410,6 @@ private fun OptionControl(
             }
         }
         CardOption.BUTTON_CORNERS -> Unit
-        // Kept in order from none to hard, so the row reads as a scale.
         CardOption.BUTTON_SHADOW -> if (showsButtons(design, overrides)) {
             val selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option))
             val colors = MaterialTheme.colorScheme
@@ -638,7 +636,6 @@ private fun ChoiceToggle(
     )
 }
 
-/** One connected group of glyph-only choices, each named by [description] for accessibility. */
 @Composable
 private fun GlyphGroup(
     values: List<String>,
@@ -668,7 +665,6 @@ private fun GlyphGroup(
 private fun showsButtons(design: String, overrides: CardOverrides): Boolean =
     CardDesignSpecs.selectedValue(design, CardOption.BLOCK_STYLE, overrides.valueOf(CardOption.BLOCK_STYLE)) in CardDesignSpecs.BUTTON_PRESENTATIONS
 
-// A small button drawn in each fill: solid, frosted, or an outline.
 @Composable
 private fun ButtonGlyph(fill: String) {
     val color = LocalContentColor.current
@@ -686,7 +682,6 @@ private fun ButtonGlyph(fill: String) {
     }
 }
 
-// The top-left corner of a button, as square, slightly, fully rounded or a pill's half circle.
 @Composable
 private fun CornerGlyph(corners: String) {
     val color = LocalContentColor.current
@@ -710,7 +705,7 @@ private fun CornerGlyph(corners: String) {
     }
 }
 
-// A button over its shadow: none, a short soft blur, a longer strong blur, or a solid offset copy. [face] is the chip's own colour, so the shadow shows only outside the button.
+// [face] is the chip's own colour, so only the shadow outside the button shows.
 @Composable
 private fun ShadowGlyph(shadow: String, face: Color) {
     val color = LocalContentColor.current
