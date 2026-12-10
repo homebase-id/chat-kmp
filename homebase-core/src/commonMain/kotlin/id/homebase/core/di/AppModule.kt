@@ -390,6 +390,7 @@ import id.homebase.core.config.getWebDropPermissionExtensionConfig
 import id.homebase.core.config.getFilesyncPermissionExtensionConfig
 import id.homebase.core.location.EmergencyCircleNotifier
 import id.homebase.core.location.locationAppSession
+import id.homebase.api.youauth.AppClients
 import id.homebase.core.ui.screens.filesync.FilesyncSession
 import id.homebase.core.location.GpsRequestReason
 import id.homebase.core.location.PushLocationCapture
@@ -725,6 +726,7 @@ val appModule = module {
     // DriveFileProviderCached and PublicProfileProviderCached already delete
     // their encrypted disk directories in their own clearCaches(), which
     // YouAuthFlowManager.logout() invokes immediately before this hook.
+    single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
     single {
         val imageLoader: ImageLoader = get()
         val homebaseImageLoader: HomebaseImageLoader = get()

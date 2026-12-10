@@ -111,7 +111,7 @@ class YouAuthFlowManager(
     // Runs on every logout, bounded by the caller, and never blocks it. False: the session is dead, so nothing server-side can work.
     private val beforeLogout: suspend (hasSession: Boolean) -> Unit = {},
     // The other apps this one acts for: their tokens come with this app's own sign-in, and go with its sign-out.
-    private val alsoApps: List<AppSession> = emptyList(),
+    val alsoApps: List<AppSession> = emptyList(),
     appSignInStore: KeyValueStore = SecureKeyValueStore,
     // Sign-ins an older version kept elsewhere: read at the first start without any, removed once kept.
     readOldSignIns: (OdinId) -> Map<String, AppSignIn>? = { null },

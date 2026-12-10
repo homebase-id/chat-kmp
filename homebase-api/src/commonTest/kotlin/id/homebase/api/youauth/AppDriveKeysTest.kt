@@ -1,0 +1,119 @@
+package id.homebase.api.youauth
+
+import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.FileDecryptionException
+import id.homebase.api.client.drives.lockKeyHeader
+import id.homebase.api.client.drives.open
+import id.homebase.api.common.OdinId
+import id.homebase.api.common.SecureByteArray
+import id.homebase.api.crypto.ByteArrayUtil
+import id.homebase.api.crypto.EncryptionType
+import id.homebase.api.crypto.ZkLock
+import kotlinx.coroutines.test.runTest
+import kotlin.io.encoding.Base64
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
+import kotlin.uuid.Uuid
+
+// A mini-app locks and opens its drive's files with the keys its own grant carries, opened with its own app key.
+class AppDriveKeysTest {
+    private val frodo = OdinId("frodo.dotyou.cloud")
+    private val location = Uuid.random()
+    private val ordinary = Uuid.random()
+    private val appKey = ByteArrayUtil.getRndByteArray(16)
+    private val driveKey = ByteArrayUtil.getRndByteArray(16)
+    private val clock = TestTimeSource()
+    private val session = AppSession("location")
+
+    private var server: SecurityContext? = null
+    private var reads = 0
+    private val keys = AppDriveKeys(session, { reads++; server ?: error("unreachable") }, clock)
+
+    private suspend fun signIn(token: String, key: ByteArray = appKey) =
+        session.show(AppSignIns(frodo, mapOf("location" to AppSignIn(token, Base64.encode(ByteArray(16) { 7 }), Base64.encode(key)))))
+
+    private fun drive(alias: Uuid, zeroKnowledge: Boolean, locked: String?) = DriveGrant(
+        permissionedDrive = PermissionedDrive(DriveReference(alias.toString(), Uuid.random().toString()), listOf(DrivePermission.Read, DrivePermission.Write)),
+        isZeroKnowledge = zeroKnowledge,
+        zkAppKeyEncryptedStorageKey = locked,
+    )
+
+    private suspend fun grant(key: ByteArray? = driveKey, lockedWith: ByteArray = appKey) = SecurityContext(
+        CallerContext(securityLevel = "app"),
+        PermissionContext(listOf(PermissionGroup(driveGrants = listOf(
+            drive(location, zeroKnowledge = true, locked = key?.let { Base64.encode(ZkLock.lock(it, lockedWith)) }),
+            drive(ordinary, zeroKnowledge = false, locked = null),
+        )))),
+    )
+
+    @Test
+    fun aFileIsLockedWithTheDriveKeyTheAppsOwnKeyOpensAndOpensAgainWithIt() = runTest {
+        signIn("location-token")
+        server = grant()
+
+        val fileKey = KeyHeader.newRandom16()
+        val locked = lockKeyHeader(fileKey, location, ByteArray(16), ByteArrayUtil.getRndByteArray(16), keys = keys)
+
+        assertEquals(EncryptionType.ZkDrive, locked.type)
+        assertEquals(fileKey, locked.open(location, SecureByteArray(ByteArray(16)), keys = keys))
+        assertTrue(keys.isZeroKnowledgeDrive(location))
+        assertFalse(keys.isZeroKnowledgeDrive(ordinary))
+        assertNull(keys.lockingKey(ordinary), "an ordinary drive's files are locked with the shared secret")
+    }
+
+    @Test
+    fun aKeyIsReadAgainAfterAMinuteBeforeAFileIsLockedButNotForOpening() = runTest {
+        signIn("location-token")
+        server = grant()
+        keys.lockingKey(location)
+
+        clock += 59.seconds
+        keys.lockingKey(location)
+        assertEquals(1, reads)
+
+        clock += 2.seconds
+        keys.openingKey(location)
+        assertEquals(1, reads, "opening a file needs no fresh key")
+        keys.lockingKey(location)
+        assertEquals(2, reads)
+    }
+
+    @Test
+    fun anotherSignInReadsItsOwnKeys() = runTest {
+        signIn("first-token")
+        server = grant()
+        assertContentEquals(driveKey, keys.openingKey(location))
+
+        val otherAppKey = ByteArrayUtil.getRndByteArray(16)
+        val otherDriveKey = ByteArrayUtil.getRndByteArray(16)
+        signIn("second-token", otherAppKey)
+        server = grant(otherDriveKey, lockedWith = otherAppKey)
+
+        assertContentEquals(otherDriveKey, keys.openingKey(location))
+        assertEquals(2, reads)
+    }
+
+    @Test
+    fun aDriveTheAppHasNoCopyForYetCantBeLockedOn() = runTest {
+        signIn("location-token")
+        server = grant(key = null)
+
+        assertTrue(keys.isZeroKnowledgeDrive(location))
+        assertFailsWith<FileDecryptionException.NoDriveKey> { keys.lockingKey(location) }
+    }
+
+    @Test
+    fun withoutASignInNothingIsRead() = runTest {
+        server = grant()
+
+        assertFailsWith<AppNotSignedIn> { keys.lockingKey(location) }
+        assertEquals(0, reads)
+    }
+}

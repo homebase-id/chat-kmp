@@ -43,6 +43,9 @@ import id.homebase.api.sync.database.Outbox
 import id.homebase.api.sync.database.OutboxUploader
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import id.homebase.api.youauth.AppClient
+import id.homebase.api.youauth.AppClients
+import id.homebase.api.youauth.AppNotSignedIn
 import id.homebase.api.youauth.ZkKeyStore
 import kotlin.uuid.Uuid
 
@@ -58,7 +61,13 @@ class DriveOutboxUploader(
     private val credentialsManager: CredentialsManager,
     private val peerUploadProvider: PeerDriveUploadProvider,
     private val fileHttpProvider: DriveFileHttpProvider,
+    private val apps: AppClients = AppClients(),
 ) : OutboxUploader {
+
+    // A row a mini-app queued goes with that app's own token and keys; any other with this app's.
+    private fun app(clientId: String?): AppClient? = clientId?.let { apps.of(it).also { app -> if (!app.session.signedIn) throw AppNotSignedIn(it) } }
+
+    private fun uploadsOf(clientId: String?) = app(clientId)?.uploads ?: driveUploadProvider
 
     override suspend fun upload(
         outboxRecord: Outbox,
@@ -159,7 +168,7 @@ class DriveOutboxUploader(
             // subscribers. The gate caps it at ≤101 emits (0..100) per upload and is local to
             // this call, so concurrent uploads never race on it.
             val gate = WholePercentProgressGate()
-            val result = driveUploadProvider.uploadFile(request, onProgress = { sent, total ->
+            val result = uploadsOf(request.app).uploadFile(request, onProgress = { sent, total ->
                 gate.admit(percentOf(sent, total))?.let { pct ->
                     eventBus.emit(BackendEvent.OutboxEvent.ItemProgress(outboxRecord.driveId, outboxRecord.uniqueId, pct, sent))
                 }
@@ -278,7 +287,8 @@ class DriveOutboxUploader(
             ?: error("Cannot retry as update — no uniqueId in metadata")
 
         Logger.d("$TAG retryAsUpdate: fetching server file header for uniqueId=$uniqueId driveId=${original.driveId}")
-        val serverFile = fileProvider.getFileHeaderByUid(original.driveId, uniqueId)
+        val app = app(original.app)
+        val serverFile = (app?.files ?: fileProvider).getFileHeaderByUid(original.driveId, uniqueId)
         val versionTag = serverFile?.fileMetadata?.versionTag
 
         if (serverFile == null) {
@@ -344,7 +354,8 @@ class DriveOutboxUploader(
         }
 
         // The server can't compare AES keys on a drive it can't open, so it would take this update under another key.
-        if (rekeyed == null && original.metadata.isEncrypted && ZkKeyStore.isZeroKnowledge(original.driveId) &&
+        val zeroKnowledge = app?.driveKeys?.isZeroKnowledgeDrive(original.driveId) ?: ZkKeyStore.isZeroKnowledge(original.driveId)
+        if (rekeyed == null && original.metadata.isEncrypted && zeroKnowledge &&
             original.keyHeader.aesKey != serverFile.keyHeader.aesKey
         ) {
             throw ZkKeyMismatchException(uniqueId)
@@ -377,7 +388,7 @@ class DriveOutboxUploader(
         Logger.d("$TAG retryAsUpdate: sending update for uniqueId=$uniqueId versionTag=$versionTag")
         // Whole-percent throttle — see uploadNewFile above.
         val gate = WholePercentProgressGate()
-        val updateResult = driveUploadProvider.updateFileByUniqueId(updateRequest, onProgress = { sent, total ->
+        val updateResult = (app?.uploads ?: driveUploadProvider).updateFileByUniqueId(updateRequest, onProgress = { sent, total ->
             gate.admit(percentOf(sent, total))?.let { pct ->
                 // isCreate stays true: update-shaped on the wire, but this row is a
                 // create and still carries `original.payloads` — real media bytes.
@@ -406,7 +417,7 @@ class DriveOutboxUploader(
         request.validateForUpload()
         // Whole-percent throttle — see uploadNewFile above.
         val gate = WholePercentProgressGate()
-        val result = driveUploadProvider.updateFileByUniqueId(request, onProgress = { sent, total ->
+        val result = uploadsOf(request.app).updateFileByUniqueId(request, onProgress = { sent, total ->
             gate.admit(percentOf(sent, total))?.let { pct ->
                 eventBus.emit(BackendEvent.OutboxEvent.ItemProgress(outboxRecord.driveId, outboxRecord.uniqueId, pct, sent, isCreate = false))
             }

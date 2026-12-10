@@ -146,6 +146,9 @@ class UploadService(
                 fileSystemType = spec.requestFileSystemType,
                 sealDescriptorContent = spec.sealDescriptorContent,
                 withCommentedFileKey = spec.withCommentedFileKey,
+                shares = spec.shares,
+                globalTransitId = spec.globalTransitId,
+                app = spec.app,
             )
             return PreparedUpload(spec, request, sent, encryptor)
         } catch (e: Throwable) {
@@ -316,6 +319,7 @@ class UploadService(
                 thumbnails = thumbnails.ifEmpty { null },
                 fileSystemType = spec.requestFileSystemType,
                 withCommentedFileKey = spec.withCommentedFileKey,
+                app = spec.app,
             )
             withContext(NonCancellable) {
                 if (spec.replace) {

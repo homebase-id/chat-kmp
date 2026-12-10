@@ -10,6 +10,7 @@ import id.homebase.api.common.toSecureByteArray
 import id.homebase.api.crypto.EncryptedKeyHeader
 import id.homebase.api.crypto.EncryptionType
 import id.homebase.api.crypto.ZkSeal
+import id.homebase.api.youauth.DriveKeys
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.shares.ShareRow
@@ -38,7 +39,7 @@ data class ServerFile(
     /** For a reader a file is shared with, the share they read it through. */
     val shares: List<ShareRow>? = null,
 ) {
-    suspend fun asHomebaseFile(sharedSecret: SecureByteArray, externalFileKey: ExternalFileKey? = null): HomebaseFile {
+    suspend fun asHomebaseFile(sharedSecret: SecureByteArray, externalFileKey: ExternalFileKey? = null, keys: DriveKeys = ZkKeyStore): HomebaseFile {
         val resolvedKeyHeader: KeyHeader
         var resolvedMetadata: FileMetadata
         var serverFileIsEncrypted: Boolean = false
@@ -52,7 +53,7 @@ data class ServerFile(
             }
 
             resolvedKeyHeader = try {
-                sharedSecretEncryptedKeyHeader.open(driveId, sharedSecret, externalFileKey?.let { key -> { locked -> key.open(fileId, fileMetadata.globalTransitId, shares.orEmpty(), locked) } })
+                sharedSecretEncryptedKeyHeader.open(driveId, sharedSecret, externalFileKey?.let { key -> { locked -> key.open(fileId, fileMetadata.globalTransitId, shares.orEmpty(), locked) } }, keys)
             } catch (e: FileDecryptionException.Withheld) {
                 throw e
             } catch (e: FileDecryptionException.WrongDriveKey) {
@@ -109,19 +110,20 @@ suspend fun EncryptedKeyHeader.open(
     driveId: Uuid,
     sharedSecret: SecureByteArray,
     external: (suspend (lockedFileKey: ByteArray) -> SecureByteArray?)? = null,
+    keys: DriveKeys = ZkKeyStore,
 ): KeyHeader =
     when (type) {
         EncryptionType.Aes -> decryptAesToKeyHeader(sharedSecret)
-        EncryptionType.ZkDrive -> openWithDriveKey(driveId)
-        EncryptionType.Sealed -> openSealed(driveId)
+        EncryptionType.ZkDrive -> openWithDriveKey(driveId, keys)
+        EncryptionType.Sealed -> openSealed(driveId, keys)
         EncryptionType.FileKey, EncryptionType.Share -> {
             val key = (external ?: throw FileDecryptionException.NoFileKey())(encryptedAesKey) ?: throw FileDecryptionException.Withheld()
             KeyHeader(iv, key.toByteArray().toSecureByteArray())
         }
     }
 
-private suspend fun EncryptedKeyHeader.openWithDriveKey(driveId: Uuid): KeyHeader {
-    val rawKey = zkDriveKey(driveId)
+private suspend fun EncryptedKeyHeader.openWithDriveKey(driveId: Uuid, keys: DriveKeys): KeyHeader {
+    val rawKey = keys.openingKey(driveId) ?: throw FileDecryptionException.NoDriveKey(driveId)
     val driveKey = SecureByteArray(rawKey)
     // Only a well-formed header and key that still don't decrypt mean another key; a format this version can't
     // read, a damaged header or a damaged key fail as before.
@@ -154,8 +156,8 @@ fun interface ExternalFileKey {
 }
 
 // The sealed value is the file's IV then its AES key, as odin-js openClientLockedKeyHeader reads it.
-private suspend fun EncryptedKeyHeader.openSealed(driveId: Uuid): KeyHeader {
-    val writeOnlyKey = ZkKeyStore.writeOnlyPrivateKey(driveId) ?: throw FileDecryptionException.Sealed()
+private suspend fun EncryptedKeyHeader.openSealed(driveId: Uuid, keys: DriveKeys): KeyHeader {
+    val writeOnlyKey = keys.sealedOpeningKey(driveId) ?: throw FileDecryptionException.Sealed()
     val opened = ZkSeal.open(encryptedAesKey, writeOnlyKey)
     return KeyHeader(opened.copyOf(16), SecureByteArray(opened.copyOfRange(16, opened.size)))
 }
@@ -184,13 +186,14 @@ suspend fun lockKeyHeader(
     transferIv: ByteArray,
     withCommentedFileKey: Boolean = false,
     sealedTo: ByteArray? = null,
+    keys: DriveKeys = ZkKeyStore,
 ): EncryptedKeyHeader =
     if (keyHeader != null && withCommentedFileKey) {
         EncryptedKeyHeader(encryptionVersion = 1, type = EncryptionType.FileKey, iv = keyHeader.iv, encryptedAesKey = ByteArray(0))
     } else if (keyHeader != null && sealedTo != null) {
         sealKeyHeader(keyHeader, sealedTo)
     } else {
-        val zkKey = if (keyHeader != null) ZkKeyStore.lockingKey(driveId) else null
+        val zkKey = if (keyHeader != null) keys.lockingKey(driveId) else null
         if (keyHeader != null && zkKey != null) keyHeader.lockedWith(SecureByteArray(zkKey))
         else EncryptedKeyHeader.encryptKeyHeaderAes(keyHeader ?: KeyHeader.empty(), transferIv, SecureByteArray(sharedSecret))
     }
