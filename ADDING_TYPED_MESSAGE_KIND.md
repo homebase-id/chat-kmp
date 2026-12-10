@@ -670,8 +670,8 @@ long-pressed in a multi-item message, else for the whole set:
   it, there is no entry: it is still a moment for the duplicate check, and there is no unhide. It hides each of their
   marks naming the item, whole (a mark is hidden as one moment, not per photo). Each hide stands
   alone; a snackbar says it's hidden, or that it didn't finish.
-- **A shared moment** offers nothing here: the sender's Remove (editing it to `retracted`) and Hide
-  for a shared moment arrive with the viewer.
+- **A shared moment** offers nothing here, since a status line has no menu: its Remove and Hide
+  are in the viewer's detail menu (below).
 - **Never a Photos copy.** Removing or hiding a moment never touches a copy in the Photos library.
 - **Only sent marks are moments.** Sent means its create reached the server
   (`MessageUiModel.isOnServer`): an edit re-adds the pending tag, but a mark whose edit is pending or
@@ -752,3 +752,39 @@ read from the database when the conversation opens, whenever the chat database c
 (`ChatMessageStream.databaseChanges`: a batch for it, a finished sync, an upload ending) and
 whenever a moment in its loaded window changes.
 
+
+**The viewer from a chat.** With the flag on, tapping a moment status line (`OpenMoment`) opens the
+Moments app's viewer (Timeline, Album and Reels, the detail pager, reactions and comments) filtered
+to that chat, at the tapped moment: `Route.ChatMoments`, whose detail is `Route.ChatMomentDetail`,
+both fed by one `ChatMomentsSource` (homebase-core, `moments/services/ChatMomentsSource.kt`) per
+screen. Its header is a back arrow and the chat's name, with no app bottom bar, no create button
+and no FAB.
+
+- **What it shows.** `MomentStream.momentsFlow` (my stream as `momentsIn` reads it: resolved,
+  deduplicated, retractions honoured, what I hid left out), re-read on the same signals as
+  `ConversationMoments`. Each moment's media are the payloads it resolved to: its own for a shared
+  moment, the marked message's chosen ones for a mark. Timeline sorts by when it became a moment,
+  Album by when its photos were sent.
+- **Who and when.** The detail's audience line is "Shared by <who made it a moment>" (as in R1 of
+  #2833: Anna's photo marked by Ben reads "Shared by Ben"), with "Sent by <the photo's poster>"
+  under it for a mark, and when it was shared. "Show in chat" returns to the conversation and jumps
+  to the status line of a shared moment, or to the marked message (`selectConversationOnChatList`
+  with the message id, as the conversation media screen does).
+- **One set of reactions and comments**, the message's own: the shared moment's, or for a mark,
+  the marked message's. Reactions are chat reactions on that message (`toggleReaction`,
+  `getReactions`), which post nothing in the chat. Comments are that message's replies in the chat
+  (`MomentStream.repliesTo`: the conversation read newest first back to the message, replies
+  quoting it, not deleted), read-only: posting one from the viewer would send a chat reply, a
+  bubble in the chat, so the viewer has no composer (`MomentsSource.offers.newComments` is false)
+  and no "be the first" line. A reply can be reacted to; editing and deleting replies stays in the
+  chat. Counts show as in the Moments app; nothing prompts.
+- **Remove and Hide** in the detail menu, decided by `ChatMoment.viewerRemoval`: on my shared
+  moment, Remove edits it to `retracted`; on my mark, Remove deletes the mark; on someone else's mark
+  of my photo, Remove sends a retraction of the whole mark; otherwise Hide for me (the local tag).
+  No dialog: the moment leaves the stream and the detail closes; a failure keeps it and says why.
+- **Editing the description** is the sharer's, as in the Moments app: it edits the moment message's
+  descriptor in place through the ordinary message update.
+- **What it doesn't offer.** Adding people and the delivery list (`offers.audienceTools` false),
+  posting comments, seen state (the moments row, #2841) and upload progress (a moment's sending
+  shows in the chat). Saving and sharing a photo or video work as in the Moments app, from the chat
+  drive. Videos play inline with the Moments viewer's own player.
