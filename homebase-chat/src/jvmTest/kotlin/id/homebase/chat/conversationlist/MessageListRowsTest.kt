@@ -4,6 +4,7 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.MomentDescriptor
+import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
 import id.homebase.chat.services.content.MessageContent
 import kotlinx.datetime.TimeZone
@@ -27,6 +28,7 @@ class MessageListRowsTest {
         author: OdinId?,
         content: MessageContent? = null,
         isStatusMessage: Boolean = false,
+        isDeleted: Boolean = false,
     ): MessageUiModel = MessageUiModel(
         id = Uuid.random(),
         globalTransitId = null,
@@ -40,7 +42,7 @@ class MessageListRowsTest {
         sender = author,
         displayName = author?.domainName ?: "",
         localReadTimestamp = null,
-        isDeleted = false,
+        isDeleted = isDeleted,
         isPendingSend = false,
         versionTag = Uuid.NIL,
         messageAppData = MessageAppData(),
@@ -51,6 +53,7 @@ class MessageListRowsTest {
         hasMore = false,
         isStatusMessage = isStatusMessage,
         messageContent = content,
+        dataType = if (content is MessageContent.Moment) ChatProtocol.ChatMomentMessageDataType else 0,
     )
 
     private fun moment(author: OdinId?) = message(author, MessageContent.Moment(MomentDescriptor.shared("", emptyMap())))
@@ -101,6 +104,16 @@ class MessageListRowsTest {
         val line = rows(listOf(moment(me), moment(null))).single() as MessageListContentModel.Moment
         assertTrue(line.sharedByYou)
         assertEquals(2, line.messageIds.size)
+    }
+
+    @Test
+    fun aDeletedMoment_dropsOutWithoutSplittingTheRun() {
+        val a1 = moment(anna)
+        val deleted = message(anna, isDeleted = true).copy(dataType = ChatProtocol.ChatMomentMessageDataType)
+        val a2 = moment(anna)
+
+        val line = rows(listOf(a1, deleted, a2)).single() as MessageListContentModel.Moment
+        assertEquals(listOf(a1.id, a2.id), line.messageIds)
     }
 
     @Test

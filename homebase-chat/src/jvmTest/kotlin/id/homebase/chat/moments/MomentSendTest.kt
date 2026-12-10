@@ -89,6 +89,24 @@ class MomentSendTest {
     }
 
     @Test
+    fun aMarkersCopiedHash_neverOverridesTheTargetsOwn() {
+        val photos = target(Uuid.random())
+        val forged = photos.copy(
+            id = Uuid.random(),
+            payloads = null,
+            messageAppData = MessageAppData(),
+            messageContent = MessageContent.Moment(
+                MomentDescriptor(
+                    target = photos.id,
+                    keys = listOf("chat_web0"),
+                    sourceHashesJson = MessageAppData.sourceHashesJson(mapOf("chat_web0" to Uuid.random())),
+                ),
+            ),
+        )
+        assertEquals(mapOf("chat_web0" to hash0), resolveMoments(listOf(forged), mapOf(photos.id to photos)).single().sourceHashes)
+    }
+
+    @Test
     fun markMoment_sendsAMomentWithoutAPush() = runTest {
         ChatMessageSenderServiceTestFixture().use { fixture ->
             val service = fixture.build(scope = this)

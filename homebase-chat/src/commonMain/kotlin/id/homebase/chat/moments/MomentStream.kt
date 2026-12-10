@@ -57,6 +57,7 @@ class MomentStream(private val chatMessageStream: ChatMessageStream) {
  * parse, or marks a message that's missing, deleted or without the chosen media is left out. A source hash
  * appears once (a payload without one, once per message): a later moment loses the media an earlier one already holds, and is left out if nothing remains.
  */
+// The source's own hashes win: a marker's copied ones only fill gaps, so nobody can re-hash another's photo.
 internal fun resolveMoments(moments: List<MessageUiModel>, targets: Map<Uuid, MessageUiModel>): List<ChatMoment> {
     val candidates = moments.sortedBy { it.userDate }.mapNotNull { moment ->
         if (moment.isDeleted) return@mapNotNull null
@@ -72,7 +73,7 @@ internal fun resolveMoments(moments: List<MessageUiModel>, targets: Map<Uuid, Me
             description = descriptor.description,
             source = source,
             payloads = payloads,
-            sourceHashes = source.sourceHashes() + descriptor.sourceHashes,
+            sourceHashes = descriptor.sourceHashes + source.sourceHashes(),
         )
     }
     val kept = candidates.flatMap { moment -> moment.payloads.map { moment to it } }

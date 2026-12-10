@@ -2,6 +2,7 @@ package id.homebase.chat.conversationlist
 
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.content.MessageContent
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -16,12 +17,13 @@ internal fun messageListRows(
     self: OdinId?,
     timezone: TimeZone,
 ): List<MessageListContentModel> {
-    fun MessageUiModel.isMomentLine() =
-        momentsInChat && !isDeleted && (messageContent as? MessageContent.Moment)?.descriptor != null
+    fun MessageUiModel.isMoment() = momentsInChat && dataType == ChatProtocol.ChatMomentMessageDataType
+    fun MessageUiModel.isMomentLine() = isMoment() && (messageContent as? MessageContent.Moment)?.descriptor != null
     fun MessageUiModel.sharer() = if (isFromActiveUser(self)) self else originalAuthor
 
     val runs = mutableListOf<MutableList<MessageUiModel>>()
     for (msg in messages.sortedBy { it.userDate }) {
+        if (msg.isMoment() && msg.isDeleted) continue
         val run = runs.lastOrNull()
         if (msg.isMomentLine() && run != null && run[0].isMomentLine() && run[0].sharer() == msg.sharer()) run += msg
         else runs += mutableListOf(msg)

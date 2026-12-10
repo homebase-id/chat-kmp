@@ -8,11 +8,13 @@ import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.content.MessageContentParser
+import id.homebase.chat.services.mapToMessageData
 import id.homebase.chat.services.uniqueId
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.uuid.Uuid
 
 class MomentStreamTest {
@@ -162,5 +164,15 @@ class MomentStreamTest {
         moment(2_000, ben, marking(photos, keys = null))
 
         assertEquals(listOf("chat_web0"), stream.momentsIn(ChatMessageStreamTestFixture.conversationId).single().payloads.map { it.key })
+    }
+
+    @Test
+    fun aMomentThatFailsToMap_keepsItsDataType() = withStream { _ ->
+        val broken = buildMessageFile(1_000, author = anna).let {
+            it.copy(fileMetadata = it.fileMetadata.copy(appData = it.fileMetadata.appData.copy(dataType = ChatProtocol.ChatMomentMessageDataType, content = null)))
+        }
+        val mapped = assertNotNull(mapToMessageData(broken, credentialsManager))
+        assertEquals("Failed to parse message from server", mapped.content)
+        assertEquals(ChatProtocol.ChatMomentMessageDataType, mapped.dataType)
     }
 }

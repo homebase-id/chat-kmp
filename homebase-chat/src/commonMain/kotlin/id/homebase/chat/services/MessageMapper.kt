@@ -391,6 +391,7 @@ suspend fun mapToMessageData(
                 versionTag = Uuid.NIL,
                 isPendingSend = false,
                 isStatusMessage = isStatusMessage,
+                dataType = appData.dataType ?: 0,
                 hasMore = hasMore
             )
         } catch (t2: Throwable) {
