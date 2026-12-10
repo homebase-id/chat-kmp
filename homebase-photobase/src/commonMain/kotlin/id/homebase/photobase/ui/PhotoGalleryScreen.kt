@@ -1,5 +1,7 @@
 package id.homebase.photobase.ui
 
+import id.homebase.chat.moments.MomentShareViewModel
+import id.homebase.chat.widget.MomentShareHost
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.drawscope.scale
@@ -257,10 +259,13 @@ fun PhotoGalleryScreen(
     haptics: Haptics = rememberHaptics(),
     drops: PhotoDrops? = null,
     backupPausedForPermissions: Boolean = false,
+    momentShare: MomentShareViewModel? = null,
 ) {
     val state = viewModel.uiState.collectAsStateWithLifecycle()
     val uiState by state
     val library by viewModel.library.collectAsStateWithLifecycle()
+    val momentsInChat = momentShare?.enabled?.collectAsStateWithLifecycle()?.value == true
+    val shareAsMoment: (() -> Unit)? = momentShare?.takeIf { momentsInChat }?.let { share -> { viewModel.selectionForMoment()?.let(share::open) } }
     val loaded = remember(state) { derivedStateOf { state.value.loaded } }
     val selected = remember(state) { derivedStateOf { state.value.selected } }
     // Only the read days that show another number than counted move the grid; other reads fill tiles in place.
@@ -339,6 +344,7 @@ fun PhotoGalleryScreen(
     uiState.shareOffer?.let { item ->
         PhotoShareSheet(item, onShare = { onAction(PhotoGalleryUiAction.ShareAs(it)) }, onDismiss = { onAction(PhotoGalleryUiAction.DismissShare) })
     }
+    momentShare?.let { MomentShareHost(it, snackbar, onShared = { onAction(PhotoGalleryUiAction.ClearSelection) }) }
     when (val name = naming) {
         is AlbumNaming.New -> NewAlbumDialog(
             onCreate = { naming = null; onAction(PhotoGalleryUiAction.AddSelectedToNewAlbum(it, name.fileId)) },
@@ -465,6 +471,7 @@ fun PhotoGalleryScreen(
             GalleryGrid(
                 uiState, gallery, title, layout, loaded, selected, onAction, onOpenSettings, backupIndicator, onOpenLibrary, onBack,
                 { asking = it }, { picking = AlbumPick(null) }, { naming = AlbumNaming.Rename }.takeIf { gallery is PhotoGallery.Album && albumName != null }, memory, haptics, sharedTransitionScope, animatedVisibilityScope,
+                onShareAsMoment = shareAsMoment,
             )
         }
         // Above the selection's toolbar when a failed action gives the selection back.
@@ -906,6 +913,7 @@ private fun GalleryGrid(
     haptics: Haptics,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
+    onShareAsMoment: (() -> Unit)?,
 ) {
     val hasPhotos = (layout?.photoCount ?: 0) > 0
     ScreenBackHandler(enabled = uiState.selecting) { onAction(PhotoGalleryUiAction.ClearSelection) }
@@ -1006,6 +1014,7 @@ private fun GalleryGrid(
                     onConfirm = onConfirm,
                     onAddToAlbum = onAddToAlbum,
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+                    onShareAsMoment = onShareAsMoment,
                 )
             }
         }

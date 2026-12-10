@@ -11,6 +11,9 @@ import id.homebase.api.client.serverReason
 import id.homebase.api.sync.DriveState
 import id.homebase.api.video.isHlsVideo
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.chat.services.builder.AttachmentInput
+import id.homebase.chat.moments.MomentPicks
+import id.homebase.api.video.playableContentType
 import id.homebase.core.util.AlbumSaveResult
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.photobase.gallery.LibraryDays
@@ -99,6 +102,7 @@ data class PhotoGalleryUiState(
             favorites = all && held.all { it.favorite },
             archived = all && held.all { it.archived },
             addableToLibrary = all && held.all { it.addableToLibrary },
+            held = all,
         )
     }
 }
@@ -107,6 +111,8 @@ data class PickedPhotos(
     val favorites: Boolean = false,
     val archived: Boolean = false,
     val addableToLibrary: Boolean = false,
+    /** Every picked photo is in the days read, so an action that needs each one's file can start. */
+    val held: Boolean = false,
 )
 
 /** A copy from an app that only its albums show. */
@@ -219,6 +225,7 @@ class PhotoGalleryViewModel(
     private val outlived: (PhotoGalleryEvent.SaveOutcome) -> Boolean = OutlivedSaves::offer,
     /** Deletes a refused save's file nothing took: it's the decrypted original. */
     private val discardRefused: (AlbumSaveResult.Refused) -> Unit = {},
+    private val momentFiles: (suspend (List<PhotoGalleryItem>) -> List<AttachmentInput>)? = null,
 ) : ViewModel() {
     val canShare: Boolean get() = exportForShare != null
     val canSave: Boolean get() = saveToDevice != null
@@ -387,6 +394,16 @@ class PhotoGalleryViewModel(
                 _uiState.update { it.copy(saving = null) }
             }
         }
+    }
+
+    /** The selection for Share as moment, in the order the gallery shows it; null unless every picked photo is read. */
+    fun selectionForMoment(): MomentPicks? {
+        val read = momentFiles ?: return null
+        val state = _uiState.value
+        if (!state.picked().held) return null
+        val newestFirst = state.loaded.entries.sortedByDescending { it.key }.flatMap { (_, day) -> day.filter { it.fileId in state.selected } }
+        val items = if (state.newestFirst) newestFirst else newestFirst.asReversed()
+        return MomentPicks(items.map { it.payload.playableContentType.orEmpty() }) { read(items) }
     }
 
     // A save outcome the screen never took goes to the app (onUndeliveredElement).

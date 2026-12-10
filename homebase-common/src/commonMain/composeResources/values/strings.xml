@@ -3847,4 +3847,21 @@
     <string name="filesync_kept_rest">You'll be asked about the rest of your selection next.</string>
     <string name="filesync_delete_check_failed">Couldn't check what's in the folder, so nothing was deleted.</string>
     <string name="filesync_kept_within">%1$s (in %2$s)</string>
+    <string name="photobase_share_as_moment">Share as moment</string>
+    <string name="chat_moment_shared_in">Shared as a moment in %1$s.</string>
+    <string name="chat_moment_share_failed">Couldn't share the moment: %1$s</string>
+    <string name="chat_moment_share_unreachable">Couldn't reach your Homebase to share the moment. Check your connection and try again.</string>
+    <string name="chat_moment_share_busy">Your Homebase is busy and couldn't share the moment. Try again in a moment.</string>
+    <string name="chat_moment_share_sign_in">Couldn't share the moment: sign in again to reach your Homebase.</string>
+    <string name="chat_moment_source_gone">Couldn't share the moment: a photo or video in it isn't on your Homebase any more.</string>
+    <string name="chat_moment_share_to">Share as a moment in</string>
+    <string name="chat_moment_share_in">Share as a moment in %1$s</string>
+    <string name="chat_moment_description">Description (optional)</string>
+    <string name="chat_moment_sharing">Sharing…</string>
+    <string name="chat_moment_share_no_access">Couldn't share the moment: this app no longer has access. Allow it again in your Homebase settings.</string>
+    <string name="chat_moment_share_storage_full">Couldn't share the moment: your Homebase storage is full. Free up space and try again.</string>
+    <string name="chat_moment_video_not_converted">Couldn't share the moment: a video couldn't be made into a file to send.</string>
+    <string name="chat_moment_too_many">A moment holds at most %1$d photos, and fewer with videos. Select fewer and try again.</string>
+    <string name="chat_moment_signed_out">Sign in again to share a moment.</string>
+    <string name="chat_moment_no_chats">No chats or contacts to share with yet.</string>
 </resources>

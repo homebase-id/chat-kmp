@@ -637,7 +637,7 @@ internal class MessageActionsHandler(
     fun handleForwardMessage(action: ConversationListUiAction.ForwardMessage) {
         scope.launch {
             try {
-                val recipientGroups = recipientGroups(uiState.value.activeConversations, contactService.contacts.value)
+                val recipientGroups = uiState.value.activeConversations.forwardRecipients(contactService.contacts.value)
 
                 messagesUiState.update {
                     it.copy(
@@ -678,7 +678,7 @@ internal class MessageActionsHandler(
         messagesUiState.update { it.copy(isSendingMessage = true) }
         scope.launch {
             try {
-                val conversationIds = action.recipients.map { conversationIdFor(it) }
+                val conversationIds = action.recipients.map { conversationService.conversationIdFor(it) }
                 chatMessageSenderService.forwardMessage(
                     sourceMessageUniqueId = action.message.id,
                     targetConversationIds = conversationIds
@@ -701,7 +701,7 @@ internal class MessageActionsHandler(
     }
 
     fun handleOpenSendTo(action: ConversationListUiAction.OpenSendTo) {
-        val recipients = recipientGroups(uiState.value.activeConversations, contactService.contacts.value)
+        val recipients = uiState.value.activeConversations.forwardRecipients(contactService.contacts.value)
         messagesUiState.update {
             it.copy(sendTo = SendToPicker(action.caption, action.viewOnce, recipients.toPersistentList()))
         }
@@ -727,7 +727,7 @@ internal class MessageActionsHandler(
                     if (f is AttachmentPendingFile.FileVideo) ensureThumbnail(f) else f
                 }
                 val attachments = toAttachmentInputs(files)
-                val targets = picker.selected.map { conversationIdFor(it) }.distinct()
+                val targets = picker.selected.map { conversationService.conversationIdFor(it) }.distinct()
                 val opened = conversationToOpenAfterSend(targets)
                 val sentAt = UnixTimeUtc.now()
                 val text = picker.caption.trimEnd()
@@ -758,12 +758,6 @@ internal class MessageActionsHandler(
                 messagesUiState.update { it.copy(isSendingMessage = false) }
             }
         }
-    }
-
-    /** The chat [recipient] stands for; a contact's 1:1 chat is created when it has none. */
-    internal suspend fun conversationIdFor(recipient: RecipientModel): Uuid = when (recipient) {
-        is RecipientModel.Contact -> conversationService.oneOnOneConversationId(recipient.contact.odinId)
-        is RecipientModel.Conversation -> recipient.conversation.conversation.id
     }
 
     fun handleCancelReplyToMessage() {

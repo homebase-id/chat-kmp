@@ -43,7 +43,7 @@ class RecipientGroupsTest {
         val chats = List(6) { row("c$it.test", "c$it.test") }
         val zeta = row("Zeta", "a.test", "b.test", group = true)
         val alpha = row("alpha", "c.test", "d.test", group = true)
-        val groups = recipientGroups(listOf(self) + chats + listOf(zeta, alpha), listOf(contact("Bob", "bob.test"), contact("ann", "ann.test")))
+        val groups = (listOf(self) + chats + listOf(zeta, alpha)).forwardRecipients(listOf(contact("Bob", "bob.test"), contact("ann", "ann.test")))
 
         assertEquals(listOf(RecipientType.You, RecipientType.Recents, RecipientType.Contacts, RecipientType.Groups), groups.map { it.recipientType })
         assertEquals(chats.take(5).map { it.conversation.id }, groups[1].recipients.map { (it as RecipientModel.Conversation).conversation.conversation.id })
@@ -53,7 +53,7 @@ class RecipientGroupsTest {
 
     @Test
     fun searchKeepsMatchesByNameOrIdentityAndDropsEmptyGroups() {
-        val groups = recipientGroups(listOf(row("Book club", "a.test", "b.test", group = true)), listOf(contact("Frodo", "frodo.test"), contact("Sam", "gamgee.test")))
+        val groups = listOf(row("Book club", "a.test", "b.test", group = true)).forwardRecipients(listOf(contact("Frodo", "frodo.test"), contact("Sam", "gamgee.test")))
 
         assertEquals(groups, groups.matching("", "You"))
         assertEquals(listOf("Frodo"), groups.matching("fro", "You").flatMap { it.recipients }.map { it.name })

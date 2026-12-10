@@ -1,6 +1,7 @@
 package id.homebase.chat.services.builder
 
 import id.homebase.api.video.VideoCompressionService
+import kotlin.uuid.Uuid
 
 // UI-safe attachment input (no keys, no crypto, no thumbnails)
 data class AttachmentInput(
@@ -24,7 +25,11 @@ data class AttachmentInput(
      * auto-detection: a shared/normal image is never stickered without this opt-in (#854).
      */
     val forceSticker: Boolean = false,
+    /** The app's own id for the picture, used as its source hash instead of the file's (UPLOADS.md section 3.8). */
+    val sourceHash: Uuid? = null,
 )
 
-fun AttachmentInput.isPhotoOrVideo(): Boolean =
-    !forceSticker && (contentType.startsWith("image/") || VideoCompressionService.canRead(contentType))
+fun AttachmentInput.isPhotoOrVideo(): Boolean = isPhotoOrVideo(contentType, forceSticker)
+
+fun isPhotoOrVideo(contentType: String, sticker: Boolean = false): Boolean =
+    !sticker && (contentType.startsWith("image/") || VideoCompressionService.canRead(contentType))

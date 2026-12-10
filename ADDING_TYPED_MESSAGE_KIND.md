@@ -600,5 +600,7 @@ A mark never beats the moment message it marks. Between two different moments of
 winner goes by each viewer's server time, so it can differ per viewer.
 
 **Sending.** `ChatMessageSenderService.shareMoment` and `.markMoment` (`moments/MomentSend.kt`)
-send the two shapes; there is no send UI yet. Its `ActionPolicy` is `StructuredOneShot`.
+send the two shapes. Photos' selection sends the shared shape ("Share as moment", `MomentShareService`): a chat
+picked from the recipient list, an optional description, the Moments send quality, and each item's Photos ID
+as its source hash. Its `ActionPolicy` is `StructuredOneShot`.
 
