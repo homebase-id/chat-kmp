@@ -197,4 +197,5 @@ class PhotoAlbumsTest {
 
         assertEquals(emptyList(), deleted)
     }
+
 }

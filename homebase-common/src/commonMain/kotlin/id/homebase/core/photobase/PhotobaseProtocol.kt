@@ -31,6 +31,9 @@ object PhotobaseProtocol {
      */
     const val PhoneFolderStatus = 10
 
+    /** Added the same way for a copy from an app, e.g. a moment from chat: 20 in its albums only, 21 archived, 22 binned. */
+    const val FromAppStatus = 20
+
     /** A comment on a photo; its groupId is the photo's unique id. */
     const val CommentFileType = 7204
     const val CommentVersion = 1

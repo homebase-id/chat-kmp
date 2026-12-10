@@ -3643,6 +3643,8 @@
     <string name="photobase_favorites_remove">Remove from favorites</string>
     <string name="photobase_recently_added_title">Recently added</string>
     <string name="photobase_recently_added_empty_state">Photos added in the past 24 hours show here.</string>
+    <string name="photobase_from_apps_title">From apps</string>
+    <string name="photobase_from_apps_empty_state">Copies of photos from your apps, like moments from chat, show here until you add them to your library.</string>
     <string name="photobase_albums_title">Albums</string>
     <string name="photobase_album_title">Album</string>
     <string name="photobase_album_new">New album</string>
@@ -3680,6 +3682,7 @@
     <string name="photobase_phone_folders_title">Phone</string>
     <string name="photobase_phone_folder_empty_state">Photos backed up from this folder on your phones show here.</string>
     <string name="photobase_phone_folder_to_timeline">Move to library</string>
+    <string name="photobase_add_to_library">Add to library</string>
     <string name="photobase_album_failed">Couldn't save the album. Try again.</string>
     <string name="photobase_comments_title">Comments</string>
     <string name="photobase_comments_empty">No comments yet</string>
