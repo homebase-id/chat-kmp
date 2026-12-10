@@ -12,6 +12,9 @@ import kotlinx.coroutines.CancellationException
 class LocationAppPermissions(apps: AppClients) {
     private val location = apps.of(LOCATION_APP_SLUG)
 
+    /** Whether the Location app is signed in on this device: a sign-in from before it signed in on its own isn't. */
+    suspend fun signedIn(): Boolean = location.session.ready()
+
     /** The owner page that grants what's missing; null when nothing is, or when it can't tell (signed out, offline). */
     suspend fun ownerPage(identity: OdinId): String? = try {
         if (!location.session.ready()) null

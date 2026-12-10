@@ -96,12 +96,22 @@ class LocationEmergencySharesTest {
     private var hours = emptyList<String>()
     private var devices = emptyList<String>()
     private var sealedForUs: ByteArray? = null
+    private var circleListed = true
+    private var circleUpdateRefused = false
+    private var grantDown = false
+    private var ownersShareKeyRoute = true
 
     private val engine = MockEngine { request ->
         val call = Call(request, request.body.toByteArray()).also { calls += it }
         val path = call.path
         val body = when {
-            path.endsWith("/auth/context") -> grant()
+            path.endsWith("/auth/context") ->
+                if (grantDown) return@MockEngine respond("""{"title":"down"}""", HttpStatusCode.ServiceUnavailable, json) else grant()
+            path.endsWith("/connections/circles/with-members") && !circleListed -> "[]"
+            path.endsWith("/connections/circles/definitions/update") && circleUpdateRefused ->
+                return@MockEngine respond("""{"title":"refused","errorCode":"argumentError"}""", HttpStatusCode.Forbidden, json)
+            "/peer/" in path && path.endsWith("/share-key") && !ownersShareKeyRoute ->
+                return@MockEngine respond("""{"title":"Not found"}""", HttpStatusCode.NotFound, json)
             path.endsWith("/connections/circles/with-members") ->
                 """[{"circle":{"id":"$circle","name":"Emergency Location Access","driveGrants":[{"permissionedDrive":{"drive":{"alias":"${drive.alias}","type":"${drive.type}"},"permission":"$circleGrant"}}]},"members":["sam.test"]}]"""
             path.endsWith("/connections/circles/definitions/update") -> "{}"
@@ -282,6 +292,50 @@ class LocationEmergencySharesTest {
 
         assertContentEquals(fileKey.aesKey.toByteArray(), opened!!.toByteArray())
         assertTrue(calls.all { it.asLocation })
+    }
+
+    // Grants that can't be read in full might still be plain Read: nothing is shared with such a circle.
+    @Test
+    fun aCircleWhoseGrantsCantBeReadIsSharedNothing() = runTest {
+        signIn()
+        circleGrant = "read,someFutureFlag"
+
+        assertEquals(LocationFileSharing(app = "location"), shares.forNewFile(KeyHeader.newRandom16()))
+        assertTrue(calls.none { it.path.endsWith("/definitions/update") || it.path.endsWith("/share-key") })
+    }
+
+    // The owner's first password login makes the circle, within the same sign-in: it's found then.
+    @Test
+    fun aCircleMadeLaterInTheSignInIsSharedWithOnceItIsThere() = runTest {
+        signIn()
+        circleListed = false
+        assertNull(shares.forNewFile(KeyHeader.newRandom16()).shares)
+
+        circleListed = true
+        assertEquals(circle, shares.forNewFile(KeyHeader.newRandom16()).shares!!.single().circleId)
+    }
+
+    // A refused setup or a server out of reach doesn't hold the points: the file goes without a row, which upkeep adds.
+    @Test
+    fun aFailedSetupSendsTheFileWithoutItsRow() = runTest {
+        signIn()
+        circleUpdateRefused = true
+        assertEquals(LocationFileSharing(app = "location"), shares.forNewFile(KeyHeader.newRandom16()))
+
+        grantDown = true
+        assertEquals(LocationFileSharing(app = "location"), LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), now = { now }).forNewFile(KeyHeader.newRandom16()))
+    }
+
+    @Test
+    fun anOwnersCircleKeyIsReadOnlyForASharedFileAndAnOlderServerLeavesItUnopened() = runTest {
+        signIn(identity = sam)
+        val keys = shares.fileKeysOf(frodo)
+        assertTrue(calls.none { "/peer/" in it.path }, "nothing read before a shared file turns up")
+
+        ownersShareKeyRoute = false
+        assertNull(keys.open(Uuid.random(), Uuid.random(), emptyList(), ByteArray(45)))
+        assertNull(keys.open(Uuid.random(), Uuid.random(), emptyList(), ByteArray(45)))
+        assertEquals(1, calls.count { "/peer/" in it.path }, "read once per emergency read")
     }
 
     @Test

@@ -571,8 +571,9 @@ class LocationViewModel(
         // Also on the way back from the owner page.
         viewModelScope.launch {
             val identity = credentialsManager.getActiveCredentials()?.domain ?: return@launch
+            val signInNeeded = !appPermissions.signedIn()
             val page = appPermissions.ownerPage(identity)
-            _uiState.update { it.copy(appPermissionPage = page) }
+            _uiState.update { it.copy(appPermissionPage = page, appSignInNeeded = signInNeeded) }
         }
         loadDashboard()
     }

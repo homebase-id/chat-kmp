@@ -2,6 +2,7 @@ package id.homebase.core.location
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.OdinApiException
 import id.homebase.api.client.connections.AppCircleKeys
 import id.homebase.api.client.connections.CircleShareKeyProvider
 import id.homebase.api.client.connections.ConnectionNetworkProvider
@@ -10,6 +11,7 @@ import id.homebase.api.client.connections.mySealedCircleKey
 import id.homebase.api.client.connections.newFileShareRow
 import id.homebase.api.client.connections.points
 import id.homebase.api.client.connections.shareRow
+import id.homebase.api.client.connections.grantsReadable
 import id.homebase.api.client.connections.withDriveGrant
 import id.homebase.api.client.drives.query.forEachPage
 import id.homebase.api.client.drives.ExternalFileKey
@@ -73,17 +75,29 @@ class LocationEmergencyShares(
 
     private val settingUp = Mutex()
     private val upkeeping = Mutex()
-    // The sign-in the circle was last set up for, once per sign-in rather than per file, and whether it has one.
+    // The sign-in the circle was last set up for: once per sign-in, not per file.
     private var setUpFor: String? = null
-    private var hasCircle = false
 
-    /** For a new file whose key is [fileKey]; throws when it can't tell, so the file waits rather than goes unshared. */
+    /**
+     * For a new file whose key is [fileKey]. Throws only when the drive is private and this device has no key yet,
+     * so the points wait for the sign-in that brings it; any other failure sends the file without a row, which
+     * [upkeep] adds later.
+     */
     suspend fun forNewFile(fileKey: KeyHeader): LocationFileSharing {
         if (!session.ready()) return LocationFileSharing()
-        if (!location.driveKeys.isZeroKnowledgeDrive(DRIVE)) return LocationFileSharing(app = session.clientId)
-        // Converted since this device signed in: the points wait here for the sign-in that brings the key.
-        location.driveKeys.openingKey(DRIVE) ?: throw FileDecryptionException.NoDriveKey(DRIVE)
-        val circleKey = setUpCircle() ?: return LocationFileSharing(app = session.clientId)
+        val withoutRow = LocationFileSharing(app = session.clientId)
+        val circleKey = try {
+            if (!location.driveKeys.isZeroKnowledgeDrive(DRIVE)) return withoutRow
+            location.driveKeys.openingKey(DRIVE) ?: throw FileDecryptionException.NoDriveKey(DRIVE)
+            setUpCircle() ?: return withoutRow
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FileDecryptionException.NoDriveKey) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e, TAG) { "A Location file goes without its Emergency row for now" }
+            return withoutRow
+        }
         val globalTransitId = Uuid.random()
         return LocationFileSharing(session.clientId, globalTransitId, listOf(newFileShareRow(circleKey, fileKey, DRIVE, globalTransitId, CIRCLE, READ)))
     }
@@ -120,12 +134,37 @@ class LocationEmergencyShares(
      * identity's own Location drive, whose write-only key comes with the Location app's grant; a file stays unopened
      * (left out) until they have.
      */
-    suspend fun fileKeysOf(owner: OdinId): ExternalFileKey {
-        val self = session.credentials.getActiveCredentials()?.domain ?: throw AppNotSignedIn(session.clientId)
-        val circleKey = shareKeys.mySealedCircleKey(owner, CIRCLE, self) { location.driveKeys.sealedOpeningKey(DRIVE) }
+    fun fileKeysOf(owner: OdinId): ExternalFileKey {
+        // Read once, and only for a file that is shared: an owner whose drive isn't private needs none.
+        val reading = Mutex()
+        var read = false
+        var circleKey: ByteArray? = null
         return ExternalFileKey { fileId, globalTransitId, _, lockedFileKey ->
-            circleKey?.let { SecureByteArray(ShareKeys.openFileKey(it, lockedFileKey, DRIVE, fileId, globalTransitId, CIRCLE)) }
+            val key = reading.withLock {
+                if (!read) {
+                    circleKey = ownersKey(owner)
+                    read = true
+                }
+                circleKey
+            }
+            key?.let { SecureByteArray(ShareKeys.openFileKey(it, lockedFileKey, DRIVE, fileId, globalTransitId, CIRCLE)) }
         }
+    }
+
+    // An owner's server that refuses the copy (none sealed, or older than the route) leaves the files unopened.
+    private suspend fun ownersKey(owner: OdinId): ByteArray? = try {
+        val self = session.credentials.getActiveCredentials()?.domain ?: throw AppNotSignedIn(session.clientId)
+        shareKeys.mySealedCircleKey(owner, CIRCLE, self) { location.driveKeys.sealedOpeningKey(DRIVE) }
+    } catch (e: OdinApiException) {
+        if (e.status !in 400..499) throw e
+        Logger.w(e, TAG) { "$owner's circle key copy not read" }
+        null
+    }
+
+    /** At sign-out: the circle keys this sign-in unlocked go with it. */
+    suspend fun forget() = settingUp.withLock {
+        circleKeys.forget()
+        setUpFor = null
     }
 
     // Before anything is shared with it: an older identity's circle still grants plain Read, which the time-boxed read replaces.
@@ -134,15 +173,21 @@ class LocationEmergencyShares(
         if (setUpFor != token) {
             // Another sign-in, perhaps another identity's: the circle keys held are the last one's.
             circleKeys.forget()
-            hasCircle = timeBoxCircle()
+            // Kept only once there is one: the owner's first password login makes it, within this sign-in.
+            if (!timeBoxCircle()) return@withLock null
             setUpFor = token
         }
-        if (hasCircle) circleKeys.own(CIRCLE).key else null
+        circleKeys.own(CIRCLE).key
     }
 
     // A brand-new identity has no circle until its owner's first password login: nothing to share with yet.
     private suspend fun timeBoxCircle(): Boolean {
         val circle = connections.getCirclesWithMembers().firstOrNull { Uuid.parse(it.circle.id) == CIRCLE }?.circle ?: return false
+        // A grant it can't read in full might be plain Read: nothing is shared until it reads as the time-boxed one.
+        if (!circle.grantsReadable) {
+            Logger.w(tag = TAG) { "The Emergency circle's grants can't be read in full: nothing is shared with it" }
+            return false
+        }
         circle.withDriveGrant(locationLabeledDrive.drive, listOf(DrivePermission.ConditionalTemporalRead))?.let {
             Logger.i(tag = TAG) { "The Emergency circle reads the Location drive only through the time-boxed read from now" }
             asLocation.updateCircle(it)

@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
+import id.homebase.core.ui.screens.privatedrive.SignInAgainPrompt
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.util.getUriHandler
 import androidx.compose.material.icons.Icons
@@ -16,6 +17,8 @@ import androidx.compose.material.icons.outlined.Lock
 import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.resources.MR
 import id.homebase.resources.location_app_permissions_action
+import id.homebase.resources.location_app_sign_in_body
+import id.homebase.resources.location_app_sign_in_title
 import id.homebase.resources.location_app_permissions_body
 import id.homebase.resources.location_app_permissions_title
 import id.homebase.resources.location_make_private
@@ -64,6 +67,15 @@ fun LocationScreen(
                 uiState = uiState,
                 innerPadding = innerPadding,
                 privateDriveBanners = {
+                    if (uiState.appSignInNeeded && !uiState.privateDrive.needsSignIn) {
+                        SignInAgainPrompt(
+                            title = stringResource(MR.string.location_app_sign_in_title),
+                            body = stringResource(MR.string.location_app_sign_in_body),
+                            failed = false,
+                            signIn = signIn,
+                            onSignInAgain = { viewModel.onAction(LocationUiAction.SignInAgainClicked) },
+                        )
+                    }
                     if (uiState.appPermissionPage != null) {
                         PromptBanner(
                             icon = Icons.Outlined.Lock,

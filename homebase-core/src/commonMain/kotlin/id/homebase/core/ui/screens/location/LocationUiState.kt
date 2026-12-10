@@ -13,6 +13,8 @@ data class LocationUiState(
     val privateDrive: PrivateDriveState = PrivateDriveState(),
     /** The owner page that gives the Location app what emergency access needs; null when it has it. */
     val appPermissionPage: String? = null,
+    /** The Location app isn't signed in on this device, which emergency access goes through. */
+    val appSignInNeeded: Boolean = false,
     val setupInitiated: Boolean = false,
     // Main-screen state
     val activated: Boolean = false,

@@ -125,7 +125,7 @@ class LocationTrackUploaderService(
             buffer.deleteOlderThan(nowMs() - RETENTION_MS)
             refreshPendingCount()
         }
-        emergencyShares.upkeepIn(scope)
+        scope.launch { if (optionalDriveActivation.isActivated(locationLabeledDrive)) emergencyShares.upkeepIn(scope) }
         if (observerStarted) return
         observerStarted = true
         scope.launch { observeOutbox() }
@@ -136,6 +136,7 @@ class LocationTrackUploaderService(
         _pendingCount.value = 0
         lastFlushAttemptMs = 0
         deviceProfileEnsured = false
+        scope.launch { emergencyShares.forget() }
     }
 
     /**

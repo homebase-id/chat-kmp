@@ -2368,6 +2368,8 @@
     <string name="vault_make_private">Klik for at ændre dit Vault-drev til ægte zero knowledge-kryptering</string>
     <string name="filesync_make_private">Klik for at ændre dit Filesync-drev til ægte zero knowledge-kryptering</string>
     <string name="location_make_private">Gør din placeringshistorik privat, så kun du og dine nødkontakter kan læse den</string>
+    <string name="location_app_sign_in_title">Log ind igen for at bruge nødadgang</string>
+    <string name="location_app_sign_in_body">Placering logger nu ind for sig selv. Endnu et log ind lader den læse dine nødkontakters historik og dele din med dem. Intet på denne enhed slettes.</string>
     <string name="location_app_permissions_title">Lad Placering nå dine nødkontakter</string>
     <string name="location_app_permissions_body">Placering skal have dit OK én gang for at udveksle nøgler med dine nødkontakter og læse deres historik, når de har brug for hjælp.</string>
     <string name="location_app_permissions_action">Tillad</string>
