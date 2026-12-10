@@ -28,7 +28,33 @@ import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 /** What the open chat knows of its moments: the facts its menus decide on, and its strip (null: no moments). */
-data class MomentsInChat(val moments: ConversationMoments, val strip: MomentsStrip?)
+data class MomentsInChat(
+    val moments: ConversationMoments,
+    val strip: MomentsStrip?,
+    val thumbnails: Map<Uuid, MomentThumbnail>,
+)
+
+/** The image a moment's status line shows: the first item the stream resolved it to, on the message holding it. */
+data class MomentThumbnail(val source: MessageUiModel, val payload: PayloadDescriptor)
+
+private const val MaxMomentLineThumbnails = 3
+
+/**
+ * By moment message id, each moment resolved alone ([resolveMoment]): a retracted one, one whose target is gone or
+ * one I hid has none, while one the stream drops as a repeat of a photo an earlier moment holds keeps its own.
+ */
+internal fun momentThumbnails(
+    moments: List<MessageUiModel>,
+    targets: Map<Uuid, MessageUiModel>,
+    retracted: Retracted,
+): Map<Uuid, MomentThumbnail> = moments.mapNotNull { message ->
+    val moment = resolveMoment(message, targets, retracted, leaveOutHidden = true) ?: return@mapNotNull null
+    moment.payloads.firstOrNull()?.let { message.id to MomentThumbnail(moment.source, it) }
+}.toMap()
+
+/** A status line's images for its [messageIds] (oldest first), newest first. */
+fun momentLineThumbnails(messageIds: List<Uuid>, thumbnails: Map<Uuid, MomentThumbnail>): List<MomentThumbnail> =
+    messageIds.asReversed().mapNotNull(thumbnails::get).take(MaxMomentLineThumbnails)
 
 /** One moment in a conversation's stream, resolved to the media it shows. */
 data class ChatMoment(
@@ -68,17 +94,25 @@ class MomentStream(
     fun conversationMomentsFlow(conversationId: Uuid, self: OdinId?): Flow<MomentsInChat> {
         val reads = reread(conversationId, momentChanges(conversationId)) {
             val (all, targets) = load(conversationId)
-            conversationMoments(conversationId, all, targets, self) to myStream(all, targets, self)
+            val retracted = myRetractions(all, targets, self)
+            val sent = all.filter { it.isOnServer }
+            Triple(
+                conversationMoments(conversationId, all, targets, self),
+                resolveMoments(sent, targets, retracted, leaveOutHidden = true),
+                momentThumbnails(sent, targets, retracted),
+            )
         }
-        return combine(reads, conversations.momentsSeenUpToFlow(conversationId)) { (moments, mine), seenUpTo ->
-            MomentsInChat(moments, momentsStrip(mine, seenUpTo, self))
+        return combine(reads, conversations.momentsSeenUpToFlow(conversationId)) { (moments, mine, thumbnails), seenUpTo ->
+            MomentsInChat(moments, momentsStrip(mine, seenUpTo, self), thumbnails)
         }
     }
 
-    private fun myStream(all: List<MessageUiModel>, targets: Map<Uuid, MessageUiModel>, self: OdinId?): List<ChatMoment> {
+    private fun myStream(all: List<MessageUiModel>, targets: Map<Uuid, MessageUiModel>, self: OdinId?): List<ChatMoment> =
+        resolveMoments(all.filter { it.isOnServer }, targets, myRetractions(all, targets, self), leaveOutHidden = true)
+
+    private fun myRetractions(all: List<MessageUiModel>, targets: Map<Uuid, MessageUiModel>, self: OdinId?): Retracted {
         val byId = all.associateBy { it.id }
-        val retracted = honouredRetractions(all, { byId[it] ?: targets[it] }, self, countMyUnsent = true)
-        return resolveMoments(all.filter { it.isOnServer }, targets, retracted, leaveOutHidden = true)
+        return honouredRetractions(all, { byId[it] ?: targets[it] }, self, countMyUnsent = true)
     }
 
     /**
@@ -218,23 +252,7 @@ internal fun resolveMoments(
     retracted: Retracted = emptyMap(),
     leaveOutHidden: Boolean = false,
 ): List<ChatMoment> {
-    val candidates = moments.sortedBy { it.created }.mapNotNull { moment ->
-        if (moment.isDeleted || (leaveOutHidden && moment.isMomentHidden)) return@mapNotNull null
-        val descriptor = moment.momentDescriptor() ?: return@mapNotNull null
-        if (descriptor.isRetraction || descriptor.isRetractedShare) return@mapNotNull null
-        val source = if (descriptor.target == null) moment else {
-            targets[descriptor.target]?.takeUnless { it.isDeleted } ?: return@mapNotNull null
-        }
-        val payloads = source.momentMedia()
-            .filter { descriptor.keys.covers(it.key) && !retracted.takes(moment.id, it.key) }
-        ChatMoment(
-            message = moment,
-            description = descriptor.description,
-            source = source,
-            payloads = payloads,
-            sourceHashes = descriptor.sourceHashes + source.sourceHashes(),
-        )
-    }
+    val candidates = moments.sortedBy { it.created }.mapNotNull { resolveMoment(it, targets, retracted, leaveOutHidden) }
     val sharedIds = candidates.filter { it.source.id == it.momentMessageId }.map { it.momentMessageId }.toSet()
     // A mark of a moment message comes after it, whatever the servers' times: the share keeps its photos.
     val kept = candidates.flatMap { moment -> moment.payloads.map { moment to it } }
@@ -248,6 +266,26 @@ internal fun resolveMoments(
             sourceHashes = payloads.mapNotNull { p -> moment.sourceHashes[p.key]?.let { p.key to it } }.toMap(),
         )
     }.reversed()
+}
+
+/** [moment] resolved on its own, before [resolveMoments] drops repeats; null when it shows nothing. */
+internal fun resolveMoment(
+    moment: MessageUiModel,
+    targets: Map<Uuid, MessageUiModel>,
+    retracted: Retracted,
+    leaveOutHidden: Boolean,
+): ChatMoment? {
+    if (moment.isDeleted || (leaveOutHidden && moment.isMomentHidden)) return null
+    val descriptor = moment.momentDescriptor() ?: return null
+    if (descriptor.isRetraction || descriptor.isRetractedShare) return null
+    val source = if (descriptor.target == null) moment else targets[descriptor.target]?.takeUnless { it.isDeleted } ?: return null
+    return ChatMoment(
+        message = moment,
+        description = descriptor.description,
+        source = source,
+        payloads = source.momentMedia().filter { descriptor.keys.covers(it.key) && !retracted.takes(moment.id, it.key) },
+        sourceHashes = descriptor.sourceHashes + source.sourceHashes(),
+    )
 }
 
 /** Each retracted moment's id to the payload keys it loses, null for all. */

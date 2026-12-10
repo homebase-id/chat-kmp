@@ -18,6 +18,7 @@ import id.homebase.api.video.VideoProcessingPhase
 import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.ConversationMoments
+import id.homebase.chat.moments.MomentThumbnail
 import id.homebase.chat.moments.MomentsStrip
 import id.homebase.chat.services.ReplyPreview
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
@@ -330,6 +331,8 @@ sealed class MessageListContentModel(val id: String) {
         val sharerName: String,
         val sharedByYou: Boolean,
         val userDate: Instant,
+        /** Newest first, at most three. */
+        val thumbnails: List<MomentThumbnail> = emptyList(),
     ) : MessageListContentModel("moment-${messageIds.first()}")
     data class Message(
         val message: MessageUiModel,
