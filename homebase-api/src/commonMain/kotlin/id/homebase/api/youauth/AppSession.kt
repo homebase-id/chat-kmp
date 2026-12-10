@@ -10,6 +10,8 @@ import id.homebase.api.storage.SecureKeyValueStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.io.encoding.Base64
@@ -29,45 +31,57 @@ class AppSession(val clientId: String) {
     var appKey: ByteArray? = null
         private set
 
+    // One at a time: a restore finishing after a sign-in must not put back the token that sign-in replaced.
+    private val lock = Mutex()
+
     /** Loads the stored sign-in when it is [identity]'s; one of another identity is forgotten. */
-    suspend fun restore(identity: OdinId): Boolean {
+    suspend fun restore(identity: OdinId): Boolean = lock.withLock {
         if (_signedIn.value) {
-            if (credentials.getActiveDomain() == identity) return true
-            forget()
+            if (credentials.getActiveDomain() == identity) return@withLock true
+            forgetLocked()
         }
-        val raw = store.get(key) ?: return false
+        val raw = store.get(key) ?: return@withLock false
         val stored = runCatching { json.decodeFromString(Stored.serializer(), raw) }.getOrNull()
         val signIn = stored?.takeIf { it.identity.equals(identity.domainName, ignoreCase = true) }
             ?.let { runCatching { ApiCredentials.create(identity, it.token, SecureByteArray(it.sharedSecret)) to Base64.decode(it.appKey) }.getOrNull() }
         if (signIn == null) {
-            forget()
-            return false
+            forgetLocked()
+            return@withLock false
         }
-        use(signIn.first, signIn.second)
-        return true
+        useLocked(signIn.first, signIn.second)
+        true
     }
 
-    suspend fun save(result: AuthResult) {
+    suspend fun save(result: AuthResult) = lock.withLock {
         val appKey = checkNotNull(result.zkAppKey) { "$clientId's sign-in brought no app key" }
         // One entry, so a token is never stored without its key.
         store.put(key, json.encodeToString(Stored.serializer(), Stored(result.identity.domainName, result.clientAuthToken, result.sharedSecret, Base64.encode(appKey))))
-        use(ApiCredentials.create(result.identity, result.clientAuthToken, SecureByteArray(result.sharedSecret)), appKey)
+        useLocked(ApiCredentials.create(result.identity, result.clientAuthToken, SecureByteArray(result.sharedSecret)), appKey)
     }
 
     /** A sign-in brought no token for this app. Only a revoked or uninstalled app's token is dead; any other keeps working. */
     suspend fun refuse(error: String) {
+        if (error == YouAuthAppError.NOT_REGISTERED) {
+            Logger.i(tag = TAG) { "$clientId isn't installed" }
+            forget()
+            return
+        }
         Logger.w(tag = TAG) { "$clientId: no token from the sign-in ($error)" }
-        if (error == YouAuthAppError.REVOKED || error == YouAuthAppError.NOT_REGISTERED) forget()
+        if (error == YouAuthAppError.REVOKED) forget()
     }
 
-    suspend fun use(credentials: ApiCredentials, key: ByteArray) {
+    suspend fun use(credentials: ApiCredentials, key: ByteArray) = lock.withLock { useLocked(credentials, key) }
+
+    suspend fun forget() = lock.withLock { forgetLocked() }
+
+    private suspend fun useLocked(credentials: ApiCredentials, key: ByteArray) {
         this.credentials.setActiveCredentials(credentials)
         appKey = key
         _signedIn.value = true
     }
 
     // Memory first: a store that fails to remove must still not leave the app signed in.
-    suspend fun forget() {
+    private suspend fun forgetLocked() {
         credentials.removeAllCredentials()
         appKey = null
         _signedIn.value = false

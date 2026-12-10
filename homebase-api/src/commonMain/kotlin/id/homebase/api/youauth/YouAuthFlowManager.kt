@@ -259,8 +259,12 @@ class YouAuthFlowManager(
             val state = generateUuidString()
             val authCodeFlowState = AuthCodeFlowState(identity, password, keyPair, again, onDone)
 
-            // One sign-in again at a time: one left in a browser would hold its callback until sign-out.
-            if (again) callbackRegistry.values.removeAll { it.again }
+            // One sign-in again at a time: one left in a browser would hold its callback until sign-out. The one dropped hears so.
+            if (again) {
+                val dropped = callbackRegistry.filterValues { it.again }
+                dropped.keys.forEach(callbackRegistry::remove)
+                dropped.values.forEach { it.onDone?.invoke(false) }
+            }
             callbackRegistry[state] = authCodeFlowState
 
             if (persistForRedirect) {
@@ -583,11 +587,7 @@ class YouAuthFlowManager(
     }
 }
 
-/**
- * Run one logout teardown step, logging and swallowing any failure so the caller can always
- * reach the `_authState` flip. Cancellation is rethrown — it means our own scope is going away,
- * which is a different situation from a step that simply failed.
- */
+/** Runs one step that must not stop the steps after it, logging its failure. Cancellation is rethrown: it means our own scope is going away. */
 internal suspend fun stepOrLog(name: String, step: suspend () -> Unit) {
     try {
         step()

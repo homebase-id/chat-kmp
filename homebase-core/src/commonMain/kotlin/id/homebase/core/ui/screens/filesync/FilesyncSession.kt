@@ -20,11 +20,14 @@ object FilesyncSession {
 
     suspend fun restore(identity: OdinId): Boolean {
         if (!oldChecked) {
-            oldChecked = true
             if (session.store.get(OLD_TOKEN) != null) old.forEach(session.store::remove)
+            oldChecked = true
         }
         return session.restore(identity)
     }
 
-    suspend fun forget() = session.forget()
+    suspend fun forget() {
+        session.forget()
+        old.forEach(session.store::remove)
+    }
 }
