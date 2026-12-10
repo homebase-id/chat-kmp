@@ -139,6 +139,7 @@ class SecurityContextProvider(httpClient: HttpClient, credentialsManager: Creden
             hasStorageKey = grantJson["hasStorageKey"]?.jsonPrimitive?.booleanOrNull ?: false,
             zkAppKeyEncryptedStorageKey = grantJson["zkAppKeyEncryptedStorageKey"]?.jsonPrimitive?.contentOrNull,
             zkStorageKeyEncryptedWriteOnlyPrivateKey = grantJson["zkStorageKeyEncryptedWriteOnlyPrivateKey"]?.jsonPrimitive?.contentOrNull,
+            isZeroKnowledge = grantJson["isZeroKnowledge"]?.jsonPrimitive?.booleanOrNull ?: false,
         )
     }
 

@@ -1,4 +1,7 @@
 package id.homebase.core.ui.screens.location
+import kotlinx.coroutines.CancellationException
+import id.homebase.core.location.LocationEmergencyShares
+import id.homebase.core.location.LocationFileSharing
 import id.homebase.api.device.deviceDisplayName
 import id.homebase.api.device.devicePlatform
 import id.homebase.upload.UploadService
@@ -94,6 +97,8 @@ class LocationTrackUploaderService(
      * per flush, bounded by the 60s rate-gate + normal backoff.
      */
     private val drainNow: suspend () -> Unit = {},
+    /** The Location app's own token and share rows; null sends every file with Chat's token and no rows. */
+    private val emergencyShares: LocationEmergencyShares? = null,
 ) {
     private val logger = Logger.withTag(TAG)
     private val driveId = locationLabeledDrive.drive.alias
@@ -122,6 +127,17 @@ class LocationTrackUploaderService(
         scope.launch {
             buffer.deleteOlderThan(nowMs() - RETENTION_MS)
             refreshPendingCount()
+        }
+        emergencyShares?.let { shares ->
+            scope.launch {
+                try {
+                    shares.upkeep()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger.e(e) { "Location sharing upkeep failed" }
+                }
+            }
         }
         if (observerStarted) return
         observerStarted = true
@@ -373,6 +389,7 @@ class LocationTrackUploaderService(
             platform = devicePlatform(),
         )
         val keyHeader = KeyHeader.newRandom16()
+        val sharing = sharingOf(keyHeader)
         val unencryptedMetadata = UploadFileMetadata(
             allowDistribution = false,
             isEncrypted = true,
@@ -392,6 +409,9 @@ class LocationTrackUploaderService(
                 replace = true,
                 originalRecipientCount = 0,
                 seedCache = false,
+                shares = sharing.shares,
+                globalTransitId = sharing.globalTransitId,
+                app = sharing.app,
             ),
             scope = scope,
         )
@@ -408,6 +428,7 @@ class LocationTrackUploaderService(
         overflowPoints: List<BufferedLocationPoint>?,
     ): Boolean {
         val keyHeader = KeyHeader.newRandom16()
+        val sharing = sharingOf(keyHeader)
         val (bundle, tempPath) = buildOverflowPayload(hourStartMs, overflowPoints)
         try {
             val unencryptedMetadata = UploadFileMetadata(
@@ -433,6 +454,9 @@ class LocationTrackUploaderService(
                     originalRecipientCount = 0,
                     seedCache = false,
                     priority = LOCATION_UPLOAD_PRIORITY,
+                    shares = sharing.shares,
+                    globalTransitId = sharing.globalTransitId,
+                    app = sharing.app,
                 ),
                 scope = scope,
             )
@@ -455,6 +479,7 @@ class LocationTrackUploaderService(
             iv = ByteArrayUtil.getRndByteArray(16),
             aesKey = existing.keyHeader.aesKey,
         )
+        val app = emergencyShares?.forChange()
         val (bundle, tempPath) = buildOverflowPayload(hourStartMs, overflowPoints)
         try {
             val unencryptedMetadata = UploadFileMetadata(
@@ -479,6 +504,7 @@ class LocationTrackUploaderService(
                     metadata = unencryptedMetadata,
                     replace = true,
                     priority = LOCATION_UPLOAD_PRIORITY,
+                    app = app,
                 ),
                 scope = scope,
             )
@@ -487,6 +513,9 @@ class LocationTrackUploaderService(
             tempPath?.let { fileOperationsProvider.deleteTempFile(it) }
         }
     }
+
+    // Throws when it can't tell: the points stay buffered rather than go out unshared.
+    private suspend fun sharingOf(fileKey: KeyHeader) = emergencyShares?.forNewFile(fileKey) ?: LocationFileSharing()
 
     /**
      * Full-resolution payload for overflow hours. Returns (payloads, tempPath);

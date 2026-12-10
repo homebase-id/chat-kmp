@@ -140,7 +140,7 @@ private const val PUBLIC_CHANNEL_DRIVE_SLUG = "posts"
 private const val CHANNEL_DRIVE_TYPE_SLUG = "channel"
 private const val EMAIL_DRIVE_SLUG = "email"
 private const val EMAIL_DRIVE_TYPE_SLUG = "email"
-private const val LOCATION_DRIVE_SLUG = "location"
+const val LOCATION_DRIVE_SLUG = "location"
 private const val LOCATION_DRIVE_TYPE_SLUG = "location"
 private const val MOMENTS_DRIVE_SLUG = "moments"
 
@@ -550,8 +550,17 @@ val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
         permissions = listOf(DrivePermission.Read, DrivePermission.Write),
         driveSlug = LOCATION_DRIVE_SLUG,
         driveTypeSlug = LOCATION_DRIVE_TYPE_SLUG,
+        // A drive this request creates, before the owner's browser does, is Private Share like the server's own.
+        sharingModel = DriveSharingModel.SelectiveShare,
     )
 )
+
+/** The Location app's own registration (built in on the server: odin-core LocationApp). */
+const val LOCATION_APP_ID = "177d78f6408445f3b6d11f4735936fac"
+
+// Transit read: the emergency reads, its own copy of a circle's key, and the contacts' drive keys it seals to.
+// An identity made before its definition declared it gets it from the owner, once.
+val locationAppPermissions = listOf(AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf)
 
 val webDropTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     TargetDriveAccessRequest(

@@ -16,7 +16,10 @@ enum class DrivePermission(val value: Int) {
     Read(1),
     Write(2),
     React(4),
-    Comment(8);
+    Comment(8),
+
+    /** Reads only through the time-boxed (temporal) routes, inside the drive's own window: an emergency contact's. */
+    ConditionalTemporalRead(16);
 
     companion object {
         /** Parse a combined permission value into a list of permission types. */
@@ -30,9 +33,11 @@ enum class DrivePermission(val value: Int) {
                 combinedNames[name] ?: listOfNotNull(entries.find { it.name.lowercase() == name })
             }.distinct()
 
+        private val readWrite = listOf(Read, Write, React, Comment)
+
         private val combinedNames = mapOf(
-            "readwrite" to entries,
-            "all" to entries,
+            "readwrite" to readWrite,
+            "all" to readWrite,
             "writereactionsandcomments" to listOf(React, Comment),
             "reactandwrite" to listOf(Write, React),
         )

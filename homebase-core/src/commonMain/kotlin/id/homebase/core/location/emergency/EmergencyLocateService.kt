@@ -1,6 +1,7 @@
 package id.homebase.core.location.emergency
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.QueryBatchSortOrder
@@ -10,6 +11,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.common.time.UnixTimeUtcRange
 import id.homebase.core.config.locationLabeledDrive
+import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.ui.screens.location.model.HOUR_MS
 import id.homebase.core.ui.screens.location.model.LOCATION_POINTS_PAYLOAD_KEY
 import id.homebase.core.ui.screens.location.model.LOCATION_TRACK_FILE_TYPE
@@ -35,6 +37,8 @@ import kotlinx.coroutines.sync.withPermit
 class EmergencyLocateService(
     private val temporalDriveReadProvider: TemporalDriveReadProvider,
     private val store: EmergencyLocateStore,
+    /** Opens files the peer shared with their Emergency circle; null reads only files this app's key opens. */
+    private val emergencyShares: LocationEmergencyShares? = null,
 ) {
     private val logger = Logger.withTag(TAG)
 
@@ -62,8 +66,8 @@ class EmergencyLocateService(
                 return FetchResult.NoAccess
             }
 
-            val hours = queryHours(peer, driveId, startMs = nowMs - windowMs, endMs = nowMs)
-            val upgraded = upgradeThinnedHours(peer, driveId, hours)
+            val (hours, payloadKeys) = queryHours(peer, driveId, startMs = nowMs - windowMs, endMs = nowMs)
+            val upgraded = upgradeThinnedHours(peer, driveId, hours, payloadKeys)
 
             store.put(
                 EmergencyLocateResult(
@@ -95,8 +99,10 @@ class EmergencyLocateService(
         driveId: kotlin.uuid.Uuid,
         startMs: Long,
         endMs: Long,
-    ): Map<kotlin.uuid.Uuid, LocationTrackHour> {
+    ): Pair<Map<kotlin.uuid.Uuid, LocationTrackHour>, Map<kotlin.uuid.Uuid, KeyHeader>> {
         val hours = LinkedHashMap<kotlin.uuid.Uuid, LocationTrackHour>()
+        // A shared file's payload comes without a key header: its file key under the payload's own IV.
+        val payloadKeys = HashMap<kotlin.uuid.Uuid, KeyHeader>()
         var cursorState: String? = null
         var fetched = 0
         while (true) {
@@ -117,18 +123,21 @@ class EmergencyLocateService(
                         ordering = QueryBatchSortOrder.NewestFirst,
                     ),
                 ),
+                externalFileKey = emergencyShares?.fileKeysOf(peer),
             )
             for (file in batch.searchResults) {
                 val hour = file.fileMetadata.appData.content
                     ?.let { LocationTrackCodec.decodeHeader(it) } ?: continue
                 hours[file.fileId] = hour
+                file.fileMetadata.payloads?.firstOrNull { it.key == LOCATION_POINTS_PAYLOAD_KEY }?.iv?.bytes
+                    ?.let { iv -> payloadKeys[file.fileId] = KeyHeader(iv, file.keyHeader.aesKey) }
             }
             fetched += batch.searchResults.size
             if (!batch.hasMoreRows || batch.cursorState == null || fetched >= MAX_FILES) {
                 if (fetched >= MAX_FILES) {
                     logger.w { "queryHours: hit MAX_FILES=$MAX_FILES cap for ${peer.domainName} — truncating" }
                 }
-                return hours
+                return hours to payloadKeys
             }
             cursorState = batch.cursorState
         }
@@ -143,6 +152,7 @@ class EmergencyLocateService(
         peer: OdinId,
         driveId: kotlin.uuid.Uuid,
         hours: Map<kotlin.uuid.Uuid, LocationTrackHour>,
+        payloadKeys: Map<kotlin.uuid.Uuid, KeyHeader>,
     ): Map<kotlin.uuid.Uuid, LocationTrackHour> {
         val semaphore = Semaphore(PAYLOAD_CONCURRENCY)
         val fullHours: List<Pair<kotlin.uuid.Uuid, LocationTrackHour>> = coroutineScope {
@@ -151,7 +161,7 @@ class EmergencyLocateService(
                     semaphore.withPermit {
                         runCatching {
                             val payload = temporalDriveReadProvider.temporalGetPayload(
-                                peer, driveId, fileId, LOCATION_POINTS_PAYLOAD_KEY,
+                                peer, driveId, fileId, LOCATION_POINTS_PAYLOAD_KEY, payloadKeys[fileId],
                             ) ?: return@withPermit null
                             LocationTrackCodec.decodePayload(payload.bytes.decodeToString())
                                 ?.let { full -> fileId to full }

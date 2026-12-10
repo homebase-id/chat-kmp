@@ -390,7 +390,10 @@ import id.homebase.core.config.getWebDropPermissionExtensionConfig
 import id.homebase.core.config.getFilesyncPermissionExtensionConfig
 import id.homebase.core.location.EmergencyCircleNotifier
 import id.homebase.core.location.locationAppSession
+import id.homebase.core.location.LocationEmergencyShares
+import id.homebase.core.location.LocationAppPermissions
 import id.homebase.api.youauth.AppClients
+import id.homebase.core.config.LOCATION_APP_SLUG
 import id.homebase.core.ui.screens.filesync.FilesyncSession
 import id.homebase.core.location.GpsRequestReason
 import id.homebase.core.location.PushLocationCapture
@@ -572,7 +575,7 @@ val appModule = module {
         )
     }
     single { EmergencyLocateStore(eventBus = get(), scope = get()) }
-    single { EmergencyLocateService(temporalDriveReadProvider = get(), store = get()) }
+    single { EmergencyLocateService(get<AppClients>().of(LOCATION_APP_SLUG).temporal, store = get(), emergencyShares = get()) }
     // Readiness gate for "Share live location": activated add-on + location permission, so the chat
     // layer can prompt to set up location instead of starting a share that captures nothing.
     single<LiveShareReadiness> {
@@ -602,8 +605,11 @@ val appModule = module {
             // batch, SLC relaunch) never flip OutboxSync online, so the normal enqueue kick
             // declines and the hour-file would strand until the next foreground connect.
             drainNow = { get<OutboxSync>().send(force = true) },
+            emergencyShares = get(),
         )
     }
+    single { LocationEmergencyShares(get(), get(), get()) }
+    single { LocationAppPermissions(get()) }
     single {
         LocationTrackingCoordinator(
             preferences = get(),
@@ -1028,7 +1034,8 @@ val appModule = module {
     single {
         EmergencyContactService(
             contactRepository = get(),
-            temporalRead = get(),
+            // Emergency reads go with the Location app's own token.
+            temporalRead = get<AppClients>().of(LOCATION_APP_SLUG).temporal,
             authConnectionCoordinator = get(),
             credentialsManager = get(),
             scope = get(),
@@ -1433,6 +1440,8 @@ val appModule = module {
             conversationService = get(),
             emergencyLocateService = get(),
             authConnectionCoordinator = get(),
+            privateDriveOptIn = get(),
+            appPermissions = get(),
         )
     }
     viewModelOf(::EmergencyContactPickerViewModel)

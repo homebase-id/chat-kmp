@@ -5,9 +5,22 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
+import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
+import id.homebase.core.util.getUriHandler
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
+import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.resources.MR
+import id.homebase.resources.location_app_permissions_action
+import id.homebase.resources.location_app_permissions_body
+import id.homebase.resources.location_app_permissions_title
+import id.homebase.resources.location_make_private
+import id.homebase.resources.location_sign_in_again_body
+import id.homebase.resources.location_sign_in_again_title
 import id.homebase.resources.location_label
 import org.jetbrains.compose.resources.stringResource
 
@@ -22,6 +35,17 @@ fun LocationScreen(
     onOpenSettings: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val signIn = rememberSignInAgainLauncher()
+    val uriHandler = getUriHandler()
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is LocationUiEvent.OpenSignIn -> signIn.open(event.url)
+                is LocationUiEvent.OpenOwnerConsole -> uriHandler.openUrl(event.url)
+                else -> Unit
+            }
+        }
+    }
 
     LocationPermissionHost(
         viewModel = viewModel,
@@ -39,6 +63,26 @@ fun LocationScreen(
             LocationTileHomeContent(
                 uiState = uiState,
                 innerPadding = innerPadding,
+                privateDriveBanners = {
+                    if (uiState.appPermissionPage != null) {
+                        PromptBanner(
+                            icon = Icons.Outlined.Lock,
+                            title = stringResource(MR.string.location_app_permissions_title),
+                            body = stringResource(MR.string.location_app_permissions_body),
+                            action = stringResource(MR.string.location_app_permissions_action),
+                            onAction = { viewModel.onAction(LocationUiAction.GrantAppPermissionsClicked) },
+                        )
+                    }
+                    PrivateDriveBanners(
+                        state = uiState.privateDrive,
+                        makePrivateText = MR.string.location_make_private,
+                        signInTitle = MR.string.location_sign_in_again_title,
+                        signInBody = MR.string.location_sign_in_again_body,
+                        signIn = signIn,
+                        onMakePrivate = { viewModel.onAction(LocationUiAction.MakePrivateClicked) },
+                        onSignInAgain = { viewModel.onAction(LocationUiAction.SignInAgainClicked) },
+                    )
+                },
                 onOpenEmergency = onOpenEmergency,
                 onOpenHistory = onOpenHistoryOverview,
                 onOpenLiveSharing = onOpenLiveSharing,

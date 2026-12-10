@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.location
 
+import id.homebase.core.location.LocationAppPermissions
+import id.homebase.core.privatedrive.LocationPrivateDrive
+import id.homebase.core.privatedrive.PrivateDriveOptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
@@ -71,6 +74,8 @@ class LocationViewModel(
     private val emergencyLocateService: EmergencyLocateService,
     private val authConnectionCoordinator: AuthConnectionCoordinator,
     tracker: LocationTracker,
+    private val privateDriveOptIn: PrivateDriveOptIn,
+    private val appPermissions: LocationAppPermissions,
 ) : ViewModel() {
 
     /**
@@ -206,6 +211,11 @@ class LocationViewModel(
                 }
         }
 
+        viewModelScope.launch {
+            privateDriveOptIn.state(LocationPrivateDrive).collect { state ->
+                _uiState.update { it.copy(privateDrive = state) }
+            }
+        }
         viewModelScope.launch {
             locationPreferences.allowLocationHistory.collect { enabled ->
                 _uiState.update { it.copy(allowLocationHistory = enabled) }
@@ -361,6 +371,17 @@ class LocationViewModel(
 
     fun onAction(action: LocationUiAction) {
         when (action) {
+            LocationUiAction.MakePrivateClicked ->
+                privateDriveOptIn.makePrivateUrl(LocationPrivateDrive, locationPermissionViewModel.callbackUrl())
+                    ?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
+            LocationUiAction.GrantAppPermissionsClicked ->
+                uiState.value.appPermissionPage?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
+            LocationUiAction.SignInAgainClicked -> viewModelScope.launch {
+                privateDriveOptIn.signInAgain(
+                    open = { _events.tryEmit(LocationUiEvent.OpenSignIn(it)) },
+                    failed = { _events.tryEmit(LocationUiEvent.SignInAgainFailed) },
+                )
+            }
             LocationUiAction.SetupClicked -> viewModelScope.launch {
                 // Already-granted paths must complete synchronously: the
                 // permissionsGranted StateFlow is already `true` on a re-login
@@ -546,6 +567,19 @@ class LocationViewModel(
         viewModelScope.launch {
             pointStore.refresh()
             refreshCounts()
+        }
+        // Also on the way back from the owner page.
+        viewModelScope.launch {
+            val identity = credentialsManager.getActiveCredentials()?.domain ?: return@launch
+            val page = try {
+                appPermissions.ownerPage(identity)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e, TAG) { "The Location app's permissions couldn't be checked" }
+                null
+            }
+            _uiState.update { it.copy(appPermissionPage = page) }
         }
         loadDashboard()
     }

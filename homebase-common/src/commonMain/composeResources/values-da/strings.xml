@@ -2367,6 +2367,12 @@
     <string name="call_report_unavailable">Ingen log fundet for dette opkald</string>
     <string name="vault_make_private">Klik for at ændre dit Vault-drev til ægte zero knowledge-kryptering</string>
     <string name="filesync_make_private">Klik for at ændre dit Filesync-drev til ægte zero knowledge-kryptering</string>
+    <string name="location_make_private">Gør din placeringshistorik privat, så kun du og dine nødkontakter kan læse den</string>
+    <string name="location_app_permissions_title">Lad Placering nå dine nødkontakter</string>
+    <string name="location_app_permissions_body">Placering skal have dit OK én gang for at udveksle nøgler med dine nødkontakter og læse deres historik, når de har brug for hjælp.</string>
+    <string name="location_app_permissions_action">Tillad</string>
+    <string name="location_sign_in_again_title">Log ind igen for at beholde din placeringshistorik</string>
+    <string name="location_sign_in_again_body">Din placeringshistorik er nu privat, og denne enhed skal logge ind én gang til for at få nøglen. Indtil da bliver nye positioner på denne enhed.</string>
     <string name="keystore_unavailable_title">Kan ikke åbne din sikre lagring</string>
     <string name="keystore_unavailable_message">Homebase kan ikke nå systemets nøglelager lige nu (det kan være låst, eller adgangen blev afvist). Dine data er urørte. Lås det op eller giv adgang, og prøv igen. Hvis nøglen er væk for altid, for eksempel efter en nulstilling af nøgleringen eller på en ny computer, kan du nulstille og logge ind igen.</string>
     <string name="keystore_unavailable_retry">Prøv igen</string>

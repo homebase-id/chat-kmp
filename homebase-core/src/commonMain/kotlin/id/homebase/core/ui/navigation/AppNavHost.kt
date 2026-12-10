@@ -314,6 +314,7 @@ import id.homebase.chat.services.calling.history.callsBadgeVisible
 import kotlinx.coroutines.flow.MutableStateFlow
 import id.homebase.resources.location_label
 import id.homebase.resources.location_emergency_action_failed
+import id.homebase.resources.sign_in_again_failed
 import id.homebase.resources.location_locate_fetch_failed
 import id.homebase.resources.vault_label
 import id.homebase.resources.filesync_label
@@ -1010,6 +1011,7 @@ fun AppNavHost(
     // Translate Location onboarding one-shot events into nav-stack changes.
     val locateFetchFailedMsg = stringResource(MR.string.location_locate_fetch_failed)
     val emergencyContactActionFailedMsg = stringResource(MR.string.location_emergency_action_failed)
+    val signInAgainFailedMsg = stringResource(MR.string.sign_in_again_failed)
     LaunchedEffect(locationViewModel) {
         locationViewModel?.events?.collect { event ->
             when (event) {
@@ -1032,6 +1034,14 @@ fun AppNavHost(
                     message = emergencyContactActionFailedMsg,
                     duration = SnackbarDuration.Long,
                 )
+
+                LocationUiEvent.SignInAgainFailed -> snackbarHostState.showSnackbar(
+                    message = signInAgainFailedMsg,
+                    duration = SnackbarDuration.Long,
+                )
+
+                // The Location screen opens these: its sign-in banner keeps a window the browser blocked.
+                is LocationUiEvent.OpenOwnerConsole, is LocationUiEvent.OpenSignIn -> Unit
             }
         }
     }

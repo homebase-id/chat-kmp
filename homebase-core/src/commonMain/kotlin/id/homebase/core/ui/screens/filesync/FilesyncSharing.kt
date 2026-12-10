@@ -3,6 +3,9 @@ package id.homebase.core.ui.screens.filesync
 import id.homebase.api.client.auth.ApiCredentials
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.ClientException
+import id.homebase.api.client.connections.AppCircleKeys
+import id.homebase.api.client.connections.MemberDriveKey
+import id.homebase.api.client.connections.memberDriveKey
 import id.homebase.api.client.ForbiddenException
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.NotFoundException
@@ -199,9 +202,7 @@ class FilesyncSharing(
     private val filesyncQuery = DriveQueryProvider(httpClient, FilesyncSession.session.credentials)
     private val ownFiles = DriveFileHttpProvider(httpClient, appCredentials)
 
-    private class OwnCircleKey(val locked: ByteArray, val key: ByteArray)
-
-    private val ownKeys = mutableMapOf<Uuid, OwnCircleKey>()
+    private val circleKeys = AppCircleKeys(filesyncKeys) { FilesyncSession.session.appKey ?: throw FilesyncSharingException.NotSignedIn() }
     private val memberKeys = mutableMapOf<Pair<OdinId, Uuid>, ByteArray>()
     private val ownersDriveKeys = mutableMapOf<OdinId, ByteArray>()
     private val keys = Mutex()
@@ -230,8 +231,8 @@ class FilesyncSharing(
 
     /** Drops every circle key Filesync's sign-in unlocked: at sign-out, whose own step forgets the sign-in. */
     suspend fun forgetKeys() {
+        circleKeys.forget()
         keys.withLock {
-            ownKeys.clear()
             memberKeys.clear()
             ownersDriveKeys.clear()
         }
@@ -269,10 +270,10 @@ class FilesyncSharing(
                 CreateAppCircleRequest(name = audience.odinId.domainName, slug = individualSlug(audience.odinId), designation = CircleDesignation.Individual)
             ).also { enroll(it, members) }
         }
-        sealCircleKey(circleId, points)
+        circleKeys.seal(circleId, points)
 
         writeRows(files, audience, circleId, access, expiresAt)
-        return FilesyncShared(circleId, waiting = members.filter { keys[it] == RecipientKey.NoDrive })
+        return FilesyncShared(circleId, waiting = members.filter { keys[it] == MemberDriveKey.NoDrive })
     }
 
     // One person gets Write from the editors circle; a group from its own circle, which the server requires anyway.
@@ -331,7 +332,7 @@ class FilesyncSharing(
         val points = keysOf(pending.flatMap { it.second }.distinct(), lenient = true).points()
         pending.forEach { (circleId, unsealed) ->
             try {
-                sealCircleKey(circleId, points, unsealed)
+                circleKeys.seal(circleId, points, unsealed)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -437,7 +438,7 @@ class FilesyncSharing(
         if (added.isNotEmpty()) enroll(recipientsCircle(), added)
         val refused = enroll(group.circleId, added) + keys.unsupported()
         val joined = added.filter { it !in refused }
-        sealCircleKey(group.circleId, keys.points().filterKeys { it in joined })
+        circleKeys.seal(group.circleId, keys.points().filterKeys { it in joined })
         group.members.filter { it !in members }.forEach { asFilesync.removeFromCircle(group.circleId, it) }
 
         if (refused.isNotEmpty()) throw FilesyncSharingException.RecipientNotAdded(refused.toList())
@@ -885,7 +886,7 @@ class FilesyncSharing(
         }
 
     private suspend fun shareRequest(fileId: Uuid, keyHeader: KeyHeader, circleId: Uuid, permissions: Int, expiresAt: Long?): ShareRequest {
-        val locked = ShareKeys.lockFileKey(ownCircleKey(circleId).key, keyHeader.aesKey.toByteArray(), FilesyncProtocol.DriveAlias, fileId, circleId)
+        val locked = ShareKeys.lockFileKey(circleKeys.own(circleId).key, keyHeader.aesKey.toByteArray(), FilesyncProtocol.DriveAlias, fileId, circleId)
         return ShareRequest(fileId, circleId, permissions, expiresAt = expiresAt, lockedFileKey = locked)
     }
 
@@ -893,62 +894,30 @@ class FilesyncSharing(
     private suspend fun shareRequest(fileId: Uuid, keyHeader: KeyHeader, row: ShareRow): ShareRequest =
         shareRequest(fileId, keyHeader, row.circleId, DrivePermission.combine(row.permissions.values), row.expiresAt)
 
-    private suspend fun sealCircleKey(circleId: Uuid, points: Map<OdinId, ByteArray>, unsealedMembers: List<OdinId>? = null) {
-        val unsealed = (unsealedMembers ?: filesyncKeys.getUnsealedMembers(circleId)).filter { it in points }
-        if (unsealed.isEmpty()) return
-        val own = ownCircleKey(circleId)
-        val sealed = unsealed.map { SealedMemberShareKey(it.domainName, ShareKeys.sealCircleKey(own.key, points.getValue(it), circleId, it)) }
-        filesyncKeys.setMemberKeys(circleId, SealedMemberShareKeys(own.locked, sealed))
-    }
+    private fun Map<OdinId, MemberDriveKey>.points(): Map<OdinId, ByteArray> =
+        mapNotNull { (id, key) -> (key as? MemberDriveKey.Ready)?.let { id to it.point } }.toMap()
 
-    /** The point to seal to of each of [recipients] who has a Filesync drive, each from their own server, a few at a time. */
-    private sealed interface RecipientKey {
-        class Ready(val point: ByteArray) : RecipientKey
-
-        /** No Filesync drive yet: sealed to once there is. */
-        data object NoDrive : RecipientKey
-
-        /** A drive whose key others hold too: never sealed to. */
-        data object Unsupported : RecipientKey
-    }
-
-    private fun Map<OdinId, RecipientKey>.points(): Map<OdinId, ByteArray> =
-        mapNotNull { (id, key) -> (key as? RecipientKey.Ready)?.let { id to it.point } }.toMap()
-
-    private fun Map<OdinId, RecipientKey>.unsupported(): List<OdinId> = filterValues { it == RecipientKey.Unsupported }.keys.toList()
+    private fun Map<OdinId, MemberDriveKey>.unsupported(): List<OdinId> = filterValues { it == MemberDriveKey.Unsupported }.keys.toList()
 
     /** Each of [recipients]' drive key, from their own server, a few at a time; [lenient] takes an unreachable one as no drive yet. */
-    private suspend fun keysOf(recipients: List<OdinId>, lenient: Boolean = false): Map<OdinId, RecipientKey> =
+    private suspend fun keysOf(recipients: List<OdinId>, lenient: Boolean = false): Map<OdinId, MemberDriveKey> =
         recipients.chunked(PARALLEL).flatMap { chunk ->
             coroutineScope {
                 chunk.map { recipient ->
                     async {
                         recipient to try {
-                            recipientKey(recipient)
+                            peer.memberDriveKey(recipient, FilesyncProtocol.AppSlug, FilesyncProtocol.DriveSlug)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
                             if (!lenient) throw e
                             Logger.w(e, TAG) { "$recipient's drive key not read" }
-                            RecipientKey.NoDrive
+                            MemberDriveKey.NoDrive
                         }
                     }
                 }.awaitAll()
             }
         }.toMap()
-
-    private suspend fun recipientKey(recipient: OdinId): RecipientKey {
-        val key = try {
-            peer.drivePublicKey(recipient, FilesyncProtocol.AppSlug, FilesyncProtocol.DriveSlug)
-        } catch (e: OdinApiException) {
-            // No Filesync drive there (404; 400 or 403 from an older server): sharing is off.
-            if (e !is NotFoundException && e !is ClientException && e !is ForbiddenException) throw e
-            return RecipientKey.NoDrive
-        }
-        // Its server and members hold a collaborative drive's key: sealing to it would share with them too.
-        if (!key.isZeroKnowledge || key.sharingModel == "collaborative") return RecipientKey.Unsupported
-        return RecipientKey.Ready(ShareKeys.pointOfJwk(key.publicKeyJwk))
-    }
 
     private suspend fun unsealedMembersOrNone(circleId: Uuid): List<OdinId> =
         try {
@@ -959,19 +928,6 @@ class FilesyncSharing(
             Logger.w(e, TAG) { "circle $circleId's unsealed members not read" }
             emptyList()
         }
-
-    private suspend fun ownCircleKey(circleId: Uuid): OwnCircleKey = keys.withLock {
-        ownKeys[circleId]?.let { return@withLock it }
-        val appKey = FilesyncSession.session.appKey ?: throw FilesyncSharingException.NotSignedIn()
-        val locked = filesyncKeys.getShareKey(circleId) ?: try {
-            ShareKeys.lockCircleKey(appKey, ShareKeys.newCircleKey(), circleId).also { filesyncKeys.setShareKey(circleId, it) }
-        } catch (e: ClientException) {
-            // Another device set it first: use theirs.
-            if (e.errorCode != OdinClientErrorCode.CircleShareKeyAlreadySet) throw e
-            checkNotNull(filesyncKeys.getShareKey(circleId))
-        }
-        OwnCircleKey(locked, ShareKeys.openCircleKey(appKey, locked, circleId)).also { ownKeys[circleId] = it }
-    }
 
     private suspend fun memberCircleKey(owner: OdinId, circleId: Uuid, self: OdinId): ByteArray = keys.withLock {
         memberKeys[owner to circleId]?.let { return@withLock it }
