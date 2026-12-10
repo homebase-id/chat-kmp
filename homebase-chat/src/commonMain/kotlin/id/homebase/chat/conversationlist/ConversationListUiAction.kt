@@ -498,3 +498,16 @@ sealed interface ConversationListUiAction {
     /** Open (creating if needed) the 1:1 conversation with the identity on a shared contact card. */
     data class MessageIdentity(val odinId: String) : ConversationListUiAction
 }
+
+/** The conversation whose attachment editor set this changes, which a moment share running there must not see. */
+internal fun ConversationListUiAction.changesEditorSetOf(): Uuid? = when (this) {
+    is ConversationListUiAction.AttachPlatformFile -> conversationId
+    is ConversationListUiAction.AttachGalleryItem -> conversationId
+    is ConversationListUiAction.AttachClipboardImage -> conversationId
+    is ConversationListUiAction.UnAttachFile -> conversationId
+    is ConversationListUiAction.RequestCropAttachment -> conversationId
+    is ConversationListUiAction.RequestDrawAttachment -> conversationId
+    is ConversationListUiAction.ApplyTrimResult -> conversationId
+    is ConversationListUiAction.ToggleStickerAttachment -> conversationId
+    else -> null
+}

@@ -83,6 +83,17 @@ class MomentMarkTest {
     ) = momentMenuEntry(message, flag, myMarks, busy, pressed)
 
     @Test
+    fun mySharedMomentStillSending_isHeldAsMine_andWithSharedAddsHashes() {
+        val held = moments(listOf(shared(me).copy(isPendingSend = true)), emptyMap())
+        assertEquals(setOf<Any>(hashA), held.mediaKeys)
+        assertEquals(setOf<Any>(hashA), held.myMediaKeys)
+        assertEquals(setOf<Any>(), moments(listOf(shared(anna).copy(isPendingSend = true)), emptyMap()).myMediaKeys)
+        val after = ConversationMoments(conversation).withShared(listOf(hashB))
+        assertEquals(setOf<Any>(hashB), after.mediaKeys)
+        assertEquals(setOf<Any>(hashB), after.myMediaKeys)
+    }
+
+    @Test
     fun myMediaKeys_holdOnlyWhatMyMomentsShow() {
         val annasPhotos = photos(anna)
         val annasShare = shared(anna)

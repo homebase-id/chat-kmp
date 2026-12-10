@@ -24,6 +24,10 @@ data class ConversationMoments(
     /** By source hash, the payload someone else's moment shows for it. */
     val othersMedia: Map<Uuid, PayloadDescriptor> = emptyMap(),
 ) {
+    /** My shared moment's [sourceHashes], held at once so a quick second share finds them. */
+    fun withShared(sourceHashes: Collection<Uuid>): ConversationMoments =
+        copy(mediaKeys = mediaKeys + sourceHashes, myMediaKeys = myMediaKeys + sourceHashes)
+
     /** A mark still sending blocks a duplicate but isn't mine to remove yet. Null [keys]: the whole set. */
     fun withMark(target: MessageUiModel, keys: List<String>?): ConversationMoments {
         val hashes = target.sourceHashes()
@@ -68,7 +72,8 @@ internal fun conversationMoments(
         .filter { !it.isOnServer && it.isPendingSend && !it.isDeleted && it.isFromActiveUser(self) }
         .mapNotNull { (it.messageContent as? MessageContent.Moment)?.descriptor }
         .fold(stream) { acc, descriptor ->
-            val target = descriptor.target?.let(targets::get) ?: return@fold acc
+            if (descriptor.target == null) return@fold acc.withShared(descriptor.sourceHashes.values)
+            val target = targets[descriptor.target] ?: return@fold acc
             acc.withMark(target, descriptor.keys)
         }
 }

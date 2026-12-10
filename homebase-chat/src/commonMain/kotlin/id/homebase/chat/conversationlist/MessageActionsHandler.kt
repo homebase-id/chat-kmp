@@ -663,6 +663,12 @@ internal class MessageActionsHandler(
                             quality = action.quality,
                             mark = { pointer, description -> markMomentForShare(pointer, description, moments) },
                             samePicture = { index, payload -> looksLikePick(files[index], readable[index], payload) },
+                            onShared = { hashes ->
+                                messagesUiState.update { state ->
+                                    val held = state.moments?.takeIf { it.conversationId == action.conversationId }
+                                    if (held == null) state else state.copy(moments = held.withShared(hashes))
+                                }
+                            },
                         )
                     }
                 } catch (e: CancellationException) {
@@ -673,7 +679,7 @@ internal class MessageActionsHandler(
                 }
                 when {
                     outcome is MomentShareOutcome.Partial && outcome.failed == MomentSharePart.Share ->
-                        keepUnsentInEditor(action, outcome.unsent.map { action.attachments[it].attachmentId }.toSet())
+                        keepUnsentInEditor(action, outcome.unsent.map { action.attachments[it].attachmentId }.toSet(), outcome.captionSent)
                     outcome is MomentShareOutcome.Shared || outcome is MomentShareOutcome.Partial -> closeSharedEditor(action)
                 }
                 sendEvent(outcome.event())
@@ -693,13 +699,17 @@ internal class MessageActionsHandler(
         if (closed && messageInputTextState.toMessageMarkdown() == action.description) clearComposerDraft(action.conversationId)
     }
 
-    // The new photos failed while some marks went: the editor keeps what went nowhere, and the caption, to try again.
-    private fun keepUnsentInEditor(action: ConversationListUiAction.ShareMoment, unsentIds: Set<Uuid>) =
+    // The new photos failed while some marks went: the editor keeps what went nowhere, and the caption unless a mark took it.
+    private fun keepUnsentInEditor(action: ConversationListUiAction.ShareMoment, unsentIds: Set<Uuid>, captionSent: Boolean) {
+        var kept = false
         messagesUiState.update { state ->
             val editor = state.fullScreenOverlay as? FullScreenOverlay.AttachmentData
-            if (editor == null || !state.isEditorOf(action)) state
+            kept = editor != null && state.isEditorOf(action)
+            if (!kept || editor == null) state
             else state.copy(fullScreenOverlay = editor.copy(attachments = editor.attachments.filter { it.attachmentId in unsentIds }))
         }
+        if (kept && captionSent && messageInputTextState.toMessageMarkdown() == action.description) clearComposerDraft(action.conversationId)
+    }
 
     private fun MessageListUiState.isEditorOf(action: ConversationListUiAction.ShareMoment): Boolean {
         val editor = fullScreenOverlay as? FullScreenOverlay.AttachmentData ?: return false

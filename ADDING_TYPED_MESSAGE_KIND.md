@@ -673,7 +673,8 @@ conversation shows a "Moment" chip in its tool row, after the quality chip, off 
   `ConversationMoments` are looked at, so a match beyond the loaded window is sent as a copy.
 - **Order and outcome.** Video posters are made first, as for any send. The shared part is built
   and sent first, then the marks, each on its own; `MomentMarkHandler.markForShare` plans each mark
-  against the moments the share read and says whether it was sent, already a moment, busy (a mark
+  against the moments held then (those the share read, if the chat has switched since) and says
+  whether it was sent, already a moment, busy (a mark
   or remove of that message is running) or unchecked (the moments weren't read); busy and unchecked
   count as failed. The caption
   goes with the shared part, else with the first mark sent. The outcome is shared, already a
@@ -682,13 +683,16 @@ conversation shows a "Moment" chip in its tool row, after the quality chip, off 
 - **Work in progress.** While a share runs (`MessageListUiState.sharingMomentIn`, the conversation,
   set before the work and cleared in a `finally`), that conversation's editor stays open: Send shows
   a spinner described as "Sharing…" and is disabled for as long as the share runs, and the caption,
-  quality chip, Moment chip, add-more and item removal are disabled. A second share in that
-  conversation is ignored. The
+  quality chip, Moment chip, add-more, item removal, crop, draw, trim and the sticker toggle are
+  disabled, and anything that would change the set there (a drop, a paste, an edit) is ignored
+  (`changesEditorSetOf`). A second share in that conversation is ignored. My shared moment counts
+  as mine while it is still sending, and the moments held take its hashes as soon as it is queued
+  (`ConversationMoments.withShared`). The
   message placeholder isn't used: it draws a message bubble, and a moment is a status line. A share
   in another conversation runs on its own (`sharingMomentIn` is a set). When everything went, or
   the new photos went and only some marks failed, the editor that shared closes and the caption
   clears if it is still the one sent. When marks went but the new photos failed, that editor stays
-  open holding only the items that went nowhere, caption kept. Already a moment or failed leaves
+  open holding only the items that went nowhere, caption kept unless a mark carried it. Already a moment or failed leaves
   both, to try again.
 
 `ConversationMoments` (my sent marks by the message they mark, and the stream's media keys) is

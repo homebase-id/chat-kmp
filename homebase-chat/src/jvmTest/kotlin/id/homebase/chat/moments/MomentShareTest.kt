@@ -19,6 +19,8 @@ import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.chat.services.ChatMessageSenderServiceTestFixture
 import id.homebase.chat.services.builder.AttachmentInput
 import kotlinx.coroutines.runBlocking
+import id.homebase.chat.conversationlist.ConversationListUiAction
+import id.homebase.chat.conversationlist.changesEditorSetOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.assertNull
 import id.homebase.api.client.drives.files.ThumbnailDescriptor
@@ -220,6 +222,17 @@ class MomentShareTest {
     }
 
     @Test
+    fun onlyEditorSetChanges_areHeldWhileSharing() {
+        val id = Uuid.random()
+        assertEquals(id, ConversationListUiAction.UnAttachFile(id, Uuid.random()).changesEditorSetOf())
+        assertEquals(id, ConversationListUiAction.AttachPlatformFile(id, emptyList()).changesEditorSetOf())
+        assertEquals(id, ConversationListUiAction.ApplyTrimResult(id, Uuid.random(), 0, 1).changesEditorSetOf())
+        assertEquals(id, ConversationListUiAction.ToggleStickerAttachment(id, Uuid.random()).changesEditorSetOf())
+        assertEquals(id, ConversationListUiAction.RequestCropAttachment(id, Uuid.random()).changesEditorSetOf())
+        assertNull(ConversationListUiAction.SetSendQuality(SendQuality.Standard).changesEditorSetOf())
+    }
+
+    @Test
     fun aPictureThatDoesntLookAlike_isShared() {
         val annas = message(anna, mapOf("chat_web0" to hashA, "chat_web1" to hashB))
         assertEquals(
@@ -374,6 +387,7 @@ class MomentShareTest {
             val partial = assertIs<MomentShareOutcome.Partial>(outcome)
             assertEquals(MomentSharePart.Share, partial.failed)
             assertEquals(listOf(0), partial.unsent)
+            assertTrue(partial.captionSent)
             assertEquals(listOf<String?>("Temple at dawn"), order)
         }
     }

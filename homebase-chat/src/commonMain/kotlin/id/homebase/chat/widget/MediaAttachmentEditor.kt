@@ -554,6 +554,7 @@ fun MediaAttachmentEditor(
                         playheadByAtt[attId] = ms
                         seekRequestByAtt[attId] = ms
                     },
+                    enabled = editingEnabled,
                 )
             }
         }
@@ -801,7 +802,7 @@ fun MediaAttachmentEditor(
                     // Same height and connected shapes as the send options, so the row reads as one toolbar.
                     Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
                         toolButtons.forEachIndexed { index, tool ->
-                            ConnectedToolButton(tool, connectedButtonShapes(index, toolButtons.size))
+                            ConnectedToolButton(tool, connectedButtonShapes(index, toolButtons.size), editingEnabled)
                         }
                     }
                 }
@@ -850,9 +851,10 @@ private class EditorTool(val icon: ImageVector, val label: StringResource, val o
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ConnectedToolButton(tool: EditorTool, shapes: ToggleButtonShapes) {
+private fun ConnectedToolButton(tool: EditorTool, shapes: ToggleButtonShapes, enabled: Boolean = true) {
     FilledTonalIconButton(
         onClick = tool.onClick,
+        enabled = enabled,
         shapes = IconButtonShapes(shape = shapes.shape, pressedShape = shapes.pressedShape),
         colors = IconButtonDefaults.filledTonalIconButtonColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,

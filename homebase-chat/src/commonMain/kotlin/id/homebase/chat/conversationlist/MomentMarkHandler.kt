@@ -55,10 +55,14 @@ internal class MomentMarkHandler(
             }
         }
 
-    /** A moment share's mark, planned against the [moments] the share read; a message being marked or removed is Busy. */
-    suspend fun markForShare(pointer: MomentPointer, description: String?, moments: ConversationMoments?): MomentMarkResult {
+    /**
+     * A moment share's mark, planned against the moments held now, or [captured] by the share when the chat has
+     * switched since; a message being marked or removed is Busy.
+     */
+    suspend fun markForShare(pointer: MomentPointer, description: String?, captured: ConversationMoments?): MomentMarkResult {
         if (!claim(pointer.target.id)) return MomentMarkResult.Busy
         try {
+            val moments = messagesUiState.value.moments?.takeIf { it.conversationId == pointer.target.conversationId } ?: captured
             return when (val plan = planMomentMark(pointer.target, pointer.payloadKeys, moments?.mediaKeys)) {
                 MomentMarkPlan.NotLoaded -> MomentMarkResult.NotLoaded
                 MomentMarkPlan.AlreadyMoment -> MomentMarkResult.AlreadyMoment

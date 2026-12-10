@@ -55,8 +55,13 @@ sealed interface MomentShareOutcome {
     data object Shared : MomentShareOutcome
     /** Nothing was sent: every item already was a moment here. */
     data object AlreadyMoment : MomentShareOutcome
-    /** Some of it went; [failed] didn't, and [unsent] are the picks that went nowhere. */
-    data class Partial(val failed: MomentSharePart, val error: Throwable, val unsent: List<Int>) : MomentShareOutcome
+    /** Some of it went; [failed] didn't, [unsent] are the picks that went nowhere, and [captionSent] the caption went with a mark. */
+    data class Partial(
+        val failed: MomentSharePart,
+        val error: Throwable,
+        val unsent: List<Int>,
+        val captionSent: Boolean,
+    ) : MomentShareOutcome
     data class Failed(val error: Throwable) : MomentShareOutcome
 }
 
@@ -85,6 +90,7 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
     quality: SendQuality,
     mark: suspend (pointer: MomentPointer, description: String?) -> MomentMarkResult,
     samePicture: suspend (pickIndex: Int, payload: PayloadDescriptor) -> Boolean,
+    onShared: (sourceHashes: Set<Uuid>) -> Unit = {},
     sentAt: UnixTimeUtc = UnixTimeUtc.now(),
 ): MomentShareOutcome {
     require(picks.size == attachments.size) { "one pick per attachment" }
@@ -104,6 +110,7 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
                 quality = quality,
             )
             captioned = true
+            onShared(plan.share.mapNotNullTo(HashSet()) { hashes[it] })
         }
     }
     val unsent = if (shareError != null) plan.share.toMutableList() else mutableListOf()
@@ -129,7 +136,10 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
         error == null -> if (anyShared || marked) MomentShareOutcome.Shared else MomentShareOutcome.AlreadyMoment
         !anyShared && !marked -> MomentShareOutcome.Failed(error)
         else -> MomentShareOutcome.Partial(
-            if (shareError != null) MomentSharePart.Share else MomentSharePart.Marks, error, unsent.sorted(),
+            failed = if (shareError != null) MomentSharePart.Share else MomentSharePart.Marks,
+            error = error,
+            unsent = unsent.sorted(),
+            captionSent = captioned,
         )
     }
 }
