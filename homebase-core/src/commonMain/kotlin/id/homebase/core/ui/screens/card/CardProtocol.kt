@@ -33,6 +33,24 @@ object CardDesign {
         LINKS -> 0xFF1B1F24
         else -> 0xFFFFFFFF
     }.toInt()
+
+    /** The preset's ground, ink, surface and surface ink as `#RRGGBB`; Poster's translucent surface is flattened onto its ground. */
+    fun presetColours(design: String): CardPalette = CardPalette(
+        ground = argbToHex(baseArgb(design)),
+        ink = argbToHex(inkArgb(design)),
+        surface = when (design) {
+            POSTER -> "#53504C"
+            DOSSIER -> "#22262E"
+            else -> "#FFFFFF"
+        },
+        surfaceInk = when (design) {
+            POSTER -> "#F4F0EA"
+            COLLAGE -> "#3A2E22"
+            DOSSIER -> "#E9ECF1"
+            LINKS -> "#1B1F24"
+            else -> "#16304F"
+        },
+    )
 }
 
 @Serializable

@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.card
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,7 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import id.homebase.resources.MR
+import id.homebase.resources.profile_card_colours_custom_edit
 import id.homebase.resources.profile_card_style_custom
 import id.homebase.resources.profile_card_style_espresso
 import id.homebase.resources.profile_card_style_linen
@@ -49,6 +55,9 @@ private val STYLE_LABEL_GAP = 4.dp
 private val STYLE_LABEL_LINE = 16.dp
 private val STYLE_SPACING = 8.dp
 private val STYLE_ROW_INSET = 12.dp
+private val STYLE_BADGE_INSET = 4.dp
+private val STYLE_BADGE_PADDING = 3.dp
+private val STYLE_BADGE_ICON = 14.dp
 
 internal fun styleRowHeight(fontScale: Float): Dp =
     (STYLE_RING_GAP * 2 + STYLE_THUMB_HEIGHT + STYLE_LABEL_GAP + STYLE_LABEL_LINE * fontScale)
@@ -62,9 +71,13 @@ internal fun CardStyleRow(
     enabled: Boolean,
     onStyle: (ResolvedCardStyle) -> Unit,
     custom: ResolvedCardStyle? = null,
+    onCustom: () -> Unit = {},
 ) {
-    val tiles = listOfNotNull(custom) + styles
-    val selectedId = remember(custom, styles, overrides) { custom?.id ?: styles.firstOrNull { it.matches(overrides) }?.id }
+    val matched = remember(styles, overrides) { styles.firstOrNull { it.matches(overrides) } }
+    // Always offered: on a preset it shows that preset's colours, as the starting point for the owner's own.
+    val customTile = custom ?: (matched ?: styles.first()).copy(id = CUSTOM_STYLE_ID, preset = null)
+    val tiles = listOf(customTile) + styles
+    val selectedId = if (custom != null) CUSTOM_STYLE_ID else matched?.id
     val labels = tiles.map { stringResource(styleLabel(it, design)) }
     val labelStyle = MaterialTheme.typography.labelMedium
     val measurer = rememberTextMeasurer()
@@ -87,7 +100,7 @@ internal fun CardStyleRow(
                 selected = style.id == selectedId,
                 enabled = enabled,
                 width = widths[i],
-                onClick = { if (style.id != CUSTOM_STYLE_ID) onStyle(style) },
+                onClick = { if (style.id == CUSTOM_STYLE_ID) onCustom() else onStyle(style) },
             )
         }
     }
@@ -136,6 +149,19 @@ private fun StyleTile(
                     .clip(shape)
                     .border(1.dp, colors.outlineVariant, shape),
             )
+            if (style.id == CUSTOM_STYLE_ID) {
+                Icon(
+                    imageVector = Icons.Outlined.Palette,
+                    contentDescription = stringResource(MR.string.profile_card_colours_custom_edit),
+                    tint = colors.onPrimaryContainer,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(STYLE_BADGE_INSET)
+                        .background(colors.primaryContainer, CircleShape)
+                        .padding(STYLE_BADGE_PADDING)
+                        .size(STYLE_BADGE_ICON),
+                )
+            }
         }
         Text(
             text = label,
