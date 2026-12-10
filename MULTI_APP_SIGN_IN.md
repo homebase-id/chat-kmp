@@ -80,7 +80,7 @@ Apart from Stickers, no app holds an app permission on another app's drive. Data
 - **Token.** One key pair and one exchange for the whole sign-in. The token response keeps its fields for the app signing in and adds `apps`, in the order asked: each app's own token and shared secret, locked with the exchange secret under their own IVs, and its own zero-knowledge key sealed to the sign-in's key pair. Or an error instead: `app-not-registered` (also uninstalled), `app-revoked`, `zk-app-key-missing` or `server-error`.
 - **Partial success.** The app signing in never fails because of another; each app's error is its own.
 - **One client per app,** listed under that app in the owner console and revoked on its own. Renewing one app later is a plain sign-in for it.
-- **Consent is bound to the sign-in's key pair and the apps it names** (odin-core #2305), so no other sign-in can ride on a consent.
+- **Consent is bound to the sign-in's key pair** (odin-core #2305) **and to the apps it names** (#2306), so no other sign-in can ride on a consent.
 - **Compatibility.** A server without #2306 ignores `also_apps` and answers no `apps`; the client then treats every other app as unavailable (Drive falls back to its own sign-in). Released clients don't send it.
 
 **In chat-kmp:** an `AppSession` per app (token, shared secret, its zero-knowledge key) in one keychain entry, restored with the app's own session at every start, background ones included, and forgotten at sign-out. A refused app forgets its session; a server error keeps the old one. Every sign-in and sign-in-again names Drive (`filesync`) and Location. Chat's own sign-in and storage are unchanged.
