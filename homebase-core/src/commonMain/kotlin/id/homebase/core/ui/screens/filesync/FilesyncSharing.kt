@@ -218,7 +218,8 @@ class FilesyncSharing(
             asFilesync.getCirclesWithMembers()
             return false
         } catch (refused: UnauthorizedException) {
-            signOut(probed)
+            FilesyncSession.session.refused(probed)
+            forgetKeys()
             return true
         } catch (c: CancellationException) {
             throw c
@@ -227,9 +228,8 @@ class FilesyncSharing(
         }
     }
 
-    /** Signs this device out of Filesync and drops every circle key that sign-in unlocked: at logout, or once refused. */
-    suspend fun signOut(refused: ApiCredentials? = null) {
-        FilesyncSession.session.refused(refused ?: FilesyncSession.session.credentials.getActiveCredentials())
+    /** Drops every circle key Filesync's sign-in unlocked: at sign-out, whose own step forgets the sign-in. */
+    suspend fun forgetKeys() {
         keys.withLock {
             ownKeys.clear()
             memberKeys.clear()

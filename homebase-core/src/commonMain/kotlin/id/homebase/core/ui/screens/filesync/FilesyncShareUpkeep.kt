@@ -30,7 +30,7 @@ class FilesyncShareUpkeep(
             eventBus.events.collect {
                 if (it !is BackendEvent.SessionEnded) return@collect
                 lastRun = null
-                sharing.signOut()
+                sharing.forgetKeys()
             }
         }
     }

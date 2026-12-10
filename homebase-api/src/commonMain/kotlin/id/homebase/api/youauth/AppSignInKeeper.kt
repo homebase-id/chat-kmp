@@ -47,13 +47,14 @@ class AppSignInKeeper(
             is SecureRead.Found -> decode(read.value)
             SecureRead.Missing -> null
         }
-        if (stored != null && stored.identity != identity) goneSignIns(stored, null).forEach(deleteLater)
         val signIns = stored?.takeIf { it.identity == identity } ?: run {
             val old = readOld(identity)
             // Saved even when empty, so the next start reads one entry.
             AppSignIns(identity, old.orEmpty()).also {
                 save(it)
                 if (old != null) removeOld()
+                // Another identity's, left by a sign-out that didn't finish.
+                goneSignIns(stored, null).forEach(deleteLater)
             }
         }
         show(signIns)
@@ -93,9 +94,7 @@ class AppSignInKeeper(
         val old = readNow() ?: return@withLock
         val name = app.clientId.lowercase()
         if (old.apps[name]?.token != refused) return@withLock
-        val new = old.copy(apps = old.apps - name)
-        save(new)
-        app.show(new)
+        save(old.copy(apps = old.apps - name))
     }
 
     // Throws when it can't be read now, so nothing is written over it.

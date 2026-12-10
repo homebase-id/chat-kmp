@@ -68,6 +68,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -1090,13 +1091,15 @@ class FilesyncSharingTest {
     }
 
     @Test
-    fun loggingOutSignsFilesyncOutAndForgetsTheCircleKeys() = runTest {
+    fun loggingOutForgetsTheCircleKeys() = runTest {
         val events = EventBus()
         FilesyncShareUpkeep(sharing, MutableStateFlow(false), events, backgroundScope)
         sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null)
 
+        // The sign-out's own step signs Filesync out; its end forgets the keys that sign-in unlocked.
+        FilesyncSession.session.show(null)
         events.emit(BackendEvent.SessionEnded)
-        withContext(Dispatchers.Default) { withTimeout(5_000) { while (FilesyncSession.session.signedIn) delay(10) } }
+        advanceUntilIdle()
         signIn()
         sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null)
 

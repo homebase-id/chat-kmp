@@ -74,7 +74,8 @@ class AppSession(val clientId: String) {
     suspend fun refused(token: ApiCredentials?) {
         val refused = token?.clientAccessToken ?: return
         if (credentials.getActiveCredentials()?.clientAccessToken != refused) return
-        dropStored?.invoke(refused) ?: show(null)
+        show(null)
+        dropStored?.invoke(refused)
     }
 }
 

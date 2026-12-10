@@ -125,6 +125,15 @@ class AppSignInKeeperTest {
     }
 
     @Test
+    fun aRefusalSignsTheAppOutHereEvenWhenTheSnapshotCantBeReached() = runTest {
+        keep(AppSignIns(frodo, mapOf("filesync" to signIn("drive"))))
+        keeper.load(frodo)
+        store.locked = true
+        drive.refused(drive.credentials.getActiveCredentials())
+        assertFalse(drive.signedIn)
+    }
+
+    @Test
     fun aRefusalOfAnOlderTokenLeavesTheNewOne() = runTest {
         keep(AppSignIns(frodo, mapOf("filesync" to signIn("old-drive"))))
         keeper.load(frodo)

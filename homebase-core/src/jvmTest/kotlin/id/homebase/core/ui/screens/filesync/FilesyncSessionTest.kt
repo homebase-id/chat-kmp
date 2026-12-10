@@ -30,6 +30,17 @@ class FilesyncSessionTest {
     }
 
     @Test
+    fun anEntryThatCantBeReadYetIsNotTakenForMissing() {
+        keptTheOldWay(frodo.domainName)
+        FilesyncSession.oldStore = object : id.homebase.api.storage.KeyValueStore by MemoryStore(stored) {
+            override fun read(key: String) =
+                if (key == "filesync_session_shared_secret") id.homebase.api.storage.SecureRead.Unavailable(IllegalStateException("locked"))
+                else MemoryStore(stored).read(key)
+        }
+        kotlin.test.assertFailsWith<IllegalStateException> { FilesyncSession.readOld(frodo) }
+    }
+
+    @Test
     fun anotherIdentitysIsNotTaken() {
         keptTheOldWay("sam.dotyou.cloud")
         assertEquals(emptyMap(), FilesyncSession.readOld(frodo))

@@ -416,16 +416,21 @@ class YouAuthFlowManager(
         val replaced = if (authCodeFlowState.again) credentialsManager.getActiveCredentials() else null
         if (authCodeFlowState.again && !signInAgainStillWanted(authCodeFlowState.identity, replaced)) {
             Logger.i(tag = TAG) { "Dropping a sign-in again: ${authCodeFlowState.identity} is no longer signed in" }
-            deleteClientLater(apiCredentials)
-            result.apps.mapNotNull { it.signIn }.forEach { deleteClientLater(it.credentials(result.identity)) }
+            result.allTokens().forEach(::deleteClientLater)
             return false
         }
-        result.zkAppKey?.let(ZkKeyStore::saveAppKey)
-        CredentialStorage.saveCredentials(
-            identity = result.identity,
-            clientAuthToken = result.clientAuthToken,
-            sharedSecret = Base64.decode(result.sharedSecret)
-        )
+        try {
+            result.zkAppKey?.let(ZkKeyStore::saveAppKey)
+            CredentialStorage.saveCredentials(
+                identity = result.identity,
+                clientAuthToken = result.clientAuthToken,
+                sharedSecret = Base64.decode(result.sharedSecret)
+            )
+        } catch (e: Exception) {
+            // Not kept, so not left registered either.
+            result.allTokens().forEach(::deleteClientLater)
+            throw e
+        }
         // Before the credentials: what starts on them may already look for the other apps' sign-ins.
         appSignIns.replace(result.identity, result.apps)
         credentialsManager.setActiveCredentials(apiCredentials)
@@ -613,6 +618,9 @@ internal suspend fun stepOrLog(name: String, step: suspend () -> Unit) {
         Logger.e(throwable = e, tag = "YouAuth") { "Step '$name' failed — continuing" }
     }
 }
+
+private fun AuthResult.allTokens(): List<ApiCredentials> =
+    listOf(ApiCredentials.create(identity, clientAuthToken, SecureByteArray(sharedSecret))) + apps.mapNotNull { it.signIn?.credentials(identity) }
 
 data class SignInAgainResult(val signInId: String, val signedIn: Boolean)
 
