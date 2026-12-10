@@ -10,8 +10,9 @@ import kotlin.uuid.Uuid
 
 /**
  * Where the Moments viewer (feed, detail pager, comments, reactions) reads its moments from and
- * sends its actions to. The viewer renders whatever this source holds and never reaches past it
- * to a drive, so one set of screens can show the Moments tab or another collection of moments.
+ * sends its actions to, so one set of screens can show the Moments tab or another collection of
+ * moments. Adding recipients, transfer history and exporting a video still reach the moments
+ * drive directly: a viewer fed by another source doesn't offer them.
  *
  * Contract every implementation keeps:
  * - [feed] holds every moment the source currently has, in no particular order (screens sort by
