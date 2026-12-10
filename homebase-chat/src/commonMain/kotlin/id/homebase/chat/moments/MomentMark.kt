@@ -1,5 +1,6 @@
 package id.homebase.chat.moments
 
+import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatProtocol
@@ -20,6 +21,8 @@ data class ConversationMoments(
     val mine: Map<Uuid, List<MyMark>> = emptyMap(),
     /** The [mediaKeys] my own moments hold, shared or marked, my marks still sending included. */
     val myMediaKeys: Set<Any> = emptySet(),
+    /** By source hash, the payload someone else's moment shows for it. */
+    val othersMedia: Map<Uuid, PayloadDescriptor> = emptyMap(),
 ) {
     /** A mark still sending blocks a duplicate but isn't mine to remove yet. Null [keys]: the whole set. */
     fun withMark(target: MessageUiModel, keys: List<String>?): ConversationMoments {
@@ -56,7 +59,10 @@ internal fun conversationMoments(
         conversationId = conversationId,
         mediaKeys = resolved.flatMapTo(HashSet()) { it.mediaKeys() },
         mine = mine,
-        myMediaKeys = resolved.filter { it.sharedBy == null || it.sharedBy == self }.flatMapTo(HashSet()) { it.mediaKeys() },
+        myMediaKeys = resolved.filter { it.isMine(self) }.flatMapTo(HashSet()) { it.mediaKeys() },
+        othersMedia = resolved.filterNot { it.isMine(self) }
+            .flatMap { moment -> moment.payloads.mapNotNull { p -> moment.sourceHashes[p.key]?.let { it to p } } }
+            .toMap(),
     )
     return moments
         .filter { !it.isOnServer && it.isPendingSend && !it.isDeleted && it.isFromActiveUser(self) }
@@ -66,6 +72,8 @@ internal fun conversationMoments(
             acc.withMark(target, descriptor.keys)
         }
 }
+
+private fun ChatMoment.isMine(self: OdinId?) = sharedBy == null || sharedBy == self
 
 sealed interface MomentMenuEntry {
     data object Mark : MomentMenuEntry

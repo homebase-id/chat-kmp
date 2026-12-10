@@ -90,6 +90,7 @@ class MomentMarkTest {
         val held = moments(listOf(annasShare, myMark), mapOf(annasPhotos.id to annasPhotos))
         assertEquals(setOf<Any>(hashA, hashB), held.mediaKeys)
         assertEquals(setOf<Any>(hashB), held.myMediaKeys)
+        assertEquals(setOf(hashA), held.othersMedia.keys)
         assertEquals(setOf<Any>(hashA), moments(listOf(shared(null)), emptyMap()).myMediaKeys)
     }
 

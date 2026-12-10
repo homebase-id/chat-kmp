@@ -185,8 +185,8 @@ data class MessageListUiState(
     val moments: ConversationMoments? = null,
     /** Messages whose mark or remove is running. */
     val momentsBusy: Set<Uuid> = emptySet(),
-    /** The conversation whose editor is sharing a moment; a second share is ignored until it ends. */
-    val sharingMomentIn: Uuid? = null,
+    /** The conversations whose editor is sharing a moment; a second share in one is ignored until it ends. */
+    val sharingMomentIn: Set<Uuid> = emptySet(),
 )
 
 /**

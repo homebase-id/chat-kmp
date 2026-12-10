@@ -129,7 +129,7 @@ class MomentShareTest {
     fun anItemSomeoneElseSent_becomesAMarkOfThatPayload_theRestAreShared() {
         val annas = message(anna, mapOf("chat_web0" to hashC, "chat_web1" to hashB))
         assertEquals(
-            MomentSharePlan(listOf(0), listOf(MomentPointer(annas, listOf("chat_web1")))),
+            MomentSharePlan(listOf(0), listOf(MomentPointer(annas, listOf("chat_web1"), listOf(1)))),
             plan(listOf(hashA, hashB), listOf(annas)),
         )
     }
@@ -141,7 +141,7 @@ class MomentShareTest {
         assertEquals(
             MomentSharePlan(
                 emptyList(),
-                listOf(MomentPointer(annas, listOf("chat_web1", "chat_web0")), MomentPointer(bens, listOf("chat_web0"))),
+                listOf(MomentPointer(annas, listOf("chat_web1", "chat_web0"), listOf(0, 2)), MomentPointer(bens, listOf("chat_web0"), listOf(1))),
             ),
             plan(listOf(hashB, hashC, hashA), listOf(annas, bens)),
         )
@@ -152,7 +152,7 @@ class MomentShareTest {
         val annas = message(anna, mapOf("chat_web0" to hashA))
         assertEquals(MomentSharePlan(listOf(0, 1), emptyList()), plan(listOf(null, null), listOf(annas)))
         assertEquals(
-            MomentSharePlan(listOf(0), listOf(MomentPointer(annas, listOf("chat_web0")))),
+            MomentSharePlan(listOf(0), listOf(MomentPointer(annas, listOf("chat_web0"), listOf(1)))),
             plan(listOf(null, hashA), listOf(annas)),
         )
     }
@@ -188,7 +188,7 @@ class MomentShareTest {
     fun alreadyInTheStream_isLeftOut_whenVerifiedOrMine() {
         val annas = message(anna, mapOf("chat_web0" to hashA, "chat_web1" to hashB))
         assertEquals(
-            MomentSharePlan(emptyList(), listOf(MomentPointer(annas, listOf("chat_web1")))),
+            MomentSharePlan(emptyList(), listOf(MomentPointer(annas, listOf("chat_web1"), listOf(1)))),
             plan(listOf(hashA, hashB), listOf(annas), stream = setOf(hashA)),
         )
         assertEquals(MomentSharePlan(emptyList(), emptyList()), plan(listOf(hashA), listOf(annas), stream = setOf(hashA)))
@@ -206,10 +206,24 @@ class MomentShareTest {
     }
 
     @Test
+    fun aHashOnlySomeoneElsesMomentHolds_isLeftOutOnlyWhenItLooksAlike() {
+        val held = ConversationMoments(conversation, mediaKeys = setOf(hashC), othersMedia = mapOf(hashC to photo("chat_web0")))
+        fun planWith(same: Boolean) = runBlocking {
+            planMomentShare(listOf(pick(hashC), pick(hashB)), conversation, emptyList(), held, me) { _, _ -> same }
+        }
+        assertEquals(MomentSharePlan(listOf(1), emptyList()), planWith(true))
+        assertEquals(MomentSharePlan(listOf(0, 1), emptyList()), planWith(false))
+        val otherShape = runBlocking {
+            planMomentShare(listOf(pick(hashC, size = ImageSize(1200, 1600))), conversation, emptyList(), held, me) { _, _ -> true }
+        }
+        assertEquals(listOf(0), otherShape.share)
+    }
+
+    @Test
     fun aPictureThatDoesntLookAlike_isShared() {
         val annas = message(anna, mapOf("chat_web0" to hashA, "chat_web1" to hashB))
         assertEquals(
-            MomentSharePlan(listOf(0), listOf(MomentPointer(annas, listOf("chat_web1")))),
+            MomentSharePlan(listOf(0), listOf(MomentPointer(annas, listOf("chat_web1"), listOf(1)))),
             planPicks(listOf(pick(hashA), pick(hashB)), listOf(annas), samePicture = { index, _ -> index == 1 }),
         )
     }
@@ -284,13 +298,13 @@ class MomentShareTest {
         val later = message(ben, mapOf("chat_web0" to hashA), created = noon + 5.minutes)
         val earlier = message(anna, mapOf("chat_web0" to hashA))
         val earliestDisagrees = message(anna, mapOf("chat_web0" to hashA), created = noon - 5.minutes, payloads = listOf(photo("chat_web0", 900, 1200)))
-        assertEquals(listOf(MomentPointer(earlier, listOf("chat_web0"))), plan(listOf(hashA), listOf(later, earlier, earliestDisagrees)).marks)
+        assertEquals(listOf(MomentPointer(earlier, listOf("chat_web0"), listOf(0))), plan(listOf(hashA), listOf(later, earlier, earliestDisagrees)).marks)
     }
 
     @Test
     fun theSamePickTwice_marksThePayloadOnce() {
         val annas = message(anna, mapOf("chat_web0" to hashA, "chat_web1" to hashB))
-        assertEquals(listOf(MomentPointer(annas, listOf("chat_web0"))), plan(listOf(hashA, hashA), listOf(annas)).marks)
+        assertEquals(listOf(MomentPointer(annas, listOf("chat_web0"), listOf(0, 1))), plan(listOf(hashA, hashA), listOf(annas)).marks)
     }
 
     private val fileOps = JvmFileOperationsProvider()
@@ -303,7 +317,7 @@ class MomentShareTest {
     private suspend fun ChatMessageSenderService.shareOrMark(
         attachments: List<AttachmentInput>,
         loaded: List<MessageUiModel>,
-        mark: suspend (MomentPointer, String?) -> Boolean,
+        mark: suspend (MomentPointer, String?) -> MomentMarkResult,
     ) = shareOrMarkMoment(
         conversationId = conversation,
         description = "Temple at dawn",
@@ -328,7 +342,7 @@ class MomentShareTest {
             val bens = message(ben, mapOf("chat_web0" to hashOf(two)))
             val sent = mutableListOf<Pair<Uuid, String?>>()
             val outcome = service.shareOrMark(listOf(picked(one), picked(two)), listOf(annas, bens)) { pointer, description ->
-                (pointer.target != annas).also { if (it) sent += pointer.target.id to description }
+                if (pointer.target == annas) MomentMarkResult.AlreadyMoment else MomentMarkResult.Sent.also { sent += pointer.target.id to description }
             }
             assertEquals(MomentShareOutcome.Shared, outcome)
             assertEquals(listOf<Pair<Uuid, String?>>(bens.id to "Temple at dawn"), sent)
@@ -341,7 +355,7 @@ class MomentShareTest {
         ChatMessageSenderServiceTestFixture().use { fixture ->
             val service = fixture.build(scope = this)
             val one = byteArrayOf(1, 2, 3)
-            val outcome = service.shareOrMark(listOf(picked(one)), listOf(message(anna, mapOf("chat_web0" to hashOf(one))))) { _, _ -> false }
+            val outcome = service.shareOrMark(listOf(picked(one)), listOf(message(anna, mapOf("chat_web0" to hashOf(one))))) { _, _ -> MomentMarkResult.AlreadyMoment }
             assertEquals(MomentShareOutcome.AlreadyMoment, outcome)
         }
     }
@@ -355,10 +369,11 @@ class MomentShareTest {
             val order = mutableListOf<String?>()
             val outcome = service.shareOrMark(listOf(picked(byteArrayOf(9, 9, 9)), picked(one)), listOf(annas)) { _, description ->
                 order += description
-                true
+                MomentMarkResult.Sent
             }
             val partial = assertIs<MomentShareOutcome.Partial>(outcome)
             assertEquals(MomentSharePart.Share, partial.failed)
+            assertEquals(listOf(0), partial.unsent)
             assertEquals(listOf<String?>("Temple at dawn"), order)
         }
     }
@@ -374,12 +389,17 @@ class MomentShareTest {
             val tried = mutableListOf<Uuid>()
             val outcome = service.shareOrMark(listOf(picked(one), picked(two)), listOf(annas, bens)) { pointer, _ ->
                 tried += pointer.target.id
-                if (pointer.target == annas) error("offline") else true
+                if (pointer.target == annas) error("offline") else MomentMarkResult.Sent
             }
             assertEquals(MomentSharePart.Marks, assertIs<MomentShareOutcome.Partial>(outcome).failed)
             assertEquals(listOf(annas.id, bens.id), tried)
             val failed = service.shareOrMark(listOf(picked(one)), listOf(annas)) { _, _ -> error("offline") }
             assertIs<MomentShareOutcome.Failed>(failed)
+            assertEquals(listOf(0), assertIs<MomentShareOutcome.Partial>(outcome).unsent)
+            for (result in listOf(MomentMarkResult.Busy, MomentMarkResult.NotLoaded)) {
+                val notSent = service.shareOrMark(listOf(picked(one)), listOf(annas)) { _, _ -> result }
+                assertEquals(result, assertIs<MomentMarkNotSent>(assertIs<MomentShareOutcome.Failed>(notSent).error).result)
+            }
         }
     }
 

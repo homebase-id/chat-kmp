@@ -47,7 +47,7 @@ data class MomentPick(
 )
 
 /** A mark of [target]'s [payloadKeys] (null: all its photos and videos). */
-data class MomentPointer(val target: MessageUiModel, val payloadKeys: List<String>?)
+data class MomentPointer(val target: MessageUiModel, val payloadKeys: List<String>?, val pickIndices: List<Int> = emptyList())
 
 /** [share]: the picked items' indices that go in the shared moment; [marks]: those already in the chat from someone else. */
 data class MomentSharePlan(val share: List<Int>, val marks: List<MomentPointer>)
@@ -57,8 +57,8 @@ private data class Owner(val message: MessageUiModel, val payload: PayloadDescri
 /**
  * Splits [picks]: an unedited one whose hash a photo or video of a [loaded] message of [conversationId] from someone
  * else carries, whose kind, shape and length agree with that payload and which [samePicture] confirms, becomes a mark
- * of it per [planMomentMark]; another unedited one my own moments already hold is left out; the rest are shared.
- * Before [moments] are read, everything is shared.
+ * of it per [planMomentMark]; another unedited one my own moments already hold, or someone else's moment holds and
+ * the same checks confirm, is left out; the rest are shared. Before [moments] are read, everything is shared.
  */
 internal suspend fun planMomentShare(
     picks: List<MomentPick>,
@@ -86,17 +86,23 @@ internal suspend fun planMomentShare(
     val picksByMessage = LinkedHashMap<Uuid, MutableList<IndexedValue<Owner>>>()
     picks.forEachIndexed { index, pick ->
         val hash = pick.hash?.takeUnless { pick.edited }
-        val owner = hash?.let(owners::get)?.firstOrNull { pick.agreesWith(it.payload) && samePicture(index, it.payload) }
+        suspend fun confirms(payload: PayloadDescriptor) = pick.agreesWith(payload) && samePicture(index, payload)
+        val owner = hash?.let(owners::get)?.firstOrNull { confirms(it.payload) }
         when {
             owner != null -> picksByMessage.getOrPut(owner.message.id, ::mutableListOf) += IndexedValue(index, owner)
-            hash != null && hash in moments.myMediaKeys -> Unit
+            hash == null -> share += index
+            hash in moments.myMediaKeys -> Unit
+            moments.othersMedia[hash]?.let { confirms(it) } == true -> Unit
             else -> share += index
         }
     }
     val marks = picksByMessage.values.mapNotNull { matched ->
         val target = matched.first().value.message
         val keys = matched.mapTo(LinkedHashSet()) { it.value.payload.key }.toList()
-        (planMomentMark(target, keys, moments.mediaKeys) as? MomentMarkPlan.Send)?.let { MomentPointer(target, it.payloadKeys) }
+        (planMomentMark(target, keys, moments.mediaKeys) as? MomentMarkPlan.Send)?.let { plan ->
+            val sent = plan.payloadKeys.orEmpty()
+            MomentPointer(target, plan.payloadKeys, matched.filter { it.value.payload.key in sent }.map { it.index })
+        }
     }
     return MomentSharePlan(share, marks)
 }
@@ -127,8 +133,8 @@ internal fun MomentPick.agreesWith(payload: PayloadDescriptor): Boolean {
 
 /**
  * Whether [picture] (a pick's encoded bytes, or a video's poster) shows what [preview], a payload's inline preview,
- * shows: the pick rendered upright at the preview's size, by mean absolute difference per channel. A forged hash
- * can't make someone else's photo pass for mine.
+ * shows: the pick rendered upright at the preview's size, by mean absolute difference per channel. The preview is
+ * the sender's to write, so this catches a mistaken match, not a deliberate one.
  */
 internal suspend fun looksLike(picture: ByteArray, preview: ThumbnailDescriptor): Boolean {
     val theirs = preview.content?.bytes?.let(ImageUtils::decodeToArgb) ?: return false

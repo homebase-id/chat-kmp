@@ -7,6 +7,7 @@ import id.homebase.chat.conversationlist.ConversationListUiEvent.ShowInfoMessage
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.ConversationMoments
 import id.homebase.chat.moments.MomentMarkPlan
+import id.homebase.chat.moments.MomentMarkResult
 import id.homebase.chat.moments.MomentPointer
 import id.homebase.chat.moments.MomentStream
 import id.homebase.chat.moments.MomentUnmarkResult
@@ -54,19 +55,16 @@ internal class MomentMarkHandler(
             }
         }
 
-    /**
-     * A moment share's mark, planned against the [moments] the share read; true when it was sent. A message being
-     * marked or removed is left alone; unread [moments] throw, as a mark that can't be checked fails.
-     */
-    suspend fun markForShare(pointer: MomentPointer, description: String?, moments: ConversationMoments?): Boolean {
-        if (!claim(pointer.target.id)) return false
+    /** A moment share's mark, planned against the [moments] the share read; a message being marked or removed is Busy. */
+    suspend fun markForShare(pointer: MomentPointer, description: String?, moments: ConversationMoments?): MomentMarkResult {
+        if (!claim(pointer.target.id)) return MomentMarkResult.Busy
         try {
             return when (val plan = planMomentMark(pointer.target, pointer.payloadKeys, moments?.mediaKeys)) {
-                MomentMarkPlan.NotLoaded -> error("the conversation's moments aren't read yet")
-                MomentMarkPlan.AlreadyMoment -> false
+                MomentMarkPlan.NotLoaded -> MomentMarkResult.NotLoaded
+                MomentMarkPlan.AlreadyMoment -> MomentMarkResult.AlreadyMoment
                 is MomentMarkPlan.Send -> {
                     send(pointer.target, plan.payloadKeys, description)
-                    true
+                    MomentMarkResult.Sent
                 }
             }
         } finally {

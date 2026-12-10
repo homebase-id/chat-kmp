@@ -55,17 +55,23 @@ sealed interface MomentShareOutcome {
     data object Shared : MomentShareOutcome
     /** Nothing was sent: every item already was a moment here. */
     data object AlreadyMoment : MomentShareOutcome
-    /** Some of it went; [failed] didn't. */
-    data class Partial(val failed: MomentSharePart, val error: Exception) : MomentShareOutcome
-    data class Failed(val error: Exception) : MomentShareOutcome
+    /** Some of it went; [failed] didn't, and [unsent] are the picks that went nowhere. */
+    data class Partial(val failed: MomentSharePart, val error: Throwable, val unsent: List<Int>) : MomentShareOutcome
+    data class Failed(val error: Throwable) : MomentShareOutcome
 }
 
 enum class MomentSharePart { Share, Marks }
 
+enum class MomentMarkResult { Sent, AlreadyMoment, Busy, NotLoaded }
+
+/** A mark that couldn't be sent: its message was busy, or the moments it is checked against weren't read. */
+class MomentMarkNotSent(val result: MomentMarkResult) : IllegalStateException("The mark wasn't sent: $result")
+
 /**
  * Shares [attachments] as one moment, except those already in the chat from someone else, which [mark] points at
- * instead ([planMomentShare]; [mark] says whether it sent). The shared part goes first; [description] goes with it,
- * else with the first mark sent. Each part stands alone. Hashes that can't be read leave every item shared.
+ * instead ([planMomentShare]). The shared part goes first; [description] goes with it, else with the first mark
+ * sent. Each part stands alone; a mark that is busy or can't be checked fails. Hashes that can't be read leave every
+ * item shared.
  */
 suspend fun ChatMessageSenderService.shareOrMarkMoment(
     conversationId: Uuid,
@@ -77,7 +83,7 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
     self: OdinId?,
     fileOperationsProvider: FileOperationsProvider,
     quality: SendQuality,
-    mark: suspend (pointer: MomentPointer, description: String?) -> Boolean,
+    mark: suspend (pointer: MomentPointer, description: String?) -> MomentMarkResult,
     samePicture: suspend (pickIndex: Int, payload: PayloadDescriptor) -> Boolean,
     sentAt: UnixTimeUtc = UnixTimeUtc.now(),
 ): MomentShareOutcome {
@@ -85,7 +91,7 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
     val hashes = readSourceHashes(attachments, fileOperationsProvider)
     val plan = planMomentShare(picks.mapIndexed { i, pick -> pick.copy(hash = hashes[i]) }, conversationId, loaded, moments, self, samePicture)
     var captioned = false
-    var shareError: Exception? = null
+    var shareError: Throwable? = null
     if (plan.share.isNotEmpty()) {
         shareError = attempt("share") {
             shareMoment(
@@ -100,33 +106,42 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
             captioned = true
         }
     }
+    val unsent = if (shareError != null) plan.share.toMutableList() else mutableListOf()
     val anyShared = captioned
     var marked = false
-    var markError: Exception? = null
+    var markError: Throwable? = null
     plan.marks.forEach { pointer ->
         val error = attempt("mark of ${pointer.target.id}") {
-            if (mark(pointer, description.takeUnless { captioned })) {
-                captioned = true
-                marked = true
+            when (val result = mark(pointer, description.takeUnless { captioned })) {
+                MomentMarkResult.Sent -> {
+                    captioned = true
+                    marked = true
+                }
+                MomentMarkResult.AlreadyMoment -> Unit
+                MomentMarkResult.Busy, MomentMarkResult.NotLoaded -> throw MomentMarkNotSent(result)
             }
         }
+        if (error != null) unsent += pointer.pickIndices
         markError = markError ?: error
     }
     val error = shareError ?: markError
     return when {
         error == null -> if (anyShared || marked) MomentShareOutcome.Shared else MomentShareOutcome.AlreadyMoment
         !anyShared && !marked -> MomentShareOutcome.Failed(error)
-        else -> MomentShareOutcome.Partial(if (shareError != null) MomentSharePart.Share else MomentSharePart.Marks, error)
+        else -> MomentShareOutcome.Partial(
+            if (shareError != null) MomentSharePart.Share else MomentSharePart.Marks, error, unsent.sorted(),
+        )
     }
 }
 
-private suspend fun attempt(what: String, block: suspend () -> Unit): Exception? =
+// Throwable: an Error in a platform's code (out of memory, a missing implementation) mustn't stop the other parts.
+private suspend fun attempt(what: String, block: suspend () -> Unit): Throwable? =
     try {
         block()
         null
     } catch (e: CancellationException) {
         throw e
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         Logger.w(tag = "MomentSend", throwable = e) { "Moment share: the $what failed" }
         e
     }
@@ -136,7 +151,7 @@ private suspend fun readSourceHashes(attachments: List<AttachmentInput>, fileOpe
         MessageAttachmentBuilder.sourceHashes(attachments, fileOperationsProvider)
     } catch (e: CancellationException) {
         throw e
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         Logger.w(tag = "MomentSend", throwable = e) { "No source hashes for a moment share; sharing every item" }
         attachments.map { null }
     }

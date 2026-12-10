@@ -657,32 +657,39 @@ conversation shows a "Moment" chip in its tool row, after the quality chip, off 
   source hash is read off the main thread by the builder's own rule (UPLOADS.md section 3.8), once:
   the shared items carry it into the build. An item someone else in this conversation already sent
   (a loaded message, on the server, not deleted, not a moment message) is not uploaded again but
-  marked, one mark per message, credited to its sender, planned by the menu's `planMomentMark`.
-  Pointing trusts the sender's hash only with checks that the payload shows the pick: the same kind
-  (photo or video), the same shape within 2%, no larger than the pick (the same size when it was
-  sent untouched), for a video the same length within a second when both are known (a video's
-  shape comes from its poster), and the pick rendered upright at the payload's inline preview size
-  within a mean difference of 24 per channel of that preview (`looksLike`; a video compares its
-  poster). A pick that fails a check, whose size is unknown, or that was trimmed or edited is
-  shared. An unedited pick is left out only when a verified match is already a moment, or my own
-  moments already hold its hash (`ConversationMoments.myMediaKeys`); a hash only someone else's
-  moment holds could be forged, so that pick is shared. An item whose hash can't be read is shared,
-  and before the moments are read everything is. Only the loaded messages and the held
+  marked, one mark per message, credited to its sender, planned by the menu's `planMomentMark`. A
+  match must also agree with the payload: the same kind (photo or video), the same shape within 2%,
+  no larger than the pick (the same size when it was sent untouched), for a video the same length
+  within a second when both are known, and the pick rendered upright at the payload's inline
+  preview size within a mean difference of 24 per channel of that preview (`looksLike`; a video
+  compares its poster). These catch a mistaken match, not a deliberate one: **pointing trusts the
+  other member's message** (its hash, size and preview are theirs to write), so a member who has my
+  photo can make a pointed moment show their copy, credited to them. A pick that fails a check,
+  whose size is unknown, or that was trimmed or edited is shared. An unedited pick is left out when
+  my own moments already hold its hash (`ConversationMoments.myMediaKeys`), or when someone else's
+  moment holds it and the same checks pass against that moment's payload
+  (`ConversationMoments.othersMedia`); otherwise it is shared. An item whose hash can't be read is
+  shared, and before the moments are read everything is. Only the loaded messages and the held
   `ConversationMoments` are looked at, so a match beyond the loaded window is sent as a copy.
-- **Order and outcome.** The shared part is built and sent first, then the marks, each on its own;
-  `MomentMarkHandler.markForShare` plans each mark against the moments the share read, skips a
-  message whose mark or remove is running, and fails when those moments weren't read. The caption
+- **Order and outcome.** Video posters are made first, as for any send. The shared part is built
+  and sent first, then the marks, each on its own; `MomentMarkHandler.markForShare` plans each mark
+  against the moments the share read and says whether it was sent, already a moment, busy (a mark
+  or remove of that message is running) or unchecked (the moments weren't read); busy and unchecked
+  count as failed. The caption
   goes with the shared part, else with the first mark sent. The outcome is shared, already a
   moment (nothing sent), partly shared (naming the part that failed and the reason) or failed, each
   with its own snackbar.
 - **Work in progress.** While a share runs (`MessageListUiState.sharingMomentIn`, the conversation,
   set before the work and cleared in a `finally`), that conversation's editor stays open: Send shows
   a spinner described as "Sharing…" and is disabled for as long as the share runs, and the caption,
-  quality chip, Moment chip, add-more and item removal are disabled. A second share is ignored. The
-  message placeholder isn't used: it draws a message bubble, and a moment is a status line. Only
-  when something was sent (shared or partly shared) does the editor that shared close, and the
-  caption clears only if it is still the one sent; already a moment or failed leaves both, to try
-  again.
+  quality chip, Moment chip, add-more and item removal are disabled. A second share in that
+  conversation is ignored. The
+  message placeholder isn't used: it draws a message bubble, and a moment is a status line. A share
+  in another conversation runs on its own (`sharingMomentIn` is a set). When everything went, or
+  the new photos went and only some marks failed, the editor that shared closes and the caption
+  clears if it is still the one sent. When marks went but the new photos failed, that editor stays
+  open holding only the items that went nowhere, caption kept. Already a moment or failed leaves
+  both, to try again.
 
 `ConversationMoments` (my sent marks by the message they mark, and the stream's media keys) is
 read from the database when the conversation opens, whenever the chat database changes for it
