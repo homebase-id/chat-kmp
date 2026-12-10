@@ -140,14 +140,15 @@ suspend fun cardImageSrc(bytes: ByteArray, maxEdge: Int = CARD_IMAGE_MAX_EDGE): 
     if (isSvg(bytes)) return@withContext "data:image/svg+xml;base64," + Base64.encode(bytes)
     try {
         val transparent = contentTypeFromBytes(bytes) != "image/jpeg" && ImageUtils.hasNonOpaquePixels(bytes)
+        val format = if (transparent) ImageFormat.PNG else ImageFormat.JPEG
         val resized = ImageUtils.resizePreserveAspect(
             srcBytes = bytes,
             maxWidth = maxEdge,
             maxHeight = maxEdge,
-            outputFormat = if (transparent) ImageFormat.PNG else ImageFormat.JPEG,
+            outputFormat = format,
             quality = CARD_IMAGE_JPEG_QUALITY,
         )
-        "data:${if (transparent) "image/png" else "image/jpeg"};base64," + Base64.encode(resized.bytes)
+        "data:${format.contentType};base64," + Base64.encode(resized.bytes)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
