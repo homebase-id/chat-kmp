@@ -189,8 +189,9 @@ suspend fun ChatMessageSenderService.markMoment(
 }
 
 /**
- * Takes [payloadKeys]' item (null: the whole set) of [target] out of [self]'s marks, per [planMomentUnmark]; the
- * marked message stays. Each change stands alone: one that throws doesn't stop the rest.
+ * Takes [payloadKeys]' item (null: the whole set) of [target] out of [self]'s marks, per [planMomentUnmark], and,
+ * when [target] is mine, out of everyone else's by a retraction each ([planMomentRetractions]); the marked message
+ * stays. Each change stands alone: one that throws doesn't stop the rest.
  */
 suspend fun ChatMessageSenderService.unmarkMoment(
     target: MessageUiModel,
@@ -199,38 +200,82 @@ suspend fun ChatMessageSenderService.unmarkMoment(
     actions: ChatMessageActionService,
     self: OdinId?,
 ): MomentUnmarkResult {
-    val myMarks = momentStream.conversationMoments(target.conversationId, self).mine[target.id].orEmpty()
-    val changes = planMomentUnmark(target, myMarks, payloadKeys)
-    if (changes.isEmpty()) return MomentUnmarkResult.NothingToRemove
-    val done = coroutineScope {
-        changes.map { change ->
-            async {
-                try {
-                    when (change) {
-                        is MarkChange.Delete -> actions.deleteMessage(change.markId, deleteForEveryone = true)
-                        is MarkChange.Edit -> narrowMark(change, momentStream)
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w(tag = "MomentSend", throwable = e) { "Unmark change $change failed" }
-                    false
-                }
+    val moments = momentStream.conversationMoments(target.conversationId, self)
+    val changes = planMomentUnmark(target, moments.mine[target.id].orEmpty(), payloadKeys)
+    val retractions = if (target.isPostedBy(self)) planMomentRetractions(moments.others[target.id].orEmpty(), payloadKeys) else emptyList()
+    if (changes.isEmpty() && retractions.isEmpty()) return MomentUnmarkResult.NothingToRemove
+    val work = changes.map { change ->
+        suspend {
+            when (change) {
+                is MarkChange.Delete -> actions.deleteMessage(change.markId, deleteForEveryone = true)
+                is MarkChange.Edit -> narrowMark(change, momentStream)
             }
-        }.awaitAll()
+        }
+    } + retractions.map { retraction ->
+        suspend {
+            sendMomentRetraction(retraction, target.conversationId)
+            true
+        }
     }
-    return if (done.all { it }) MomentUnmarkResult.Removed else MomentUnmarkResult.Incomplete
+    return if (allStandAlone(work)) MomentUnmarkResult.Removed else MomentUnmarkResult.Incomplete
+}
+
+internal suspend fun ChatMessageSenderService.sendMomentRetraction(retraction: MomentRetraction, conversationId: Uuid) {
+    sendNewTypedMessage(
+        messageUniqueId = Uuid.random(),
+        conversationId = conversationId,
+        content = MessageContent.Moment(MomentDescriptor.retracting(retraction.markId, retraction.keys)),
+        previousMessageUniqueId = null,
+    )
+}
+
+/** Hides from my stream, on my devices only, everyone else's marks of [target] naming [payloadKeys]' item (null: any). */
+suspend fun hideMoments(
+    target: MessageUiModel,
+    payloadKeys: List<String>?,
+    momentStream: MomentStream,
+    actions: ChatMessageActionService,
+    self: OdinId?,
+): MomentUnmarkResult {
+    val ids = planMomentHide(momentStream.conversationMoments(target.conversationId, self).others[target.id].orEmpty(), payloadKeys)
+    if (ids.isEmpty()) return MomentUnmarkResult.NothingToRemove
+    val work = ids.map { id ->
+        suspend {
+            actions.hideMoment(id)
+            true
+        }
+    }
+    return if (allStandAlone(work)) MomentUnmarkResult.Removed else MomentUnmarkResult.Incomplete
+}
+
+private suspend fun allStandAlone(work: List<suspend () -> Boolean>): Boolean = coroutineScope {
+    work.map { step ->
+        async {
+            try {
+                step()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(tag = "MomentSend", throwable = e) { "A moment remove or hide step failed" }
+                false
+            }
+        }
+    }.awaitAll().all { it }
 }
 
 private suspend fun ChatMessageSenderService.narrowMark(change: MarkChange.Edit, momentStream: MomentStream): Boolean {
     val mark = momentStream.message(change.markId) ?: return false
-    val descriptor = (mark.messageContent as? MessageContent.Moment)?.descriptor ?: return false
-    updateMessage(
-        messageId = mark.id,
-        versionTag = mark.versionTag,
-        content = MessageContentParser.serialize(MessageContent.Moment(descriptor.narrowedTo(change.keys))),
-    )
+    val descriptor = mark.momentDescriptor() ?: return false
+    updateMomentDescriptor(mark, descriptor.narrowedTo(change.keys))
     return true
+}
+
+private suspend fun ChatMessageSenderService.updateMomentDescriptor(message: MessageUiModel, descriptor: MomentDescriptor) {
+    updateMessage(
+        messageId = message.id,
+        versionTag = message.versionTag,
+        content = MessageContentParser.serialize(MessageContent.Moment(descriptor)),
+    )
 }
 
 enum class MomentUnmarkResult { Removed, NothingToRemove, Incomplete }

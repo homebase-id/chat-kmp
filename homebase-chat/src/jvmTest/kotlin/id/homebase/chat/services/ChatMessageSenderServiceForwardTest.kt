@@ -42,6 +42,7 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.chat.contactcard.ContactCardDescriptor
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.moments.MomentDescriptor
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.content.MessageContentParser
 import id.homebase.upload.EMPTY_BUNDLE
@@ -195,6 +196,39 @@ class ChatMessageSenderServiceForwardTest {
                 assertNull(envelope.replyPreview, "a forward is not a reply to the original's parent")
             }
         }
+
+    @Test
+    fun `forwarding a shared moment sends an ordinary message with its description as the text`() = runTest {
+        val lookup = DbBackedLookup()
+
+        ChatMessageSenderServiceTestFixture().use { fixture ->
+            val service = fixture.build(messageLookup = { _: DatabaseManager -> lookup })
+            lookup.fileLookup = { uid ->
+                fixture.dbm.driveMainIndex
+                    .selectHomebaseFileByUnique(fixture.testIdentityId, fixture.chatDriveId, uid)
+            }
+            val source = fixture.seedConversation(others = listOf("bob.test"))
+            val target = fixture.seedConversation(others = listOf("carol.test"))
+            val messageId = Uuid.random()
+            val hash = Uuid.random()
+            service.sendNewTypedMessage(
+                messageUniqueId = messageId,
+                conversationId = source,
+                content = MessageContent.Moment(MomentDescriptor.shared("Temple at dawn", mapOf("chat_web0" to hash))),
+                previousMessageUniqueId = null,
+            )
+
+            val forwardedId = service.forwardMessage(messageId, listOf(target)).single().uniqueId
+
+            val appData = fixture.dbm.driveMainIndex
+                .selectHomebaseFileByUnique(fixture.testIdentityId, fixture.chatDriveId, forwardedId)
+                ?.fileMetadata?.appData
+            assertEquals(0, appData?.dataType ?: 0)
+            val envelope = OdinSystemSerializer.deserialize<MessageAppData>(assertNotNull(appData?.content))
+            assertEquals("Temple at dawn", envelope.getMessage())
+            assertEquals(mapOf("chat_web0" to hash), envelope.sourceHashes)
+        }
+    }
 
     @Test
     fun `forwarding a view-once message throws and enqueues nothing`() = runTest {

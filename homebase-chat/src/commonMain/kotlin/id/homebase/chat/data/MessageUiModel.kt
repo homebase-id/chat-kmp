@@ -99,6 +99,9 @@ data class MessageUiModel(
      *  — the user manually unpinned it, so auto-pin must not resurrect it. */
     val isAutoPinDismissed: Boolean = false,
 
+    /** Carries [id.homebase.chat.services.ChatProtocol.MomentHiddenTag]: I hid this moment for myself. */
+    val isMomentHidden: Boolean = false,
+
     /** True when this message carries [id.homebase.chat.services.ChatProtocol.ManualPinnedTag]
      *  — a deliberate manual pin, so auto-expiry pruning must leave it alone. */
     val isManuallyPinned: Boolean = false,

@@ -478,7 +478,10 @@ class ChatMessageStream(
 
     /** [messageId] as held by the cached in-memory window, without a DB read. */
     fun messageInWindow(conversationId: Uuid, messageId: Uuid): MessageUiModel? =
-        paginatedState.getWindow(conversationId)?.messages?.firstOrNull { it.id == messageId }
+        messagesInWindow(conversationId).firstOrNull { it.id == messageId }
+
+    fun messagesInWindow(conversationId: Uuid): List<MessageUiModel> =
+        paginatedState.getWindow(conversationId)?.messages.orEmpty()
 
     /**
      * Load a centered page of messages around [messageUniqueId]. Used to

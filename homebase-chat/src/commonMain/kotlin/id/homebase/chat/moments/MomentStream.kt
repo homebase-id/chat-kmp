@@ -41,10 +41,10 @@ class MomentStream(
     private val conversations: ConversationParticipantLookup,
 ) {
 
-    /** Newest first; see [resolveMoments]. */
-    suspend fun momentsIn(conversationId: Uuid): List<ChatMoment> {
+    /** My stream, newest first: what I hid is left out; see [resolveMoments]. */
+    suspend fun momentsIn(conversationId: Uuid, self: OdinId? = null): List<ChatMoment> {
         val (moments, targets) = load(conversationId)
-        return resolveMoments(moments, targets)
+        return resolveMoments(moments, targets, retractionsIn(moments, targets, self), leaveOutHidden = true)
     }
 
     /**
@@ -57,7 +57,7 @@ class MomentStream(
             .map { data ->
                 data.window.messages
                     .filter { it.dataType == ChatProtocol.ChatMomentMessageDataType }
-                    .map { WindowMoment(it.id, it.isDeleted, it.isPendingSend, it.isFailedSend) }
+                    .map { WindowMoment(it.id, it.isDeleted, it.isPendingSend, it.isFailedSend, it.isMomentHidden, it.momentDescriptor()) }
             }
             .distinctUntilChanged()
         return merge(window.map { }, chatMessageStream.databaseChanges(conversationId))
@@ -92,7 +92,7 @@ class MomentStream(
             cursor = page.cursor
         } while (page.hasMoreRows)
 
-        val targetIds = moments.mapNotNull { (it.messageContent as? MessageContent.Moment)?.descriptor?.target }.distinct()
+        val targetIds = moments.mapNotNull { it.momentDescriptor()?.target }.distinct()
         val targets = targetIds.chunked(TARGET_CHUNK)
             .flatMap { chatMessageStream.getMessages(it, conversationId).records }
             .associateBy { it.id }
@@ -100,7 +100,14 @@ class MomentStream(
         return moments.filterNot { it.isHiddenByExit(exitedAt) } to targets.filterValues { !it.isHiddenByExit(exitedAt) }
     }
 
-    private data class WindowMoment(val id: Uuid, val isDeleted: Boolean, val isPendingSend: Boolean, val isFailedSend: Boolean)
+    private data class WindowMoment(
+        val id: Uuid,
+        val isDeleted: Boolean,
+        val isPendingSend: Boolean,
+        val isFailedSend: Boolean,
+        val isHidden: Boolean,
+        val descriptor: MomentDescriptor?,
+    )
 
     private companion object {
         const val TARGET_CHUNK = 500
@@ -109,19 +116,27 @@ class MomentStream(
 
 /**
  * [moments] resolved against [targets] (marked messages by id), newest first by the server's
- * [MessageUiModel.created], which the sender can't set. A moment that's deleted, doesn't parse, or marks a
- * message that's missing, deleted or without the chosen media is left out. A source hash appears once (a payload
- * without one, once per message): a later moment loses what an earlier one holds, and goes if nothing remains.
- * The source's own hashes win over a marker's copies, so nobody can re-hash another's photo.
+ * [MessageUiModel.created], which the sender can't set. A moment that's deleted, doesn't parse, is retracted, or
+ * marks a message that's missing, deleted or without the chosen media is left out, and so is what an honoured
+ * retraction ([honouredRetractions]) takes and, with [leaveOutHidden], what I hid. A source hash appears once (a
+ * payload without one, once per message): a later moment loses what an earlier one holds, and goes if nothing
+ * remains. The source's own hashes win over a marker's copies, so nobody can re-hash another's photo.
  */
-internal fun resolveMoments(moments: List<MessageUiModel>, targets: Map<Uuid, MessageUiModel>): List<ChatMoment> {
+internal fun resolveMoments(
+    moments: List<MessageUiModel>,
+    targets: Map<Uuid, MessageUiModel>,
+    retracted: Retracted = emptyMap(),
+    leaveOutHidden: Boolean = false,
+): List<ChatMoment> {
     val candidates = moments.sortedBy { it.created }.mapNotNull { moment ->
-        if (moment.isDeleted) return@mapNotNull null
-        val descriptor = (moment.messageContent as? MessageContent.Moment)?.descriptor ?: return@mapNotNull null
+        if (moment.isDeleted || (leaveOutHidden && moment.isMomentHidden)) return@mapNotNull null
+        val descriptor = moment.momentDescriptor() ?: return@mapNotNull null
+        if (descriptor.isRetraction || descriptor.isRetractedShare) return@mapNotNull null
         val source = if (descriptor.target == null) moment else {
             targets[descriptor.target]?.takeUnless { it.isDeleted } ?: return@mapNotNull null
         }
-        val payloads = source.momentMedia().filter { descriptor.keys == null || it.key in descriptor.keys }
+        val payloads = source.momentMedia()
+            .filter { descriptor.keys.covers(it.key) && !retracted.takes(moment.id, it.key) }
         ChatMoment(
             momentMessageId = moment.id,
             sharedBy = moment.originalAuthor,
@@ -147,6 +162,104 @@ internal fun resolveMoments(moments: List<MessageUiModel>, targets: Map<Uuid, Me
     }.reversed()
 }
 
+/** Each retracted moment's id to the payload keys it loses, null for all. */
+internal typealias Retracted = Map<Uuid, Set<String>?>
+
+internal fun retractionsIn(moments: List<MessageUiModel>, targets: Map<Uuid, MessageUiModel>, self: OdinId?): Retracted {
+    val byId = moments.associateBy { it.id }
+    return honouredRetractions(moments, { byId[it] ?: targets[it] }, self)
+}
+
+/**
+ * A retraction counts only from whoever posted the photos the moment shows in this chat; [find] looks up moments and
+ * targets. With [countMyUnsent], my retractions still sending count too.
+ */
+internal fun honouredRetractions(
+    messages: List<MessageUiModel>,
+    find: (Uuid) -> MessageUiModel?,
+    self: OdinId?,
+    countMyUnsent: Boolean = false,
+): Retracted {
+    val lost = mutableMapOf<Uuid, Set<String>?>()
+    for (retraction in messages) {
+        val counted = retraction.isOnServer || (countMyUnsent && retraction.isPendingSend && retraction.isPostedBy(self))
+        if (retraction.isDeleted || !counted) continue
+        val retracts = retraction.momentDescriptor()?.retracts ?: continue
+        val moment = find(retracts) ?: continue
+        val descriptor = moment.momentDescriptor()?.takeUnless { it.isRetraction } ?: continue
+        val owner = descriptor.target?.let { find(it) ?: continue } ?: moment
+        val ownerId = owner.postedBy(self) ?: continue
+        if (retraction.postedBy(self) != ownerId) continue
+        val keys = retraction.momentDescriptor()?.keys?.toSet()
+        lost[moment.id] = if (moment.id !in lost) keys else lost[moment.id]?.let { prev -> keys?.let { prev + it } }
+    }
+    return lost
+}
+
+internal fun Retracted.takes(momentId: Uuid, key: String): Boolean =
+    containsKey(momentId) && this[momentId].let { it == null || key in it }
+
+internal fun Retracted.takesWhole(momentId: Uuid): Boolean = containsKey(momentId) && this[momentId] == null
+
+/** Null keys name every item. */
+internal fun List<String>?.covers(key: String): Boolean = this == null || key in this
+
+// The server leaves originalAuthor off my own messages.
+internal fun MessageUiModel.creditedTo(self: OdinId?): OdinId? = if (isFromActiveUser(self)) self else originalAuthor
+
+// Who posted it in this chat, a forwarder for a forward; the server leaves the sender off my own messages. Null: nobody known.
+internal fun MessageUiModel.postedBy(self: OdinId?): OdinId? = sender ?: if (isFromActiveUser(self)) self else originalAuthor
+
+internal fun MessageUiModel.isPostedBy(self: OdinId?): Boolean = postedBy(self)?.let { it == self } == true
+
+internal fun MessageUiModel.momentDescriptor(): MomentDescriptor? = (messageContent as? MessageContent.Moment)?.descriptor
+
+/** A shared moment taken back, as the plain photo message it is now; anything else as it is. */
+internal fun MessageUiModel.asShownMessage(): MessageUiModel {
+    val descriptor = momentDescriptor()?.takeIf { it.isRetractedShare } ?: return this
+    return copy(messageContent = null, content = descriptor.description.orEmpty())
+}
+
+/** The moments the chat window leaves out, and the shared ones it shows as plain photo messages. */
+internal data class MomentsInWindow(val leftOut: Set<Uuid> = emptySet(), val plain: Set<Uuid> = emptySet())
+
+/**
+ * Left out: deleted moments, retractions, and marks I hid, wholly retracted, or whose loaded target is deleted or
+ * has lost the chosen media (one outside [window] still counts). Plain: shared moments retracted, hidden or wholly
+ * retracted by their owner.
+ */
+internal fun momentsInWindow(window: List<MessageUiModel>, self: OdinId?): MomentsInWindow {
+    val byId = window.associateBy { it.id }
+    val retracted = honouredRetractions(window, byId::get, self)
+    val leftOut = HashSet<Uuid>()
+    val plain = HashSet<Uuid>()
+    for (message in window) {
+        if (message.dataType != ChatProtocol.ChatMomentMessageDataType) continue
+        if (message.isDeleted) {
+            leftOut += message.id
+            continue
+        }
+        val descriptor = message.momentDescriptor() ?: continue
+        val gone = message.isMomentHidden || retracted.takesWhole(message.id)
+        when {
+            // An unsent retraction keeps its bubble, with retry.
+            descriptor.isRetraction -> if (message.isOnServer) leftOut += message.id
+            descriptor.target == null -> {
+                val takenBack = descriptor.isRetractedShare || gone ||
+                    (message.id in retracted && message.momentMedia().all { retracted.takes(message.id, it.key) })
+                if (takenBack) plain += message.id
+            }
+            gone -> leftOut += message.id
+            else -> {
+                val target = byId[descriptor.target] ?: continue
+                val left = target.momentMedia().any { descriptor.keys.covers(it.key) && !retracted.takes(message.id, it.key) }
+                if (target.isDeleted || !left) leftOut += message.id
+            }
+        }
+    }
+    return MomentsInWindow(leftOut, plain)
+}
+
 /** What makes two moments' items the same picture: its source hash, else the payload itself. */
 fun momentMediaKey(sourceHash: Uuid?, sourceMessageId: Uuid, payloadKey: String): Any =
     sourceHash ?: (sourceMessageId to payloadKey)
@@ -160,4 +273,4 @@ internal fun MessageUiModel.momentMedia(): List<PayloadDescriptor> =
 
 /** A moment message's own hashes ride in its descriptor. */
 internal fun MessageUiModel.sourceHashes(): Map<String, Uuid> =
-    (messageContent as? MessageContent.Moment)?.descriptor?.sourceHashes ?: messageAppData.sourceHashes
+    momentDescriptor()?.sourceHashes ?: messageAppData.sourceHashes

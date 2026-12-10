@@ -20,12 +20,22 @@ data class MomentDescriptor(
     /** The target's chosen payloads; null is all its photos and videos. */
     val keys: List<String>? = null,
     @SerialName("sh") val sourceHashesJson: JsonElement? = null,
+    /** Its sender took this shared moment back; the message stays as photos. */
+    val retracted: Boolean? = null,
+    /** The moment message this one takes [keys] (null: all) out of; honoured only from the photos' owner. */
+    val retracts: Uuid? = null,
 ) {
+    val isRetraction: Boolean get() = retracts != null
+    val isShared: Boolean get() = target == null && retracts == null
+    val isRetractedShare: Boolean get() = isShared && retracted == true
+
     val sourceHashes: Map<String, Uuid> get() = MessageAppData.sourceHashesOf(sourceHashesJson)
 
     fun isValid(): Boolean =
         (description?.codePointCount() ?: 0) <= MAX_DESCRIPTION_CODEPOINTS &&
-            (keys == null || target != null) &&
+            (keys == null || target != null || retracts != null) &&
+            (target == null || retracts == null) &&
+            (retracted == null || isShared) &&
             keys.orEmpty().let { it.size <= MAX_ITEMS && it.none(String::isBlank) } &&
             sourceHashes.size <= MAX_ITEMS
 
@@ -45,6 +55,8 @@ data class MomentDescriptor(
             description = description.toDescription(),
             sourceHashesJson = MessageAppData.sourceHashesJson(sourceHashes),
         )
+
+        fun retracting(moment: Uuid, keys: List<String>?) = MomentDescriptor(retracts = moment, keys = keys)
 
         fun marking(target: MessageUiModel, keys: List<String>?, description: String? = null): MomentDescriptor {
             val hashes = target.sourceHashes()

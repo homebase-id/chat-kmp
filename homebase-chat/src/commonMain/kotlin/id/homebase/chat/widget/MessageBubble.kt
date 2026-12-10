@@ -75,7 +75,6 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.common.SecureByteArray
 import id.homebase.chat.contactcard.ContactCardDescriptor
-import id.homebase.chat.moments.MomentMenuEntry
 import id.homebase.chat.fileshare.FileShareDescriptor
 import id.homebase.chat.conversationlist.DecryptedFileKey
 import id.homebase.chat.conversationlist.MessageClusterPosition
@@ -84,6 +83,7 @@ import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.event.EventDateChip
 import id.homebase.chat.event.rememberEventTimes
 import id.homebase.chat.event.rememberViewerLocalDate
+import id.homebase.chat.moments.asShownMessage
 import id.homebase.chat.services.ChatDeliveryStatus
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
@@ -346,7 +346,7 @@ fun SentMessageBubble(
                                 { popupMode = MessagePopupMode.None; copy(key) }
                             }
                         },
-                        momentMarked = momentEntry?.let { it == MomentMenuEntry.Remove },
+                        momentEntry = momentEntry,
                         onMoment = {
                             popupMode = MessagePopupMode.None
                             momentEntry?.let { momentActions?.onClick(it, menuImageKey) }
@@ -414,7 +414,7 @@ fun SentMessageBubble(
                         modifier = Modifier
                             .bottomInset(animateReactionPillInset(message.reactionPreview != null))
                             .onSizeChanged { bubbleWidthPx = it.width },
-                        message = message,
+                        message = message.asShownMessage(),
                         decryptedFiles = decryptedFiles,
                         liveControls = liveControls,
                         sentByYou = true,
@@ -493,7 +493,7 @@ fun SentMessageBubbleDisplayOnly(
                     else 26.dp
                 )
                 .onSizeChanged { bubbleWidthPx = it.width },
-            message = message,
+            message = message.asShownMessage(),
             decryptedFiles = persistentMapOf(),
             sentByYou = true,
             onMediaClick = {},
@@ -697,7 +697,7 @@ fun ReceivedMessageBubble(
                             modifier = Modifier
                                 .bottomInset(pillInset)
                                 .onSizeChanged { bubbleWidthPx = it.width },
-                            message = message,
+                            message = message.asShownMessage(),
                             decryptedFiles = decryptedFiles,
                         liveControls = liveControls,
                             sentByYou = false,
@@ -842,7 +842,7 @@ fun ReceivedMessageBubble(
                                 { popupMode = MessagePopupMode.None; copy(key) }
                             }
                         },
-                        momentMarked = momentEntry?.let { it == MomentMenuEntry.Remove },
+                        momentEntry = momentEntry,
                         onMoment = {
                             popupMode = MessagePopupMode.None
                             momentEntry?.let { momentActions?.onClick(it, menuImageKey) }
@@ -943,7 +943,7 @@ fun ReceivedMessageBubbleDisplayOnly(
                     else 26.dp
                 )
                 .onSizeChanged { bubbleWidthPx = it.width },
-            message = message,
+            message = message.asShownMessage(),
             decryptedFiles = persistentMapOf(),
             sentByYou = false,
             onMediaClick = {},

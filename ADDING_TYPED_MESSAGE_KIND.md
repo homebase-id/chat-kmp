@@ -544,7 +544,7 @@ For a kind whose media must stay private, as ViewOnce's does:
 ## Moment (`dataType = 221`)
 
 A moment is a chat photo, video or set of them that someone marked as worth keeping. It is a
-typed kind with two shapes, told apart by `target`:
+typed kind with three shapes, told apart by `target` and `retracts`:
 
 - **Shared as a moment.** The message carries the photos and videos as `chat_web0..n` payloads,
   built exactly as a media message's (`sourceHashes = true`). The text written with them is the
@@ -564,11 +564,31 @@ typed kind with two shapes, told apart by `target`:
   {"schemaVersion":1,"target":"0d6f…","keys":["chat_web1"],"sh":{"chat_web1":"9c41…"}}
   ```
 
+- **A retraction.** No payloads, never a row. `retracts` is the `uniqueId` of a moment message in
+  the same conversation; `keys` names which of the photos it shows to take out (absent: all of
+  them). It is how the photo's owner removes a moment someone else made from their photo, since
+  they can't change or delete that member's message. It is quiet exactly as the other shapes are
+  (same `dataType`).
+
+  ```json
+  {"schemaVersion":1,"retracts":"7a21…","keys":["chat_web1"]}
+  ```
+
+A shared moment its sender removed carries `"retracted":true`: its message is edited in place
+through the ordinary message update, keeping its photos, description and `sh`. It is no longer a
+moment anywhere, and in the chat it is an ordinary photo or video bubble (its description as the
+text), with the flag on or off, with a plain message's actions except edit (`Moment.actions`).
+Forwarding a shared moment sends an ordinary media message (`dataType` 0, its description as the
+text, its `sh` kept), so a forward never makes a moment elsewhere and pushes and counts as unread
+like any message. An older app reading it ignores the field, which is the accepted
+cost of a dev-flag feature.
+
 No id, author or time: the envelope has them (the sharer is `originalAuthor`; the photo's owner is
 the target's author). `description` is capped at 280 code points and `keys`/`sh` at
 `MaxPayloadsPerFile` (25) entries, about 2.6 KB at most, far under `MaxHeaderContentBytes`.
 `sh` is read leniently, like `MessageAppData.sh`: an entry that isn't a UUID drops only itself.
-`isValid()` refuses a blank `keys` entry, `keys` without a `target`, and both over their caps.
+`isValid()` refuses a blank `keys` entry, `keys` without a `target` or `retracts`, both over their
+caps, `target` together with `retracts`, and `retracted` on anything but a shared moment.
 
 **Shown as a status line, never a bubble.** With the developer flag "Moments in chat" on, the
 conversation shows a moment as one line in the status-message style: "Anna shared a moment".
@@ -576,7 +596,10 @@ Moments in a row by the same sharer collapse into one line with a count ("Anna s
 until any other message or status line comes between; tapping it hands the newest moment's id to
 `ConversationListUiAction.OpenMoment`. A run also ends at a new day. A mark whose loaded target is deleted or has lost the chosen
 photos drops out of the line; one whose target isn't loaded still counts, so the line can count a
-moment the stream later drops (missing target, duplicate photo). With the flag off, or with a descriptor that doesn't parse,
+moment the stream later drops (missing target, duplicate photo). A retraction never shows. A mark I
+hid, or that a loaded retraction from its photo's owner takes all of, drops out of the line; a
+shared moment that is retracted, hidden by me or wholly retracted by its owner is a photo bubble
+instead. Only loaded retractions are seen by the line, like loaded targets. With the flag off, or with a descriptor that doesn't parse,
 the message is a bubble showing the Unknown chip, which is also what an older app shows. The flag
 is `DeveloperPreferences.momentsInChatEnabled`, off by default, in the developer menu; it hides
 every chat moment feature until the strip and the viewer are in.
@@ -595,8 +618,24 @@ ones. A marked moment whose target isn't here (or is deleted, or has none of the
 is skipped. A source hash appears once in the stream: a photo already in an earlier moment is left
 out of a later one, and a later moment left with nothing is skipped. The check trusts the sender's
 hash; the earliest by the server's time wins, and a target's own hashes beat a mark's copies.
-Moments and targets past the conversation's exit cutoff are left out.
-A mark never beats the moment message it marks. Between two different moments of one photo the
+Moments and targets past the conversation's exit cutoff are left out. A retracted shared moment is
+left out, and so are the photos a retraction takes out of a moment, before duplicates are dropped,
+so a later moment of the same photo that isn't retracted can show it.
+A mark never beats the moment message it marks.
+
+**Whose retraction counts.** A retraction is honoured only when whoever posted it is the photo's
+owner: whoever posted the message here (its `sender`, null being me), so a forwarder owns their
+forward. For a mark, that is the marked message's poster; for a shared moment, its own (who would
+normally retract it with `retracted` instead). Anyone else's retraction, an unsent one, one of a retraction, and one of a
+moment that isn't here change nothing; an unsent retraction keeps its bubble with retry. Retractions of one moment add up; one naming no `keys` takes it all.
+
+**Hide for me.** Anyone can hide a moment for themselves. It is a local tag on the moment message
+(`ChatProtocol.MomentHiddenTag`, `MessageUiModel.isMomentHidden`), written the way a message pin
+is (`ChatMessageActionService.hideMoment`: the optimistic tag write, then an
+update-local-metadata-tags outbox row), so it syncs across my own devices and never reaches
+anyone else. My stream (`momentsIn`) leaves hidden moments out, before duplicates are dropped; the
+chat-wide facts the menu decides on (`ConversationMoments`) don't, so a hidden photo still counts
+against a duplicate mark. There is no unhide yet. Between two different moments of one photo the
 winner goes by each viewer's server time, so it can differ per viewer.
 
 **Sending.** `ChatMessageSenderService.shareMoment` and `.markMoment` (`moments/MomentSend.kt`)
@@ -611,16 +650,29 @@ long-pressed in a multi-item message, else for the whole set:
   kind's art such as an event cover) that is on the server, not deleted, and not a moment message
   itself.
 - **"Remove from moments"** instead, when my sent marks show that item in the stream (or, for the
-  whole set, every item); a mark of mine whose photo someone else's earlier moment shows doesn't
+  whole set, any item); a mark of mine whose photo someone else's earlier moment shows doesn't
   count. Every sent mark of mine of the message that names the item changes (`planMomentUnmark`),
   whether or not it shows anything: for the whole set it is deleted; for one item it is edited in
   place through the ordinary message update to name only its other items (its `sh` narrowed to
   match), or deleted when it named no other. Marks are metadata only; the marked message stays.
   Each change stands alone; unless every one went through (a delete counts only once queued), a
   snackbar says the remove didn't finish, and with no mark to change, that there was nothing to
-  remove. A shared moment gets no entry: deleting it would delete its photos. Unsharing it,
-  removing someone else's mark, the owner's remove and hiding a moment for oneself are part of
-  the delete rules, not this menu.
+  remove.
+- **"Remove from moments" by the photo's owner.** On a message I posted here (as for
+  retractions), when every item is shown by my marks or named by someone else's mark (`ConversationMoments.others`:
+  their sent marks of it, less what honoured retractions took), Remove also sends a retraction for
+  each of their marks naming the item (`planMomentRetractions`: for the whole set, the whole mark;
+  for one item, that item, or the whole mark when it named only that). My own marks change as
+  above. Each retraction is sent on its own and counts like a mark change. My retractions still
+  sending already take their marks out of `others`, so Remove isn't offered, or sent, twice.
+- **"Hide for me"** on someone else's message, when no item is shown by my marks, every item is
+  named by another member's mark, and one of theirs naming it isn't hidden yet. When only marks I hid cover
+  it, there is no entry: it is still a moment for the duplicate check, and there is no unhide. It hides each of their
+  marks naming the item, whole (a mark is hidden as one moment, not per photo). Each hide stands
+  alone; a snackbar says it's hidden, or that it didn't finish.
+- **A shared moment** offers nothing here: the sender's Remove (editing it to `retracted`) and Hide
+  for a shared moment arrive with the viewer.
+- **Never a Photos copy.** Removing or hiding a moment never touches a copy in the Photos library.
 - **Only sent marks are moments.** Sent means its create reached the server
   (`MessageUiModel.isOnServer`): an edit re-adds the pending tag, but a mark whose edit is pending or
   failed is still on the server and stays a moment and in the status line. A mark whose create is
