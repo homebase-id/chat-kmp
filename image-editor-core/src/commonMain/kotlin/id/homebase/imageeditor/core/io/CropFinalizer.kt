@@ -1,6 +1,5 @@
 package id.homebase.imageeditor.core.io
 
-import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.image.ImageFormat
 import id.homebase.api.image.ImageResult
 import id.homebase.api.image.ImageUtils
@@ -30,12 +29,14 @@ object CropFinalizer {
      * @param originalBytes encoded source bytes (use [CropPreprocessor.prepare]
      *                      to keep these around)
      * @param model the editor model holding the user's adjustments
+     * @param transparent [CropPreprocessorResult.hasTransparency]: PNG output instead of JPEG
      * @param maxEdge optional cap on the longest output edge in pixels.
      *                Pass [NO_MAX_EDGE] to use full natural-pixel resolution.
      */
     fun finalize(
         originalBytes: ByteArray,
         model: EditorModel,
+        transparent: Boolean = false,
         maxEdge: Int = NO_MAX_EDGE,
     ): ImageResult {
         val natural = model.getOutputSize()
@@ -57,15 +58,10 @@ object CropFinalizer {
             outputWidth = outW,
             outputHeight = outH,
             fillColorArgb = 0x00000000,
-            outputFormat = outputFormatFor(originalBytes),
+            outputFormat = if (transparent) ImageFormat.PNG else ImageFormat.JPEG,
             quality = 90,
         )
     }
-
-    // JPEG has no alpha, so a transparent source would come out with a black background.
-    private fun outputFormatFor(source: ByteArray): ImageFormat =
-        if (contentTypeFromBytes(source) in setOf("image/png", "image/webp", "image/gif") && ImageUtils.hasNonOpaquePixels(source)) ImageFormat.PNG
-        else ImageFormat.JPEG
 
     /**
      * Matrix that maps natural-pixel coordinates of the source image to

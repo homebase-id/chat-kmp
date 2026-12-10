@@ -55,6 +55,7 @@ class CropEditorViewModel(
         private set
 
     private var originalBytes: ByteArray? = null
+    private var transparent: Boolean = false
     var model: EditorModel = EditorModel.create()
         private set
 
@@ -88,6 +89,7 @@ class CropEditorViewModel(
                 _uiState.update { it.copy(isLoading = false, errorMessageKey = "crop_error_load") }
                 return@launch
             }
+            transparent = prep.hasTransparency
             previewBitmap = prep.previewBytes.toImageBitmap()
             model.onImageReady(prep.naturalSize)
             if (!visibleViewportPx.isEmpty()) {
@@ -240,6 +242,7 @@ class CropEditorViewModel(
                     CropFinalizer.finalize(
                         originalBytes = bytes,
                         model = model,
+                        transparent = transparent,
                     )
                 }
                 resultBus.postResult(requestId, result)

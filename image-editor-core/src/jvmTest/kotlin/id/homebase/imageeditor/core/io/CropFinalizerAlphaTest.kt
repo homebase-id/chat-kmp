@@ -14,9 +14,9 @@ import kotlin.test.assertTrue
 
 class CropFinalizerAlphaTest {
 
-    private fun png(transparent: Boolean): ByteArray {
-        val img = BufferedImage(200, 200, if (transparent) BufferedImage.TYPE_INT_ARGB else BufferedImage.TYPE_INT_RGB)
-        for (x in 50 until 150) for (y in 50 until 150) img.setRGB(x, y, 0xFF1EA0DC.toInt())
+    private fun png(type: Int, background: Int): ByteArray {
+        val img = BufferedImage(200, 200, type)
+        for (x in 0 until 200) for (y in 0 until 200) img.setRGB(x, y, if (x in 50 until 150 && y in 50 until 150) 0xFF1EA0DC.toInt() else background)
         return ByteArrayOutputStream().also { ImageIO.write(img, "png", it) }.toByteArray()
     }
 
@@ -25,18 +25,23 @@ class CropFinalizerAlphaTest {
         val model = EditorModel.create()
         model.onImageReady(prep.naturalSize)
         model.setVisibleViewPort(RectF(0f, 0f, 1000f, 1000f))
-        return CropFinalizer.finalize(prep.originalBytes, model).bytes
+        return CropFinalizer.finalize(prep.originalBytes, model, transparent = prep.hasTransparency).bytes
     }
 
     @Test
     fun aTransparentPngKeepsItsTransparencyThroughTheCrop() = runTest {
-        val cropped = crop(png(transparent = true))
+        val cropped = crop(png(BufferedImage.TYPE_INT_ARGB, background = 0))
 
         assertTrue(ImageUtils.hasNonOpaquePixels(cropped), "transparent corners came out opaque")
     }
 
     @Test
     fun anOpaqueImageIsStillCroppedToJpeg() = runTest {
-        assertEquals("image/jpeg", contentTypeFromBytes(crop(png(transparent = false))))
+        assertEquals("image/jpeg", contentTypeFromBytes(crop(png(BufferedImage.TYPE_INT_RGB, background = 0xFFFFFFFF.toInt()))))
+    }
+
+    @Test
+    fun anOpaquePngWithAnAlphaChannelIsStillCroppedToJpeg() = runTest {
+        assertEquals("image/jpeg", contentTypeFromBytes(crop(png(BufferedImage.TYPE_INT_ARGB, background = 0xFFFFFFFF.toInt()))))
     }
 }
