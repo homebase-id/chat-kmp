@@ -33,6 +33,9 @@ internal fun resolveAnchorMessageId(
         if (item is MessageListContentModel.Message) {
             return item.message.id
         }
+        if (item is MessageListContentModel.Moment) {
+            return item.messageIds.first()
+        }
         i++
     }
     return null
@@ -51,7 +54,7 @@ internal fun resolveAnchorIndex(
     var i = 0
     while (i < messages.size) {
         val item = messages[i]
-        if (item is MessageListContentModel.Message && item.message.id == anchorMessageId) {
+        if (item.shows(anchorMessageId)) {
             return i
         }
         i++

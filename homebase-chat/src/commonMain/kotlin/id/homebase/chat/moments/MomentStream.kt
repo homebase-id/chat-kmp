@@ -7,6 +7,7 @@ import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatMessageStream
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.content.MessageContent
+import id.homebase.chat.services.convo.ConversationParticipantLookup
 import id.homebase.chat.widget.replyQuoteConversationMediaPayloads
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -24,7 +25,10 @@ data class ChatMoment(
 )
 
 /** Every moment in a conversation, read from the local database. */
-class MomentStream(private val chatMessageStream: ChatMessageStream) {
+class MomentStream(
+    private val chatMessageStream: ChatMessageStream,
+    private val conversations: ConversationParticipantLookup,
+) {
 
     /** Newest first; see [resolveMoments]. */
     suspend fun momentsIn(conversationId: Uuid): List<ChatMoment> {
@@ -44,7 +48,8 @@ class MomentStream(private val chatMessageStream: ChatMessageStream) {
         val targets = targetIds.chunked(TARGET_CHUNK)
             .flatMap { chatMessageStream.getMessages(it, conversationId).records }
             .associateBy { it.id }
-        return resolveMoments(moments, targets)
+        val exitedAt = conversations.getConversationById(conversationId)?.exitedAt
+        return resolveMoments(moments.filterNot { it.isHiddenByExit(exitedAt) }, targets.filterValues { !it.isHiddenByExit(exitedAt) })
     }
 
     private companion object {
@@ -53,13 +58,14 @@ class MomentStream(private val chatMessageStream: ChatMessageStream) {
 }
 
 /**
- * [moments] resolved against [targets] (marked messages by id), newest first. A moment that's deleted, doesn't
- * parse, or marks a message that's missing, deleted or without the chosen media is left out. A source hash
- * appears once (a payload without one, once per message): a later moment loses the media an earlier one already holds, and is left out if nothing remains.
+ * [moments] resolved against [targets] (marked messages by id), newest first by the server's
+ * [MessageUiModel.created], which the sender can't set. A moment that's deleted, doesn't parse, or marks a
+ * message that's missing, deleted or without the chosen media is left out. A source hash appears once (a payload
+ * without one, once per message): a later moment loses what an earlier one holds, and goes if nothing remains.
+ * The source's own hashes win over a marker's copies, so nobody can re-hash another's photo.
  */
-// The source's own hashes win: a marker's copied ones only fill gaps, so nobody can re-hash another's photo.
 internal fun resolveMoments(moments: List<MessageUiModel>, targets: Map<Uuid, MessageUiModel>): List<ChatMoment> {
-    val candidates = moments.sortedBy { it.userDate }.mapNotNull { moment ->
+    val candidates = moments.sortedBy { it.created }.mapNotNull { moment ->
         if (moment.isDeleted) return@mapNotNull null
         val descriptor = (moment.messageContent as? MessageContent.Moment)?.descriptor ?: return@mapNotNull null
         val source = if (descriptor.target == null) moment else {

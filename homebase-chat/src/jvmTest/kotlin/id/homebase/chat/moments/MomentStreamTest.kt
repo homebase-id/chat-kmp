@@ -6,6 +6,8 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.services.ChatMessageStreamTestFixture
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
+import id.homebase.chat.services.SeedableConversationLookup
+import id.homebase.chat.services.testConversation
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.content.MessageContentParser
 import id.homebase.chat.services.mapToMessageData
@@ -15,10 +17,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 class MomentStreamTest {
 
+    private val conversations = SeedableConversationLookup(ChatMessageStreamTestFixture.testDomain)
     private val anna = "anna.test"
     private val ben = "ben.test"
     private val hashA = Uuid.random()
@@ -66,7 +70,7 @@ class MomentStreamTest {
     private fun withStream(block: suspend ChatMessageStreamTestFixture.(MomentStream) -> Unit) = runTest {
         val f = ChatMessageStreamTestFixture.build(this)
         try {
-            f.block(MomentStream(f.stream))
+            f.block(MomentStream(f.stream, conversations))
         } finally {
             f.close()
         }
@@ -174,5 +178,20 @@ class MomentStreamTest {
         val mapped = assertNotNull(mapToMessageData(broken, credentialsManager))
         assertEquals("Failed to parse message from server", mapped.content)
         assertEquals(ChatProtocol.ChatMomentMessageDataType, mapped.dataType)
+    }
+
+    @Test
+    fun theExitCutoff_hidesLaterMomentsAndTheirTargets() = withStream { stream ->
+        val conversationId = ChatMessageStreamTestFixture.conversationId
+        conversations.register(
+            testConversation(conversationId, ChatMessageStreamTestFixture.testDomain, listOf(anna)).copy(exitedAt = Instant.fromEpochMilliseconds(2_500)),
+        )
+        val before = mediaMessage(1_000, anna, mapOf("chat_web0" to hashA))
+        val after = mediaMessage(3_000, anna, mapOf("chat_web0" to hashB))
+        val kept = moment(2_000, anna, marking(before, keys = null))
+        moment(2_200, anna, marking(after, keys = null))
+        moment(4_000, anna, marking(before, keys = null, hashes = mapOf("chat_web0" to hashC)))
+
+        assertEquals(listOf(kept), stream.momentsIn(conversationId).map { it.momentMessageId })
     }
 }

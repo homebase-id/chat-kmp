@@ -107,6 +107,23 @@ class MomentSendTest {
     }
 
     @Test
+    fun aBackdatedMoment_doesNotWinTheDuplicateCheck() {
+        val conversationId = Uuid.random()
+        fun shared(userDateMs: Long, createdMs: Long) = target(conversationId).copy(
+            id = Uuid.random(),
+            userDate = Instant.fromEpochMilliseconds(userDateMs),
+            created = Instant.fromEpochMilliseconds(createdMs),
+            payloads = persistentListOf(PayloadDescriptor(key = "chat_web0", contentType = "image/jpeg")),
+            messageAppData = MessageAppData(),
+            messageContent = MessageContent.Moment(MomentDescriptor.shared("", mapOf("chat_web0" to hash0))),
+        )
+        val honest = shared(userDateMs = 2_000, createdMs = 2_000)
+        val backdated = shared(userDateMs = 1, createdMs = 3_000)
+
+        assertEquals(listOf(honest.id), resolveMoments(listOf(backdated, honest), emptyMap()).map { it.momentMessageId })
+    }
+
+    @Test
     fun markMoment_sendsAMomentWithoutAPush() = runTest {
         ChatMessageSenderServiceTestFixture().use { fixture ->
             val service = fixture.build(scope = this)

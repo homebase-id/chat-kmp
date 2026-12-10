@@ -135,4 +135,16 @@ class ScrollAnchorResolverTest {
         )
         assertEquals(1, resolveAnchorIndex(list, target.message.id))
     }
+
+    @Test
+    fun anAnchorOnAMomentLine_savesAndResolvesToThatLine() {
+        val first = Uuid.random()
+        val later = Uuid.random()
+        val line = MessageListContentModel.Moment(listOf(first, later), alice, "Alice", false, baseTime)
+        val items = listOf(message(), line, message())
+
+        assertEquals(first, resolveAnchorMessageId(items, 1))
+        assertEquals(1, resolveAnchorIndex(items, first))
+        assertEquals(1, resolveAnchorIndex(items, later))
+    }
 }

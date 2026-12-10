@@ -591,7 +591,9 @@ every chat moment feature until the strip and the viewer are in.
 local database, newest first, each resolved to its media: its own payloads, or the target's chosen
 ones. A marked moment whose target isn't here (or is deleted, or has none of the chosen payloads)
 is skipped. A source hash appears once in the stream: a photo already in an earlier moment is left
-out of a later one, and a later moment left with nothing is skipped.
+out of a later one, and a later moment left with nothing is skipped. The check trusts the sender's
+hash; the earliest by the server's time wins, and a target's own hashes beat a mark's copies.
+Moments and targets past the conversation's exit cutoff are left out.
 
 **Sending.** `ChatMessageSenderService.shareMoment` and `.markMoment` (`moments/MomentSend.kt`)
 send the two shapes; there is no send UI yet. Its `ActionPolicy` is `StructuredOneShot`.
