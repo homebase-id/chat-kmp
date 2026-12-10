@@ -200,5 +200,10 @@ suspend fun DriveQueryProvider.photosTagged(tag: Uuid): List<Uuid> = buildList {
 }
 
 /** Whether taking [photos] out of [album] leaves one in no gallery; deleting an album doesn't check this yet. */
-fun wouldStrand(photos: Collection<PhotoGalleryItem>, album: Uuid): Boolean =
-    photos.any { it.band == PhotoBand.FromApp && !it.shownOnShelf && it.tags - PhotobaseProtocol.FavoriteTag == setOf(album) }
+fun wouldStrand(photos: Collection<PhotoGalleryItem>, album: Uuid): Boolean = photos.any { strands(it.archival, it.tags, leaving = album) }
+
+/** Only its albums and the bin show a copy from an app. */
+internal fun mayStrand(status: ArchivalStatus): Boolean = PhotoBand.of(status) == PhotoBand.FromApp && PhotoShelf.of(status) != PhotoShelf.Bin
+
+internal fun strands(status: ArchivalStatus, tags: Collection<Uuid>, leaving: Uuid? = null): Boolean =
+    mayStrand(status) && tags.none { it != PhotobaseProtocol.FavoriteTag && it != leaving }

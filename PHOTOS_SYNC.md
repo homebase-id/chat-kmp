@@ -270,8 +270,10 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
   selection toolbar when every pick is at 20, and the viewer) moves it to 0 with `PhotoMover.toTimeline`,
   the same move that takes a phone folder's 10 to 0; Undo puts each photo back at the status it had.
   An album or Favorites archives, unarchives and bins each photo from its own shelf, keeping its band.
-  "Remove from album" isn't offered for a selection holding a copy at 20 whose only album is this one,
-  since it would then show in no gallery. Deleting an album that holds such a copy isn't handled yet.
+  A copy in the app band, outside the bin, would show in no gallery without an album: `PhotoMover`
+  doesn't take it out of its last album, nor put it back in the band (an Undo) once it has none,
+  deciding by the server's copy; the toolbar hides "Remove from album" for one. Deleting an album that
+  holds such a copy isn't handled yet.
   `ArchivalStatus` keeps a number this app doesn't name, so an app that doesn't know a band still
   writes it back unchanged; one from before that change (2026-12-08) reads it as 0, so nothing writes
   a new band until a release that knows it has shipped.

@@ -207,7 +207,10 @@ class PhotoAlbumsTest {
         val archived = galleryItem().copy(archival = PhotoShelf.Archive.fromApp, tags = setOf(album))
         val own = galleryItem().copy(tags = setOf(album))
 
+        val binned = galleryItem().copy(archival = PhotoShelf.Bin.fromApp, tags = setOf(album))
+
         assertTrue(wouldStrand(listOf(own, onlyHere), album))
-        assertFalse(wouldStrand(listOf(own, elsewhereToo, archived), album), "the archive still shows an archived copy")
+        assertTrue(wouldStrand(listOf(archived), album), "unarchived, it would show nowhere")
+        assertFalse(wouldStrand(listOf(own, elsewhereToo, binned), album))
     }
 }

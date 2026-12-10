@@ -37,6 +37,7 @@ import id.homebase.resources.error_unknown
 import id.homebase.resources.photobase_add_to_library
 import id.homebase.resources.photobase_album_add
 import id.homebase.resources.photobase_album_failed
+import id.homebase.resources.photobase_album_kept
 import id.homebase.resources.photobase_comments_delete_failed
 import id.homebase.resources.photobase_comments_failed
 import id.homebase.resources.photobase_album_added
@@ -234,6 +235,7 @@ internal suspend fun SnackbarHostState.show(event: PhotoGalleryEvent, onAction: 
             }
             if (result.changedElsewhere > 0) add(getPluralString(MR.plurals.photobase_bin_changed_elsewhere, result.changedElsewhere, result.changedElsewhere))
             if (result.failed > 0) add(getPluralString(MR.plurals.photobase_bin_refused, result.failed, result.failed))
+            if (result.kept > 0) add(getPluralString(MR.plurals.photobase_album_kept, result.kept, result.kept))
         }.joinToString(" ")
     }
     if (message.isEmpty()) return
