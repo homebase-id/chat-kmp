@@ -2,6 +2,7 @@ package id.homebase.photobase.backup
 
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeSource
 
 /** The time a trigger allows a run; null [limit] means until the work is done (foreground). */
@@ -28,11 +29,24 @@ data class BackupRunRequest(
     /** Ignore the checkpoint this once: after an iOS background launch deltas can miss assets. */
     val forceFullScan: Boolean = false,
 ) {
-    /** A push or refresh window is about 25 seconds, which an iCloud download often won't fit. */
+    private val isWake: Boolean
+        get() = trigger == BackupTrigger.Push || trigger == BackupTrigger.BackgroundRefresh
+
+    /**
+     * An iOS wake, about 25 seconds: photos hashed further ahead aren't sent before it ends, and their exports are gone
+     * by the next one. Android's push runs get a worker's minutes.
+     */
+    val hashesOneAhead: Boolean = isWake && budget.remaining <= SHORT_WAKE
+
+    /** An iCloud download often won't fit a push or refresh window. */
     val mayDownloadFromCloud: Boolean
-        get() = trigger != BackupTrigger.Push && trigger != BackupTrigger.BackgroundRefresh
+        get() = !isWake
 
     /** The user has the app open. */
     val isInteractive: Boolean
         get() = trigger == BackupTrigger.Foreground || trigger == BackupTrigger.UserRequested
+
+    private companion object {
+        val SHORT_WAKE = 1.minutes
+    }
 }

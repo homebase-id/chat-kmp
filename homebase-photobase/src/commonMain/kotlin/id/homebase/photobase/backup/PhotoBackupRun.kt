@@ -374,7 +374,7 @@ class PhotoBackupRun(
         val interactive = request.isInteractive
         Logger.i(tag = TAG) { "start trigger=${request.trigger} budget=${request.budget.remaining}" }
 
-        // Finding and hashing photos are local, so a slow login restore mustn't hold them up in a short wake.
+        // Finding and hashing photos are local, so a slow login restore mustn't hold them up.
         val signedIn = async { timed(BackupStage.Login) { auth.awaitSignedIn() } }
         val current = settings()
         val deviceState = probe.state()
@@ -422,8 +422,9 @@ class PhotoBackupRun(
         val oneVideo = if (interactive) null else OneVideo()
         val initialBackupDone = ledger.isInitialBackupDone()
         val newestFirst = current.newestFirst || initialBackupDone
+        val dedupeIdleAt = MutableStateFlow(-1L)
         val hashing = launch {
-            withTimeoutOrNull(request.budget.remaining) { hashStage(request, maxVideoBytes, oneVideo, newestFirst) }
+            withTimeoutOrNull(request.budget.remaining) { hashStage(request, maxVideoBytes, oneVideo, newestFirst, dedupeIdleAt) }
         }
 
         if (!signedIn.await()) {
@@ -448,7 +449,7 @@ class PhotoBackupRun(
 
         val finished = try {
             withTimeoutOrNull(request.budget.remaining) {
-                pipeline(request, maxVideoBytes, oneVideo, newestFirst, hashing)
+                pipeline(request, maxVideoBytes, oneVideo, newestFirst, hashing, dedupeIdleAt)
                 true
             } ?: false
         } catch (e: DriveKeyLost) {
@@ -512,15 +513,18 @@ class PhotoBackupRun(
         oneVideo: OneVideo?,
         newestFirst: Boolean,
         hashing: Job,
+        dedupeIdleAt: MutableStateFlow<Long>,
     ) = coroutineScope {
         val toPrepare = Channel<Pair<DeviceBackupAsset, Uuid>>()
         // A video's transcode doesn't take a photo's turn: photos would wait minutes behind it.
         val paced = PacedChannel(toPrepare, pace, videosPreparing) { it.prepare }
         launch {
             try {
-                dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare)
+                dedupeStage(request, maxVideoBytes, oneVideo, newestFirst, hashing, toPrepare, dedupeIdleAt)
             } finally {
                 toPrepare.close()
+                // Hashing one ahead would wait for a server check that has stopped.
+                if (request.hashesOneAhead) hashing.cancel()
             }
         }
         val room = UploadRoom()
@@ -534,6 +538,7 @@ class PhotoBackupRun(
                     try {
                         if (!taken || isStorageFull(false)) {
                             toPrepare.cancel()
+                            if (request.hashesOneAhead) hashing.cancel()
                             return@launch
                         }
                         prepare(row, uniqueId, inApp = request.trigger == BackupTrigger.Foreground)
@@ -546,15 +551,22 @@ class PhotoBackupRun(
         hashing.join()
     }
 
-    private suspend fun hashStage(request: BackupRunRequest, maxVideoBytes: Long?, oneVideo: OneVideo?, newestFirst: Boolean) {
+    private suspend fun hashStage(
+        request: BackupRunRequest,
+        maxVideoBytes: Long?,
+        oneVideo: OneVideo?,
+        newestFirst: Boolean,
+        dedupeIdleAt: StateFlow<Long>,
+    ) {
         val claimed = mutableSetOf<String>()
         var waitForExportRoom = true
         coroutineScope {
-            val slots = Channel<DeviceBackupAsset>()
-            val paced = PacedChannel(slots, pace) { it.hash }
-            repeat(BackupPace.Full.hash) { worker ->
-                launch {
-                    while (true) hash(paced.receive(worker) ?: break)
+            val slots = if (request.hashesOneAhead) null else Channel<DeviceBackupAsset>().also { slots ->
+                val paced = PacedChannel(slots, pace) { it.hash }
+                repeat(BackupPace.Full.hash) { worker ->
+                    launch {
+                        while (true) hash(paced.receive(worker) ?: break)
+                    }
                 }
             }
             while (!request.budget.isExpired) {
@@ -566,10 +578,17 @@ class PhotoBackupRun(
                     if (waitForExportRoom && row.mediaType != BackupMediaType.Video.code) {
                         waitForExportRoom = hasher.awaitExportRoom(NO_PROGRESS_LIMIT)
                     }
-                    slots.send(row)
+                    if (slots == null) {
+                        hash(row)
+                        val hashedAt = ledger.changes.value
+                        // Caught up since the hash landed: this photo is being prepared or needs no upload.
+                        dedupeIdleAt.first { it >= hashedAt }
+                    } else {
+                        slots.send(row)
+                    }
                 }
             }
-            slots.close()
+            slots?.close()
         }
     }
 
@@ -590,6 +609,7 @@ class PhotoBackupRun(
         newestFirst: Boolean,
         hashing: Job,
         toPrepare: Channel<Pair<DeviceBackupAsset, Uuid>>,
+        dedupeIdleAt: MutableStateFlow<Long>,
     ) {
         val checked = mutableSetOf<String>()
         while (!request.budget.isExpired) {
@@ -599,6 +619,7 @@ class PhotoBackupRun(
             val due = ledger.dueExcept(BackupState.Hashed, maxVideoBytes, DEDUPE_BATCH, newestFirst, checked)
             if (due.isEmpty()) {
                 if (hashingDone) return
+                dedupeIdleAt.value = seen
                 coroutineScope {
                     val waiter = launch { ledger.changes.first { it != seen } }
                     select { waiter.onJoin {}; hashing.onJoin {} }
