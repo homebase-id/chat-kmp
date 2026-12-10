@@ -177,8 +177,13 @@ internal class FilesyncSharingController(
                 finishTurningOn()
                 return@launch
             }
+            // Before the sign-in starts: starting it drops the one before, whose answer then isn't the screen's.
             val attempt = ++signInAttempts
-            val url = guarded(onFailure = { failed(FilesyncError.SharingFailed, it) }) {
+            val url = guarded(onFailure = {
+                // Not started, so the one before is still out.
+                if (signInAttempts == attempt) signInAttempts--
+                failed(FilesyncError.SharingFailed, it)
+            }) {
                 setup.signInUrl { ok ->
                     // A press since started another sign-in: this one's answer is no longer the screen's.
                     if (attempt != signInAttempts) return@signInUrl

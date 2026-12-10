@@ -259,12 +259,6 @@ class YouAuthFlowManager(
             val state = generateUuidString()
             val authCodeFlowState = AuthCodeFlowState(identity, password, keyPair, again, onDone)
 
-            // One sign-in again at a time: one left in a browser would hold its callback until sign-out. The one dropped hears so.
-            if (again) {
-                val dropped = callbackRegistry.filterValues { it.again }
-                dropped.keys.forEach(callbackRegistry::remove)
-                dropped.values.forEach { it.onDone?.invoke(false) }
-            }
             callbackRegistry[state] = authCodeFlowState
 
             if (persistForRedirect) {
@@ -323,6 +317,12 @@ class YouAuthFlowManager(
                     .apply { query = authRequest.toQueryString() }
                     .toString()
 
+            // One sign-in again at a time: one left in a browser would hold its callback until sign-out. The one dropped hears so.
+            if (again) {
+                val dropped = callbackRegistry.filter { (key, flow) -> flow.again && key != state }
+                dropped.keys.forEach(callbackRegistry::remove)
+                dropped.values.forEach { it.onDone?.invoke(false) }
+            }
             return authorizeUrl
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "Error starting authorization" }
@@ -333,7 +333,8 @@ class YouAuthFlowManager(
 
     /** Complete the authentication flow after browser callback. */
     private suspend fun completeAuth(url: String, state: String, queryParams: Map<String, String>) {
-        val authCodeFlowState = callbackRegistry[state] ?: restorePersistedRedirectFlow(state)
+        // Taken out at once: a callback being finished is no longer a pending sign-in for another to drop.
+        val authCodeFlowState = callbackRegistry.remove(state) ?: restorePersistedRedirectFlow(state)
         if (authCodeFlowState == null) {
             // Duplicate or late callback — registry entry was already consumed.
             // Don't stomp on the current _authState.
@@ -403,6 +404,7 @@ class YouAuthFlowManager(
             keepAlsoApps(result.identity, alsoApps, result.apps, ::deleteClientLater)
             // A sign-out while they were kept: they go as its own did.
             if (authCodeFlowState.again && !signInAgainStillWanted(authCodeFlowState.identity, credentialsManager.getActiveCredentials())) {
+                replaced?.let(::deleteClientLater)
                 alsoApps.forEach { app ->
                     app.credentials.getActiveCredentials()?.let(::deleteClientLater)
                     stepOrLog("forget ${app.clientId}") { app.forget() }
@@ -480,7 +482,7 @@ class YouAuthFlowManager(
      */
     suspend fun logout(force: Boolean = false) {
         // Read before the credentials go: the other apps' stored sign-ins are deleted on the server too.
-        val signedIn = credentialsManager.getActiveDomain()
+        val signedIn = credentialsManager.getActiveDomain() ?: CredentialStorage.getCredentials()?.identity
         stepOrLog("beforeLogout") { beforeLogout(!force) }
 
         // Notify the backend first — this needs valid credentials.
@@ -527,7 +529,11 @@ class YouAuthFlowManager(
             stepOrLog("forget ${app.clientId}") { app.forget() }
         }
         // A sign-in-again still open in a browser tab must not land on the next session.
-        stepOrLog("clearPendingFlows") { callbackRegistry.clear() }
+        stepOrLog("clearPendingFlows") {
+            val pending = callbackRegistry.values.toList()
+            callbackRegistry.clear()
+            pending.forEach { it.onDone?.invoke(false) }
+        }
         stepOrLog("clearAuth") { ShareAuthBridge.clearAuth() }
         stepOrLog("clearNotificationCredentials") { NotificationExtensionStore.clearCredentials() }
 
