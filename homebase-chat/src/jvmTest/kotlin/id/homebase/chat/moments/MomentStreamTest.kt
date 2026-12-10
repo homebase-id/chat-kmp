@@ -15,7 +15,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.uuid.Uuid
 
-/** The conversation's moment stream, read through the real chat stream from an in-memory database. */
 class MomentStreamTest {
 
     private val anna = "anna.test"

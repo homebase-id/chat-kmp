@@ -543,8 +543,8 @@ For a kind whose media must stay private, as ViewOnce's does:
 
 ## Moment (`dataType = 221`)
 
-A moment is a chat photo, video or set of them that someone marked as worth keeping (the design
-is issue #2833). It is a typed kind with two shapes, told apart by `target`:
+A moment is a chat photo, video or set of them that someone marked as worth keeping. It is a
+typed kind with two shapes, told apart by `target`:
 
 - **Shared as a moment.** The message carries the photos and videos as `chat_web0..n` payloads,
   built exactly as a media message's (`sourceHashes = true`). The text written with them is the

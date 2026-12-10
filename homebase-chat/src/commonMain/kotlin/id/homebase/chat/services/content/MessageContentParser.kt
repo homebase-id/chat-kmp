@@ -262,7 +262,7 @@ object MessageContentParser {
         if (descriptor.isValid()) {
             MessageContent.Moment(descriptor)
         } else {
-            Logger.w(tag = TAG) { "Moment descriptor failed validation; keys=${descriptor.keys?.size} marked=${descriptor.isMarkedAfterwards}" }
+            Logger.w(tag = TAG) { "Moment descriptor failed validation; keys=${descriptor.keys?.size} marked=${descriptor.target != null}" }
             MessageContent.Moment(null)
         }
     } catch (e: Exception) {

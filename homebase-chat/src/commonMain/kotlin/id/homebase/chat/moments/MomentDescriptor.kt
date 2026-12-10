@@ -23,8 +23,6 @@ data class MomentDescriptor(
 ) {
     val sourceHashes: Map<String, Uuid> get() = MessageAppData.sourceHashesOf(sourceHashesJson)
 
-    val isMarkedAfterwards: Boolean get() = target != null
-
     fun isValid(): Boolean =
         (description?.codePointCount() ?: 0) <= MAX_DESCRIPTION_CODEPOINTS &&
             (keys == null || target != null) &&

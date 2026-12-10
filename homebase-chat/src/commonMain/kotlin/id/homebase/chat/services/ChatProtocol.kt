@@ -34,7 +34,7 @@ object ChatProtocol {
     /**
      * Rich-content message kinds that ride on the message header (no payload fetch
      * on scroll). The full JSON object lives in `appData.content`; receivers branch
-     * off `appData.dataType` to choose a renderer. ViewOnce is 216, CallEvent 217, FileShare 218, AgentUi 219, AgentUiAction 220 and Moment 221;
+     * off `appData.dataType` to choose a renderer. ViewOnce is 216, CallEvent 217, FileShare 218, AgentUi 219 and AgentUiAction 220;
      * pick the next free integer when adding one.
      */
     const val ChatEventMessageDataType = 210

@@ -1521,7 +1521,6 @@ class ConversationListViewModel(
             }
 
             is ConversationListUiAction.OpenReplyTarget -> messageActionsHandler.handleOpenReplyTarget(action)
-            // The moment viewer fills this in.
             is ConversationListUiAction.OpenMoment -> Unit
 
             ConversationListUiAction.DismissEventDetailFromReply -> messageActionsHandler.handleDismissEventDetailFromReply()

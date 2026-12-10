@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import id.homebase.chat.moments.MomentDescriptor
 import id.homebase.chat.poll.PollDescriptor
 import id.homebase.chat.services.content.MessageContent
 import kotlin.test.Test
@@ -80,10 +81,10 @@ class TypedMessageContentLabelTest {
 
     @Test
     fun moment_showsItsDescriptionOrKindWord() {
-        val label = typedMessageContentLabel(MessageContent.Moment(id.homebase.chat.moments.MomentDescriptor(description = "Temple")))
+        val label = typedMessageContentLabel(MessageContent.Moment(MomentDescriptor(description = "Temple")))
         assertEquals("Temple", label?.text)
         assertEquals(Icons.Default.AutoAwesome, label?.icon)
-        assertEquals(id.homebase.chat.moments.MomentDescriptor.LABEL, typedMessageContentLabel(MessageContent.Moment(null))?.text)
+        assertEquals(MomentDescriptor.LABEL, typedMessageContentLabel(MessageContent.Moment(null))?.text)
     }
 
     @Test

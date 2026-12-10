@@ -7,6 +7,7 @@ import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatMessageStream
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.content.MessageContent
+import id.homebase.chat.widget.replyQuoteConversationMediaPayloads
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -57,31 +58,40 @@ class MomentStream(private val chatMessageStream: ChatMessageStream) {
  * appears once: a later moment loses the media an earlier one already holds, and is left out if nothing remains.
  */
 internal fun resolveMoments(moments: List<MessageUiModel>, targets: Map<Uuid, MessageUiModel>): List<ChatMoment> {
-    val seen = mutableSetOf<Uuid>()
-    return moments.sortedBy { it.userDate }.mapNotNull { moment ->
+    val candidates = moments.sortedBy { it.userDate }.mapNotNull { moment ->
         if (moment.isDeleted) return@mapNotNull null
         val descriptor = (moment.messageContent as? MessageContent.Moment)?.descriptor ?: return@mapNotNull null
         val source = if (descriptor.target == null) moment else {
-            targets[descriptor.target]?.takeUnless { it.isDeleted || it.conversationId != moment.conversationId }
-                ?: return@mapNotNull null
+            targets[descriptor.target]?.takeUnless { it.isDeleted } ?: return@mapNotNull null
         }
-        val hashes = source.messageAppData.sourceHashes + descriptor.sourceHashes
-        val chosen = source.momentMedia().filter { descriptor.keys == null || it.key in descriptor.keys }
-        val kept = chosen.filter { payload -> hashes[payload.key]?.let(seen::add) ?: true }
-        if (kept.isEmpty()) return@mapNotNull null
+        val payloads = source.momentMedia().filter { descriptor.keys == null || it.key in descriptor.keys }
         ChatMoment(
             momentMessageId = moment.id,
             sharedBy = moment.originalAuthor,
             sharedAt = moment.userDate,
             description = descriptor.description,
             source = source,
-            payloads = kept,
-            sourceHashes = hashes.filterKeys { key -> kept.any { it.key == key } },
+            payloads = payloads,
+            sourceHashes = source.messageAppData.sourceHashes + descriptor.sourceHashes,
+        )
+    }
+    val kept = candidates.flatMap { moment -> moment.payloads.map { moment to it } }
+        .firstPerSourceHash { (moment, payload) -> moment.sourceHashes[payload.key] }
+        .groupBy({ it.first.momentMessageId }, { it.second })
+    return candidates.mapNotNull { moment ->
+        val payloads = kept[moment.momentMessageId] ?: return@mapNotNull null
+        moment.copy(
+            payloads = payloads,
+            sourceHashes = payloads.mapNotNull { p -> moment.sourceHashes[p.key]?.let { p.key to it } }.toMap(),
         )
     }.reversed()
 }
 
-internal fun MessageUiModel.momentMedia(): List<PayloadDescriptor> =
-    payloads.orEmpty().filter { it.key.startsWith(ChatProtocol.PAYLOAD_KEY_MESSAGE_WEB) && it.isVisualMedia() }
+/** [this] in order with each source hash kept at its first item only; an item without a hash is always kept. */
+fun <T> List<T>.firstPerSourceHash(hashOf: (T) -> Uuid?): List<T> {
+    val seen = mutableSetOf<Uuid>()
+    return filter { item -> hashOf(item)?.let(seen::add) ?: true }
+}
 
-internal fun MessageUiModel.momentMediaKeys(): List<String> = momentMedia().map { it.key }
+internal fun MessageUiModel.momentMedia(): List<PayloadDescriptor> =
+    replyQuoteConversationMediaPayloads().filter { it.isVisualMedia() }

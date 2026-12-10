@@ -3,13 +3,13 @@ package id.homebase.chat.moments
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.image.SendQuality
-import id.homebase.api.video.VideoCompressionService
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.SendMessageResult
 import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.MessageAttachmentBuilder
+import id.homebase.chat.services.builder.isPhotoOrVideo
 import id.homebase.chat.services.content.MessageContent
 import kotlin.uuid.Uuid
 
@@ -24,7 +24,7 @@ suspend fun ChatMessageSenderService.shareMoment(
     quality: SendQuality,
 ): SendMessageResult {
     require(attachments.isNotEmpty()) { "a moment has at least one photo or video" }
-    require(attachments.all { it.isMomentMedia() }) { "a moment holds only photos and videos" }
+    require(attachments.all { it.isPhotoOrVideo() }) { "a moment holds only photos and videos" }
     val bundle = MessageAttachmentBuilder.build(
         attachments = attachments,
         fileOperationsProvider = fileOperationsProvider,
@@ -49,7 +49,7 @@ suspend fun ChatMessageSenderService.markMoment(
     payloadKeys: List<String>? = null,
     sentAt: UnixTimeUtc = UnixTimeUtc.now(),
 ): SendMessageResult {
-    val media = target.momentMediaKeys()
+    val media = target.momentMedia().map { it.key }
     require(media.isNotEmpty()) { "the target has no photos or videos" }
     require(payloadKeys == null || (payloadKeys.isNotEmpty() && payloadKeys.all { it in media })) {
         "every chosen payload must be one of the target's photos or videos"
@@ -62,6 +62,3 @@ suspend fun ChatMessageSenderService.markMoment(
         userDate = sentAt,
     )
 }
-
-private fun AttachmentInput.isMomentMedia(): Boolean =
-    !forceSticker && (contentType.startsWith("image/") || VideoCompressionService.canRead(contentType))

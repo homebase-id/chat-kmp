@@ -16,24 +16,25 @@ internal fun messageListRows(
     self: OdinId?,
     timezone: TimeZone,
 ): List<MessageListContentModel> {
-    val rows = mutableListOf<MessageListContentModel>()
-    var systemIndex = 0
+    fun MessageUiModel.isMomentLine() =
+        momentsInChat && !isDeleted && (messageContent as? MessageContent.Moment)?.descriptor != null
+    fun MessageUiModel.sharer() = if (isFromActiveUser(self)) self else originalAuthor
+
+    val runs = mutableListOf<MutableList<MessageUiModel>>()
     for (msg in messages.sortedBy { it.userDate }) {
-        val isMomentLine = momentsInChat && !msg.isDeleted &&
-            (msg.messageContent as? MessageContent.Moment)?.descriptor != null
+        val run = runs.lastOrNull()
+        if (msg.isMomentLine() && run != null && run[0].isMomentLine() && run[0].sharer() == msg.sharer()) run += msg
+        else runs += mutableListOf(msg)
+    }
+    var systemIndex = 0
+    val rows = runs.map { run ->
+        val first = run[0]
         when {
-            msg.isStatusMessage -> rows += MessageListContentModel.System(msg.content, msg.userDate, systemIndex++)
-            isMomentLine -> {
-                val sharedByYou = msg.isFromActiveUser(self)
-                val sharer = if (sharedByYou) self else msg.originalAuthor
-                val run = rows.lastOrNull() as? MessageListContentModel.Moment
-                if (run != null && run.sharer == sharer) {
-                    rows[rows.lastIndex] = run.copy(messageIds = run.messageIds + msg.id)
-                } else {
-                    rows += MessageListContentModel.Moment(listOf(msg.id), sharer, msg.displayName, sharedByYou, msg.userDate)
-                }
-            }
-            else -> rows += MessageListContentModel.Message(msg)
+            first.isStatusMessage -> MessageListContentModel.System(first.content, first.userDate, systemIndex++)
+            first.isMomentLine() -> MessageListContentModel.Moment(
+                run.map { it.id }, first.sharer(), first.displayName, first.isFromActiveUser(self), first.userDate,
+            )
+            else -> MessageListContentModel.Message(first)
         }
     }
 

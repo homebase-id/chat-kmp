@@ -37,7 +37,6 @@ class MomentDescriptorTest {
         assertEquals("Temple at dawn", parsed.description)
         assertNull(parsed.target)
         assertNull(parsed.keys)
-        assertFalse(parsed.isMarkedAfterwards)
         assertEquals(mapOf("chat_web0" to hashA, "chat_web1" to hashB), parsed.sourceHashes)
     }
 
@@ -52,7 +51,6 @@ class MomentDescriptorTest {
         assertEquals(target, parsed.target)
         assertEquals(listOf("chat_web1"), parsed.keys)
         assertEquals(mapOf("chat_web1" to hashB), parsed.sourceHashes)
-        assertTrue(parsed.isMarkedAfterwards)
     }
 
     @Test
