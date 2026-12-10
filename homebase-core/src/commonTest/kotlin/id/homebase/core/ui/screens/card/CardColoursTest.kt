@@ -49,6 +49,8 @@ class CardColoursTest {
         val picked = CardOverrides().with(CardOption.ACCENT, "#F2B84B").withCustomColours(own, CardDesign.BOARD).prunedFor(CardDesign.BOARD)
         val palette = picked.palette!!
         assertEquals(own.copy(muted = mutedFor(own.ink!!, own.ground!!), accent = "#F2B84B"), palette)
+        val webMuted = picked.copy(palette = palette.copy(muted = "#8899AA"))
+        assertEquals("#8899AA", webMuted.with(CardOption.DISPLAY_FONT, "caveat").prunedFor(CardDesign.BOARD).palette?.muted)
         assertEquals(picked, CardOverrides.fromJson(picked.toJson()).prunedFor(CardDesign.BOARD))
         assertEquals(palette, picked.switchedTo(CardDesign.LINKS).palette)
         assertEquals(palette.copy(accent = null), picked.switchedTo(CardDesign.POSTER).palette)
@@ -107,7 +109,10 @@ class CardColoursTest {
     fun posterButtonsFollowANewGroundUntilTheirOwnColourIsPicked() {
         val navy = CardOverrides().withCustomColours(CardDesign.presetColours(CardDesign.POSTER).copy(ground = "#10215C"), CardDesign.POSTER)
         assertEquals(posterPresetSurface("#10215C"), navy.palette?.surface)
-        val own = navy.withCustomColours(navy.pickedColours(CardDesign.POSTER).copy(ground = "#0F1626"), CardDesign.POSTER)
-        assertEquals(posterPresetSurface("#10215C"), own.palette?.surface)
+        val again = navy.withCustomColours(navy.pickedColours(CardDesign.POSTER).copy(ground = "#0F1626"), CardDesign.POSTER)
+        assertEquals(posterPresetSurface("#0F1626"), again.palette?.surface)
+        val buttons = again.withCustomColours(again.pickedColours(CardDesign.POSTER).copy(surface = "#4A505E"), CardDesign.POSTER)
+        val kept = buttons.withCustomColours(buttons.pickedColours(CardDesign.POSTER).copy(ground = "#2A0E14"), CardDesign.POSTER)
+        assertEquals("#4A505E", kept.palette?.surface)
     }
 }

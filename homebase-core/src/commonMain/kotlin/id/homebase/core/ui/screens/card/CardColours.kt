@@ -78,17 +78,18 @@ internal fun CardPalette.agreesWith(other: CardPalette, withMuted: Boolean = tru
 internal fun CardPalette.scheme(): CardColourScheme? =
     CardDesignSpecs.schemeByGround(ground)?.takeIf { agreesWith(it.applyTo(null)) }
 
-// Muted is always derived, never picked.
+// Muted is never picked: a stored one is kept, a missing one derived.
 internal fun CardPalette.customColours(): CardPalette? {
     if (scheme() != null) return null
-    return CardPalette(ground ?: return null, ink ?: return null, mutedFor(ink, ground), surface = surface ?: return null, surfaceInk = surfaceInk ?: return null)
+    return CardPalette(ground ?: return null, ink ?: return null, muted ?: mutedFor(ink, ground), surface = surface ?: return null, surfaceInk = surfaceInk ?: return null)
 }
 
 fun CardOverrides.withCustomColours(colours: CardPalette, design: String): CardOverrides {
     val poster = design == CardDesign.POSTER
     val ground = colours.ground?.let { if (poster) nearestShade(it, ::posterTakes) else it }
-    // Until its own surface is picked, Poster's translucent preset surface follows the ground.
-    val followsGround = poster && palette?.surface == null && colours.surface == CardDesign.presetColours(design).surface
+    // Until the buttons get a colour of their own, Poster's translucent preset surface follows the ground.
+    val current = pickedColours(design)
+    val followsGround = poster && colours.surface == current.surface && current.surface.equals(posterPresetSurface(current.ground!!), ignoreCase = true)
     val surface = if (followsGround && ground != null) posterPresetSurface(ground) else colours.surface
     return copy(palette = colours.copy(ground = ground, muted = null, surface = surface, accent = palette?.accent)).prunedFor(design)
 }

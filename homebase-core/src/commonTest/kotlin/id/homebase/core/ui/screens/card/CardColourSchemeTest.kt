@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.card
 
+import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -9,7 +10,17 @@ class CardColourSchemeTest {
 
     private val schemes = CardDesign.all.flatMap { design -> CardDesignSpecs.of(design)!!.schemes.map { design to it } }
 
-    private fun contrast(a: String, b: String) = contrastRatio(a, b)
+    private fun luminance(hex: String): Double {
+        val argb = hexToArgb(hex)
+        val rgb = listOf(16, 8, 0).map { (argb shr it and 0xFF) / 255.0 }
+        val (r, g, b) = rgb.map { if (it <= 0.03928) it / 12.92 else ((it + 0.055) / 1.055).pow(2.4) }
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    private fun contrast(a: String, b: String): Double {
+        val (light, dark) = listOf(luminance(a), luminance(b)).sortedDescending()
+        return (light + 0.05) / (dark + 0.05)
+    }
 
     @Test
     fun everySchemeReadsAtWcagAa() {

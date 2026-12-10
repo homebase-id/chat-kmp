@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,7 +97,7 @@ internal fun CardColourSheet(
     var target by rememberSaveable { mutableStateOf(ColourTarget.GROUND) }
     val value = colours.of(target)
     val pick = { edited: CardPalette -> if (edited != colours) onColours(edited) }
-    // Scrim-free, so the card above stays in view while its colours change.
+    // Scrim-free on a phone, so the card above stays in view while its colours change.
     AdaptiveSheet(onDismiss = onDismiss, scrimColor = Color.Transparent) {
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
@@ -167,12 +168,8 @@ private fun hexOf(text: String) = "#" + text.removePrefix("#").uppercase()
 @Composable
 private fun HexField(value: String, onHex: (String) -> Unit) {
     var text by remember { mutableStateOf(value) }
-    var shown by remember { mutableStateOf(value) }
     // Rewriting what was just typed into its normal form would move the caret.
-    if (shown != value) {
-        shown = value
-        if (hexOf(text) != value) text = value
-    }
+    LaunchedEffect(value) { if (hexOf(text) != value) text = value }
     val valid = CardOverrides.HEX_COLOUR.matches(hexOf(text))
     OutlinedTextField(
         value = text,
