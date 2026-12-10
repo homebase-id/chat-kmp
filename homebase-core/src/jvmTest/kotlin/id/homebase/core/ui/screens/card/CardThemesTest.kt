@@ -18,9 +18,10 @@ class CardThemesTest {
 
     @Test
     fun collagesNameMustReadOnThePrintItCrosses() {
-        val night = CardOverrides.EMPTY.with(CardOption.COLOURS, "#1F1C19", design = CardDesign.COLLAGE).with(CardOption.ACCENT, "#F2B84B").prunedFor(CardDesign.COLLAGE)
+        fun ground(id: String) = CardDesignSpecs.of(CardDesign.COLLAGE)!!.schemes.first { it.id == id }.ground
+        val night = CardOverrides.EMPTY.with(CardOption.COLOURS, ground("night"), design = CardDesign.COLLAGE).with(CardOption.ACCENT, "#F2B84B").prunedFor(CardDesign.COLLAGE)
         assertFalse(night.isReadable(CardDesign.COLLAGE))
-        val kraft = CardOverrides.EMPTY.with(CardOption.COLOURS, "#C9A882", design = CardDesign.COLLAGE).with(CardOption.ACCENT, "#6B2A14").prunedFor(CardDesign.COLLAGE)
+        val kraft = CardOverrides.EMPTY.with(CardOption.COLOURS, ground("kraft"), design = CardDesign.COLLAGE).with(CardOption.ACCENT, "#6B2A14").prunedFor(CardDesign.COLLAGE)
         assertTrue(kraft.isReadable(CardDesign.COLLAGE))
     }
 

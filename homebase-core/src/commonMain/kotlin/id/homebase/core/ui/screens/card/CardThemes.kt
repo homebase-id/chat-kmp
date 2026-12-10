@@ -154,7 +154,7 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     ),
     theme(
         "lantern", MR.string.profile_card_theme_lantern, CardDesign.COLLAGE,
-        palette("#1F1C19", "#F0E8DC", "#B3A592", "#3A332C", "#F0E8DC", accent = "#F2B84B"), "caveat" to "montserrat",
+        scheme(CardDesign.COLLAGE, "night", accent = "#F2B84B").copy(surface = "#3A332C", surfaceInk = "#F0E8DC"), "caveat" to "montserrat",
         "confetti", CardBackdrop(strength = "subtle"), CardButtons("glass", "pill", "none"),
     ),
     theme(
@@ -168,7 +168,7 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
 internal fun CardOverrides.withTheme(theme: CardTheme): CardOverrides =
     theme.overrides.copy(fields = fields, socials = socials).let { if (blocks == null) it else it.withBlockOrder(blockOrder()) }.prunedFor(theme.design)
 
-internal val CardTheme.needsPhoto: Boolean get() = overrides.background == CardBackgrounds.PHOTO || overrides.header?.layout == CardHeaders.HERO
+internal val CardTheme.needsPhoto: Boolean get() = overrides.background == CardBackgrounds.PHOTO
 
 internal fun CardOverrides.isTheme(theme: CardTheme, design: String): Boolean = design == theme.design && withTheme(theme) == this
 
