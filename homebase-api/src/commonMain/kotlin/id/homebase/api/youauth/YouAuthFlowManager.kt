@@ -109,8 +109,6 @@ class YouAuthFlowManager(
     private val beforeLogout: suspend (hasSession: Boolean) -> Unit = {},
     // The other apps this one acts for: their tokens come with this app's own sign-in, and go with its sign-out.
     private val alsoApps: List<AppSession> = emptyList(),
-    // Until every server knows `also_apps`, a sign-in names them only when this says so.
-    private val alsoAppsWanted: () -> Boolean = { false },
 ) {
     private val _authState = MutableStateFlow<YouAuthState>(YouAuthState.Initializing)
     val authState: StateFlow<YouAuthState> = _authState.asStateFlow()
@@ -310,7 +308,7 @@ class YouAuthFlowManager(
                     state = state,
                     redirectUri = redirectUri,
                     zkAppKey = true,
-                    alsoApps = if (mine && alsoAppsWanted()) alsoApps.map { it.clientId } else emptyList(),
+                    alsoApps = if (mine) alsoApps.map { it.clientId } else emptyList(),
                 )
 
             val authorizeEndpoint = "https://$identity/api/v2/youauth/authorize"

@@ -737,8 +737,6 @@ val appModule = module {
             driveFileProviderCached = get(),
             contactInfo = get(),
             alsoApps = listOf(FilesyncSession.session, locationAppSession),
-            // Hiding the developer menu hides the switch, so it turns this off too.
-            alsoAppsWanted = { get<UserPreferences>().let { it.multiAppSignIn.value && it.preferenceState.value.showDeveloperMenu } },
             beforeLogout = { hasSession ->
                 get<PhotoBackupEntry>().onBeforeLogout(hasSession)
                 // Not on sign-in: a cold start from the share sheet routes the share before sign-in finishes.

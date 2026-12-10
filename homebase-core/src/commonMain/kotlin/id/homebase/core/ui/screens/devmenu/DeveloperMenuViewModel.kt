@@ -73,11 +73,6 @@ class DeveloperMenuViewModel(
                 _uiState.update { it.copy(frameHitchLoggingEnabled = enabled) }
             }
         }
-        viewModelScope.launch {
-            userPreferences.multiAppSignIn.collect { enabled ->
-                _uiState.update { it.copy(multiAppSignInEnabled = enabled) }
-            }
-        }
     }
 
     fun onUiAction(action: DeveloperMenuUiAction) {
@@ -87,8 +82,6 @@ class DeveloperMenuViewModel(
             }
 
             is DeveloperMenuUiAction.SetFrameHitchLoggingEnabled -> userPreferences.setFrameHitchLogging(action.enabled)
-
-            is DeveloperMenuUiAction.SetMultiAppSignInEnabled -> userPreferences.setMultiAppSignIn(action.enabled)
 
             is DeveloperMenuUiAction.BackClicked -> {
                 sendEvent(DeveloperMenuUiEvent.Back)
@@ -354,7 +347,6 @@ class DeveloperMenuViewModel(
 data class DeveloperMenuUiState(
     val profileCardEnabled: Boolean = false,
     val frameHitchLoggingEnabled: Boolean = false,
-    val multiAppSignInEnabled: Boolean = false,
     val isRunningNetworkDiagnostic: Boolean = false,
     val lastKnownGoodIp: LastKnownServerIp? = null,
     val networkDiagnostics: NetworkDiagnostics? = null,
@@ -371,7 +363,6 @@ sealed interface DeveloperMenuUiAction {
     data object BackClicked : DeveloperMenuUiAction
     data class SetProfileCardEnabled(val enabled: Boolean) : DeveloperMenuUiAction
     data class SetFrameHitchLoggingEnabled(val enabled: Boolean) : DeveloperMenuUiAction
-    data class SetMultiAppSignInEnabled(val enabled: Boolean) : DeveloperMenuUiAction
     data object TestRichNotification : DeveloperMenuUiAction
     data object TestTemporalLocationRead : DeveloperMenuUiAction
     data object ForceSyncAll : DeveloperMenuUiAction

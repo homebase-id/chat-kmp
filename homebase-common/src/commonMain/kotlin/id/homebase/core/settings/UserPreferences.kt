@@ -75,14 +75,6 @@ class UserPreferences(private val settings: Settings) {
         _frameHitchLogging.value = value
     }
 
-    private val _multiAppSignIn = MutableStateFlow(settings.getBoolean("multi_app_sign_in", false))
-    val multiAppSignIn: StateFlow<Boolean> = _multiAppSignIn
-
-    fun setMultiAppSignIn(value: Boolean) {
-        settings.putBoolean("multi_app_sign_in", value)
-        _multiAppSignIn.value = value
-    }
-
     /**
      * Feed tab mode: the native KMP feed (default) vs the legacy WebView feed. Lets users opt back
      * to the WebView while the native feed is being polished. Read by AppNavHost's Feed route.

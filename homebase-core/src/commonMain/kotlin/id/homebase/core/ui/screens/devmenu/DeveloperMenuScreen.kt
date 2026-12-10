@@ -20,7 +20,6 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.outlined.ContactPage
 import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material.icons.outlined.NotificationsActive
@@ -83,8 +82,6 @@ import id.homebase.resources.dev_menu_camera_result_size
 import id.homebase.resources.dev_menu_camera_result_title
 import id.homebase.resources.dev_menu_camera_result_type
 import id.homebase.resources.dev_menu_clear_data
-import id.homebase.resources.dev_menu_multi_app_sign_in
-import id.homebase.resources.dev_menu_multi_app_sign_in_desc
 import id.homebase.resources.dev_menu_open_camera
 import id.homebase.resources.dev_menu_open_camera_desc
 import id.homebase.resources.ok
@@ -312,17 +309,6 @@ fun DeveloperMenuUi(
                     checked = uiState.frameHitchLoggingEnabled,
                     onCheckedChange = {
                         onAction(DeveloperMenuUiAction.SetFrameHitchLoggingEnabled(it))
-                    },
-                ),
-            )
-            SettingsRow(
-                icon = Icons.Outlined.Key,
-                title = stringResource(MR.string.dev_menu_multi_app_sign_in),
-                supportingText = stringResource(MR.string.dev_menu_multi_app_sign_in_desc),
-                action = SettingsRowAction.Toggle(
-                    checked = uiState.multiAppSignInEnabled,
-                    onCheckedChange = {
-                        onAction(DeveloperMenuUiAction.SetMultiAppSignInEnabled(it))
                     },
                 ),
             )
