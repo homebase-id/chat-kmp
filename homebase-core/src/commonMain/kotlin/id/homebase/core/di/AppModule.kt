@@ -1099,7 +1099,7 @@ val appModule = module {
     single<MessageLookup> { get<ChatMessageStream>() }
     singleOf(::MomentStream)
     singleOf(::ChatMediaAutoSaveService)
-    single { MomentPhotoCopyService(getOrNull(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { MomentPhotoCopyService(getOrNull(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     singleOf(::ShareSuggestionDonor)
     singleOf(::ChatMessageSenderService) bind StatusMessageSender::class
     singleOf(::HomebaseImageLoader)

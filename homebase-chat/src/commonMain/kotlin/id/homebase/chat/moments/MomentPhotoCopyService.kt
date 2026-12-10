@@ -24,9 +24,9 @@ import id.homebase.chat.services.ChatMessageStream
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.convo.ConversationStream
-import id.homebase.chat.services.convo.ConversationEnricher
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.contacts.ContactService
+import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.core.settings.DeveloperPreferences
 import id.homebase.core.util.receivedSaveName
 import kotlinx.coroutines.CancellationException
@@ -35,6 +35,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -72,8 +73,11 @@ class MomentPhotoCopier(
     private val enabled: () -> Boolean,
     private val ledger: MomentCopyLedger,
     private val messagesOf: suspend (conversationId: Uuid, ids: List<Uuid>) -> List<MessageUiModel>,
+    /** Those of the ids on this device in any state, a deleted one too. */
+    private val onDevice: suspend (ids: List<Uuid>) -> Set<Uuid>,
     private val conversationOf: (Uuid) -> ConversationUiModel?,
-    private val albumNameOf: (ConversationUiModel) -> String,
+    /** Null while it can't be told yet: those chats' moments wait for the next scan. */
+    private val albumNameOf: (ConversationUiModel) -> String?,
     private val writer: (source: MessageUiModel, payload: PayloadDescriptor) -> suspend (path: String) -> Boolean,
     private val now: () -> Long,
 ) {
@@ -92,7 +96,7 @@ class MomentPhotoCopier(
         if (!enabled() || !library.isReady()) return@withLock
         val since = ledger.copiesSince() ?: now().also { ledger.startCopying(it) }
         val found = read(since).filter {
-            it.dataType == ChatProtocol.ChatMomentMessageDataType && !it.isDeleted && !it.isPendingSend && !it.isFailedSend &&
+            it.dataType == ChatProtocol.ChatMomentMessageDataType && !it.isDeleted && !it.isPendingSend &&
                 it.created.toEpochMilliseconds() >= since
         }
         val done = ledger.done(found.map { it.id })
@@ -102,10 +106,17 @@ class MomentPhotoCopier(
         var queued = false
         for ((conversationId, fresh) in moments.groupBy { it.conversationId }) {
             val conversation = conversationOf(conversationId) ?: continue
-            val targetIds = fresh.mapNotNull { (it.messageContent as? MessageContent.Moment)?.descriptor?.target }.distinct()
+            val (gone, shown) = fresh.partition { it.isFailedSend || it.isHiddenByExit(conversation.exitedAt) }
+            val targetIds = shown.mapNotNull { it.descriptor()?.target }.distinct()
             val targets = if (targetIds.isEmpty()) emptyMap() else messagesOf(conversationId, targetIds).associateBy { it.id }
-            var albumName: String? = null
-            for (moment in resolveMoments(fresh, targets)) {
+            val resolved = resolveMoments(shown, targets.filterValues { !it.isHiddenByExit(conversation.exitedAt) })
+            val resolvedIds = resolved.mapTo(HashSet()) { it.momentMessageId }
+            val synced = targets.keys + onDevice(targetIds - targets.keys)
+            // Only a marked message not synced yet may still come; anything else left out never will.
+            val never = gone + shown.filter { it.id !in resolvedIds && it.descriptor()?.target.let { target -> target == null || target in synced } }
+            never.forEach { ledger.markDone(it.id) }
+            val albumName = if (conversation.copiesMomentsToPhotos) albumNameOf(conversation) ?: continue else ""
+            for (moment in resolved) {
                 var complete = true
                 for (payload in moment.payloads) {
                     if ((moment.momentMessageId to payload.key) in handled) continue
@@ -113,8 +124,7 @@ class MomentPhotoCopier(
                         ledger.markHandled(moment.momentMessageId, payload.key)
                         continue
                     }
-                    val name = albumName ?: albumNameOf(conversation).also { albumName = it }
-                    when (copy(moment, payload, conversation.id, name)) {
+                    when (copy(moment, payload, conversation.id, albumName)) {
                         null -> complete = false
                         MomentCopyOutcome.Skipped -> Unit
                         else -> queued = true
@@ -125,6 +135,8 @@ class MomentPhotoCopier(
         }
         if (queued) library.send()
     }
+
+    private fun MessageUiModel.descriptor() = (messageContent as? MessageContent.Moment)?.descriptor
 
     /** Null when it failed and is left to the next scan. */
     private suspend fun copy(moment: ChatMoment, payload: PayloadDescriptor, albumId: Uuid, albumName: String): MomentCopyOutcome? {
@@ -160,7 +172,7 @@ class MomentPhotoCopier(
         if (albums.isEmpty()) return
         for (conversation in conversations) {
             val current = albums[conversation.id] ?: continue
-            val name = albumNameOf(conversation).takeIf { it.isNotBlank() } ?: continue
+            val name = albumNameOf(conversation)?.takeIf { it.isNotBlank() } ?: continue
             if (library.storedName(name) != current) library.rename(conversation.id, name)
         }
     }
@@ -180,11 +192,11 @@ class MomentPhotoCopyService(
     private val chatMessageStream: ChatMessageStream,
     private val conversationStream: ConversationStream,
     private val contactService: ContactService,
+    private val contactRepository: ContactRepository,
     private val developerPreferences: DeveloperPreferences,
 ) {
     private val scope: CoroutineScope = supervisedScope("moment-photo-copy", ioDispatcher)
     private val chatDrive = chatTargetDrive.alias
-    private val enricher = ConversationEnricher()
     private val ledger = DbMomentCopyLedger(dbm)
     private val started = MutableStateFlow(false)
     // Asked for while one runs, the next scan runs once after it.
@@ -196,6 +208,7 @@ class MomentPhotoCopyService(
             enabled = { developerPreferences.momentsInChatEnabled.value },
             ledger = ledger,
             messagesOf = { conversationId, ids -> chatMessageStream.getMessages(ids, conversationId).records },
+            onDevice = ::onDevice,
             conversationOf = conversationStream::getConversationById,
             albumNameOf = ::albumNameOf,
             writer = ::writer,
@@ -220,6 +233,9 @@ class MomentPhotoCopyService(
             conversationStream.conversations.map { it.dataReady }.distinctUntilChanged().filter { it }.collect { scan() }
         }
         scope.launch {
+            contactRepository.isLoaded.filter { it }.collect { scan() }
+        }
+        scope.launch {
             eventBus.events.collect { event ->
                 when {
                     event is BackendEvent.DataEvent.BatchReceived && event.driveId == chatDrive -> scan()
@@ -233,7 +249,9 @@ class MomentPhotoCopyService(
         }
         scan()
         scope.launch {
-            conversationStream.conversations.map { it.items }.debounce(RENAME_DEBOUNCE).collect { items -> guarded { copier.rename(items) } }
+            combine(conversationStream.conversations.map { it.items }, contactService.names, contactRepository.isLoaded) { items, _, _ -> items }
+                .debounce(RENAME_DEBOUNCE)
+                .collect { items -> guarded { copier.rename(items) } }
         }
     }
 
@@ -269,6 +287,12 @@ class MomentPhotoCopyService(
             }
     }
 
+    private suspend fun onDevice(ids: List<Uuid>): Set<Uuid> {
+        if (ids.isEmpty()) return emptySet()
+        val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return emptySet()
+        return dbm.driveMainIndex.selectByIdentityAndDriveAndUniqueIds(identityId, chatDrive, ids).mapNotNullTo(HashSet()) { it.uniqueId }
+    }
+
     private suspend fun guardedIsMoment(uniqueId: Uuid): Boolean {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return false
         return try {
@@ -293,14 +317,16 @@ class MomentPhotoCopyService(
     }
 
     // The same on every device, whatever its language: an album's name is shared, so no "You" in it.
-    private fun albumNameOf(conversation: ConversationUiModel): String {
-        val session = ownerSessionRepository.user.value
-        if (conversation.isWithSelf) return session?.odinId?.domainName ?: conversation.getDisplayName()
-        val contacts = contactService.contacts.value.associateBy { it.odinId }
-        val others = conversation.participants.filter { it != session?.odinId }
-        if (!conversation.isGroupConversation) return others.firstOrNull()?.let { contacts[it]?.name }?.takeIf { it.isNotBlank() } ?: conversation.getDisplayName()
-        return conversation.name.takeIf { it.isNotBlank() }
-            ?: others.joinToString(", ") { contacts[it]?.name?.takeIf(String::isNotBlank) ?: it.domainName }
+    private fun albumNameOf(conversation: ConversationUiModel): String? {
+        val self = ownerSessionRepository.user.value?.odinId ?: return null
+        if (conversation.isWithSelf) return self.domainName
+        if (conversation.isGroupConversation) conversation.name.takeIf { it.isNotBlank() }?.let { return it }
+        // Before the contacts load, a contact would be named by its domain, then renamed.
+        if (!contactRepository.isLoaded.value) return null
+        val names = contactService.names.value
+        return conversation.participants.filter { it != self }
+            .joinToString(", ") { names[it]?.takeIf(String::isNotBlank) ?: it.domainName }
+            .ifBlank { conversation.getDisplayName() }
     }
 
     private fun writer(source: MessageUiModel, payload: PayloadDescriptor): suspend (String) -> Boolean = { path ->

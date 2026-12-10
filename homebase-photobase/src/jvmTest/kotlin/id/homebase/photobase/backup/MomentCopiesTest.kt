@@ -25,6 +25,7 @@ import id.homebase.api.serialization.OutboxSerializer
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.Outbox
 import id.homebase.api.sync.database.OutboxSync
+import id.homebase.api.sync.database.OUTBOX_BULK_PRIORITY
 import id.homebase.api.sync.database.OutboxUploader
 import id.homebase.api.video.VideoPayloadProcessor
 import id.homebase.chat.moments.MomentCopyItem
@@ -264,12 +265,29 @@ class MomentCopiesTest {
         val withHash = item(ByteArray(0), Uuid.random(), sourceHash = hash)
         val noHash = item(ByteArray(0), Uuid.random())
 
-        assertEquals(listOf(hash, hash), received.map { momentCopyUniqueId(withHash, BackupMediaType.Video, it) })
         val derived = received.map { momentCopyUniqueId(noHash, BackupMediaType.Video, it) }
         assertEquals(1, derived.distinct().size)
         assertTrue(derived[0] !in received)
+        assertEquals(derived, received.map { momentCopyUniqueId(withHash, BackupMediaType.Video, it) }, "never the sender's backup id")
         assertTrue(derived[0] != momentCopyUniqueId(noHash.copy(payloadKey = "chat_web1"), BackupMediaType.Video, received[0]))
         assertEquals(received[0], momentCopyUniqueId(withHash, BackupMediaType.Image, received[0]), "a photo keeps its bytes' id")
+    }
+
+    @Test
+    fun anAlbumTagWaitsForAHeartStillQueuedForTheSamePhoto() = runTest {
+        val (hearted, plain) = List(2) { Uuid.random() }
+        photos += listOf(hearted, plain)
+        val heart = TagUntouchedFileOutboxRequest(PhotobaseProtocol.DriveAlias, hearted, listOf(PhotobaseProtocol.FavoriteTag))
+        OutboxSync(db, NothingSent, EventBus(), backgroundScope).tryEnqueue(heart, OUTBOX_BULK_PRIORITY, sendNow = false)
+        val copies = backgroundScope.copies()
+        val album = Uuid.random()
+
+        copies.copy(item(jpeg(8, 8), album, sourceHash = hearted))
+        copies.copy(item(jpeg(8, 8), album, sourceHash = plain))
+
+        val heartRow = OutboxSync.tagUntouchedFileKey(hearted, listOf(PhotobaseProtocol.FavoriteTag))
+        assertEquals(heartRow, db.outbox.selectByDriveAndUnique(PhotobaseProtocol.DriveAlias, OutboxSync.tagUntouchedFileKey(hearted, listOf(album)))?.dependencyUniqueId)
+        assertEquals(plain, db.outbox.selectByDriveAndUnique(PhotobaseProtocol.DriveAlias, OutboxSync.tagUntouchedFileKey(plain, listOf(album)))?.dependencyUniqueId)
     }
 
     @Test

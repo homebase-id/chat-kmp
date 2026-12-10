@@ -30,6 +30,7 @@ class MomentPhotoCopierTest {
     private val hashB = Uuid.random()
 
     private var known = true
+    private var namesKnown = true
     private var conversation: ConversationUiModel = testConversation(chat, ChatMessageStreamTestFixture.testDomain, listOf(anna)).copy(name = "Anna")
     private var flagOn = true
     private var now = 0L
@@ -122,8 +123,12 @@ class MomentPhotoCopierTest {
             enabled = { flagOn },
             ledger = ledger,
             messagesOf = { conversationId, ids -> f.stream.getMessages(ids, conversationId).records },
+            onDevice = { ids ->
+                f.dbm.driveMainIndex.selectByIdentityAndDriveAndUniqueIds(ChatMessageStreamTestFixture.testIdentityId, ChatMessageStreamTestFixture.chatDriveId, ids)
+                    .mapNotNullTo(HashSet()) { it.uniqueId }
+            },
             conversationOf = { id -> conversation.takeIf { known && it.id == id } },
-            albumNameOf = { it.name },
+            albumNameOf = { it.name.takeIf { namesKnown } },
             writer = { _, _ -> { true } },
             now = { now },
         )
@@ -216,6 +221,48 @@ class MomentPhotoCopierTest {
         assertTrue(shared !in ledger.done)
 
         known = true
+        copier.copy(moments())
+
+        assertEquals(1, library.copied.size)
+    }
+
+    @Test
+    fun whatCanNeverBeCopiedIsDoneAndOnlyAMarkedMessageNotSyncedYetIsWaitedFor() = withCopier { copier, moments ->
+        val deletedTarget = buildMessageFile(500, author = anna).with(0, "{}", media("chat_web0"))
+        commit(deletedTarget.copy(fileState = FileState.Deleted))
+        val marksDeleted = moment(2_000, MomentDescriptor(target = deletedTarget.uniqueId(), keys = null))
+        val sticker = photos(600, emptyMap(), emptyList())
+        val marksNoMedia = moment(2_100, MomentDescriptor(target = sticker, keys = null))
+        val marksUnsynced = moment(2_200, MomentDescriptor(target = Uuid.random(), keys = null))
+
+        copier.copy(moments())
+
+        assertTrue(library.copied.isEmpty())
+        assertEquals(setOf(marksDeleted, marksNoMedia), ledger.done)
+        assertTrue(marksUnsynced !in ledger.done)
+    }
+
+    @Test
+    fun momentsAfterIExitedTheChatAreNeitherCopiedNorWaitedFor() = withCopier { copier, moments ->
+        val before = moment(2_000, MomentDescriptor.shared("", emptyMap()), media("chat_web0"))
+        val after = moment(4_000, MomentDescriptor.shared("", emptyMap()), media("chat_web0"))
+        conversation = conversation.copy(exitedAt = kotlin.time.Instant.fromEpochMilliseconds(3_000))
+
+        copier.copy(moments())
+
+        assertEquals(listOf(2_000L), library.copied.map { it.sentAtMs })
+        assertEquals(setOf(before, after), ledger.done)
+    }
+
+    @Test
+    fun aChatWhoseNameCantBeToldYetWaits() = withCopier { copier, moments ->
+        namesKnown = false
+        val shared = moment(2_000, MomentDescriptor.shared("", emptyMap()), media("chat_web0"))
+        copier.copy(moments())
+        assertTrue(library.copied.isEmpty())
+        assertTrue(shared !in ledger.done)
+
+        namesKnown = true
         copier.copy(moments())
 
         assertEquals(1, library.copied.size)

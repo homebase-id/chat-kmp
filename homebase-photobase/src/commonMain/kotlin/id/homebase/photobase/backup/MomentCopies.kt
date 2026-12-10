@@ -83,7 +83,10 @@ class MomentCopies(
     private suspend fun tagged(uniqueId: Uuid, item: MomentCopyItem, outcome: MomentCopyOutcome): MomentCopyOutcome {
         albums.ensure(item.albumId, item.albumName)
         val request = TagUntouchedFileOutboxRequest(PhotobaseProtocol.DriveAlias, uniqueId, listOf(item.albumId), onlyIfUntouched = false)
-        val queued = outboxSync.tryEnqueue(request, OUTBOX_BULK_PRIORITY, sendNow = false)
+        // A heart still queued for it would find its local data written and stand down: the album tag goes after it.
+        val heart = OutboxSync.tagUntouchedFileKey(uniqueId, listOf(PhotobaseProtocol.FavoriteTag))
+        val after = heart.takeIf { outboxSync.pendingUploadType(PhotobaseProtocol.DriveAlias, it) != null }
+        val queued = outboxSync.tryEnqueue(request, OUTBOX_BULK_PRIORITY, sendNow = false, after = after)
         if (queued is EnqueueResult.Failed) throw MomentCopyFailedException("no album tag queued for $uniqueId: ${queued.cause.message}")
         return outcome
     }
@@ -97,11 +100,11 @@ class MomentCopies(
 
 /**
  * The same on every member's device: a photo's [receivedId], its bytes as sent; a video's bytes here are a remux that
- * may differ by device, so it takes the sender's source hash, or one made from the message and payload key.
+ * may differ by device, so its id is made from the message and payload key, never a backup's id.
  */
 internal fun momentCopyUniqueId(item: MomentCopyItem, type: BackupMediaType, receivedId: Uuid): Uuid = when {
     type != BackupMediaType.Video -> receivedId
-    else -> item.sourceHash ?: PhotoUniqueId.fromContentDigests(
+    else -> PhotoUniqueId.fromContentDigests(
         listOf(Blake3Hasher().apply { update("homebase-moment-video-v1:${item.sourceMessageId}/${item.payloadKey}".encodeToByteArray()) }.digest()),
     )
 }
