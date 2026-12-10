@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.transformLatest
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.content.MessageContent
@@ -41,18 +42,25 @@ class MomentStream(
 ) {
 
     /** Newest first; see [resolveMoments]. */
-    suspend fun momentsIn(conversationId: Uuid): List<ChatMoment> = load(conversationId).second
+    suspend fun momentsIn(conversationId: Uuid): List<ChatMoment> {
+        val (moments, targets) = load(conversationId)
+        return resolveMoments(moments, targets)
+    }
 
-    /** Reread whenever a moment in the conversation's loaded window changes; a failed read is logged and skipped. */
-    fun conversationMomentsFlow(conversationId: Uuid, self: OdinId?): Flow<ConversationMoments> =
-        chatMessageStream.observeMessages(conversationId)
+    /**
+     * Reread when the chat database changes for the conversation (a batch for it, a finished sync, an upload
+     * ending) and when a moment in its loaded window changes; a failed read is logged and skipped.
+     */
+    fun conversationMomentsFlow(conversationId: Uuid, self: OdinId?): Flow<ConversationMoments> {
+        val window = chatMessageStream.observeMessages(conversationId)
             .filterIsInstance<ChatMessagesData.Messages>()
             .map { data ->
                 data.window.messages
                     .filter { it.dataType == ChatProtocol.ChatMomentMessageDataType }
-                    .map { WindowMoment(it.id, it.isDeleted, it.isPendingSend) }
+                    .map { WindowMoment(it.id, it.isDeleted, it.isPendingSend, it.isFailedSend) }
             }
             .distinctUntilChanged()
+        return merge(window.map { }, chatMessageStream.databaseChanges(conversationId))
             .transformLatest {
                 try {
                     emit(conversationMoments(conversationId, self))
@@ -62,13 +70,14 @@ class MomentStream(
                     Logger.w(tag = "MomentStream", throwable = e) { "Couldn't read the moments of $conversationId" }
                 }
             }
-
-    suspend fun conversationMoments(conversationId: Uuid, self: OdinId?): ConversationMoments {
-        val (moments, resolved) = load(conversationId)
-        return conversationMoments(moments, resolved, self)
     }
 
-    private suspend fun load(conversationId: Uuid): Pair<List<MessageUiModel>, List<ChatMoment>> {
+    suspend fun conversationMoments(conversationId: Uuid, self: OdinId?): ConversationMoments {
+        val (moments, targets) = load(conversationId)
+        return conversationMoments(moments, targets, self)
+    }
+
+    private suspend fun load(conversationId: Uuid): Pair<List<MessageUiModel>, Map<Uuid, MessageUiModel>> {
         val moments = mutableListOf<MessageUiModel>()
         var cursor: QueryBatchCursor? = null
         do {
@@ -86,11 +95,10 @@ class MomentStream(
             .flatMap { chatMessageStream.getMessages(it, conversationId).records }
             .associateBy { it.id }
         val exitedAt = conversations.getConversationById(conversationId)?.exitedAt
-        val visible = moments.filterNot { it.isHiddenByExit(exitedAt) }
-        return visible to resolveMoments(visible, targets.filterValues { !it.isHiddenByExit(exitedAt) })
+        return moments.filterNot { it.isHiddenByExit(exitedAt) } to targets.filterValues { !it.isHiddenByExit(exitedAt) }
     }
 
-    private data class WindowMoment(val id: Uuid, val isDeleted: Boolean, val isPendingSend: Boolean)
+    private data class WindowMoment(val id: Uuid, val isDeleted: Boolean, val isPendingSend: Boolean, val isFailedSend: Boolean)
 
     private companion object {
         const val TARGET_CHUNK = 500

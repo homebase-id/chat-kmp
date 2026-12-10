@@ -1279,7 +1279,7 @@ fun ConversationContent(
                                                 onCopyText = copyToClipboard,
                                                 savedStickerSourceIds = savedStickerSourceIds,
                                                 momentsInChat = uiState.momentsInChat,
-                                                markedByMe = item.message.id in uiState.moments.mine,
+                                                myMarks = uiState.moments.mine[item.message.id].orEmpty(),
                                                 momentBusy = item.message.id in uiState.momentsBusy,
                                             )
                                         }

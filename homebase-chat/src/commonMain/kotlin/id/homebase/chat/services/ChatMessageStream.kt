@@ -33,9 +33,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -189,6 +191,20 @@ class ChatMessageStream(
                 ChatMessagesData.Messages(window)
             }
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), ChatMessagesData.Initializing)
+
+    /** The chat database may have changed for [conversationId]: a batch touching it, a finished sync, an upload ending. */
+    fun databaseChanges(conversationId: Uuid): Flow<Unit> = eventBus.events
+        .filter { event ->
+            when (event) {
+                is BackendEvent.DataEvent.BatchReceived ->
+                    event.driveId == chatDrive && event.batchData.any { it.fileMetadata.appData.groupId == conversationId }
+                is BackendEvent.DriveEvent.Stopped -> event.driveId == chatDrive && event.totalCount > 0
+                is BackendEvent.OutboxEvent.ItemCompleted -> event.driveId == chatDrive
+                is BackendEvent.OutboxEvent.OutboxItemDropped -> event.driveId == chatDrive
+                else -> false
+            }
+        }
+        .map { }
 
     fun hasCachedMessages(conversationId: Uuid): Boolean =
         paginatedState.hasCachedMessages(conversationId)

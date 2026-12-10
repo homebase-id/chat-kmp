@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.moments.MomentMenuEntry
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.assets.MessageForward
 import id.homebase.core.ui.theme.Dimens
@@ -242,10 +243,10 @@ fun ConversationMenu(
     }
 }
 
-/** [onClick] gets the gallery item the menu was opened on, if any. */
+/** Both get the gallery item the menu was opened on, if any. */
 class MomentMenuActions(
-    val isMarked: Boolean,
-    val onClick: (pressedKey: String?) -> Unit,
+    val entryFor: (pressedKey: String?) -> MomentMenuEntry?,
+    val onClick: (MomentMenuEntry, pressedKey: String?) -> Unit,
 )
 
 @Composable

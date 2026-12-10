@@ -307,13 +307,14 @@ class ChatMessageActionService(
     /**
      * [runAfter] is an outbox row key (see [reactionSetRowKey]) the server delete must wait for,
      * for a caller whose earlier queued write would otherwise race the delete and lose.
+     * False when nothing was deleted: the message or its conversation is gone, or its create is uploading right now.
      */
     suspend fun deleteMessage(
         messageId: Uuid,
         deleteForEveryone: Boolean,
         runAfter: Uuid? = null,
-    ) {
-        val msg = messageLookup.getMessage(messageId) ?: return
+    ): Boolean {
+        val msg = messageLookup.getMessage(messageId) ?: return false
 
         // What's queued for this message decides whether the server even knows
         // about it. A pending *create* (UploadNewFile) means it never reached the
@@ -328,7 +329,7 @@ class ChatMessageActionService(
                 // recipients never received it, and there is no remote file to
                 // remove.
                 optimisticWriter.removeOptimisticFile(chatDrive, messageId)
-                return
+                return true
             }
 
             is CancelOutcome.InFlight -> {
@@ -344,7 +345,7 @@ class ChatMessageActionService(
                     Logger.w {
                         "deleteMessage: create for $messageId is in flight — delete refused; retry after send confirms"
                     }
-                    return
+                    return false
                 }
                 // An in-flight *edit* can't be cancelled either, but the file
                 // exists server-side, so the delete below is sound: it drains
@@ -356,7 +357,7 @@ class ChatMessageActionService(
             CancelOutcome.Cancelled, CancelOutcome.NothingPending -> Unit
         }
 
-        val conversation = conversationService.getConversation(msg.conversationId) ?: return
+        val conversation = conversationService.getConversation(msg.conversationId) ?: return false
 
         // Soft-delete only for now — propagates to other clients via sync.
         // Hard-delete will be added as a second phase (user invokes delete again on soft-deleted msg).
@@ -369,6 +370,7 @@ class ChatMessageActionService(
         }
 
         optimisticWriter.deleteFile(chatDrive, messageId, recipients, hardDelete, runAfter)
+        return true
     }
 
     // An update, not a delete, so the server keeps the header's reactions and the `_vo` opened signal.

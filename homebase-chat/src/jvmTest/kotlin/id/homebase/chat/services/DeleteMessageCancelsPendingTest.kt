@@ -2,6 +2,7 @@ package id.homebase.chat.services
 
 import id.homebase.api.client.drives.files.DriveOutboxUploader
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -40,7 +41,7 @@ class DeleteMessageCancelsPendingTest {
                 filePaths = null,
             )
 
-            service.deleteMessage(messageId, deleteForEveryone = true)
+            assertTrue(service.deleteMessage(messageId, deleteForEveryone = true), "a cancelled create counts as deleted")
 
             val rows = fixture.drainOutbox()
             assertTrue(
@@ -88,7 +89,7 @@ class DeleteMessageCancelsPendingTest {
             // Simulate the worker holding the row mid-upload.
             checkNotNull(fixture.dbm.outbox.checkout())
 
-            service.deleteMessage(messageId, deleteForEveryone = true)
+            assertFalse(service.deleteMessage(messageId, deleteForEveryone = true), "a refused delete reports nothing deleted")
 
             val row = fixture.dbm.outbox.selectByDriveAndUnique(fixture.chatDriveId, messageId)
             assertNotNull(row, "the in-flight create row must survive")
@@ -127,7 +128,7 @@ class DeleteMessageCancelsPendingTest {
                 filePaths = null,
             )
 
-            service.deleteMessage(messageId, deleteForEveryone = true)
+            assertTrue(service.deleteMessage(messageId, deleteForEveryone = true), "a server delete counts as deleted")
 
             val rows = fixture.drainOutbox()
             assertTrue(

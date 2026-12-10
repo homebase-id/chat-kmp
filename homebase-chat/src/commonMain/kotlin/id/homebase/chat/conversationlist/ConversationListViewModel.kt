@@ -1554,7 +1554,7 @@ class ConversationListViewModel(
             is ConversationListUiAction.OpenReplyTarget -> messageActionsHandler.handleOpenReplyTarget(action)
             is ConversationListUiAction.OpenMoment -> Unit
             is ConversationListUiAction.MarkMoment -> momentMarkHandler.mark(action.message, action.payloadKeys)
-            is ConversationListUiAction.RemoveMoment -> momentMarkHandler.unmark(action.message)
+            is ConversationListUiAction.RemoveMoment -> momentMarkHandler.unmark(action.message, action.payloadKeys)
 
             ConversationListUiAction.DismissEventDetailFromReply -> messageActionsHandler.handleDismissEventDetailFromReply()
 

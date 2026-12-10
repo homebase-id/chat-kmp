@@ -767,6 +767,7 @@
     <string name="chat_moment_remove">Remove from moments</string>
     <string name="chat_moment_marked">Marked as a moment</string>
     <string name="chat_moment_removed">Removed from moments</string>
+    <string name="chat_moment_nothing_to_remove">Nothing to remove: your mark is gone or still sending</string>
     <string name="chat_moment_already">That's already a moment in this chat</string>
     <string name="chat_error_moment_mark">Couldn't mark this as a moment: %1$s</string>
     <string name="chat_error_moment_remove">Couldn't remove this from moments: %1$s</string>

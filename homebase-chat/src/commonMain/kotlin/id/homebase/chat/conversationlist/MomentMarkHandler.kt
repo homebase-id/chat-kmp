@@ -7,6 +7,7 @@ import id.homebase.chat.conversationlist.ConversationListUiEvent.ShowInfoMessage
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.MomentMarkPlan
 import id.homebase.chat.moments.MomentStream
+import id.homebase.chat.moments.MyMark
 import id.homebase.chat.moments.markMoment
 import id.homebase.chat.moments.planMomentMark
 import id.homebase.chat.moments.unmarkMoment
@@ -17,6 +18,7 @@ import id.homebase.resources.chat_error_moment_mark
 import id.homebase.resources.chat_error_moment_remove
 import id.homebase.resources.chat_moment_already
 import id.homebase.resources.chat_moment_marked
+import id.homebase.resources.chat_moment_nothing_to_remove
 import id.homebase.resources.chat_moment_removed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -42,16 +44,18 @@ internal class MomentMarkHandler(
             when (val plan = planMomentMark(target, payloadKeys, messagesUiState.value.moments.mediaKeys)) {
                 MomentMarkPlan.AlreadyMoment -> sendEvent(ShowInfoMessage(MR.string.chat_moment_already))
                 is MomentMarkPlan.Send -> {
-                    chatMessageSenderService.markMoment(Uuid.random(), target, plan.payloadKeys)
+                    val markId = Uuid.random()
+                    chatMessageSenderService.markMoment(markId, target, plan.payloadKeys)
+                    messagesUiState.update { it.copy(moments = it.moments.withMark(target, MyMark(markId, plan.payloadKeys))) }
                     sendEvent(ShowInfoMessage(MR.string.chat_moment_marked))
                 }
             }
         }
 
-    fun unmark(target: MessageUiModel) =
+    fun unmark(target: MessageUiModel, payloadKeys: List<String>?) =
         runOnce(target.id, MR.string.chat_error_moment_remove) {
-            chatMessageActionService.unmarkMoment(target, momentStream, self())
-            sendEvent(ShowInfoMessage(MR.string.chat_moment_removed))
+            val removed = chatMessageActionService.unmarkMoment(target, payloadKeys, momentStream, self())
+            sendEvent(ShowInfoMessage(if (removed > 0) MR.string.chat_moment_removed else MR.string.chat_moment_nothing_to_remove))
         }
 
     private fun runOnce(messageId: Uuid, failure: StringResource, work: suspend () -> Unit) {

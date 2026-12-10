@@ -603,24 +603,31 @@ winner goes by each viewer's server time, so it can differ per viewer.
 send the two shapes. Its `ActionPolicy` is `StructuredOneShot`.
 
 **Marking afterwards.** With the flag on, the message long-press menu (own and received) starts
-with a moment entry, decided by `momentMenuEntry` (`moments/MomentMark.kt`):
+with a moment entry, decided by `momentMenuEntry` (`moments/MomentMark.kt`) for the item
+long-pressed in a multi-item message, else for the whole set:
 
 - **"Mark as moment"** on a message with moment media (`momentMedia()`: photos and videos, never
-  stickers) that is sent, not deleted, and not someone else's moment message. Long-pressed on one
-  item of a multi-item message, it marks that item; anywhere else, the whole set.
-- **"Remove from moments"** instead, when an own mark targets the message. It deletes my mark
-  messages (metadata only) for everyone through the ordinary message delete; the marked message
-  stays. A shared moment gets no entry: deleting it would delete its photos. Unsharing it, removing
-  someone else's mark, the owner's remove and hiding a moment for oneself are part of the delete
-  rules, not this menu.
+  stickers) that is sent, not deleted, and not a moment message itself.
+- **"Remove from moments"** instead, when my sent marks already cover that item (or, for the whole
+  set, every item). It deletes for everyone, through the ordinary message delete, my marks covering
+  that item (for the whole set, all my marks of the message); they are metadata only, and the
+  marked message stays. When none could be deleted (gone already, or still uploading), a snackbar
+  says there was nothing to remove. A shared moment gets no entry: deleting it would delete its
+  photos. Unsharing it, removing someone else's mark, the owner's remove and hiding a moment for
+  oneself are part of the delete rules, not this menu.
+- **Only sent marks are moments.** A mark still sending or failed shows as its own bubble with
+  retry and delete, so it never turns the entry into Remove. A mark of mine still sending does
+  count against a duplicate.
 - **No duplicates.** Items already in the chat's stream (same source hash, else same message and
   payload key, `momentMediaKey`) are left out of the mark. With none left, nothing is sent and a
-  snackbar says it's already a moment.
+  snackbar says it's already a moment. A mark just sent joins the held state at once, so a quick
+  second tap finds it.
 - **One at a time.** While a mark or remove of a message runs, its menu has no moment entry and a
   second start is ignored. Success says so in a snackbar, since the status line can be far from
   the message; a failure names the step and passes the server's reason on (UI_BEHAVIORS.md).
 
-`ConversationMoments` (my marks by the message they mark, and the stream's media keys)
-is read from the database when the conversation opens and again whenever a moment in the loaded
-window changes.
+`ConversationMoments` (my sent marks by the message they mark, and the stream's media keys) is
+read from the database when the conversation opens, whenever the chat database changes for it
+(`ChatMessageStream.databaseChanges`: a batch for it, a finished sync, an upload ending) and
+whenever a moment in its loaded window changes.
 

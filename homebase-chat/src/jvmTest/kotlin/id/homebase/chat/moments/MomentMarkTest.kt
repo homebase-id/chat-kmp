@@ -66,8 +66,16 @@ class MomentMarkTest {
         content = MessageContent.Moment(MomentDescriptor.shared("", mapOf("chat_web0" to hashA))),
     )
 
-    private fun entry(message: MessageUiModel, markedByMe: Boolean = false, flag: Boolean = true, busy: Boolean = false) =
-        momentMenuEntry(message, flag, markedByMe, busy)
+    private val all = MyMark(Uuid.random(), null)
+    private fun only(key: String) = MyMark(Uuid.random(), listOf(key))
+
+    private fun entry(
+        message: MessageUiModel,
+        myMarks: List<MyMark> = emptyList(),
+        flag: Boolean = true,
+        busy: Boolean = false,
+        pressed: String? = null,
+    ) = momentMenuEntry(message, flag, myMarks, busy, pressed)
 
     @Test
     fun ownAndReceivedPhotos_offerMark() {
@@ -80,7 +88,7 @@ class MomentMarkTest {
     fun flagOff_offersNothing() {
         val target = photos()
         assertNull(entry(target, flag = false))
-        assertNull(entry(target, markedByMe = true, flag = false))
+        assertNull(entry(target, listOf(all), flag = false))
     }
 
     @Test
@@ -97,38 +105,51 @@ class MomentMarkTest {
         assertNull(entry(photos(me).copy(isPendingSend = true)))
         assertNull(entry(photos(me).copy(isFailedSend = true)))
         assertNull(entry(photos(), busy = true))
-        assertNull(entry(photos(), markedByMe = true, busy = true))
+        assertNull(entry(photos(), listOf(all), busy = true))
     }
 
     @Test
-    fun markedByMe_offersRemove() {
-        assertEquals(MomentMenuEntry.Remove, entry(photos(), markedByMe = true))
-        assertEquals(MomentMenuEntry.Mark, entry(photos(), markedByMe = false))
+    fun aWholeSetMark_offersRemove_forTheSetAndEachItem() {
+        assertEquals(MomentMenuEntry.Remove, entry(photos(), listOf(all)))
+        assertEquals(MomentMenuEntry.Remove, entry(photos(), listOf(all), pressed = "chat_web1"))
+    }
+
+    @Test
+    fun anItemMark_offersRemoveOnThatItem_andMarkOnTheRest() {
+        val marks = listOf(only("chat_web0"))
+        assertEquals(MomentMenuEntry.Remove, entry(photos(), marks, pressed = "chat_web0"))
+        assertEquals(MomentMenuEntry.Mark, entry(photos(), marks, pressed = "chat_web1"))
+        assertEquals(MomentMenuEntry.Mark, entry(photos(), marks), "the whole set still has an unmarked item")
+        assertEquals(MomentMenuEntry.Remove, entry(photos(), marks + only("chat_web1")), "every item is covered")
     }
 
     @Test
     fun aSharedMomentMessage_offersNothing_evenMyOwn() {
         assertNull(entry(shared(anna)))
         val mine = shared(me)
-        assertNull(entry(mine, markedByMe = mine.id in conversationMoments(listOf(mine), emptyList(), me).mine))
+        assertNull(entry(mine, conversationMoments(listOf(mine), emptyMap(), me).mine[mine.id].orEmpty()))
     }
 
     @Test
-    fun myMoments_areOnlyMyUndeletedMarks_byTarget() {
+    fun myMarks_areOnlyMySentUndeletedMarks_byTarget() {
         val target = photos()
         val myMark = mark(me, target, listOf("chat_web0"))
         val myOtherMark = mark(null, target, listOf("chat_web1"))
         val theirMark = mark(anna, target)
         val myDeletedMark = mark(me, target).copy(isDeleted = true)
+        val mySendingMark = mark(me, target).copy(isPendingSend = true)
+        val myFailedMark = mark(me, target).copy(isFailedSend = true)
         val myShare = shared(me)
         val theirShare = shared(anna)
 
         val moments = conversationMoments(
-            listOf(myMark, myOtherMark, theirMark, myDeletedMark, myShare, theirShare), emptyList(), me,
+            listOf(myMark, myOtherMark, theirMark, myDeletedMark, mySendingMark, myFailedMark, myShare, theirShare),
+            mapOf(target.id to target),
+            me,
         )
 
         assertEquals(
-            mapOf(target.id to listOf(myMark.id, myOtherMark.id)),
+            mapOf(target.id to listOf(MyMark(myMark.id, listOf("chat_web0")), MyMark(myOtherMark.id, listOf("chat_web1")))),
             moments.mine,
         )
     }
@@ -137,11 +158,45 @@ class MomentMarkTest {
     fun mediaKeys_areTheStreamsItems_byHashElseByMessageAndKey() {
         val target = message(anna, listOf(photo("chat_web0"), photo("chat_web1")), mapOf("chat_web0" to hashA))
         val theirMark = mark(anna, target)
-        val resolved = resolveMoments(listOf(theirMark), mapOf(target.id to target))
 
-        val keys = conversationMoments(listOf(theirMark), resolved, me).mediaKeys
+        val keys = conversationMoments(listOf(theirMark), mapOf(target.id to target), me).mediaKeys
 
         assertEquals(setOf<Any>(hashA, target.id to "chat_web1"), keys)
+    }
+
+    @Test
+    fun unsentMarks_areNotInTheStream_butMyMarkStillSendingBlocksADuplicate() {
+        val target = photos()
+        val theirSending = mark(anna, target, listOf("chat_web0")).copy(isPendingSend = true)
+        val myFailed = mark(me, target, listOf("chat_web0")).copy(isFailedSend = true)
+        val mySending = mark(me, target, listOf("chat_web1")).copy(isPendingSend = true)
+
+        val moments = conversationMoments(listOf(theirSending, myFailed, mySending), mapOf(target.id to target), me)
+
+        assertEquals(setOf<Any>(hashB), moments.mediaKeys)
+        assertEquals(emptyMap(), moments.mine)
+    }
+
+    @Test
+    fun aMarkJustSent_joinsTheHeldState_soAQuickSecondTapFindsIt() {
+        val target = photos()
+        val mark = only("chat_web0")
+        val moments = ConversationMoments().withMark(target, mark)
+
+        assertEquals(mapOf(target.id to listOf(mark)), moments.mine)
+        assertEquals(MomentMarkPlan.AlreadyMoment, planMomentMark(target, listOf("chat_web0"), moments.mediaKeys))
+        assertEquals(MomentMenuEntry.Remove, entry(target, moments.mine[target.id].orEmpty(), pressed = "chat_web0"))
+        assertEquals(setOf<Any>(hashA, hashB), ConversationMoments().withMark(target, all).mediaKeys)
+    }
+
+    @Test
+    fun remove_takesBackMyMarksCoveringThePressedItem_orAllForTheSet() {
+        val first = only("chat_web0")
+        val second = only("chat_web1")
+        val marks = listOf(first, second, all)
+
+        assertEquals(listOf(first, all), marks.toRemove(listOf("chat_web0")))
+        assertEquals(marks, marks.toRemove(null))
     }
 
     @Test
@@ -181,7 +236,7 @@ class MomentMarkTest {
     fun theSameMarkTwice_findsTheFirst() {
         val target = photos()
         val first = mark(anna, target)
-        val keys = conversationMoments(listOf(first), resolveMoments(listOf(first), mapOf(target.id to target)), me).mediaKeys
+        val keys = conversationMoments(listOf(first), mapOf(target.id to target), me).mediaKeys
         assertEquals(MomentMarkPlan.AlreadyMoment, planMomentMark(target, null, keys))
     }
 }

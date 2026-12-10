@@ -6,47 +6,77 @@ import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.content.MessageContent
 import kotlin.uuid.Uuid
 
+/** My sent mark of a message; null [keys]: all its photos and videos. */
+data class MyMark(val id: Uuid, val keys: List<String>?) {
+    fun covers(key: String) = keys == null || key in keys
+}
+
 /** What the long-press menu needs to know about a conversation's moments. */
 data class ConversationMoments(
-    /** [momentMediaKey] of every item in the stream. */
+    /** [momentMediaKey] of every item in the stream, and of my marks still sending. */
     val mediaKeys: Set<Any> = emptySet(),
-    /** My marks by the message they mark; a shared moment carries its photos, so it is never here. */
-    val mine: Map<Uuid, List<Uuid>> = emptyMap(),
-)
+    /** My sent marks by the message they mark; a shared moment carries its photos, so it is never here. */
+    val mine: Map<Uuid, List<MyMark>> = emptyMap(),
+) {
+    fun withMark(target: MessageUiModel, mark: MyMark): ConversationMoments {
+        val hashes = target.sourceHashes()
+        val keys = target.momentMedia().map { it.key }.filter(mark::covers)
+        return copy(
+            mediaKeys = mediaKeys + keys.map { momentMediaKey(hashes[it], target.id, it) },
+            mine = mine + (target.id to mine[target.id].orEmpty() + mark),
+        )
+    }
+}
 
+/** Only sent marks are moments; my marks still sending count against a duplicate, so a quick second mark finds them. */
 internal fun conversationMoments(
     moments: List<MessageUiModel>,
-    resolved: List<ChatMoment>,
+    targets: Map<Uuid, MessageUiModel>,
     self: OdinId?,
-): ConversationMoments = ConversationMoments(
-    mediaKeys = resolved.flatMapTo(HashSet()) { moment ->
-        moment.payloads.map { momentMediaKey(moment.sourceHashes[it.key], moment.source.id, it.key) }
-    },
-    mine = moments
-        .filter { !it.isDeleted && it.isFromActiveUser(self) }
-        .mapNotNull { moment ->
-            val target = (moment.messageContent as? MessageContent.Moment)?.descriptor?.target ?: return@mapNotNull null
-            target to moment.id
-        }
-        .groupBy({ it.first }, { it.second }),
-)
+): ConversationMoments {
+    val sent = moments.filter { !it.isPendingSend && !it.isFailedSend }
+    val sending = moments.filter { it.isPendingSend && !it.isFailedSend && it.isFromActiveUser(self) }
+    fun marks(of: List<MessageUiModel>) = of.filter { !it.isDeleted && it.isFromActiveUser(self) }.mapNotNull { moment ->
+        val descriptor = (moment.messageContent as? MessageContent.Moment)?.descriptor ?: return@mapNotNull null
+        val target = descriptor.target ?: return@mapNotNull null
+        target to MyMark(moment.id, descriptor.keys)
+    }
+    val stream = ConversationMoments(
+        mediaKeys = resolveMoments(sent, targets).flatMapTo(HashSet()) { moment ->
+            moment.payloads.map { momentMediaKey(moment.sourceHashes[it.key], moment.source.id, it.key) }
+        },
+        mine = marks(sent).groupBy({ it.first }, { it.second }),
+    )
+    return marks(sending).fold(stream) { acc, (targetId, mark) ->
+        val target = targets[targetId] ?: return@fold acc
+        acc.copy(mediaKeys = acc.withMark(target, mark).mediaKeys)
+    }
+}
 
 sealed interface MomentMenuEntry {
     data object Mark : MomentMenuEntry
     data object Remove : MomentMenuEntry
 }
 
+/** For the item long-pressed, else the whole set: Remove when my sent marks cover all of it. */
 internal fun momentMenuEntry(
     message: MessageUiModel,
     momentsInChat: Boolean,
-    markedByMe: Boolean,
+    myMarks: List<MyMark>,
     busy: Boolean,
+    pressedKey: String?,
 ): MomentMenuEntry? {
     if (!momentsInChat || busy || message.isDeleted || message.isPendingSend || message.isFailedSend) return null
-    if (markedByMe) return MomentMenuEntry.Remove
     if (message.dataType == ChatProtocol.ChatMomentMessageDataType) return null
-    return MomentMenuEntry.Mark.takeIf { message.momentMedia().isNotEmpty() }
+    val media = message.momentMedia().map { it.key }
+    if (media.isEmpty()) return null
+    val keys = message.momentKeysFor(pressedKey) ?: media
+    return if (keys.all { key -> myMarks.any { it.covers(key) } }) MomentMenuEntry.Remove else MomentMenuEntry.Mark
 }
+
+/** My marks a Remove takes back: those covering [payloadKeys]' item, or all of them for the whole set. */
+internal fun List<MyMark>.toRemove(payloadKeys: List<String>?): List<MyMark> =
+    if (payloadKeys == null) this else filter { mark -> payloadKeys.any(mark::covers) }
 
 /** The item long-pressed in a multi-item message, else null for the whole set. */
 internal fun MessageUiModel.momentKeysFor(pressedKey: String?): List<String>? {
