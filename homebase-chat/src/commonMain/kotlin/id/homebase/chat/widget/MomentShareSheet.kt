@@ -46,6 +46,12 @@ import id.homebase.resources.chat_moment_shared
 import id.homebase.resources.chat_moment_source_gone
 import id.homebase.resources.error_unknown
 import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.getPluralString
+import id.homebase.resources.chat_moment_not_media
+import id.homebase.resources.chat_moment_too_many
+import id.homebase.resources.chat_moment_video_not_converted
+import id.homebase.resources.chat_moment_signed_out
+import id.homebase.resources.chat_moment_no_chats
 import id.homebase.chat.conversationlist.RecipientModel
 import id.homebase.chat.conversationlist.matching
 import id.homebase.chat.moments.MomentDescriptor
@@ -74,9 +80,12 @@ fun MomentShareHost(viewModel: MomentShareViewModel, snackbar: SnackbarHostState
     state?.let { MomentShareSheet(it, viewModel::choose, viewModel::share, viewModel::dismiss) }
 }
 
-private suspend fun MomentShareEvent.message(): String = when (this) {
+suspend fun MomentShareEvent.message(): String = when (this) {
     is MomentShareEvent.Shared -> getString(MR.string.chat_moment_shared, recipient.label(getString(MR.string.you)))
+    is MomentShareEvent.NotPhotoOrVideo -> getPluralString(MR.plurals.chat_moment_not_media, count, count)
+    is MomentShareEvent.TooMany -> getString(MR.string.chat_moment_too_many, maxPhotos)
     MomentShareEvent.SourceGone -> getString(MR.string.chat_moment_source_gone)
+    MomentShareEvent.VideoNotConverted -> getString(MR.string.chat_moment_video_not_converted)
     is MomentShareEvent.Failed -> when (kind) {
         FailureKind.Network -> getString(MR.string.chat_moment_share_unreachable)
         FailureKind.Server -> getString(MR.string.chat_moment_share_busy)
@@ -101,7 +110,11 @@ private fun MomentShareSheet(
             val recipients = state.recipients
             val shown = remember(search.text, recipients) { recipients?.matching(search.text.toString(), youLabel).orEmpty() }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (recipients == null) CircularProgressIndicator(Modifier.padding(24.dp))
+                when {
+                    recipients == null -> CircularProgressIndicator(Modifier.padding(24.dp))
+                    state.signedOut -> Text(stringResource(MR.string.chat_moment_signed_out), Modifier.padding(24.dp))
+                    recipients.isEmpty() -> Text(stringResource(MR.string.chat_moment_no_chats), Modifier.padding(24.dp))
+                }
                 RecipientPicker(
                     title = stringResource(MR.string.chat_moment_share_to),
                     search = search,

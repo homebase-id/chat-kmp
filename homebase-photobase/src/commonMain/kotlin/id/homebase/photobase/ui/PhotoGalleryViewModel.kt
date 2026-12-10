@@ -12,6 +12,8 @@ import id.homebase.api.sync.DriveState
 import id.homebase.api.video.isHlsVideo
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.services.builder.AttachmentInput
+import id.homebase.chat.moments.MomentPicks
+import id.homebase.api.video.playableContentType
 import id.homebase.core.util.AlbumSaveResult
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.photobase.gallery.LibraryDays
@@ -394,13 +396,14 @@ class PhotoGalleryViewModel(
         }
     }
 
-    /** The selection's files for Share as moment, read only when called; null unless every picked photo is read. */
-    fun selectionForMoment(): (suspend () -> List<AttachmentInput>)? {
+    /** The selection for Share as moment, in the order the gallery shows it; null unless every picked photo is read. */
+    fun selectionForMoment(): MomentPicks? {
         val read = momentFiles ?: return null
         val state = _uiState.value
         if (!state.picked().held) return null
-        val items = state.loaded.values.flatMap { day -> day.filter { it.fileId in state.selected } }
-        return { read(items) }
+        val newestFirst = state.loaded.entries.sortedByDescending { it.key }.flatMap { (_, day) -> day.filter { it.fileId in state.selected } }
+        val items = if (state.newestFirst) newestFirst else newestFirst.asReversed()
+        return MomentPicks(items.map { it.payload.playableContentType.orEmpty() }) { read(items) }
     }
 
     // A save outcome the screen never took goes to the app (onUndeliveredElement).

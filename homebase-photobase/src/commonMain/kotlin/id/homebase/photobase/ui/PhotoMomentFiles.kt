@@ -2,6 +2,8 @@ package id.homebase.photobase.ui
 
 import id.homebase.api.video.playableContentType
 import id.homebase.chat.moments.MomentSourceGone
+import id.homebase.chat.moments.MomentVideoNotConverted
+import id.homebase.api.video.isHlsVideo
 import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.core.util.receivedSaveName
 import id.homebase.photobase.gallery.PhotoGalleryItem
@@ -24,7 +26,7 @@ class PhotoMomentFiles(
     private val download: suspend (PhotoGalleryItem) -> String?,
     private val deleteFile: (path: String) -> Unit,
 ) {
-    /** The files go to the caller; on a failure none is left behind. Throws [MomentSourceGone] when an original is. */
+    /** The files go to the caller; on a failure none is left behind. Throws [MomentSourceGone] or [MomentVideoNotConverted]. */
     suspend fun read(items: List<PhotoGalleryItem>): List<AttachmentInput> {
         val downloaded = mutableListOf<String>()
         val lock = Mutex()
@@ -34,7 +36,8 @@ class PhotoMomentFiles(
                 items.map { item ->
                     async {
                         permits.withPermit {
-                            val path = download(item) ?: throw MomentSourceGone()
+                            // As a save tells them apart: an HLS video that comes back with nothing failed to remux.
+                            val path = download(item) ?: throw if (item.payload.isHlsVideo) MomentVideoNotConverted() else MomentSourceGone()
                             // Kept even when a sibling's failure cancels this one, so it's deleted with the rest.
                             withContext(NonCancellable) { lock.withLock { downloaded += path } }
                             item.toAttachment(path)

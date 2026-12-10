@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 enum class RecipientOrder {
@@ -129,9 +130,15 @@ class ChatRecipients(
 ) {
     private val enricher = ConversationEnricher()
 
-    suspend fun groups(order: RecipientOrder): List<RecipientGroupModel> = withContext(Dispatchers.Default) {
+    /** Null when there is no session to list them for. */
+    suspend fun groups(order: RecipientOrder): List<RecipientGroupModel>? = withContext(Dispatchers.Default) {
         val session = synthesizeOwnerSession(ownerSessionRepository.user.value, credentialsManager.credentialsFlow.value)
-            ?: return@withContext emptyList()
+            ?: return@withContext null
+        contactService.start()
+        conversationStream.start()
+        connectionService.start()
+        connectionRequestService.start()
+        conversationStream.conversations.first { it.dataReady }
         val contacts = contactService.contacts.value
         val byId = contacts.associateBy { it.odinId }
         val requests = connectionRequestService

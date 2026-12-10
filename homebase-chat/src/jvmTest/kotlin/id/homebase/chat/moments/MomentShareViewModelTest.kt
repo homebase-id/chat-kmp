@@ -1,5 +1,6 @@
 package id.homebase.chat.moments
 
+import id.homebase.api.HomebaseProtocol
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.RecipientGroupModel
 import id.homebase.chat.conversationlist.RecipientModel
@@ -40,9 +41,14 @@ class MomentShareViewModelTest {
 
     private class Sent(val recipient: RecipientModel, val description: String, val attachments: List<AttachmentInput>)
 
-    private fun kotlinx.coroutines.test.TestScope.viewModel(enabled: Boolean = true, sent: MutableList<Sent>, fail: Exception? = null) = MomentShareViewModel(
+    private fun kotlinx.coroutines.test.TestScope.viewModel(
+        enabled: Boolean = true,
+        sent: MutableList<Sent>,
+        fail: Exception? = null,
+        recipients: List<RecipientGroupModel>? = listOf(RecipientGroupModel(RecipientType.Contacts, listOf(anna))),
+    ) = MomentShareViewModel(
         enabled = MutableStateFlow(enabled),
-        recipients = { listOf(RecipientGroupModel(RecipientType.Contacts, listOf(anna))) },
+        recipients = { recipients },
         send = { recipient, description, attachments ->
             fail?.let { throw it }
             sent += Sent(recipient, description, attachments)
@@ -53,7 +59,7 @@ class MomentShareViewModelTest {
     @Test
     fun withTheFlagOffNothingOpens() = runTest(UnconfinedTestDispatcher()) {
         val viewModel = viewModel(enabled = false, sent = mutableListOf())
-        viewModel.open { files }
+        viewModel.open(MomentPicks(listOf("image/jpeg")) { files })
         assertNull(viewModel.uiState.value)
     }
 
@@ -63,7 +69,7 @@ class MomentShareViewModelTest {
         var read = 0
         val viewModel = viewModel(sent = sent)
 
-        viewModel.open { read++; files }
+        viewModel.open(MomentPicks(listOf("image/jpeg")) { read++; files })
         assertEquals(listOf(anna), viewModel.uiState.value?.recipients?.single()?.recipients)
         viewModel.choose(anna)
         assertEquals(0, read, "nothing is downloaded before Share")
@@ -79,7 +85,7 @@ class MomentShareViewModelTest {
     @Test
     fun aFailureKeepsTheSheetOpenToTryAgain() = runTest(UnconfinedTestDispatcher()) {
         val viewModel = viewModel(sent = mutableListOf(), fail = MomentSourceGone())
-        viewModel.open { files }
+        viewModel.open(MomentPicks(listOf("image/jpeg")) { files })
         viewModel.choose(anna)
 
         viewModel.share("")
@@ -87,6 +93,59 @@ class MomentShareViewModelTest {
         assertEquals(MomentShareEvent.SourceGone, viewModel.events.first())
         assertEquals(anna, viewModel.uiState.value?.chosen)
         assertFalse(viewModel.uiState.value!!.sending)
+    }
+
+    @Test
+    fun aPickThatIsntAPhotoOrVideoStopsBeforeAnythingIsReadAndSaysHowMany() = runTest(UnconfinedTestDispatcher()) {
+        var read = 0
+        val viewModel = viewModel(sent = mutableListOf())
+
+        viewModel.open(MomentPicks(listOf("image/jpeg", "application/pdf", "audio/mp4")) { read++; files })
+
+        assertEquals(MomentShareEvent.NotPhotoOrVideo(2), viewModel.events.first())
+        assertNull(viewModel.uiState.value)
+        assertEquals(0, read)
+    }
+
+    @Test
+    fun moreThanAMomentHoldsStopsBeforeAnythingIsReadCountingAVideoTwice() = runTest(UnconfinedTestDispatcher()) {
+        val viewModel = viewModel(sent = mutableListOf())
+
+        viewModel.open(MomentPicks(List(13) { "video/mp4" }) { files })
+        assertEquals(MomentShareEvent.TooMany(HomebaseProtocol.MaxPayloadsPerFile), viewModel.events.first())
+        viewModel.open(MomentPicks(List(26) { "image/jpeg" }) { files })
+        assertEquals(MomentShareEvent.TooMany(HomebaseProtocol.MaxPayloadsPerFile), viewModel.events.first())
+        assertNull(viewModel.uiState.value)
+
+        viewModel.open(MomentPicks(List(12) { "video/mp4" } + "image/jpeg") { files })
+        assertTrue(viewModel.uiState.value != null)
+    }
+
+    @Test
+    fun withoutASessionTheSheetAsksForASignIn() = runTest(UnconfinedTestDispatcher()) {
+        val viewModel = viewModel(sent = mutableListOf(), recipients = null)
+        viewModel.open(MomentPicks(listOf("image/jpeg")) { files })
+        assertTrue(viewModel.uiState.value!!.signedOut)
+    }
+
+    @Test
+    fun anOutcomeAfterTheSheetIsGoneGoesToTheAppsSnackbar() = runTest(UnconfinedTestDispatcher()) {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val viewModel = MomentShareViewModel(
+            enabled = MutableStateFlow(true),
+            recipients = { listOf(RecipientGroupModel(RecipientType.Contacts, listOf(anna))) },
+            send = { _, _, _ -> gate.await(); throw MomentSourceGone() },
+            scope = backgroundScope,
+        )
+        val store = androidx.lifecycle.ViewModelStore().apply { put("share", viewModel) }
+        viewModel.open(MomentPicks(listOf("image/jpeg")) { files })
+        viewModel.choose(anna)
+        viewModel.share("")
+
+        store.clear()
+        gate.complete(Unit)
+
+        assertEquals(MomentShareEvent.SourceGone, OutlivedMomentShares.outcomes.first())
     }
 
     @Test

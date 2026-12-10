@@ -3858,4 +3858,8 @@
     <string name="chat_moment_share_in">Share as a moment in %1$s</string>
     <string name="chat_moment_description">Description (optional)</string>
     <string name="chat_moment_sharing">Sharing…</string>
+    <string name="chat_moment_video_not_converted">Couldn't share the moment: a video couldn't be made into a file to send.</string>
+    <string name="chat_moment_too_many">A moment holds at most %1$d photos, and fewer with videos. Select fewer and try again.</string>
+    <string name="chat_moment_signed_out">Sign in again to share a moment.</string>
+    <string name="chat_moment_no_chats">No chats or contacts to share with yet.</string>
 </resources>

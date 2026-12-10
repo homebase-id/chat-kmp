@@ -308,4 +308,8 @@
         <item quantity="one">You shared a moment</item>
         <item quantity="other">You shared %1$d moments</item>
     </plurals>
+    <plurals name="chat_moment_not_media">
+        <item quantity="one">%1$d of the selected isn't a photo or video, so nothing was shared. Only photos and videos can be a moment.</item>
+        <item quantity="other">%1$d of the selected aren't photos or videos, so nothing was shared. Only photos and videos can be a moment.</item>
+    </plurals>
 </resources>

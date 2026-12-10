@@ -14,6 +14,9 @@ import kotlin.uuid.Uuid
 /** A photo or video an app was asked to share as a moment isn't there any more; nothing was sent. */
 class MomentSourceGone : Exception("a picked photo or video is gone")
 
+/** A video kept as HLS couldn't be made into one file to send; nothing was sent. */
+class MomentVideoNotConverted : Exception("a picked video couldn't be made into a file")
+
 /** "Share as moment" from another app: one moment (ADDING_TYPED_MESSAGE_KIND.md, "Moment") at the Moments send quality. */
 class MomentShareService(
     private val sender: ChatMessageSenderService,

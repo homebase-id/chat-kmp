@@ -15,6 +15,15 @@ import id.homebase.photobase.gallery.galleryItem
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import id.homebase.photobase.gallery.LibraryDays
+import id.homebase.photobase.gallery.PhotoGalleryItem
+import id.homebase.photobase.gallery.PhotoMover
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -61,6 +70,35 @@ class PhotoMomentFilesTest {
         assertFailsWith<MomentSourceGone> { files(downloaded, deleted, missing = setOf(video.fileId)).read(listOf(photo, video)) }
 
         assertEquals(downloaded.toSet(), deleted.toSet())
+    }
+
+    @Test
+    fun theMomentFollowsTheGallerysOrderWhicheverWayItsSorted() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            val (older, newer) = 20_000 to 20_001
+            val days = mapOf(older to List(2) { galleryItem() }, newer to List(2) { galleryItem() })
+            var read: List<PhotoGalleryItem> = emptyList()
+            val viewModel = PhotoGalleryViewModel(
+                source = { _, _ -> days },
+                mover = PhotoMover(NoServer, filesOf = { emptyList() }, binned = { emptyList() }, sync = {}),
+                libraryDays = flowOf(LibraryDays(intArrayOf(newer, older), intArrayOf(2, 2))),
+                reading = Dispatchers.Unconfined,
+                momentFiles = { items -> read = items; emptyList() },
+            )
+            viewModel.onAction(PhotoGalleryUiAction.Showing(newer, older))
+            withTimeout(5_000) { viewModel.uiState.first { it.loaded.size == 2 } }
+            val shown = days.getValue(newer) + days.getValue(older)
+            shown.reversed().forEach { viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(it.fileId)) }
+
+            viewModel.selectionForMoment()!!.read()
+            assertEquals(shown, read, "newest first")
+            viewModel.onAction(PhotoGalleryUiAction.ToggleSort)
+            viewModel.selectionForMoment()!!.read()
+            assertEquals(shown.reversed(), read, "oldest first")
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test
