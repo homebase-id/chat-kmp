@@ -916,8 +916,8 @@ private val TAB_GROUPS = listOf(
     listOf(CardOption.BLOCK_STYLE),
 )
 
-internal fun optionRowsHeight(design: String, chipHeight: Dp): Dp {
-    val options = CardDesignSpecs.of(design)?.options.orEmpty()
+internal fun optionRowsHeight(design: String, chipHeight: Dp, sourceRow: Boolean): Dp {
+    val options = CardDesignSpecs.of(design)?.options.orEmpty().let { if (sourceRow) it else it - CardOption.HEADER_SOURCE }
     val rows = TAB_GROUPS.maxOf { group -> group.count { it in options } }.coerceAtLeast(1)
     return chipHeight * rows + PHOTO_ROWS_GAP * (rows - 1)
 }
@@ -925,10 +925,10 @@ internal fun optionRowsHeight(design: String, chipHeight: Dp): Dp {
 // The tab keeps the size row's name; the header rows still come first, as the card draws them.
 private val HEADER_ROWS = setOf(CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE)
 
-// A hero draws no portrait to size.
+// A hero draws no portrait to size or shape.
 private fun CardOverrides.showsRow(option: CardOption, coverAvailable: Boolean): Boolean = when (option) {
     CardOption.HEADER_SOURCE -> header != null && (coverAvailable || header.source == CardHeaders.COVER)
-    CardOption.PORTRAIT_SIZE -> header?.layout != CardHeaders.HERO
+    CardOption.PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE -> header?.layout != CardHeaders.HERO
     else -> true
 }
 

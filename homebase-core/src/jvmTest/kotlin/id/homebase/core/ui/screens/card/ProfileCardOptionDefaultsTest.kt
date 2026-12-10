@@ -34,6 +34,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
+import id.homebase.core.image.HomebaseImageData
+import id.homebase.api.client.drives.SystemDriveConstants
+import id.homebase.api.client.KeyHeader
 
 @OptIn(ExperimentalTestApi::class)
 class ProfileCardOptionDefaultsTest {
@@ -46,14 +49,14 @@ class ProfileCardOptionDefaultsTest {
         previewDesign = design,
     )
 
-    private fun panel(design: String, onOption: (CardOption, String?) -> Unit = { _, _ -> }, check: ComposeUiTest.() -> Unit) =
+    private fun panel(design: String, onOption: (CardOption, String?) -> Unit = { _, _ -> }, uiState: ProfileCardUiState = state(design), check: ComposeUiTest.() -> Unit) =
         runDesktopComposeUiTest(width = 780, height = 1688) {
             setContent {
                 CompositionLocalProvider(LocalDensity provides Density(2f, 1f)) {
                     HomebaseTheme(darkTheme = false, updatesSystemChrome = false) {
                         CardExpressiveTheme {
                             ProfileCardEditorContent(
-                                uiState = state(design),
+                                uiState = uiState,
                                 mode = EditorMode.Design,
                                 onBack = {},
                                 onSelect = {},
@@ -280,6 +283,29 @@ class ProfileCardOptionDefaultsTest {
             onNodeWithText("Large").performClick()
             onNodeWithText("Medium").performClick()
             assertEquals(listOf(CardOption.PORTRAIT_SIZE to "small", CardOption.PORTRAIT_SIZE to "large", CardOption.PORTRAIT_SIZE to null), calls)
+        }
+    }
+
+    @Test
+    fun aHeroOffersTheCoverAndDropsThePortraitRows() {
+        val calls = mutableListOf<Pair<CardOption, String?>>()
+        val cover = HomebaseImageData(driveId = SystemDriveConstants.homePageConfigDrive.alias, fileId = Uuid.random(), payloadKey = "hdr", isEncrypted = false, lastModified = null, keyHeader = KeyHeader.empty())
+        val hero = state(CardDesign.LINKS).copy(headerImage = cover, previewOverrides = CardOverrides(header = CardHeader(CardHeaders.HERO)))
+        panel(CardDesign.LINKS, onOption = { o, v -> calls += o to v }, uiState = hero) {
+            pickTab("Photo size")
+            assertTrue(onAllNodesWithText("Small").fetchSemanticsNodes().isEmpty())
+            assertTrue(onAllNodesWithContentDescription("Square").fetchSemanticsNodes().isEmpty())
+            onNodeWithText("Home page cover").performClick()
+            assertEquals(listOf<Pair<CardOption, String?>>(CardOption.HEADER_SOURCE to CardHeaders.COVER), calls)
+        }
+    }
+
+    @Test
+    fun noCoverMeansNoHeaderPhotoRow() {
+        val banner = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides(header = CardHeader("banner")))
+        panel(CardDesign.LINKS, uiState = banner) {
+            pickTab("Photo size")
+            assertTrue(onAllNodesWithText("Home page cover").fetchSemanticsNodes().isEmpty())
         }
     }
 
