@@ -35,6 +35,7 @@ import id.homebase.core.ui.screens.vault.model.webDropGuardKey
 import id.homebase.core.ui.screens.vault.model.VaultSection
 import id.homebase.core.ui.screens.vault.model.VaultSectionContent
 import id.homebase.api.file.contentType
+import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.core.vault.VaultPreferences
 import id.homebase.core.scan.ScannedDocumentType
 import id.homebase.core.share.ShareContentProcessor
@@ -932,7 +933,7 @@ class VaultViewModel(
                 file = action.file,
                 payloadKey = action.payloadKey,
                 newFilePath = tempPath,
-                contentType = "image/jpeg",
+                contentType = contentTypeFromBytes(editedBytes),
                 scope = viewModelScope,
             )
             if (!success) _events.tryEmit(VaultUiEvent.Error(VaultError.EditPageFailed))

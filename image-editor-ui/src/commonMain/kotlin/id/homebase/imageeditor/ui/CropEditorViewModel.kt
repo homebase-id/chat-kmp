@@ -7,7 +7,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
-import id.homebase.api.image.ImageFormat
 import id.homebase.api.image.toImageBitmap
 import id.homebase.imageeditor.core.AspectMode
 import id.homebase.imageeditor.core.EditorModel
@@ -241,7 +240,6 @@ class CropEditorViewModel(
                     CropFinalizer.finalize(
                         originalBytes = bytes,
                         model = model,
-                        outputFormat = ImageFormat.JPEG,
                         quality = 90,
                     )
                 }

@@ -1,5 +1,6 @@
 package id.homebase.imageeditor.core.io
 
+import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.image.ImageFormat
 import id.homebase.api.image.ImageResult
 import id.homebase.api.image.ImageUtils
@@ -35,7 +36,6 @@ object CropFinalizer {
     fun finalize(
         originalBytes: ByteArray,
         model: EditorModel,
-        outputFormat: ImageFormat = ImageFormat.JPEG,
         quality: Int = 90,
         maxEdge: Int = NO_MAX_EDGE,
     ): ImageResult {
@@ -58,10 +58,16 @@ object CropFinalizer {
             outputWidth = outW,
             outputHeight = outH,
             fillColorArgb = 0x00000000,
-            outputFormat = outputFormat,
+            outputFormat = outputFormatFor(originalBytes),
             quality = quality,
         )
     }
+
+    // JPEG has no alpha, so a transparent source would come out with a black background.
+    private fun outputFormatFor(source: ByteArray): ImageFormat =
+        if (contentTypeFromBytes(source) in ALPHA_TYPES && ImageUtils.hasNonOpaquePixels(source)) ImageFormat.PNG else ImageFormat.JPEG
+
+    private val ALPHA_TYPES = setOf("image/png", "image/webp")
 
     /**
      * Matrix that maps natural-pixel coordinates of the source image to
