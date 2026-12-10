@@ -51,7 +51,7 @@ import platform.Photos.PHObjectTypeAsset
 import platform.Photos.PHPersistentChangeFetchResult
 import platform.Photos.PHPersistentChangeToken
 import platform.Photos.PHPhotoLibrary
-import kotlin.time.TimeSource
+import kotlin.time.measureTimedValue
 
 /**
  * PHPersistentChangeToken, falling back to listing everything when the token is missing or expired.
@@ -154,19 +154,17 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
     }
 
     private fun albumsByAsset(): Map<String, List<String>> {
-        val started = TimeSource.Monotonic.markNow()
-        val albumsOf = HashMap<String, MutableList<String>>()
-        var members = 0
         val albums = userAlbums()
-        for (album in albums) {
-            val assets = PHAsset.fetchAssetsInAssetCollection(album, null)
-            for (index in 0 until assets.count.toInt()) {
-                val asset = assets.objectAtIndex(index.toULong()) as PHAsset
-                albumsOf.getOrPut(asset.localIdentifier) { mutableListOf() } += album.localIdentifier
-                members++
+        val (albumsOf, took) = measureTimedValue {
+            val albumsOf = HashMap<String, MutableList<String>>()
+            for (album in albums) {
+                for (id in PHAsset.fetchAssetsInAssetCollection(album, null).localIdentifiers()) {
+                    albumsOf.getOrPut(id) { mutableListOf() } += album.localIdentifier
+                }
             }
+            albumsOf
         }
-        Logger.i(tag = TAG) { "album members: ${albums.size} albums, $members members in ${started.elapsedNow().inWholeMilliseconds} ms" }
+        Logger.i(tag = TAG) { "album members: ${albums.size} albums, ${albumsOf.values.sumOf { it.size }} members in ${took.inWholeMilliseconds} ms" }
         return albumsOf
     }
 
@@ -195,17 +193,17 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
 
     private fun assets(ids: Set<String>, albumsOf: Lazy<Map<String, List<String>>>): List<DeviceAsset> {
         if (ids.isEmpty()) return emptyList()
-        return PHAsset.fetchAssetsWithLocalIdentifiers(ids.toList(), null).toDeviceAssets(albumsOf)
+        return PHAsset.fetchAssetsWithLocalIdentifiers(ids.toList(), null).toDeviceAssets { albumsOf.value[it].orEmpty() }
     }
 
     private fun listAll(albumIds: Set<String>, albumsOf: Lazy<Map<String, List<String>>>): List<DeviceAsset> {
         val scope = AlbumScope.of(albumIds)
-        if (scope.coversAll(cameraCoversAllAlbums)) return fetchLibrary(CHOOSABLE_SOURCES).toDeviceAssets(albumsOf)
+        if (scope.coversAll(cameraCoversAllAlbums)) return fetchLibrary(CHOOSABLE_SOURCES).toDeviceAssets { albumsOf.value[it].orEmpty() }
         val albums = PHAssetCollection.fetchAssetCollectionsWithLocalIdentifiers(scope.albumIds.toList(), null)
         val assets = linkedMapOf<String, DeviceAsset>()
         for (index in 0 until albums.count.toInt()) {
             val album = albums.objectAtIndex(index.toULong()) as PHAssetCollection
-            PHAsset.fetchAssetsInAssetCollection(album, null).toDeviceAssets(lazyOf(emptyMap())).forEach { asset ->
+            PHAsset.fetchAssetsInAssetCollection(album, null).toDeviceAssets().forEach { asset ->
                 val known = assets[asset.id]
                 assets[asset.id] = asset.copy(albumIds = known?.albumIds.orEmpty() + album.localIdentifier)
             }
@@ -213,7 +211,7 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
         return assets.values.toList()
     }
 
-    private fun PHFetchResult.toDeviceAssets(albumsOf: Lazy<Map<String, List<String>>>): List<DeviceAsset> = buildList(count.toInt()) {
+    private fun PHFetchResult.toDeviceAssets(albumsOf: (String) -> List<String> = { emptyList() }): List<DeviceAsset> = buildList(count.toInt()) {
         for (index in 0 until count.toInt()) {
             val asset = objectAtIndex(index.toULong()) as PHAsset
             val mediaType = when {
@@ -231,7 +229,7 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
                     modifiedAtMs = if (asset.hasAdjustments) ((asset.modificationDate?.timeIntervalSince1970 ?: 0.0) * 1000).toLong() else UNEDITED,
                     // PhotoKit has no public size.
                     sizeBytes = null,
-                    albumIds = albumsOf.value[asset.localIdentifier].orEmpty(),
+                    albumIds = albumsOf(asset.localIdentifier),
                 ),
             )
         }
