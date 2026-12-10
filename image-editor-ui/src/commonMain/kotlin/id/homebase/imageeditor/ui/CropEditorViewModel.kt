@@ -240,7 +240,6 @@ class CropEditorViewModel(
                     CropFinalizer.finalize(
                         originalBytes = bytes,
                         model = model,
-                        quality = 90,
                     )
                 }
                 resultBus.postResult(requestId, result)

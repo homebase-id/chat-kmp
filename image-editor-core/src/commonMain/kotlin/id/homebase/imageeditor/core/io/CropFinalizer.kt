@@ -36,7 +36,6 @@ object CropFinalizer {
     fun finalize(
         originalBytes: ByteArray,
         model: EditorModel,
-        quality: Int = 90,
         maxEdge: Int = NO_MAX_EDGE,
     ): ImageResult {
         val natural = model.getOutputSize()
@@ -59,15 +58,14 @@ object CropFinalizer {
             outputHeight = outH,
             fillColorArgb = 0x00000000,
             outputFormat = outputFormatFor(originalBytes),
-            quality = quality,
+            quality = 90,
         )
     }
 
     // JPEG has no alpha, so a transparent source would come out with a black background.
     private fun outputFormatFor(source: ByteArray): ImageFormat =
-        if (contentTypeFromBytes(source) in ALPHA_TYPES && ImageUtils.hasNonOpaquePixels(source)) ImageFormat.PNG else ImageFormat.JPEG
-
-    private val ALPHA_TYPES = setOf("image/png", "image/webp")
+        if (contentTypeFromBytes(source) in setOf("image/png", "image/webp") && ImageUtils.hasNonOpaquePixels(source)) ImageFormat.PNG
+        else ImageFormat.JPEG
 
     /**
      * Matrix that maps natural-pixel coordinates of the source image to
