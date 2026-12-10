@@ -102,7 +102,7 @@ object UserUploadBuilder {
         // A pick of many long videos would otherwise export and hash them all at once.
         val hashing = Semaphore(2)
         val hashes = sources.indices.map { i ->
-            if (options.sourceHashes && takesSourceHash(sources[i], contentTypes[i], canReadVideo)) {
+            if (options.sourceHashes && takesSourceHash(sources[i], contentTypes[i], fileOps, canReadVideo)) {
                 async(cpu) { hashing.withPermit { sourceHash(sources[i].path, fileOps) } }
             } else null
         }
@@ -125,10 +125,17 @@ object UserUploadBuilder {
         else -> source.contentType
     }
 
-    private fun takesSourceHash(source: UploadSource, contentType: String, canReadVideo: (contentType: String) -> Boolean): Boolean = when {
+    private fun takesSourceHash(
+        source: UploadSource,
+        contentType: String,
+        fileOps: FileOperationsProvider,
+        canReadVideo: (contentType: String) -> Boolean,
+    ): Boolean = when {
         source.sticker -> false
         contentType.startsWith("image/") || source.libraryKind == LibraryKind.IMAGE -> true
         contentType.startsWith("audio/") || source.appContent != null -> false
+        // Hashing an iOS library video here exports it whole before the send is queued, and the encryption step exports it again.
+        fileOps.isPhotoLibraryAsset(source.path) -> false
         else -> source.libraryKind == LibraryKind.VIDEO || canReadVideo(contentType)
     }
 
@@ -282,7 +289,7 @@ object UserUploadBuilder {
         )
     }
 
-    // A Photos asset is read through its original resource: a whole-asset read can't fetch a video.
+    // A Photos asset is hashed from the file it resolves to, not from PhotoKit's whole-asset read.
     private suspend fun sourceHash(path: String, fileOps: FileOperationsProvider): Uuid? =
         try {
             fileOps.withResolvedFile(path, resolve = fileOps.isPhotoLibraryAsset(path)) {

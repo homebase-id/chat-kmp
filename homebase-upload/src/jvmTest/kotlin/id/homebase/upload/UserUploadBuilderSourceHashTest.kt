@@ -2,6 +2,7 @@ package id.homebase.upload
 
 import id.homebase.api.crypto.Blake3Hasher
 import id.homebase.api.crypto.PhotoUniqueId
+import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.JvmFileOperationsProvider
 import id.homebase.api.image.MediaQuality
 import kotlinx.coroutines.test.runTest
@@ -47,6 +48,22 @@ class UserUploadBuilderSourceHashTest {
             UploadOptions(sourceHashes = true),
         )
         assertEquals(mapOf("chat_web0" to photosId(video)), bundle.sourceHashes)
+    }
+
+    @Test
+    fun anIosLibraryVideoIsNotHashedButALibraryPhotoIs() = runTest {
+        val video = temp(ByteArray(200_000) { (it % 251).toByte() }, ".mov")
+        val image = temp(photo, ".jpg")
+        val library = object : FileOperationsProvider by fileOps {
+            override fun isPhotoLibraryAsset(path: String) = path == video || path == image
+        }
+        val bundle = UserUploadBuilder.build(
+            listOf(UploadSource(video, "video/quicktime", libraryKind = LibraryKind.VIDEO), UploadSource(image, "image/jpeg")),
+            UploadOptions(sourceHashes = true),
+            library,
+            canReadVideo = { true },
+        ) { "chat_web$it" }
+        assertEquals(mapOf("chat_web1" to photosId(photo)), bundle.sourceHashes)
     }
 
     @Test

@@ -293,11 +293,16 @@ photo_live   the clip to play, SDR H.264            {"v":1,"k":"v","o":0,"w":...
 
 A chat photo or video carries a **source hash**: an id for the picture the user picked, so two sends of the same picture can be told apart from two different pictures.
 
-- **What:** `PhotoUniqueId.fromContentDigests(listOf(blake3(pickedBytes)))`, a UUID, the same rule Photos uses for an asset's `uniqueId`. A single-file photo or video in the sender's Photos therefore has its Photos ID as its source hash, without asking the picker. A Live Photo's Photos ID covers both its parts, so a Live Photo picked in chat (its still only) won't match it.
-- **When:** the builder takes it from the picked file (an iOS Photos asset resolved to its original resource), streamed, before anything is compressed, re-encoded or stripped, so the same pick hashes the same at every quality and metadata policy. The hashes run alongside the rest of the build.
+- **What:** `PhotoUniqueId.fromContentDigests(listOf(blake3(pickedBytes)))`, a UUID, the same rule Photos uses for an asset's `uniqueId`. It equals the picture's Photos ID only when chat reads the same bytes Photos backup hashed. Known not to:
+  - a Live Photo: its Photos ID covers both its parts; chat sends the still;
+  - an edited iOS video: backup prefers its full-size (edited) video resource, the send its original video;
+  - an Android pick through the photo picker, or without `ACCESS_MEDIA_LOCATION`, may come back with its location removed, while backup reads the file whole;
+  - an iOS library video gets no hash at all (below).
+- **When:** the builder takes it from the picked file (an iOS library photo resolved to its full-size photo resource, the edit if there is one), streamed, before anything is compressed, re-encoded or stripped, so the same pick hashes the same at every quality and metadata policy. The hashes run alongside the rest of the build.
 - **Which:** images and videos (`k` `i` and `v`); not stickers, audio, files or app payloads. Only an app that asks (`UploadOptions.sourceHashes`) gets them: today chat's own sends. Photos has its own hashes and doesn't ask.
 - **Where:** in `PayloadBundle.sourceHashes`, payload name → hash. Chat writes it into the message's own content (`MessageAppData`, `"sh":{"chat_web0":"<uuid>"}`), left out when empty; not in descriptor content. Readers that don't know it ignore it, and a message without it parses as before. A forward or an edit keeps it with the rest of the content.
 - **Optional.** A hash that can't be read is left out and the send goes on, as for a message from an older app.
+- **Not an iOS library video.** Hashing it in the builder would export it whole (from iCloud, maybe) before the send is queued, and the encryption step exports it again. Follow-up: hash it in the encryption step, from the copy that step resolves.
 - **Never the `uniqueId`.** People send the same picture again, and the server refuses a second file with the same `uniqueId`; each message keeps its own.
 
 ## 4. The builder
