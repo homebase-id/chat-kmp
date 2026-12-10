@@ -289,9 +289,19 @@ photo_live   the clip to play, SDR H.264            {"v":1,"k":"v","o":0,"w":...
 - **When no clip can be made,** the photo goes without a clip to play: as a still, data type 1, or, an iPhone's at Original, with its paired video untouched and no `vd.pc`, as data type 3, as an Original video does (section 3.6). An Android file at Original still holds its clip. A clip the platform can't transcode is first retried like any failed backup, so only the photo's last attempt goes without it; one whose transcode stopped the app twice isn't tried again. Either way the clip costs the motion, never the photo.
 - **Older backups aren't rewritten.** An Android motion photo backed up before this is data type 1 and shows as a still.
 
+### 3.8 Source hash
+
+A chat photo or video carries a **source hash**: an id for the picture the user picked, so two sends of the same picture can be told apart from two different pictures (Moments, #2833).
+
+- **What:** `PhotoUniqueId.fromContentDigests(listOf(blake3(pickedBytes)))`, a UUID, the same rule Photos uses for an asset's `uniqueId`. A single-file photo or video in the sender's Photos therefore has its Photos ID as its source hash, without asking the picker. A Live Photo's Photos ID covers both its parts, so a Live Photo picked in chat (its still only) won't match it.
+- **When:** the builder takes it from the picked file (an iOS Photos asset resolved to its original resource), streamed, before anything is compressed, re-encoded or stripped, so the same pick hashes the same at every quality and metadata policy.
+- **Which:** images and videos (`k` `i` and `v`); not stickers, audio, files or app payloads. Only an app that asks (`UploadOptions.sourceHashes`) gets them: today chat's own sends. Photos has its own hashes and doesn't ask.
+- **Where:** in `PayloadBundle.sourceHashes`, payload name → hash. Chat writes it into the message's own content (`MessageAppData`, `"sh":{"chat_web0":"<uuid>"}`), left out when empty; not in descriptor content. Readers that don't know it ignore it, and a message without it parses as before. A forward or an edit keeps it with the rest of the content.
+- **Never the `uniqueId`.** People send the same picture again, and the server refuses a second file with the same `uniqueId`; each message keeps its own.
+
 ## 4. The builder
 
-`UserUploadBuilder.build(sources, options, fileOps, pdfPageRenderer, payloadKey)` in `homebase-upload` (`UserUploadBuilder.kt`). An `UploadSource` is one file as the app has it (path, the platform's type, the picked name, whether the user made it a sticker, audio length and waveform, video trim, and for a photo library what the library says it is: `libraryKind`, and `untouched` for a video nothing will transcode); `UploadOptions` holds the app's quality, metadata policy and the format switch. It returns a `PayloadBundle`: payloads with descriptor content filled in, thumbnails and tinies.
+`UserUploadBuilder.build(sources, options, fileOps, pdfPageRenderer, payloadKey)` in `homebase-upload` (`UserUploadBuilder.kt`). An `UploadSource` is one file as the app has it (path, the platform's type, the picked name, whether the user made it a sticker, audio length and waveform, video trim, and for a photo library what the library says it is: `libraryKind`, and `untouched` for a video nothing will transcode); `UploadOptions` holds the app's quality, metadata policy and the format switch. It returns a `PayloadBundle`: payloads with descriptor content filled in, thumbnails and tinies, and, when the app asks, each photo's and video's source hash (section 3.8).
 
 - Images and stickers go through `createMediaImages`; a PDF's first page through the same thumbnail pipeline, rendered by the app (the renderer lives in homebase-common); audio gets its waveform's thumbnails.
 - Videos leave the builder with `k` and `n` only. The encryption step's `VideoPayloadProcessor` transcodes them and, whenever the descriptor content it is handed is in the current format, fills in `w`, `h`, `vd` and `o` and writes a segmented video's playlist as its `pls_` payload.
