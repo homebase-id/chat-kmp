@@ -172,12 +172,24 @@ class CardDesignMatrixGoldenTest {
         } + CardBackgrounds.DIMS.mapIndexed { i, dim ->
             CardOverrides(background = CardBackgrounds.PHOTO, backdrop = CardBackdrop(source = CardBackgrounds.SOURCES[i % 2], dim = dim))
         } + CardBackgrounds.STRENGTHS.drop(1).map { CardOverrides(background = "dots", backdrop = CardBackdrop(strength = it)) } +
+            CardBackgrounds.DIMS.map { CardOverrides(background = CardBackgrounds.WALLPAPER, backdrop = CardBackdrop(dim = it, id = CARD_WALLPAPERS.first().id)) } +
             CardOverrides(background = CardBackgrounds.NONE)
         val json = buildJsonObject {
             put("variants", buildJsonObject {
                 for (design in designs) put(design, buildJsonArray { CardBackgrounds.variantsFor(design).forEach { add(JsonPrimitive(it)) } })
             })
             put("samples", buildJsonArray { samples.forEach { add(it.prunedFor(CardDesign.LINKS).toJson()) } })
+            put("wallpapers", buildJsonArray {
+                CARD_WALLPAPERS.forEach { w ->
+                    add(buildJsonObject {
+                        put("id", JsonPrimitive(w.id))
+                        put("tone", JsonPrimitive(w.tone))
+                        put("average", JsonPrimitive(w.average))
+                        put("extreme", JsonPrimitive(w.extreme))
+                        put("dims", buildJsonArray { w.readableDims.forEach { add(JsonPrimitive(it)) } })
+                    })
+                }
+            })
         }
         golden("backgrounds.json", json)
     }

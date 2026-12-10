@@ -70,6 +70,7 @@ data class CardOverrides(
                         direction = o.strictString("direction")?.takeIf { it in CardBackgrounds.DIRECTIONS },
                         source = o.strictString("source")?.takeIf { it in CardBackgrounds.SOURCES },
                         dim = o.strictString("dim")?.takeIf { it in CardBackgrounds.DIMS },
+                        id = o.strictString("id")?.takeIf { wallpaperOf(it) != null },
                     )
                 }?.takeUnless { it == CardBackdrop() },
             )
@@ -134,7 +135,7 @@ data class CardBlock(val kind: String, val presentation: String? = null)
 @Serializable
 data class CardFields(val order: List<String>? = null, val hidden: List<String>? = null, val hiddenSections: List<String>? = null)
 
-/** How a pattern, "gradient" or "photo" [CardOverrides.background] is drawn; see odin-js `cards/overrides.ts` for the format. */
+/** How a pattern, "gradient", "photo" or "wallpaper" [CardOverrides.background] is drawn; see odin-js `cards/overrides.ts` for the format. */
 @Serializable
 data class CardBackdrop(
     val strength: String? = null,
@@ -143,11 +144,13 @@ data class CardBackdrop(
     val direction: String? = null,
     val source: String? = null,
     val dim: String? = null,
+    val id: String? = null,
 ) {
     /** Only the fields [kind] reads, so the wire never carries another kind's leftovers. */
     fun forKind(kind: String): CardBackdrop? = when (kind) {
         CardBackgrounds.GRADIENT -> CardBackdrop(from = from, to = to, direction = direction).takeIf { from != null && to != null }
         CardBackgrounds.PHOTO -> CardBackdrop(source = source, dim = dim).takeUnless { it == CardBackdrop() }
+        CardBackgrounds.WALLPAPER -> CardBackdrop(dim = dim, id = id).takeIf { id != null }
         CardBackgrounds.NONE -> null
         else -> CardBackdrop(strength = strength).takeUnless { it == CardBackdrop() }
     }
