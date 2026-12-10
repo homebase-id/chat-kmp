@@ -8,7 +8,13 @@ import id.homebase.resources.MR
 import id.homebase.resources.moments_detail_menu_delete
 import kotlinx.collections.immutable.ImmutableMap
 import org.jetbrains.compose.resources.StringResource
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlin.uuid.Uuid
 
 /**
@@ -18,10 +24,10 @@ import kotlin.uuid.Uuid
  * drive directly: a viewer fed by another source doesn't offer them.
  *
  * Contract every implementation keeps:
- * - [feed] holds every moment the source currently has, in no particular order (screens sort by
- *   view mode); it re-emits a new list on any change, including reaction counts on an item.
- * - [isLoaded] turns true once the first full read of [feed] has finished, even if it is empty,
- *   and does not turn false again while the source lives.
+ * - [load] holds every moment the source currently has, in no particular order (screens sort by
+ *   view mode); it re-emits on any change, including reaction counts on an item. It leaves
+ *   [MomentsLoad.State.Loading] once the first full read has finished or failed, and does not go
+ *   back to it while the source lives. [feed] is its moments.
  * - [commentsFor] returns a live list of one moment's comments, newest first.
  * - [pendingLocalPreviews] maps a moment still being prepared for upload to a local image model
  *   to show until its payloads land; a source with no uploads of its own keeps it empty.
@@ -35,8 +41,8 @@ interface MomentsSource {
     /** What the viewer offers for this source beyond reading and reacting. */
     val offers: MomentsSourceOffers get() = MomentsSourceOffers()
 
+    val load: StateFlow<MomentsLoad>
     val feed: StateFlow<List<MomentFeedItem>>
-    val isLoaded: StateFlow<Boolean>
     val pendingLocalPreviews: StateFlow<ImmutableMap<Uuid, Any>>
 
     fun commentsFor(momentId: Uuid): StateFlow<List<MomentCommentItem>>
@@ -64,6 +70,29 @@ interface MomentsSource {
 
     /** Back to where [momentId] was shared, for a source that has such a place; else nothing. */
     fun showInChat(momentId: Uuid) = Unit
+
+    /** Something the viewer should say that no screen's own event covers, e.g. a removal only partly done. */
+    val notices: Flow<StringResource> get() = emptyFlow()
+}
+
+/** The moments and how far their reading got, in one value so the two can't disagree. */
+data class MomentsLoad(val moments: List<MomentFeedItem>, val state: State) {
+    enum class State { Loading, Loaded, Failed }
+
+    companion object {
+        val Loading = MomentsLoad(emptyList(), State.Loading)
+    }
+}
+
+/** [this] read through [transform] at every value, with no scope of its own to lag behind; keep [transform] cheap. */
+@OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+fun <T, R> StateFlow<T>.view(transform: (T) -> R): StateFlow<R> = object : StateFlow<R> {
+    override val value: R get() = transform(this@view.value)
+    override val replayCache: List<R> get() = listOf(value)
+    override suspend fun collect(collector: FlowCollector<R>): Nothing {
+        this@view.map(transform).distinctUntilChanged().collect(collector)
+        error("A StateFlow never completes")
+    }
 }
 
 /** The menu entry's [label]; whether it asks "for me or for everyone" first; what a failure says (null: nothing). */
@@ -84,8 +113,8 @@ class MomentsDriveSource(
     private val postSender: MomentsPostSenderService,
     private val optimisticWriter: OptimisticWriter,
 ) : MomentsSource {
+    override val load: StateFlow<MomentsLoad> get() = feedService.load
     override val feed: StateFlow<List<MomentFeedItem>> get() = feedService.feed
-    override val isLoaded: StateFlow<Boolean> get() = feedService.isLoaded
     override val pendingLocalPreviews: StateFlow<ImmutableMap<Uuid, Any>> get() = postSender.pendingLocalPreviews
 
     override fun commentsFor(momentId: Uuid) = commentsService.commentsFor(momentId)

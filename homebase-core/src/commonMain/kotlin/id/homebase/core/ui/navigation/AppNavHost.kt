@@ -1696,9 +1696,9 @@ fun AppNavHost(
                                                     filesyncToDo = FilesyncUiAction.OpenFromChat(sharer, circleId)
                                                     openFilesync()
                                                 },
-                                                onOpenMoments = { conversationId, momentId ->
+                                                onOpenMoments = { conversationId, momentIds ->
                                                     navController.navigate(
-                                                        Route.ChatMoments(conversationId.toString(), momentId.toString())
+                                                        Route.ChatMoments(conversationId.toString(), momentIds.map(Uuid::toString))
                                                     )
                                                 },
                                                 newConversationPane = { onDismiss, onConversationOpened ->
@@ -2116,7 +2116,7 @@ fun AppNavHost(
                                     ChatMomentsHost(navController, route.conversationId, entry) { chatMoments ->
                                         ChatMomentsScreen(
                                             viewModel = chatMoments,
-                                            initialMomentId = route.momentId?.let(Uuid::parseOrNull),
+                                            initialMomentIds = route.momentIds.mapNotNull(Uuid::parseOrNull),
                                             onNavigateBack = { navController.popBackStack() },
                                             onOpenMoment = { id, payloadKey ->
                                                 navController.navigate(

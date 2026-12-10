@@ -1559,7 +1559,7 @@ class ConversationListViewModel(
 
             is ConversationListUiAction.OpenReplyTarget -> messageActionsHandler.handleOpenReplyTarget(action)
             is ConversationListUiAction.OpenMoment -> _uiState.value.selectedConversationId?.let { conversationId ->
-                sendEvent(ConversationListUiEvent.NavigateToMoments(conversationId, action.momentMessageId))
+                sendEvent(ConversationListUiEvent.NavigateToMoments(conversationId, action.momentMessageIds))
             }
             is ConversationListUiAction.MarkMoment -> momentMarkHandler.mark(action.message, action.payloadKeys)
             is ConversationListUiAction.RemoveMoment -> momentMarkHandler.unmark(action.message, action.payloadKeys)

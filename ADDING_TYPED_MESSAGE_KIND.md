@@ -755,15 +755,18 @@ whenever a moment in its loaded window changes.
 
 **The viewer from a chat.** With the flag on, tapping a moment status line (`OpenMoment`) opens the
 Moments app's viewer (Timeline, Album and Reels, the detail pager, reactions and comments) filtered
-to that chat, at the tapped moment: `Route.ChatMoments`, whose detail is `Route.ChatMomentDetail`,
+to that chat, at the first moment of the tapped line's run still in the stream (none: the viewer
+opens at the top and says the moment is no longer available): `Route.ChatMoments`, whose detail is `Route.ChatMomentDetail`,
 both fed by one `ChatMomentsSource` (homebase-core, `moments/services/ChatMomentsSource.kt`) held
 by the feed's back-stack entry. Its header is a back arrow and the chat's name (as the chat's own
 header names it), with no app bottom bar; `offers.create` is false, so there is no create button.
 
-- **What it shows.** `MomentStream.momentsFlow` (my stream as `momentsIn` reads it: resolved,
-  deduplicated, retractions honoured, what I hid left out), re-read on the same signals as
-  `ConversationMoments`, my own optimistic writes (a reaction, a hide) included. A first read that
-  fails shows an empty stream, not a spinner; the next change reads again. Each moment's media are the payloads it resolved to: its own for a shared
+- **What it shows.** `MomentStream.momentsFlow` (my stream as `momentsIn` reads it: sent moments
+  only, resolved, deduplicated, retractions honoured, what I hid left out), re-read on the same
+  signals as `ConversationMoments`, my own optimistic writes (a reaction, a hide) included. The
+  source gives the viewer one `MomentsLoad` (the moments and Loading, Loaded or Failed) so the list
+  and the spinner can't disagree; a first read that fails ends the spinner and the next change reads
+  again. Each moment's media are the payloads it resolved to: its own for a shared
   moment, the marked message's chosen ones for a mark. Timeline sorts by when it became a moment,
   Album by when its photos were sent.
 - **Who and when.** The detail's audience line is "Shared by <who made it a moment>" (as in R1 of
@@ -782,11 +785,12 @@ header names it), with no app bottom bar; `offers.create` is false, so there is 
   chat. Counts show as in the Moments app; nothing prompts.
 - **Remove and Hide** in the detail menu, decided by `ChatMoment.viewerRemoval` and described to
   the viewer by `MomentsSource.removal` (its label, no dialog, its failure text): on my shared
-  moment, Remove edits it to `retracted`; on my mark, Remove deletes the mark (`unmarkMoment`);
-  either one, on photos I posted, also retracts everyone else's marks of them, as Remove in the chat
-  does; on someone else's mark
-  of my photo, Remove sends a retraction of the whole mark; otherwise Hide for me (the local tag).
-  No dialog: the moment leaves the stream and the detail closes; a failure keeps it and says why.
+  moment, Remove edits it to `retracted`; on my mark, Remove deletes the mark; either one, on photos
+  I posted, then retracts everyone else's marks of them, as Remove in the chat does; on someone
+  else's mark of my photo, Remove sends a retraction of the whole mark; otherwise Hide for me (the
+  local tag). No dialog: the moment leaves the stream and the detail closes; a failure keeps it and
+  says why. Once my own moment is gone the removal counts as done: a retraction of others' marks
+  that fails says so on its own (`MomentsSource.notices`), not as "couldn't remove".
 - **Editing the description** is the sharer's, as in the Moments app: it edits the moment message's
   descriptor in place through the ordinary message update.
 - **What it doesn't offer.** Adding people and the delivery list (`offers.audienceTools` false),

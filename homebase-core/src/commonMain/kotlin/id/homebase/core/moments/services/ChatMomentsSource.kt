@@ -9,6 +9,7 @@ import id.homebase.chat.moments.MomentStream
 import id.homebase.chat.moments.describeMoment
 import id.homebase.chat.moments.isMarked
 import id.homebase.chat.moments.postedBy
+import id.homebase.chat.moments.ViewerRemovalResult
 import id.homebase.chat.moments.removeFromViewer
 import id.homebase.chat.moments.viewerRemoval
 import id.homebase.chat.services.ChatMessageActionService
@@ -19,29 +20,28 @@ import id.homebase.resources.MR
 import id.homebase.resources.chat_error_moment_hide
 import id.homebase.resources.chat_error_moment_remove
 import id.homebase.resources.chat_moment_hide
+import id.homebase.resources.chat_moment_others_marks_kept
 import id.homebase.resources.chat_moment_remove
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import org.jetbrains.compose.resources.StringResource
 import kotlin.uuid.Uuid
 
 /** What the viewer shows for a chat's moment beyond a drive moment's fields. */
@@ -69,42 +69,46 @@ class ChatMomentsSource(
 ) : MomentsSource {
     override val offers = MomentsSourceOffers(audienceTools = false, newComments = false, create = false)
 
-    private class Loaded(val moments: Map<Uuid, ChatMoment>, val feed: List<MomentFeedItem>)
+    private class Read(val moments: Map<Uuid, ChatMoment>, val load: MomentsLoad)
 
-    // Null until the first read; feed and isLoaded are views of it, so they can't disagree.
-    private val loaded: StateFlow<Loaded?> = flow {
+    private val read: StateFlow<Read> = flow {
         val self = credentialsManager.getActiveDomain()
         emitAll(
             momentStream.momentsFlow(conversationId, self).map { stream ->
-                Loaded(stream.associateBy { it.momentMessageId }, stream.map { it.chatMomentFeedItem(self, chatTargetDrive.alias) })
+                if (stream == null) {
+                    Read(emptyMap(), MomentsLoad(emptyList(), MomentsLoad.State.Failed))
+                } else {
+                    val feed = stream.map { it.chatMomentFeedItem(self, chatTargetDrive.alias) }
+                    Read(stream.associateBy { it.momentMessageId }, MomentsLoad(feed, MomentsLoad.State.Loaded))
+                }
             },
         )
-    }.stateIn(scope, SharingStarted.Eagerly, null)
+    }.stateIn(scope, SharingStarted.Eagerly, Read(emptyMap(), MomentsLoad.Loading))
 
-    private val moments: StateFlow<Map<Uuid, ChatMoment>?> = loaded.view { it?.moments }
+    override val load: StateFlow<MomentsLoad> = read.view { it.load }
+    override val feed: StateFlow<List<MomentFeedItem>> = load.view { it.moments }
+    private val moments: StateFlow<Map<Uuid, ChatMoment>> = read.view { it.moments }
     private val comments = mutableMapOf<Uuid, StateFlow<List<MomentCommentItem>>>()
     private val shownInChatAt = Channel<Uuid>(Channel.BUFFERED)
+    private val noticesSent = Channel<StringResource>(Channel.BUFFERED)
 
     /** The message each [showInChat] asks for: the marked one, or a shared moment's status line. */
     val shownInChat: Flow<Uuid> = shownInChatAt.receiveAsFlow()
-
-    override val feed: StateFlow<List<MomentFeedItem>> = loaded.view { it?.feed.orEmpty() }
-
-    override val isLoaded: StateFlow<Boolean> = loaded.view { it != null }
 
     override val pendingLocalPreviews: StateFlow<ImmutableMap<Uuid, Any>> =
         MutableStateFlow(persistentMapOf<Uuid, Any>()).asStateFlow()
 
     // One read of the conversation for every moment's replies, while any page shows comments.
-    private val replies: StateFlow<Map<Uuid, List<MessageUiModel>>> = moments.filterNotNull()
+    private val replies: StateFlow<Map<Uuid, List<MessageUiModel>>> = moments
         .map { stream -> stream.values.map { it.source }.distinctBy { it.id } }
+        .filter { it.isNotEmpty() }
         .distinctUntilChangedBy { sources -> sources.mapTo(HashSet()) { it.id } }
         .flatMapLatest { sources -> momentStream.repliesFlow(conversationId, sources) }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     override fun commentsFor(momentId: Uuid): StateFlow<List<MomentCommentItem>> = comments.getOrPut(momentId) {
         combine(moments, replies) { stream, byMessage ->
-            val source = stream?.get(momentId)?.source ?: return@combine emptyList()
+            val source = stream[momentId]?.source ?: return@combine emptyList()
             byMessage[source.id].orEmpty().map { it.chatComment(momentId, chatTargetDrive.alias) }
         }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
     }
@@ -125,8 +129,10 @@ class ChatMomentsSource(
     override suspend fun editDescription(moment: MomentFeedItem, versionTag: Uuid, description: String) =
         sender.describeMoment(moment.id, description, momentStream)
 
-    override suspend fun deleteMoment(momentId: Uuid, deleteForEveryone: Boolean) =
-        sender.removeFromViewer(moment(momentId), momentStream, actions, credentialsManager.getActiveDomain())
+    override suspend fun deleteMoment(momentId: Uuid, deleteForEveryone: Boolean) {
+        val result = sender.removeFromViewer(moment(momentId), momentStream, actions, credentialsManager.getActiveDomain())
+        if (result == ViewerRemovalResult.OthersMarksKept) noticesSent.trySend(MR.string.chat_moment_others_marks_kept)
+    }
 
     override suspend fun discardFailedMoment(momentId: Uuid) = Unit
 
@@ -140,24 +146,15 @@ class ChatMomentsSource(
         }
 
     override fun showInChat(momentId: Uuid) {
-        moments.value?.get(momentId)?.let { shownInChatAt.trySend(it.source.id) }
+        moments.value[momentId]?.let { shownInChatAt.trySend(it.source.id) }
     }
+
+    override val notices: Flow<StringResource> = noticesSent.receiveAsFlow()
 
     private fun moment(id: Uuid): ChatMoment =
-        moments.value?.get(id) ?: throw IllegalArgumentException("No moment $id in this chat")
+        moments.value[id] ?: throw IllegalArgumentException("No moment $id in this chat")
 
     private fun readOnly(): Nothing = throw UnsupportedOperationException("A chat's comments are its replies, written in the chat")
-}
-
-/** [this] read through [transform] at every value, with no scope of its own to lag behind. */
-@OptIn(ExperimentalForInheritanceCoroutinesApi::class)
-internal fun <T, R> StateFlow<T>.view(transform: (T) -> R): StateFlow<R> = object : StateFlow<R> {
-    override val value: R get() = transform(this@view.value)
-    override val replayCache: List<R> get() = listOf(value)
-    override suspend fun collect(collector: FlowCollector<R>): Nothing {
-        this@view.map(transform).distinctUntilChanged().collect(collector)
-        error("A StateFlow never completes")
-    }
 }
 
 internal fun ChatMoment.chatMomentFeedItem(self: OdinId?, chatDriveId: Uuid): MomentFeedItem {

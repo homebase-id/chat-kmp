@@ -142,6 +142,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.material3.SnackbarHostState
+import id.homebase.resources.moments_chat_moment_unavailable
+import androidx.compose.foundation.layout.navigationBarsPadding
+import org.jetbrains.compose.resources.getString
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.runtime.rememberUpdatedState
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.resources.MR
@@ -274,7 +278,8 @@ internal fun MomentsAdaptiveContent(
     detailPane: @Composable (Uuid) -> Unit,
     onFeedPaneWidthChange: (Dp) -> Unit = {},
     header: (@Composable (Modifier) -> Unit)? = null,
-    initialMomentId: Uuid? = null,
+    initialMomentIds: List<Uuid> = emptyList(),
+    onInitialMomentMissing: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     var initialMomentOpened by rememberSaveable { mutableStateOf(false) }
@@ -292,18 +297,19 @@ internal fun MomentsAdaptiveContent(
             momentIds.isNotEmpty() &&
             MomentsLayoutSpec.showsDetailPane(availableWidth)
         val wide = availableWidth >= MomentsLayoutSpec.FeedMaxWidth
-        LaunchedEffect(showPane, momentIds, uiState.isLoading) {
-            val id = initialMomentId?.takeUnless { initialMomentOpened } ?: return@LaunchedEffect
-            if (id in momentIds) {
-                if (showPane) selectedMomentId = id else onOpenMoment(id.toString(), null)
-            } else if (uiState.isLoading) {
-                return@LaunchedEffect
+        LaunchedEffect(showPane, momentIds, uiState.isLoading, uiState.loadFailed) {
+            if (initialMomentOpened) return@LaunchedEffect
+            when (val initial = initialMoment(initialMomentIds, momentIds, uiState.isLoading, uiState.loadFailed)) {
+                InitialMoment.None, InitialMoment.Wait -> return@LaunchedEffect
+                InitialMoment.Missing -> onInitialMomentMissing()
+                is InitialMoment.Open ->
+                    if (showPane) selectedMomentId = initial.id else onOpenMoment(initial.id.toString(), null)
             }
             initialMomentOpened = true
         }
         // Pins the default so a newly synced moment cannot swap the pane mid-draft; the initial moment goes first.
         LaunchedEffect(showPane, effectiveSelectedId, initialMomentOpened) {
-            if (initialMomentId != null && !initialMomentOpened) return@LaunchedEffect
+            if (initialMomentIds.isNotEmpty() && !initialMomentOpened) return@LaunchedEffect
             if (showPane && effectiveSelectedId != null && selectedMomentId != effectiveSelectedId) {
                 selectedMomentId = effectiveSelectedId
             }
@@ -1672,36 +1678,62 @@ private fun ChatMomentsTopAppBar(
     )
 }
 
-/** One chat's moments in the Moments viewer, from [ChatMomentsViewModel.source], opened at [initialMomentId]. */
+internal sealed interface InitialMoment {
+    data object None : InitialMoment
+    /** Not read yet, the read failed, or it came back empty: a later read decides. */
+    data object Wait : InitialMoment
+    data object Missing : InitialMoment
+    data class Open(val id: Uuid) : InitialMoment
+}
+
+/** The first of [requested] that is in [momentIds]. */
+internal fun initialMoment(requested: List<Uuid>, momentIds: List<Uuid>, isLoading: Boolean, loadFailed: Boolean): InitialMoment =
+    when {
+        requested.isEmpty() -> InitialMoment.None
+        isLoading || loadFailed || momentIds.isEmpty() -> InitialMoment.Wait
+        else -> requested.firstOrNull { it in momentIds }?.let(InitialMoment::Open) ?: InitialMoment.Missing
+    }
+
+/** One chat's moments in the Moments viewer, from [ChatMomentsViewModel.source], opened at the first of [initialMomentIds] it has. */
 @Composable
 fun ChatMomentsScreen(
     viewModel: ChatMomentsViewModel,
-    initialMomentId: Uuid?,
+    initialMomentIds: List<Uuid>,
     onNavigateBack: () -> Unit,
     onOpenMoment: (momentId: String, payloadKey: String?) -> Unit,
 ) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(viewModel.source) {
+        viewModel.source.notices.collect { notice -> launch { snackbarHostState.showSnackbar(getString(notice)) } }
+    }
+    val unavailable = stringResource(MR.string.moments_chat_moment_unavailable)
+    val scope = rememberCoroutineScope()
     val feedViewModel: MomentsFeedViewModel = koinViewModel { parametersOf(viewModel.source) }
     val uiState by feedViewModel.uiState.collectAsStateWithLifecycle()
     val chat by viewModel.chat.collectAsStateWithLifecycle()
     val title = chat?.getDisplayName(stringResource(MR.string.you)) ?: stringResource(MR.string.moments_label)
     val viewMode = if (isDesktopOrWeb() && uiState.viewMode == MomentsViewMode.Reels) MomentsViewMode.Timeline else uiState.viewMode
-    MomentsAdaptiveContent(
-        uiState = uiState,
-        viewMode = viewMode,
-        onViewModeChange = feedViewModel::setViewMode,
-        onAlbumZoomChange = feedViewModel::setAlbumZoom,
-        onFeedPaneWidthChange = feedViewModel::setFeedPaneWidth,
-        onCreateMoment = {},
-        onProfileClick = {},
-        onOpenMoment = onOpenMoment,
-        onAddReaction = feedViewModel::addReaction,
-        onDeleteFailedMoment = {},
-        onDismissUpload = {},
-        momentsSource = viewModel.source,
-        detailPane = { momentId -> MomentDetailPaneHost(momentId, viewModel.source) },
-        header = { modifier -> ChatMomentsTopAppBar(title, onNavigateBack, viewMode, feedViewModel::setViewMode, modifier) },
-        initialMomentId = initialMomentId,
-    )
+    Box(Modifier.fillMaxSize()) {
+        MomentsAdaptiveContent(
+            uiState = uiState,
+            viewMode = viewMode,
+            onViewModeChange = feedViewModel::setViewMode,
+            onAlbumZoomChange = feedViewModel::setAlbumZoom,
+            onFeedPaneWidthChange = feedViewModel::setFeedPaneWidth,
+            onCreateMoment = {},
+            onProfileClick = {},
+            onOpenMoment = onOpenMoment,
+            onAddReaction = feedViewModel::addReaction,
+            onDeleteFailedMoment = {},
+            onDismissUpload = {},
+            momentsSource = viewModel.source,
+            detailPane = { momentId -> MomentDetailPaneHost(momentId, viewModel.source) },
+            header = { modifier -> ChatMomentsTopAppBar(title, onNavigateBack, viewMode, feedViewModel::setViewMode, modifier) },
+            initialMomentIds = initialMomentIds,
+            onInitialMomentMissing = { scope.launch { snackbarHostState.showSnackbar(unavailable) } },
+        )
+        SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+    }
 }
 
 @Composable

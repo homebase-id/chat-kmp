@@ -2,6 +2,7 @@ package id.homebase.core.moments
 
 import id.homebase.core.feed.FeedTestEnv
 import id.homebase.core.moments.services.MomentsFeedService
+import id.homebase.core.moments.services.MomentsLoad
 import id.homebase.core.moments.services.MomentsUserStateStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -10,8 +11,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import kotlin.test.assertEquals
 
 class MomentsFeedServiceLoadTest {
 
@@ -38,14 +38,14 @@ class MomentsFeedServiceLoadTest {
                 scope = env.scope,
             )
 
-            assertFalse(service.isLoaded.value)
+            assertEquals(MomentsLoad.State.Loading, service.load.value.state)
 
             service.start()
             advanceUntilIdle()
             // The cold load's DB read finishes off the test clock.
-            withContext(Dispatchers.Default) { withTimeout(10_000) { service.isLoaded.first { it } } }
+            withContext(Dispatchers.Default) { withTimeout(10_000) { service.load.first { it.state != MomentsLoad.State.Loading } } }
 
-            assertTrue(service.feed.value.isEmpty())
+            assertEquals(MomentsLoad(emptyList(), MomentsLoad.State.Loaded), service.load.value)
         } finally {
             env.close()
         }

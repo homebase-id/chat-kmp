@@ -47,9 +47,10 @@ class MomentStream(
     private val conversations: ConversationParticipantLookup,
 ) {
 
-    /** My stream, newest first: what I hid is left out; see [resolveMoments]. */
+    /** My stream, newest first: only sent moments, and what I hid is left out; see [resolveMoments]. */
     suspend fun momentsIn(conversationId: Uuid, self: OdinId? = null): List<ChatMoment> {
-        val (moments, targets) = load(conversationId)
+        val (all, targets) = load(conversationId)
+        val moments = all.filter { it.isOnServer }
         return resolveMoments(moments, targets, retractionsIn(moments, targets, self), leaveOutHidden = true)
     }
 
@@ -63,10 +64,10 @@ class MomentStream(
     /**
      * [momentsIn], reread as [conversationMomentsFlow] is (my own optimistic writes, a reaction or a hide, arrive as
      * a batch for the conversation), and read at once: the chat may not have loaded a window. A first read that
-     * fails gives an empty stream, so the viewer isn't left loading; the next change reads again.
+     * fails gives null, so the viewer isn't left loading; the next change reads again.
      */
-    fun momentsFlow(conversationId: Uuid, self: OdinId?): Flow<List<ChatMoment>> =
-        reread(conversationId, momentChanges(conversationId), readAtOnce = true, ifFirstReadFails = emptyList()) {
+    fun momentsFlow(conversationId: Uuid, self: OdinId?): Flow<List<ChatMoment>?> =
+        reread(conversationId, momentChanges(conversationId), readAtOnce = true, onFirstFailure = { null }) {
             momentsIn(conversationId, self)
         }
 
@@ -118,7 +119,7 @@ class MomentStream(
         conversationId: Uuid,
         changes: Flow<Unit>,
         readAtOnce: Boolean = false,
-        ifFirstReadFails: T? = null,
+        onFirstFailure: (() -> T)? = null,
         read: suspend () -> T,
     ): Flow<T> = flow {
         var hasRead = false
@@ -132,9 +133,9 @@ class MomentStream(
                     throw e
                 } catch (e: Exception) {
                     Logger.w(tag = "MomentStream", throwable = e) { "Couldn't read the moments of $conversationId" }
-                    if (!hasRead && ifFirstReadFails != null) {
+                    if (!hasRead && onFirstFailure != null) {
                         hasRead = true
-                        emit(ifFirstReadFails)
+                        emit(onFirstFailure())
                     }
                 }
             },

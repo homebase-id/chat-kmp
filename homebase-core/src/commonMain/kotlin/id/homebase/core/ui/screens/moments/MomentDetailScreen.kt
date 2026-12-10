@@ -790,6 +790,7 @@ internal fun DetailContent(
             commentsEnabled = moment.commentsEnabled,
             onAction = onAction,
             onDismiss = { showCommentsSheet = false },
+            snackbarHostState = snackbarHostState,
             // Media shrinks to the top 1/3 (MOMENT_MEDIA_FRACTION_WITH_COMMENTS);
             // keep the sheet a little under the remaining 2/3 so the gap absorbs
             // the sheet's drag handle / rounded top and the whole media — even a

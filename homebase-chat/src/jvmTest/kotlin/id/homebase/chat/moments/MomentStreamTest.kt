@@ -1,6 +1,7 @@
 package id.homebase.chat.moments
 
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.files.LocalAppMetadata
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.services.ChatMessageStreamTestFixture
@@ -20,6 +21,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -207,7 +209,7 @@ class MomentStreamTest {
             val reads = Channel<List<Uuid>>(Channel.UNLIMITED)
             val collecting = backgroundScope.launch {
                 MomentStream(f.stream, conversations).momentsFlow(ChatMessageStreamTestFixture.conversationId, null)
-                    .collect { moments -> reads.send(moments.map { it.momentMessageId }) }
+                    .collect { moments -> reads.send(moments.orEmpty().map { it.momentMessageId }) }
             }
             assertEquals(listOf(marked), reads.receive())
 
@@ -222,10 +224,27 @@ class MomentStreamTest {
     }
 
     @Test
-    fun momentsFlow_aFailedFirstReadGivesAnEmptyStream() = runTest {
+    fun momentsFlow_aFailedFirstReadGivesNull() = runTest {
         val f = ChatMessageStreamTestFixture.build(this)
         f.close()
         val first = MomentStream(f.stream, conversations).momentsFlow(ChatMessageStreamTestFixture.conversationId, null).first()
-        assertEquals(emptyList(), first)
+        assertNull(first)
+    }
+
+    @Test
+    fun momentsIn_leavesOutAMomentStillSending() = withStream { stream ->
+        val sent = moment(1_000, anna, MomentDescriptor.shared("Sent", mapOf("chat_web0" to hashA)), media("chat_web0"))
+        val content = MessageContentParser.serialize(MessageContent.Moment(MomentDescriptor.shared("Sending", mapOf("chat_web0" to hashB))))
+        val sending = buildMessageFile(2_000, author = anna).with(ChatProtocol.ChatMomentMessageDataType, content, media("chat_web0"))
+        commit(
+            sending.copy(
+                fileMetadata = sending.fileMetadata.copy(
+                    versionTag = null,
+                    localAppData = LocalAppMetadata(tags = listOf(ChatProtocol.isPendingSendTag)),
+                ),
+            ),
+        )
+
+        assertEquals(listOf(sent), stream.momentsIn(ChatMessageStreamTestFixture.conversationId).map { it.momentMessageId })
     }
 }

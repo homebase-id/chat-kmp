@@ -14,6 +14,7 @@ import id.homebase.core.moments.MomentsAlbumZoom
 import id.homebase.core.moments.MomentsPreferences
 import id.homebase.core.moments.MomentsViewMode
 import id.homebase.core.moments.services.MomentFeedItem
+import id.homebase.core.moments.services.MomentsLoad
 import id.homebase.core.moments.services.MomentsSource
 import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.coroutines.delay
@@ -45,10 +46,11 @@ class MomentsFeedViewModel(
     // Seeded from the service's snapshot so a re-entry never shows a first frame with no moments.
     private val _uiState = MutableStateFlow(
         MomentsFeedUiState(
-            moments = sortedFor(momentsSource.feed.value, momentsPreferences.viewMode.value),
+            moments = sortedFor(momentsSource.load.value.moments, momentsPreferences.viewMode.value),
             viewMode = momentsPreferences.viewMode.value,
             feedPaneWidth = momentsPreferences.feedPaneWidthDp.value?.dp,
-            isLoading = !momentsSource.isLoaded.value,
+            isLoading = momentsSource.load.value.state == MomentsLoad.State.Loading,
+            loadFailed = momentsSource.load.value.state == MomentsLoad.State.Failed,
         )
     )
     val uiState: StateFlow<MomentsFeedUiState> = _uiState.asStateFlow()
@@ -169,11 +171,16 @@ class MomentsFeedViewModel(
         viewModelScope.launch {
             var lastSize = -1
             var lastNewestId: String? = null
-            combine(momentsSource.feed, momentsPreferences.viewMode, momentsSource.isLoaded) { list, mode, loaded ->
-                Triple(list, mode, loaded)
-            }.collect { (list, mode, loaded) ->
-                val sorted = sortedFor(list, mode)
-                _uiState.update { it.copy(moments = sorted, viewMode = mode, isLoading = !loaded) }
+            combine(momentsSource.load, momentsPreferences.viewMode, ::Pair).collect { (load, mode) ->
+                val sorted = sortedFor(load.moments, mode)
+                _uiState.update {
+                    it.copy(
+                        moments = sorted,
+                        viewMode = mode,
+                        isLoading = load.state == MomentsLoad.State.Loading,
+                        loadFailed = load.state == MomentsLoad.State.Failed,
+                    )
+                }
                 // Diagnostic: log every size/head change so we can confirm the
                 // feed VM is propagating service updates into uiState. Pairs
                 // with MomentsFeedService.processIncrementalBatch logs to
