@@ -368,9 +368,10 @@ class ProfileCardViewModel(
     }
 
     internal fun onThemeSelected(theme: CardTheme) {
-        if (theme.design == _uiState.value.design) return editOverrides { it.withTheme(theme) }
-        if (_uiState.value.isSavingDesign) return
-        switchDesign(theme.design, _uiState.value.overrides.withTheme(theme))
+        val state = _uiState.value
+        if (theme.design == state.design) return editOverrides { it.withTheme(theme) }
+        if (state.isSavingDesign) return
+        switchDesign(theme.design, state.overrides.withTheme(theme))
     }
 
     fun onShuffle() = editOverrides { it.shuffled(_uiState.value.design) }

@@ -20,7 +20,7 @@ import id.homebase.resources.profile_card_theme_velvet
 import kotlin.random.Random
 import org.jetbrains.compose.resources.StringResource
 
-/** A whole look on one design, written as ordinary overrides; applying one keeps the card's fields and section order. */
+// Applying one keeps the card's fields and section order.
 internal data class CardTheme(val id: String, val label: StringResource, val design: String, val overrides: CardOverrides)
 
 private fun theme(
@@ -138,7 +138,7 @@ internal fun CardOverrides.withTheme(theme: CardTheme): CardOverrides =
 
 internal fun CardOverrides.isTheme(theme: CardTheme, design: String): Boolean = design == theme.design && withTheme(theme) == this
 
-/** Ink, accent and button labels all read on what the card draws under them; a photo backdrop brings its own readable palette. */
+// A photo backdrop brings its own readable palette (odin-js PHOTO_PALETTE).
 internal fun CardOverrides.isReadable(design: String): Boolean {
     val spec = CardDesignSpecs.of(design) ?: return false
     if (background == CardBackgrounds.PHOTO) return true
@@ -167,12 +167,14 @@ private val FONT_PAIRS = listOf(
 private const val SHUFFLE_TRIES = 50
 
 // A bold pattern runs through the writing, so only a theme picks it.
-private val SHUFFLE_STRENGTHS = listOf("subtle", "medium")
+private val SHUFFLE_STRENGTHS = CardBackgrounds.STRENGTHS - "bold"
 
-/** A random readable look on [design], every option the design offers rolled at once; the card's fields, socials and section order stay. */
+// The card's fields, socials and section order stay.
 internal fun CardOverrides.shuffled(design: String, random: Random = Random): CardOverrides {
     val spec = CardDesignSpecs.of(design) ?: return this
     fun has(option: CardOption) = option in spec.options
+    // A photo backdrop is left out: the card may have no photo to show.
+    val backgrounds = CardBackgrounds.variantsFor(design) - CardBackgrounds.PHOTO
     repeat(SHUFFLE_TRIES) {
         var next = CardOverrides(fields = fields, socials = socials, blocks = blocks)
         if (has(CardOption.COLOURS)) {
@@ -181,8 +183,7 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random): Ca
             if (has(CardOption.ACCENT)) next = next.with(CardOption.ACCENT, scheme.accents.random(random))
         }
         if (has(CardOption.BACKGROUND)) {
-            // A photo backdrop is left out: the card may have no photo to show.
-            val kind = (CardBackgrounds.variantsFor(design) - CardBackgrounds.PHOTO).random(random)
+            val kind = backgrounds.random(random)
             next = when {
                 kind == CardBackgrounds.GRADIENT -> {
                     val colours = next.pickedColours(design)

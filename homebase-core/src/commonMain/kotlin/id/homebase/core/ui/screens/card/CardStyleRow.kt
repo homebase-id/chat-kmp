@@ -4,9 +4,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -89,15 +89,14 @@ internal fun CardStyleRow(
     ) {
         tiles.forEachIndexed { i, style ->
             StyleTile(
-                style = style,
-                design = design,
                 label = labels[i],
                 labelStyle = labelStyle,
                 selected = style.id == selectedId,
                 enabled = enabled,
                 width = widths[i],
                 onClick = { if (style.id == CUSTOM_STYLE_ID) onCustom() else onStyle(style) },
-            )
+                role = if (style.id == CUSTOM_STYLE_ID) Role.Button else Role.RadioButton,
+            ) { StyleThumbnail(style, design, it) }
         }
     }
 }
@@ -133,18 +132,21 @@ internal fun CardThemeRow(
         contentPadding = STYLE_ROW_INSET,
         horizontalArrangement = Arrangement.spacedBy(STYLE_SPACING, Alignment.CenterHorizontally),
     ) {
-        ShuffleTile(shuffle, labelStyle, enabled, widths.first(), onShuffle)
+        val colors = MaterialTheme.colorScheme
+        StyleTile(shuffle, labelStyle, selected = false, enabled, widths.first(), onShuffle, Role.Button) { modifier ->
+            Box(modifier.background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer)
+            }
+        }
         CARD_THEMES.forEachIndexed { i, theme ->
             StyleTile(
-                style = tiles[i],
-                design = theme.design,
                 label = labels[i],
                 labelStyle = labelStyle,
                 selected = theme.id == selected,
                 enabled = enabled && (designsEnabled || theme.design == design),
                 width = widths[i + 1],
                 onClick = { onTheme(theme) },
-            )
+            ) { StyleThumbnail(tiles[i], theme.design, it) }
         }
     }
 }
@@ -164,48 +166,17 @@ private fun CardTheme.tile(): ResolvedCardStyle {
     )
 }
 
-@Composable
-private fun ShuffleTile(label: String, labelStyle: TextStyle, enabled: Boolean, width: Dp, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .width(width)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .handCursor(enabled),
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .padding(STYLE_RING_GAP)
-                .size(STYLE_THUMB_WIDTH, STYLE_THUMB_HEIGHT)
-                .background(colors.secondaryContainer, RoundedCornerShape(STYLE_CORNER)),
-        ) {
-            Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer)
-        }
-        Text(
-            text = label,
-            style = labelStyle,
-            color = colors.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = STYLE_LABEL_GAP),
-        )
-    }
-}
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StyleTile(
-    style: ResolvedCardStyle,
-    design: String,
     label: String,
     labelStyle: TextStyle,
     selected: Boolean,
     enabled: Boolean,
     width: Dp,
     onClick: () -> Unit,
+    role: Role = Role.RadioButton,
+    thumbnail: @Composable BoxScope.(Modifier) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
@@ -216,7 +187,7 @@ private fun StyleTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(width)
-            .selectable(selected = selected, enabled = enabled, role = if (style.id == CUSTOM_STYLE_ID) Role.Button else Role.RadioButton, onClick = onClick)
+            .selectable(selected = selected, enabled = enabled, role = role, onClick = onClick)
             .handCursor(enabled),
     ) {
         Box(
@@ -224,33 +195,7 @@ private fun StyleTile(
                 .border(STYLE_RING, ring, RoundedCornerShape(corner + STYLE_RING_GAP))
                 .padding(STYLE_RING_GAP),
         ) {
-            // With no accent of its own the tile draws the design's preset accent, as the card does.
-            CardDesignThumbnail(
-                design = design,
-                groundOverride = Color(hexToArgb(style.ground)),
-                inkOverride = Color(hexToArgb(style.ink)),
-                accentOverride = style.accent?.let { Color(hexToArgb(it)) },
-                portrait = style.portrait,
-                blocks = style.blocks,
-                socials = style.socials,
-                modifier = Modifier
-                    .size(STYLE_THUMB_WIDTH, STYLE_THUMB_HEIGHT)
-                    .clip(shape)
-                    .border(1.dp, colors.outlineVariant, shape),
-            )
-            if (style.id == CUSTOM_STYLE_ID) {
-                Icon(
-                    imageVector = Icons.Outlined.Palette,
-                    contentDescription = stringResource(MR.string.profile_card_colours_custom_edit),
-                    tint = colors.onPrimaryContainer,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(STYLE_BADGE_INSET)
-                        .background(colors.primaryContainer, CircleShape)
-                        .padding(STYLE_BADGE_PADDING)
-                        .size(STYLE_BADGE_ICON),
-                )
-            }
+            thumbnail(Modifier.size(STYLE_THUMB_WIDTH, STYLE_THUMB_HEIGHT).clip(shape).border(1.dp, colors.outlineVariant, shape))
         }
         Text(
             text = label,
@@ -274,4 +219,33 @@ private fun styleLabel(style: ResolvedCardStyle, design: String): StringResource
     }
     CUSTOM_STYLE_ID -> MR.string.profile_card_style_custom
     else -> schemeLabel(style.id)
+}
+
+// With no accent of its own the tile draws the design's preset accent, as the card does.
+@Composable
+private fun BoxScope.StyleThumbnail(style: ResolvedCardStyle, design: String, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    CardDesignThumbnail(
+        design = design,
+        groundOverride = Color(hexToArgb(style.ground)),
+        inkOverride = Color(hexToArgb(style.ink)),
+        accentOverride = style.accent?.let { Color(hexToArgb(it)) },
+        portrait = style.portrait,
+        blocks = style.blocks,
+        socials = style.socials,
+        modifier = modifier,
+    )
+    if (style.id == CUSTOM_STYLE_ID) {
+        Icon(
+            imageVector = Icons.Outlined.Palette,
+            contentDescription = stringResource(MR.string.profile_card_colours_custom_edit),
+            tint = colors.onPrimaryContainer,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(STYLE_BADGE_INSET)
+                .background(colors.primaryContainer, CircleShape)
+                .padding(STYLE_BADGE_PADDING)
+                .size(STYLE_BADGE_ICON),
+        )
+    }
 }
