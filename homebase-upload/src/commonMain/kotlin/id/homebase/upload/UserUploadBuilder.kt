@@ -9,7 +9,10 @@ import id.homebase.api.client.drives.files.DescriptorContent
 import id.homebase.api.client.drives.files.DescriptorContentSeal
 import id.homebase.api.client.drives.files.DescriptorContentV1
 import id.homebase.api.client.drives.files.PayloadFile
+import id.homebase.api.crypto.PhotoUniqueId
+import id.homebase.api.crypto.blake3Digest
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.file.withResolvedFile
 import id.homebase.api.image.ImageSize
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.util.codePointCount
@@ -18,6 +21,14 @@ import id.homebase.api.util.truncateToCodePoints
 import id.homebase.api.video.VideoCompressionService
 import id.homebase.api.video.VideoQuality
 import id.homebase.api.video.toVideoQuality
+import co.touchlab.kermit.Logger
+import kotlin.coroutines.cancellation.CancellationException
+import id.homebase.api.coroutines.cpuDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.coroutineScope
+import kotlin.uuid.Uuid
 
 
 enum class MetadataPolicy { KEEP, STRIP }
@@ -56,6 +67,8 @@ data class UploadOptions(
     val videoQuality: VideoQuality = quality.toVideoQuality(),
     /** A video goes untouched, with a [videoQuality] copy to play (UPLOADS.md section 3.6). Only Photos, at Original. */
     val originalVideo: Boolean = false,
+    /** Each image's and video's [PayloadBundle.sourceHashes] (UPLOADS.md section 3.8). */
+    val sourceHashes: Boolean = false,
 )
 
 /** Renders a PDF's first page, [width] px wide, for its thumbnails; the renderer lives above this module. */
@@ -82,19 +95,53 @@ object UserUploadBuilder {
         pdfPageRenderer: PdfPageRenderer? = null,
         canReadVideo: (contentType: String) -> Boolean = VideoCompressionService::canRead,
         payloadKey: (index: Int) -> String,
-    ): PayloadBundle {
-        val built = sources.mapIndexed { index, source ->
-            buildOne(source, index, payloadKey(index), options, fileOps, pdfPageRenderer, canReadVideo)
+    ): PayloadBundle = coroutineScope {
+        val keys = sources.indices.map(payloadKey)
+        val contentTypes = sources.map { contentTypeOf(it, options, fileOps) }
+        val cpu = cpuDispatcher()
+        // A pick of many long videos would otherwise export and hash them all at once.
+        val hashing = Semaphore(2)
+        val hashes = sources.indices.map { i ->
+            if (options.sourceHashes && takesSourceHash(sources[i], contentTypes[i], fileOps, canReadVideo)) {
+                async(cpu) { hashing.withPermit { sourceHash(sources[i].path, fileOps) } }
+            } else null
         }
-        return PayloadBundle(
+        val built = sources.mapIndexed { index, source ->
+            buildOne(source, contentTypes[index], index, keys[index], options, fileOps, pdfPageRenderer, canReadVideo)
+        }
+        PayloadBundle(
             payloads = built.flatMap { listOfNotNull(it.payload.copy(previewThumbnail = it.thumbs?.preview), it.playableCopy) },
             thumbnails = built.flatMap { it.thumbs?.thumbnails.orEmpty() },
             previewThumbs = built.mapNotNull { it.thumbs?.preview },
+            sourceHashes = keys.zip(hashes).mapNotNull { (key, hash) -> hash?.await()?.let { key to it } }.toMap(),
         )
+    }
+
+    // The bytes decide an untyped file's type with the current format only; a library image's decode names its own.
+    private suspend fun contentTypeOf(source: UploadSource, options: UploadOptions, fileOps: FileOperationsProvider): String = when {
+        !options.currentFormat || !isUntyped(source.contentType) -> source.contentType
+        source.libraryKind == null -> contentTypeOfFile(source.path, fileOps)
+        source.libraryKind == LibraryKind.VIDEO -> videoContentTypeOfFile(source.path, fileOps)
+        else -> source.contentType
+    }
+
+    private fun takesSourceHash(
+        source: UploadSource,
+        contentType: String,
+        fileOps: FileOperationsProvider,
+        canReadVideo: (contentType: String) -> Boolean,
+    ): Boolean = when {
+        source.sticker -> false
+        contentType.startsWith("image/") || source.libraryKind == LibraryKind.IMAGE -> true
+        contentType.startsWith("audio/") || source.appContent != null -> false
+        // Hashing an iOS library video here exports it whole before the send is queued, and the encryption step exports it again.
+        fileOps.isPhotoLibraryAsset(source.path) -> false
+        else -> source.libraryKind == LibraryKind.VIDEO || canReadVideo(contentType)
     }
 
     private suspend fun buildOne(
         source: UploadSource,
+        contentType: String,
         index: Int,
         key: String,
         options: UploadOptions,
@@ -105,13 +152,6 @@ object UserUploadBuilder {
         val knownImage = source.sticker || source.libraryKind == LibraryKind.IMAGE
         require(source.appContent == null || !(source.contentType.startsWith("image/") || source.contentType.startsWith("audio/") || knownImage)) {
             "appContent is for files; an image or audio payload would drop it"
-        }
-        // The bytes decide an untyped file's type with the current format only; a library image's decode names its own.
-        val contentType = when {
-            !options.currentFormat || !isUntyped(source.contentType) -> source.contentType
-            source.libraryKind == null -> contentTypeOfFile(source.path, fileOps)
-            source.libraryKind == LibraryKind.VIDEO -> videoContentTypeOfFile(source.path, fileOps)
-            else -> source.contentType
         }
         val name = source.pickedName?.takeIf { it.isNotBlank() }?.let { safeFileName(it) }
         val oldName = source.pickedName?.let { safeFileName(it) }
@@ -248,6 +288,19 @@ object UserUploadBuilder {
             thumbs,
         )
     }
+
+    // A Photos asset is hashed from the file it resolves to, not from PhotoKit's whole-asset read.
+    private suspend fun sourceHash(path: String, fileOps: FileOperationsProvider): Uuid? =
+        try {
+            fileOps.withResolvedFile(path, resolve = fileOps.isPhotoLibraryAsset(path)) {
+                PhotoUniqueId.fromContentDigests(listOf(fileOps.blake3Digest(it)))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(tag = "UserUploadBuilder", throwable = e) { "no source hash for a picked file" }
+            null
+        }
 
     // A file's app content is plain text (a note's preview), so it is cut a character at a time until it fits once sealed.
     private fun DescriptorContentV1.withFittingAppContent(text: String?): DescriptorContentV1 {

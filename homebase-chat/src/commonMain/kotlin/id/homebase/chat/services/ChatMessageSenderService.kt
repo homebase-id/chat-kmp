@@ -959,7 +959,9 @@ class ChatMessageSenderService(
     ): MessageBuildResult {
 
         val messageData = preVersionedMessageData.copy(
-            version = ChatProtocol.MessageVersionNumberOne
+            version = ChatProtocol.MessageVersionNumberOne,
+            sourceHashesJson = preVersionedMessageData.sourceHashesJson
+                ?: MessageAppData.sourceHashesJson(payloadBundle?.sourceHashes.orEmpty()),
         )
 
         val fullJson = OdinSystemSerializer.serialize(messageData)
@@ -1004,4 +1006,3 @@ class ChatMessageSenderService(
     }
 
 }
-

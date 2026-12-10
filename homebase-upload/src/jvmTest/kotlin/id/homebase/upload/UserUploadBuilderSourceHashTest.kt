@@ -1,0 +1,74 @@
+package id.homebase.upload
+
+import id.homebase.api.crypto.Blake3Hasher
+import id.homebase.api.crypto.PhotoUniqueId
+import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.file.JvmFileOperationsProvider
+import id.homebase.api.image.MediaQuality
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+class UserUploadBuilderSourceHashTest {
+    private val fileOps = JvmFileOperationsProvider()
+    private val photo = javaClass.getResourceAsStream("/android_ultrahdr.jpg")!!.readBytes()
+
+    private fun photosId(bytes: ByteArray) = PhotoUniqueId.fromContentDigests(listOf(Blake3Hasher().apply { update(bytes) }.digest()))
+
+    private suspend fun temp(bytes: ByteArray, suffix: String) = fileOps.writeBytesToTempFile(bytes, "source_hash_", suffix)
+
+    private suspend fun build(sources: List<UploadSource>, options: UploadOptions) =
+        UserUploadBuilder.build(sources, options, fileOps, canReadVideo = { it.startsWith("video/") }) { "chat_web$it" }
+
+    @Test
+    fun aPhotosHashIsItsPhotosIdTakenFromThePickedBytesAtEveryQuality() = runTest {
+        val path = temp(photo, ".jpg")
+        for (quality in MediaQuality.entries) {
+            for (metadata in MetadataPolicy.entries) {
+                val bundle = build(listOf(UploadSource(path, "image/jpeg")), UploadOptions(quality, metadata, sourceHashes = true))
+                assertEquals(mapOf("chat_web0" to photosId(photo)), bundle.sourceHashes, "$quality $metadata")
+            }
+        }
+        val standard = build(listOf(UploadSource(path, "image/jpeg")), UploadOptions(MediaQuality.STANDARD, sourceHashes = true))
+        assertNotEquals(path, standard.payloads.single().filePath, "the hash isn't of the re-encode sent")
+    }
+
+    @Test
+    fun aVideoIsHashedButAStickerAudioOrFileIsNot() = runTest {
+        val video = ByteArray(200_000) { (it % 253).toByte() }
+        val bundle = build(
+            listOf(
+                UploadSource(temp(video, ".mp4"), "video/mp4"),
+                UploadSource(temp(photo, ".jpg"), "image/jpeg", sticker = true),
+                UploadSource(temp(ByteArray(64) { 1 }, ".m4a"), "audio/mp4"),
+                UploadSource(temp(ByteArray(64) { 2 }, ".zip"), "application/zip"),
+            ),
+            UploadOptions(sourceHashes = true),
+        )
+        assertEquals(mapOf("chat_web0" to photosId(video)), bundle.sourceHashes)
+    }
+
+    @Test
+    fun anIosLibraryVideoIsNotHashedButALibraryPhotoIs() = runTest {
+        val video = temp(ByteArray(200_000) { (it % 251).toByte() }, ".mov")
+        val image = temp(photo, ".jpg")
+        val library = object : FileOperationsProvider by fileOps {
+            override fun isPhotoLibraryAsset(path: String) = path == video || path == image
+        }
+        val bundle = UserUploadBuilder.build(
+            listOf(UploadSource(video, "video/quicktime", libraryKind = LibraryKind.VIDEO), UploadSource(image, "image/jpeg")),
+            UploadOptions(sourceHashes = true),
+            library,
+            canReadVideo = { true },
+        ) { "chat_web$it" }
+        assertEquals(mapOf("chat_web1" to photosId(photo)), bundle.sourceHashes)
+    }
+
+    @Test
+    fun anAppThatDoesntAskGetsNone() = runTest {
+        val bundle = build(listOf(UploadSource(temp(photo, ".jpg"), "image/jpeg")), UploadOptions())
+        assertTrue(bundle.sourceHashes.isEmpty())
+    }
+}

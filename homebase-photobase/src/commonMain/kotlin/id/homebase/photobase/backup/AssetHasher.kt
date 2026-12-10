@@ -1,11 +1,9 @@
 package id.homebase.photobase.backup
 
 import kotlin.time.Duration
-import id.homebase.api.crypto.Blake3Hasher
 import id.homebase.api.crypto.PhotoUniqueId
+import id.homebase.api.crypto.blake3Digest
 import id.homebase.api.file.FileOperationsProvider
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.onEach
 import kotlin.uuid.Uuid
 
 class HashedAsset(val contentDigests: List<ByteArray>, val sizeBytes: Long = 0) {
@@ -49,14 +47,7 @@ class AssetHasher(
     suspend fun matches(exported: ExportedAsset, part: ExportedPart, expected: ByteArray): Boolean =
         exported.isHashedCopy || digest(part.path).contentEquals(expected)
 
-    suspend fun digest(path: String, onChunk: (ByteArray) -> Unit = {}): ByteArray {
-        val hasher = Blake3Hasher()
-        fileOps.readFileAsFlow(path).onEach {
-            hasher.update(it)
-            onChunk(it)
-        }.collect()
-        return hasher.digest()
-    }
+    suspend fun digest(path: String, onChunk: (ByteArray) -> Unit = {}): ByteArray = fileOps.blake3Digest(path, onChunk)
 }
 
 suspend fun ExportedAsset.deleteTemporaryParts(fileOps: FileOperationsProvider) {
