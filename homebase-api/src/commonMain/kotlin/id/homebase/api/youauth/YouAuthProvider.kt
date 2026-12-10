@@ -33,8 +33,8 @@ data class AuthResult(
     val apps: List<AppAuthResult> = emptyList(),
 )
 
-/** One `also_apps` app's sign-in: its [result], or the [error] (a [YouAuthAppError]) it got instead. */
-data class AppAuthResult(val clientId: String, val result: AuthResult? = null, val error: String? = null)
+/** One `also_apps` app's sign-in, or the [error] (a [YouAuthAppError]) it got instead. */
+data class AppAuthResult(val clientId: String, val signIn: AppSignIn? = null, val error: String? = null)
 
 class YouAuthProvider(
     private val httpClient: HttpClient,
@@ -177,14 +177,12 @@ class YouAuthProvider(
         return try {
             val zkAppKey = app.zkAppKey?.let { openZkAppKey(it.bytes, keyPair, password) }
                 ?: return AppAuthResult(app.clientId, error = YouAuthAppError.ZK_APP_KEY_MISSING)
-            AppAuthResult(
-                app.clientId,
-                openToken(
-                    identity, exchangedSecret,
-                    app.base64SharedSecretCipher!!, app.base64SharedSecretIv!!, app.base64ClientAuthTokenCipher!!, app.base64ClientAuthTokenIv!!,
-                    zkAppKey,
-                ),
+            val token = openToken(
+                identity, exchangedSecret,
+                app.base64SharedSecretCipher!!, app.base64SharedSecretIv!!, app.base64ClientAuthTokenCipher!!, app.base64ClientAuthTokenIv!!,
+                zkAppKey,
             )
+            AppAuthResult(app.clientId, AppSignIn(token.clientAuthToken, token.sharedSecret, Base64.encode(zkAppKey)))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

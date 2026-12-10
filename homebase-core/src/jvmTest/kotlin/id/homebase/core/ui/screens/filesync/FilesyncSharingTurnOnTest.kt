@@ -12,17 +12,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import id.homebase.api.client.UnauthorizedException
-import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
-import id.homebase.api.common.SecureByteArray
 import id.homebase.core.ui.screens.privatedrive.SignInAgainLauncher
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -43,6 +40,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import id.homebase.api.youauth.AppSignIn
+import id.homebase.api.youauth.AppSignIns
 import kotlin.io.encoding.Base64
 
 /** Turning sharing on opens up to two pages in the browser, and a browser opens a window only from a press. */
@@ -104,7 +102,7 @@ class FilesyncSharingTurnOnTest {
     private fun opened() = events.tryReceive().getOrNull()
 
     private suspend fun signInToFilesync() =
-        FilesyncSession.session.show(frodo, AppSignIn("filesync-token", Base64.encode(ByteArray(16) { 2 }), Base64.encode(ByteArray(16) { 3 })))
+        FilesyncSession.session.show(AppSignIns(frodo, mapOf("filesync" to AppSignIn("filesync-token", Base64.encode(ByteArray(16) { 2 }), Base64.encode(ByteArray(16) { 3 })))))
 
     private suspend fun theSignInWindowReturns() {
         signInToFilesync()
@@ -220,7 +218,7 @@ class FilesyncSharingTurnOnTest {
         steps.refused = true
         controller.resumed()
         withContext(Dispatchers.Default) { withTimeout(10.seconds) { while (state.needsPermission) delay(10.milliseconds) } }
-        assertFalse(FilesyncSession.session.signedIn.value)
+        assertFalse(FilesyncSession.session.signedIn)
 
         steps.refused = false
         val reads = steps.reads

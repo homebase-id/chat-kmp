@@ -1224,7 +1224,7 @@ val appModule = module {
     single { FilesyncSharing(get(), get(), get(), get(), get(), get(), get()) }
     single { FilesyncShareMessages(get(), get()) }
     single { FilesyncShareUpkeep(get(), get(), get<AuthConnectionCoordinator>().isOnline, get(), get()) }
-    single { FilesyncSharingSetup(get(), get(), get<kotlinx.coroutines.CoroutineScope>(), get(), get()) }
+    single { FilesyncSharingSetup(get(), get(), get(), get()) }
     single { FilesyncMemberWrites(get<FilesyncSharing>(), get(), get()) }
     single { FilesyncPeerSends(get(), get<FilesyncSharing>(), get()) }
     single { FilesyncUploadQueue(get(), get(), get(), get(), get<FilesyncSharing>()::inherit, get(), get()) }

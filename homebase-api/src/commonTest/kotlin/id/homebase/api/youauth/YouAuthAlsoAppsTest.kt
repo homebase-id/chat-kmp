@@ -51,14 +51,13 @@ class YouAuthAlsoAppsTest {
         val apps = result.apps
         assertEquals(listOf("filesync", "location", "photos"), apps.map { it.clientId })
 
-        val filesync = apps[0].result!!
-        assertEquals("filesync-token", Base64.decode(filesync.clientAuthToken).decodeToString())
+        val filesync = apps[0].signIn!!
+        assertEquals("filesync-token", Base64.decode(filesync.token).decodeToString())
         assertContentEquals(ByteArray(16) { 7 }, Base64.decode(filesync.sharedSecret))
-        assertContentEquals(ByteArray(16) { 9 }, filesync.zkAppKey)
-        assertEquals(frodo, filesync.identity)
+        assertContentEquals(ByteArray(16) { 9 }, Base64.decode(filesync.appKey))
 
         assertEquals(YouAuthAppError.REVOKED, apps[1].error)
-        assertNull(apps[1].result)
+        assertNull(apps[1].signIn)
         // A token without its app's key can't write anything as that app.
         assertEquals(YouAuthAppError.ZK_APP_KEY_MISSING, apps[2].error)
     }

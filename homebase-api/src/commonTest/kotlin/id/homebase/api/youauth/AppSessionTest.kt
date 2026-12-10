@@ -1,5 +1,6 @@
 package id.homebase.api.youauth
 
+import id.homebase.api.MemoryStore
 import id.homebase.api.common.OdinId
 import kotlinx.coroutines.test.runTest
 import kotlin.io.encoding.Base64
@@ -12,21 +13,16 @@ import kotlin.test.assertTrue
 class AppSessionTest {
     private val frodo = OdinId("frodo.dotyou.cloud")
     private val sam = OdinId("sam.dotyou.cloud")
-    private val key = ByteArray(16) { 9 }
 
-    private fun answer(app: String, token: String) =
-        AppAuthResult(app, AuthResult(token, Base64.encode(ByteArray(16) { 7 }), frodo, key))
+    private fun signIn(token: String) = AppSignIn(token, Base64.encode(ByteArray(16) { 7 }), Base64.encode(ByteArray(16) { 9 }))
 
-    private fun signIn(token: String) = AppSignIn(token, Base64.encode(ByteArray(16) { 7 }), Base64.encode(key))
+    private fun answer(app: String, token: String) = AppAuthResult(app, signIn(token))
 
-    private val held = AppSignIns(frodo.domainName, mapOf("filesync" to signIn("old-drive"), "location" to signIn("old-location")))
+    private val held = AppSignIns(frodo, mapOf("filesync" to signIn("old-drive"), "location" to signIn("old-location")))
 
     @Test
     fun aNewTokenReplacesAnAppsAndAnErrorKeepsItUnlessTheAppIsGone() {
-        val after = held.after(
-            frodo,
-            listOf(answer("FILESYNC", "new-drive"), AppAuthResult("location", error = YouAuthAppError.SERVER_ERROR)),
-        )
+        val after = held.after(frodo, listOf(answer("FILESYNC", "new-drive"), AppAuthResult("location", error = YouAuthAppError.SERVER_ERROR)))
         assertEquals(mapOf("filesync" to signIn("new-drive"), "location" to signIn("old-location")), after.apps)
 
         assertEquals(setOf("location"), held.after(frodo, listOf(AppAuthResult("filesync", error = YouAuthAppError.REVOKED))).apps.keys)
@@ -35,15 +31,9 @@ class AppSessionTest {
     }
 
     @Test
-    fun anAnswerWithoutTheAppsKeyIsNotKept() {
-        val noKey = AppAuthResult("filesync", AuthResult("new-drive", "c2VjcmV0", frodo, zkAppKey = null))
-        assertEquals(held.apps, held.after(frodo, listOf(noKey)).apps)
-    }
-
-    @Test
     fun anotherIdentitysSignInsAreNeverCarriedOver() {
         val after = held.after(sam, listOf(answer("location", "sams")))
-        assertEquals(sam.domainName, after.identity)
+        assertEquals(sam, after.identity)
         assertEquals(setOf("location"), after.apps.keys)
     }
 
@@ -58,7 +48,7 @@ class AppSessionTest {
 
     @Test
     fun theSnapshotIsStoredAsOneEntryAndAnUnreadableOneReadsAsNone() {
-        val memory = id.homebase.api.MemoryStore()
+        val memory = MemoryStore()
         val store = AppSignInStore(memory)
         store.save(held)
         assertEquals(setOf("app_sign_ins"), memory.values.keys)
@@ -71,15 +61,14 @@ class AppSessionTest {
     }
 
     @Test
-    fun aSessionShowsWhatTheSignInSetsAndARefusalSignsItOutHere() = runTest {
+    fun aSessionShowsItsOwnAppAndARefusalSignsItOutHere() = runTest {
         val session = AppSession("filesync")
-        session.show(frodo, signIn("drive"))
-        assertTrue(session.signedIn.value)
-        assertEquals("drive", session.credentials.getActiveCredentials()?.clientAccessToken)
+        session.show(held)
+        assertTrue(session.signedIn)
+        assertEquals("old-drive", session.credentials.getActiveCredentials()?.clientAccessToken)
 
         session.refused()
-        assertFalse(session.signedIn.value)
-        assertNull(session.appKey)
+        assertFalse(session.signedIn)
         assertNull(session.credentials.getActiveCredentials())
     }
 }

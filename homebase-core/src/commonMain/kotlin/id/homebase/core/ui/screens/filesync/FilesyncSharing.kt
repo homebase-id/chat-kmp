@@ -211,7 +211,7 @@ class FilesyncSharing(
      * app's or a peer's. Whether it did.
      */
     suspend fun signOutIfRefused(e: Throwable?): Boolean {
-        if (e !is UnauthorizedException || !FilesyncSession.session.signedIn.value) return false
+        if (e !is UnauthorizedException || !FilesyncSession.session.signedIn) return false
         try {
             asFilesync.getCirclesWithMembers()
             return false
@@ -482,8 +482,7 @@ class FilesyncSharing(
     /** Shares a new node like the folder it was made in: the same people, access and end; whether there was any to share. */
     suspend fun inherit(parentId: Uuid, nodeId: Uuid, keyHeader: KeyHeader): Boolean {
         if (parentId == FilesyncProtocol.RootNodeId) return false
-        // An upload can come before the Filesync screen has ever opened in this run.
-        if (!FilesyncSession.signedInAs(appCredentials)) return false
+        if (!FilesyncSession.session.signedIn) return false
         val result = withRetryResult(RETRY, TAG) {
             val found = filesyncQuery.queryBatch(
                 FilesyncProtocol.DriveAlias,
@@ -508,7 +507,7 @@ class FilesyncSharing(
      * is shared with the same person.
      */
     suspend fun planMove(nodes: List<FilesyncNode>, into: Uuid, tree: suspend (FilesyncNode) -> Map<Uuid, FilesyncHandle>): FilesyncMoveSharing {
-        if (!FilesyncSession.session.signedIn.value) return FilesyncMoveSharing.None
+        if (!FilesyncSession.session.signedIn) return FilesyncMoveSharing.None
         val folders = liveShares(nodes.mapTo(HashSet()) { it.parentId } + into)
         // Neither folder shares anything: the move changes no one's access, and big folders aren't walked for it.
         if (folders.isEmpty()) return FilesyncMoveSharing.None
@@ -1041,7 +1040,7 @@ class FilesyncSharing(
     }
 
     private fun requireSignedIn() {
-        if (!FilesyncSession.session.signedIn.value) throw FilesyncSharingException.NotSignedIn()
+        if (!FilesyncSession.session.signedIn) throw FilesyncSharingException.NotSignedIn()
     }
 
     private fun ShareRow.access(): FilesyncAccess? = when {

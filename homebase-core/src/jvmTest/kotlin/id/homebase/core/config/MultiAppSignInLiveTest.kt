@@ -13,7 +13,7 @@ import id.homebase.api.generateUuidBytes
 import id.homebase.api.generateUuidString
 import id.homebase.api.youauth.AppAuthorizationParams
 import id.homebase.api.youauth.AppSession
-import id.homebase.api.youauth.after
+import id.homebase.api.youauth.AppSignIns
 import id.homebase.api.youauth.ClientType
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.api.youauth.YouAuthProvider
@@ -85,9 +85,9 @@ class MultiAppSignInLiveTest {
 
             assertEquals(apps, result.apps.map { it.clientId }, "the server's answers")
             result.apps.forEach { answer ->
-                val signIn = answer.result ?: return@forEach println("${answer.clientId}: ${answer.error}")
+                val signIn = answer.signIn ?: return@forEach println("${answer.clientId}: ${answer.error}")
                 val session = AppSession(answer.clientId)
-                session.show(identity, null.after(identity, listOf(answer)).apps[answer.clientId.lowercase()])
+                session.show(AppSignIns(identity, mapOf(answer.clientId.lowercase() to signIn)))
                 val context = SecurityContextProvider(http, session.credentials).readSecurityContext()
                 val drives = context.permissionContext.permissionGroups.flatMap { it.driveGrants.orEmpty() }.map { it.permissionedDrive.drive.alias }
                 val keys = context.permissionContext.permissionGroups.flatMap { it.permissionSet?.keys.orEmpty() }

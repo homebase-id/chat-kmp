@@ -79,6 +79,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import id.homebase.api.youauth.AppSignIn
+import id.homebase.api.youauth.AppSignIns
 
 class FilesyncSharingTest {
 
@@ -299,7 +300,7 @@ class FilesyncSharingTest {
     @BeforeTest
     fun signIn() = runBlocking {
         appCredentials.setActiveCredentials(ApiCredentials.create(frodo, "app-token", SecureByteArray(appSecret)))
-        FilesyncSession.session.show(frodo, AppSignIn("filesync-token", Base64.encode(filesyncSecret), Base64.encode(filesyncAppKey)))
+        FilesyncSession.session.show(AppSignIns(frodo, mapOf("filesync" to AppSignIn("filesync-token", Base64.encode(filesyncSecret), Base64.encode(filesyncAppKey)))))
     }
 
     @AfterTest
@@ -785,11 +786,11 @@ class FilesyncSharingTest {
     @Test
     fun aRefusalOfTheAppsOwnTokenLeavesFilesyncSignedIn() = runTest {
         assertEquals(false, sharing.signOutIfRefused(UnauthorizedException()))
-        assertTrue(FilesyncSession.session.signedIn.value)
+        assertTrue(FilesyncSession.session.signedIn)
 
         filesyncRefused = true
         assertEquals(true, sharing.signOutIfRefused(UnauthorizedException()))
-        assertEquals(false, FilesyncSession.session.signedIn.value)
+        assertEquals(false, FilesyncSession.session.signedIn)
     }
 
     @Test
@@ -1095,7 +1096,7 @@ class FilesyncSharingTest {
         sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null)
 
         events.emit(BackendEvent.SessionEnded)
-        withContext(Dispatchers.Default) { withTimeout(5_000) { while (FilesyncSession.session.signedIn.value) delay(10) } }
+        withContext(Dispatchers.Default) { withTimeout(5_000) { while (FilesyncSession.session.signedIn) delay(10) } }
         signIn()
         sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null)
 

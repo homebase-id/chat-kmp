@@ -116,10 +116,9 @@ class YouAuthFlowManager(
     // Sign-ins an older version kept elsewhere, taken once into the apps' sign-ins at the first start without them.
     private val importOldSignIns: (OdinId) -> Map<String, AppSignIn> = { emptyMap() },
 ) {
-    // Only this class writes the other apps' sign-ins, and only under this lock: load at start, replace after a sign-in, clear at sign-out.
+    // The other apps' sign-ins change only under this lock, so no two changes interleave.
     private val appSignIns = AppSignInStore(appSignInStore)
     private val appsLock = Mutex()
-    private var apps: AppSignIns? = null
 
     private val _signInAgainResults = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
 
@@ -148,6 +147,7 @@ class YouAuthFlowManager(
     }
 
     init {
+        alsoApps.forEach { app -> app.dropStored = { dropApp(app) } }
         scope.launch {
             try {
                 restoreSession()
@@ -332,7 +332,7 @@ class YouAuthFlowManager(
                     .toString()
 
             // One sign-in again at a time: an older one left in a browser no longer lands.
-            if (again) callbackRegistry.keys.removeAll { it != state && callbackRegistry[it]?.again == true }
+            if (again) callbackRegistry.entries.removeAll { (key, flow) -> flow.again && key != state }
             return authorizeUrl
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "Error starting authorization" }
@@ -549,40 +549,43 @@ class YouAuthFlowManager(
     }
 
 
+    // A start without any finds an older version's or none, and keeps that, so the next start reads one entry.
     private suspend fun loadApps(identity: OdinId) = appsLock.withLock {
-        val stored = appSignIns.load()?.takeIf { it.identity.equals(identity.domainName, ignoreCase = true) }
-        apps = stored ?: importOldSignIns(identity).takeIf { it.isNotEmpty() }?.let { AppSignIns(identity.domainName, it).also(appSignIns::save) }
-        showApps()
+        val signIns = appSignIns.load()?.takeIf { it.identity == identity }
+            ?: AppSignIns(identity, importOldSignIns(identity)).also(appSignIns::save)
+        showApps(signIns)
     }
 
     // Whether the sign-in is still wanted once the lock is held; if not, the tokens it brought are deleted, not kept.
     private suspend fun replaceApps(identity: OdinId, answers: List<AppAuthResult>, wanted: suspend () -> Boolean): Boolean = appsLock.withLock {
-        val old = apps ?: appSignIns.load()
+        val old = appSignIns.load()
         val new = old.after(identity, answers)
         if (!wanted()) {
             goneSignIns(new, old).forEach(::deleteClientLater)
             return@withLock false
         }
-        appSignIns.save(new)
-        apps = new
-        showApps()
+        if (new != old) appSignIns.save(new)
+        showApps(new)
         goneSignIns(old, new).forEach(::deleteClientLater)
         true
     }
 
+    private suspend fun dropApp(app: AppSession) = appsLock.withLock {
+        val old = appSignIns.load() ?: return@withLock app.show(null)
+        val new = old.copy(apps = old.apps - app.clientId.lowercase())
+        appSignIns.save(new)
+        app.show(new)
+    }
+
     private suspend fun clearApps(deleteOnServer: Boolean) = appsLock.withLock {
-        val old = apps ?: appSignIns.load()
-        apps = null
-        showApps()
+        val old = appSignIns.load()
+        showApps(null)
         appSignIns.clear()
         if (deleteOnServer) goneSignIns(old, null).forEach(::deleteClientLater)
     }
 
-    private suspend fun showApps() {
-        val signIns = apps
-        alsoApps.forEach { app ->
-            stepOrLog("show ${app.clientId}") { app.show(signIns?.let { OdinId(it.identity) }, signIns?.apps?.get(app.clientId.lowercase())) }
-        }
+    private suspend fun showApps(signIns: AppSignIns?) {
+        alsoApps.forEach { app -> stepOrLog("show ${app.clientId}") { app.show(signIns) } }
     }
 
     // Off the sign-in's and sign-out's path, as the app's own replaced sign-in is: a slow network mustn't hold them up.

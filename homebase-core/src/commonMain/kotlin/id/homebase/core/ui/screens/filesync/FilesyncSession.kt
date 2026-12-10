@@ -1,6 +1,5 @@
 package id.homebase.core.ui.screens.filesync
 
-import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import id.homebase.api.storage.KeyValueStore
 import id.homebase.api.storage.SecureKeyValueStore
@@ -11,10 +10,6 @@ import id.homebase.core.filesync.FilesyncProtocol
 /** This device's sign-in to Filesync ([session]): only the app that owns its drive may write circles, their keys and shares on it. */
 object FilesyncSession {
     val session = AppSession(FilesyncProtocol.AppSlug)
-
-    /** Whether Filesync is signed in as the identity [app] is. */
-    suspend fun signedInAs(app: CredentialsManager): Boolean =
-        session.signedIn.value && app.getActiveDomain()?.let { it == session.credentials.getActiveDomain() } == true
 
     // Where an older version kept the sign-in.
     private const val IDENTITY = "filesync_session_identity"

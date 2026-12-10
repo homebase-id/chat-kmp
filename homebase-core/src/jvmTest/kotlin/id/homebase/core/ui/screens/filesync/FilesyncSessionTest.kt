@@ -2,7 +2,6 @@ package id.homebase.core.ui.screens.filesync
 
 import id.homebase.api.common.OdinId
 import id.homebase.api.youauth.AppSignIn
-import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -11,9 +10,6 @@ class FilesyncSessionTest {
     private val frodo = OdinId("frodo.dotyou.cloud")
     // Never the machine's real secure storage: a dev app's old Filesync sign-in may live there.
     private val stored = MemoryStore().also { FilesyncSession.oldStore = it }.values
-
-    @AfterTest
-    fun realStorageAgain() { FilesyncSession.oldStore = MemoryStore() }
 
     private fun keptTheOldWay(identity: String) {
         stored["filesync_session_identity"] = identity
