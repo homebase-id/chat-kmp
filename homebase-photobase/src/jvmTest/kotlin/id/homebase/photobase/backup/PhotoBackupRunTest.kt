@@ -1083,8 +1083,8 @@ class PhotoBackupRunTest {
     }
 
     @Test
-    fun aPhotosClipGivesWayBeforeItsThumbnailsAreBuilt() = runTest {
-        source.next = fullListing(asset("video", mediaType = BackupMediaType.Video), asset("live", mediaType = BackupMediaType.LivePhoto))
+    fun aMotionPhotoGivesWayBeforeItsThumbnailsAreBuilt() = runTest {
+        source.next = fullListing(asset("video", mediaType = BackupMediaType.Video), asset("live", mediaType = BackupMediaType.Image))
         val uploader = uploader()
         uploader.transcodes = true
         val video = CompletableDeferred<Unit>()
@@ -1107,7 +1107,7 @@ class PhotoBackupRunTest {
         val uploader = uploader()
         uploader.transcodes = true
         val video = CompletableDeferred<Unit>()
-        // The photo passes the early check before the video starts; the video starts before the clip's transcode.
+        // The prepare channel hands the photo to a worker first, so it passes the early check; the video starts during its delay.
         uploader.handOffTime = { if (it.deviceAssetId == "video") 1.seconds else Duration.ZERO }
         uploader.beforeTranscode = { if (it.deviceAssetId == "live") delay(2.seconds) }
         uploader.duringTranscode = { if (it.deviceAssetId == "video") video.await() }
