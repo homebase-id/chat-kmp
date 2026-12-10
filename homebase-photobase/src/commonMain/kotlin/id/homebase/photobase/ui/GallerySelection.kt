@@ -72,10 +72,6 @@ import id.homebase.resources.photobase_save_not_converted
 import id.homebase.resources.photobase_save_sign_in
 import id.homebase.resources.photobase_share_busy
 import id.homebase.resources.photobase_share_as_moment
-import id.homebase.resources.photobase_moment_shared
-import id.homebase.resources.photobase_moment_share_failed
-import id.homebase.resources.you
-import id.homebase.chat.widget.label
 import id.homebase.resources.photobase_share_failed
 import id.homebase.resources.photobase_share_keeps_metadata
 import id.homebase.resources.photobase_share_missing
@@ -98,7 +94,6 @@ internal fun SelectionToolbar(
     onConfirm: (PhotoGalleryUiAction) -> Unit,
     onAddToAlbum: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Null when Share as moment isn't offered. */
     onShareAsMoment: (() -> Unit)? = null,
 ) {
     HorizontalFloatingToolbar(expanded = true, modifier = modifier) {
@@ -110,6 +105,7 @@ internal fun SelectionToolbar(
         val asMoment: @Composable (OverflowMenuItem) -> Unit = { item ->
             if (onShareAsMoment != null) item(MR.string.photobase_share_as_moment, Icons.Outlined.AutoAwesome, enabled && picked.held, onShareAsMoment)
         }
+        val momentMenu: @Composable () -> Unit = { if (onShareAsMoment != null) OverflowMenu(asMoment) }
         when (gallery.shelf) {
             PhotoShelf.Library -> {
                 heart()
@@ -123,14 +119,14 @@ internal fun SelectionToolbar(
                     ToolbarAction(Icons.Outlined.Archive, MR.string.photobase_archive_move, enabled, moveTo(PhotoShelf.Archive))
                 }
                 toBin()
-                if (onShareAsMoment != null) OverflowMenu(asMoment)
+                momentMenu()
             }
             PhotoShelf.Archive -> {
                 heart()
                 toAlbum()
                 ToolbarAction(Icons.Outlined.Unarchive, MR.string.photobase_archive_unarchive, enabled, moveTo(PhotoShelf.Library))
                 toBin()
-                if (onShareAsMoment != null) OverflowMenu(asMoment)
+                momentMenu()
             }
             PhotoShelf.Bin -> {
                 ToolbarAction(Icons.Outlined.RestoreFromTrash, MR.string.photobase_bin_restore, enabled, moveTo(PhotoShelf.Library))
@@ -216,10 +212,6 @@ internal suspend fun SnackbarHostState.show(event: PhotoGalleryEvent, onAction: 
         PhotoGalleryEvent.ShareMissing -> getString(MR.string.photobase_share_missing)
         PhotoGalleryEvent.ShareKeepsMetadata -> getString(MR.string.photobase_share_keeps_metadata)
         PhotoGalleryEvent.ShareOnlyOriginal -> getString(MR.string.photobase_share_only_original)
-        is PhotoGalleryEvent.MomentShared -> getString(MR.string.photobase_moment_shared, event.recipient.label(getString(MR.string.you)))
-        is PhotoGalleryEvent.MomentShareFailed -> originalFailed(
-            event.kind, MR.string.photobase_share_sign_in, MR.string.photobase_share_no_access,
-        ) { getString(MR.string.photobase_moment_share_failed, event.reason ?: getString(MR.string.error_unknown)) }
         is PhotoGalleryEvent.ShareFailed -> originalFailed(
             event.kind, MR.string.photobase_share_sign_in, MR.string.photobase_share_no_access,
         ) { getString(MR.string.photobase_share_failed, event.reason ?: getString(MR.string.error_unknown)) }

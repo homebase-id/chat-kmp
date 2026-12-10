@@ -37,6 +37,7 @@ class KoinGraphTest {
                 definition<id.homebase.core.avatars.OwnerAvatarStatus>(kotlinx.coroutines.flow.Flow::class),
                 definition<id.homebase.core.sync.BackgroundSyncOrchestrator>(kotlinx.coroutines.flow.StateFlow::class),
                 definition<id.homebase.chat.services.ChatMessageStream>(kotlin.Function0::class),
+                definition<id.homebase.chat.moments.MomentShareViewModel>(kotlinx.coroutines.flow.StateFlow::class, kotlin.Function1::class, kotlin.Function4::class),
                 definition<id.homebase.core.ui.screens.card.CardRepository>(id.homebase.core.ui.screens.card.CardAttributeStore::class),
                 definition<id.homebase.chat.agentui.AgentUiTreeLoader>(kotlin.Function4::class),
                 definition<id.homebase.chat.viewonce.ViewOncePayloadLoader>(kotlin.Function0::class, kotlin.Function3::class),

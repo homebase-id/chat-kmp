@@ -2454,6 +2454,7 @@ fun AppNavHost(
                                             onOpenLibrary = { navController.navigate(Route.PhotoLibrary) },
                                             drops = koinInject(),
                                             backupPausedForPermissions = photoBackupPausedForPermissions(),
+                                            momentShare = koinViewModel(),
                                         )
                                     }
                                 }
@@ -2616,6 +2617,7 @@ fun AppNavHost(
                                         onOpenSettings = null,
                                         backupIndicator = {},
                                         onBack = { navController.popBackStack() },
+                                        momentShare = koinViewModel(),
                                     )
                                 }
                             }

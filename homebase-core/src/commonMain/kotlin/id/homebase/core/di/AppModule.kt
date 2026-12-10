@@ -9,7 +9,10 @@ import id.homebase.api.client.payload.PayloadReader
 import id.homebase.core.startup.ForegroundSession
 import id.homebase.photobase.ui.PhotoDeviceSave
 import id.homebase.photobase.ui.PhotoShareExport
-import id.homebase.photobase.ui.PhotoMomentShare
+import id.homebase.photobase.ui.PhotoMomentFiles
+import id.homebase.chat.moments.MomentShareViewModel
+import id.homebase.chat.conversationlist.ChatRecipients
+import id.homebase.chat.conversationlist.RecipientOrder
 import id.homebase.photobase.ui.exportOriginal
 import org.koin.core.scope.Scope
 import id.homebase.api.client.storage.StorageQuota
@@ -1104,6 +1107,15 @@ val appModule = module {
     singleOf(::ChatMediaAutoSaveService)
     single { MomentPhotoCopyService(getOrNull(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     singleOf(::MomentShareService)
+    singleOf(::ChatRecipients)
+    viewModel {
+        MomentShareViewModel(
+            enabled = get<DeveloperPreferences>().momentsInChatEnabled,
+            recipients = { get<ChatRecipients>().groups(RecipientOrder.RecentChats) },
+            send = get<MomentShareService>()::share,
+            scope = get(),
+        )
+    }
     singleOf(::ShareSuggestionDonor)
     singleOf(::ChatMessageSenderService) bind StatusMessageSender::class
     singleOf(::HomebaseImageLoader)
@@ -2001,24 +2013,13 @@ private fun Scope.photoAlbums(kind: AlbumKind) = PhotoAlbums(
     kind = kind,
 )
 
-private fun Scope.photoMomentShare(downloads: PayloadDownloadService): PhotoMomentShare {
-    val moments = get<MomentShareService>()
-    val fileOps = get<FileOperationsProvider>()
-    return PhotoMomentShare(
-        enabled = moments.enabled,
-        recipients = moments::recipients,
-        download = { downloads.exportOriginal(it, "moment_src_") },
-        send = { recipient, description, attachments -> moments.share(recipient, description, attachments) },
-        deleteFile = { fileOps.deleteTempFile(it) },
-    )
-}
-
 /** Each gallery has its own store and day index. */
 private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryViewModel {
     val drives = get<DriveSyncManager>()
     val downloads = get<PayloadDownloadService>()
     val opened = get<PhotoGalleries>().of(gallery)
     val deviceSave = PhotoDeviceSave(get(), get(), get())
+    val fileOps = get<FileOperationsProvider>()
     val index = opened.days
     return PhotoGalleryViewModel(
         source = opened.store,
@@ -2040,6 +2041,6 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         exportForShare = PhotoShareExport(downloads, get())::export,
         saveToDevice = deviceSave::save,
         discardRefused = deviceSave::discard,
-        momentShare = photoMomentShare(downloads),
+        momentFiles = PhotoMomentFiles(download = { downloads.exportOriginal(it, "moment_src_") }, deleteFile = { fileOps.deleteTempFile(it) })::read,
     )
 }

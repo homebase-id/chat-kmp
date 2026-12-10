@@ -25,7 +25,7 @@ data class AttachmentInput(
      * auto-detection: a shared/normal image is never stickered without this opt-in (#854).
      */
     val forceSticker: Boolean = false,
-    /** The picture's Photos ID when it comes from Photos, used as its source hash (UPLOADS.md section 3.8). */
+    /** The app's own id for the picture, used as its source hash instead of the file's (UPLOADS.md section 3.8). */
     val sourceHash: Uuid? = null,
 )
 

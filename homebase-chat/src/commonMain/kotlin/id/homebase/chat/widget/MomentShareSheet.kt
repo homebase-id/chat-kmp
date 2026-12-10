@@ -28,7 +28,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import id.homebase.chat.conversationlist.RecipientGroupModel
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.api.client.FailureKind
+import id.homebase.chat.conversationlist.label
+import id.homebase.chat.moments.MomentShareEvent
+import id.homebase.chat.moments.MomentShareUiState
+import id.homebase.chat.moments.MomentShareViewModel
+import id.homebase.resources.chat_moment_share_busy
+import id.homebase.resources.chat_moment_share_failed
+import id.homebase.resources.chat_moment_share_sign_in
+import id.homebase.resources.chat_moment_share_unreachable
+import id.homebase.resources.chat_moment_shared
+import id.homebase.resources.chat_moment_source_gone
+import id.homebase.resources.error_unknown
+import org.jetbrains.compose.resources.getString
 import id.homebase.chat.conversationlist.RecipientModel
 import id.homebase.chat.conversationlist.matching
 import id.homebase.chat.moments.MomentDescriptor
@@ -43,22 +60,48 @@ import id.homebase.resources.share
 import id.homebase.resources.you
 import org.jetbrains.compose.resources.stringResource
 
-/** Share as moment from another app: a chat from [recipients], then an optional description; [chosen] null is the list. */
+/** [viewModel]'s sheet while it's open, and its outcome on [snackbar]; [onShared] once a moment has gone. */
 @Composable
-fun MomentShareSheet(
-    recipients: List<RecipientGroupModel>,
-    chosen: RecipientModel?,
-    sending: Boolean,
+fun MomentShareHost(viewModel: MomentShareViewModel, snackbar: SnackbarHostState, onShared: () -> Unit) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val shared by rememberUpdatedState(onShared)
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            if (event is MomentShareEvent.Shared) shared()
+            snackbar.showSnackbar(event.message())
+        }
+    }
+    state?.let { MomentShareSheet(it, viewModel::choose, viewModel::share, viewModel::dismiss) }
+}
+
+private suspend fun MomentShareEvent.message(): String = when (this) {
+    is MomentShareEvent.Shared -> getString(MR.string.chat_moment_shared, recipient.label(getString(MR.string.you)))
+    MomentShareEvent.SourceGone -> getString(MR.string.chat_moment_source_gone)
+    is MomentShareEvent.Failed -> when (kind) {
+        FailureKind.Network -> getString(MR.string.chat_moment_share_unreachable)
+        FailureKind.Server -> getString(MR.string.chat_moment_share_busy)
+        FailureKind.SessionExpired, FailureKind.NoDriveKey -> getString(MR.string.chat_moment_share_sign_in)
+        else -> getString(MR.string.chat_moment_share_failed, reason ?: getString(MR.string.error_unknown))
+    }
+}
+
+@Composable
+private fun MomentShareSheet(
+    state: MomentShareUiState,
     onChoose: (RecipientModel?) -> Unit,
     onShare: (description: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val youLabel = stringResource(MR.string.you)
+    val chosen = state.chosen
+    val sending = state.sending
     AdaptiveSheet(onDismiss = onDismiss, dismissible = !sending, expandFully = true) {
         if (chosen == null) {
             val search = rememberTextFieldState()
-            val shown = remember(search.text, recipients) { recipients.matching(search.text.toString(), youLabel) }
+            val recipients = state.recipients
+            val shown = remember(search.text, recipients) { recipients?.matching(search.text.toString(), youLabel).orEmpty() }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (recipients == null) CircularProgressIndicator(Modifier.padding(24.dp))
                 RecipientPicker(
                     title = stringResource(MR.string.chat_moment_share_to),
                     search = search,
