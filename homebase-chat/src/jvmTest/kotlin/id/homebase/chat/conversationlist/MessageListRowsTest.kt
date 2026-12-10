@@ -214,6 +214,7 @@ class MessageListRowsTest {
         val hidden = sharedPhoto(anna).copy(isMomentHidden = true)
         val row = rows(listOf(hidden)).single() as MessageListContentModel.Message
         assertTrue((row.message.messageContent as MessageContent.Moment).descriptor!!.isRetractedShare)
+        assertTrue(row.message.actionPolicy.allowReply && !row.message.actionPolicy.allowEdit)
 
         val annas = sharedPhoto(anna)
         val byAnna = message(anna, MessageContent.Moment(MomentDescriptor.retracting(annas.id, null)))

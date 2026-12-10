@@ -10,12 +10,15 @@ import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatMessageSenderServiceTestFixture
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
+import id.homebase.chat.services.content.ActionPolicy
 import id.homebase.chat.services.content.MessageContent
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -176,37 +179,63 @@ class MomentRemoveTest {
 
     // --- the menu ---
 
-    private fun entry(message: MessageUiModel, mine: Boolean, others: List<OtherMark>, myMarks: List<MyMark> = emptyList(), pressed: String? = null) =
-        momentMenuEntry(message, true, myMarks, false, pressed, others, mine)
+    private fun entry(message: MessageUiModel, others: List<OtherMark>, myMarks: List<MyMark> = emptyList(), pressed: String? = null) =
+        momentMenuEntry(message, true, myMarks, false, pressed, others, me)
 
     @Test
     fun onMyPhotoOthersMarked_theOwnerGetsRemove() {
         val mine = photos(me)
-        assertEquals(MomentMenuEntry.Remove, entry(mine, mine = true, others = listOf(OtherMark(Uuid.random(), null, false))))
+        assertEquals(MomentMenuEntry.Remove, entry(mine, others = listOf(OtherMark(Uuid.random(), null, false))))
         assertEquals(
             MomentMenuEntry.Remove,
-            entry(mine, mine = true, others = listOf(OtherMark(Uuid.random(), listOf("chat_web1"), false)), pressed = "chat_web1"),
+            entry(mine, others = listOf(OtherMark(Uuid.random(), listOf("chat_web1"), false)), pressed = "chat_web1"),
         )
         assertEquals(
             MomentMenuEntry.Mark,
-            entry(mine, mine = true, others = listOf(OtherMark(Uuid.random(), listOf("chat_web1"), false)), pressed = "chat_web0"),
+            entry(mine, others = listOf(OtherMark(Uuid.random(), listOf("chat_web1"), false)), pressed = "chat_web0"),
         )
+    }
+
+    @Test
+    fun myPhotoWithMyAuthorLeftOff_isStillMine_forTheOwnersRemove() {
+        assertEquals(MomentMenuEntry.Remove, entry(photos(null), others = listOf(OtherMark(Uuid.random(), null, false))))
+    }
+
+    @Test
+    fun anUnsentRetraction_countsForNothing() {
+        val annas = photos(anna)
+        val bensMark = mark(ben, annas)
+        val pending = retraction(anna, bensMark).copy(isPendingSend = true)
+        assertEquals(listOf(bensMark.id), stream(bensMark, pending, targets = listOf(annas)).map { it.momentMessageId })
+        val window = momentsInWindow(listOf(annas, bensMark, pending), me)
+        assertFalse(pending.id in window.leftOut)
+        assertFalse(bensMark.id in window.leftOut)
+        val sent = retraction(anna, bensMark)
+        assertEquals(setOf(sent.id, bensMark.id), momentsInWindow(listOf(annas, bensMark, sent), me).leftOut)
+    }
+
+    @Test
+    fun aTakenBackShare_actsLikeAPlainPhotoMessage_exceptEdit() {
+        assertEquals(ActionPolicy.Standard.copy(allowEdit = false), shared(anna, retracted = true).actionPolicy)
+        assertEquals(ActionPolicy.StructuredOneShot, shared(anna).actionPolicy)
     }
 
     @Test
     fun onSomeoneElsesPhotoOthersMarked_iGetHideForMe_untilHidden() {
         val annas = photos(anna)
         val bens = OtherMark(Uuid.random(), null, false)
-        assertEquals(MomentMenuEntry.Hide, entry(annas, mine = false, others = listOf(bens)))
-        assertEquals(MomentMenuEntry.Mark, entry(annas, mine = false, others = listOf(bens.copy(hidden = true))))
-        assertEquals(MomentMenuEntry.Mark, entry(annas, mine = false, others = emptyList()))
+        assertEquals(MomentMenuEntry.Hide, entry(annas, others = listOf(bens)))
+        assertNull(entry(annas, others = listOf(bens.copy(hidden = true))), "already a moment, only in marks I hid")
+        val hiddenOnly = conversationMoments(Uuid.NIL, listOf(mark(ben, annas).copy(isMomentHidden = true)), mapOf(annas.id to annas), me)
+        assertEquals(MomentMarkPlan.AlreadyMoment, planMomentMark(annas, null, hiddenOnly.mediaKeys))
+        assertEquals(MomentMenuEntry.Mark, entry(annas, others = emptyList()))
     }
 
     @Test
     fun myOwnMarks_stillGetRemove_onSomeoneElsesPhoto() {
         val annas = photos(anna)
         val myMark = MyMark(Uuid.random(), null, setOf("chat_web0", "chat_web1"))
-        assertEquals(MomentMenuEntry.Remove, entry(annas, mine = false, others = listOf(OtherMark(Uuid.random(), null, false)), myMarks = listOf(myMark)))
+        assertEquals(MomentMenuEntry.Remove, entry(annas, others = listOf(OtherMark(Uuid.random(), null, false)), myMarks = listOf(myMark)))
     }
 
     @Test

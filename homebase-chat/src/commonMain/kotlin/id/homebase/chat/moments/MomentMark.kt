@@ -115,7 +115,7 @@ internal fun momentMenuEntry(
     busy: Boolean,
     pressedKey: String?,
     othersMarks: List<OtherMark> = emptyList(),
-    mine: Boolean = false,
+    self: OdinId? = null,
 ): MomentMenuEntry? {
     if (!momentsInChat || myMarks == null || busy || message.isDeleted || !message.isOnServer) return null
     if (message.dataType == ChatProtocol.ChatMomentMessageDataType) return null
@@ -126,9 +126,11 @@ internal fun momentMenuEntry(
     val covered = keys.all { key -> held(key) || othersMarks.any { it.covers(key) } }
     return when {
         keys.all(::held) -> MomentMenuEntry.Remove
-        covered && mine -> MomentMenuEntry.Remove
-        covered && keys.any { key -> othersMarks.any { !it.hidden && it.covers(key) } } -> MomentMenuEntry.Hide
-        else -> MomentMenuEntry.Mark
+        !covered -> MomentMenuEntry.Mark
+        message.isFromActiveUser(self) -> MomentMenuEntry.Remove
+        keys.any { key -> othersMarks.any { !it.hidden && it.covers(key) } } -> MomentMenuEntry.Hide
+        // Already a moment, only in marks I hid; there's no unhide yet.
+        else -> null
     }
 }
 

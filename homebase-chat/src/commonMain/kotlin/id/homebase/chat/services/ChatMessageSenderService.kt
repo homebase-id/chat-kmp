@@ -37,6 +37,7 @@ import id.homebase.api.sync.database.enqueued
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.chat.ChatMessageSizer
+import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.content.MessageContentParser
 import id.homebase.chat.services.convo.ConversationParticipantLookup
 import id.homebase.chat.services.outbox.OptimisticWriter
@@ -855,7 +856,7 @@ class ChatMessageSenderService(
         val sourceFile = chatMessageStream.getMessageFile(sourceMessageUniqueId)
             ?: throw IllegalArgumentException("source message not found: $sourceMessageUniqueId")
 
-        val content = sourceFile.fileMetadata.appData.content
+        val sourceContent = sourceFile.fileMetadata.appData.content
             ?: throw IllegalArgumentException("source message has no content")
 
         // Preserve the source's dataType so a forwarded Location stays
@@ -865,6 +866,11 @@ class ChatMessageSenderService(
         // the same backwards-incompatibility we accept on the original
         // wire-level messages.
         val forwardedDataType = sourceFile.fileMetadata.appData.dataType ?: 0
+        // Forwarding never makes a moment in another chat: a shared one arrives as the plain photos of a retracted share.
+        val content = (MessageContentParser.parse(forwardedDataType, sourceContent) as? MessageContent.Moment)?.descriptor
+            ?.takeIf { it.isShared }
+            ?.let { MessageContentParser.serialize(MessageContent.Moment(it.copy(retracted = true))) }
+            ?: sourceContent
 
         val typed = MessageContentParser.parse(forwardedDataType, content)
         require(typed?.actions?.allowForward != false) { "dataType $forwardedDataType cannot be forwarded" }

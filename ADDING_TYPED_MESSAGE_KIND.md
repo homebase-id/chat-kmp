@@ -577,7 +577,8 @@ typed kind with three shapes, told apart by `target` and `retracts`:
 A shared moment its sender removed carries `"retracted":true`: its message is edited in place
 through the ordinary message update, keeping its photos, description and `sh`. It is no longer a
 moment anywhere, and in the chat it is an ordinary photo or video bubble (its description as the
-text), with the flag on or off. An older app reading it ignores the field, which is the accepted
+text), with the flag on or off, with a plain message's actions except edit (`Moment.actions`).
+Forwarding a shared moment always sends it retracted, so a forward never makes a moment elsewhere. An older app reading it ignores the field, which is the accepted
 cost of a dev-flag feature.
 
 No id, author or time: the envelope has them (the sharer is `originalAuthor`; the photo's owner is
@@ -623,8 +624,8 @@ A mark never beats the moment message it marks.
 **Whose retraction counts.** A retraction is honoured only when its author is the original author
 (`originalAuthor`, null being me) of the photos the retracted moment shows: for a mark, the marked
 message's author; for a shared moment, its own sender (who would normally retract it with
-`retracted` instead). Anyone else's retraction, one of a retraction, and one of a moment that
-isn't here change nothing. Retractions of one moment add up; one naming no `keys` takes it all.
+`retracted` instead). Anyone else's retraction, an unsent one, one of a retraction, and one of a
+moment that isn't here change nothing; an unsent retraction keeps its bubble with retry. Retractions of one moment add up; one naming no `keys` takes it all.
 
 **Hide for me.** Anyone can hide a moment for themselves. It is a local tag on the moment message
 (`ChatProtocol.MomentHiddenTag`, `MessageUiModel.isMomentHidden`), written the way a message pin
@@ -655,14 +656,16 @@ long-pressed in a multi-item message, else for the whole set:
   Each change stands alone; unless every one went through (a delete counts only once queued), a
   snackbar says the remove didn't finish, and with no mark to change, that there was nothing to
   remove.
-- **"Remove from moments" by the photo's owner.** On my own message (I'm its original author),
+- **"Remove from moments" by the photo's owner.** On my own message (I'm its original author, a
+  missing `originalAuthor` being me, as for retractions),
   when every item is shown by my marks or named by someone else's mark (`ConversationMoments.others`:
   their sent marks of it, less what honoured retractions took), Remove also sends a retraction for
   each of their marks naming the item (`planMomentRetractions`: for the whole set, the whole mark;
   for one item, that item, or the whole mark when it named only that). My own marks change as
   above. Each retraction is sent on its own and counts like a mark change.
 - **"Hide for me"** on someone else's message, when every item is shown by my marks or named by
-  another member's mark, and one of theirs naming it isn't hidden yet. It hides each of their
+  another member's mark, and one of theirs naming it isn't hidden yet. When only marks I hid cover
+  it, there is no entry: it is still a moment for the duplicate check, and there is no unhide. It hides each of their
   marks naming the item, whole (a mark is hidden as one moment, not per photo). Each hide stands
   alone; a snackbar says it's hidden, or that it didn't finish.
 - **A shared moment** offers nothing here: the sender's Remove (editing it to `retracted`) and Hide

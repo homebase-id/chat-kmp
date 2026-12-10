@@ -178,7 +178,7 @@ internal fun honouredRetractions(
 ): Retracted {
     val lost = mutableMapOf<Uuid, Set<String>?>()
     for (retraction in messages) {
-        if (retraction.isDeleted) continue
+        if (retraction.isDeleted || !retraction.isOnServer) continue
         val retracts = retraction.momentDescriptor()?.retracts ?: continue
         val moment = find(retracts) ?: continue
         val descriptor = moment.momentDescriptor()?.takeUnless { it.isRetraction } ?: continue
@@ -231,7 +231,8 @@ internal fun momentsInWindow(window: List<MessageUiModel>, self: OdinId?): Momen
         val descriptor = message.momentDescriptor() ?: continue
         val gone = message.isMomentHidden || retracted.takesWhole(message.id)
         when {
-            descriptor.isRetraction -> leftOut += message.id
+            // An unsent retraction keeps its bubble, with retry.
+            descriptor.isRetraction -> if (message.isOnServer) leftOut += message.id
             descriptor.target == null -> {
                 val takenBack = descriptor.isRetractedShare || gone ||
                     (message.id in retracted && message.momentMedia().all { retracted.takes(message.id, it.key) })

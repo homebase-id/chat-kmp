@@ -195,9 +195,9 @@ fun MessageItem(
         }
     } else null
     val momentActions = if (momentsInChat) {
-        remember(message, myMarks, othersMarks, momentBusy, sentByYou) {
+        remember(message, myMarks, othersMarks, momentBusy, odinId) {
             MomentMenuActions(
-                entryFor = { pressedKey -> momentMenuEntry(message, true, myMarks, momentBusy, pressedKey, othersMarks, sentByYou) },
+                entryFor = { pressedKey -> momentMenuEntry(message, true, myMarks, momentBusy, pressedKey, othersMarks, odinId) },
                 onClick = { entry, pressedKey ->
                     val keys = message.momentKeysFor(pressedKey)
                     onUiAction(
