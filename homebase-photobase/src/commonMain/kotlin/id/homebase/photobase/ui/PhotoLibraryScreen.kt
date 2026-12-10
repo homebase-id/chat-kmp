@@ -4,11 +4,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.Icon
@@ -93,8 +93,6 @@ fun PhotoLibraryScreen(viewModel: PhotoLibraryViewModel, onOpen: (PhotoGallery) 
                 item(key = "phone", span = { GridItemSpan(maxLineSpan) }) {
                     SettingsSectionHeader(stringResource(MR.string.photobase_phone_folders_title), Modifier.padding(start = 16.dp, top = 16.dp))
                 }
-            }
-            if (!phoneFolders.isNullOrEmpty()) {
                 item(key = "phone-row", span = { GridItemSpan(maxLineSpan) }) {
                     LazyRow(contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
                         items(phoneFolders.orEmpty(), key = { PhotoGallery.PhoneFolder(it.id).key }) { folder ->
