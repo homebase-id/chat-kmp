@@ -141,6 +141,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.rememberUpdatedState
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.resources.MR
 import kotlin.time.Instant
@@ -299,8 +301,9 @@ internal fun MomentsAdaptiveContent(
             }
             initialMomentOpened = true
         }
-        // Pins the default so a newly synced moment cannot swap the pane mid-draft.
-        LaunchedEffect(showPane, effectiveSelectedId) {
+        // Pins the default so a newly synced moment cannot swap the pane mid-draft; the initial moment goes first.
+        LaunchedEffect(showPane, effectiveSelectedId, initialMomentOpened) {
+            if (initialMomentId != null && !initialMomentOpened) return@LaunchedEffect
             if (showPane && effectiveSelectedId != null && selectedMomentId != effectiveSelectedId) {
                 selectedMomentId = effectiveSelectedId
             }
@@ -802,13 +805,21 @@ private fun MomentCommentsSheetHost(
             key = "moment-comments-sheet-$momentId",
         ) { parametersOf(momentId, null, momentsSource) }
         val uiState by detailVm.uiState.collectAsStateWithLifecycle()
+        val removalFailure by rememberUpdatedState(uiState.removal?.failure)
+        val snackbarHostState = remember { SnackbarHostState() }
         // Deleting the moment from the sheet's description menu does an
         // optimistic local remove, so the feed card vanishes on its own. There's
         // no nav target to pop here (unlike the reels view), so just close the
         // sheet so it doesn't linger over the now-deleted moment.
         LaunchedEffect(detailVm) {
             detailVm.events.collect { event ->
-                if (event is MomentDetailUiEvent.MomentDeleted) onDismiss()
+                when (event) {
+                    is MomentDetailUiEvent.MomentDeleted -> onDismiss()
+                    is MomentDetailUiEvent.DeleteFailed -> removalFailure?.let { failure ->
+                        launch { snackbarHostState.showRemovalFailed(failure, event.message) }
+                    }
+                    else -> Unit
+                }
             }
         }
         MomentCommentsSheet(
@@ -816,6 +827,7 @@ private fun MomentCommentsSheetHost(
             onAction = detailVm::onAction,
             onDismiss = onDismiss,
             sheetState = sheetState,
+            snackbarHostState = snackbarHostState,
         )
     }
 }

@@ -12,6 +12,9 @@ import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.content.MessageContentParser
 import id.homebase.chat.services.mapToMessageData
 import id.homebase.chat.services.uniqueId
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -193,5 +196,36 @@ class MomentStreamTest {
         moment(4_000, anna, marking(before, keys = null, hashes = mapOf("chat_web0" to hashC)))
 
         assertEquals(listOf(kept), stream.momentsIn(conversationId).map { it.momentMessageId })
+    }
+
+    @Test
+    fun momentsFlow_rereadsOnMyOptimisticHide() = runTest {
+        val f = ChatMessageStreamTestFixture.build(this)
+        try {
+            val photos = f.mediaMessage(1_000, anna, mapOf("chat_web0" to hashA))
+            val marked = f.moment(2_000, ben, marking(photos, null))
+            val reads = Channel<List<Uuid>>(Channel.UNLIMITED)
+            val collecting = backgroundScope.launch {
+                MomentStream(f.stream, conversations).momentsFlow(ChatMessageStreamTestFixture.conversationId, null)
+                    .collect { moments -> reads.send(moments.map { it.momentMessageId }) }
+            }
+            assertEquals(listOf(marked), reads.receive())
+
+            f.optimisticWriter.updateLocalTags(ChatMessageStreamTestFixture.chatDriveId, marked, listOf(ChatProtocol.MomentHiddenTag))
+
+            // The empty window's first value may read again first; no change at all would hang here.
+            while (reads.receive().isNotEmpty()) Unit
+            collecting.cancel()
+        } finally {
+            f.close()
+        }
+    }
+
+    @Test
+    fun momentsFlow_aFailedFirstReadGivesAnEmptyStream() = runTest {
+        val f = ChatMessageStreamTestFixture.build(this)
+        f.close()
+        val first = MomentStream(f.stream, conversations).momentsFlow(ChatMessageStreamTestFixture.conversationId, null).first()
+        assertEquals(emptyList(), first)
     }
 }

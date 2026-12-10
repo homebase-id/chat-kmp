@@ -565,9 +565,7 @@ fun MomentDetailPane(
                 is MomentDetailUiEvent.MediaSaved -> scope.launch { snackbarHostState.showSavedTo(event.location) }
                 is MomentDetailUiEvent.MediaSaveFailed -> scope.launch { snackbarHostState.showSaveFailed(event.message) }
                 is MomentDetailUiEvent.DeleteFailed -> removalFailure?.let { failure ->
-                    scope.launch {
-                        snackbarHostState.showSnackbar(getString(failure, event.message ?: getString(MR.string.error_unknown)))
-                    }
+                    scope.launch { snackbarHostState.showRemovalFailed(failure, event.message) }
                 }
                 else -> Unit
             }
@@ -2145,6 +2143,8 @@ private fun CommentsSheet(
     // and re-expand the shrunk media in parallel with the slide-down. Defaults
     // to a locally-remembered state for callers that don't need that coupling.
     sheetState: SheetState = rememberExpandedSheetState(),
+    // Inside the sheet: a modal sheet covers the screen's own host.
+    snackbarHostState: SnackbarHostState? = null,
 ) {
     // Swiping the (now fully-scrollable) body should only ever scroll it — never
     // dismiss the sheet. ModalBottomSheet otherwise hands the leftover downward
@@ -2197,7 +2197,12 @@ private fun CommentsSheet(
                     else Modifier,
                 ),
         )
+        snackbarHostState?.let { SnackbarHost(it) }
     }
+}
+
+internal suspend fun SnackbarHostState.showRemovalFailed(failure: StringResource, detail: String?) {
+    showSnackbar(getString(failure, detail ?: getString(MR.string.error_unknown)))
 }
 
 /**
@@ -2514,6 +2519,7 @@ internal fun MomentCommentsSheet(
     // state and drop the shrunk media band in parallel with the slide-down.
     // Defaults to a locally-remembered state for any other caller.
     sheetState: SheetState = rememberExpandedSheetState(),
+    snackbarHostState: SnackbarHostState? = null,
 ) {
     CommentsSheet(
         uiState = uiState,
@@ -2529,6 +2535,7 @@ internal fun MomentCommentsSheet(
         // bright instead of being dimmed by the default modal scrim.
         scrimColor = Color.Transparent,
         sheetState = sheetState,
+        snackbarHostState = snackbarHostState,
     )
 
     // The description menu's Delete lands here. Wired in this entry point (the

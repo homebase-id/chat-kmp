@@ -762,7 +762,8 @@ header names it), with no app bottom bar; `offers.create` is false, so there is 
 
 - **What it shows.** `MomentStream.momentsFlow` (my stream as `momentsIn` reads it: resolved,
   deduplicated, retractions honoured, what I hid left out), re-read on the same signals as
-  `ConversationMoments`. Each moment's media are the payloads it resolved to: its own for a shared
+  `ConversationMoments`, my own optimistic writes (a reaction, a hide) included. A first read that
+  fails shows an empty stream, not a spinner; the next change reads again. Each moment's media are the payloads it resolved to: its own for a shared
   moment, the marked message's chosen ones for a mark. Timeline sorts by when it became a moment,
   Album by when its photos were sent.
 - **Who and when.** The detail's audience line is "Shared by <who made it a moment>" (as in R1 of
@@ -774,13 +775,16 @@ header names it), with no app bottom bar; `offers.create` is false, so there is 
   the marked message's. Reactions are chat reactions on that message (`toggleReaction`,
   `getReactions`), which post nothing in the chat. Comments are that message's replies in the chat
   (`MomentStream.repliesTo`: one read of the conversation, newest first, back to the oldest
-  moment's message, grouped by the message each reply quotes, not deleted), read-only: posting one from the viewer would send a chat reply, a
+  moment's message, grouped by the message each reply quotes, not deleted; re-read only on a change
+  in this conversation; see OPTIMIZE.md), read-only: posting one from the viewer would send a chat reply, a
   bubble in the chat, so the viewer has no composer (`MomentsSource.offers.newComments` is false)
   and no "be the first" line. A reply can be reacted to; editing and deleting replies stays in the
   chat. Counts show as in the Moments app; nothing prompts.
 - **Remove and Hide** in the detail menu, decided by `ChatMoment.viewerRemoval` and described to
   the viewer by `MomentsSource.removal` (its label, no dialog, its failure text): on my shared
-  moment, Remove edits it to `retracted`; on my mark, Remove deletes the mark; on someone else's mark
+  moment, Remove edits it to `retracted`; on my mark, Remove deletes the mark (`unmarkMoment`);
+  either one, on photos I posted, also retracts everyone else's marks of them, as Remove in the chat
+  does; on someone else's mark
   of my photo, Remove sends a retraction of the whole mark; otherwise Hide for me (the local tag).
   No dialog: the moment leaves the stream and the detail closes; a failure keeps it and says why.
 - **Editing the description** is the sharer's, as in the Moments app: it edits the moment message's

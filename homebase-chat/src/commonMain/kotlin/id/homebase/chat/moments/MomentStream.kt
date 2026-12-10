@@ -10,7 +10,8 @@ import id.homebase.chat.services.ChatMessagesData
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -57,15 +58,28 @@ class MomentStream(
      * ending) and when a moment in its loaded window changes; a failed read is logged and skipped.
      */
     fun conversationMomentsFlow(conversationId: Uuid, self: OdinId?): Flow<ConversationMoments> =
-        rereadOnChange(conversationId) { conversationMoments(conversationId, self) }
+        reread(conversationId, momentChanges(conversationId)) { conversationMoments(conversationId, self) }
 
-    /** [momentsIn], reread as [conversationMomentsFlow] is, and read at once: the chat may not have loaded a window. */
+    /**
+     * [momentsIn], reread as [conversationMomentsFlow] is (my own optimistic writes, a reaction or a hide, arrive as
+     * a batch for the conversation), and read at once: the chat may not have loaded a window. A first read that
+     * fails gives an empty stream, so the viewer isn't left loading; the next change reads again.
+     */
     fun momentsFlow(conversationId: Uuid, self: OdinId?): Flow<List<ChatMoment>> =
-        rereadOnChange(conversationId, readAtOnce = true) { momentsIn(conversationId, self) }
+        reread(conversationId, momentChanges(conversationId), readAtOnce = true, ifFirstReadFails = emptyList()) {
+            momentsIn(conversationId, self)
+        }
 
-    /** [repliesTo], reread as [momentsFlow] is. */
-    fun repliesFlow(conversationId: Uuid, messages: List<MessageUiModel>): Flow<Map<Uuid, List<MessageUiModel>>> =
-        rereadOnChange(conversationId, readAtOnce = true) { repliesTo(conversationId, messages) }
+    /** [repliesTo], read at once and reread only on a change in this conversation: a batch for it, or a reply in its window. */
+    fun repliesFlow(conversationId: Uuid, messages: List<MessageUiModel>): Flow<Map<Uuid, List<MessageUiModel>>> {
+        val changes = merge(
+            chatMessageStream.conversationBatches(conversationId),
+            windowChanges(conversationId) { window ->
+                window.filter { it.messageAppData.replyPreview != null }.map { Triple(it.id, it.isDeleted, it.versionTag) }
+            },
+        )
+        return reread(conversationId, changes, readAtOnce = true) { repliesTo(conversationId, messages) }
+    }
 
     /**
      * The replies in the chat quoting each of [messages], by the id they quote, newest first: one read of the
@@ -85,28 +99,46 @@ class MomentStream(
         return repliesIn(read, ids, exitedAt)
     }
 
-    private fun <T> rereadOnChange(conversationId: Uuid, readAtOnce: Boolean = false, read: suspend () -> T): Flow<T> {
-        val window = chatMessageStream.observeMessages(conversationId)
-            .filterIsInstance<ChatMessagesData.Messages>()
-            .map { data ->
-                data.window.messages
-                    .filter { it.dataType == ChatProtocol.ChatMomentMessageDataType }
-                    .map { WindowMoment(it.id, it.isDeleted, it.isPendingSend, it.isFailedSend, it.isMomentHidden, it.momentDescriptor()) }
-            }
-            .distinctUntilChanged()
-        val start = if (readAtOnce) flowOf(Unit) else emptyFlow()
-        return merge(start, window.map { }, chatMessageStream.databaseChanges(conversationId))
-            .transformLatest { emitOrLog(conversationId, read) }
-    }
+    private fun momentChanges(conversationId: Uuid): Flow<Unit> = merge(
+        windowChanges(conversationId) { window ->
+            window.filter { it.dataType == ChatProtocol.ChatMomentMessageDataType }
+                .map { WindowMoment(it.id, it.isDeleted, it.isPendingSend, it.isFailedSend, it.isMomentHidden, it.momentDescriptor()) }
+        },
+        chatMessageStream.databaseChanges(conversationId),
+    )
 
-    private suspend fun <T> FlowCollector<T>.emitOrLog(conversationId: Uuid, read: suspend () -> T) {
-        try {
-            emit(read())
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w(tag = "MomentStream", throwable = e) { "Couldn't read the moments of $conversationId" }
-        }
+    private fun windowChanges(conversationId: Uuid, key: (List<MessageUiModel>) -> Any): Flow<Unit> =
+        chatMessageStream.observeMessages(conversationId)
+            .filterIsInstance<ChatMessagesData.Messages>()
+            .map { key(it.window.messages) }
+            .distinctUntilChanged()
+            .map { }
+
+    private fun <T> reread(
+        conversationId: Uuid,
+        changes: Flow<Unit>,
+        readAtOnce: Boolean = false,
+        ifFirstReadFails: T? = null,
+        read: suspend () -> T,
+    ): Flow<T> = flow {
+        var hasRead = false
+        val start = if (readAtOnce) flowOf(Unit) else emptyFlow()
+        emitAll(
+            merge(start, changes).transformLatest {
+                try {
+                    emit(read())
+                    hasRead = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(tag = "MomentStream", throwable = e) { "Couldn't read the moments of $conversationId" }
+                    if (!hasRead && ifFirstReadFails != null) {
+                        hasRead = true
+                        emit(ifFirstReadFails)
+                    }
+                }
+            },
+        )
     }
 
     suspend fun message(id: Uuid): MessageUiModel? = chatMessageStream.getMessage(id)

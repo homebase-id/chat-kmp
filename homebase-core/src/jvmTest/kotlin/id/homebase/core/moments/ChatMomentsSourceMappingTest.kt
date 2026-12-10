@@ -11,8 +11,13 @@ import id.homebase.chat.services.MessageAppData
 import id.homebase.core.moments.services.MomentSource
 import id.homebase.core.moments.services.chatComment
 import id.homebase.core.moments.services.chatMomentFeedItem
+import id.homebase.core.moments.services.view
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -136,5 +141,19 @@ class ChatMomentsSourceMappingTest {
         assertEquals(hearts, comment.reactionPreview)
         assertEquals(chatDrive, comment.driveId)
         assertNull(comment.versionTag)
+    }
+
+    @Test
+    fun view_readsThroughAtEveryValue() = runTest {
+        val loaded = MutableStateFlow<List<Int>?>(null)
+        val isLoaded = loaded.view { it != null }
+        val sizes = loaded.view { it.orEmpty().size }
+        assertFalse(isLoaded.value)
+
+        loaded.value = listOf(1, 2)
+
+        assertTrue(isLoaded.value)
+        assertEquals(2, sizes.value)
+        assertEquals(listOf(true), isLoaded.take(1).toList())
     }
 }

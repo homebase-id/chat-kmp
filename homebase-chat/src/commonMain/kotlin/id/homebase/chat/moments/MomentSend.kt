@@ -263,7 +263,10 @@ private suspend fun allStandAlone(work: List<suspend () -> Boolean>): Boolean = 
     }.awaitAll().all { it }
 }
 
-/** Takes [moment] out of my stream as [viewerRemoval] decides; throws when it couldn't. */
+/**
+ * Takes [moment] out of my stream as [viewerRemoval] decides; throws when it couldn't. Removing my share, or my mark
+ * of my own photos, also takes them out of everyone else's marks, as [unmarkMoment] does from the chat.
+ */
 suspend fun ChatMessageSenderService.removeFromViewer(
     moment: ChatMoment,
     momentStream: MomentStream,
@@ -272,8 +275,16 @@ suspend fun ChatMessageSenderService.removeFromViewer(
 ) {
     val id = moment.momentMessageId
     when (moment.viewerRemoval(self)) {
-        MomentViewerRemoval.RetractShare -> editMomentDescriptor(id, momentStream) { it.copy(retracted = true) }
-        MomentViewerRemoval.DeleteMark -> check(actions.deleteMessage(id, deleteForEveryone = true)) { "The mark $id wasn't deleted" }
+        MomentViewerRemoval.RetractShare -> {
+            val othersMarks = unmarkMoment(moment.message, null, momentStream, actions, self)
+            editMomentDescriptor(id, momentStream) { it.copy(retracted = true) }
+            check(othersMarks != MomentUnmarkResult.Incomplete) { "Not every mark of the share $id was retracted" }
+        }
+        MomentViewerRemoval.DeleteMark -> {
+            val keys = moment.message.momentDescriptor()?.keys
+            val result = unmarkMoment(moment.source, keys, momentStream, actions, self)
+            check(result == MomentUnmarkResult.Removed) { "The mark $id wasn't removed: $result" }
+        }
         MomentViewerRemoval.RetractMark -> sendMomentRetraction(MomentRetraction(id, null), moment.message.conversationId)
         MomentViewerRemoval.Hide -> actions.hideMoment(id)
     }

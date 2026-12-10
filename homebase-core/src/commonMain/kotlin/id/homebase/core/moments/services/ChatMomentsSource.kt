@@ -24,13 +24,16 @@ import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
@@ -66,25 +69,28 @@ class ChatMomentsSource(
 ) : MomentsSource {
     override val offers = MomentsSourceOffers(audienceTools = false, newComments = false, create = false)
 
-    private val moments = MutableStateFlow<Map<Uuid, ChatMoment>?>(null)
+    private class Loaded(val moments: Map<Uuid, ChatMoment>, val feed: List<MomentFeedItem>)
+
+    // Null until the first read; feed and isLoaded are views of it, so they can't disagree.
+    private val loaded: StateFlow<Loaded?> = flow {
+        val self = credentialsManager.getActiveDomain()
+        emitAll(
+            momentStream.momentsFlow(conversationId, self).map { stream ->
+                Loaded(stream.associateBy { it.momentMessageId }, stream.map { it.chatMomentFeedItem(self, chatTargetDrive.alias) })
+            },
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    private val moments: StateFlow<Map<Uuid, ChatMoment>?> = loaded.view { it?.moments }
     private val comments = mutableMapOf<Uuid, StateFlow<List<MomentCommentItem>>>()
     private val shownInChatAt = Channel<Uuid>(Channel.BUFFERED)
 
     /** The message each [showInChat] asks for: the marked one, or a shared moment's status line. */
     val shownInChat: Flow<Uuid> = shownInChatAt.receiveAsFlow()
 
-    override val feed: StateFlow<List<MomentFeedItem>> = flow {
-        val self = credentialsManager.getActiveDomain()
-        emitAll(
-            momentStream.momentsFlow(conversationId, self).map { stream ->
-                moments.value = stream.associateBy { it.momentMessageId }
-                stream.map { it.chatMomentFeedItem(self, chatTargetDrive.alias) }
-            },
-        )
-    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    override val feed: StateFlow<List<MomentFeedItem>> = loaded.view { it?.feed.orEmpty() }
 
-    override val isLoaded: StateFlow<Boolean> =
-        moments.map { it != null }.stateIn(scope, SharingStarted.Eagerly, false)
+    override val isLoaded: StateFlow<Boolean> = loaded.view { it != null }
 
     override val pendingLocalPreviews: StateFlow<ImmutableMap<Uuid, Any>> =
         MutableStateFlow(persistentMapOf<Uuid, Any>()).asStateFlow()
@@ -141,6 +147,17 @@ class ChatMomentsSource(
         moments.value?.get(id) ?: throw IllegalArgumentException("No moment $id in this chat")
 
     private fun readOnly(): Nothing = throw UnsupportedOperationException("A chat's comments are its replies, written in the chat")
+}
+
+/** [this] read through [transform] at every value, with no scope of its own to lag behind. */
+@OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+internal fun <T, R> StateFlow<T>.view(transform: (T) -> R): StateFlow<R> = object : StateFlow<R> {
+    override val value: R get() = transform(this@view.value)
+    override val replayCache: List<R> get() = listOf(value)
+    override suspend fun collect(collector: FlowCollector<R>): Nothing {
+        this@view.map(transform).distinctUntilChanged().collect(collector)
+        error("A StateFlow never completes")
+    }
 }
 
 internal fun ChatMoment.chatMomentFeedItem(self: OdinId?, chatDriveId: Uuid): MomentFeedItem {
