@@ -179,22 +179,6 @@ class MomentComposeViewModel(
                 }
             }
 
-            is MomentComposeUiAction.SaveFile -> viewModelScope.launch {
-                val (filePath, fileName) = when (val f = action.file) {
-                    is AttachmentPendingFile.FileImage ->
-                        f.file.toUploadPath(fileOperationsProvider) to f.file.name
-                    is AttachmentPendingFile.FileVideo ->
-                        f.file.toUploadPath(fileOperationsProvider) to f.file.name
-                    is AttachmentPendingFile.File ->
-                        f.file.toUploadPath(fileOperationsProvider) to f.file.name
-                    is AttachmentPendingFile.Gallery ->
-                        f.image.file.toUploadPath(fileOperationsProvider) to f.image.fileName
-                    is AttachmentPendingFile.Audio ->
-                        f.audioFile.toUploadPath(fileOperationsProvider) to f.audioFile.name
-                }
-                _events.tryEmit(MomentComposeUiEvent.SaveFileToDevice(filePath, fileName))
-            }
-
             is MomentComposeUiAction.VideoMetadataResolved -> {
                 _uiState.update { state ->
                     val updated = state.attachments.map { a ->

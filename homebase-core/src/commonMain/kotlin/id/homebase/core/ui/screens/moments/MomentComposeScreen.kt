@@ -76,7 +76,6 @@ fun MomentComposeScreen(
     onNavigateToAudience: () -> Unit,
     onNavigateToCropper: (Uuid) -> Unit,
     onNavigateToDrawer: (Uuid) -> Unit,
-    onSaveFileToDevice: (filePath: String, fileName: String) -> Unit = { _, _ -> },
     onShowError: (String) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -108,9 +107,6 @@ fun MomentComposeScreen(
                 MomentComposeUiEvent.NavigateToAudience -> onNavigateToAudience()
                 is MomentComposeUiEvent.NavigateToCropper -> onNavigateToCropper(event.requestId)
                 is MomentComposeUiEvent.NavigateToDrawer -> onNavigateToDrawer(event.requestId)
-                is MomentComposeUiEvent.SaveFileToDevice ->
-                    onSaveFileToDevice(event.filePath, event.fileName)
-
                 is MomentComposeUiEvent.ShowError -> onShowError(event.message)
             }
         }
@@ -213,9 +209,6 @@ fun MomentComposeScreen(
                                 viewModel.onAction(MomentComposeUiAction.PageChanged(it))
                             },
                             centerImageInPage = true,
-                            onSaveFile = {
-                                viewModel.onAction(MomentComposeUiAction.SaveFile(it))
-                            },
                             onAddFile = { fileLauncher.launch() },
                             onAddImage = { galleryLauncher.launch() },
                             onCameraClick = { cameraLauncher.launch() },
