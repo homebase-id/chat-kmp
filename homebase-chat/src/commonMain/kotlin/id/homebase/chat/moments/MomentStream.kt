@@ -72,6 +72,8 @@ class MomentStream(
             }
     }
 
+    suspend fun message(id: Uuid): MessageUiModel? = chatMessageStream.getMessage(id)
+
     suspend fun conversationMoments(conversationId: Uuid, self: OdinId?): ConversationMoments {
         val (moments, targets) = load(conversationId)
         return conversationMoments(conversationId, moments, targets, self)

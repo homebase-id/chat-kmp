@@ -6,7 +6,7 @@ import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.content.MessageContent
 import kotlin.uuid.Uuid
 
-/** My sent mark of a message: [keys] it names (null: all its photos and videos), [held] those it keeps in the stream. */
+/** My sent mark of a message: [keys] it names (null: all its photos and videos), [held] those it shows in the stream. */
 data class MyMark(val id: Uuid, val keys: List<String>?, val held: Set<String>) {
     fun covers(key: String) = keys == null || key in keys
 }
@@ -28,8 +28,8 @@ data class ConversationMoments(
 }
 
 /**
- * Only sent marks are moments, and a mark of mine counts for the items it still holds once the stream drops
- * duplicates; my marks still sending count against a duplicate, so a quick second mark finds them.
+ * Only sent marks are moments; a mark of mine shows ([MyMark.held]) the items it still holds once the stream drops
+ * duplicates. My marks still sending count against a duplicate, so a quick second mark finds them.
  */
 internal fun conversationMoments(
     conversationId: Uuid,
@@ -39,13 +39,15 @@ internal fun conversationMoments(
 ): ConversationMoments {
     val sent = moments.filter { !it.isPendingSend && !it.isFailedSend }
     val resolved = resolveMoments(sent, targets)
-    val myMarks = sent.filter { it.isFromActiveUser(self) }.associateBy { it.id }
-    val mine = resolved
-        .filter { it.source.id != it.momentMessageId && it.momentMessageId in myMarks }
-        .groupBy({ it.source.id }) { moment ->
-            val keys = (myMarks.getValue(moment.momentMessageId).messageContent as? MessageContent.Moment)?.descriptor?.keys
-            MyMark(moment.momentMessageId, keys, moment.payloads.mapTo(HashSet()) { it.key })
+    val held = resolved.associate { moment -> moment.momentMessageId to moment.payloads.mapTo(HashSet()) { it.key } }
+    val mine = sent
+        .filter { !it.isDeleted && it.isFromActiveUser(self) }
+        .mapNotNull { moment ->
+            val descriptor = (moment.messageContent as? MessageContent.Moment)?.descriptor ?: return@mapNotNull null
+            val target = descriptor.target ?: return@mapNotNull null
+            target to MyMark(moment.id, descriptor.keys, held[moment.id].orEmpty())
         }
+        .groupBy({ it.first }, { it.second })
     val stream = ConversationMoments(
         conversationId = conversationId,
         mediaKeys = resolved.flatMapTo(HashSet()) { moment ->
@@ -83,20 +85,24 @@ internal fun momentMenuEntry(
     return if (keys.all { key -> myMarks.any { key in it.held } }) MomentMenuEntry.Remove else MomentMenuEntry.Mark
 }
 
-/** Null [remark]: nothing to send again. */
-data class MomentUnmarkPlan(val delete: List<MyMark>, val remark: List<String>?)
+sealed interface MarkChange {
+    val markId: Uuid
+    data class Delete(override val markId: Uuid) : MarkChange
+    /** The mark narrowed to [keys]. */
+    data class Edit(override val markId: Uuid, val keys: List<String>) : MarkChange
+}
 
 /**
- * Taking [payloadKeys]' item (null: the whole set) of [target] out of my marks [myMarks]: the marks covering it go,
- * and the other items they covered, not still covered by a mark that stays, are marked again.
+ * Taking [payloadKeys]' item (null: the whole set) of [target] out of my marks [myMarks]: each mark covering it
+ * is edited to name its other items, or deleted when it named no other.
  */
-internal fun planMomentUnmark(target: MessageUiModel, myMarks: List<MyMark>, payloadKeys: List<String>?): MomentUnmarkPlan {
-    if (payloadKeys == null) return MomentUnmarkPlan(myMarks, null)
-    val (delete, keep) = myMarks.partition { mark -> payloadKeys.any(mark::covers) }
-    val remark = target.momentMedia().map { it.key }.filter { key ->
-        key !in payloadKeys && delete.any { it.covers(key) } && keep.none { it.covers(key) }
+internal fun planMomentUnmark(target: MessageUiModel, myMarks: List<MyMark>, payloadKeys: List<String>?): List<MarkChange> {
+    if (payloadKeys == null) return myMarks.map { MarkChange.Delete(it.id) }
+    val media = target.momentMedia().map { it.key }
+    return myMarks.filter { mark -> payloadKeys.any(mark::covers) }.map { mark ->
+        val rest = (mark.keys ?: media).filter { it !in payloadKeys }
+        if (rest.isEmpty()) MarkChange.Delete(mark.id) else MarkChange.Edit(mark.id, rest)
     }
-    return MomentUnmarkPlan(delete, remark.ifEmpty { null })
 }
 
 /** The item long-pressed in a multi-item message, else null for the whole set. */

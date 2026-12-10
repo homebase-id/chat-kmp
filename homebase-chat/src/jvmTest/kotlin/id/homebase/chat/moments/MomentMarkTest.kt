@@ -211,32 +211,53 @@ class MomentMarkTest {
     }
 
     @Test
-    fun unmarkingTheWholeSet_deletesAllMyMarks_andRemarksNothing() {
-        val marks = listOf(only("chat_web0"), all)
-        assertEquals(MomentUnmarkPlan(marks, null), planMomentUnmark(photos(), marks, null))
+    fun unmarkingTheWholeSet_deletesAllMyMarks() {
+        val first = only("chat_web0")
+        assertEquals(
+            listOf(MarkChange.Delete(first.id), MarkChange.Delete(all.id)),
+            planMomentUnmark(photos(), listOf(first, all), null),
+        )
     }
 
     @Test
-    fun unmarkingOneItem_ofABroaderMark_remarksTheRest() {
+    fun unmarkingOneItem_ofABroaderMark_editsItToNameTheRest() {
         val target = message(anna, listOf(photo("chat_web0"), photo("chat_web1"), photo("chat_web2")))
         assertEquals(
-            MomentUnmarkPlan(listOf(all), listOf("chat_web0", "chat_web2")),
+            listOf(MarkChange.Edit(all.id, listOf("chat_web0", "chat_web2"))),
             planMomentUnmark(target, listOf(all), listOf("chat_web1")),
         )
         val pair = MyMark(Uuid.random(), listOf("chat_web0", "chat_web1"), setOf("chat_web0", "chat_web1"))
-        assertEquals(MomentUnmarkPlan(listOf(pair), listOf("chat_web0")), planMomentUnmark(target, listOf(pair), listOf("chat_web1")))
+        assertEquals(listOf(MarkChange.Edit(pair.id, listOf("chat_web0"))), planMomentUnmark(target, listOf(pair), listOf("chat_web1")))
     }
 
     @Test
-    fun unmarkingOneItem_remarksNothing_aKeptMarkStillCovers() {
-        val target = photos()
+    fun unmarkingOneItem_deletesAMarkOfOnlyThatItem_andLeavesMarksNotNamingIt() {
         val first = only("chat_web0")
         val second = only("chat_web1")
-        assertEquals(MomentUnmarkPlan(listOf(first), null), planMomentUnmark(target, listOf(first, second), listOf("chat_web0")))
         assertEquals(
-            MomentUnmarkPlan(listOf(first, all), null),
-            planMomentUnmark(target, listOf(first, all, second), listOf("chat_web0")),
+            listOf(MarkChange.Delete(first.id), MarkChange.Edit(all.id, listOf("chat_web1"))),
+            planMomentUnmark(photos(), listOf(first, all, second), listOf("chat_web0")),
         )
+    }
+
+    @Test
+    fun unmarking_changesMyMarksThatShowNothing_too() {
+        val target = photos()
+        val theirs = mark(anna, target)
+        val mine = mark(me, target, listOf("chat_web0")).copy(created = noon + 1.minutes)
+
+        val myMarks = moments(listOf(theirs, mine), mapOf(target.id to target)).mine.getValue(target.id)
+
+        assertEquals(listOf(MyMark(mine.id, listOf("chat_web0"), emptySet())), myMarks)
+        assertEquals(MomentMenuEntry.Mark, entry(target, myMarks, pressed = "chat_web0"))
+        assertEquals(listOf(MarkChange.Delete(mine.id)), planMomentUnmark(target, myMarks, listOf("chat_web0")))
+    }
+
+    @Test
+    fun aNarrowedMark_keepsOnlyItsKeysHashes() {
+        val descriptor = MomentDescriptor.marking(photos(), null).narrowedTo(listOf("chat_web1"))
+        assertEquals(listOf("chat_web1"), descriptor.keys)
+        assertEquals(mapOf("chat_web1" to hashB), descriptor.sourceHashes)
     }
 
     @Test

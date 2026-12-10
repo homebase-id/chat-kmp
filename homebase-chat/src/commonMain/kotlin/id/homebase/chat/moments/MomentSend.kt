@@ -7,6 +7,9 @@ import id.homebase.chat.data.MessageUiModel
 import id.homebase.api.common.OdinId
 import id.homebase.chat.services.ChatMessageActionService
 import id.homebase.chat.services.ChatMessageSenderService
+import co.touchlab.kermit.Logger
+import id.homebase.chat.services.content.MessageContentParser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -70,7 +73,7 @@ suspend fun ChatMessageSenderService.markMoment(
 
 /**
  * Takes [payloadKeys]' item (null: the whole set) of [target] out of [self]'s marks, per [planMomentUnmark]; the
- * marked message stays. The re-mark goes first: it only adds, and a leftover one is a duplicate the stream drops.
+ * marked message stays. Each change stands alone: one that throws doesn't stop the rest.
  */
 suspend fun ChatMessageSenderService.unmarkMoment(
     target: MessageUiModel,
@@ -80,13 +83,37 @@ suspend fun ChatMessageSenderService.unmarkMoment(
     self: OdinId?,
 ): MomentUnmarkResult {
     val myMarks = momentStream.conversationMoments(target.conversationId, self).mine[target.id].orEmpty()
-    val plan = planMomentUnmark(target, myMarks, payloadKeys)
-    if (plan.delete.isEmpty()) return MomentUnmarkResult.NothingToRemove
-    plan.remark?.let { markMoment(Uuid.random(), target, it) }
-    val deleted = coroutineScope {
-        plan.delete.map { async { actions.deleteMessage(it.id, deleteForEveryone = true) } }.awaitAll()
+    val changes = planMomentUnmark(target, myMarks, payloadKeys)
+    if (changes.isEmpty()) return MomentUnmarkResult.NothingToRemove
+    val done = coroutineScope {
+        changes.map { change ->
+            async {
+                try {
+                    when (change) {
+                        is MarkChange.Delete -> actions.deleteMessage(change.markId, deleteForEveryone = true)
+                        is MarkChange.Edit -> narrowMark(change, momentStream)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(tag = "MomentSend", throwable = e) { "Unmark change $change failed" }
+                    false
+                }
+            }
+        }.awaitAll()
     }
-    return if (deleted.all { it }) MomentUnmarkResult.Removed else MomentUnmarkResult.Incomplete
+    return if (done.all { it }) MomentUnmarkResult.Removed else MomentUnmarkResult.Incomplete
+}
+
+private suspend fun ChatMessageSenderService.narrowMark(change: MarkChange.Edit, momentStream: MomentStream): Boolean {
+    val mark = momentStream.message(change.markId) ?: return false
+    val descriptor = (mark.messageContent as? MessageContent.Moment)?.descriptor ?: return false
+    updateMessage(
+        messageId = mark.id,
+        versionTag = mark.versionTag,
+        content = MessageContentParser.serialize(MessageContent.Moment(descriptor.narrowedTo(change.keys))),
+    )
+    return true
 }
 
 enum class MomentUnmarkResult { Removed, NothingToRemove, Incomplete }
