@@ -188,7 +188,8 @@ internal fun honouredRetractions(
         val moment = find(retracts) ?: continue
         val descriptor = moment.momentDescriptor()?.takeUnless { it.isRetraction } ?: continue
         val owner = descriptor.target?.let { find(it) ?: continue } ?: moment
-        if (retraction.postedBy(self) != owner.postedBy(self)) continue
+        val ownerId = owner.postedBy(self) ?: continue
+        if (retraction.postedBy(self) != ownerId) continue
         val keys = retraction.momentDescriptor()?.keys?.toSet()
         lost[moment.id] = if (moment.id !in lost) keys else lost[moment.id]?.let { prev -> keys?.let { prev + it } }
     }
@@ -206,10 +207,10 @@ internal fun List<String>?.covers(key: String): Boolean = this == null || key in
 // The server leaves originalAuthor off my own messages.
 internal fun MessageUiModel.creditedTo(self: OdinId?): OdinId? = if (isFromActiveUser(self)) self else originalAuthor
 
-// Who posted it in this chat, a forwarder for a forward; the server leaves the sender off my own messages.
-internal fun MessageUiModel.postedBy(self: OdinId?): OdinId? = sender ?: self
+// Who posted it in this chat, a forwarder for a forward; the server leaves the sender off my own messages. Null: nobody known.
+internal fun MessageUiModel.postedBy(self: OdinId?): OdinId? = sender ?: if (isFromActiveUser(self)) self else originalAuthor
 
-internal fun MessageUiModel.isPostedBy(self: OdinId?): Boolean = postedBy(self) == self
+internal fun MessageUiModel.isPostedBy(self: OdinId?): Boolean = postedBy(self)?.let { it == self } == true
 
 internal fun MessageUiModel.momentDescriptor(): MomentDescriptor? = (messageContent as? MessageContent.Moment)?.descriptor
 

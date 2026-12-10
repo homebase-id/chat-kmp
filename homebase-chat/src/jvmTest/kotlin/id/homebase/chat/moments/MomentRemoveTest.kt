@@ -252,6 +252,17 @@ class MomentRemoveTest {
     }
 
     @Test
+    fun aMessageWithNoKnownPoster_isNobodys() {
+        val unknown = photos(null)
+        val bensMark = mark(ben, unknown)
+        val other = OtherMark(bensMark.id, null, false)
+        assertNull(unknown.postedBy(null))
+        assertEquals(MomentMenuEntry.Hide, momentMenuEntry(unknown, true, emptyList(), false, null, listOf(other), self = null))
+        val byId = listOf(unknown, bensMark).associateBy { it.id }
+        assertEquals(emptyMap(), honouredRetractions(listOf(bensMark, retraction(null, bensMark)), byId::get, null))
+    }
+
+    @Test
     fun myRetractionStillSending_alreadyTakesTheMarkOutOfOthers() {
         val mine = photos(me)
         val bensMark = mark(ben, mine)
