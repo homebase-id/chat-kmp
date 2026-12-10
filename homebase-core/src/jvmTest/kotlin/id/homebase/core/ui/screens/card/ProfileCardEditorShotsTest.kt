@@ -193,6 +193,7 @@ class ProfileCardEditorShotsTest {
         Shot("43-desktop-own-colours", ownColours, widthDp = 1280, heightDp = 820, act = pickingColours),
         Shot("44-tablet-own-colours", ownColours, widthDp = 820, heightDp = 1180, act = pickingColours),
         Shot("45-desktop-own-colours-closed", ownColours, widthDp = 1280, heightDp = 820, act = tool("Ready-made styles")),
+        Shot("46-redmi-own-colours", ownColours, widthDp = REDMI_W, heightDp = REDMI_H, act = pickingColours),
     )
 
     private class ViewerShot(

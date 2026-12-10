@@ -3507,6 +3507,9 @@
     <string name="profile_card_colours_swatch">Colour %1$s</string>
     <string name="profile_card_colours_hex">Hex colour</string>
     <string name="profile_card_colours_hex_invalid">Six hex digits, like #1A66D6</string>
+    <string name="profile_card_colours_shade">Saturation and brightness</string>
+    <string name="profile_card_colours_shade_state">Saturation %1$d percent, brightness %2$d percent</string>
+    <string name="profile_card_colours_hue">Hue</string>
     <string name="profile_card_colours_low_ink">Text is hard to read on this background (%1$s:1, needs %2$s:1).</string>
     <string name="profile_card_colours_low_button">Button text is hard to read on the buttons (%1$s:1, needs %2$s:1).</string>
     <string name="profile_card_colours_fix">Use nearest readable shade</string>
