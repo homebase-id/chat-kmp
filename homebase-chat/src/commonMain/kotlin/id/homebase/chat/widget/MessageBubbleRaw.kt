@@ -397,47 +397,8 @@ fun MessageBubbleRaw(
             )
             return
         }
-        // A shared moment taken back is an ordinary photo message; anything else is one this build won't show as its status line.
+        // A moment that reaches a bubble is one this build won't show as its status line.
         is MessageContent.Moment -> {
-            val retracted = content.descriptor?.takeIf { it.isRetractedShare }
-            if (retracted != null) {
-                MessageBubbleRaw(
-                    modifier = modifier,
-                    message = message.copy(messageContent = null, content = retracted.description.orEmpty()),
-                    decryptedFiles = decryptedFiles,
-                    sentByYou = sentByYou,
-                    currentOdinId = currentOdinId,
-                    clusterPosition = clusterPosition,
-                    isGroupConversation = isGroupConversation,
-                    authorName = authorName,
-                    authorColor = authorColor,
-                    onLongClick = onLongClick,
-                    onDoubleClick = onDoubleClick,
-                    onMediaClick = onMediaClick,
-                    onMediaLongClick = onMediaLongClick,
-                    onMediaSecondaryPress = onMediaSecondaryPress,
-                    onClickMessageId = onClickMessageId,
-                    onClickReply = onClickReply,
-                    onRequestDecryptedFile = onRequestDecryptedFile,
-                    liveControls = liveControls,
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                    downloadingFiles = downloadingFiles,
-                    onShowMoreClick = onShowMoreClick,
-                    isPendingSend = isPendingSend,
-                    uploadStatus = uploadStatus,
-                    replyMessages = replyMessages,
-                    searchQuery = searchQuery,
-                    isCurrentSearchResult = isCurrentSearchResult,
-                    chainCap = chainCap,
-                    onSaveContactCard = onSaveContactCard,
-                    onOpenFileShare = onOpenFileShare,
-                    onMessageIdentity = onMessageIdentity,
-                    displayOnly = displayOnly,
-                    showVoiceNoteSender = showVoiceNoteSender,
-                )
-                return
-            }
             UnknownMessageBubble(
                 dataType = ChatProtocol.ChatMomentMessageDataType,
                 modifier = modifier,

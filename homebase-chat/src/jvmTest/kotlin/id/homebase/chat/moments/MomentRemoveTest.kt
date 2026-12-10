@@ -82,7 +82,7 @@ class MomentRemoveTest {
         message(author, content = MessageContent.Moment(MomentDescriptor.retracting(moment.id, keys)))
 
     private fun stream(vararg moments: MessageUiModel, targets: List<MessageUiModel> = emptyList(), hidden: Boolean = false) =
-        resolveMoments(moments.toList(), targets.associateBy { it.id }, me, leaveOutHidden = hidden)
+        targets.associateBy { it.id }.let { byId -> resolveMoments(moments.toList(), byId, retractionsIn(moments.toList(), byId, me), leaveOutHidden = hidden) }
 
     // --- resolveMoments ---
 
@@ -210,14 +210,12 @@ class MomentRemoveTest {
     }
 
     @Test
-    fun aSharedMoment_isRemovedByItsSender_hiddenByAnyoneElse() {
-        assertEquals(MomentMenuEntry.Remove, entry(shared(null), mine = true, others = emptyList()))
-        assertEquals(MomentMenuEntry.Hide, entry(shared(anna), mine = false, others = emptyList()))
-        assertNull(entry(shared(anna).copy(isMomentHidden = true), mine = false, others = emptyList()))
-        assertNull(entry(shared(null, retracted = true), mine = true, others = emptyList()))
-        val annas = photos(anna)
-        assertNull(entry(mark(anna, annas), mine = true, others = emptyList()))
-        assertNull(entry(retraction(anna, annas), mine = true, others = emptyList()))
+    fun aRetractedShare_isShownAsAPlainPhotoMessage_withItsDescription() {
+        val shown = shared(anna, retracted = true).asShownMessage()
+        assertNull(shown.messageContent)
+        assertEquals("Temple", shown.content)
+        val live = shared(anna)
+        assertEquals(live, live.asShownMessage())
     }
 
     @Test

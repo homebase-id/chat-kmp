@@ -220,18 +220,6 @@ suspend fun ChatMessageSenderService.unmarkMoment(
     return if (allStandAlone(work)) MomentUnmarkResult.Removed else MomentUnmarkResult.Incomplete
 }
 
-/** My shared [moment] taken back for everyone: edited to `retracted`, its message and photos stay. */
-suspend fun ChatMessageSenderService.retractSharedMoment(moment: MessageUiModel): MomentUnmarkResult {
-    val descriptor = moment.momentDescriptor()?.takeIf { it.isShared } ?: return MomentUnmarkResult.NothingToRemove
-    if (descriptor.isRetractedShare) return MomentUnmarkResult.NothingToRemove
-    updateMessage(
-        messageId = moment.id,
-        versionTag = moment.versionTag,
-        content = MessageContentParser.serialize(MessageContent.Moment(descriptor.copy(retracted = true))),
-    )
-    return MomentUnmarkResult.Removed
-}
-
 internal suspend fun ChatMessageSenderService.sendMomentRetraction(retraction: MomentRetraction, conversationId: Uuid) {
     sendNewTypedMessage(
         messageUniqueId = Uuid.random(),
@@ -241,20 +229,15 @@ internal suspend fun ChatMessageSenderService.sendMomentRetraction(retraction: M
     )
 }
 
-/**
- * Hides from my stream, on my devices only, [moment] when it is someone else's shared moment, else everyone else's
- * marks of it naming [payloadKeys]' item (null: any), per [planMomentHide]. Each hide stands alone.
- */
+/** Hides from my stream, on my devices only, everyone else's marks of [target] naming [payloadKeys]' item (null: any). */
 suspend fun hideMoments(
-    moment: MessageUiModel,
+    target: MessageUiModel,
     payloadKeys: List<String>?,
     momentStream: MomentStream,
     actions: ChatMessageActionService,
     self: OdinId?,
 ): MomentUnmarkResult {
-    val ids = if (moment.momentDescriptor()?.isShared == true) listOfNotNull(moment.id.takeUnless { moment.isMomentHidden }) else {
-        planMomentHide(momentStream.conversationMoments(moment.conversationId, self).others[moment.id].orEmpty(), payloadKeys)
-    }
+    val ids = planMomentHide(momentStream.conversationMoments(target.conversationId, self).others[target.id].orEmpty(), payloadKeys)
     if (ids.isEmpty()) return MomentUnmarkResult.NothingToRemove
     val work = ids.map { id ->
         suspend {
@@ -282,13 +265,17 @@ private suspend fun allStandAlone(work: List<suspend () -> Boolean>): Boolean = 
 
 private suspend fun ChatMessageSenderService.narrowMark(change: MarkChange.Edit, momentStream: MomentStream): Boolean {
     val mark = momentStream.message(change.markId) ?: return false
-    val descriptor = (mark.messageContent as? MessageContent.Moment)?.descriptor ?: return false
-    updateMessage(
-        messageId = mark.id,
-        versionTag = mark.versionTag,
-        content = MessageContentParser.serialize(MessageContent.Moment(descriptor.narrowedTo(change.keys))),
-    )
+    val descriptor = mark.momentDescriptor() ?: return false
+    updateMomentDescriptor(mark, descriptor.narrowedTo(change.keys))
     return true
+}
+
+private suspend fun ChatMessageSenderService.updateMomentDescriptor(message: MessageUiModel, descriptor: MomentDescriptor) {
+    updateMessage(
+        messageId = message.id,
+        versionTag = message.versionTag,
+        content = MessageContentParser.serialize(MessageContent.Moment(descriptor)),
+    )
 }
 
 enum class MomentUnmarkResult { Removed, NothingToRemove, Incomplete }

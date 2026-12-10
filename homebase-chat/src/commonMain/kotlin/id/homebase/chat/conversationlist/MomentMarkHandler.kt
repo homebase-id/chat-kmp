@@ -13,8 +13,6 @@ import id.homebase.chat.moments.MomentStream
 import id.homebase.chat.moments.MomentUnmarkResult
 import id.homebase.chat.moments.hideMoments
 import id.homebase.chat.moments.markMoment
-import id.homebase.chat.moments.momentDescriptor
-import id.homebase.chat.moments.retractSharedMoment
 import id.homebase.chat.moments.planMomentMark
 import id.homebase.chat.moments.unmarkMoment
 import id.homebase.chat.services.ChatMessageActionService
@@ -91,16 +89,10 @@ internal class MomentMarkHandler(
         }
     }
 
-    /** My shared moment is retracted; any other message loses my marks and, when it's mine, everyone's. */
     fun unmark(target: MessageUiModel, payloadKeys: List<String>?) =
         runOnce(target.id, MR.string.chat_error_moment_remove) {
-            val result = if (target.momentDescriptor()?.isShared == true) {
-                chatMessageSenderService.retractSharedMoment(target)
-            } else {
-                chatMessageSenderService.unmarkMoment(target, payloadKeys, momentStream, chatMessageActionService, self())
-            }
             sendEvent(
-                when (result) {
+                when (chatMessageSenderService.unmarkMoment(target, payloadKeys, momentStream, chatMessageActionService, self())) {
                     MomentUnmarkResult.Removed -> ShowInfoMessage(MR.string.chat_moment_removed)
                     MomentUnmarkResult.NothingToRemove -> ShowInfoMessage(MR.string.chat_moment_nothing_to_remove)
                     MomentUnmarkResult.Incomplete -> ShowErrorMessage(MR.string.chat_error_moment_remove_incomplete)

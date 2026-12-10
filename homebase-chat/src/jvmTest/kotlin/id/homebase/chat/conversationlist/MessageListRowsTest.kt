@@ -5,6 +5,7 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.MomentDescriptor
+import id.homebase.chat.moments.momentsInWindow
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
 import id.homebase.chat.services.content.MessageContent
@@ -183,11 +184,11 @@ class MessageListRowsTest {
     fun theLeftOutRule_isWhatAJumpChecks() {
         val photo = message(ben, isDeleted = true)
         val gone = message(anna, MessageContent.Moment(MomentDescriptor(target = photo.id)))
-        val loaded = mapOf(photo.id to photo)
+        val shared = moment(anna)
+        val window = momentsInWindow(listOf(photo, gone, shared), me)
 
-        assertTrue(gone.isLeftOutMoment(momentsInChat = true, loaded::get))
-        assertFalse(gone.isLeftOutMoment(momentsInChat = false, loaded::get))
-        assertFalse(moment(anna).isLeftOutMoment(momentsInChat = true, loaded::get))
+        assertEquals(setOf(gone.id), window.leftOut)
+        assertTrue(rows(listOf(photo, gone), momentsInChat = false).any { (it as? MessageListContentModel.Message)?.message?.id == gone.id })
     }
 
     private fun photoMessage(author: OdinId?) = message(author).copy(
@@ -233,6 +234,6 @@ class MessageListRowsTest {
         assertTrue(rows(listOf(photo, bensMark, partly)).any { it is MessageListContentModel.Moment })
         val notTheOwner = message(ben, MessageContent.Moment(MomentDescriptor.retracting(bensMark.id, null)))
         assertTrue(rows(listOf(photo, bensMark, notTheOwner)).any { it is MessageListContentModel.Moment })
-        assertTrue(retraction.isLeftOutMoment(momentsInChat = true, loaded = { null }))
+        assertEquals(setOf(retraction.id), momentsInWindow(listOf(retraction), me).leftOut)
     }
 }

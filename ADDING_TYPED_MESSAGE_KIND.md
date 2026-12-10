@@ -665,10 +665,8 @@ long-pressed in a multi-item message, else for the whole set:
   another member's mark, and one of theirs naming it isn't hidden yet. It hides each of their
   marks naming the item, whole (a mark is hidden as one moment, not per photo). Each hide stands
   alone; a snackbar says it's hidden, or that it didn't finish.
-- **A shared moment** (decided by the same `momentMenuEntry`): Remove on my own, which edits it to
-  `retracted` (the chat message and its photos stay); Hide on someone else's, until hidden. A
-  retracted one, a mark and a retraction offer nothing. The status line has no long-press yet, so
-  these wait for the viewer.
+- **A shared moment** offers nothing here: the sender's Remove (editing it to `retracted`) and Hide
+  for a shared moment arrive with the viewer.
 - **Never a Photos copy.** Removing or hiding a moment never touches a copy in the Photos library.
 - **Only sent marks are moments.** Sent means its create reached the server
   (`MessageUiModel.isOnServer`): an edit re-adds the pending tag, but a mark whose edit is pending or

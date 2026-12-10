@@ -4,17 +4,16 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatProtocol
-import id.homebase.chat.services.content.MessageContent
 import kotlin.uuid.Uuid
 
 /** My sent mark of a message: [keys] it names (null: all its photos and videos), [held] those it shows in the stream. */
 data class MyMark(val id: Uuid, val keys: List<String>?, val held: Set<String>) {
-    fun covers(key: String) = keys == null || key in keys
+    fun covers(key: String) = keys.covers(key)
 }
 
-/** Someone else's sent mark: the [keys] it still names after honoured retractions (null: all), and whether I hid it. */
+/** [keys] are what honoured retractions left it. */
 data class OtherMark(val id: Uuid, val keys: List<String>?, val hidden: Boolean) {
-    fun covers(key: String) = keys == null || key in keys
+    fun covers(key: String) = keys.covers(key)
 }
 
 /** What the long-press menu needs to know about one conversation's moments. */
@@ -55,14 +54,14 @@ internal fun conversationMoments(
     self: OdinId?,
 ): ConversationMoments {
     val sent = moments.filter { it.isOnServer }
-    val resolved = resolveMoments(sent, targets, self)
-    val sentById = sent.associateBy { it.id }
-    val retracted = honouredRetractions(sent, { sentById[it] ?: targets[it] }, self)
+    val retracted = retractionsIn(sent, targets, self)
+    val resolved = resolveMoments(sent, targets, retracted)
     val others = sent
         .filter { !it.isDeleted && !it.isFromActiveUser(self) }
         .mapNotNull { moment ->
-            val target = moment.momentDescriptor()?.target ?: return@mapNotNull null
-            val named = moment.momentDescriptor()?.keys
+            val descriptor = moment.momentDescriptor() ?: return@mapNotNull null
+            val target = descriptor.target ?: return@mapNotNull null
+            val named = descriptor.keys
             val keys = if (moment.id !in retracted) named else {
                 val all = named ?: targets[target]?.momentMedia()?.map { it.key } ?: return@mapNotNull null
                 all.filterNot { retracted.takes(moment.id, it) }.ifEmpty { return@mapNotNull null }
@@ -74,7 +73,7 @@ internal fun conversationMoments(
     val mine = sent
         .filter { !it.isDeleted && it.isFromActiveUser(self) }
         .mapNotNull { moment ->
-            val descriptor = (moment.messageContent as? MessageContent.Moment)?.descriptor ?: return@mapNotNull null
+            val descriptor = moment.momentDescriptor() ?: return@mapNotNull null
             val target = descriptor.target ?: return@mapNotNull null
             target to MyMark(moment.id, descriptor.keys, held[moment.id].orEmpty())
         }
@@ -92,7 +91,7 @@ internal fun conversationMoments(
     )
     return moments
         .filter { !it.isOnServer && it.isPendingSend && !it.isDeleted && it.isFromActiveUser(self) }
-        .mapNotNull { (it.messageContent as? MessageContent.Moment)?.descriptor }
+        .mapNotNull { it.momentDescriptor() }
         .fold(stream) { acc, descriptor ->
             if (descriptor.target == null) return@fold acc.withShared(descriptor.sourceHashes.values)
             val target = targets[descriptor.target] ?: return@fold acc
@@ -108,12 +107,7 @@ sealed interface MomentMenuEntry {
     data object Hide : MomentMenuEntry
 }
 
-/**
- * For the item long-pressed, else the whole set. Remove when my sent marks hold all of it, or when the message is
- * [mine] and each item is held by my marks or named by [othersMarks]; Hide when it isn't mine, each item is held by
- * my marks or named by theirs, and one of theirs naming it isn't hidden. A shared moment: Remove on mine, Hide on
- * another's. Null [myMarks]: not read yet.
- */
+/** For the item long-pressed, else the whole set; ADDING_TYPED_MESSAGE_KIND.md has the rules. Null [myMarks]: not read yet. */
 internal fun momentMenuEntry(
     message: MessageUiModel,
     momentsInChat: Boolean,
@@ -124,29 +118,20 @@ internal fun momentMenuEntry(
     mine: Boolean = false,
 ): MomentMenuEntry? {
     if (!momentsInChat || myMarks == null || busy || message.isDeleted || !message.isOnServer) return null
-    if (message.dataType == ChatProtocol.ChatMomentMessageDataType) {
-        message.momentDescriptor()?.takeIf { it.isShared && !it.isRetractedShare } ?: return null
-        return when {
-            mine -> MomentMenuEntry.Remove
-            message.isMomentHidden -> null
-            else -> MomentMenuEntry.Hide
-        }
-    }
+    if (message.dataType == ChatProtocol.ChatMomentMessageDataType) return null
     val media = message.momentMedia().map { it.key }
     if (media.isEmpty()) return null
     val keys = message.momentKeysFor(pressedKey) ?: media
     fun held(key: String) = myMarks.any { key in it.held }
-    fun named(key: String) = othersMarks.any { it.covers(key) }
+    val covered = keys.all { key -> held(key) || othersMarks.any { it.covers(key) } }
     return when {
         keys.all(::held) -> MomentMenuEntry.Remove
-        mine && keys.all { held(it) || named(it) } -> MomentMenuEntry.Remove
-        !mine && keys.all { held(it) || named(it) } && keys.any { key -> othersMarks.any { !it.hidden && it.covers(key) } } ->
-            MomentMenuEntry.Hide
+        covered && mine -> MomentMenuEntry.Remove
+        covered && keys.any { key -> othersMarks.any { !it.hidden && it.covers(key) } } -> MomentMenuEntry.Hide
         else -> MomentMenuEntry.Mark
     }
 }
 
-/** A retraction to send: the photos' owner takes [keys] (null: all it shows) out of someone else's mark [markId]. */
 data class MomentRetraction(val markId: Uuid, val keys: List<String>?)
 
 /** The owner taking [payloadKeys]' item (null: the whole set) out of each of [othersMarks] naming it. */
@@ -158,7 +143,7 @@ internal fun planMomentRetractions(othersMarks: List<OtherMark>, payloadKeys: Li
     }
 }
 
-/** The marks of [othersMarks] naming [payloadKeys]' item (null: any), not hidden yet; each is hidden whole. */
+// A mark is one moment, so it is hidden whole.
 internal fun planMomentHide(othersMarks: List<OtherMark>, payloadKeys: List<String>?): List<Uuid> =
     othersMarks.filter { mark -> !mark.hidden && (payloadKeys == null || payloadKeys.any(mark::covers)) }.map { it.id }
 

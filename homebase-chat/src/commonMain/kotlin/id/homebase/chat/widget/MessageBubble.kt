@@ -83,6 +83,7 @@ import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.event.EventDateChip
 import id.homebase.chat.event.rememberEventTimes
 import id.homebase.chat.event.rememberViewerLocalDate
+import id.homebase.chat.moments.asShownMessage
 import id.homebase.chat.services.ChatDeliveryStatus
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
@@ -413,7 +414,7 @@ fun SentMessageBubble(
                         modifier = Modifier
                             .bottomInset(animateReactionPillInset(message.reactionPreview != null))
                             .onSizeChanged { bubbleWidthPx = it.width },
-                        message = message,
+                        message = message.asShownMessage(),
                         decryptedFiles = decryptedFiles,
                         liveControls = liveControls,
                         sentByYou = true,
@@ -492,7 +493,7 @@ fun SentMessageBubbleDisplayOnly(
                     else 26.dp
                 )
                 .onSizeChanged { bubbleWidthPx = it.width },
-            message = message,
+            message = message.asShownMessage(),
             decryptedFiles = persistentMapOf(),
             sentByYou = true,
             onMediaClick = {},
@@ -696,7 +697,7 @@ fun ReceivedMessageBubble(
                             modifier = Modifier
                                 .bottomInset(pillInset)
                                 .onSizeChanged { bubbleWidthPx = it.width },
-                            message = message,
+                            message = message.asShownMessage(),
                             decryptedFiles = decryptedFiles,
                         liveControls = liveControls,
                             sentByYou = false,
@@ -942,7 +943,7 @@ fun ReceivedMessageBubbleDisplayOnly(
                     else 26.dp
                 )
                 .onSizeChanged { bubbleWidthPx = it.width },
-            message = message,
+            message = message.asShownMessage(),
             decryptedFiles = persistentMapOf(),
             sentByYou = false,
             onMediaClick = {},
