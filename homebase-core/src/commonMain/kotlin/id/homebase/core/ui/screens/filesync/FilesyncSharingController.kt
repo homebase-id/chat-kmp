@@ -5,6 +5,7 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.fileshare.FileShareDescriptor
+import id.homebase.api.generateUuidString
 import id.homebase.api.youauth.PermissionCheckResult
 import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.PermissionExtensionManager
@@ -56,19 +57,20 @@ class FilesyncSharingSetup(
 
     private suspend fun identity(): OdinId? = appCredentials.getActiveCredentials()?.domain
 
-    override suspend fun restore(): Boolean = FilesyncSession.session.signedIn
+    override suspend fun restore(): Boolean = FilesyncSession.session.ready()
 
     // The sign-in again brings Filesync's token with every other app's; only the latest press waits for its end.
     override suspend fun signInUrl(onDone: suspend (Boolean) -> Unit): String {
         waiting?.cancel()
+        val signInId = generateUuidString()
         // On the caller's scope: a screen left behind takes its wait with it.
         val waiter = CoroutineScope(currentCoroutineContext()).launch(start = CoroutineStart.UNDISPATCHED) {
-            val finished = flow.signInAgainResults.first()
+            val finished = flow.signInAgainResults.first { it.signInId == signInId }.signedIn
             onDone(finished && FilesyncSession.session.signedIn)
         }
         waiting = waiter
         return try {
-            checkNotNull(optIn.signInAgainUrl()) { "signed out" }
+            checkNotNull(optIn.signInAgainUrl(signInId)) { "signed out" }
         } catch (e: Throwable) {
             waiter.cancel()
             throw e

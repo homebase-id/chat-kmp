@@ -1,6 +1,5 @@
 package id.homebase.api.youauth
 
-import id.homebase.api.MemoryStore
 import id.homebase.api.common.OdinId
 import kotlinx.coroutines.test.runTest
 import kotlin.io.encoding.Base64
@@ -44,20 +43,6 @@ class AppSessionTest {
         assertEquals(setOf("old-drive", "old-location"), goneSignIns(held, null).map { it.clientAccessToken }.toSet())
         assertEquals(setOf("old-drive", "old-location"), goneSignIns(held, held.after(sam, emptyList())).map { it.clientAccessToken }.toSet())
         assertTrue(goneSignIns(null, after).isEmpty())
-    }
-
-    @Test
-    fun theSnapshotIsStoredAsOneEntryAndAnUnreadableOneReadsAsNone() {
-        val memory = MemoryStore()
-        val store = AppSignInStore(memory)
-        store.save(held)
-        assertEquals(setOf("app_sign_ins"), memory.values.keys)
-        assertEquals(held, store.load())
-
-        memory.values["app_sign_ins"] = "not json"
-        assertNull(store.load())
-        store.clear()
-        assertTrue(memory.values.isEmpty())
     }
 
     @Test

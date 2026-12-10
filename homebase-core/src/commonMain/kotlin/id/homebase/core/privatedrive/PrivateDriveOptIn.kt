@@ -2,6 +2,7 @@
 
 package id.homebase.core.privatedrive
 
+import id.homebase.api.generateUuidString
 import co.touchlab.kermit.Logger
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
@@ -80,7 +81,7 @@ class PrivateDriveOptIn(
     private val signedInIdentity get() = (youAuthFlowManager.authState.value as? YouAuthState.Authenticated)?.identity
 
     /** Null when signed out. */
-    suspend fun signInAgainUrl(): String? {
+    suspend fun signInAgainUrl(signInId: String = generateUuidString()): String? {
         val identity = signedInIdentity ?: return null
         return youAuthFlowManager.authorize(
             identity = identity,
@@ -91,6 +92,7 @@ class PrivateDriveOptIn(
             permissions = appPermissions,
             circleDrives = circleDriveTargetRequest,
             again = true,
+            signInId = signInId,
         )
     }
 

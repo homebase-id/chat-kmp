@@ -4,6 +4,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.youauth.AppSignIn
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FilesyncSessionTest {
@@ -19,17 +20,18 @@ class FilesyncSessionTest {
     }
 
     @Test
-    fun aSignInKeptTheOldWayIsTakenOnceForItsIdentity() {
+    fun aSignInKeptTheOldWayIsReadForItsIdentityAndRemovedApart() {
         keptTheOldWay(frodo.domainName)
-        assertEquals(mapOf("filesync" to AppSignIn("filesync-token", "c2VjcmV0", "a2V5")), FilesyncSession.takeOld(frodo))
+        assertEquals(mapOf("filesync" to AppSignIn("filesync-token", "c2VjcmV0", "a2V5")), FilesyncSession.readOld(frodo))
+        assertEquals(4, stored.size)
+        FilesyncSession.removeOld()
         assertTrue(stored.isEmpty())
-        assertEquals(emptyMap(), FilesyncSession.takeOld(frodo))
+        assertNull(FilesyncSession.readOld(frodo))
     }
 
     @Test
-    fun anotherIdentitysIsDroppedNotTaken() {
+    fun anotherIdentitysIsNotTaken() {
         keptTheOldWay("sam.dotyou.cloud")
-        assertEquals(emptyMap(), FilesyncSession.takeOld(frodo))
-        assertTrue(stored.isEmpty())
+        assertEquals(emptyMap(), FilesyncSession.readOld(frodo))
     }
 }

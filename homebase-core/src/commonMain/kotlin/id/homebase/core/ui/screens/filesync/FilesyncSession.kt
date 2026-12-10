@@ -19,14 +19,16 @@ object FilesyncSession {
 
     internal var oldStore: KeyValueStore = SecureKeyValueStore
 
-    /** The sign-in an older version kept, as the app's sign-ins hold it, when it was [identity]'s; its entries are removed either way. */
-    fun takeOld(identity: OdinId): Map<String, AppSignIn> {
-        val token = oldStore.get(TOKEN) ?: return emptyMap()
-        val owner = oldStore.get(IDENTITY)
+    private val old = listOf(IDENTITY, TOKEN, SHARED_SECRET, APP_KEY)
+
+    /** The sign-in an older version kept, as the app's sign-ins hold it; empty when it was another identity's or partial, null when there was none. */
+    fun readOld(identity: OdinId): Map<String, AppSignIn>? {
+        val token = oldStore.get(TOKEN) ?: return null
         val secret = oldStore.get(SHARED_SECRET)
         val key = oldStore.get(APP_KEY)
-        listOf(IDENTITY, TOKEN, SHARED_SECRET, APP_KEY).forEach(oldStore::remove)
-        if (!owner.equals(identity.domainName, ignoreCase = true) || secret == null || key == null) return emptyMap()
+        if (!oldStore.get(IDENTITY).equals(identity.domainName, ignoreCase = true) || secret == null || key == null) return emptyMap()
         return mapOf(FilesyncProtocol.AppSlug to AppSignIn(token, secret, key))
     }
+
+    fun removeOld() = old.forEach(oldStore::remove)
 }

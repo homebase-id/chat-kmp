@@ -113,22 +113,24 @@ class YouAuthFlowManager(
     // The other apps this one acts for: their tokens come with this app's own sign-in, and go with its sign-out.
     private val alsoApps: List<AppSession> = emptyList(),
     appSignInStore: KeyValueStore = SecureKeyValueStore,
-    // Sign-ins an older version kept elsewhere, taken once into the apps' sign-ins at the first start without them.
-    private val importOldSignIns: (OdinId) -> Map<String, AppSignIn> = { emptyMap() },
+    // Sign-ins an older version kept elsewhere: read at the first start without any, removed once kept.
+    readOldSignIns: (OdinId) -> Map<String, AppSignIn>? = { null },
+    removeOldSignIns: () -> Unit = {},
 ) {
-    // The other apps' sign-ins change only under this lock, so no two changes interleave.
-    private val appSignIns = AppSignInStore(appSignInStore)
-    private val appsLock = Mutex()
+    // The end of a sign-in and a whole sign-out: one comes wholly before the other.
+    private val sessionLock = Mutex()
 
-    private val _signInAgainResults = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
+    private val _signInAgainResults = MutableSharedFlow<SignInAgainResult>(extraBufferCapacity = 4)
 
     /** Whether each sign-in again finished, every app's answer kept; false too when sign-out ends one. */
-    val signInAgainResults: SharedFlow<Boolean> = _signInAgainResults.asSharedFlow()
+    val signInAgainResults: SharedFlow<SignInAgainResult> = _signInAgainResults.asSharedFlow()
 
     private val _authState = MutableStateFlow<YouAuthState>(YouAuthState.Initializing)
     val authState: StateFlow<YouAuthState> = _authState.asStateFlow()
 
     private val scope = CoroutineScope(Job() + ioDispatcher)
+
+    private val appSignIns = AppSignInKeeper(alsoApps, appSignInStore, readOldSignIns, removeOldSignIns, ::deleteClientLater)
 
     // Registry for callback routing
     private val callbackRegistry = mutableMapOf<String, AuthCodeFlowState>()
@@ -147,7 +149,6 @@ class YouAuthFlowManager(
     }
 
     init {
-        alsoApps.forEach { app -> app.dropStored = { dropApp(app) } }
         scope.launch {
             try {
                 restoreSession()
@@ -204,7 +205,7 @@ class YouAuthFlowManager(
                     SecureByteArray(SecureStorage.get(YouAuthStorageKeys.SHARED_SECRET)!!)
                 )
                 // Before the credentials: what starts on them may already look for the other apps' sign-ins.
-                stepOrLog("load the other apps' sign-ins") { loadApps(identity) }
+                stepOrLog("load the other apps' sign-ins") { appSignIns.load(identity) }
                 credentialsManager.setActiveCredentials(apiCredentials)
 
                 // We don't have the raw tokens here, but we know we're authenticated
@@ -257,6 +258,8 @@ class YouAuthFlowManager(
         clientFriendlyName: String? = null,
         persistForRedirect: Boolean = false,
         again: Boolean = false,
+        // A sign-in again's result on [signInAgainResults] carries it.
+        signInId: String = generateUuidString(),
     ): String {
         val signedIn = _authState.value is YouAuthState.Authenticated
         if (_authState.value == YouAuthState.Authenticating || signedIn != again) {
@@ -271,7 +274,7 @@ class YouAuthFlowManager(
             val keyPair = generateEccKeyPair(password, EccKeySize.P384, 1)
 
             // Generate unique state for CSRF protection and callback routing
-            val state = generateUuidString()
+            val state = signInId
             val authCodeFlowState = AuthCodeFlowState(identity, password, keyPair, again)
 
             callbackRegistry[state] = authCodeFlowState
@@ -392,57 +395,50 @@ class YouAuthFlowManager(
                     salt = salt
                 )
 
-            val replaced = if (authCodeFlowState.again) credentialsManager.getActiveCredentials() else null
-            // Finished off any screen: a logout or another sign-in can also land during the exchange.
-            if (authCodeFlowState.again && !signInAgainStillWanted(authCodeFlowState.identity, replaced)) {
-                Logger.i(tag = TAG) { "Dropping a sign-in again: ${authCodeFlowState.identity} is no longer signed in" }
-                return
-            }
-            result.zkAppKey?.let(ZkKeyStore::saveAppKey)
-            CredentialStorage.saveCredentials(
-                identity = result.identity,
-                clientAuthToken = result.clientAuthToken,
-                sharedSecret = Base64.decode(result.sharedSecret)
-            )
-
-            val apiCredentials = ApiCredentials.create(
-                result.identity,
-                result.clientAuthToken,
-                SecureByteArray(result.sharedSecret)
-            )
-            credentialsManager.setActiveCredentials(apiCredentials)
-            // Before Authenticated: what starts on it may already look for the other apps' sign-ins.
-            val wanted = replaceApps(result.identity, result.apps) {
-                !authCodeFlowState.again || signInAgainStillWanted(authCodeFlowState.identity, credentialsManager.getActiveCredentials())
-            }
-            if (!wanted) {
-                // A sign-out landed meanwhile: this sign-in's token and the one it replaced both go.
-                deleteClientLater(apiCredentials)
-                replaced?.let(::deleteClientLater)
-                return
-            }
-
-            // Update state
-            _authState.value =
-                YouAuthState.Authenticated(
-                    identity = result.identity,
-                    clientAuthToken = result.clientAuthToken,
-                    sharedSecret = result.sharedSecret
-                )
-
-            ShareAuthBridge.setAuthenticated(true, result.identity.domainName)
-            NotificationExtensionStore.publishCredentials(apiCredentials)
-            Logger.i(tag = TAG) { "Authentication completed successfully for ${result.identity}" }
-            replaced?.let { _replacedSignIns.tryEmit(it) }
-            signedIn = true
+            signedIn = sessionLock.withLock { keep(authCodeFlowState, result) }
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "Error completing auth (again=${authCodeFlowState.again})" }
             if (!authCodeFlowState.again) _authState.value = YouAuthState.Error(e.message ?: "Unknown error")
         } finally {
             SecureStorage.remove(YouAuthStorageKeys.PENDING_REDIRECT_FLOW)
             callbackReceived = false
-            if (authCodeFlowState.again) _signInAgainResults.tryEmit(signedIn)
+            if (authCodeFlowState.again) _signInAgainResults.tryEmit(SignInAgainResult(state, signedIn))
         }
+    }
+
+    // Under the session lock, so a sign-out comes wholly before (and this one's tokens go) or after (and clears them).
+    private suspend fun keep(authCodeFlowState: AuthCodeFlowState, result: AuthResult): Boolean {
+        val apiCredentials = ApiCredentials.create(result.identity, result.clientAuthToken, SecureByteArray(result.sharedSecret))
+        val replaced = if (authCodeFlowState.again) credentialsManager.getActiveCredentials() else null
+        if (authCodeFlowState.again && !signInAgainStillWanted(authCodeFlowState.identity, replaced)) {
+            Logger.i(tag = TAG) { "Dropping a sign-in again: ${authCodeFlowState.identity} is no longer signed in" }
+            deleteClientLater(apiCredentials)
+            result.apps.mapNotNull { it.signIn }.forEach { deleteClientLater(it.credentials(result.identity)) }
+            return false
+        }
+        result.zkAppKey?.let(ZkKeyStore::saveAppKey)
+        CredentialStorage.saveCredentials(
+            identity = result.identity,
+            clientAuthToken = result.clientAuthToken,
+            sharedSecret = Base64.decode(result.sharedSecret)
+        )
+        // Before the credentials: what starts on them may already look for the other apps' sign-ins.
+        appSignIns.replace(result.identity, result.apps)
+        credentialsManager.setActiveCredentials(apiCredentials)
+
+        // Update state
+        _authState.value =
+            YouAuthState.Authenticated(
+                identity = result.identity,
+                clientAuthToken = result.clientAuthToken,
+                sharedSecret = result.sharedSecret
+            )
+
+        ShareAuthBridge.setAuthenticated(true, result.identity.domainName)
+        NotificationExtensionStore.publishCredentials(apiCredentials)
+        Logger.i(tag = TAG) { "Authentication completed successfully for ${result.identity}" }
+        replaced?.let { _replacedSignIns.tryEmit(it) }
+        return true
     }
 
     /**
@@ -489,7 +485,9 @@ class YouAuthFlowManager(
      * Pass [force] to skip the backend notify entirely (dev menu escape hatch) — the server
      * round-trip needs valid credentials, which is exactly what's broken in that state.
      */
-    suspend fun logout(force: Boolean = false) {
+    suspend fun logout(force: Boolean = false) = sessionLock.withLock { logoutLocked(force) }
+
+    private suspend fun logoutLocked(force: Boolean) {
         stepOrLog("beforeLogout") { beforeLogout(!force) }
 
         // Notify the backend first — this needs valid credentials.
@@ -528,12 +526,12 @@ class YouAuthFlowManager(
         stepOrLog("removeActiveCredentials") { credentialsManager.removeActiveCredentials() }
         stepOrLog("clearCredentials") { CredentialStorage.clearCredentials() }
         stepOrLog("clearZkKeys") { ZkKeyStore.clear() }
-        stepOrLog("clear the other apps' sign-ins") { clearApps(deleteOnServer = !force) }
+        stepOrLog("clear the other apps' sign-ins") { appSignIns.clear(deleteOnServer = !force) }
         // A sign-in-again still open in a browser tab must not land on the next session.
         stepOrLog("clearPendingFlows") {
-            val pendingAgain = callbackRegistry.values.any { it.again }
+            val pendingAgain = callbackRegistry.filterValues { it.again }.keys
             callbackRegistry.clear()
-            if (pendingAgain) _signInAgainResults.tryEmit(false)
+            pendingAgain.forEach { _signInAgainResults.tryEmit(SignInAgainResult(it, false)) }
         }
         stepOrLog("clearAuth") { ShareAuthBridge.clearAuth() }
         stepOrLog("clearNotificationCredentials") { NotificationExtensionStore.clearCredentials() }
@@ -551,47 +549,6 @@ class YouAuthFlowManager(
 
 
     // A start without any finds an older version's or none, and keeps that, so the next start reads one entry.
-    private suspend fun loadApps(identity: OdinId) = appsLock.withLock {
-        val stored = appSignIns.load()
-        // Another identity's, left by a sign-out that didn't finish: deleted on the server too.
-        if (stored != null && stored.identity != identity) goneSignIns(stored, null).forEach(::deleteClientLater)
-        val signIns = stored?.takeIf { it.identity == identity }
-            ?: AppSignIns(identity, importOldSignIns(identity)).also(appSignIns::save)
-        showApps(signIns)
-    }
-
-    // Whether the sign-in is still wanted once the lock is held; if not, the tokens it brought are deleted, not kept.
-    private suspend fun replaceApps(identity: OdinId, answers: List<AppAuthResult>, wanted: suspend () -> Boolean): Boolean = appsLock.withLock {
-        val old = appSignIns.load()
-        val new = old.after(identity, answers)
-        if (!wanted()) {
-            goneSignIns(new, old).forEach(::deleteClientLater)
-            return@withLock false
-        }
-        if (new != old) appSignIns.save(new)
-        showApps(new)
-        goneSignIns(old, new).forEach(::deleteClientLater)
-        true
-    }
-
-    private suspend fun dropApp(app: AppSession) = appsLock.withLock {
-        val old = appSignIns.load() ?: return@withLock app.show(null)
-        val new = old.copy(apps = old.apps - app.clientId.lowercase())
-        appSignIns.save(new)
-        app.show(new)
-    }
-
-    private suspend fun clearApps(deleteOnServer: Boolean) = appsLock.withLock {
-        val old = appSignIns.load()
-        showApps(null)
-        appSignIns.clear()
-        if (deleteOnServer) goneSignIns(old, null).forEach(::deleteClientLater)
-    }
-
-    private suspend fun showApps(signIns: AppSignIns?) {
-        alsoApps.forEach { app -> stepOrLog("show ${app.clientId}") { app.show(signIns) } }
-    }
-
     // Off the sign-in's and sign-out's path, as the app's own replaced sign-in is: a slow network mustn't hold them up.
     private fun deleteClientLater(credentials: ApiCredentials) {
         scope.launch {
@@ -654,5 +611,7 @@ internal suspend fun stepOrLog(name: String, step: suspend () -> Unit) {
         Logger.e(throwable = e, tag = "YouAuth") { "Step '$name' failed — continuing" }
     }
 }
+
+data class SignInAgainResult(val signInId: String, val signedIn: Boolean)
 
 internal fun signInAgainStillWanted(identity: OdinId, signedIn: ApiCredentials?): Boolean = signedIn?.domain == identity

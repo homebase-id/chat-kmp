@@ -4,10 +4,8 @@ import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
-import id.homebase.api.storage.KeyValueStore
 import kotlin.concurrent.Volatile
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlin.io.encoding.Base64
 
 /** The other apps' sign-ins the app's own sign-in brought, kept and replaced as one. Apps by their lowercase slug. */
@@ -39,19 +37,6 @@ fun goneSignIns(old: AppSignIns?, new: AppSignIns?): List<ApiCredentials> {
     return old.apps.filter { (app, signIn) -> kept[app]?.token != signIn.token }.values.map { it.credentials(old.identity) }
 }
 
-internal class AppSignInStore(private val store: KeyValueStore) {
-    fun load(): AppSignIns? = store.get(KEY)?.let { runCatching { json.decodeFromString(AppSignIns.serializer(), it) }.getOrNull() }
-
-    fun save(signIns: AppSignIns) = store.put(KEY, json.encodeToString(AppSignIns.serializer(), signIns))
-
-    fun clear() = store.remove(KEY)
-
-    private companion object {
-        const val KEY = "app_sign_ins"
-        val json = Json { ignoreUnknownKeys = true }
-    }
-}
-
 /** Another app this one acts for, as the app's own sign-in last left it. Only the app owning a drive may write its circles' keys and shares. */
 class AppSession(val clientId: String) {
     val credentials = CredentialsManager()
@@ -63,8 +48,15 @@ class AppSession(val clientId: String) {
 
     val signedIn: Boolean get() = appKey != null
 
-    // Set by the sign-in, which alone changes what's stored.
+    // Set by the sign-in's keeper, which alone changes what's stored.
     internal var dropStored: (suspend () -> Unit)? = null
+    internal var loadAgain: (suspend () -> Unit)? = null
+
+    /** [signedIn], after loading again a sign-in the start couldn't read yet. */
+    suspend fun ready(): Boolean {
+        if (!signedIn) loadAgain?.invoke()
+        return signedIn
+    }
 
     suspend fun show(signIns: AppSignIns?) {
         val signIn = signIns?.apps?.get(clientId.lowercase())

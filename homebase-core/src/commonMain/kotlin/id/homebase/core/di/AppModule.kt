@@ -737,7 +737,8 @@ val appModule = module {
             driveFileProviderCached = get(),
             contactInfo = get(),
             alsoApps = listOf(FilesyncSession.session, locationAppSession),
-            importOldSignIns = FilesyncSession::takeOld,
+            readOldSignIns = FilesyncSession::readOld,
+            removeOldSignIns = FilesyncSession::removeOld,
             beforeLogout = { hasSession ->
                 get<PhotoBackupEntry>().onBeforeLogout(hasSession)
                 // Not on sign-in: a cold start from the share sheet routes the share before sign-in finishes.
