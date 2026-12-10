@@ -119,8 +119,8 @@ class MomentCopiesTest {
         val service = UploadService(PayloadBundleEncryptionService(fileOps, VideoPayloadProcessor(fileOps), EventBus()), outbox, NoLocalRows, seeder)
         return MomentCopies(
             fileOps = fileOps,
-            setUp = flowOf(true),
-            ready = { true },
+            ready = flowOf(true),
+            readyNow = { true },
             dedupe = { ids -> OnServer(ids.filterTo(mutableSetOf()) { it in photos }, ids.filterTo(mutableSetOf()) { it in deletedForGood }) },
             albums = PhotoAlbums(
                 store = PhotoGalleryStore(db, { Uuid.random() }),
@@ -142,6 +142,8 @@ class MomentCopiesTest {
         albumId = album,
         albumName = name,
         sourceHash = sourceHash,
+        sourceMessageId = Uuid.parse("6f1c0000-0000-4000-8000-000000000001"),
+        payloadKey = "chat_web0",
         sentAtMs = 1_650_000_000_000,
         fileName = "IMG_0042.jpg",
         write = { path ->
@@ -241,6 +243,48 @@ class MomentCopiesTest {
         assertTrue(uploads().isEmpty())
         assertTrue(tags().isEmpty())
         assertTrue(records.isEmpty(), "no album for nothing")
+    }
+
+    @Test
+    fun aSourceHashDeletedForGoodFromMyPhotosIsntCopiedAgain() = runTest {
+        val bytes = jpeg(64, 48)
+        val mine = Uuid.random()
+        deletedForGood += mine
+        val downloads = mutableListOf<Uuid>()
+
+        assertEquals(MomentCopyOutcome.Skipped, backgroundScope.copies().copy(item(bytes, Uuid.random(), sourceHash = mine, downloads = downloads)))
+        assertTrue(downloads.isEmpty())
+        assertTrue(uploads().isEmpty())
+    }
+
+    @Test
+    fun aVideoIsKeyedTheSameOnEveryDeviceWhateverItsRemux() {
+        val hash = Uuid.random()
+        val received = List(2) { Uuid.random() }
+        val withHash = item(ByteArray(0), Uuid.random(), sourceHash = hash)
+        val noHash = item(ByteArray(0), Uuid.random())
+
+        assertEquals(listOf(hash, hash), received.map { momentCopyUniqueId(withHash, BackupMediaType.Video, it) })
+        val derived = received.map { momentCopyUniqueId(noHash, BackupMediaType.Video, it) }
+        assertEquals(1, derived.distinct().size)
+        assertTrue(derived[0] !in received)
+        assertTrue(derived[0] != momentCopyUniqueId(noHash.copy(payloadKey = "chat_web1"), BackupMediaType.Video, received[0]))
+        assertEquals(received[0], momentCopyUniqueId(withHash, BackupMediaType.Image, received[0]), "a photo keeps its bytes' id")
+    }
+
+    @Test
+    fun anAlbumAlreadyThereKeepsItsNameAsCopiesComeIn() = runTest {
+        val bytes = jpeg(64, 48)
+        val chat = Uuid.random()
+        val copies = backgroundScope.copies()
+        copies.copy(item(bytes, chat, name = "Summer Holiday"))
+        val version = records.getValue(chat).fileMetadata.versionTag
+
+        copies.copy(item(jpeg(32, 32), chat, name = "Summer Holiday Japan 26"))
+
+        assertEquals("Summer Holiday", albumName(chat), "a chat's rename names it, not a copy")
+        assertEquals(version, records.getValue(chat).fileMetadata.versionTag)
+        assertEquals("Japan", copies.storedName("  Japan "))
     }
 
     @Test

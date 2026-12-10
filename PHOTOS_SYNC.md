@@ -283,18 +283,20 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
 A moment in a chat (ADDING_TYPED_MESSAGE_KIND.md, "Moment") is copied into the Photos library of each
 member who has Photos set up, so it stays theirs whatever happens to the chat.
 
-- **When.** `MomentPhotoCopyService` (homebase-chat) hears the chat drive: a batch that arrives, an own
-  moment's send that completes, and the app's start. Each time it looks at the moment
-  messages, shared or marked, that it hasn't handled yet. It copies only while the Moments in chat
-  developer flag is on and Photos is set up and unlocked on this device.
-- **No backfill.** When a device first finds Photos set up it notes the time; moments the server
+- **When.** `MomentPhotoCopyService` (homebase-chat) scans on whatever can bring a moment to copy: a chat batch
+  that arrives, a REST sync round of the chat drive that found something, an own moment's send that completes,
+  Photos becoming set up and unlocked, the chats loaded, and the app's start. Each scan, one at a time, reads
+  every moment message, shared or marked, the server made since copying started and not yet done. One it can't
+  copy yet (its chat not loaded, its marked message not synced, Photos locked, a failure) stays to the next scan.
+  It copies only while the Moments in chat developer flag is on and Photos is set up and unlocked on this device.
+- **No backfill.** When a device first finds Photos set up and unlocked it notes the time; moments the server
   created before it are never copied by that device.
 - **Per chat, on by default.** The chat's settings screen has "Copy moments to Photos". Off is a local tag
   on the conversation file (`ConversationMomentsNotCopiedTag`), so it follows the user to their other
   devices. A moment that arrives while it's off is handled without a copy and isn't copied when it's
   turned back on.
 - **Once per item.** The chat media auto-save's local table (`AutoSavedMedia`) also records each moment and
-  payload handled, its payload key prefixed, so a
+  payload handled, its payload key prefixed, and each moment done, so a
   re-sync, an edit or a reaction doesn't copy it again. An item that fails (offline, the drive locked) isn't
   recorded and is tried again on the next trigger. Two devices copying the same item land one copy: the
   server keeps one file per `uniqueId`.
@@ -313,8 +315,8 @@ member who has Photos set up, so it stays theirs whatever happens to the chat.
 | --- | --- |
 | The moment's source hash is a photo on my Photos drive (e.g. my own photo coming back) | No copy; that photo gets the chat's album tag and stays where it is |
 | The bytes I received are already a photo on my Photos drive (the same photo from a second chat) | No copy; that photo gets this chat's album tag too |
-| Neither | A new copy at status 20, `uniqueId` = `PhotoUniqueId.fromContentDigests(listOf(blake3(received bytes)))`, tagged with the chat's album |
-| The new copy's `uniqueId` was deleted for good before | No copy, as backup doesn't send it again (§3.2) |
+| Neither | A new copy at status 20, tagged with the chat's album. A photo's `uniqueId` = `PhotoUniqueId.fromContentDigests(listOf(blake3(received bytes)))`; a video's, whose received bytes are a remux that may differ by device, = the source hash, else one made from the message's `uniqueId` and payload key (UPLOADS.md section 5) |
+| The source hash, or the new copy's `uniqueId`, was deleted for good before | No copy, as backup doesn't send it again (§3.2) |
 | An older app sent it without a source hash | Only the received bytes are checked; the copy is still made |
 
 The source hash is kept beside the copy, in `PhotoContent.sourceHash`; a copy found by its received bytes
@@ -330,9 +332,11 @@ per photo and tag), after the copy's own upload, whatever else the photo's local
   goes through the XOR, so it can't come out all zeros). The chat and the album are on different drives.
   Every device computes the same id, so two devices copying at once write the same record (the second
   write finds the first and updates it) and tag into the same album.
-- Named as the chat is listed: the group's title, or the contact's name for a one-to-one chat. When the name
-  changes (a group is renamed, a contact's name changes), the album is renamed; an album that's gone
-  isn't made again by a rename.
+- Named when it's made, the same in every language: the group's title, or for an untitled group its other
+  members' names (domains for those not in contacts), the contact's name for a one-to-one chat, the user's own
+  domain for the chat with yourself. A copy into an album already there leaves its name. When the chat's name
+  changes (a group is renamed, a contact's name changes), the album is renamed; an album that's gone isn't made
+  again by a rename.
 - Albums shows one Moments entry, listed while any Moments album exists, which opens the chats' albums;
   each is an ordinary album gallery (grid by date). Moments albums can't be renamed or deleted in Photos:
   the chat names them.

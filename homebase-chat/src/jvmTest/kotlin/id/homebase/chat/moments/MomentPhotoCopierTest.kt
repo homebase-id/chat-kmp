@@ -29,25 +29,28 @@ class MomentPhotoCopierTest {
     private val hashA = Uuid.random()
     private val hashB = Uuid.random()
 
+    private var known = true
     private var conversation: ConversationUiModel = testConversation(chat, ChatMessageStreamTestFixture.testDomain, listOf(anna)).copy(name = "Anna")
     private var flagOn = true
     private var now = 0L
 
     private val library = object : MomentPhotoLibrary {
-        var ready = true
+        var readyNow = true
         var failNext = false
         val copied = mutableListOf<MomentCopyItem>()
         val albums = mutableMapOf<Uuid, String>()
         val renamed = mutableListOf<Pair<Uuid, String>>()
         var sends = 0
 
-        override val setUp = flowOf(true)
+        override val ready = flowOf(true)
+
+        override fun storedName(name: String) = name.trim()
 
         override suspend fun send() {
             sends++
         }
 
-        override suspend fun isReady() = ready
+        override suspend fun isReady() = readyNow
 
         override suspend fun copy(item: MomentCopyItem): MomentCopyOutcome {
             if (failNext) {
@@ -82,6 +85,14 @@ class MomentPhotoCopierTest {
         override suspend fun markHandled(momentId: Uuid, payloadKey: String) {
             handled += momentId to payloadKey
         }
+
+        val done = mutableSetOf<Uuid>()
+
+        override suspend fun done(momentIds: List<Uuid>) = done.filterTo(mutableSetOf()) { it in momentIds }
+
+        override suspend fun markDone(momentId: Uuid) {
+            done += momentId
+        }
     }
 
     private fun media(vararg keys: String) = keys.map { PayloadDescriptor(key = it, contentType = "image/jpeg") }
@@ -111,7 +122,7 @@ class MomentPhotoCopierTest {
             enabled = { flagOn },
             ledger = ledger,
             messagesOf = { conversationId, ids -> f.stream.getMessages(ids, conversationId).records },
-            conversationOf = { id -> conversation.takeIf { it.id == id } },
+            conversationOf = { id -> conversation.takeIf { known && it.id == id } },
             albumNameOf = { it.name },
             writer = { _, _ -> { true } },
             now = { now },
@@ -139,6 +150,8 @@ class MomentPhotoCopierTest {
         assertEquals(hashB, byKey.getValue(2_000).single().sourceHash)
         assertEquals(listOf(hashA, null), byKey.getValue(1_000).map { it.sourceHash }, "the marked message's photos, an unhashed one too")
         assertEquals(setOf(shared to "chat_web0", marked to "chat_web0", marked to "chat_web1"), ledger.handled)
+        assertEquals(setOf(shared, marked), ledger.done, "a scan reads them no more")
+        assertEquals(listOf(target, target), byKey.getValue(1_000).map { it.sourceMessageId })
     }
 
     @Test
@@ -164,12 +177,12 @@ class MomentPhotoCopierTest {
 
     @Test
     fun momentsFromBeforePhotosWasReadyAreNeverCopied() = withCopier { copier, moments ->
-        library.ready = false
+        library.readyNow = false
         moment(2_000, MomentDescriptor.shared("", emptyMap()), media("chat_web0"))
         copier.copy(moments())
         assertNull(ledger.since, "not ready yet: no start noted")
 
-        library.ready = true
+        library.readyNow = true
         now = 5_000
         copier.copy(moments())
         moment(6_000, MomentDescriptor.shared("", emptyMap()), media("chat_web0"))
@@ -192,6 +205,20 @@ class MomentPhotoCopierTest {
 
         assertEquals(1_500, ledger.since, "set once, when Photos was set up")
         assertEquals(listOf(2_000L), library.copied.map { it.sentAtMs })
+    }
+
+    @Test
+    fun aMomentWhoseChatIsntLoadedYetIsCopiedByALaterScan() = withCopier { copier, moments ->
+        known = false
+        val shared = moment(2_000, MomentDescriptor.shared("", emptyMap()), media("chat_web0"))
+        copier.copy(moments())
+        assertTrue(library.copied.isEmpty())
+        assertTrue(shared !in ledger.done)
+
+        known = true
+        copier.copy(moments())
+
+        assertEquals(1, library.copied.size)
     }
 
     @Test
@@ -236,8 +263,8 @@ class MomentPhotoCopierTest {
         copier.copy(moments())
         val other = testConversation(Uuid.random(), ChatMessageStreamTestFixture.testDomain, listOf(ben)).copy(name = "Ben")
 
-        copier.rename(listOf(conversation, other))
-        assertTrue(library.renamed.isEmpty(), "an unchanged name writes nothing")
+        copier.rename(listOf(conversation.copy(name = " Anna "), other))
+        assertTrue(library.renamed.isEmpty(), "an unchanged name, as the album keeps it, writes nothing")
         copier.rename(listOf(conversation.copy(name = "Summer Holiday Japan 26"), other.copy(name = "Benjamin")))
 
         assertEquals(listOf(chat to "Summer Holiday Japan 26"), library.renamed, "a chat with no album gets none")

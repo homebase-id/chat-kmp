@@ -14,6 +14,9 @@ import id.homebase.chat.moments.MomentPhotoLibrary
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.photobase.RecordGoneException
 import id.homebase.photobase.gallery.PhotoAlbums
+import id.homebase.photobase.gallery.albumName
+import id.homebase.api.crypto.Blake3Hasher
+import id.homebase.api.crypto.PhotoUniqueId
 import id.homebase.upload.UploadService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -27,17 +30,19 @@ class MomentCopyFailedException(message: String) : Exception(message)
  */
 class MomentCopies(
     private val fileOps: FileOperationsProvider,
-    override val setUp: Flow<Boolean>,
-    private val ready: suspend () -> Boolean,
+    override val ready: Flow<Boolean>,
+    private val readyNow: suspend () -> Boolean,
     private val dedupe: BackupDedupe,
     private val albums: PhotoAlbums,
     private val outboxSync: OutboxSync,
     private val uploadService: UploadService,
     private val scope: CoroutineScope,
 ) : MomentPhotoLibrary {
-    override suspend fun isReady(): Boolean = ready()
+    override suspend fun isReady(): Boolean = readyNow()
 
     override suspend fun albumNames(): Map<Uuid, String> = albums.names()
+
+    override fun storedName(name: String): String = albumName(name)
 
     // One deleted elsewhere stays gone.
     override suspend fun rename(albumId: Uuid, name: String) {
@@ -53,14 +58,17 @@ class MomentCopies(
 
     override suspend fun copy(item: MomentCopyItem): MomentCopyOutcome {
         item.sourceHash?.let { hash ->
-            if (hash in dedupe.existing(listOf(hash)).has) return tagged(hash, item, MomentCopyOutcome.Tagged)
+            val found = dedupe.existing(listOf(hash))
+            if (hash in found.deletedForGood) return MomentCopyOutcome.Skipped
+            if (hash in found.has) return tagged(hash, item, MomentCopyOutcome.Tagged)
         }
         val path = "${fileOps.scratchDir(AppCacheDirs.DOWNLOADS)}/${Uuid.random().toString().take(8)}_moment"
         try {
             if (!item.write(path)) throw MomentCopyFailedException("couldn't download ${item.fileName}")
             val file = DroppedFile(path, item.fileName, folder = null, modifiedAtMs = item.sentAtMs, sizeBytes = fileOps.getFileSize(path))
             val facts = LibraryFacts(fromApp = true, sourceHash = item.sourceHash)
-            return when (val dropped = dropOne(file, facts, { FULL_QUALITY }, fileOps, dedupe, outboxSync, uploadService, scope)) {
+            val dropped = dropOne(file, facts, { media, hashed -> momentCopyUniqueId(item, media.type, hashed.uniqueId) }, { FULL_QUALITY }, fileOps, dedupe, outboxSync, uploadService, scope)
+            return when (dropped) {
                 OneDrop.NotMedia, OneDrop.DeletedForGood -> MomentCopyOutcome.Skipped
                 is OneDrop.AlreadyThere -> tagged(dropped.uniqueId, item, MomentCopyOutcome.Tagged)
                 is OneDrop.Queued -> tagged(dropped.uniqueId, item, MomentCopyOutcome.Copied)
@@ -73,7 +81,7 @@ class MomentCopies(
 
     // The album's record first: a tag no album names shows nowhere.
     private suspend fun tagged(uniqueId: Uuid, item: MomentCopyItem, outcome: MomentCopyOutcome): MomentCopyOutcome {
-        albums.name(item.albumId, item.albumName)
+        albums.ensure(item.albumId, item.albumName)
         val request = TagUntouchedFileOutboxRequest(PhotobaseProtocol.DriveAlias, uniqueId, listOf(item.albumId), onlyIfUntouched = false)
         val queued = outboxSync.tryEnqueue(request, OUTBOX_BULK_PRIORITY, sendNow = false)
         if (queued is EnqueueResult.Failed) throw MomentCopyFailedException("no album tag queued for $uniqueId: ${queued.cause.message}")
@@ -81,7 +89,19 @@ class MomentCopies(
     }
 
     private companion object {
+
         // The picture as it was sent: never re-encoded, whatever the backup's own settings.
         val FULL_QUALITY = BackupSettings(photoQuality = MediaQuality.ORIGINAL, videoQuality = MediaQuality.ORIGINAL)
     }
+}
+
+/**
+ * The same on every member's device: a photo's [receivedId], its bytes as sent; a video's bytes here are a remux that
+ * may differ by device, so it takes the sender's source hash, or one made from the message and payload key.
+ */
+internal fun momentCopyUniqueId(item: MomentCopyItem, type: BackupMediaType, receivedId: Uuid): Uuid = when {
+    type != BackupMediaType.Video -> receivedId
+    else -> item.sourceHash ?: PhotoUniqueId.fromContentDigests(
+        listOf(Blake3Hasher().apply { update("homebase-moment-video-v1:${item.sourceMessageId}/${item.payloadKey}".encodeToByteArray()) }.digest()),
+    )
 }

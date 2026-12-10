@@ -8,8 +8,8 @@ import kotlin.uuid.Uuid
  * it; chat decides what to copy and when. Nothing here deletes: a copy and its moment live apart.
  */
 interface MomentPhotoLibrary {
-    /** Whether Photos is set up on this device, as it changes. */
-    val setUp: Flow<Boolean>
+    /** Whether Photos is set up and unlocked on this device, as it changes. */
+    val ready: Flow<Boolean>
 
     /** Photos is set up on this device and its drive can be written now. */
     suspend fun isReady(): Boolean
@@ -26,6 +26,9 @@ interface MomentPhotoLibrary {
     /** The Moments albums on this device, by id, with their names. */
     suspend fun albumNames(): Map<Uuid, String>
 
+    /** [name] as an album keeps it, to compare with [albumNames]. */
+    fun storedName(name: String): String
+
     /** Renames the album; one that isn't there isn't made. */
     suspend fun rename(albumId: Uuid, name: String)
 }
@@ -36,6 +39,9 @@ data class MomentCopyItem(
     val albumName: String,
     /** The sender's source hash; null from an older app. */
     val sourceHash: Uuid?,
+    /** The message holding the payload, the same on every member's device, and the payload's key in it. */
+    val sourceMessageId: Uuid,
+    val payloadKey: String,
     /** When the message was sent: the copy's date when its bytes have none. */
     val sentAtMs: Long,
     val fileName: String,

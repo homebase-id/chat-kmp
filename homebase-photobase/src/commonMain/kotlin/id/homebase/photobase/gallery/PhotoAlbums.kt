@@ -126,11 +126,10 @@ class PhotoAlbums(
         write(id, name, create = false)
     }
 
-    /** The Moments album [id] named [name], made if it isn't there; a name it has already writes nothing. */
-    suspend fun name(id: Uuid, name: String) {
+    /** Makes the Moments album [id] named [name] unless it's there; its chat's renames name it after that. */
+    suspend fun ensure(id: Uuid, name: String) {
         check(kind == AlbumKind.Moments) { "only a Moments album's id is given, its chat's" }
-        val existing = record.header(id)?.takeIf { it.fileState == FileState.Active }
-        if (existing?.album()?.name == albumName(name)) return
+        if (record.header(id)?.fileState == FileState.Active) return
         write(id, name, create = true)
     }
 
@@ -191,7 +190,7 @@ suspend fun PhotobaseRecord.ensurePhoneFolder(id: Uuid, name: String) {
     write(id, PhotobaseProtocol.PhoneFolderFileType) { albumContent(name) }
 }
 
-private fun albumName(name: String) = name.trim().truncateToCodePoints(MAX_NAME)
+internal fun albumName(name: String) = name.trim().truncateToCodePoints(MAX_NAME)
 
 private fun albumContent(name: String): String = OdinSystemSerializer.serialize(AlbumContent(albumName(name)))
 

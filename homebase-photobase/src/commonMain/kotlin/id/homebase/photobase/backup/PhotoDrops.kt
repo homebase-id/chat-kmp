@@ -259,10 +259,14 @@ internal sealed interface OneDrop {
     data object ChangedWhileAdding : OneDrop
 }
 
-/** One file sent as a drop sends each, with [facts] for its upload, and handed to the Outbox without waiting on it. */
+/**
+ * One file sent as a drop sends each, with [facts] for its upload, and handed to the Outbox without waiting on it.
+ * [uniqueIdOf] picks its `uniqueId`, by default its bytes'; either one already on the drive is the file there.
+ */
 internal suspend fun dropOne(
     file: DroppedFile,
     facts: LibraryFacts,
+    uniqueIdOf: (DroppedMedia, HashedAsset) -> Uuid = { _, hashed -> hashed.uniqueId },
     settings: () -> BackupSettings,
     fileOps: FileOperationsProvider,
     dedupe: BackupDedupe,
@@ -273,17 +277,19 @@ internal suspend fun dropOne(
     val media = mediaOf(file, fileOps) ?: return OneDrop.NotMedia
     val exports = DroppedSource { facts }
     val hasher = AssetHasher(HashedExports(exports, fileOps), fileOps)
-    val item = DroppedItem(file, media, HashedAsset(listOf(hasher.digest(file.path))))
-    val id = item.hashed.uniqueId
-    val onServer = dedupe.existing(listOf(id))
-    if (id in onServer.deletedForGood) return OneDrop.DeletedForGood
-    if (id in onServer.has) return OneDrop.AlreadyThere(id)
+    val hashed = HashedAsset(listOf(hasher.digest(file.path)))
+    val id = uniqueIdOf(media, hashed)
+    val item = DroppedItem(file, media, hashed, id)
+    val ids = listOf(id, hashed.uniqueId).distinct()
+    val onServer = dedupe.existing(ids)
+    if (ids.any { it in onServer.deletedForGood }) return OneDrop.DeletedForGood
+    ids.firstOrNull { it in onServer.has }?.let { return OneDrop.AlreadyThere(it) }
     exports.files = mapOf(file.path to item)
     val uploader = OutboxBackupUploader(fileOps, exports, hasher, BackupRequestBuilder(fileOps, hasher, settings), outboxSync, uploadService, scope)
     return if (uploader.handOff(item.row(), id, Unguarded) == HandOffResult.Queued) OneDrop.Queued(id) else OneDrop.ChangedWhileAdding
 }
 
-private class DroppedItem(val file: DroppedFile, val media: DroppedMedia, val hashed: HashedAsset) {
+private class DroppedItem(val file: DroppedFile, val media: DroppedMedia, val hashed: HashedAsset, val uniqueId: Uuid = hashed.uniqueId) {
     // A drop is its one attempt: a clip that won't transcode costs the motion now, never the photo.
     fun row() = DeviceBackupAsset(
         deviceAssetId = file.path,
@@ -293,7 +299,7 @@ private class DroppedItem(val file: DroppedFile, val media: DroppedMedia, val ha
         modifiedAt = file.modifiedAtMs,
         size = file.sizeBytes,
         contentHash = hashed.contentHash,
-        uniqueId = hashed.uniqueId.toString(),
+        uniqueId = uniqueId.toString(),
         state = BackupState.Hashed.code,
         attempts = (BackupLedger.MAX_ATTEMPTS - 1).toLong(),
         lastError = null,

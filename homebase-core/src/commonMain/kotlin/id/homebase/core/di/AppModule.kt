@@ -1678,8 +1678,10 @@ val appModule = module {
     single<MomentPhotoLibrary> {
         MomentCopies(
             fileOps = get(),
-            setUp = get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive),
-            ready = { photosMounted() && PhotosDrive.notReadyNow() == null },
+            ready = combine(get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive), ZkKeyStore.lockedDrives) { mounted, locked ->
+                mounted && PhotobaseProtocol.DriveAlias !in locked
+            }.distinctUntilChanged(),
+            readyNow = { photosMounted() && PhotosDrive.notReadyNow() == null },
             dedupe = ServerBackupDedupe(get()),
             albums = get(MomentAlbumsQualifier),
             outboxSync = get(),
