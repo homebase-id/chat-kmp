@@ -221,7 +221,12 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
     // The web keeps ink and accent as set over a gradient, so whatever the last edit was, they're kept readable here.
     val kept = chosen?.let { kind ->
         val set = backdrop?.forKind(kind)
-        if (kind == CardBackgrounds.GRADIENT) set?.readableWith(ink, shownAccent)?.let { kind to it } else kind to set
+        when (kind) {
+            CardBackgrounds.GRADIENT -> set?.readableWith(ink, shownAccent)?.let { kind to it }
+            // Without a wallpaper this app ships, the web draws the preset, so the editor shows it too.
+            CardBackgrounds.WALLPAPER -> set?.let { kind to it }
+            else -> kind to set
+        }
     }
     return CardOverrides(
         palette = (colours ?: CardPalette()).copy(accent = accent).takeUnless { it == CardPalette() },

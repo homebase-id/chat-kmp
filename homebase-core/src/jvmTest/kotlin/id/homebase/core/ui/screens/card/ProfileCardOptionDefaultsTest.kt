@@ -19,6 +19,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -49,7 +50,14 @@ class ProfileCardOptionDefaultsTest {
         previewDesign = design,
     )
 
-    private fun panel(design: String, onOption: (CardOption, String?) -> Unit = { _, _ -> }, uiState: ProfileCardUiState = state(design), check: ComposeUiTest.() -> Unit) =
+    private fun panel(
+        design: String,
+        onOption: (CardOption, String?) -> Unit = { _, _ -> },
+        uiState: ProfileCardUiState = state(design),
+        onTheme: (CardTheme) -> Unit = {},
+        onShuffle: () -> Unit = {},
+        check: ComposeUiTest.() -> Unit,
+    ) =
         runDesktopComposeUiTest(width = 780, height = 1688) {
             setContent {
                 CompositionLocalProvider(LocalDensity provides Density(2f, 1f)) {
@@ -64,6 +72,8 @@ class ProfileCardOptionDefaultsTest {
                                 onBlockOrder = {},
                                 onSave = {},
                                 snackbarHostState = remember { SnackbarHostState() },
+                                onTheme = onTheme,
+                                onShuffle = onShuffle,
                             ) { Box(Modifier.fillMaxSize()) }
                         }
                     }
@@ -187,14 +197,30 @@ class ProfileCardOptionDefaultsTest {
         panel(CardDesign.BOARD) {
             assertEquals(DESIGN_TAB, onAllNodes(isTab).fetchSemanticsNodes().first().config.getOrNull(SemanticsProperties.ContentDescription)!!.joinToString())
             val tabs = tabNames()
-            assertEquals(listOf("Ready-made styles", "Photo size", "Background pattern", "Content style"), tabs.take(4))
+            assertEquals(listOf("Themes", "Ready-made styles", "Photo size", "Background pattern", "Content style"), tabs.take(5))
             assertTrue(tabs.none { it.contains("Presets", ignoreCase = true) })
         }
     }
 
     @Test
+    fun themesTabShufflesAndAppliesAThemeAndMarksTheOneInUse() {
+        val picked = mutableListOf<String>()
+        var shuffles = 0
+        val orchard = CARD_THEMES.first { it.id == "orchard" }
+        val themed = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides.EMPTY.withTheme(orchard))
+        panel(CardDesign.LINKS, uiState = themed, onTheme = { picked += it.id }, onShuffle = { shuffles++ }) {
+            pickTab("Themes")
+            onNodeWithText("Orchard").assertIsSelected()
+            onNodeWithText("Shuffle").performClick()
+            onNodeWithText("Clay").performClick()
+            assertEquals(1, shuffles)
+            assertEquals(listOf("clay"), picked)
+        }
+    }
+
+    @Test
     fun backgroundOffersOnlyWhatTheWebOverrideListAcceptsBesideThePreset() {
-        val web = setOf("none", "circles", "blobs", "dots", "waves", "lines", "rings", "grid", "checker", "zigzag", "confetti", "contours", "halftone", "sparkles", "gradient", "photo")
+        val web = setOf("none", "circles", "blobs", "dots", "waves", "lines", "rings", "grid", "checker", "zigzag", "confetti", "contours", "halftone", "sparkles", "gradient", "photo", "wallpaper")
         for (design in listOf(CardDesign.BOARD, CardDesign.COLLAGE, CardDesign.POSTER, CardDesign.DOSSIER, CardDesign.LINKS)) {
             val extra = CardBackgrounds.variantsFor(design).toSet() - CardBackgrounds.presetFor(design)
             assertTrue(web.containsAll(extra), "$design offers non-web backgrounds: ${extra - web}")

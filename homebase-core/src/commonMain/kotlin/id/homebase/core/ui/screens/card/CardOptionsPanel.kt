@@ -16,6 +16,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.ui.layout.ContentScale
 import id.homebase.core.image.HomebaseImage
+import androidx.compose.foundation.Image
+import org.jetbrains.compose.resources.painterResource
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.resources.profile_card_background_all
 import id.homebase.resources.profile_card_gradient_across
@@ -122,6 +124,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.Title
@@ -246,6 +249,8 @@ import id.homebase.resources.profile_card_option_header_layout
 import id.homebase.resources.profile_card_option_header_source
 import id.homebase.resources.profile_card_option_socials_style
 import id.homebase.resources.profile_card_option_text_font
+import id.homebase.resources.profile_card_option_themes
+import id.homebase.resources.profile_card_tool_themes
 import id.homebase.resources.profile_card_shape_circle
 import id.homebase.resources.profile_card_shape_ellipse
 import id.homebase.resources.profile_card_shape_rounded
@@ -310,6 +315,9 @@ internal fun CardOptionsPanel(
     onSelect: (String) -> Unit,
     designsEnabled: Boolean,
     height: Dp,
+    onTheme: (CardTheme) -> Unit,
+    onShuffle: () -> Unit,
+    hasPhoto: Boolean,
     modifier: Modifier = Modifier,
     images: Map<String, HomebaseImageData> = emptyMap(),
     onBackdrop: (String, CardBackdrop) -> Unit = { _, _ -> },
@@ -324,9 +332,10 @@ internal fun CardOptionsPanel(
         val shown = options.filter { !(palette && it == CardOption.COLOURS) }
         val grouped = TAB_GROUPS.map { group -> group.filter { it in shown } }.filter { it.isNotEmpty() }
         val groups = grouped + (shown - grouped.flatten().toSet()).map { listOf(it) }
-        listOf(DESIGN_TOOL) + listOfNotNull(PALETTE_TOOL.takeIf { palette }) + groups.map { group -> group.first().let { PanelTool(it.name, optionIcon(it), toolLabel(it), optionLabel(it), group) } }
+        listOf(DESIGN_TOOL, THEMES_TOOL) + listOfNotNull(PALETTE_TOOL.takeIf { palette }) + groups.map { group -> group.first().let { PanelTool(it.name, optionIcon(it), toolLabel(it), optionLabel(it), group) } }
     }
-    var picked by rememberSaveable(design) { mutableStateOf(tools.firstOrNull()?.key.orEmpty()) }
+    // Not keyed on the design: a theme switches it from the Themes tab, which then stays open.
+    var picked by rememberSaveable { mutableStateOf(tools.firstOrNull()?.key.orEmpty()) }
     var pickingColours by rememberSaveable(design) { mutableStateOf(false) }
     // Wider than a phone, a dialog would cover the card being coloured.
     val pickInPanel = adaptiveSheetIsWide()
@@ -354,6 +363,7 @@ internal fun CardOptionsPanel(
                 val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
                 val rowsScroll = rememberScrollState()
                 if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, modifier = Modifier.fillMaxSize())
+                else if (shown == THEMES_TOOL.key) CardThemeRow(design, overrides, enabled, designsEnabled, hasPhoto, onTheme, onShuffle)
                 else if (group.isEmpty()) CardStyleRow(styles, overrides, design, enabled, onStyle, custom = custom, onCustom = { pickingColours = true })
                 // Large text can outgrow the panel with the button rows shown; they scroll rather than squash.
                 else Column(
@@ -873,7 +883,9 @@ private fun BackgroundRow(
     val photo = (images.keys.firstOrNull() ?: CardBackgrounds.PHOTO.takeIf { selected == CardBackgrounds.PHOTO })?.let { first ->
         CardBackdrop(source = saved.source ?: first, dim = saved.dim ?: CardBackgrounds.DEFAULT_DIM)
     }
-    val backdrops = mapOf(CardBackgrounds.GRADIENT to gradient, CardBackgrounds.PHOTO to photo)
+    val wallpaper = saved.takeIf { it.id != null }
+        ?: CardBackdrop(id = CARD_WALLPAPERS.first().id)
+    val backdrops = mapOf(CardBackgrounds.GRADIENT to gradient, CardBackgrounds.PHOTO to photo, CardBackgrounds.WALLPAPER to wallpaper)
     var editing by rememberSaveable(design) { mutableStateOf<String?>(null) }
     val tunable = { id: String? -> id != null && (backdrops[id] != null || (CardBackgrounds.isPattern(id) && id != preset)) }
     val open = editing?.takeIf { it == selected && tunable(it) }
@@ -914,8 +926,11 @@ private fun BackgroundRow(
                 }
                 else -> {
                     BackToBackgrounds(enabled) { editing = null }
-                    if (kind == CardBackgrounds.GRADIENT) GradientChoices(edit, gradients, enabled) { onBackdrop(kind, it) }
-                    else PhotoChoices(edit, images, enabled) { onBackdrop(kind, it) }
+                    when (kind) {
+                        CardBackgrounds.GRADIENT -> GradientChoices(edit, gradients, enabled) { onBackdrop(kind, it) }
+                        CardBackgrounds.WALLPAPER -> WallpaperChoices(edit, enabled) { onBackdrop(kind, it) }
+                        else -> PhotoChoices(edit, images, enabled) { onBackdrop(kind, it) }
+                    }
                 }
             }
         }
@@ -962,7 +977,11 @@ private fun PatternStrengths(pattern: String, current: String?, ground: Color, i
 @Composable
 private fun BackdropPreview(kind: String, backdrop: CardBackdrop, images: Map<String, HomebaseImageData>) {
     val image = backdrop.source?.let { images[it] }
-    if (kind == CardBackgrounds.PHOTO && image != null) {
+    val wallpaper = wallpaperOf(backdrop.id)
+    if (kind == CardBackgrounds.WALLPAPER && wallpaper != null) {
+        Image(painterResource(wallpaper.thumbnail), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxSize().background(wallpaper.veil.copy(alpha = PHOTO_DIM.getValue(wallpaper.shownDim(backdrop.dim)))))
+    } else if (kind == CardBackgrounds.PHOTO && image != null) {
         HomebaseImage(imageData = image, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = PHOTO_DIM[backdrop.dim] ?: 0f)))
     } else if (backdrop.from != null && backdrop.to != null) {
@@ -1026,17 +1045,47 @@ private fun PhotoChoices(current: CardBackdrop, images: Map<String, HomebaseImag
         }
         ChoiceDivider()
     }
-    CardBackgrounds.DIMS.forEach { dim ->
+    DimChoices(CardBackgrounds.PHOTO, current, CardBackgrounds.DIMS, current.dim, Color.Black, Color.White, images, enabled, onPick)
+}
+
+@Composable
+private fun DimChoices(
+    kind: String,
+    current: CardBackdrop,
+    dims: List<String>,
+    selected: String?,
+    veil: Color,
+    ink: Color,
+    images: Map<String, HomebaseImageData>,
+    enabled: Boolean,
+    onPick: (CardBackdrop) -> Unit,
+) = dims.forEach { dim ->
+    Swatch(
+        fill = veil,
+        selected = dim == selected,
+        enabled = enabled,
+        description = stringResource(dimLabel(dim)),
+        onClick = { onPick(current.copy(dim = dim)) },
+    ) {
+        BackdropPreview(kind, current.copy(dim = dim), images)
+        Text(stringResource(MR.string.profile_card_photo_dim_sample), color = ink, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun WallpaperChoices(current: CardBackdrop, enabled: Boolean, onPick: (CardBackdrop) -> Unit) {
+    val wallpaper = wallpaperOf(current.id) ?: return
+    val dim = wallpaper.shownDim(current.dim)
+    DimChoices(CardBackgrounds.WALLPAPER, current, wallpaper.readableDims, dim, wallpaper.veil, wallpaper.ink, emptyMap(), enabled, onPick)
+    ChoiceDivider()
+    CARD_WALLPAPERS.forEach { option ->
         Swatch(
-            fill = Color.Black,
-            selected = dim == current.dim,
+            fill = option.veil,
+            selected = option.id == wallpaper.id,
             enabled = enabled,
-            description = stringResource(dimLabel(dim)),
-            onClick = { onPick(current.copy(dim = dim)) },
-        ) {
-            BackdropPreview(CardBackgrounds.PHOTO, current.copy(dim = dim), images)
-            Text(stringResource(MR.string.profile_card_photo_dim_sample), color = Color.White, style = MaterialTheme.typography.labelLarge)
-        }
+            description = stringResource(option.label),
+            onClick = { onPick(CardBackdrop(dim = option.shownDim(dim), id = option.id)) },
+        ) { BackdropPreview(CardBackgrounds.WALLPAPER, CardBackdrop(dim = option.shownDim(dim), id = option.id), emptyMap()) }
     }
 }
 
@@ -1331,6 +1380,7 @@ private fun List<String>.swap(a: Int, b: Int): List<String> {
 private data class PanelTool(val key: String, val icon: ImageVector, val label: StringResource, val description: StringResource, val options: List<CardOption> = emptyList())
 
 private val DESIGN_TOOL = PanelTool("design", Icons.Outlined.Dashboard, MR.string.profile_card_tool_design, MR.string.profile_card_option_design)
+private val THEMES_TOOL = PanelTool("themes", Icons.Outlined.AutoAwesome, MR.string.profile_card_tool_themes, MR.string.profile_card_option_themes)
 private val PALETTE_TOOL = PanelTool("presets", Icons.Outlined.Palette, MR.string.profile_card_tool_palette, MR.string.profile_card_option_presets)
 
 // After Palette: Photo (size, with the shape row under it), Background, Style, then the rest one tab each in their usual order.

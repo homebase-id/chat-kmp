@@ -371,4 +371,18 @@ class CardOverridesTest {
             assertEquals(banner.header.takeIf { kept }, banner.switchedTo(design).header, design)
         }
     }
+
+    @Test
+    fun aWallpaperKeepsAKnownIdAndDropsAnUnknownOne() {
+        val pool = CardOverrides(background = "wallpaper", backdrop = CardBackdrop(dim = "strong", id = "pool"))
+        val json = cardJson.encodeToString(CardOverrides.serializer(), pool)
+        assertEquals("""{"background":"wallpaper","backdrop":{"dim":"strong","id":"pool"}}""", json)
+        assertEquals(pool, parse(json))
+        assertEquals(pool, pool.prunedFor(CardDesign.LINKS))
+        // An id this app doesn't ship drops the backdrop, so the web keeps the preset.
+        val unknown = parse("""{"background":"wallpaper","backdrop":{"id":"moon","dim":"strong"}}""")
+        assertEquals(CardBackdrop(dim = "strong"), unknown.backdrop)
+        assertEquals(CardOverrides.EMPTY, unknown.prunedFor(CardDesign.LINKS))
+        assertEquals(CardOverrides.EMPTY, pool.prunedFor(CardDesign.POSTER))
+    }
 }

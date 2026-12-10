@@ -362,14 +362,22 @@ class ProfileCardViewModel(
     }
 
     fun onDesignSelected(design: String) {
-        if (design == _uiState.value.design) return
-        _uiState.update {
-            val edited = it.overrides
-            it.copy(
-                previewDesign = design,
-                previewOverrides = if (edited.isEmpty() && it.previewOverrides == null) null else edited.switchedTo(design),
-            )
-        }
+        val state = _uiState.value
+        if (design == state.design) return
+        switchDesign(design, if (state.overrides.isEmpty() && state.previewOverrides == null) null else state.overrides.switchedTo(design))
+    }
+
+    internal fun onThemeSelected(theme: CardTheme) {
+        val state = _uiState.value
+        if (theme.design == state.design) return editOverrides { it.withTheme(theme) }
+        if (state.isSavingDesign) return
+        switchDesign(theme.design, state.overrides.withTheme(theme))
+    }
+
+    fun onShuffle() = editOverrides { it.shuffled(_uiState.value.design) }
+
+    private fun switchDesign(design: String, overrides: CardOverrides?) {
+        _uiState.update { it.copy(previewDesign = design, previewOverrides = overrides) }
         designSwitchJob?.cancel()
         designSwitchJob = viewModelScope.launch {
             coverOutgoingDesign()
