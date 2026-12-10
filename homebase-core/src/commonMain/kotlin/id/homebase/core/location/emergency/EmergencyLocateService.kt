@@ -155,7 +155,7 @@ class EmergencyLocateService(
                                 peer, driveId, fileId, LOCATION_POINTS_PAYLOAD_KEY,
                             ) ?: return@withPermit null
                             LocationTrackCodec.decodePayload(payload.bytes.decodeToString())
-                                ?.let { full -> fileId to full.withBattery(header.battery, header.batteryLast) }
+                                ?.let { full -> fileId to full.withBatteryOf(header) }
                         }.onFailure { e ->
                             logger.w(throwable = e) { "payload upgrade failed file=$fileId — keeping header trace" }
                         }.getOrNull()

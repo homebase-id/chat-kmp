@@ -78,15 +78,16 @@ data class LocationTrackHour(
     val points: List<BufferedLocationPoint>,
     /** Raw captured count for the hour; > points.size when the header trace was thinned. */
     val fullCount: Int,
-    /** Battery % at the hour's first point (header only); null for payload/older files. */
+    /** Battery % at the hour's first point; null when the file didn't record it. */
     val battery: Int? = null,
-    /** Battery % at the hour's last stored point (header only); null for payload/older files. */
+    /** Battery % at the hour's last stored point; null when the file didn't record it. */
     val batteryLast: Int? = null,
 ) {
     /** True when a full-resolution payload rides alongside the header trace. */
     val hasOverflowPayload: Boolean get() = fullCount > points.size
 
-    val lastPoint: BufferedLocationPoint? get() = points.maxByOrNull { it.t }
+    // Points are in time order; header times are whole seconds, so the last two can tie on t.
+    val lastPoint: BufferedLocationPoint? get() = points.lastOrNull()
 
     /** The hour's battery readings, each also put on the point it was read at. */
     fun withBattery(first: Int?, last: Int?): LocationTrackHour {
@@ -96,6 +97,20 @@ data class LocationTrackHour(
             last?.let { pts[pts.lastIndex] = pts.last().copy(bat = it) }
         }
         return copy(battery = first, batteryLast = last, points = pts)
+    }
+
+    /**
+     * This payload hour with [header]'s battery readings, each only where this hour's end point is
+     * the one the header read it at: the file can change between the header and payload fetches.
+     */
+    fun withBatteryOf(header: LocationTrackHour): LocationTrackHour {
+        // A header point's t is its true time rounded down to a whole second after t0.
+        fun sameFix(p: BufferedLocationPoint?, h: BufferedLocationPoint?) =
+            p != null && h != null && p.t - h.t in 0 until 1000
+        return withBattery(
+            first = header.battery.takeIf { sameFix(points.firstOrNull(), header.points.firstOrNull()) },
+            last = header.batteryLast.takeIf { sameFix(points.lastOrNull(), header.points.lastOrNull()) },
+        )
     }
 }
 

@@ -37,7 +37,7 @@ fun LastSeenRow(lastFix: BufferedLocationPoint, modifier: Modifier = Modifier) {
         )
         lastFix.bat?.let { battery ->
             Text(
-                text = stringResource(MR.string.location_find_battery, "$battery%"),
+                text = stringResource(MR.string.location_find_battery, battery),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

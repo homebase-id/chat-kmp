@@ -267,4 +267,44 @@ class LocationTrackContentTest {
         assertEquals(4, upgraded.batteryLast)
         assertEquals(listOf(88, null, 4), upgraded.points.map { it.bat })
     }
+
+    private fun thinnedHour(points: List<BufferedLocationPoint>): LocationTrackHour {
+        val (json, stored) = LocationTrackCodec.encodeHeader(deviceId, hourStart, points)
+        assertTrue(stored.size < points.size)
+        return assertNotNull(LocationTrackCodec.decodeHeader(json))
+    }
+
+    private fun payloadHour(points: List<BufferedLocationPoint>) = assertNotNull(
+        LocationTrackCodec.decodePayload(LocationTrackCodec.encodePayload(deviceId, hourStart, points))
+    )
+
+    private val busyHour = (0 until 1200).map { i ->
+        point(i * 3_000L + 450, lat = 52.0 + i * 1e-4, lon = 13.0 + i * 1e-4, bat = 90 - i / 20)
+    }
+
+    @Test
+    fun payloadUpgradeCarriesTheHeaderBatteriesToTheSameEndPoints() {
+        val upgraded = payloadHour(busyHour).withBatteryOf(thinnedHour(busyHour))
+        assertEquals(busyHour.first().bat, upgraded.points.first().bat)
+        assertEquals(busyHour.last().bat, assertNotNull(upgraded.lastPoint).bat)
+        assertNull(upgraded.points[1].bat)
+    }
+
+    @Test
+    fun payloadUpgradeDropsBatLastWhenThePayloadEndsLater() {
+        // The owner's uploader rewrote the hour between the header and payload fetches.
+        val later = busyHour + point(1200 * 3_000L + 450, lat = 52.2, bat = 3)
+        val upgraded = payloadHour(later.map { it.copy(bat = null) }).withBatteryOf(thinnedHour(busyHour))
+        assertEquals(busyHour.first().bat, upgraded.points.first().bat)
+        assertNull(assertNotNull(upgraded.lastPoint).bat)
+    }
+
+    @Test
+    fun lastPointIsTheOneCarryingBatLastWhenTheLastTwoShareASecond() {
+        val points = listOf(point(0, bat = 50), point(61_100, bat = 13), point(61_950, lat = 52.4, bat = 12))
+        val (json, _) = LocationTrackCodec.encodeHeader(deviceId, hourStart, points)
+        val decoded = assertNotNull(LocationTrackCodec.decodeHeader(json))
+        assertEquals(decoded.points[1].t, decoded.points[2].t)
+        assertEquals(12, assertNotNull(decoded.lastPoint).bat)
+    }
 }

@@ -44,6 +44,13 @@ class LocationHistoryViewModel(
     val uiState: StateFlow<LocationHistoryUiState> = _uiState.asStateFlow()
 
     init {
+        if (peerDomain != null) {
+            viewModelScope.launch {
+                emergencyLocateStore.results.collect { results ->
+                    _uiState.update { it.copy(peerLastFix = results[peerDomain]?.lastFix) }
+                }
+            }
+        }
         viewModelScope.launch {
             locationPreferences.mapProvider.collect { provider ->
                 _uiState.update {
