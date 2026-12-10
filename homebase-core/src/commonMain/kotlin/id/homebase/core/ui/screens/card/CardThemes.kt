@@ -20,7 +20,7 @@ import id.homebase.resources.profile_card_theme_velvet
 import kotlin.random.Random
 import org.jetbrains.compose.resources.StringResource
 
-// Applying one keeps the card's fields and section order.
+// Applying one keeps the card's fields, socials and section order.
 internal data class CardTheme(val id: String, val label: StringResource, val design: String, val overrides: CardOverrides)
 
 private fun theme(
@@ -103,7 +103,7 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme(
         "scrapbook", MR.string.profile_card_theme_scrapbook, CardDesign.COLLAGE,
         scheme(CardDesign.COLLAGE, "kraft", accent = "#6B2A14"), "caveat" to "montserrat",
-        "speckle", CardBackdrop(strength = "bold"), CardButtons("solid", "slight", "hard"),
+        buttons = CardButtons("solid", "slight", "hard"),
     ),
     theme(
         "seaside", MR.string.profile_card_theme_seaside, CardDesign.COLLAGE,
@@ -134,7 +134,9 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
 )
 
 internal fun CardOverrides.withTheme(theme: CardTheme): CardOverrides =
-    theme.overrides.copy(fields = fields).let { if (blocks == null) it else it.withBlockOrder(blockOrder()) }.prunedFor(theme.design)
+    theme.overrides.copy(fields = fields, socials = socials).let { if (blocks == null) it else it.withBlockOrder(blockOrder()) }.prunedFor(theme.design)
+
+internal val CardTheme.needsPhoto: Boolean get() = overrides.background == CardBackgrounds.PHOTO || overrides.header?.layout == CardHeaders.HERO
 
 internal fun CardOverrides.isTheme(theme: CardTheme, design: String): Boolean = design == theme.design && withTheme(theme) == this
 
@@ -173,8 +175,9 @@ private val SHUFFLE_STRENGTHS = CardBackgrounds.STRENGTHS - "bold"
 internal fun CardOverrides.shuffled(design: String, random: Random = Random): CardOverrides {
     val spec = CardDesignSpecs.of(design) ?: return this
     fun has(option: CardOption) = option in spec.options
-    // A photo backdrop is left out: the card may have no photo to show.
-    val backgrounds = CardBackgrounds.variantsFor(design) - CardBackgrounds.PHOTO
+    // A photo backdrop and a hero are left out: the card may have no photo to show.
+    // A preset's own art (Collage's speckle) isn't a value the web accepts back.
+    val backgrounds = CardBackgrounds.variantsFor(design).filter { CardBackgrounds.known(it) != null } - CardBackgrounds.PHOTO
     repeat(SHUFFLE_TRIES) {
         var next = CardOverrides(fields = fields, socials = socials, blocks = blocks)
         if (has(CardOption.COLOURS)) {
@@ -199,7 +202,7 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random): Ca
         val (display, text) = FONT_PAIRS.random(random)
         next = next.with(CardOption.DISPLAY_FONT, display).with(CardOption.TEXT_FONT, text)
         if (has(CardOption.PORTRAIT_SHAPE)) next = next.with(CardOption.PORTRAIT_SHAPE, CardDesignSpecs.PORTRAIT_SHAPES.random(random))
-        if (has(CardOption.HEADER_LAYOUT)) next = next.with(CardOption.HEADER_LAYOUT, CardHeaders.LAYOUTS.random(random))
+        if (has(CardOption.HEADER_LAYOUT)) next = next.with(CardOption.HEADER_LAYOUT, (CardHeaders.LAYOUTS - CardHeaders.HERO).random(random))
         if (has(CardOption.BLOCK_STYLE)) next = next.with(CardOption.BLOCK_STYLE, CardDesignSpecs.BUTTON_PRESENTATIONS.random(random), spec.presetOrder, design)
         next = next.with(CardOption.BUTTON_FILL, CardDesignSpecs.BUTTON_FILLS.random(random))
             .with(CardOption.BUTTON_CORNERS, CardDesignSpecs.BUTTON_CORNERS.random(random))

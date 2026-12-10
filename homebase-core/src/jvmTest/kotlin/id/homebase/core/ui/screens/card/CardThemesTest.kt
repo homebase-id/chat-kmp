@@ -10,6 +10,7 @@ class CardThemesTest {
     fun everyThemeSurvivesPruningAndReads() {
         for (theme in CARD_THEMES) {
             assertEquals(theme.overrides, theme.overrides.prunedFor(theme.design), theme.id)
+            assertEquals(theme.overrides, CardOverrides.fromJson(theme.overrides.toJson()), theme.id)
             assertTrue(theme.overrides.isReadable(theme.design), theme.id)
         }
     }
@@ -29,6 +30,7 @@ class CardThemesTest {
         for (theme in CARD_THEMES) {
             val themed = card.withTheme(theme)
             assertEquals(card.fields, themed.fields, theme.id)
+            assertEquals(card.socials, themed.socials, theme.id)
             assertEquals(card.prunedFor(theme.design).blockOrder(), themed.blockOrder(), theme.id)
             assertTrue(themed.isTheme(theme, theme.design), theme.id)
             assertTrue(CARD_THEMES.none { it != theme && themed.isTheme(it, theme.design) }, theme.id)
@@ -51,6 +53,8 @@ class CardThemesTest {
                 val shuffled = card.prunedFor(design).shuffled(design, random)
                 assertTrue(shuffled.isReadable(design), "$design $shuffled")
                 assertEquals(shuffled, shuffled.prunedFor(design), design)
+                assertEquals(shuffled, CardOverrides.fromJson(shuffled.toJson()), design)
+                assertTrue(shuffled.header?.layout != CardHeaders.HERO, design)
                 assertEquals(card.fields, shuffled.fields)
                 assertTrue(shuffled != card.prunedFor(design), design)
             }

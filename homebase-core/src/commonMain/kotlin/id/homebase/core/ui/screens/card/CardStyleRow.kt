@@ -118,6 +118,7 @@ internal fun CardThemeRow(
     overrides: CardOverrides,
     enabled: Boolean,
     designsEnabled: Boolean,
+    hasPhoto: Boolean,
     onTheme: (CardTheme) -> Unit,
     onShuffle: () -> Unit,
 ) {
@@ -143,7 +144,7 @@ internal fun CardThemeRow(
                 label = labels[i],
                 labelStyle = labelStyle,
                 selected = theme.id == selected,
-                enabled = enabled && (designsEnabled || theme.design == design),
+                enabled = enabled && (designsEnabled || theme.design == design) && (hasPhoto || !theme.needsPhoto),
                 width = widths[i + 1],
                 onClick = { onTheme(theme) },
             ) { StyleThumbnail(tiles[i], theme.design, it) }
@@ -151,13 +152,14 @@ internal fun CardThemeRow(
     }
 }
 
-// A photo backdrop draws under its own dark palette (odin-js overrides.ts PHOTO_PALETTE).
+// A photo backdrop draws under its own dark palette (odin-js overrides.ts PHOTO_PALETTE); a gradient shows its first stop.
 private fun CardTheme.tile(): ResolvedCardStyle {
     val photo = overrides.background == CardBackgrounds.PHOTO
     val colours = overrides.pickedColours(design)
+    val gradient = overrides.backdrop?.from?.takeIf { overrides.background == CardBackgrounds.GRADIENT }
     return ResolvedCardStyle(
         id = id,
-        ground = if (photo) "#141414" else colours.ground!!,
+        ground = if (photo) "#141414" else gradient ?: colours.ground!!,
         ink = if (photo) "#FFFFFF" else colours.ink!!,
         accent = overrides.valueOf(CardOption.ACCENT),
         portrait = overrides.valueOf(CardOption.PORTRAIT_SHAPE),

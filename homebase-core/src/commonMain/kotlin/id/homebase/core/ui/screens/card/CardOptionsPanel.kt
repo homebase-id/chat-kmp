@@ -315,6 +315,7 @@ internal fun CardOptionsPanel(
     height: Dp,
     onTheme: (CardTheme) -> Unit,
     onShuffle: () -> Unit,
+    hasPhoto: Boolean,
     modifier: Modifier = Modifier,
     images: Map<String, HomebaseImageData> = emptyMap(),
     onBackdrop: (String, CardBackdrop) -> Unit = { _, _ -> },
@@ -331,7 +332,8 @@ internal fun CardOptionsPanel(
         val groups = grouped + (shown - grouped.flatten().toSet()).map { listOf(it) }
         listOf(DESIGN_TOOL, THEMES_TOOL) + listOfNotNull(PALETTE_TOOL.takeIf { palette }) + groups.map { group -> group.first().let { PanelTool(it.name, optionIcon(it), toolLabel(it), optionLabel(it), group) } }
     }
-    var picked by rememberSaveable(design) { mutableStateOf(tools.firstOrNull()?.key.orEmpty()) }
+    // Not keyed on the design: a theme switches it from the Themes tab, which then stays open.
+    var picked by rememberSaveable { mutableStateOf(tools.firstOrNull()?.key.orEmpty()) }
     var pickingColours by rememberSaveable(design) { mutableStateOf(false) }
     // Wider than a phone, a dialog would cover the card being coloured.
     val pickInPanel = adaptiveSheetIsWide()
@@ -359,7 +361,7 @@ internal fun CardOptionsPanel(
                 val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
                 val rowsScroll = rememberScrollState()
                 if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, modifier = Modifier.fillMaxSize())
-                else if (shown == THEMES_TOOL.key) CardThemeRow(design, overrides, enabled, designsEnabled, onTheme, onShuffle)
+                else if (shown == THEMES_TOOL.key) CardThemeRow(design, overrides, enabled, designsEnabled, hasPhoto, onTheme, onShuffle)
                 else if (group.isEmpty()) CardStyleRow(styles, overrides, design, enabled, onStyle, custom = custom, onCustom = { pickingColours = true })
                 // Large text can outgrow the panel with the button rows shown; they scroll rather than squash.
                 else Column(
