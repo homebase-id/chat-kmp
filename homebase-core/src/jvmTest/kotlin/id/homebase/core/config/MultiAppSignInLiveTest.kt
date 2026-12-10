@@ -9,7 +9,6 @@ import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.EccKeySize
 import id.homebase.api.crypto.generateEccKeyPair
 import id.homebase.api.crypto.publicKeyToJwkBase64Url
-import id.homebase.api.decodeUrl
 import id.homebase.api.generateUuidBytes
 import id.homebase.api.generateUuidString
 import id.homebase.api.youauth.AppAuthorizationParams
@@ -19,22 +18,20 @@ import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.api.youauth.YouAuthProvider
 import id.homebase.api.youauth.YouAuthorizationParams
 import id.homebase.core.filesync.FilesyncProtocol
+import id.homebase.core.ui.screens.filesync.MemoryStore
+import io.ktor.http.Url
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.io.encoding.Base64
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 
 /**
- * One real sign-in against a dev server that knows `also_apps` (odin-core #2306): the request the app sends, the owner's
- * consent in a browser, and each app's token opened and used as that app. Set ALSO_APPS_IDENTITY to the identity and
- * ALSO_APPS_URL_FILE to where the authorize URL goes; then open that URL, sign in and press Log in.
+ * One real sign-in: the request the app sends, the owner's consent in a browser, and each app's token used as that app.
+ * Set ALSO_APPS_IDENTITY and ALSO_APPS_URL_FILE, open the URL written there, sign in and press Login.
  */
 class MultiAppSignInLiveTest {
 
@@ -69,28 +66,27 @@ class MultiAppSignInLiveTest {
             urlFile.writeText("https://$identity/api/v2/youauth/authorize?" + request.toQueryString())
             println("authorize URL written to $urlFile")
 
-            val url = withTimeout(10.minutes) { callback.await() }
-            val params = url.substringAfter("?").split("&").associate { it.substringBefore("=") to decodeUrl(it.substringAfter("=", "")) }
+            val url = withTimeout(20.minutes) { callback.await() }
+            val params = Url(url).parameters
             val http = HttpClientProvider.create()
             val result = YouAuthProvider(http, identity).finalizeAuthentication(
                 identity, keyPair, password, checkNotNull(params["public_key"]), checkNotNull(params["salt"]),
             )
             val chat = CredentialsManager().apply {
-                setActiveCredentials(ApiCredentials.create(identity, result.clientAuthToken, SecureByteArray(Base64.decode(result.sharedSecret))))
+                setActiveCredentials(ApiCredentials.create(identity, result.clientAuthToken, SecureByteArray(result.sharedSecret)))
             }
             val chatDrives = SecurityContextProvider(http, chat).readSecurityContext().permissionContext.permissionGroups.flatMap { it.driveGrants.orEmpty() }.size
             println("chat: token works, app key ${result.zkAppKey?.size} bytes, $chatDrives drive grants")
             assertTrue(chatDrives > 0, "chat's token reaches no drive")
             if (apps.isEmpty()) {
-                assertNull(result.apps, "a sign-in naming no other apps got answers for some")
+                assertEquals(emptyList(), result.apps, "a sign-in naming no other apps got answers for some")
                 return@runBlocking println("no other apps asked, none answered")
             }
 
-            val answers = assertNotNull(result.apps, "the server answered no apps")
-            assertEquals(apps, answers.map { it.clientId })
-            answers.forEach { answer ->
+            assertEquals(apps, result.apps.map { it.clientId }, "the server's answers")
+            result.apps.forEach { answer ->
                 val signIn = answer.result ?: return@forEach println("${answer.clientId}: ${answer.error}")
-                val session = AppSession(answer.clientId).also { it.store = InMemory() }
+                val session = AppSession(answer.clientId).also { it.store = MemoryStore() }
                 session.save(signIn)
                 val context = SecurityContextProvider(http, session.credentials).readSecurityContext()
                 val drives = context.permissionContext.permissionGroups.flatMap { it.driveGrants.orEmpty() }.map { it.permissionedDrive.drive.alias }
@@ -101,12 +97,5 @@ class MultiAppSignInLiveTest {
         } finally {
             LocalCallbackServer.stop()
         }
-    }
-
-    private class InMemory : AppSession.Store {
-        private val stored = mutableMapOf<String, String>()
-        override fun get(key: String) = stored[key]
-        override fun put(key: String, value: String) { stored[key] = value }
-        override fun remove(key: String) { stored.remove(key) }
     }
 }

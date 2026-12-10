@@ -12,8 +12,8 @@ data class YouAuthTokenResponse(
         val base64ClientAuthTokenIv: Base64Bytes,
         /** `seal` of the app's zero-knowledge key to the authorize request's public key; only when asked for. */
         val zkAppKey: Base64Bytes? = null,
-        /** One entry per app named in `also_apps`, in the order asked; null from a server that doesn't know them. */
-        val apps: List<YouAuthAppTokenResponse>? = null,
+        /** One entry per app named in `also_apps`, in the order asked; none from a server that doesn't know them. */
+        val apps: List<YouAuthAppTokenResponse> = emptyList(),
 )
 
 /** An `also_apps` app's token, locked as the sign-in's own is, or [error] instead. */

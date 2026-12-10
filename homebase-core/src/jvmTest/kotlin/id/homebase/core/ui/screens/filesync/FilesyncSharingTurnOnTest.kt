@@ -83,7 +83,7 @@ class FilesyncSharingTurnOnTest {
     private val sharing = filesyncSharing(http, appCredentials)
 
     @BeforeTest
-    fun keepTheSignInInMemory() = keepFilesyncSignInInMemory()
+    fun keepTheSignInInMemory() { keepFilesyncSignInInMemory() }
 
     @AfterTest
     fun signOut() {
@@ -105,7 +105,7 @@ class FilesyncSharingTurnOnTest {
     private fun opened() = events.tryReceive().getOrNull()
 
     private suspend fun signInToFilesync() =
-        FilesyncSession.use(ApiCredentials.create(frodo, "filesync-token", SecureByteArray(ByteArray(16) { 2 })), ByteArray(16) { 3 })
+        FilesyncSession.session.use(ApiCredentials.create(frodo, "filesync-token", SecureByteArray(ByteArray(16) { 2 })), ByteArray(16) { 3 })
 
     private suspend fun theSignInWindowReturns() {
         signInToFilesync()
@@ -221,7 +221,7 @@ class FilesyncSharingTurnOnTest {
         steps.refused = true
         controller.resumed()
         withContext(Dispatchers.Default) { withTimeout(10.seconds) { while (state.needsPermission) delay(10.milliseconds) } }
-        assertFalse(FilesyncSession.signedIn.value)
+        assertFalse(FilesyncSession.session.signedIn.value)
 
         steps.refused = false
         val reads = steps.reads

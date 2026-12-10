@@ -34,17 +34,4 @@ data class YouAuthorizationParams(
         if (alsoApps.isNotEmpty()) params.add("also_apps=${encodeUrl(alsoApps.joinToString(","))}")
         return params.joinToString("&")
     }
-
-    /** Convert to a map for JSON serialization. */
-    fun toMap(): Map<String, String> = buildMap {
-        put("client_id", clientId)
-        put("client_type", clientType.name)
-        put("client_info", clientInfo)
-        put("public_key", publicKey)
-        put("permission_request", permissionRequest)
-        put("state", state)
-        put("redirect_uri", redirectUri)
-        if (zkAppKey) put("zk_app_key", "1")
-        if (alsoApps.isNotEmpty()) put("also_apps", alsoApps.joinToString(","))
-    }
 }

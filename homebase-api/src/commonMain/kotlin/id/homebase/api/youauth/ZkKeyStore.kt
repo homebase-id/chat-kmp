@@ -4,7 +4,8 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.FileDecryptionException
 import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.crypto.ZkLock
-import id.homebase.api.storage.SecureStorage
+import id.homebase.api.storage.KeyValueStore
+import id.homebase.api.storage.SecureKeyValueStore
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,19 +35,7 @@ object ZkKeyStore {
     // Files locked one after another while the network fails share one failure, not a timeout each.
     private val FAILED_READ_HOLD = 10.seconds
 
-    interface Storage {
-        fun get(key: String): String?
-        fun put(key: String, value: String)
-        fun remove(key: String)
-    }
-
-    private object Secure : Storage {
-        override fun get(key: String) = SecureStorage.get(key)
-        override fun put(key: String, value: String) = SecureStorage.put(key, value)
-        override fun remove(key: String) = SecureStorage.remove(key)
-    }
-
-    @Volatile var storage: Storage = Secure
+    @Volatile var storage: KeyValueStore = SecureKeyValueStore
         set(value) {
             field = value
             drives = null

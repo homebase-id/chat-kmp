@@ -66,11 +66,11 @@ class FilesyncSharingSetup(
             appName = filesyncAppRegistration.name,
             // The recipients circle can grant on the drive only what Filesync holds there.
             drives = filesyncAppRegistration.drives,
-            permissions = FilesyncSession.sharingPermissions,
+            permissions = filesyncAppRegistration.permissions,
             returnUrl = ::returnUrl,
             requester = REQUESTER,
         )
-        return PermissionExtensionManager(SecurityContextProvider(httpClient, FilesyncSession.credentials), identity.domainName).getMissingPermissions(config)
+        return PermissionExtensionManager(SecurityContextProvider(httpClient, FilesyncSession.session.credentials), identity.domainName).getMissingPermissions(config)
     }
 
     companion object {
@@ -158,7 +158,7 @@ internal class FilesyncSharingController(
         update { it.copy(turningOn = true, pageFailed = false) }
         pageFollowsPress = true
         // Signed in or out meanwhile, the kept page is the wrong one: the press works out the right one.
-        if (FilesyncSession.signedIn.value) blockedSignIn = null else forgetBlockedOwnerPage()
+        if (FilesyncSession.session.signedIn.value) blockedSignIn = null else forgetBlockedOwnerPage()
         // Handed out once: a page that opened is no longer one that didn't.
         blockedSignIn?.let { url ->
             blockedSignIn = null
@@ -171,7 +171,7 @@ internal class FilesyncSharingController(
             return FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, build())
         }
         scope.launch {
-            if (FilesyncSession.signedIn.value) {
+            if (FilesyncSession.session.signedIn.value) {
                 finishTurningOn()
                 return@launch
             }

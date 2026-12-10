@@ -8,7 +8,7 @@ import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.file.FileOperationsProvider
-import id.homebase.api.youauth.AppSession
+import id.homebase.api.storage.KeyValueStore
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.forms.InputProvider
@@ -43,15 +43,15 @@ internal fun filesyncSharing(http: HttpClient, credentials: CredentialsManager, 
         upload,
     )
 
-// Never the machine's real secure storage: a dev app's Filesync sign-in lives there.
-internal fun keepFilesyncSignInInMemory() {
-    val stored = mutableMapOf<String, String>()
-    FilesyncSession.store = object : AppSession.Store {
-        override fun get(key: String) = stored[key]
-        override fun put(key: String, value: String) { stored[key] = value }
-        override fun remove(key: String) { stored.remove(key) }
-    }
+internal class MemoryStore(val values: MutableMap<String, String> = mutableMapOf()) : KeyValueStore {
+    override fun get(key: String) = values[key]
+    override fun put(key: String, value: String) { values[key] = value }
+    override fun remove(key: String) { values.remove(key) }
 }
+
+// Never the machine's real secure storage: a dev app's Filesync sign-in lives there.
+internal fun keepFilesyncSignInInMemory(): MutableMap<String, String> =
+    MemoryStore().also { FilesyncSession.session.store = it }.values
 
 internal object NoFiles : FileOperationsProvider {
     override fun getCacheDirectory() = ""

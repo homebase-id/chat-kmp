@@ -192,10 +192,10 @@ class FilesyncSharing(
     private val query: DriveQueryProvider,
     private val uploads: DriveUploadProvider,
 ) {
-    private val asFilesync = ConnectionNetworkProvider(httpClient, FilesyncSession.credentials)
-    private val filesyncKeys = CircleShareKeyProvider(httpClient, FilesyncSession.credentials)
-    private val filesyncShares = DriveShareProvider(httpClient, FilesyncSession.credentials)
-    private val filesyncQuery = DriveQueryProvider(httpClient, FilesyncSession.credentials)
+    private val asFilesync = ConnectionNetworkProvider(httpClient, FilesyncSession.session.credentials)
+    private val filesyncKeys = CircleShareKeyProvider(httpClient, FilesyncSession.session.credentials)
+    private val filesyncShares = DriveShareProvider(httpClient, FilesyncSession.session.credentials)
+    private val filesyncQuery = DriveQueryProvider(httpClient, FilesyncSession.session.credentials)
     private val ownFiles = DriveFileHttpProvider(httpClient, appCredentials)
 
     private class OwnCircleKey(val locked: ByteArray, val key: ByteArray)
@@ -211,7 +211,7 @@ class FilesyncSharing(
      * app's or a peer's. Whether it did.
      */
     suspend fun signOutIfRefused(e: Throwable?): Boolean {
-        if (e !is UnauthorizedException || !FilesyncSession.signedIn.value) return false
+        if (e !is UnauthorizedException || !FilesyncSession.session.signedIn.value) return false
         try {
             asFilesync.getCirclesWithMembers()
             return false
@@ -508,7 +508,7 @@ class FilesyncSharing(
      * is shared with the same person.
      */
     suspend fun planMove(nodes: List<FilesyncNode>, into: Uuid, tree: suspend (FilesyncNode) -> Map<Uuid, FilesyncHandle>): FilesyncMoveSharing {
-        if (!FilesyncSession.signedIn.value) return FilesyncMoveSharing.None
+        if (!FilesyncSession.session.signedIn.value) return FilesyncMoveSharing.None
         val folders = liveShares(nodes.mapTo(HashSet()) { it.parentId } + into)
         // Neither folder shares anything: the move changes no one's access, and big folders aren't walked for it.
         if (folders.isEmpty()) return FilesyncMoveSharing.None
@@ -961,7 +961,7 @@ class FilesyncSharing(
 
     private suspend fun ownCircleKey(circleId: Uuid): OwnCircleKey = keys.withLock {
         ownKeys[circleId]?.let { return@withLock it }
-        val appKey = FilesyncSession.appKey ?: throw FilesyncSharingException.NotSignedIn()
+        val appKey = FilesyncSession.session.appKey ?: throw FilesyncSharingException.NotSignedIn()
         val locked = filesyncKeys.getShareKey(circleId) ?: try {
             ShareKeys.lockCircleKey(appKey, ShareKeys.newCircleKey(), circleId).also { filesyncKeys.setShareKey(circleId, it) }
         } catch (e: ClientException) {
@@ -1041,7 +1041,7 @@ class FilesyncSharing(
     }
 
     private fun requireSignedIn() {
-        if (!FilesyncSession.signedIn.value) throw FilesyncSharingException.NotSignedIn()
+        if (!FilesyncSession.session.signedIn.value) throw FilesyncSharingException.NotSignedIn()
     }
 
     private fun ShareRow.access(): FilesyncAccess? = when {

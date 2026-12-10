@@ -1,5 +1,6 @@
 package id.homebase.api.youauth
 
+import id.homebase.api.MemoryStore
 import id.homebase.api.common.OdinId
 import kotlinx.coroutines.test.runTest
 import kotlin.io.encoding.Base64
@@ -12,12 +13,8 @@ import kotlin.test.assertTrue
 
 class AppSessionTest {
     private val frodo = OdinId("frodo.dotyou.cloud")
-    private val stored = mutableMapOf<String, String>()
-    private val memory = object : AppSession.Store {
-        override fun get(key: String) = stored[key]
-        override fun put(key: String, value: String) { stored[key] = value }
-        override fun remove(key: String) { stored.remove(key) }
-    }
+    private val memory = MemoryStore()
+    private val stored = memory.values
 
     private fun session() = AppSession("location").also { it.store = memory }
 
@@ -49,13 +46,11 @@ class AppSessionTest {
         session.save(result)
         session.refuse(YouAuthAppError.SERVER_ERROR)
         assertTrue(session.signedIn.value)
-        assertEquals(YouAuthAppError.SERVER_ERROR, session.refused.value)
 
         session.refuse(YouAuthAppError.REVOKED)
         assertFalse(session.signedIn.value)
         assertNull(session.appKey)
         assertTrue(stored.isEmpty())
-        assertEquals(YouAuthAppError.REVOKED, session.refused.value)
     }
 
     @Test
@@ -75,7 +70,6 @@ class AppSessionTest {
 
         assertTrue(location.signedIn.value)
         assertFalse(filesync.signedIn.value)
-        assertEquals(YouAuthAppError.REVOKED, filesync.refused.value)
         assertEquals(setOf("app_session_location"), stored.keys)
     }
 

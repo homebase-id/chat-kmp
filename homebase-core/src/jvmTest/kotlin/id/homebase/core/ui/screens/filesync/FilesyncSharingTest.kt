@@ -296,12 +296,12 @@ class FilesyncSharingTest {
     private val sharing = filesyncSharing(http, appCredentials, upload)
 
     @BeforeTest
-    fun keepTheSignInInMemory() = keepFilesyncSignInInMemory()
+    fun keepTheSignInInMemory() { keepFilesyncSignInInMemory() }
 
     @BeforeTest
     fun signIn() = runBlocking {
         appCredentials.setActiveCredentials(ApiCredentials.create(frodo, "app-token", SecureByteArray(appSecret)))
-        FilesyncSession.use(ApiCredentials.create(frodo, "filesync-token", SecureByteArray(filesyncSecret)), filesyncAppKey)
+        FilesyncSession.session.use(ApiCredentials.create(frodo, "filesync-token", SecureByteArray(filesyncSecret)), filesyncAppKey)
     }
 
     @AfterTest
@@ -787,11 +787,11 @@ class FilesyncSharingTest {
     @Test
     fun aRefusalOfTheAppsOwnTokenLeavesFilesyncSignedIn() = runTest {
         assertEquals(false, sharing.signOutIfRefused(UnauthorizedException()))
-        assertTrue(FilesyncSession.signedIn.value)
+        assertTrue(FilesyncSession.session.signedIn.value)
 
         filesyncRefused = true
         assertEquals(true, sharing.signOutIfRefused(UnauthorizedException()))
-        assertEquals(false, FilesyncSession.signedIn.value)
+        assertEquals(false, FilesyncSession.session.signedIn.value)
     }
 
     @Test
@@ -1059,11 +1059,7 @@ class FilesyncSharingTest {
     @Test
     fun aFileAddedToAFolderSharedWithUsIsLockedForEachOfOurCirclesOnItBoundToTheGlobalTransitIdWePicked() = runTest {
         val stored = mutableMapOf("zk_drive_write_only_keys" to """{"${FilesyncProtocol.DriveAlias}":"${Base64.encode(samsPrivateKey)}"}""")
-        ZkKeyStore.storage = object : ZkKeyStore.Storage {
-            override fun get(key: String) = stored[key]
-            override fun put(key: String, value: String) { stored[key] = value }
-            override fun remove(key: String) { stored.remove(key) }
-        }
+        ZkKeyStore.storage = MemoryStore(stored)
         try {
             val circleKeys = mapOf(samsCircle to ShareKeys.newCircleKey(), groupCircle to ShareKeys.newCircleKey())
             circleKeys.forEach { (circle, key) -> sealedForUs[circle] = ShareKeys.sealCircleKey(key, ShareKeys.pointOfJwk(samsJwk), circle, frodo) }
@@ -1101,7 +1097,7 @@ class FilesyncSharingTest {
         sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null)
 
         events.emit(BackendEvent.SessionEnded)
-        withContext(Dispatchers.Default) { withTimeout(5_000) { while (FilesyncSession.signedIn.value) delay(10) } }
+        withContext(Dispatchers.Default) { withTimeout(5_000) { while (FilesyncSession.session.signedIn.value) delay(10) } }
         signIn()
         sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null)
 

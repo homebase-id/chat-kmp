@@ -410,7 +410,7 @@ class YouAuthFlowManager(
 
             ShareAuthBridge.setAuthenticated(true, result.identity.domainName)
             NotificationExtensionStore.publishCredentials(apiCredentials)
-            result.apps?.let { keepAlsoApps(alsoApps, it) }
+            keepAlsoApps(alsoApps, result.apps)
             Logger.i(tag = TAG) { "Authentication completed successfully for ${result.identity}" }
             replaced?.let { _replacedSignIns.tryEmit(it) }
         } catch (e: Exception) {
@@ -579,7 +579,7 @@ internal suspend fun stepOrLog(name: String, step: suspend () -> Unit) {
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Logger.e(throwable = e, tag = "YouAuth") { "Logout step '$name' failed — continuing" }
+        Logger.e(throwable = e, tag = "YouAuth") { "Step '$name' failed — continuing" }
     }
 }
 
@@ -587,12 +587,8 @@ internal suspend fun stepOrLog(name: String, step: suspend () -> Unit) {
 internal suspend fun keepAlsoApps(sessions: List<AppSession>, answers: List<AppAuthResult>) {
     answers.forEach { answer ->
         val session = sessions.firstOrNull { it.clientId.equals(answer.clientId, ignoreCase = true) } ?: return@forEach
-        try {
+        stepOrLog("keep ${answer.clientId}'s sign-in") {
             answer.result?.let { session.save(it) } ?: session.refuse(answer.error ?: YouAuthAppError.SERVER_ERROR)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.e(throwable = e, tag = "YouAuth") { "${answer.clientId}'s sign-in wasn't kept" }
         }
     }
 }

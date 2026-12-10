@@ -161,11 +161,7 @@ class CollabFolderLiveTest {
     private suspend fun useKeys(drive: String? = null, writeOnly: String? = null) {
         val stored = mutableMapOf<String, String>()
         if (drive == null) writeOnly?.let { stored["zk_drive_write_only_keys"] = """{"${FilesyncProtocol.DriveAlias}":"$it"}""" }
-        ZkKeyStore.storage = object : ZkKeyStore.Storage {
-            override fun get(key: String) = stored[key]
-            override fun put(key: String, value: String) { stored[key] = value }
-            override fun remove(key: String) { stored.remove(key) }
-        }
+        ZkKeyStore.storage = MemoryStore(stored)
         keysSwapped = true
         val grant = drive?.let { grantOf(Base64.decode(it), writeOnly?.let(Base64::decode)) }
         grant?.let { ZkKeyStore.openDriveKeys(it) }

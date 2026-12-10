@@ -42,13 +42,13 @@ class YouAuthAlsoAppsTest {
     fun eachOtherAppGetsItsOwnTokenAndKeyOrItsOwnError() = runTest {
         val server = FakeTokenServer()
         val result = server.finalize(
-            app("filesync", token = "filesync-token", secret = ByteArray(16) { 7 }, appKey = ByteArray(16) { 9 }),
-            YouAuthAppTokenResponse(clientId = "location", error = YouAuthAppError.REVOKED),
-            app("photos", token = "photos-token", secret = ByteArray(16) { 1 }, appKey = null),
+            AppEntry("filesync", token = "filesync-token", secret = ByteArray(16) { 7 }, appKey = ByteArray(16) { 9 }),
+            AppEntry("location", error = YouAuthAppError.REVOKED),
+            AppEntry("photos", token = "photos-token", secret = ByteArray(16) { 1 }),
         )
 
         assertEquals("chat-token", Base64.decode(result.clientAuthToken).decodeToString())
-        val apps = assertNotNullList(result.apps)
+        val apps = result.apps
         assertEquals(listOf("filesync", "location", "photos"), apps.map { it.clientId })
 
         val filesync = apps[0].result!!
@@ -65,7 +65,7 @@ class YouAuthAlsoAppsTest {
 
     @Test
     fun aServerThatDoesntKnowOtherAppsAnswersNone() = runTest {
-        assertNull(FakeTokenServer().answer(apps = null).apps)
+        assertEquals(emptyList(), FakeTokenServer().finalize().apps)
     }
 
     private fun params(alsoApps: List<String> = emptyList()) = YouAuthorizationParams(
@@ -73,17 +73,11 @@ class YouAuthAlsoAppsTest {
         redirectUri = "homebase://cb", zkAppKey = true, alsoApps = alsoApps,
     )
 
-    private fun app(clientId: String, token: String, secret: ByteArray, appKey: ByteArray?) = AppEntry(clientId, token, secret, appKey)
-
-    private data class AppEntry(val clientId: String, val token: String, val secret: ByteArray, val appKey: ByteArray?)
-
-    private fun assertNotNullList(apps: List<AppAuthResult>?): List<AppAuthResult> = apps ?: error("no apps in the result")
+    private class AppEntry(val clientId: String, val token: String = "", val secret: ByteArray = ByteArray(0), val appKey: ByteArray? = null, val error: String? = null)
 
     /** The server's half of the token exchange: the same ECDH secret, each token locked with it, each key sealed to the sign-in. */
     private inner class FakeTokenServer {
-        suspend fun finalize(vararg apps: Any): AuthResult = answer(apps.toList())
-
-        suspend fun answer(apps: List<Any>?): AuthResult {
+        suspend fun finalize(vararg apps: AppEntry): AuthResult {
             val clientPassword = SecureByteArray(ByteArray(16) { 3 })
             val client = generateEccKeyPair(clientPassword, EccKeySize.P384, 1)
             val serverPassword = SecureByteArray(ByteArray(16) { 4 })
@@ -95,16 +89,11 @@ class YouAuthAlsoAppsTest {
             suspend fun lock(data: ByteArray, iv: Byte) = Base64Bytes(AesCbc.encrypt(data, exchanged, ByteArray(16) { iv })) to Base64Bytes(ByteArray(16) { iv })
             val (secretCipher, secretIv) = lock(ByteArray(16) { 2 }, 10)
             val (tokenCipher, tokenIv) = lock("chat-token".encodeToByteArray(), 11)
-            val entries = apps?.mapIndexed { i, entry ->
-                when (entry) {
-                    is YouAuthAppTokenResponse -> entry
-                    is AppEntry -> {
-                        val (sc, si) = lock(entry.secret, (20 + i).toByte())
-                        val (tc, ti) = lock(entry.token.encodeToByteArray(), (30 + i).toByte())
-                        YouAuthAppTokenResponse(entry.clientId, sc, si, tc, ti, entry.appKey?.let { Base64Bytes(ZkSeal.seal(it, clientPoint)) })
-                    }
-                    else -> error("not an app entry")
-                }
+            val entries = apps.mapIndexed { i, entry ->
+                if (entry.error != null) return@mapIndexed YouAuthAppTokenResponse(entry.clientId, error = entry.error)
+                val (sc, si) = lock(entry.secret, (20 + i).toByte())
+                val (tc, ti) = lock(entry.token.encodeToByteArray(), (30 + i).toByte())
+                YouAuthAppTokenResponse(entry.clientId, sc, si, tc, ti, entry.appKey?.let { Base64Bytes(ZkSeal.seal(it, clientPoint)) })
             }
             val body = OdinSystemSerializer.serialize(YouAuthTokenResponse(secretCipher, secretIv, tokenCipher, tokenIv, apps = entries))
             val http = HttpClient(MockEngine { respond(body, headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())) }) {

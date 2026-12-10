@@ -14,6 +14,7 @@ import id.homebase.api.crypto.performEcdhKeyAgreement
 import id.homebase.api.crypto.publicKeyFromJwkBase64Url
 import id.homebase.api.crypto.publicKeyToJwkBase64Url
 import id.homebase.api.device.deviceDisplayName
+import id.homebase.api.serialization.Base64Bytes
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -28,8 +29,7 @@ data class AuthResult(
     val sharedSecret: String,
     val identity: OdinId,
     val zkAppKey: ByteArray? = null,
-    /** The `also_apps` answers, in the order asked; null when the server sent none. */
-    val apps: List<AppAuthResult>? = null,
+    val apps: List<AppAuthResult> = emptyList(),
 )
 
 /** One `also_apps` app's sign-in: its [result], or the [error] (a [YouAuthAppError]) it got instead. */
@@ -142,28 +142,27 @@ class YouAuthProvider(
         val token =
             exchangeDigestForToken(Base64.encode(digest))
 
-        val sharedSecret =
-            AesCbc.decrypt(
-                token.base64SharedSecretCipher.bytes,
-                exchangedSecret.unsafeBytes,
-                token.base64SharedSecretIv.bytes
-            )
-
-        val clientAuthToken =
-            AesCbc.decrypt(
-                token.base64ClientAuthTokenCipher.bytes,
-                exchangedSecret.unsafeBytes,
-                token.base64ClientAuthTokenIv.bytes
-            )
-
-        return AuthResult(
-            clientAuthToken = Base64.encode(clientAuthToken),
-            sharedSecret = Base64.encode(sharedSecret),
-            identity = identity,
+        return openToken(
+            identity, exchangedSecret,
+            token.base64SharedSecretCipher, token.base64SharedSecretIv, token.base64ClientAuthTokenCipher, token.base64ClientAuthTokenIv,
             zkAppKey = token.zkAppKey?.let { openZkAppKey(it.bytes, keyPair, password) },
-            apps = token.apps?.map { openAppToken(it, identity, exchangedSecret, keyPair, password) },
-        )
+        ).copy(apps = token.apps.map { openAppToken(it, identity, exchangedSecret, keyPair, password) })
     }
+
+    private suspend fun openToken(
+        identity: OdinId,
+        exchangedSecret: SecureByteArray,
+        sharedSecretCipher: Base64Bytes,
+        sharedSecretIv: Base64Bytes,
+        tokenCipher: Base64Bytes,
+        tokenIv: Base64Bytes,
+        zkAppKey: ByteArray?,
+    ) = AuthResult(
+        clientAuthToken = Base64.encode(AesCbc.decrypt(tokenCipher.bytes, exchangedSecret.unsafeBytes, tokenIv.bytes)),
+        sharedSecret = Base64.encode(AesCbc.decrypt(sharedSecretCipher.bytes, exchangedSecret.unsafeBytes, sharedSecretIv.bytes)),
+        identity = identity,
+        zkAppKey = zkAppKey,
+    )
 
     // One app's failure stays its own: the sign-in and every other app go on.
     private suspend fun openAppToken(
@@ -175,11 +174,16 @@ class YouAuthProvider(
     ): AppAuthResult {
         app.error?.let { return AppAuthResult(app.clientId, error = it) }
         return try {
-            val sharedSecret = AesCbc.decrypt(app.base64SharedSecretCipher!!.bytes, exchangedSecret.unsafeBytes, app.base64SharedSecretIv!!.bytes)
-            val clientAuthToken = AesCbc.decrypt(app.base64ClientAuthTokenCipher!!.bytes, exchangedSecret.unsafeBytes, app.base64ClientAuthTokenIv!!.bytes)
             val zkAppKey = app.zkAppKey?.let { openZkAppKey(it.bytes, keyPair, password) }
                 ?: return AppAuthResult(app.clientId, error = YouAuthAppError.ZK_APP_KEY_MISSING)
-            AppAuthResult(app.clientId, AuthResult(Base64.encode(clientAuthToken), Base64.encode(sharedSecret), identity, zkAppKey))
+            AppAuthResult(
+                app.clientId,
+                openToken(
+                    identity, exchangedSecret,
+                    app.base64SharedSecretCipher!!, app.base64SharedSecretIv!!, app.base64ClientAuthTokenCipher!!, app.base64ClientAuthTokenIv!!,
+                    zkAppKey,
+                ),
+            )
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "${app.clientId}'s token didn't open" }
             AppAuthResult(app.clientId, error = YouAuthAppError.SERVER_ERROR)
