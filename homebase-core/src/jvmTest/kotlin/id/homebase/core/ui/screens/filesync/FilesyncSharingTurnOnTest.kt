@@ -145,6 +145,23 @@ class FilesyncSharingTurnOnTest {
     }
 
     @Test
+    fun aSignInAPressReplacedDoesNotFailTheOneThatReplacedIt() = runTest(UnconfinedTestDispatcher()) {
+        val controller = controller()
+        assertNull(controller.turnOn())
+        val first = steps.signedIn!!
+        events.tryReceive()
+        // Back without finishing, pressed again: a new sign-in starts, and the first is dropped.
+        controller.resumed()
+        assertNull(controller.turnOn())
+        events.tryReceive()
+
+        first(false)
+
+        assertNull(opened(), "no error for the sign-in the press replaced")
+        assertTrue(state.turningOn, "the new sign-in is still out")
+    }
+
+    @Test
     fun aGrantMadeWhileThePageWasBlockedTurnsSharingOnAtTheReturn() = runTest(UnconfinedTestDispatcher()) {
         val controller = controller()
         controller.signedInAndThePermissionPageBlocked()

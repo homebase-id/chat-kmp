@@ -97,6 +97,7 @@ internal class FilesyncSharingController(
 ) {
     private var awaitingOwner = false
     private var awaitingSignIn = false
+    private var signInAttempts = 0
     private var pageFollowsPress = false
     private var sentOwnerPage: (() -> String)? = null
     // A page that didn't open, kept until it answers: the next press opens it itself.
@@ -176,8 +177,11 @@ internal class FilesyncSharingController(
                 finishTurningOn()
                 return@launch
             }
+            val attempt = ++signInAttempts
             val url = guarded(onFailure = { failed(FilesyncError.SharingFailed, it) }) {
                 setup.signInUrl { ok ->
+                    // A press since started another sign-in: this one's answer is no longer the screen's.
+                    if (attempt != signInAttempts) return@signInUrl
                     awaitingSignIn = false
                     // Its answer is spent: a blocked one isn't opened again.
                     blockedSignIn = null

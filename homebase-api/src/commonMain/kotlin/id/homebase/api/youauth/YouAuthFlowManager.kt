@@ -401,6 +401,14 @@ class YouAuthFlowManager(
             credentialsManager.setActiveCredentials(apiCredentials)
             // Before Authenticated: what starts on it may already look for the other apps' sign-ins.
             keepAlsoApps(result.identity, alsoApps, result.apps, ::deleteClientLater)
+            // A sign-out while they were kept: they go as its own did.
+            if (authCodeFlowState.again && !signInAgainStillWanted(authCodeFlowState.identity, credentialsManager.getActiveCredentials())) {
+                alsoApps.forEach { app ->
+                    app.credentials.getActiveCredentials()?.let(::deleteClientLater)
+                    stepOrLog("forget ${app.clientId}") { app.forget() }
+                }
+                return
+            }
 
             // Update state
             _authState.value =
