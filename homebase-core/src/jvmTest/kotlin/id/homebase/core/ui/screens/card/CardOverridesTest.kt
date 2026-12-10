@@ -117,6 +117,8 @@ class CardOverridesTest {
         CardOption.TEXT_FONT -> "type.text"
         CardOption.PORTRAIT_SHAPE -> "portraits[].shape"
         CardOption.PORTRAIT_SIZE -> "portraits[].size"
+        CardOption.HEADER_LAYOUT -> "header.layout"
+        CardOption.HEADER_SOURCE -> "header.source"
         CardOption.SOCIALS_STYLE -> "socials"
         CardOption.BLOCK_ORDER -> "blocks[].kind"
         CardOption.BLOCK_STYLE -> "blocks[].presentation"
@@ -255,5 +257,37 @@ class CardOverridesTest {
         val reset = custom.with(CardOption.BLOCK_STYLE, "row", listOf("links", "moments", "chat"))
             .with(CardOption.BLOCK_STYLE, null, listOf("links", "moments", "chat"))
         assertEquals(listOf("chat", "moments", "links"), reset.blockOrder())
+    }
+
+    @Test
+    fun aHeaderIsWrittenWithItsSourceAndClassicIsNoHeaderAtAll() {
+        val hero = CardOverrides.EMPTY.with(CardOption.HEADER_LAYOUT, "hero")
+        assertEquals("""{"header":{"layout":"hero","source":"photo"}}""", cardJson.encodeToString(CardOverrides.serializer(), hero))
+        val cover = hero.with(CardOption.HEADER_SOURCE, CardHeaders.COVER)
+        assertEquals(CardHeader("banner", CardHeaders.COVER), cover.with(CardOption.HEADER_LAYOUT, "banner").header)
+        assertEquals(CardHeader("hero"), cover.with(CardOption.HEADER_SOURCE, null).header)
+        assertNull(cover.with(CardOption.HEADER_LAYOUT, CardHeaders.CLASSIC).header)
+        assertNull(cover.with(CardOption.HEADER_LAYOUT, null).header)
+        assertNull(CardOverrides.EMPTY.with(CardOption.HEADER_SOURCE, CardHeaders.COVER).header)
+    }
+
+    @Test
+    fun aHeaderTheWebWouldNotDrawIsReadAsClassic() {
+        fun read(json: String) = CardOverrides.fromJson(cardJson.parseToJsonElement(json).jsonObject).header
+        assertEquals(CardHeader("banner", CardHeaders.COVER), read("""{"header":{"layout":"banner","source":"header"}}"""))
+        assertEquals(CardHeader("hero"), read("""{"header":{"layout":"hero","source":"video"}}"""))
+        for (header in listOf(""""hero"""", """{"layout":"classic"}""", """{"layout":"split"}""", """{"source":"header"}""", """["hero"]""")) {
+            assertNull(read("""{"header":$header,"socials":"bar"}"""), header)
+        }
+    }
+
+    @Test
+    fun onlyLinksAndBoardKeepAHeader() {
+        val banner = CardOverrides(header = CardHeader("banner", CardHeaders.COVER))
+        for (design in CardDesign.all) {
+            val kept = design == CardDesign.LINKS || design == CardDesign.BOARD
+            assertEquals(banner.header.takeIf { kept }, banner.prunedFor(design).header, design)
+            assertEquals(banner.header.takeIf { kept }, banner.switchedTo(design).header, design)
+        }
     }
 }

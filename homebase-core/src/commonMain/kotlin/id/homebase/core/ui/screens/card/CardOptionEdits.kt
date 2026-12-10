@@ -9,6 +9,8 @@ fun CardOverrides.valueOf(option: CardOption): String? = when (option) {
     CardOption.TEXT_FONT -> type?.text
     CardOption.PORTRAIT_SHAPE -> portraits?.firstOrNull()?.shape
     CardOption.PORTRAIT_SIZE -> portraits?.firstOrNull()?.size
+    CardOption.HEADER_LAYOUT -> header?.layout
+    CardOption.HEADER_SOURCE -> header?.source
     CardOption.SOCIALS_STYLE -> socials
     CardOption.BLOCK_ORDER -> null
     CardOption.BLOCK_STYLE -> blocks?.map { it.presentation }?.distinct()?.singleOrNull()
@@ -43,6 +45,8 @@ fun CardOverrides.with(
     CardOption.TEXT_FONT -> copy(type = (type ?: CardTypeface()).copy(text = value).takeUnless { it == CardTypeface() })
     CardOption.PORTRAIT_SHAPE -> withPortrait { it.copy(shape = value) }
     CardOption.PORTRAIT_SIZE -> withPortrait { it.copy(size = value?.takeUnless { v -> v == CardDesignSpecs.DEFAULT_PORTRAIT_SIZE }) }
+    CardOption.HEADER_LAYOUT -> copy(header = value?.takeIf { it in CardHeaders.LAYOUTS && it != CardHeaders.CLASSIC }?.let { CardHeader(it, header?.source ?: CardHeaders.PHOTO) })
+    CardOption.HEADER_SOURCE -> copy(header = header?.copy(source = value?.takeIf { it in CardHeaders.SOURCES } ?: CardHeaders.PHOTO))
     CardOption.SOCIALS_STYLE -> copy(socials = value)
     CardOption.BLOCK_ORDER -> this
     CardOption.BLOCK_STYLE -> withBlockStyle(value, presetOrder)

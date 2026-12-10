@@ -2423,6 +2423,13 @@
     <string name="profile_card_size_small">Lille</string>
     <string name="profile_card_size_medium">Mellem</string>
     <string name="profile_card_size_large">Stor</string>
+    <string name="profile_card_option_header_layout">Layout for toppen</string>
+    <string name="profile_card_header_classic">Klassisk</string>
+    <string name="profile_card_header_hero">Stort foto</string>
+    <string name="profile_card_header_banner">Banner</string>
+    <string name="profile_card_option_header_source">Foto i toppen</string>
+    <string name="profile_card_header_source_photo">Profilbillede</string>
+    <string name="profile_card_header_source_cover">Forsidens coverbillede</string>
     <string name="profile_card_colours_midnight">Midnat</string>
     <string name="profile_card_colours_wine">Vin</string>
     <string name="profile_card_colours_pine">Fyr</string>

@@ -98,11 +98,11 @@ class ProfileCardOptionDefaultsTest {
 
     // The labels each open design's preset draws with, from odin-js cards/presets.ts.
     private val presetChips = mapOf(
-        CardDesign.BOARD to setOf("Ocean", "Medium", "Circle", "Boxed", "Bar", "Alternates", "Montserrat"),
+        CardDesign.BOARD to setOf("Ocean", "Medium", "Classic", "Circle", "Boxed", "Bar", "Alternates", "Montserrat"),
         CardDesign.DOSSIER to setOf("Onyx", "Medium", "Square", "Rows", "Handles", "Archivo Black", "Space Mono"),
         CardDesign.COLLAGE to setOf("Linen", "Medium", "Square", "Boxed", "Wordmarks", "Caveat", "Montserrat"),
         CardDesign.POSTER to setOf("Espresso", "Plain", "Icons", "Newsreader"),
-        CardDesign.LINKS to setOf("Frost", "Medium", "Circle", "Boxed", "Icons", "Montserrat"),
+        CardDesign.LINKS to setOf("Frost", "Medium", "Classic", "Circle", "Boxed", "Icons", "Montserrat"),
     )
 
     @Test
@@ -243,7 +243,11 @@ class ProfileCardOptionDefaultsTest {
                 val chips = onAllNodes(isToggle).fetchSemanticsNodes()
                 if (chips.isEmpty()) continue
                 rows++
-                val states = chips.map { it.config.getOrNull(SemanticsProperties.ToggleableState) }
+                var states = chips.map { it.config.getOrNull(SemanticsProperties.ToggleableState) }
+                if (tab == "Photo size" && CardOption.HEADER_LAYOUT in CardDesignSpecs.of(design)!!.options) {
+                    assertEquals(listOf(ToggleableState.On, ToggleableState.Off, ToggleableState.Off), states.take(3), "$design/$tab: classic is not the one selected layout")
+                    states = states.drop(3)
+                }
                 if (tab == "Photo size") {
                     assertEquals(listOf(ToggleableState.Off, ToggleableState.On, ToggleableState.Off), states.take(3), "$design/$tab: medium is not the one selected size")
                     assertEquals(ToggleableState.On, states[3], "$design/$tab: the shape row's first chip is not selected")
