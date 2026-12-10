@@ -693,7 +693,7 @@ class PhotoBackupRun(
 
                         override suspend fun invoke(transcode: suspend () -> HandOffResult): HandOffResult? {
                             giveWayIfBusy()
-                            return crashGuarded(row, uniqueId, transcode).also { clipHeld = it == null }
+                            return crashGuarded(row, uniqueId, isClip = true, transcode).also { clipHeld = it == null }
                         }
                     })
                     // Queued without its clip: a later resend tries the clip again.
@@ -706,34 +706,49 @@ class PhotoBackupRun(
     }
 
     // One at a time, so a process death points at the transcode that ran and no other. Null once earlier tries never ended.
-    private suspend fun <T : Any> crashGuarded(row: DeviceBackupAsset, uniqueId: Uuid, block: suspend () -> T): T? = videoPrepare.withLock {
-        coroutineScope {
-            val unfinished = ledger.unfinishedPrepares(uniqueId)
-            if (unfinished >= MAX_UNFINISHED_PREPARES) {
-                Logger.w(tag = TAG) { "asset ${row.deviceAssetId}: $unfinished prepares never ended" }
-                return@coroutineScope null
-            }
-            ledger.prepareStarting(uniqueId)
-            // Ended on cancel, not on return: a cancelled ffmpeg can take 30 s to stop, and the app being killed then is no crash.
-            val ended = launch(start = CoroutineStart.UNDISPATCHED) {
-                try {
-                    awaitCancellation()
-                } finally {
-                    withContext(NonCancellable) {
-                        try {
-                            ledger.prepareEnded(uniqueId)
-                        } catch (e: Exception) {
-                            Logger.w(tag = TAG, throwable = e) { "couldn't clear the prepare count of ${row.deviceAssetId}" }
+    private suspend fun <T : Any> crashGuarded(row: DeviceBackupAsset, uniqueId: Uuid, isClip: Boolean = false, block: suspend () -> T): T? {
+        if (isClip) lockForClip() else videoPrepare.lock()
+        try {
+            return coroutineScope {
+                val unfinished = ledger.unfinishedPrepares(uniqueId)
+                if (unfinished >= MAX_UNFINISHED_PREPARES) {
+                    Logger.w(tag = TAG) { "asset ${row.deviceAssetId}: $unfinished prepares never ended" }
+                    return@coroutineScope null
+                }
+                ledger.prepareStarting(uniqueId)
+                // Ended on cancel, not on return: a cancelled ffmpeg can take 30 s to stop, and the app being killed then is no crash.
+                val ended = launch(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        withContext(NonCancellable) {
+                            try {
+                                ledger.prepareEnded(uniqueId)
+                            } catch (e: Exception) {
+                                Logger.w(tag = TAG, throwable = e) { "couldn't clear the prepare count of ${row.deviceAssetId}" }
+                            }
                         }
                     }
                 }
+                try {
+                    block()
+                } finally {
+                    ended.cancel()
+                }
             }
-            try {
-                block()
-            } finally {
-                ended.cancel()
-            }
+        } finally {
+            videoPrepare.unlock()
         }
+    }
+
+    // A clip waits behind another clip, not behind one that hangs: the other prepare worker would be stuck with it.
+    private suspend fun lockForClip() {
+        var locked = false
+        withTimeoutOrNull(CLIP_WAIT) {
+            videoPrepare.lock()
+            locked = true
+        }
+        if (!locked) throw VideoWorkYieldedException()
     }
 
     private suspend fun handOff(row: DeviceBackupAsset, uniqueId: Uuid, transcoding: TranscodeGuard) {
@@ -847,6 +862,7 @@ class PhotoBackupRun(
         private const val HASH_BATCH = 16
         private val DRIVE_CHECK_LIMIT = 15.seconds
         private const val MAX_UNFINISHED_PREPARES = 2
+        private val CLIP_WAIT: Duration = 1.minutes
         private const val MAX_FAILURES_SHOWN = 20
         private val NO_PROGRESS_LIMIT: Duration = 2.minutes
         private val STATUS_REFRESH_GAP: Duration = 1.seconds
