@@ -139,7 +139,7 @@ internal fun socialUsername(type: String, raw: String): String? {
 suspend fun cardImageSrc(bytes: ByteArray, maxEdge: Int = CARD_IMAGE_MAX_EDGE): String? = withContext(Dispatchers.Default) {
     if (isSvg(bytes)) return@withContext "data:image/svg+xml;base64," + Base64.encode(bytes)
     try {
-        val transparent = contentTypeFromBytes(bytes) != "image/jpeg" && ImageUtils.hasNonOpaquePixels(bytes)
+        val transparent = contentTypeFromBytes(bytes) in ALPHA_CONTENT_TYPES && ImageUtils.hasNonOpaquePixels(bytes)
         val format = if (transparent) ImageFormat.PNG else ImageFormat.JPEG
         val resized = ImageUtils.resizePreserveAspect(
             srcBytes = bytes,
@@ -158,6 +158,7 @@ suspend fun cardImageSrc(bytes: ByteArray, maxEdge: Int = CARD_IMAGE_MAX_EDGE): 
 }
 
 private const val SVG_SNIFF_BYTES = 1024
+private val ALPHA_CONTENT_TYPES = setOf("image/png", "image/webp", "image/gif")
 
 // An SVG may open with a BOM, an XML declaration, a comment or a doctype before its root element.
 internal fun isSvg(bytes: ByteArray): Boolean {
