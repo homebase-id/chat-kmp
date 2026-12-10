@@ -67,7 +67,7 @@ class ChatMomentsSource(
     private val credentialsManager: CredentialsManager,
     private val scope: CoroutineScope,
 ) : MomentsSource {
-    override val offers = MomentsSourceOffers(audienceTools = false, newComments = false, create = false)
+    override val offers = MomentsSourceOffers(audienceTools = false, newComments = false, create = false, uploads = false)
 
     private class Read(val moments: Map<Uuid, ChatMoment>, val load: MomentsLoad)
 

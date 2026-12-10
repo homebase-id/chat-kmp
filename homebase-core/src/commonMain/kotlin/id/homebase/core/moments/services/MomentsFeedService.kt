@@ -156,6 +156,7 @@ class MomentsFeedService(
      * scope (no group filter).
      */
     private suspend fun coldLoad() {
+        var outcome = MomentsLoad.State.Loaded
         try {
             val active = credentialsManager.getActiveCredentials() ?: return
             val identityId = active.getIdentityId()
@@ -190,12 +191,13 @@ class MomentsFeedService(
                 "coldLoad: rows=${result.records.size} loaded=${byId.size} " +
                     "skippedSoftDeleted=$skippedSoftDeleted skippedUnparseable=$skippedUnparseable"
             }
-            emitSorted(MomentsLoad.State.Loaded)
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) {
                 "Cold-load failed: ${e.message}"
             }
-            emitSorted(MomentsLoad.State.Failed)
+            outcome = MomentsLoad.State.Failed
+        } finally {
+            emitSorted(outcome)
         }
     }
 
@@ -257,8 +259,10 @@ class MomentsFeedService(
         if (changed) emitSorted()
     }
 
-    private fun emitSorted(state: MomentsLoad.State = _load.value.state) {
-        _load.value = MomentsLoad(byId.values.sortedByDescending { it.userDateMs }, state)
+    // Only the cold load moves the state; everything else keeps whatever it is at the write.
+    private fun emitSorted(state: MomentsLoad.State? = null) {
+        val sorted = byId.values.sortedByDescending { it.userDateMs }
+        _load.update { MomentsLoad(sorted, state ?: it.state) }
     }
 
     /**

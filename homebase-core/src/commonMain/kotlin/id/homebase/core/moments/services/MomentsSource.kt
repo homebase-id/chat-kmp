@@ -102,8 +102,14 @@ data class MomentRemoval(val label: StringResource, val confirms: Boolean, val f
  * [audienceTools]: adding people to a moment and its delivery list, which reach the moments drive directly.
  * [newComments]: a comment composer; without it comments are read-only.
  * [create]: posting a new moment from the feed.
+ * [uploads]: its own moments upload from here, so the feed tracks their progress.
  */
-data class MomentsSourceOffers(val audienceTools: Boolean = true, val newComments: Boolean = true, val create: Boolean = true)
+data class MomentsSourceOffers(
+    val audienceTools: Boolean = true,
+    val newComments: Boolean = true,
+    val create: Boolean = true,
+    val uploads: Boolean = true,
+)
 
 /** The Moments tab: every moment on the moments drive. */
 class MomentsDriveSource(

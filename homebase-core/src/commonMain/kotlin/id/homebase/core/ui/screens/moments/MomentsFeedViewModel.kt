@@ -234,6 +234,10 @@ class MomentsFeedViewModel(
                 }
         }
 
+        if (momentsSource.offers.uploads) trackUploads(eventBus)
+    }
+
+    private fun trackUploads(eventBus: EventBus) {
         // Mirror the post sender's transient source-image cache into UiState
         // so the tile renderer can show the user's selected photo immediately
         // during the "Preparing…" window (placeholder row has no payloads /

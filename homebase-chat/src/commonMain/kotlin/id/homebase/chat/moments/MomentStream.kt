@@ -47,11 +47,15 @@ class MomentStream(
     private val conversations: ConversationParticipantLookup,
 ) {
 
-    /** My stream, newest first: only sent moments, and what I hid is left out; see [resolveMoments]. */
+    /**
+     * My stream, newest first: only sent moments, and what I hid is left out; see [resolveMoments]. My retractions
+     * still sending already count, as in [conversationMoments].
+     */
     suspend fun momentsIn(conversationId: Uuid, self: OdinId? = null): List<ChatMoment> {
         val (all, targets) = load(conversationId)
-        val moments = all.filter { it.isOnServer }
-        return resolveMoments(moments, targets, retractionsIn(moments, targets, self), leaveOutHidden = true)
+        val byId = all.associateBy { it.id }
+        val retracted = honouredRetractions(all, { byId[it] ?: targets[it] }, self, countMyUnsent = true)
+        return resolveMoments(all.filter { it.isOnServer }, targets, retracted, leaveOutHidden = true)
     }
 
     /**

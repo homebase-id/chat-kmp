@@ -762,7 +762,7 @@ by the feed's back-stack entry. Its header is a back arrow and the chat's name (
 header names it), with no app bottom bar; `offers.create` is false, so there is no create button.
 
 - **What it shows.** `MomentStream.momentsFlow` (my stream as `momentsIn` reads it: sent moments
-  only, resolved, deduplicated, retractions honoured, what I hid left out), re-read on the same
+  only, with my retractions still sending already counted, resolved, deduplicated, retractions honoured, what I hid left out), re-read on the same
   signals as `ConversationMoments`, my own optimistic writes (a reaction, a hide) included. The
   source gives the viewer one `MomentsLoad` (the moments and Loading, Loaded or Failed) so the list
   and the spinner can't disagree; a first read that fails ends the spinner and the next change reads
@@ -794,6 +794,6 @@ header names it), with no app bottom bar; `offers.create` is false, so there is 
 - **Editing the description** is the sharer's, as in the Moments app: it edits the moment message's
   descriptor in place through the ordinary message update.
 - **What it doesn't offer.** Adding people and the delivery list (`offers.audienceTools` false),
-  posting comments, seen state (the moments row, #2841) and upload progress (a moment's sending
-  shows in the chat). Saving and sharing a photo or video work as in the Moments app, from the chat
+  posting comments, seen state (the moments row, #2841) and upload progress (`offers.uploads` false: a moment's
+  sending shows in the chat). Saving and sharing a photo or video work as in the Moments app, from the chat
   drive. Videos play inline with the Moments viewer's own player.

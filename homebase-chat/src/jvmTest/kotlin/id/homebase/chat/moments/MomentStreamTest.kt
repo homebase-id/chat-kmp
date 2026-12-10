@@ -1,6 +1,7 @@
 package id.homebase.chat.moments
 
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.common.OdinId
 import id.homebase.api.client.drives.files.LocalAppMetadata
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.serialization.OdinSystemSerializer
@@ -231,20 +232,36 @@ class MomentStreamTest {
         assertNull(first)
     }
 
-    @Test
-    fun momentsIn_leavesOutAMomentStillSending() = withStream { stream ->
-        val sent = moment(1_000, anna, MomentDescriptor.shared("Sent", mapOf("chat_web0" to hashA)), media("chat_web0"))
-        val content = MessageContentParser.serialize(MessageContent.Moment(MomentDescriptor.shared("Sending", mapOf("chat_web0" to hashB))))
-        val sending = buildMessageFile(2_000, author = anna).with(ChatProtocol.ChatMomentMessageDataType, content, media("chat_web0"))
+    private suspend fun ChatMessageStreamTestFixture.sending(at: Long, author: String, descriptor: MomentDescriptor, payloads: List<PayloadDescriptor> = emptyList()) {
+        val content = MessageContentParser.serialize(MessageContent.Moment(descriptor))
+        val file = buildMessageFile(at, author = author).with(ChatProtocol.ChatMomentMessageDataType, content, payloads)
         commit(
-            sending.copy(
-                fileMetadata = sending.fileMetadata.copy(
+            file.copy(
+                fileMetadata = file.fileMetadata.copy(
                     versionTag = null,
                     localAppData = LocalAppMetadata(tags = listOf(ChatProtocol.isPendingSendTag)),
                 ),
             ),
         )
+    }
+
+    @Test
+    fun momentsIn_leavesOutAMomentStillSending() = withStream { stream ->
+        val sent = moment(1_000, anna, MomentDescriptor.shared("Sent", mapOf("chat_web0" to hashA)), media("chat_web0"))
+        sending(2_000, anna, MomentDescriptor.shared("Sending", mapOf("chat_web0" to hashB)), media("chat_web0"))
 
         assertEquals(listOf(sent), stream.momentsIn(ChatMessageStreamTestFixture.conversationId).map { it.momentMessageId })
+    }
+
+    @Test
+    fun momentsIn_myRetractionStillSendingAlreadyTakesTheMark() = withStream { stream ->
+        val photos = mediaMessage(1_000, anna, mapOf("chat_web0" to hashA))
+        val marked = moment(2_000, ben, marking(photos, null))
+        val conversationId = ChatMessageStreamTestFixture.conversationId
+        assertEquals(listOf(marked), stream.momentsIn(conversationId, OdinId(anna)).map { it.momentMessageId })
+
+        sending(3_000, anna, MomentDescriptor.retracting(marked, null))
+
+        assertEquals(emptyList(), stream.momentsIn(conversationId, OdinId(anna)))
     }
 }
