@@ -18,6 +18,9 @@ import id.homebase.chat.conversationlist.UploadStatus
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.dice.DiceRollDescriptor
 import id.homebase.chat.dice.canBattle
+import id.homebase.chat.moments.MomentMenuEntry
+import id.homebase.chat.moments.momentKeysFor
+import id.homebase.chat.moments.momentMenuEntry
 import id.homebase.chat.services.ReplyPreview
 import id.homebase.chat.services.content.MessageContent
 import kotlinx.collections.immutable.ImmutableList
@@ -48,6 +51,10 @@ fun MessageItem(
     ownLiveShareUntilMs: Long? = null,
     onCopyText: (String) -> Unit = {},
     savedStickerSourceIds: Set<Uuid> = emptySet(),
+    momentsInChat: Boolean = false,
+    /** My moment messages holding this message's media. */
+    myMoments: List<Uuid>? = null,
+    momentBusy: Boolean = false,
 ) {
     val odinId: OdinId? = try {
         OdinId(currentOdinId)
@@ -185,6 +192,20 @@ fun MessageItem(
             )
         }
     } else null
+    val momentEntry = momentMenuEntry(message, momentsInChat, myMoments, momentBusy)
+    val momentActions = momentEntry?.let { entry ->
+        remember(message, entry) {
+            MomentMenuActions(isMarked = entry is MomentMenuEntry.Remove) { pressedKey ->
+                onUiAction(
+                    when (entry) {
+                        MomentMenuEntry.Mark -> ConversationListUiAction.MarkMoment(message, message.momentKeysFor(pressedKey))
+                        is MomentMenuEntry.Remove ->
+                            ConversationListUiAction.RemoveMoment(message.id, message.conversationId, entry.momentMessageIds)
+                    }
+                )
+            }
+        }
+    }
     val onCopyImage: (String) -> Unit =
         remember(message.id) { { key -> onUiAction(ConversationListUiAction.CopyImage(message.id, key)) } }
     if (message.isAuthoredBy(odinId)) {
@@ -244,6 +265,7 @@ fun MessageItem(
                 onCopyText = onCopyText,
                 onCopyImage = onCopyImage,
                 stickerActions = stickerActions,
+                momentActions = momentActions,
             )
         }
     } else {
@@ -309,6 +331,7 @@ fun MessageItem(
                 onCopyText = onCopyText,
                 onCopyImage = onCopyImage,
                 stickerActions = stickerActions,
+                momentActions = momentActions,
             )
         }
     }

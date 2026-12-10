@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Casino
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MarkChatRead
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DropdownMenu
@@ -102,6 +104,8 @@ import id.homebase.resources.chat_message_forward
 import id.homebase.resources.chat_message_info
 import id.homebase.resources.chat_dice_battle_action
 import id.homebase.resources.chat_message_reply
+import id.homebase.resources.chat_moment_mark
+import id.homebase.resources.chat_moment_remove
 import id.homebase.resources.chat_message_report
 import id.homebase.resources.chat_pin
 import id.homebase.resources.chat_pin_message
@@ -238,6 +242,22 @@ fun ConversationMenu(
     }
 }
 
+/** The moment entry of a message's menu; [onClick] gets the gallery item the menu was opened on, if any. */
+class MomentMenuActions(
+    val isMarked: Boolean,
+    val onClick: (pressedKey: String?) -> Unit,
+)
+
+@Composable
+private fun MomentMenuItem(isMarked: Boolean, onClick: () -> Unit) {
+    ListItemActionNormalIcon(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick,
+        text = stringResource(if (isMarked) MR.string.chat_moment_remove else MR.string.chat_moment_mark),
+        imageVector = if (isMarked) Icons.Filled.RemoveCircleOutline else Icons.Filled.AutoAwesome,
+    )
+}
+
 class StickerMenuActions(
     val isSaved: Boolean,
     val onToggleSaved: () -> Unit,
@@ -279,6 +299,7 @@ internal fun ReceivedMessagePopup(
     onCopy: () -> Unit,
     onCopyImage: (() -> Unit)? = null,
     stickerActions: StickerMenuActions? = null,
+    momentActions: MomentMenuActions? = null,
     onDelete: () -> Unit,
     onTogglePin: () -> Unit,
     onBlock: () -> Unit,
@@ -287,6 +308,7 @@ internal fun ReceivedMessagePopup(
     val policy = message.actionPolicy
     // The menu body is remembered, so the targeted gallery image must be read through this.
     val currentCopyImage by rememberUpdatedState(onCopyImage)
+    val currentMomentActions by rememberUpdatedState(momentActions)
     val actionMenu = remember(policy, onBattle, message.isPinned, stickerActions?.isSaved) {
         movableContentOf<Unit> {
             Surface(
@@ -300,6 +322,9 @@ internal fun ReceivedMessagePopup(
                 Column(
                     modifier = Modifier.width(IntrinsicSize.Max)
                 ) {
+                    currentMomentActions?.let { moment ->
+                        MomentMenuItem(moment.isMarked) { moment.onClick(null) }
+                    }
                     ListItemActionNormalIcon(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onMessageInfo,
@@ -450,6 +475,7 @@ internal fun SentMessagePopup(
     onCopy: () -> Unit,
     onCopyImage: (() -> Unit)? = null,
     stickerActions: StickerMenuActions? = null,
+    momentActions: MomentMenuActions? = null,
     onShare: (() -> Unit)?,
     onEdit: (() -> Unit)?,
     onDelete: () -> Unit,
@@ -458,6 +484,7 @@ internal fun SentMessagePopup(
     val policy = message.actionPolicy
     // The menu body is remembered, so the targeted gallery image must be read through this.
     val currentCopyImage by rememberUpdatedState(onCopyImage)
+    val currentMomentActions by rememberUpdatedState(momentActions)
     val actionMenu = remember(policy, onBattle, message.isPinned, stickerActions?.isSaved) {
         movableContentOf<Unit> {
             Surface(
@@ -471,6 +498,9 @@ internal fun SentMessagePopup(
                 Column(
                     modifier = Modifier.width(IntrinsicSize.Max)
                 ) {
+                    currentMomentActions?.let { moment ->
+                        MomentMenuItem(moment.isMarked) { moment.onClick(null) }
+                    }
                     ListItemActionNormalIcon(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onMessageInfo,

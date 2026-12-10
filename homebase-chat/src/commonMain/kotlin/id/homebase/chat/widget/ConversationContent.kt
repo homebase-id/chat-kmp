@@ -1278,6 +1278,9 @@ fun ConversationContent(
                                                 ownLiveShareUntilMs = uiState.ownLiveShareUntilMs,
                                                 onCopyText = copyToClipboard,
                                                 savedStickerSourceIds = savedStickerSourceIds,
+                                                momentsInChat = uiState.momentsInChat,
+                                                myMoments = uiState.moments.mine[item.message.id],
+                                                momentBusy = item.message.id in uiState.momentsBusy,
                                             )
                                         }
                                     }

@@ -197,6 +197,7 @@ class ConversationListViewModel(
     private val albumSaver: id.homebase.core.util.AlbumSaver,
     private val vaultFileSaver: id.homebase.core.vault.VaultFileSaver? = null,
     private val developerPreferences: id.homebase.core.settings.DeveloperPreferences,
+    private val momentStream: id.homebase.chat.moments.MomentStream,
 ) : ViewModel() {
 
     companion object {
@@ -360,6 +361,16 @@ class ConversationListViewModel(
         sendSticker = { conversationId, bytes, contentType ->
             stickerCreator.send(conversationId, bytes, contentType)
         },
+    )
+
+    private val momentMarkHandler = MomentMarkHandler(
+        scope = viewModelScope,
+        messagesUiState = _messagesUiState,
+        momentStream = momentStream,
+        chatMessageSenderService = chatMessageSenderService,
+        chatMessageActionService = chatMessageActionService,
+        self = { credentialsManager.getActiveDomain() },
+        sendEvent = ::sendEvent,
     )
 
     private val conversationLifecycleHandler = ConversationLifecycleHandler(
@@ -551,6 +562,9 @@ class ConversationListViewModel(
 
     init {
         addCloseable(stickerPermissionViewModel)
+        viewModelScope.launch {
+            developerPreferences.momentsInChatEnabled.collect { on -> _messagesUiState.update { it.copy(momentsInChat = on) } }
+        }
         // This view model lives as long as the Chats tab: follow the setting, which Settings → Apps → Chats also writes.
         viewModelScope.launch {
             userPreferences.preferenceState.collect { prefs ->
@@ -1522,6 +1536,9 @@ class ConversationListViewModel(
 
             is ConversationListUiAction.OpenReplyTarget -> messageActionsHandler.handleOpenReplyTarget(action)
             is ConversationListUiAction.OpenMoment -> Unit
+            is ConversationListUiAction.MarkMoment -> momentMarkHandler.mark(action.message, action.payloadKeys)
+            is ConversationListUiAction.RemoveMoment ->
+                momentMarkHandler.remove(action.messageId, action.conversationId, action.momentMessageIds)
 
             ConversationListUiAction.DismissEventDetailFromReply -> messageActionsHandler.handleDismissEventDetailFromReply()
 
@@ -2147,6 +2164,11 @@ class ConversationListViewModel(
 
                         is ChatMessagesData.Messages -> {
                             val exitedAt = exitedAtFor(conversationId)
+                            momentMarkHandler.onWindow(
+                                conversationId,
+                                messageState.window.messages,
+                                developerPreferences.momentsInChatEnabled.value,
+                            )
 
                             val window = messageState.window
                             val windowMessages = window.messages

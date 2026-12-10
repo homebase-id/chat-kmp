@@ -31,7 +31,14 @@ class MomentStream(
 ) {
 
     /** Newest first; see [resolveMoments]. */
-    suspend fun momentsIn(conversationId: Uuid): List<ChatMoment> {
+    suspend fun momentsIn(conversationId: Uuid): List<ChatMoment> = load(conversationId).second
+
+    suspend fun conversationMoments(conversationId: Uuid, self: OdinId?): ConversationMoments {
+        val (moments, resolved) = load(conversationId)
+        return conversationMoments(moments, resolved, self)
+    }
+
+    private suspend fun load(conversationId: Uuid): Pair<List<MessageUiModel>, List<ChatMoment>> {
         val moments = mutableListOf<MessageUiModel>()
         var cursor: QueryBatchCursor? = null
         do {
@@ -49,7 +56,8 @@ class MomentStream(
             .flatMap { chatMessageStream.getMessages(it, conversationId).records }
             .associateBy { it.id }
         val exitedAt = conversations.getConversationById(conversationId)?.exitedAt
-        return resolveMoments(moments.filterNot { it.isHiddenByExit(exitedAt) }, targets.filterValues { !it.isHiddenByExit(exitedAt) })
+        val visible = moments.filterNot { it.isHiddenByExit(exitedAt) }
+        return visible to resolveMoments(visible, targets.filterValues { !it.isHiddenByExit(exitedAt) })
     }
 
     private companion object {

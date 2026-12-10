@@ -217,6 +217,7 @@ fun SentMessageBubble(
     onCopyText: (String) -> Unit = {},
     onCopyImage: ((payloadKey: String) -> Unit)? = null,
     stickerActions: StickerMenuActions? = null,
+    momentActions: MomentMenuActions? = null,
 ) {
     var popupMode by remember { mutableStateOf(MessagePopupMode.None) }
     // The gallery image the menu was opened on, if any.
@@ -342,6 +343,9 @@ fun SentMessageBubble(
                             message.copyImageTarget(menuImageKey)?.let { key ->
                                 { popupMode = MessagePopupMode.None; copy(key) }
                             }
+                        },
+                        momentActions = momentActions?.let { a ->
+                            MomentMenuActions(a.isMarked) { popupMode = MessagePopupMode.None; a.onClick(menuImageKey) }
                         },
                         stickerActions = stickerActions?.let { a ->
                             StickerMenuActions(
@@ -572,6 +576,7 @@ fun ReceivedMessageBubble(
     onCopyText: (String) -> Unit = {},
     onCopyImage: ((payloadKey: String) -> Unit)? = null,
     stickerActions: StickerMenuActions? = null,
+    momentActions: MomentMenuActions? = null,
 ) {
     var popupMode by remember { mutableStateOf(MessagePopupMode.None) }
     // The gallery image the menu was opened on, if any.
@@ -831,6 +836,9 @@ fun ReceivedMessageBubble(
                             message.copyImageTarget(menuImageKey)?.let { key ->
                                 { popupMode = MessagePopupMode.None; copy(key) }
                             }
+                        },
+                        momentActions = momentActions?.let { a ->
+                            MomentMenuActions(a.isMarked) { popupMode = MessagePopupMode.None; a.onClick(menuImageKey) }
                         },
                         stickerActions = stickerActions?.let { a ->
                             StickerMenuActions(

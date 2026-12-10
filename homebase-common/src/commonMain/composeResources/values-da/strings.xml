@@ -714,6 +714,13 @@
     <string name="chat_message_copy_image">Kopiér billede</string>
     <string name="chat_image_copied">Billede kopieret</string>
     <string name="chat_error_copy_image">Kunne ikke kopiere billedet</string>
+    <string name="chat_moment_mark">Markér som øjeblik</string>
+    <string name="chat_moment_remove">Fjern fra øjeblikke</string>
+    <string name="chat_moment_marked">Markeret som et øjeblik</string>
+    <string name="chat_moment_removed">Fjernet fra øjeblikke</string>
+    <string name="chat_moment_already">Det er allerede et øjeblik i denne chat</string>
+    <string name="chat_error_moment_mark">Kunne ikke markere det som et øjeblik: %1$s</string>
+    <string name="chat_error_moment_remove">Kunne ikke fjerne det fra øjeblikke: %1$s</string>
     <string name="chat_message_reaction">Reaktion'</string>
     <string name="chat_message_edit">Redigér</string>
     <string name="chat_message_edit_message">Redigér besked</string>
