@@ -35,6 +35,7 @@ import id.homebase.core.ui.screens.vault.model.webDropGuardKey
 import id.homebase.core.ui.screens.vault.model.VaultSection
 import id.homebase.core.ui.screens.vault.model.VaultSectionContent
 import id.homebase.api.file.contentType
+import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.core.vault.VaultPreferences
 import id.homebase.core.scan.ScannedDocumentType
 import id.homebase.core.share.ShareContentProcessor
@@ -49,6 +50,7 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.file.fileSuffixFromBytes
 import id.homebase.api.sync.DriveState
 import id.homebase.core.files.materializeForUpload
 import id.homebase.core.files.toUploadPath
@@ -858,7 +860,7 @@ class VaultViewModel(
             tool = action.tool,
             readSource = { attachment.file.readBytes() },
         ) { editedBytes ->
-            val tempPath = fileOperationsProvider.writeBytesToTempFile(editedBytes, EDIT_TEMP_PREFIX, ".jpg")
+            val tempPath = fileOperationsProvider.writeBytesToTempFile(editedBytes, EDIT_TEMP_PREFIX, fileSuffixFromBytes(editedBytes))
             editCopies += tempPath
             val replaced = AttachmentPendingFile.FileImage(
                 id = action.attachmentId,
@@ -920,7 +922,7 @@ class VaultViewModel(
                 fileOperationsProvider.readFileBytes(path)
             },
         ) { editedBytes ->
-            val tempPath = fileOperationsProvider.writeBytesToTempFile(editedBytes, EDIT_TEMP_PREFIX, ".jpg")
+            val tempPath = fileOperationsProvider.writeBytesToTempFile(editedBytes, EDIT_TEMP_PREFIX, fileSuffixFromBytes(editedBytes))
             // Refresh the gallery thumbnail immediately from the edited local file
             // while the outbox replace propagates.
             localAttachmentStore.put(
@@ -932,7 +934,7 @@ class VaultViewModel(
                 file = action.file,
                 payloadKey = action.payloadKey,
                 newFilePath = tempPath,
-                contentType = "image/jpeg",
+                contentType = contentTypeFromBytes(editedBytes),
                 scope = viewModelScope,
             )
             if (!success) _events.tryEmit(VaultUiEvent.Error(VaultError.EditPageFailed))

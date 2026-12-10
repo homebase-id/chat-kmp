@@ -510,6 +510,7 @@ HEIC keeps its metadata in HEIF items rather than JPEG segments. Read it from th
 
 - **Thumbnails and the tiny are WebP.** It's the best size for the quality among the formats every client can decode.
 - **Re-encoded final images are WebP.** A kept source stays JPEG, PNG or WebP, as it was.
+- **A crop or drawing is JPEG, or PNG when the source has transparency** (any source but a JPEG with a pixel less than opaque in its crop preview, `CropPreprocessorResult.hasTransparency`): JPEG has no alpha, so a transparent profile photo or sticker would come out on black. The edit's temp file takes its extension from the bytes (`fileSuffixFromBytes`), because the send path types it by name.
 - **HEIC is never uploaded as a final image on Standard or HD,** because browsers can't decode it. Original uploads the file as it is, from chat and Vault too: no JPEG conversion first. The upload's metadata strip overwrites the HEIF Exif and XMP items in place, so the image data and the `irot`/`imir` orientation stay byte-identical. On web, the full-screen viewer shows the largest thumbnail instead of a HEIC payload.
 
 ## Where each caller lands
