@@ -94,4 +94,20 @@ class CardColoursTest {
             assertTrue(cardStylesFor(design).first().matches(CardOverrides().withCustomColours(picked, design).prunedFor(design)), design)
         }
     }
+
+    @Test
+    fun pickingThePresetsOwnColoursIsThePreset() {
+        for (design in CardDesign.all) {
+            val accent = CardOverrides().with(CardOption.ACCENT, "#F2B84B")
+            assertEquals(accent.prunedFor(design), accent.withCustomColours(CardDesign.presetColours(design), design), design)
+        }
+    }
+
+    @Test
+    fun posterButtonsFollowANewGroundUntilTheirOwnColourIsPicked() {
+        val navy = CardOverrides().withCustomColours(CardDesign.presetColours(CardDesign.POSTER).copy(ground = "#10215C"), CardDesign.POSTER)
+        assertEquals(posterPresetSurface("#10215C"), navy.palette?.surface)
+        val own = navy.withCustomColours(navy.pickedColours(CardDesign.POSTER).copy(ground = "#0F1626"), CardDesign.POSTER)
+        assertEquals(posterPresetSurface("#10215C"), own.palette?.surface)
+    }
 }

@@ -199,6 +199,7 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
     val colours = palette?.takeIf { has(CardOption.COLOURS) }?.let { p ->
         p.scheme()?.takeIf { it in spec.schemes }?.applyTo(null)
             ?: p.customColours()?.takeIf { design != CardDesign.POSTER || posterTakes(it.ground!!) }
+                ?.takeUnless { it.agreesWith(CardDesign.presetColours(design), withMuted = false) }
     }
     val accent = palette?.accent?.takeIf { has(CardOption.ACCENT) }
     return CardOverrides(

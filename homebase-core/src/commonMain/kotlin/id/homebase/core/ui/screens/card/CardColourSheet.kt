@@ -51,7 +51,7 @@ import id.homebase.resources.profile_card_colours_target_ground
 import id.homebase.resources.profile_card_colours_target_ink
 import id.homebase.resources.profile_card_colours_target_surface
 import id.homebase.resources.profile_card_colours_target_surface_ink
-import kotlin.math.roundToInt
+import kotlin.math.floor
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -76,7 +76,7 @@ private fun CardPalette.with(target: ColourTarget, hex: String): CardPalette = w
     ColourTarget.SURFACE_INK -> copy(surfaceInk = hex)
 }
 
-private fun ratioText(ratio: Double): String = ((ratio * 10).roundToInt() / 10.0).toString()
+private fun ratioText(ratio: Double): String = (floor(ratio * 10) / 10).toString()
 
 // Low contrast warns and offers a fix, but is allowed.
 @Composable
@@ -162,18 +162,23 @@ private fun TargetRow(label: String, hex: String, selected: Boolean, index: Int,
     }
 }
 
+private fun hexOf(text: String) = "#" + text.removePrefix("#").uppercase()
+
 @Composable
 private fun HexField(value: String, onHex: (String) -> Unit) {
-    // Keyed on value so a change from elsewhere resets it.
-    var text by remember(value) { mutableStateOf(value) }
-    val hex = "#" + text.removePrefix("#").uppercase()
-    val valid = CardOverrides.HEX_COLOUR.matches(hex)
+    var text by remember { mutableStateOf(value) }
+    var shown by remember { mutableStateOf(value) }
+    // Rewriting what was just typed into its normal form would move the caret.
+    if (shown != value) {
+        shown = value
+        if (hexOf(text) != value) text = value
+    }
+    val valid = CardOverrides.HEX_COLOUR.matches(hexOf(text))
     OutlinedTextField(
         value = text,
         onValueChange = { typed ->
             text = typed.trim()
-            val typedHex = "#" + text.removePrefix("#").uppercase()
-            if (CardOverrides.HEX_COLOUR.matches(typedHex)) onHex(typedHex)
+            hexOf(text).takeIf { CardOverrides.HEX_COLOUR.matches(it) }?.let(onHex)
         },
         label = { Text(stringResource(MR.string.profile_card_colours_hex)) },
         supportingText = if (valid) null else ({ Text(stringResource(MR.string.profile_card_colours_hex_invalid)) }),

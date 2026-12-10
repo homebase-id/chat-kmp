@@ -30,10 +30,12 @@ private fun mix(a: String, b: String, weight: Double): String {
     return argbToHex((mixed[0] shl 16) or (mixed[1] shl 8) or mixed[2])
 }
 
+// Poster's preset surface is its ink at 28% over the ground (odin-js presets.ts).
+internal fun posterPresetSurface(ground: String): String = mix(argbToHex(CardDesign.inkArgb(CardDesign.POSTER)), ground, 0.28)
+
 internal fun mutedFor(ink: String, ground: String): String =
     (14..20).map { mix(ink, ground, it / 20.0) }.firstOrNull { contrastRatio(it, ground) >= READABLE_CONTRAST } ?: ink
 
-// Poster's paper section sets its body text in the ground mixed into the paper.
 internal fun posterTakes(ground: String): Boolean =
     contrastRatio(mix(ground, POSTER_PAPER, POSTER_PAPER_BODY), POSTER_PAPER) >= READABLE_CONTRAST
 
@@ -83,8 +85,12 @@ internal fun CardPalette.customColours(): CardPalette? {
 }
 
 fun CardOverrides.withCustomColours(colours: CardPalette, design: String): CardOverrides {
-    val ground = colours.ground?.let { if (design == CardDesign.POSTER) nearestShade(it, ::posterTakes) else it }
-    return copy(palette = colours.copy(ground = ground, muted = null, accent = palette?.accent)).prunedFor(design)
+    val poster = design == CardDesign.POSTER
+    val ground = colours.ground?.let { if (poster) nearestShade(it, ::posterTakes) else it }
+    // Until its own surface is picked, Poster's translucent preset surface follows the ground.
+    val followsGround = poster && palette?.surface == null && colours.surface == CardDesign.presetColours(design).surface
+    val surface = if (followsGround && ground != null) posterPresetSurface(ground) else colours.surface
+    return copy(palette = colours.copy(ground = ground, muted = null, surface = surface, accent = palette?.accent)).prunedFor(design)
 }
 
 internal fun CardOverrides.pickedColours(design: String): CardPalette {

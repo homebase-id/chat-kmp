@@ -39,7 +39,7 @@ object CardDesign {
         ground = argbToHex(baseArgb(design)),
         ink = argbToHex(inkArgb(design)),
         surface = when (design) {
-            POSTER -> "#53504C"
+            POSTER -> posterPresetSurface(argbToHex(baseArgb(POSTER)))
             DOSSIER -> "#22262E"
             else -> "#FFFFFF"
         },
