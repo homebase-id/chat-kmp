@@ -47,7 +47,7 @@ fun videoContentTypeFromBytes(header: ByteArray): String {
         }
         val size = ((header[at].toInt() and 0xFF) shl 24) or ((header[at + 1].toInt() and 0xFF) shl 16) or
             ((header[at + 2].toInt() and 0xFF) shl 8) or (header[at + 3].toInt() and 0xFF)
-        if (size < 8) return OCTET_STREAM
+        if (size < 8 || size > header.size - at) return OCTET_STREAM
         at += size
     }
     return OCTET_STREAM

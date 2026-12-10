@@ -16,7 +16,7 @@ interface VideoCompressor {
      * `[trimStartMs, trimEndMs]`. Returns the path of the re-encoded output — always a new
      * file, never the input. A failure throws [VideoCompressionFailedException]; there is no
      * fall-back-to-input, which would defeat the 8-bit pin. [keepMetadata] is the app's policy:
-     * the source's location and capture time are copied, or dropped. The input is read by its bytes, whatever its name.
+     * the source's location and capture time are copied, or dropped. An MP4 or QuickTime input is read by its bytes, whatever its name.
      *
      * Every platform's output: an MP4 of 8-bit SDR H.264 (HDR is tone-mapped or relabelled), with AAC audio when the
      * source has audio; frames upright with no rotation flag, since an HLS stream can't carry one; the short edge
