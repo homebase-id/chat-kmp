@@ -3,7 +3,13 @@ package id.homebase.chat.moments
 import id.homebase.api.client.drives.files.DescriptorContent
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.OdinId
+import id.homebase.api.client.drives.files.ThumbnailDescriptor
+import id.homebase.api.image.ArgbImage
+import id.homebase.api.image.ImageFormat
+import id.homebase.api.image.ImageOutput
 import id.homebase.api.image.ImageSize
+import id.homebase.api.image.ImageUtils
+import id.homebase.api.image.renderImages
 import id.homebase.api.image.SendQuality
 import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.chat.conversationlist.sendContentType
@@ -50,16 +56,17 @@ private data class Owner(val message: MessageUiModel, val payload: PayloadDescri
 
 /**
  * Splits [picks]: an unedited one whose hash a photo or video of a [loaded] message of [conversationId] from someone
- * else carries, and whose kind, shape and length agree with that payload, becomes a mark of it per [planMomentMark];
- * another unedited one the stream already holds is left out; the rest are shared. Before [moments] are read,
- * everything is shared.
+ * else carries, whose kind, shape and length agree with that payload and which [samePicture] confirms, becomes a mark
+ * of it per [planMomentMark]; another unedited one my own moments already hold is left out; the rest are shared.
+ * Before [moments] are read, everything is shared.
  */
-internal fun planMomentShare(
+internal suspend fun planMomentShare(
     picks: List<MomentPick>,
     conversationId: Uuid,
     loaded: List<MessageUiModel>,
     moments: ConversationMoments?,
     self: OdinId?,
+    samePicture: suspend (pickIndex: Int, payload: PayloadDescriptor) -> Boolean,
 ): MomentSharePlan {
     if (moments == null) return MomentSharePlan(picks.indices.toList(), emptyList())
     val owners = HashMap<Uuid, MutableList<Owner>>()
@@ -79,10 +86,10 @@ internal fun planMomentShare(
     val picksByMessage = LinkedHashMap<Uuid, MutableList<IndexedValue<Owner>>>()
     picks.forEachIndexed { index, pick ->
         val hash = pick.hash?.takeUnless { pick.edited }
-        val owner = hash?.let(owners::get)?.firstOrNull { pick.agreesWith(it.payload) }
+        val owner = hash?.let(owners::get)?.firstOrNull { pick.agreesWith(it.payload) && samePicture(index, it.payload) }
         when {
             owner != null -> picksByMessage.getOrPut(owner.message.id, ::mutableListOf) += IndexedValue(index, owner)
-            hash != null && hash in moments.mediaKeys -> Unit
+            hash != null && hash in moments.myMediaKeys -> Unit
             else -> share += index
         }
     }
@@ -117,6 +124,42 @@ internal fun MomentPick.agreesWith(payload: PayloadDescriptor): Boolean {
         else -> width <= pick.pixelWidth && height <= pick.pixelHeight
     }
 }
+
+/**
+ * Whether [picture] (a pick's encoded bytes, or a video's poster) shows what [preview], a payload's inline preview,
+ * shows: the pick rendered upright at the preview's size, by mean absolute difference per channel. A forged hash
+ * can't make someone else's photo pass for mine.
+ */
+internal suspend fun looksLike(picture: ByteArray, preview: ThumbnailDescriptor): Boolean {
+    val theirs = preview.content?.bytes?.let(ImageUtils::decodeToArgb) ?: return false
+    val rendered = renderImages(picture) {
+        listOf(
+            ImageOutput(
+                width = theirs.width, height = theirs.height, quality = 100, maxBytes = Int.MAX_VALUE,
+                format = ImageFormat.PNG, keepColorProfile = false,
+            ),
+        )
+    }.images.single()
+    val mine = ImageUtils.decodeToArgb(rendered.bytes) ?: return false
+    return (meanAbsoluteDifference(mine, theirs) ?: return false) <= LOOKS_ALIKE_MAX_DIFFERENCE
+}
+
+/** Mean absolute difference of two same-sized images' red, green and blue, 0 to 255; null when their sizes differ. */
+internal fun meanAbsoluteDifference(a: ArgbImage, b: ArgbImage): Double? {
+    if (a.width != b.width || a.height != b.height || a.pixels.isEmpty()) return null
+    var total = 0L
+    for (i in a.pixels.indices) {
+        val p = a.pixels[i]
+        val q = b.pixels[i]
+        total += abs((p shr 16 and 0xFF) - (q shr 16 and 0xFF)) +
+            abs((p shr 8 and 0xFF) - (q shr 8 and 0xFF)) +
+            abs((p and 0xFF) - (q and 0xFF))
+    }
+    return total.toDouble() / (a.pixels.size * 3)
+}
+
+// An inline preview is a few dozen lossy pixels; another picture of the same scene still lands far above this.
+private const val LOOKS_ALIKE_MAX_DIFFERENCE = 24.0
 
 // A re-encode rounds each side to whole (a video's to even) pixels.
 private const val SHAPE_SLACK = 0.02

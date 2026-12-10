@@ -58,7 +58,10 @@ import id.homebase.core.util.applyMarkDownContent
 import id.homebase.core.util.toMessageMarkdown
 import id.homebase.core.widget.ReactionDisplayItem
 import id.homebase.chat.moments.MomentPointer
+import id.homebase.chat.moments.ConversationMoments
 import id.homebase.chat.moments.MomentPick
+import id.homebase.chat.moments.looksLike
+import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.chat.moments.MomentShareOutcome
 import id.homebase.chat.moments.MomentSharePart
 import id.homebase.api.image.ImageSize
@@ -255,7 +258,7 @@ internal class MessageActionsHandler(
     private val sendEvent: (ConversationListUiEvent) -> Unit,
     private val dispatch: (ConversationListUiAction) -> Unit,
     private val ensureThumbnail: suspend (AttachmentPendingFile.FileVideo) -> AttachmentPendingFile.FileVideo,
-    private val markMomentForShare: suspend (MomentPointer, description: String?) -> Boolean,
+    private val markMomentForShare: suspend (MomentPointer, description: String?, moments: ConversationMoments?) -> Boolean,
 ) {
 
     /**
@@ -634,8 +637,8 @@ internal class MessageActionsHandler(
     fun handleShareMoment(action: ConversationListUiAction.ShareMoment) {
         var started = false
         messagesUiState.update { state ->
-            started = !state.isSharingMoment
-            if (started) state.copy(isSharingMoment = true) else state
+            started = state.sharingMomentIn == null
+            if (started) state.copy(sharingMomentIn = action.conversationId) else state
         }
         if (!started) return
         val state = messagesUiState.value
@@ -656,7 +659,8 @@ internal class MessageActionsHandler(
                             self = self,
                             fileOperationsProvider = fileOperationsProvider,
                             quality = action.quality,
-                            mark = markMomentForShare,
+                            mark = { pointer, description -> markMomentForShare(pointer, description, moments) },
+                            samePicture = { index, payload -> looksLikePick(action.attachments[index], readable[index], payload) },
                         )
                     }
                 } catch (e: CancellationException) {
@@ -665,17 +669,37 @@ internal class MessageActionsHandler(
                     Logger.w(tag = TAG, throwable = e) { "Moment share failed in conversation=${action.conversationId}" }
                     MomentShareOutcome.Failed(e)
                 }
-                if (outcome !is MomentShareOutcome.Failed) {
-                    messagesUiState.update {
-                        val editor = it.fullScreenOverlay as? FullScreenOverlay.AttachmentData
-                        if (editor?.conversationId == action.conversationId) it.copy(fullScreenOverlay = null) else it
-                    }
-                    clearComposerDraft(action.conversationId)
-                }
+                if (outcome is MomentShareOutcome.Shared || outcome is MomentShareOutcome.Partial) closeSharedEditor(action)
                 sendEvent(outcome.event())
             } finally {
-                messagesUiState.update { it.copy(isSharingMoment = false) }
+                messagesUiState.update { it.copy(sharingMomentIn = null) }
             }
+        }
+    }
+
+    // Only the editor that shared closes, and only the caption it sent clears.
+    private fun closeSharedEditor(action: ConversationListUiAction.ShareMoment) {
+        val sharedIds = action.attachments.map { it.attachmentId }
+        var closed = false
+        messagesUiState.update { state ->
+            val editor = state.fullScreenOverlay as? FullScreenOverlay.AttachmentData
+            closed = editor?.conversationId == action.conversationId && editor.attachments.map { it.attachmentId } == sharedIds
+            if (closed) state.copy(fullScreenOverlay = null) else state
+        }
+        if (closed && messageInputTextState.toMessageMarkdown() == action.description) clearComposerDraft(action.conversationId)
+    }
+
+    private suspend fun looksLikePick(file: AttachmentPendingFile, input: AttachmentInput, payload: PayloadDescriptor): Boolean {
+        val preview = payload.previewThumbnail ?: return false
+        return try {
+            val picture = if (file is AttachmentPendingFile.FileVideo) file.thumbnailBytes ?: return false
+            else fileOperationsProvider.readFileBytes(input.filePath)
+            looksLike(picture, preview)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(tag = TAG, throwable = e) { "Couldn't compare a pick with ${payload.key}; sharing it" }
+            false
         }
     }
 

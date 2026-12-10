@@ -1462,14 +1462,20 @@ fun MessageTextFieldForAttachment(
     viewOnceToggle: ViewOnceToggle? = null,
     // Chat-list capture has no chat yet: Next moves on to the recipient picker, so no emoji and no Send.
     nextInsteadOfSend: Boolean = false,
-    // Non-null: the send is running and Send shows a spinner described by this; when it ends, Send can be pressed again.
-    busyDescription: String? = null,
+    // Non-null: the caller tracks its send; while true, Send shows a spinner described by inFlightDescription and the caption is locked.
+    inFlight: Boolean? = null,
+    inFlightDescription: String? = null,
 ) {
     val enterSendsMessage = rememberEnterSendsMessage()
     val linkDialog = remember { LinkDialogState() }
     val clipboardText = rememberClipboardText()
-    val busy = busyDescription != null
-    var hasSent by remember(busy) { mutableStateOf(false) }
+    var hasSent by remember { mutableStateOf(false) }
+    val sendBlocked = inFlight ?: hasSent
+    fun send() {
+        if (sendBlocked) return
+        if (inFlight == null) hasSent = !nextInsteadOfSend
+        onSendMessage()
+    }
     val autocomplete = rememberComposerAutocompleteController()
     val isKeyboardVisible by keyboardAsState()
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -1528,6 +1534,7 @@ fun MessageTextFieldForAttachment(
             Box(modifier = Modifier.weight(1f)) {
                 RichTextEditor(
                     state = state,
+                    enabled = inFlight != true,
                     modifier = Modifier.fillMaxWidth().testTag(ATTACHMENT_CAPTION_FIELD_TAG)
                         .pasteMenuItem(state, onPasteImage)
                         .focusRequester(captionFocusRequester)
@@ -1540,12 +1547,7 @@ fun MessageTextFieldForAttachment(
                             clipboardText = clipboardText,
                             autocomplete = autocomplete,
                             enterSendsMessage = enterSendsMessage,
-                            onSend = {
-                                if (!hasSent && !busy) {
-                                    hasSent = !nextInsteadOfSend
-                                    onSendMessage()
-                                }
-                            },
+                            onSend = ::send,
                             onNewline = { state.addTextAfterSelection("\n") },
                             onPasteImage = onPasteImage,
                             clipboardImage = clipboardImage,
@@ -1621,12 +1623,12 @@ fun MessageTextFieldForAttachment(
                         enterSendsMessage = enterSendsMessage,
                     ) {
                         IconButton(
-                            onClick = { hasSent = !nextInsteadOfSend; onSendMessage() },
-                            enabled = !hasSent && !busy,
+                            onClick = ::send,
+                            enabled = !sendBlocked,
                             colors = sendButtonColors,
                         ) {
-                            if (busyDescription != null) CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp).semantics { contentDescription = busyDescription },
+                            if (inFlight == true) CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp).semantics { contentDescription = inFlightDescription.orEmpty() },
                                 strokeWidth = 2.dp,
                                 color = LocalContentColor.current,
                             ) else Icon(

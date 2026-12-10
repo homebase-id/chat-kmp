@@ -348,7 +348,7 @@ class ConversationListViewModel(
         sendEvent = ::sendEvent,
         dispatch = ::onAction,
         ensureThumbnail = { f -> attachmentHandler.ensureThumbnail(f) },
-        markMomentForShare = { pointer, description -> momentMarkHandler.markForShare(pointer, description) },
+        markMomentForShare = { pointer, description, moments -> momentMarkHandler.markForShare(pointer, description, moments) },
     )
 
     private val attachmentHandler: AttachmentHandler = AttachmentHandler(

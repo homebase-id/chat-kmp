@@ -18,12 +18,15 @@ data class ConversationMoments(
     val mediaKeys: Set<Any> = emptySet(),
     /** My sent marks by the message they mark; a shared moment carries its photos, so it is never here. */
     val mine: Map<Uuid, List<MyMark>> = emptyMap(),
+    /** The [mediaKeys] my own moments hold, shared or marked, my marks still sending included. */
+    val myMediaKeys: Set<Any> = emptySet(),
 ) {
     /** A mark still sending blocks a duplicate but isn't mine to remove yet. Null [keys]: the whole set. */
     fun withMark(target: MessageUiModel, keys: List<String>?): ConversationMoments {
         val hashes = target.sourceHashes()
         val marked = target.momentMedia().map { it.key }.filter { keys == null || it in keys }
-        return copy(mediaKeys = mediaKeys + marked.map { momentMediaKey(hashes[it], target.id, it) })
+            .map { momentMediaKey(hashes[it], target.id, it) }
+        return copy(mediaKeys = mediaKeys + marked, myMediaKeys = myMediaKeys + marked)
     }
 }
 
@@ -48,12 +51,12 @@ internal fun conversationMoments(
             target to MyMark(moment.id, descriptor.keys, held[moment.id].orEmpty())
         }
         .groupBy({ it.first }, { it.second })
+    fun ChatMoment.mediaKeys() = payloads.map { momentMediaKey(sourceHashes[it.key], source.id, it.key) }
     val stream = ConversationMoments(
         conversationId = conversationId,
-        mediaKeys = resolved.flatMapTo(HashSet()) { moment ->
-            moment.payloads.map { momentMediaKey(moment.sourceHashes[it.key], moment.source.id, it.key) }
-        },
+        mediaKeys = resolved.flatMapTo(HashSet()) { it.mediaKeys() },
         mine = mine,
+        myMediaKeys = resolved.filter { it.sharedBy == null || it.sharedBy == self }.flatMapTo(HashSet()) { it.mediaKeys() },
     )
     return moments
         .filter { !it.isOnServer && it.isPendingSend && !it.isDeleted && it.isFromActiveUser(self) }

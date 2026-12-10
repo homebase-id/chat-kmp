@@ -1,5 +1,6 @@
 package id.homebase.chat.moments
 
+import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.image.SendQuality
@@ -77,11 +78,12 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
     fileOperationsProvider: FileOperationsProvider,
     quality: SendQuality,
     mark: suspend (pointer: MomentPointer, description: String?) -> Boolean,
+    samePicture: suspend (pickIndex: Int, payload: PayloadDescriptor) -> Boolean,
     sentAt: UnixTimeUtc = UnixTimeUtc.now(),
 ): MomentShareOutcome {
     require(picks.size == attachments.size) { "one pick per attachment" }
     val hashes = readSourceHashes(attachments, fileOperationsProvider)
-    val plan = planMomentShare(picks.mapIndexed { i, pick -> pick.copy(hash = hashes[i]) }, conversationId, loaded, moments, self)
+    val plan = planMomentShare(picks.mapIndexed { i, pick -> pick.copy(hash = hashes[i]) }, conversationId, loaded, moments, self, samePicture)
     var captioned = false
     var shareError: Exception? = null
     if (plan.share.isNotEmpty()) {

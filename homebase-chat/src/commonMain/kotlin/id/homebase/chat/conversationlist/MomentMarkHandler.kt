@@ -5,6 +5,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.ConversationListUiEvent.ShowErrorMessage
 import id.homebase.chat.conversationlist.ConversationListUiEvent.ShowInfoMessage
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.moments.ConversationMoments
 import id.homebase.chat.moments.MomentMarkPlan
 import id.homebase.chat.moments.MomentPointer
 import id.homebase.chat.moments.MomentStream
@@ -54,17 +55,20 @@ internal class MomentMarkHandler(
         }
 
     /**
-     * A moment share's mark, planned again against the moments held now; true when it was sent. A message being
-     * marked or removed is left alone, and so is what became a moment meanwhile.
+     * A moment share's mark, planned against the [moments] the share read; true when it was sent. A message being
+     * marked or removed is left alone; unread [moments] throw, as a mark that can't be checked fails.
      */
-    suspend fun markForShare(pointer: MomentPointer, description: String?): Boolean {
+    suspend fun markForShare(pointer: MomentPointer, description: String?, moments: ConversationMoments?): Boolean {
         if (!claim(pointer.target.id)) return false
         try {
-            val moments = messagesUiState.value.moments?.takeIf { it.conversationId == pointer.target.conversationId }
-            val plan = planMomentMark(pointer.target, pointer.payloadKeys, moments?.mediaKeys) as? MomentMarkPlan.Send
-                ?: return false
-            send(pointer.target, plan.payloadKeys, description)
-            return true
+            return when (val plan = planMomentMark(pointer.target, pointer.payloadKeys, moments?.mediaKeys)) {
+                MomentMarkPlan.NotLoaded -> error("the conversation's moments aren't read yet")
+                MomentMarkPlan.AlreadyMoment -> false
+                is MomentMarkPlan.Send -> {
+                    send(pointer.target, plan.payloadKeys, description)
+                    true
+                }
+            }
         } finally {
             release(pointer.target.id)
         }

@@ -85,10 +85,10 @@ internal fun AttachmentEditorHost(
             else onUiAction(ConversationListUiAction.SetSendQuality(it))
         },
         momentChecked = if (momentOffered) moment else null,
-        momentEnabled = !momentSharing,
+        editingEnabled = !momentSharing,
         onMomentToggle = { momentToggle = momentToggle.toggled(momentSendQuality) },
         centerImageInPage = true,
-        addMoreEnabled = !viewOnce,
+        addMoreEnabled = !viewOnce && !momentSharing,
         onAddFile = onAddFile,
         onAddImage = onAddImage,
         onCameraClick = onCameraClick,
@@ -161,7 +161,8 @@ internal fun AttachmentEditorHost(
                     }
                 },
                 nextInsteadOfSend = data.isChatListCapture,
-                busyDescription = if (momentSharing) stringResource(MR.string.chat_moment_sharing) else null,
+                inFlight = if (moment) momentSharing else null,
+                inFlightDescription = stringResource(MR.string.chat_moment_sharing),
                 onEmojiPickerVisibilityChanged = { captionEmojiPickerOpen = it },
                 onPasteImage = { imageBytes ->
                     onUiAction(

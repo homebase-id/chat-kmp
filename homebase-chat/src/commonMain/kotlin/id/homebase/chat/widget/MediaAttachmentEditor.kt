@@ -222,8 +222,9 @@ fun MediaAttachmentEditor(
     onSetSendQuality: ((SendQuality) -> Unit)? = null,
     // Null hides the Moment chip.
     momentChecked: Boolean? = null,
-    momentEnabled: Boolean = true,
     onMomentToggle: () -> Unit = {},
+    // False while a send runs: the set, its quality and its options can't change under it.
+    editingEnabled: Boolean = true,
     onDismiss: (() -> Unit)? = null,
     collapseSecondaryChrome: Boolean = false,
     centerImageInPage: Boolean = false,
@@ -684,6 +685,7 @@ fun MediaAttachmentEditor(
                                     .align(Alignment.TopEnd)
                                     .size(48.dp)
                                     .clickable(
+                                        enabled = editingEnabled,
                                         onClickLabel = stringResource(MR.string.chat_message_remove_gallery_image),
                                         role = Role.Button,
                                     ) { onRemoveFile(attachment.attachmentId) },
@@ -824,10 +826,11 @@ fun MediaAttachmentEditor(
                             onSetSendQuality!!(if (isVideo) sendQuality.copy(video = quality) else sendQuality.copy(photo = quality))
                         },
                         shapes = connectedButtonShapes(groupSize - 1, groupSize),
+                        enabled = editingEnabled,
                     )
                 }
             }
-            if (momentChecked != null) MomentChip(checked = momentChecked, enabled = momentEnabled, onToggle = onMomentToggle)
+            if (momentChecked != null) MomentChip(checked = momentChecked, enabled = editingEnabled, onToggle = onMomentToggle)
         }
         }
         } // end AnimatedVisibility (tool row)
@@ -868,12 +871,14 @@ private fun MediaQualityChoice(
     choices: List<MediaQuality>,
     onSelected: (MediaQuality) -> Unit,
     shapes: ToggleButtonShapes,
+    enabled: Boolean,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedLabel = stringResource(selected.label)
     Box {
         Button(
             onClick = { expanded = true },
+            enabled = enabled,
             shapes = ButtonShapes(shape = shapes.shape, pressedShape = shapes.pressedShape),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer,

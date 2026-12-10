@@ -18,7 +18,15 @@ import id.homebase.api.file.JvmFileOperationsProvider
 import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.chat.services.ChatMessageSenderServiceTestFixture
 import id.homebase.chat.services.builder.AttachmentInput
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlin.test.assertNull
+import id.homebase.api.client.drives.files.ThumbnailDescriptor
+import id.homebase.api.image.ArgbImage
+import id.homebase.api.serialization.Base64Bytes
+import id.homebase.api.image.ImageOutput
+import id.homebase.api.image.ImageUtils
+import id.homebase.api.image.renderImages
 import kotlin.test.Test
 import kotlin.test.assertIs
 import kotlin.test.assertEquals
@@ -96,11 +104,20 @@ class MomentShareTest {
         isDeleted = isDeleted,
     )
 
-    private fun plan(hashes: List<Uuid?>, loaded: List<MessageUiModel>, stream: Set<Any> = emptySet()) =
-        planPicks(hashes.map { pick(it) }, loaded, stream)
+    private fun plan(hashes: List<Uuid?>, loaded: List<MessageUiModel>, stream: Set<Any> = emptySet(), mine: Set<Any> = emptySet()) =
+        planPicks(hashes.map { pick(it) }, loaded, stream, mine)
 
-    private fun planPicks(picks: List<MomentPick>, loaded: List<MessageUiModel>, stream: Set<Any> = emptySet()) =
-        planMomentShare(picks, conversation, loaded, ConversationMoments(conversation, mediaKeys = stream), me)
+    private fun planPicks(
+        picks: List<MomentPick>,
+        loaded: List<MessageUiModel>,
+        stream: Set<Any> = emptySet(),
+        mine: Set<Any> = emptySet(),
+        samePicture: (Int, PayloadDescriptor) -> Boolean = { _, _ -> true },
+    ) = runBlocking {
+        planMomentShare(
+            picks, conversation, loaded, ConversationMoments(conversation, mediaKeys = stream + mine, myMediaKeys = mine), me,
+        ) { index, payload -> samePicture(index, payload) }
+    }
 
     @Test
     fun noMatch_sharesEveryItem() {
@@ -145,7 +162,7 @@ class MomentShareTest {
         val annas = message(anna, mapOf("chat_web0" to hashA))
         assertEquals(
             MomentSharePlan(listOf(0, 1), emptyList()),
-            planMomentShare(listOf(pick(hashB), pick(hashA)), conversation, listOf(annas), null, me),
+            runBlocking { planMomentShare(listOf(pick(hashB), pick(hashA)), conversation, listOf(annas), null, me) { _, _ -> true } },
         )
     }
 
@@ -168,14 +185,65 @@ class MomentShareTest {
     }
 
     @Test
-    fun alreadyInTheStream_isLeftOut_matchedOrNot() {
+    fun alreadyInTheStream_isLeftOut_whenVerifiedOrMine() {
         val annas = message(anna, mapOf("chat_web0" to hashA, "chat_web1" to hashB))
         assertEquals(
             MomentSharePlan(emptyList(), listOf(MomentPointer(annas, listOf("chat_web1")))),
             plan(listOf(hashA, hashB), listOf(annas), stream = setOf(hashA)),
         )
-        assertEquals(MomentSharePlan(listOf(1), emptyList()), plan(listOf(hashC, hashB), emptyList(), stream = setOf(hashC)))
         assertEquals(MomentSharePlan(emptyList(), emptyList()), plan(listOf(hashA), listOf(annas), stream = setOf(hashA)))
+        assertEquals(MomentSharePlan(listOf(1), emptyList()), plan(listOf(hashC, hashB), emptyList(), mine = setOf(hashC)))
+    }
+
+    @Test
+    fun someoneElsesStreamHash_withoutAVerifiedMatch_isShared() {
+        assertEquals(MomentSharePlan(listOf(0, 1), emptyList()), plan(listOf(hashC, hashB), emptyList(), stream = setOf(hashC)))
+        val annas = message(anna, mapOf("chat_web0" to hashA))
+        assertEquals(
+            MomentSharePlan(listOf(0), emptyList()),
+            planPicks(listOf(pick(hashA)), listOf(annas), stream = setOf(hashA), samePicture = { _, _ -> false }),
+        )
+    }
+
+    @Test
+    fun aPictureThatDoesntLookAlike_isShared() {
+        val annas = message(anna, mapOf("chat_web0" to hashA, "chat_web1" to hashB))
+        assertEquals(
+            MomentSharePlan(listOf(0), listOf(MomentPointer(annas, listOf("chat_web1")))),
+            planPicks(listOf(pick(hashA), pick(hashB)), listOf(annas), samePicture = { index, _ -> index == 1 }),
+        )
+    }
+
+    private fun gradient(width: Int, height: Int, flip: Boolean = false) = ArgbImage(
+        IntArray(width * height) { i ->
+            val x = i % width
+            val y = i / width
+            val v = if (flip) 255 - x * 255 / width else x * 255 / width
+            (0xFF shl 24) or (v shl 16) or ((y * 255 / height) shl 8) or 0x40
+        },
+        width, height,
+    )
+
+    @Test
+    fun meanAbsoluteDifference_rules() {
+        val a = gradient(4, 3)
+        assertEquals(0.0, meanAbsoluteDifference(a, a))
+        assertNull(meanAbsoluteDifference(a, gradient(3, 4)))
+        val black = ArgbImage(IntArray(4) { 0xFF000000.toInt() }, 2, 2)
+        val white = ArgbImage(IntArray(4) { -1 }, 2, 2)
+        assertEquals(255.0, meanAbsoluteDifference(black, white))
+    }
+
+    @Test
+    fun looksLike_matchesTheSamePicture_andRefusesAnother() = runTest {
+        val picture = ImageUtils.encodeArgbToPng(gradient(400, 300))
+        val preview = renderImages(picture) {
+            listOf(ImageOutput(width = 20, height = 15, quality = 60, maxBytes = Int.MAX_VALUE))
+        }.images.single()
+        val thumb = ThumbnailDescriptor(pixelWidth = preview.width, pixelHeight = preview.height, content = Base64Bytes(preview.bytes))
+        assertTrue(looksLike(picture, thumb))
+        assertFalse(looksLike(ImageUtils.encodeArgbToPng(gradient(400, 300, flip = true)), thumb))
+        assertFalse(looksLike(picture, ThumbnailDescriptor()))
     }
 
     @Test
@@ -247,6 +315,7 @@ class MomentShareTest {
         fileOperationsProvider = fileOps,
         quality = SendQuality.Standard,
         mark = mark,
+        samePicture = { _, _ -> true },
     )
 
     @Test
