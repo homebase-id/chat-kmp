@@ -763,6 +763,15 @@
     <string name="chat_message_copy_image">Copy image</string>
     <string name="chat_image_copied">Image copied</string>
     <string name="chat_error_copy_image">Couldn't copy the image</string>
+    <string name="chat_moment_mark">Mark as moment</string>
+    <string name="chat_moment_remove">Remove from moments</string>
+    <string name="chat_moment_marked">Marked as a moment</string>
+    <string name="chat_moment_removed">Removed from moments</string>
+    <string name="chat_error_moment_remove_incomplete">Couldn't remove all of your marks from moments. Try again.</string>
+    <string name="chat_moment_nothing_to_remove">Nothing to remove: your mark is gone or still sending</string>
+    <string name="chat_moment_already">That's already a moment in this chat</string>
+    <string name="chat_error_moment_mark">Couldn't mark this as a moment: %1$s</string>
+    <string name="chat_error_moment_remove">Couldn't remove this from moments: %1$s</string>
     <string name="chat_message_reaction">Reaction</string>
     <string name="chat_message_edit">Edit</string>
     <string name="chat_message_edit_message">Edit message</string>

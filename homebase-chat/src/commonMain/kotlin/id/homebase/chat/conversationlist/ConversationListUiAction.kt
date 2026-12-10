@@ -270,6 +270,8 @@ sealed interface ConversationListUiAction {
      */
     data class OpenReplyTarget(val messageId: Uuid, val payloadKey: String? = null) : ConversationListUiAction
     data class OpenMoment(val momentMessageId: Uuid) : ConversationListUiAction
+    data class MarkMoment(val message: MessageUiModel, val payloadKeys: List<String>?) : ConversationListUiAction
+    data class RemoveMoment(val message: MessageUiModel, val payloadKeys: List<String>?) : ConversationListUiAction
 
     /** Dismiss the host-level Event detail dialog opened from a reply target. */
     data object DismissEventDetailFromReply : ConversationListUiAction

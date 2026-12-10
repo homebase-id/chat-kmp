@@ -75,6 +75,7 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.common.SecureByteArray
 import id.homebase.chat.contactcard.ContactCardDescriptor
+import id.homebase.chat.moments.MomentMenuEntry
 import id.homebase.chat.fileshare.FileShareDescriptor
 import id.homebase.chat.conversationlist.DecryptedFileKey
 import id.homebase.chat.conversationlist.MessageClusterPosition
@@ -217,6 +218,7 @@ fun SentMessageBubble(
     onCopyText: (String) -> Unit = {},
     onCopyImage: ((payloadKey: String) -> Unit)? = null,
     stickerActions: StickerMenuActions? = null,
+    momentActions: MomentMenuActions? = null,
 ) {
     var popupMode by remember { mutableStateOf(MessagePopupMode.None) }
     // The gallery image the menu was opened on, if any.
@@ -226,6 +228,7 @@ fun SentMessageBubble(
         popupMode = mode
     }
     val popupTransition = updateTransition(popupMode, label = "messagePopup")
+    val momentEntry = momentActions?.entryFor(menuImageKey)
     val handback = rememberBubbleHandback()
     SideEffect { handback.active = popupTransition.shownMode == MessagePopupMode.All }
     var showEmojiPicker by remember { mutableStateOf(false) }
@@ -342,6 +345,11 @@ fun SentMessageBubble(
                             message.copyImageTarget(menuImageKey)?.let { key ->
                                 { popupMode = MessagePopupMode.None; copy(key) }
                             }
+                        },
+                        momentMarked = momentEntry?.let { it == MomentMenuEntry.Remove },
+                        onMoment = {
+                            popupMode = MessagePopupMode.None
+                            momentEntry?.let { momentActions?.onClick(it, menuImageKey) }
                         },
                         stickerActions = stickerActions?.let { a ->
                             StickerMenuActions(
@@ -572,6 +580,7 @@ fun ReceivedMessageBubble(
     onCopyText: (String) -> Unit = {},
     onCopyImage: ((payloadKey: String) -> Unit)? = null,
     stickerActions: StickerMenuActions? = null,
+    momentActions: MomentMenuActions? = null,
 ) {
     var popupMode by remember { mutableStateOf(MessagePopupMode.None) }
     // The gallery image the menu was opened on, if any.
@@ -581,6 +590,7 @@ fun ReceivedMessageBubble(
         popupMode = mode
     }
     val popupTransition = updateTransition(popupMode, label = "messagePopup")
+    val momentEntry = momentActions?.entryFor(menuImageKey)
     val handback = rememberBubbleHandback()
     SideEffect { handback.active = popupTransition.shownMode == MessagePopupMode.All }
     var showEmojiPicker by remember { mutableStateOf(false) }
@@ -831,6 +841,11 @@ fun ReceivedMessageBubble(
                             message.copyImageTarget(menuImageKey)?.let { key ->
                                 { popupMode = MessagePopupMode.None; copy(key) }
                             }
+                        },
+                        momentMarked = momentEntry?.let { it == MomentMenuEntry.Remove },
+                        onMoment = {
+                            popupMode = MessagePopupMode.None
+                            momentEntry?.let { momentActions?.onClick(it, menuImageKey) }
                         },
                         stickerActions = stickerActions?.let { a ->
                             StickerMenuActions(
