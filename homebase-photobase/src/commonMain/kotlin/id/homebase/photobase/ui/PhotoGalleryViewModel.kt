@@ -99,7 +99,6 @@ data class PhotoGalleryUiState(
             favorites = all && held.all { it.favorite },
             archived = all && held.all { it.archived },
             addableToLibrary = all && held.all { it.addableToLibrary },
-            held = held,
         )
     }
 }
@@ -108,7 +107,6 @@ data class PickedPhotos(
     val favorites: Boolean = false,
     val archived: Boolean = false,
     val addableToLibrary: Boolean = false,
-    val held: List<PhotoGalleryItem> = emptyList(),
 )
 
 /** A copy from an app that only its albums show. */

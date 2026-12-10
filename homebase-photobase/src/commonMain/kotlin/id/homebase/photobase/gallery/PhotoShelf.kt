@@ -140,13 +140,24 @@ sealed interface PhotoGallery {
         override fun holds(file: HomebaseFile): Boolean = Library.holds(file) && placedBy.of(file) >= recentlyAddedSince()
     }
 
+    /** The copies from apps not added to the library: their albums show them too, but a copy in none shows only here. */
+    data object FromApps : PhotoGallery {
+        override val key: String = "FromApps"
+        override val shelf: PhotoShelf = PhotoShelf.Library
+        override val filter: PhotoFilter get() = PhotoFilter.Shelf(listOf(shelf.fromApp).longs())
+        override val listedEmpty: Boolean = false
+        override val placedBy: PhotoTime = PhotoTime.Taken
+
+        override fun holds(file: HomebaseFile): Boolean = file.isAt(shelf.fromApp)
+    }
+
     companion object {
         val Library = OnShelf(PhotoShelf.Library)
         val Archive = OnShelf(PhotoShelf.Archive)
         val Bin = OnShelf(PhotoShelf.Bin)
 
         /** The galleries the Library screen opens, in its order. */
-        val away: List<PhotoGallery> = listOf(Favorites, RecentlyAdded, Archive, Bin)
+        val away: List<PhotoGallery> = listOf(Favorites, RecentlyAdded, FromApps, Archive, Bin)
 
         fun ofKey(key: String): PhotoGallery? =
             away.firstOrNull { it.key == key } ?: key.idAfter(ALBUM_KEY)?.let(::Album) ?: key.idAfter(PHONE_FOLDER_KEY)?.let(::PhoneFolder)

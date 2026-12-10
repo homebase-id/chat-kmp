@@ -200,10 +200,6 @@
         <item quantity="one">Moved %1$d back to its folder.</item>
         <item quantity="other">Moved %1$d back to their folder.</item>
     </plurals>
-    <plurals name="photobase_album_kept">
-        <item quantity="one">Kept %1$d where it was: it would have been in no album.</item>
-        <item quantity="other">Kept %1$d where they were: they would have been in no album.</item>
-    </plurals>
     <plurals name="photobase_library_added">
         <item quantity="one">Added %1$d to the library.</item>
         <item quantity="other">Added %1$d to the library.</item>

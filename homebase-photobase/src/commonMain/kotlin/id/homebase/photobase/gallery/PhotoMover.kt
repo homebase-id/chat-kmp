@@ -29,8 +29,6 @@ data class PhotoMoveResult(
     val failed: Int = 0,
     val written: Set<Uuid> = emptySet(),
     val moved: Map<Uuid, StatusMove> = emptyMap(),
-    /** Left where they were: they'd have shown in no gallery. */
-    val kept: Int = 0,
 )
 
 data class StatusMove(val from: ArchivalStatus, val to: ArchivalStatus)
@@ -87,12 +85,9 @@ class PhotoMover(
     /** Takes photos out of a phone folder or the apps' band onto the timeline; each keeps its albums. */
     suspend fun toTimeline(fileIds: Collection<Uuid>): PhotoMoveResult = write(fileIds, filesOf(fileIds), TO_TIMELINE)
 
-    /** Puts each photo of a move's [moved] back at the status it had, if it's still where that move put it and in an album. */
-    suspend fun putBack(moved: Map<Uuid, StatusMove>): PhotoMoveResult {
-        val kept = keeping(moved.filterValues { mayStrand(it.from) }.keys) { strands(moved.getValue(it.fileId).from, it.localTags()) }
-        val ids = moved.keys - kept
-        return write(ids, filesOf(ids), emptyMap(), back = moved).copy(kept = kept.size)
-    }
+    /** Puts each photo of a move's [moved] back at the status it had, if it's still where that move put it. */
+    suspend fun putBack(moved: Map<Uuid, StatusMove>): PhotoMoveResult =
+        write(moved.keys, filesOf(moved.keys), emptyMap(), back = moved)
 
     suspend fun deleteForGood(fileIds: Collection<Uuid>): PhotoMoveResult = write(fileIds, filesOf(fileIds), DELETE)
 
@@ -101,12 +96,9 @@ class PhotoMover(
      * the same whoever set it, and another device's tags on the same photo stand beside this one.
      */
     suspend fun setTag(tag: Uuid, on: Boolean, fileIds: Collection<Uuid>): PhotoMoveResult {
-        val kept = if (on || tag == PhotobaseProtocol.FavoriteTag) emptySet() else {
-            keeping(filesOf(fileIds).filter { mayStrand(it.archival) }.map { it.fileId }) { strands(it.archival, it.localTags(), leaving = tag) }
-        }
         val tally = Tally(goneIsDone = true)
         try {
-            for (answer in send((fileIds - kept).distinct(), tally) { server.setLocalTag(tag, on, it) }) {
+            for (answer in send(fileIds.distinct(), tally) { server.setLocalTag(tag, on, it) }) {
                 when (answer.errorCode) {
                     null -> {
                         tally.done++
@@ -122,7 +114,7 @@ class PhotoMover(
         } finally {
             sync()
         }
-        return tally.result().copy(kept = kept.size).also {
+        return tally.result().also {
             Logger.i(tag = TAG) { "tag $tag ${if (on) "on" else "off"}: ${it.done} done, ${it.changedElsewhere} changed elsewhere, ${it.failed} failed" }
         }
     }
@@ -246,10 +238,6 @@ class PhotoMover(
         }
         return still
     }
-
-    // The server's copy decides, since the device's may not have the last tag or move yet; one not looked up stays.
-    private suspend fun keeping(fileIds: Collection<Uuid>, strands: (HomebaseFile) -> Boolean): Set<Uuid> =
-        fileIds.filterTo(HashSet()) { lookUp(it).fold({ now -> now != null && now.fileState == FileState.Active && strands(now) }, { true }) }
 
     private suspend fun lookUp(fileId: Uuid): Result<HomebaseFile?> = try {
         Result.success(server.header(fileId))

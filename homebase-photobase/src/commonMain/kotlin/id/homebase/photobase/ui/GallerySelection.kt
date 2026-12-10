@@ -30,14 +30,12 @@ import id.homebase.api.client.FailureKind
 import id.homebase.core.widget.WithTooltip
 import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.photobase.gallery.PhotoShelf
-import id.homebase.photobase.gallery.wouldStrand
 import id.homebase.resources.MR
 import id.homebase.resources.action_undo
 import id.homebase.resources.error_unknown
 import id.homebase.resources.photobase_add_to_library
 import id.homebase.resources.photobase_album_add
 import id.homebase.resources.photobase_album_failed
-import id.homebase.resources.photobase_album_kept
 import id.homebase.resources.photobase_comments_delete_failed
 import id.homebase.resources.photobase_comments_failed
 import id.homebase.resources.photobase_album_added
@@ -99,14 +97,17 @@ internal fun SelectionToolbar(
         val moveTo = { to: PhotoShelf -> { onAction(PhotoGalleryUiAction.MoveSelected(to)) } }
         val heart: @Composable () -> Unit = { FavoriteButton(picked.favorites, enabled) { onAction(PhotoGalleryUiAction.SetFavorite(!picked.favorites)) } }
         val toAlbum: @Composable () -> Unit = { AlbumButton(enabled, onAddToAlbum) }
+        val toLibrary: @Composable () -> Unit = { ToolbarAction(Icons.Outlined.MoveUp, MR.string.photobase_add_to_library, enabled) { onAction(PhotoGalleryUiAction.ToTimeline()) } }
         val toBin: @Composable () -> Unit = { ToolbarAction(Icons.Outlined.Delete, MR.string.photobase_bin_move, enabled) { onConfirm(PhotoGalleryUiAction.MoveSelected(PhotoShelf.Bin)) } }
         when (gallery.shelf) {
             PhotoShelf.Library -> {
                 heart()
                 toAlbum()
-                // Four fit: a phone folder's photos leave it for the timeline rather than for the archive.
+                // Four fit: a phone folder's photos and the apps' copies go to the timeline rather than to the archive.
                 if (gallery is PhotoGallery.PhoneFolder) {
                     ToolbarAction(Icons.Outlined.MoveUp, MR.string.photobase_phone_folder_to_timeline, enabled) { onAction(PhotoGalleryUiAction.ToTimeline()) }
+                } else if (gallery == PhotoGallery.FromApps) {
+                    toLibrary()
                 } else {
                     ToolbarAction(Icons.Outlined.Archive, MR.string.photobase_archive_move, enabled, moveTo(PhotoShelf.Archive))
                 }
@@ -129,17 +130,18 @@ internal fun SelectionToolbar(
                     heart()
                 }
                 toAlbum()
-                // Its albums are the only galleries a copy from an app shows in, so it's added to the library from there.
-                if (picked.addableToLibrary) ToolbarAction(Icons.Outlined.MoveUp, MR.string.photobase_add_to_library, enabled) { onAction(PhotoGalleryUiAction.ToTimeline()) }
-                if (picked.archived) {
-                    ToolbarAction(Icons.Outlined.Unarchive, MR.string.photobase_archive_unarchive, enabled, moveTo(PhotoShelf.Library))
-                } else {
-                    ToolbarAction(Icons.Outlined.Archive, MR.string.photobase_archive_move, enabled, moveTo(PhotoShelf.Archive))
-                }
-                if (gallery is PhotoGallery.Album && !wouldStrand(picked.held, gallery.id)) {
-                    ToolbarAction(Icons.Outlined.RemoveCircleOutline, MR.string.photobase_album_remove, enabled) { onAction(PhotoGalleryUiAction.RemoveSelectedFromAlbum) }
-                }
+                if (picked.addableToLibrary) toLibrary()
                 toBin()
+                OverflowMenu { item ->
+                    if (picked.archived) {
+                        item(MR.string.photobase_archive_unarchive, Icons.Outlined.Unarchive, enabled, moveTo(PhotoShelf.Library))
+                    } else {
+                        item(MR.string.photobase_archive_move, Icons.Outlined.Archive, enabled, moveTo(PhotoShelf.Archive))
+                    }
+                    if (gallery is PhotoGallery.Album) {
+                        item(MR.string.photobase_album_remove, Icons.Outlined.RemoveCircleOutline, enabled) { onAction(PhotoGalleryUiAction.RemoveSelectedFromAlbum) }
+                    }
+                }
             }
         }
     }
@@ -235,7 +237,6 @@ internal suspend fun SnackbarHostState.show(event: PhotoGalleryEvent, onAction: 
             }
             if (result.changedElsewhere > 0) add(getPluralString(MR.plurals.photobase_bin_changed_elsewhere, result.changedElsewhere, result.changedElsewhere))
             if (result.failed > 0) add(getPluralString(MR.plurals.photobase_bin_refused, result.failed, result.failed))
-            if (result.kept > 0) add(getPluralString(MR.plurals.photobase_album_kept, result.kept, result.kept))
         }.joinToString(" ")
     }
     if (message.isEmpty()) return

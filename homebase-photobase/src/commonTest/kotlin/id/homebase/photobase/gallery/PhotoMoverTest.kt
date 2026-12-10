@@ -377,7 +377,7 @@ class PhotoMoverTest {
 
     @Test
     fun anAppsCopyIsAddedToTheLibraryAndUndoPutsEachPhotoBackInItsOwnBand() = runTest {
-        val copy = inAnAlbum(fromApp)
+        val copy = photo(fromApp)
         val folder = photo(inFolder)
 
         val moved = mover.toTimeline(listOf(copy.fileId, folder.fileId))
@@ -392,9 +392,9 @@ class PhotoMoverTest {
 
     @Test
     fun aMoveFromEitherShelfStartsEachPhotoFromItsOwnAndUndoPutsItBackThere() = runTest {
-        val copy = inAnAlbum(fromApp)
+        val copy = photo(fromApp)
         val archived = photo(ArchivalStatus.Archived)
-        val archivedCopy = inAnAlbum(ArchivalStatus(21))
+        val archivedCopy = photo(ArchivalStatus(21))
         val shelves = listOf(PhotoShelf.Library, PhotoShelf.Archive)
 
         val binned = mover.move(listOf(copy, archived, archivedCopy).map { it.fileId }, shelves, PhotoShelf.Bin)
@@ -417,43 +417,9 @@ class PhotoMoverTest {
         assertEquals(listOf(ArchivalStatus(21), ArchivalStatus.Archived), listOf(copy, archived).map(::statusOnServer))
     }
 
-    private fun inAnAlbum(status: ArchivalStatus) = tagged(photo(status), Uuid.random())
-
-    private fun tagged(file: HomebaseFile, vararg tags: Uuid): HomebaseFile =
-        file.copy(fileMetadata = file.fileMetadata.copy(localAppData = LocalAppMetadata(tags = tags.toList()))).also {
-            server.files[it.fileId] = it
-            device[it.fileId] = it
-        }
-
-    @Test
-    fun anAppsCopyIsNotTakenOutOfItsLastAlbumOnAnyShelfButTheBin() = runTest {
-        val album = Uuid.random()
-        val archivedHere = tagged(photo(PhotoShelf.Archive.fromApp), album, PhotobaseProtocol.FavoriteTag)
-        val elsewhereToo = tagged(photo(PhotoShelf.Library.fromApp), album, Uuid.random())
-        val binned = tagged(photo(PhotoShelf.Bin.fromApp), album)
-
-        val result = mover.setTag(album, on = false, listOf(archivedHere, elsewhereToo, binned).map { it.fileId })
-
-        assertEquals(PhotoMoveResult(done = 2, kept = 1), result.counts())
-        assertEquals(listOf(album, PhotobaseProtocol.FavoriteTag), server.files.getValue(archivedHere.fileId).localTags())
-        assertEquals(setOf(elsewhereToo.fileId, binned.fileId), result.written)
-    }
-
-    @Test
-    fun anUndoLeavesACopyWhereItIsWhenItWouldGoBackToNoAlbum() = runTest {
-        val album = Uuid.random()
-        val copy = tagged(photo(fromApp), album)
-        val moved = mover.toTimeline(listOf(copy.fileId))
-        // Taken out of its album before the sync brought the move back: the device still holds it at 20, in the album.
-        assertEquals(PhotoMoveResult(done = 1), mover.setTag(album, on = false, listOf(copy.fileId)).counts())
-
-        assertEquals(PhotoMoveResult(done = 0, kept = 1), mover.putBack(moved.moved).counts())
-        assertEquals(ArchivalStatus.None, statusOnServer(copy))
-    }
-
     @Test
     fun anUndoLeavesAPhotoAnotherDeviceMovedSince() = runTest {
-        val copy = inAnAlbum(fromApp)
+        val copy = photo(fromApp)
         val moved = mover.toTimeline(listOf(copy.fileId))
         server.files[copy.fileId] = server.files.getValue(copy.fileId).at(ArchivalStatus.Archived).newVersion()
 

@@ -160,7 +160,7 @@ class PhotoGallerySelectionTest {
     }
 
     @Test
-    fun anAlbumsToolbarAddsCopiesFromAnAppToTheLibraryAndKeepsAPhotoInItsLastAlbum() = runComposeUiTest {
+    fun anAlbumsToolbarAddsCopiesFromAnAppToTheLibraryAndKeepsArchivingAndRemovingInItsMenu() = runComposeUiTest {
         val actions = mutableListOf<PhotoGalleryUiAction>()
         val picked = mutableStateOf(PickedPhotos())
         val album = PhotoGallery.Album(Uuid.random())
@@ -168,14 +168,14 @@ class PhotoGallerySelectionTest {
             SelectionToolbar(album, enabled = true, picked = picked.value, onAction = { actions += it }, onConfirm = { actions += it }, onAddToAlbum = {})
         }
 
-        for (action in listOf("Add to favorites", "Add to album", "Archive", "Remove from album", "Move to bin")) onNodeWithContentDescription(action).assertExists()
+        for (action in listOf("Add to favorites", "Add to album", "Move to bin", "More options")) onNodeWithContentDescription(action).assertExists()
         onNodeWithContentDescription("Add to library").assertDoesNotExist()
 
-        val onlyHere = galleryItem().copy(archival = PhotoShelf.Library.fromApp, tags = setOf(album.id))
-        picked.value = PickedPhotos(addableToLibrary = true, held = listOf(onlyHere))
-        onNodeWithContentDescription("Remove from album").assertDoesNotExist()
+        picked.value = PickedPhotos(addableToLibrary = true)
         onNodeWithContentDescription("Add to library").performClick()
-        onNodeWithContentDescription("Archive").performClick()
+        onNodeWithContentDescription("More options").performClick()
+        onNodeWithText("Remove from album").assertExists()
+        onNodeWithText("Archive").performClick()
         onNodeWithContentDescription("Move to bin").performClick()
         assertEquals(
             listOf(PhotoGalleryUiAction.ToTimeline(), PhotoGalleryUiAction.MoveSelected(PhotoShelf.Archive), PhotoGalleryUiAction.MoveSelected(PhotoShelf.Bin)),
@@ -183,7 +183,8 @@ class PhotoGallerySelectionTest {
         )
 
         picked.value = PickedPhotos(archived = true)
-        onNodeWithContentDescription("Unarchive").assertExists()
+        onNodeWithContentDescription("More options").performClick()
+        onNodeWithText("Unarchive").assertExists()
     }
 
     @Test
