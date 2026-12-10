@@ -86,17 +86,16 @@ data class LocationTrackHour(
     /** True when a full-resolution payload rides alongside the header trace. */
     val hasOverflowPayload: Boolean get() = fullCount > points.size
 
+    val lastPoint: BufferedLocationPoint? get() = points.maxByOrNull { it.t }
+
     /** The hour's battery readings, each also put on the point it was read at. */
     fun withBattery(first: Int?, last: Int?): LocationTrackHour {
-        val lastIndex = points.lastIndex
-        return copy(
-            battery = first,
-            batteryLast = last,
-            points = points.mapIndexed { i, p ->
-                val reading = (if (i == lastIndex) last else null) ?: (if (i == 0) first else null)
-                if (reading == null) p else p.copy(bat = reading)
-            },
-        )
+        val pts = points.toMutableList()
+        if (pts.isNotEmpty()) {
+            first?.let { pts[0] = pts[0].copy(bat = it) }
+            last?.let { pts[pts.lastIndex] = pts.last().copy(bat = it) }
+        }
+        return copy(battery = first, batteryLast = last, points = pts)
     }
 }
 
@@ -156,8 +155,7 @@ object LocationTrackCodec {
             put("count", stored.size)
             if (fullCount > stored.size) put("full", fullCount)
             put("t0", t0)
-            // Battery for the hour = the first point's reading (chaining hour
-            // files reconstructs the curve). thinUniform always keeps point 0.
+            // thinUniform always keeps the first and last point.
             stored.first().bat?.let { put("bat", it) }
             stored.last().bat?.let { put("batLast", it) }
             put("bbox", buildJsonArray {

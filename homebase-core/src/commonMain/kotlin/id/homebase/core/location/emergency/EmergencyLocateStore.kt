@@ -24,9 +24,8 @@ data class EmergencyLocateResult(
     val fetchedAtMs: Long,
     val hours: List<LocationTrackHour>,
 ) {
-    /** The newest point across all the peer's devices; its `bat` is set only where the hour file recorded it. */
     val lastFix: BufferedLocationPoint?
-        get() = hours.mapNotNull { hour -> hour.points.maxByOrNull { it.t } }.maxByOrNull { it.t }
+        get() = hours.mapNotNull { it.lastPoint }.maxByOrNull { it.t }
 }
 
 /**

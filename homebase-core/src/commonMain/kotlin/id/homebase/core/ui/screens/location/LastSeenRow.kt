@@ -1,4 +1,4 @@
-package id.homebase.core.ui.screens.location.devices
+package id.homebase.core.ui.screens.location
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -18,7 +18,6 @@ import id.homebase.resources.location_find_last_seen
 import kotlin.time.Instant
 import org.jetbrains.compose.resources.stringResource
 
-/** "Last seen 1:46 PM" with the battery at that fix on the end, when the fix recorded one. */
 @Composable
 fun LastSeenRow(lastFix: BufferedLocationPoint, modifier: Modifier = Modifier) {
     Row(
