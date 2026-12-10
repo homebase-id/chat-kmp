@@ -452,7 +452,7 @@ internal class AttachmentHandler(
                 val tempPath = fileOperationsProvider.writeBytesToTempFile(
                     action.croppedBytes,
                     "cropped_image",
-                    ".jpg",
+                    clipboardImageSuffix(action.croppedBytes),
                 )
                 val newFile = AttachmentPendingFile.FileImage(
                     id = action.attachmentId,

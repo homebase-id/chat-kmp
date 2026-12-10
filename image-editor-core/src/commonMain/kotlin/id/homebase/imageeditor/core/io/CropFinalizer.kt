@@ -64,7 +64,7 @@ object CropFinalizer {
 
     // JPEG has no alpha, so a transparent source would come out with a black background.
     private fun outputFormatFor(source: ByteArray): ImageFormat =
-        if (contentTypeFromBytes(source) in setOf("image/png", "image/webp") && ImageUtils.hasNonOpaquePixels(source)) ImageFormat.PNG
+        if (contentTypeFromBytes(source) in setOf("image/png", "image/webp", "image/gif") && ImageUtils.hasNonOpaquePixels(source)) ImageFormat.PNG
         else ImageFormat.JPEG
 
     /**

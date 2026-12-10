@@ -36,6 +36,7 @@ import id.homebase.core.ui.screens.vault.model.VaultSection
 import id.homebase.core.ui.screens.vault.model.VaultSectionContent
 import id.homebase.api.file.contentType
 import id.homebase.api.file.contentTypeFromBytes
+import id.homebase.api.file.extensionForContentType
 import id.homebase.core.vault.VaultPreferences
 import id.homebase.core.scan.ScannedDocumentType
 import id.homebase.core.share.ShareContentProcessor
@@ -859,7 +860,7 @@ class VaultViewModel(
             tool = action.tool,
             readSource = { attachment.file.readBytes() },
         ) { editedBytes ->
-            val tempPath = fileOperationsProvider.writeBytesToTempFile(editedBytes, EDIT_TEMP_PREFIX, ".jpg")
+            val tempPath = fileOperationsProvider.writeBytesToTempFile(editedBytes, EDIT_TEMP_PREFIX, "." + extensionForContentType(contentTypeFromBytes(editedBytes)))
             editCopies += tempPath
             val replaced = AttachmentPendingFile.FileImage(
                 id = action.attachmentId,
@@ -921,7 +922,7 @@ class VaultViewModel(
                 fileOperationsProvider.readFileBytes(path)
             },
         ) { editedBytes ->
-            val tempPath = fileOperationsProvider.writeBytesToTempFile(editedBytes, EDIT_TEMP_PREFIX, ".jpg")
+            val tempPath = fileOperationsProvider.writeBytesToTempFile(editedBytes, EDIT_TEMP_PREFIX, "." + extensionForContentType(contentTypeFromBytes(editedBytes)))
             // Refresh the gallery thumbnail immediately from the edited local file
             // while the outbox replace propagates.
             localAttachmentStore.put(
