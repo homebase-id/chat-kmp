@@ -70,7 +70,7 @@ suspend fun ChatMessageSenderService.markMoment(
 
 /**
  * Takes [payloadKeys]' item (null: the whole set) of [target] out of [self]'s marks, per [planMomentUnmark]; the
- * marked message stays. Returns how many marks were deleted.
+ * marked message stays. The re-mark goes first: it only adds, and a leftover one is a duplicate the stream drops.
  */
 suspend fun ChatMessageSenderService.unmarkMoment(
     target: MessageUiModel,
@@ -78,12 +78,15 @@ suspend fun ChatMessageSenderService.unmarkMoment(
     momentStream: MomentStream,
     actions: ChatMessageActionService,
     self: OdinId?,
-): Int {
+): MomentUnmarkResult {
     val myMarks = momentStream.conversationMoments(target.conversationId, self).mine[target.id].orEmpty()
     val plan = planMomentUnmark(target, myMarks, payloadKeys)
-    val removed = coroutineScope {
-        plan.delete.map { async { actions.deleteMessage(it.id, deleteForEveryone = true) } }.awaitAll().count { it }
+    if (plan.delete.isEmpty()) return MomentUnmarkResult.NothingToRemove
+    plan.remark?.let { markMoment(Uuid.random(), target, it) }
+    val deleted = coroutineScope {
+        plan.delete.map { async { actions.deleteMessage(it.id, deleteForEveryone = true) } }.awaitAll()
     }
-    if (removed > 0 && plan.remark != null) markMoment(Uuid.random(), target, plan.remark)
-    return removed
+    return if (deleted.all { it }) MomentUnmarkResult.Removed else MomentUnmarkResult.Incomplete
 }
+
+enum class MomentUnmarkResult { Removed, NothingToRemove, Incomplete }

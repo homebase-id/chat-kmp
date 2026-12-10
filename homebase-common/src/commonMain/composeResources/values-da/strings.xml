@@ -718,6 +718,7 @@
     <string name="chat_moment_remove">Fjern fra øjeblikke</string>
     <string name="chat_moment_marked">Markeret som et øjeblik</string>
     <string name="chat_moment_removed">Fjernet fra øjeblikke</string>
+    <string name="chat_error_moment_remove_incomplete">Kunne ikke fjerne alle dine markeringer fra øjeblikke. Prøv igen.</string>
     <string name="chat_moment_nothing_to_remove">Intet at fjerne: din markering er væk eller sendes stadig</string>
     <string name="chat_moment_already">Det er allerede et øjeblik i denne chat</string>
     <string name="chat_error_moment_mark">Kunne ikke markere det som et øjeblik: %1$s</string>

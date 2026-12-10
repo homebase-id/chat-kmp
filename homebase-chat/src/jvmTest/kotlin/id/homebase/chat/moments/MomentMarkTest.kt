@@ -11,6 +11,7 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -66,8 +67,12 @@ class MomentMarkTest {
         content = MessageContent.Moment(MomentDescriptor.shared("", mapOf("chat_web0" to hashA))),
     )
 
-    private val all = MyMark(Uuid.random(), null)
-    private fun only(key: String) = MyMark(Uuid.random(), listOf(key))
+    private val all = MyMark(Uuid.random(), null, setOf("chat_web0", "chat_web1"))
+    private fun only(key: String) = MyMark(Uuid.random(), listOf(key), setOf(key))
+    private val conversation = Uuid.NIL
+
+    private fun moments(moments: List<MessageUiModel>, targets: Map<Uuid, MessageUiModel>) =
+        conversationMoments(conversation, moments, targets, me)
 
     private fun entry(
         message: MessageUiModel,
@@ -127,7 +132,7 @@ class MomentMarkTest {
     fun aSharedMomentMessage_offersNothing_evenMyOwn() {
         assertNull(entry(shared(anna)))
         val mine = shared(me)
-        assertNull(entry(mine, conversationMoments(listOf(mine), emptyMap(), me).mine[mine.id].orEmpty()))
+        assertNull(entry(mine, moments(listOf(mine), emptyMap()).mine[mine.id].orEmpty()))
     }
 
     @Test
@@ -142,16 +147,33 @@ class MomentMarkTest {
         val myShare = shared(me)
         val theirShare = shared(anna)
 
-        val moments = conversationMoments(
+        val moments = moments(
             listOf(myMark, myOtherMark, theirMark, myDeletedMark, mySendingMark, myFailedMark, myShare, theirShare),
             mapOf(target.id to target),
-            me,
         )
 
+        assertEquals(conversation, moments.conversationId)
+        assertEquals(setOf(target.id), moments.mine.keys)
         assertEquals(
-            mapOf(target.id to listOf(MyMark(myMark.id, listOf("chat_web0")), MyMark(myOtherMark.id, listOf("chat_web1")))),
-            moments.mine,
+            setOf(
+                MyMark(myMark.id, listOf("chat_web0"), setOf("chat_web0")),
+                MyMark(myOtherMark.id, listOf("chat_web1"), setOf("chat_web1")),
+            ),
+            moments.mine.getValue(target.id).toSet(),
         )
+    }
+
+    @Test
+    fun myMarkOfAPhotoSomeoneElsesMomentShows_isNotMine_soNoRemove() {
+        val target = photos()
+        val theirs = mark(anna, target, listOf("chat_web0"))
+        val myLater = mark(me, target).copy(created = noon + 1.minutes)
+
+        val mine = moments(listOf(theirs, myLater), mapOf(target.id to target)).mine[target.id].orEmpty()
+
+        assertEquals(listOf(MyMark(myLater.id, null, setOf("chat_web1"))), mine)
+        assertEquals(MomentMenuEntry.Mark, entry(target, mine, pressed = "chat_web0"))
+        assertEquals(MomentMenuEntry.Remove, entry(target, mine, pressed = "chat_web1"))
     }
 
     @Test
@@ -159,7 +181,7 @@ class MomentMarkTest {
         val target = message(anna, listOf(photo("chat_web0"), photo("chat_web1")), mapOf("chat_web0" to hashA))
         val theirMark = mark(anna, target)
 
-        val keys = conversationMoments(listOf(theirMark), mapOf(target.id to target), me).mediaKeys
+        val keys = moments(listOf(theirMark), mapOf(target.id to target)).mediaKeys
 
         assertEquals(setOf<Any>(hashA, target.id to "chat_web1"), keys)
     }
@@ -171,7 +193,7 @@ class MomentMarkTest {
         val myFailed = mark(me, target, listOf("chat_web0")).copy(isFailedSend = true)
         val mySending = mark(me, target, listOf("chat_web1")).copy(isPendingSend = true)
 
-        val moments = conversationMoments(listOf(theirSending, myFailed, mySending), mapOf(target.id to target), me)
+        val moments = moments(listOf(theirSending, myFailed, mySending), mapOf(target.id to target))
 
         assertEquals(setOf<Any>(hashB), moments.mediaKeys)
         assertEquals(emptyMap(), moments.mine)
@@ -180,13 +202,12 @@ class MomentMarkTest {
     @Test
     fun aMarkJustSent_joinsTheHeldState_soAQuickSecondTapFindsIt() {
         val target = photos()
-        val mark = only("chat_web0")
-        val moments = ConversationMoments().withMark(target, mark)
+        val moments = ConversationMoments(conversation).withMark(target, listOf("chat_web0"))
 
         assertEquals(emptyMap(), moments.mine, "a mark still sending isn't mine to remove")
         assertEquals(MomentMarkPlan.AlreadyMoment, planMomentMark(target, listOf("chat_web0"), moments.mediaKeys))
         assertEquals(MomentMenuEntry.Mark, entry(target, moments.mine[target.id].orEmpty(), pressed = "chat_web0"))
-        assertEquals(setOf<Any>(hashA, hashB), ConversationMoments().withMark(target, all).mediaKeys)
+        assertEquals(setOf<Any>(hashA, hashB), ConversationMoments(conversation).withMark(target, null).mediaKeys)
     }
 
     @Test
@@ -202,7 +223,7 @@ class MomentMarkTest {
             MomentUnmarkPlan(listOf(all), listOf("chat_web0", "chat_web2")),
             planMomentUnmark(target, listOf(all), listOf("chat_web1")),
         )
-        val pair = MyMark(Uuid.random(), listOf("chat_web0", "chat_web1"))
+        val pair = MyMark(Uuid.random(), listOf("chat_web0", "chat_web1"), setOf("chat_web0", "chat_web1"))
         assertEquals(MomentUnmarkPlan(listOf(pair), listOf("chat_web0")), planMomentUnmark(target, listOf(pair), listOf("chat_web1")))
     }
 
@@ -261,7 +282,7 @@ class MomentMarkTest {
     fun theSameMarkTwice_findsTheFirst() {
         val target = photos()
         val first = mark(anna, target)
-        val keys = conversationMoments(listOf(first), mapOf(target.id to target), me).mediaKeys
+        val keys = moments(listOf(first), mapOf(target.id to target)).mediaKeys
         assertEquals(MomentMarkPlan.AlreadyMoment, planMomentMark(target, null, keys))
     }
 }

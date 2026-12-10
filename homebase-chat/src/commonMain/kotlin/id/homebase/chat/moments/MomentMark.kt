@@ -6,49 +6,60 @@ import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.content.MessageContent
 import kotlin.uuid.Uuid
 
-/** My sent mark of a message; null [keys]: all its photos and videos. */
-data class MyMark(val id: Uuid, val keys: List<String>?) {
+/** My sent mark of a message: [keys] it names (null: all its photos and videos), [held] those it keeps in the stream. */
+data class MyMark(val id: Uuid, val keys: List<String>?, val held: Set<String>) {
     fun covers(key: String) = keys == null || key in keys
 }
 
-/** What the long-press menu needs to know about a conversation's moments. */
+/** What the long-press menu needs to know about one conversation's moments. */
 data class ConversationMoments(
+    val conversationId: Uuid,
     /** [momentMediaKey] of every item in the stream, and of my marks still sending. */
     val mediaKeys: Set<Any> = emptySet(),
     /** My sent marks by the message they mark; a shared moment carries its photos, so it is never here. */
     val mine: Map<Uuid, List<MyMark>> = emptyMap(),
 ) {
-    /** A mark still sending blocks a duplicate but isn't mine to remove yet. */
-    fun withMark(target: MessageUiModel, mark: MyMark): ConversationMoments {
+    /** A mark still sending blocks a duplicate but isn't mine to remove yet. Null [keys]: the whole set. */
+    fun withMark(target: MessageUiModel, keys: List<String>?): ConversationMoments {
         val hashes = target.sourceHashes()
-        val keys = target.momentMedia().map { it.key }.filter(mark::covers)
-        return copy(mediaKeys = mediaKeys + keys.map { momentMediaKey(hashes[it], target.id, it) })
+        val marked = target.momentMedia().map { it.key }.filter { keys == null || it in keys }
+        return copy(mediaKeys = mediaKeys + marked.map { momentMediaKey(hashes[it], target.id, it) })
     }
 }
 
-/** Only sent marks are moments; my marks still sending count against a duplicate, so a quick second mark finds them. */
+/**
+ * Only sent marks are moments, and a mark of mine counts for the items it still holds once the stream drops
+ * duplicates; my marks still sending count against a duplicate, so a quick second mark finds them.
+ */
 internal fun conversationMoments(
+    conversationId: Uuid,
     moments: List<MessageUiModel>,
     targets: Map<Uuid, MessageUiModel>,
     self: OdinId?,
 ): ConversationMoments {
     val sent = moments.filter { !it.isPendingSend && !it.isFailedSend }
-    val sending = moments.filter { it.isPendingSend && !it.isFailedSend && it.isFromActiveUser(self) }
-    fun marks(of: List<MessageUiModel>) = of.filter { !it.isDeleted && it.isFromActiveUser(self) }.mapNotNull { moment ->
-        val descriptor = (moment.messageContent as? MessageContent.Moment)?.descriptor ?: return@mapNotNull null
-        val target = descriptor.target ?: return@mapNotNull null
-        target to MyMark(moment.id, descriptor.keys)
-    }
+    val resolved = resolveMoments(sent, targets)
+    val myMarks = sent.filter { it.isFromActiveUser(self) }.associateBy { it.id }
+    val mine = resolved
+        .filter { it.source.id != it.momentMessageId && it.momentMessageId in myMarks }
+        .groupBy({ it.source.id }) { moment ->
+            val keys = (myMarks.getValue(moment.momentMessageId).messageContent as? MessageContent.Moment)?.descriptor?.keys
+            MyMark(moment.momentMessageId, keys, moment.payloads.mapTo(HashSet()) { it.key })
+        }
     val stream = ConversationMoments(
-        mediaKeys = resolveMoments(sent, targets).flatMapTo(HashSet()) { moment ->
+        conversationId = conversationId,
+        mediaKeys = resolved.flatMapTo(HashSet()) { moment ->
             moment.payloads.map { momentMediaKey(moment.sourceHashes[it.key], moment.source.id, it.key) }
         },
-        mine = marks(sent).groupBy({ it.first }, { it.second }),
+        mine = mine,
     )
-    return marks(sending).fold(stream) { acc, (targetId, mark) ->
-        val target = targets[targetId] ?: return@fold acc
-        acc.withMark(target, mark)
-    }
+    return moments
+        .filter { it.isPendingSend && !it.isFailedSend && !it.isDeleted && it.isFromActiveUser(self) }
+        .mapNotNull { (it.messageContent as? MessageContent.Moment)?.descriptor }
+        .fold(stream) { acc, descriptor ->
+            val target = descriptor.target?.let(targets::get) ?: return@fold acc
+            acc.withMark(target, descriptor.keys)
+        }
 }
 
 sealed interface MomentMenuEntry {
@@ -56,7 +67,7 @@ sealed interface MomentMenuEntry {
     data object Remove : MomentMenuEntry
 }
 
-/** For the item long-pressed, else the whole set: Remove when my sent marks cover all of it. Null [myMarks]: not read yet. */
+/** For the item long-pressed, else the whole set: Remove when my sent marks hold all of it. Null [myMarks]: not read yet. */
 internal fun momentMenuEntry(
     message: MessageUiModel,
     momentsInChat: Boolean,
@@ -69,7 +80,7 @@ internal fun momentMenuEntry(
     val media = message.momentMedia().map { it.key }
     if (media.isEmpty()) return null
     val keys = message.momentKeysFor(pressedKey) ?: media
-    return if (keys.all { key -> myMarks.any { it.covers(key) } }) MomentMenuEntry.Remove else MomentMenuEntry.Mark
+    return if (keys.all { key -> myMarks.any { key in it.held } }) MomentMenuEntry.Remove else MomentMenuEntry.Mark
 }
 
 /** Null [remark]: nothing to send again. */

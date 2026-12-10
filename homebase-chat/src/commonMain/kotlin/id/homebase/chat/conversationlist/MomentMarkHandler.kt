@@ -7,7 +7,7 @@ import id.homebase.chat.conversationlist.ConversationListUiEvent.ShowInfoMessage
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.MomentMarkPlan
 import id.homebase.chat.moments.MomentStream
-import id.homebase.chat.moments.MyMark
+import id.homebase.chat.moments.MomentUnmarkResult
 import id.homebase.chat.moments.markMoment
 import id.homebase.chat.moments.planMomentMark
 import id.homebase.chat.moments.unmarkMoment
@@ -16,6 +16,7 @@ import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.resources.MR
 import id.homebase.resources.chat_error_moment_mark
 import id.homebase.resources.chat_error_moment_remove
+import id.homebase.resources.chat_error_moment_remove_incomplete
 import id.homebase.resources.chat_moment_already
 import id.homebase.resources.chat_moment_marked
 import id.homebase.resources.chat_moment_nothing_to_remove
@@ -45,9 +46,11 @@ internal class MomentMarkHandler(
                 MomentMarkPlan.NotLoaded -> Logger.w(tag = TAG) { "Mark of ${target.id} before the moments were read" }
                 MomentMarkPlan.AlreadyMoment -> sendEvent(ShowInfoMessage(MR.string.chat_moment_already))
                 is MomentMarkPlan.Send -> {
-                    val markId = Uuid.random()
-                    chatMessageSenderService.markMoment(markId, target, plan.payloadKeys)
-                    messagesUiState.update { it.copy(moments = it.moments?.withMark(target, MyMark(markId, plan.payloadKeys))) }
+                    chatMessageSenderService.markMoment(Uuid.random(), target, plan.payloadKeys)
+                    messagesUiState.update { state ->
+                        val moments = state.moments?.takeIf { it.conversationId == target.conversationId }
+                        state.copy(moments = moments?.withMark(target, plan.payloadKeys) ?: state.moments)
+                    }
                     sendEvent(ShowInfoMessage(MR.string.chat_moment_marked))
                 }
             }
@@ -55,8 +58,13 @@ internal class MomentMarkHandler(
 
     fun unmark(target: MessageUiModel, payloadKeys: List<String>?) =
         runOnce(target.id, MR.string.chat_error_moment_remove) {
-            val removed = chatMessageSenderService.unmarkMoment(target, payloadKeys, momentStream, chatMessageActionService, self())
-            sendEvent(ShowInfoMessage(if (removed > 0) MR.string.chat_moment_removed else MR.string.chat_moment_nothing_to_remove))
+            sendEvent(
+                when (chatMessageSenderService.unmarkMoment(target, payloadKeys, momentStream, chatMessageActionService, self())) {
+                    MomentUnmarkResult.Removed -> ShowInfoMessage(MR.string.chat_moment_removed)
+                    MomentUnmarkResult.NothingToRemove -> ShowInfoMessage(MR.string.chat_moment_nothing_to_remove)
+                    MomentUnmarkResult.Incomplete -> ShowErrorMessage(MR.string.chat_error_moment_remove_incomplete)
+                }
+            )
         }
 
     private fun runOnce(messageId: Uuid, failure: StringResource, work: suspend () -> Unit) {

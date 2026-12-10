@@ -608,12 +608,15 @@ long-pressed in a multi-item message, else for the whole set:
 
 - **"Mark as moment"** on a message with moment media (`momentMedia()`: photos and videos, never
   stickers) that is sent, not deleted, and not a moment message itself.
-- **"Remove from moments"** instead, when my sent marks already cover that item (or, for the whole
-  set, every item). It deletes for everyone, through the ordinary message delete, my marks covering
+- **"Remove from moments"** instead, when my sent marks hold that item in the stream (or, for the
+  whole set, every item); a mark of mine whose photo someone else's earlier moment shows doesn't
+  count. It deletes for everyone, through the ordinary message delete, my marks covering
   that item (for the whole set, all my marks of the message); they are metadata only, and the
-  marked message stays. A deleted mark that also covered other items is sent again for those
-  (`planMomentUnmark`), minus any a mark that stays still covers, so only the pressed item leaves. When none could be deleted (gone already, or still uploading), a snackbar
-  says there was nothing to remove. A shared moment gets no entry: deleting it would delete its
+  marked message stays. A deleted mark that also covered other items is first sent again for those
+  (`planMomentUnmark`), minus any a mark that stays still covers, so only the pressed item leaves;
+  the re-mark only adds, so a leftover one is a duplicate the stream drops. Unless every mark was
+  deleted (a delete counts only once queued), a snackbar says the remove didn't finish; with no
+  mark to delete, it says there was nothing to remove. A shared moment gets no entry: deleting it would delete its
   photos. Unsharing it, removing someone else's mark, the owner's remove and hiding a moment for
   oneself are part of the delete rules, not this menu.
 - **Only sent marks are moments.** A mark still sending or failed shows as its own bubble with

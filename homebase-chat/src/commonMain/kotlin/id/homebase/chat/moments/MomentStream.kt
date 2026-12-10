@@ -74,7 +74,7 @@ class MomentStream(
 
     suspend fun conversationMoments(conversationId: Uuid, self: OdinId?): ConversationMoments {
         val (moments, targets) = load(conversationId)
-        return conversationMoments(moments, targets, self)
+        return conversationMoments(conversationId, moments, targets, self)
     }
 
     private suspend fun load(conversationId: Uuid): Pair<List<MessageUiModel>, Map<Uuid, MessageUiModel>> {

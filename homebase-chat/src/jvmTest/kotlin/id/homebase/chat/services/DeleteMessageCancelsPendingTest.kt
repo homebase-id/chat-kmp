@@ -141,4 +141,17 @@ class DeleteMessageCancelsPendingTest {
             )
         }
     }
+
+    @Test
+    fun delete_withoutALocalRow_isNotQueued_andReportsNothingDeleted() = runTest {
+        ChatMessageActionServiceTestFixture().use { fixture ->
+            val service = fixture.build(scope = this)
+            val convoId = fixture.seedOneOnOneConversation(other = "alice.test")
+            val messageId = Uuid.random()
+            fixture.seedMessage(conversationId = convoId, senderDomain = fixture.testDomain, userDateMs = 100L, id = messageId)
+
+            assertFalse(service.deleteMessage(messageId, deleteForEveryone = true), "a delete that isn't queued deleted nothing")
+            assertTrue(fixture.drainOutbox().none { it.uploadType == DriveOutboxUploader.DeleteFile })
+        }
+    }
 }

@@ -307,7 +307,8 @@ class ChatMessageActionService(
     /**
      * [runAfter] is an outbox row key (see [reactionSetRowKey]) the server delete must wait for,
      * for a caller whose earlier queued write would otherwise race the delete and lose.
-     * False when nothing was deleted: the message or its conversation is gone, or its create is uploading right now.
+     * False when nothing was deleted: the message or its conversation is gone, its create is uploading right now, or
+     * the delete couldn't be queued.
      */
     suspend fun deleteMessage(
         messageId: Uuid,
@@ -328,8 +329,7 @@ class ChatMessageActionService(
                 // Never reached the server: drop it locally. No server delete —
                 // recipients never received it, and there is no remote file to
                 // remove.
-                optimisticWriter.removeOptimisticFile(chatDrive, messageId)
-                return true
+                return optimisticWriter.removeOptimisticFile(chatDrive, messageId)
             }
 
             is CancelOutcome.InFlight -> {
@@ -369,8 +369,7 @@ class ChatMessageActionService(
             null
         }
 
-        optimisticWriter.deleteFile(chatDrive, messageId, recipients, hardDelete, runAfter)
-        return true
+        return optimisticWriter.deleteFile(chatDrive, messageId, recipients, hardDelete, runAfter) == MutationOutcome.Queued
     }
 
     // An update, not a delete, so the server keeps the header's reactions and the `_vo` opened signal.
