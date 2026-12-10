@@ -73,7 +73,7 @@ internal fun messagePayloadImage(message: MessageUiModel, payload: PayloadDescri
         driveId = chatTargetDrive.alias,
         fileId = message.fileId,
         descriptor = payload,
-        previewThumbnail = payload.previewThumbnail?.toEmbeddedThumb() ?: message.previewThumbnail,
+        previewThumbnail = payload.previewThumbnail?.toEmbeddedThumb(),
         keyHeader = KeyHeader(iv = iv, aesKey = message.keyHeader.aesKey),
     )
 }
