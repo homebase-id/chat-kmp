@@ -269,6 +269,7 @@ sealed interface ConversationListUiAction {
      * everything else falls back to [ScrollToMessageId].
      */
     data class OpenReplyTarget(val messageId: Uuid, val payloadKey: String? = null) : ConversationListUiAction
+    data class OpenMoment(val momentMessageId: Uuid) : ConversationListUiAction
 
     /** Dismiss the host-level Event detail dialog opened from a reply target. */
     data object DismissEventDetailFromReply : ConversationListUiAction

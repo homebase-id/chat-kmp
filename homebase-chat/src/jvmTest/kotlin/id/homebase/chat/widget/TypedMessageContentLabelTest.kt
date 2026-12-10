@@ -3,6 +3,7 @@ package id.homebase.chat.widget
 import id.homebase.core.ui.assets.Filesync
 import id.homebase.core.ui.assets.HomebaseIcons
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Casino
@@ -75,6 +76,14 @@ class TypedMessageContentLabelTest {
         val label = typedMessageContentLabel(MessageContent.FileShare(null))
         assertEquals(MessageContent.UNPARSEABLE_FILE_SHARE_LABEL, label?.text)
         assertEquals(HomebaseIcons.Filesync, label?.icon)
+    }
+
+    @Test
+    fun moment_showsItsDescriptionOrKindWord() {
+        val label = typedMessageContentLabel(MessageContent.Moment(id.homebase.chat.moments.MomentDescriptor(description = "Temple")))
+        assertEquals("Temple", label?.text)
+        assertEquals(Icons.Default.AutoAwesome, label?.icon)
+        assertEquals(id.homebase.chat.moments.MomentDescriptor.LABEL, typedMessageContentLabel(MessageContent.Moment(null))?.text)
     }
 
     @Test

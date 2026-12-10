@@ -1,0 +1,131 @@
+package id.homebase.chat.moments
+
+import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.chat.services.ChatMessageStreamTestFixture
+import id.homebase.chat.services.ChatProtocol
+import id.homebase.chat.services.MessageAppData
+import id.homebase.chat.services.content.MessageContent
+import id.homebase.chat.services.content.MessageContentParser
+import id.homebase.chat.services.uniqueId
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.uuid.Uuid
+
+/** The conversation's moment stream, read through the real chat stream from an in-memory database. */
+class MomentStreamTest {
+
+    private val anna = "anna.test"
+    private val ben = "ben.test"
+    private val hashA = Uuid.random()
+    private val hashB = Uuid.random()
+    private val hashC = Uuid.random()
+
+    private fun media(vararg keys: String) = keys.map { PayloadDescriptor(key = it, contentType = "image/jpeg") }
+
+    private fun HomebaseFile.with(dataType: Int, content: String, payloads: List<PayloadDescriptor>) = copy(
+        fileMetadata = fileMetadata.copy(
+            appData = fileMetadata.appData.copy(dataType = dataType, content = content),
+            payloads = payloads,
+        ),
+    )
+
+    private suspend fun ChatMessageStreamTestFixture.mediaMessage(at: Long, author: String, hashes: Map<String, Uuid>): Uuid {
+        val content = OdinSystemSerializer.serialize(
+            MessageAppData(version = 1, sourceHashesJson = MessageAppData.sourceHashesJson(hashes)),
+        )
+        val file = buildMessageFile(at, author = author).with(0, content, media(*hashes.keys.toTypedArray()))
+        commit(file)
+        return file.uniqueId()
+    }
+
+    private suspend fun ChatMessageStreamTestFixture.moment(
+        at: Long,
+        author: String,
+        descriptor: MomentDescriptor,
+        payloads: List<PayloadDescriptor> = emptyList(),
+    ): Uuid {
+        val content = MessageContentParser.serialize(MessageContent.Moment(descriptor))
+        val file = buildMessageFile(at, author = author).with(ChatProtocol.ChatMomentMessageDataType, content, payloads)
+        commit(file)
+        return file.uniqueId()
+    }
+
+    private fun marking(target: Uuid, keys: List<String>?, hashes: Map<String, Uuid> = emptyMap()) =
+        MomentDescriptor(target = target, keys = keys, sourceHashesJson = MessageAppData.sourceHashesJson(hashes))
+
+    private fun withStream(block: suspend ChatMessageStreamTestFixture.(MomentStream) -> Unit) = runTest {
+        val f = ChatMessageStreamTestFixture.build(this)
+        try {
+            f.block(MomentStream(f.stream))
+        } finally {
+            f.close()
+        }
+    }
+
+    @Test
+    fun newestFirst_bothKindsResolvedToTheirMedia() = withStream { stream ->
+        val photos = mediaMessage(1_000, anna, mapOf("chat_web0" to hashA, "chat_web1" to hashB))
+        val shared = moment(
+            2_000, anna, MomentDescriptor.shared("Temple", mapOf("chat_web0" to hashC)), media("chat_web0"),
+        )
+        val marked = moment(3_000, ben, marking(photos, listOf("chat_web1")))
+
+        val moments = stream.momentsIn(ChatMessageStreamTestFixture.conversationId)
+
+        assertEquals(listOf(marked, shared), moments.map { it.momentMessageId })
+        val newest = moments[0]
+        assertEquals(photos, newest.source.id)
+        assertEquals(listOf("chat_web1"), newest.payloads.map { it.key })
+        assertEquals(mapOf("chat_web1" to hashB), newest.sourceHashes)
+        assertEquals(ben, newest.sharedBy?.domainName)
+        val older = moments[1]
+        assertEquals(shared, older.source.id)
+        assertEquals("Temple", older.description)
+        assertEquals(mapOf("chat_web0" to hashC), older.sourceHashes)
+    }
+
+    @Test
+    fun aMarkWithoutKeys_takesEveryPhotoOfTheTarget() = withStream { stream ->
+        val photos = mediaMessage(1_000, anna, mapOf("chat_web0" to hashA, "chat_web1" to hashB))
+        moment(2_000, ben, marking(photos, keys = null))
+
+        val moment = stream.momentsIn(ChatMessageStreamTestFixture.conversationId).single()
+        assertEquals(listOf("chat_web0", "chat_web1"), moment.payloads.map { it.key })
+    }
+
+    @Test
+    fun aSourceHashAppearsOnce_theEarliestMomentKeepsIt() = withStream { stream ->
+        val photos = mediaMessage(1_000, anna, mapOf("chat_web0" to hashA, "chat_web1" to hashB))
+        val first = moment(2_000, anna, MomentDescriptor.shared("", mapOf("chat_web0" to hashA)), media("chat_web0"))
+        val sameAgain = moment(3_000, ben, marking(photos, listOf("chat_web0"), mapOf("chat_web0" to hashA)))
+        val partly = moment(4_000, ben, marking(photos, keys = null))
+
+        val moments = stream.momentsIn(ChatMessageStreamTestFixture.conversationId)
+
+        assertEquals(listOf(partly, first), moments.map { it.momentMessageId })
+        assertEquals(listOf("chat_web1"), moments[0].payloads.map { it.key }, "the later moment loses the photo the earlier holds")
+        assertFalse(sameAgain in moments.map { it.momentMessageId })
+    }
+
+    @Test
+    fun aMarkWhoseTargetIsMissing_isSkipped() = withStream { stream ->
+        moment(2_000, ben, marking(Uuid.random(), keys = null))
+        val photos = mediaMessage(1_000, anna, mapOf("chat_web0" to hashA))
+        val kept = moment(3_000, ben, marking(photos, keys = listOf("chat_web0")))
+        moment(4_000, ben, marking(photos, keys = listOf("chat_web7")))
+
+        assertEquals(listOf(kept), stream.momentsIn(ChatMessageStreamTestFixture.conversationId).map { it.momentMessageId })
+    }
+
+    @Test
+    fun otherMessagesAreNotMoments() = withStream { stream ->
+        mediaMessage(1_000, anna, mapOf("chat_web0" to hashA))
+        commit(buildMessageFile(2_000, author = ben))
+
+        assertEquals(emptyList(), stream.momentsIn(ChatMessageStreamTestFixture.conversationId))
+    }
+}

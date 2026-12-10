@@ -393,6 +393,7 @@ import id.homebase.core.location.GpsRequestReason
 import id.homebase.core.location.PushLocationCapture
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.settings.DeveloperPreferences
+import id.homebase.chat.moments.MomentStream
 import id.homebase.core.location.tracking.LocationDeviceId
 import id.homebase.core.location.tracking.DeviceSensors
 import id.homebase.core.location.tracking.createDeviceSensors
@@ -1091,6 +1092,7 @@ val appModule = module {
         )
     }
     single<MessageLookup> { get<ChatMessageStream>() }
+    singleOf(::MomentStream)
     singleOf(::ChatMediaAutoSaveService)
     singleOf(::ShareSuggestionDonor)
     singleOf(::ChatMessageSenderService) bind StatusMessageSender::class
@@ -1369,6 +1371,7 @@ val appModule = module {
             optionalDriveActivation = get(),
             albumSaver = get(),
             vaultFileSaver = get(),
+            developerPreferences = get(),
         )
     }
     viewModelOf(::ArchivedConversationsViewModel)

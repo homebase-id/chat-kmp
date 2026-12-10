@@ -41,12 +41,14 @@ data class MessageAppData(
 ) {
 
     /** Payload key → source hash of each photo and video (UPLOADS.md section 3.8); an entry that isn't one is skipped. */
-    val sourceHashes: Map<String, Uuid>
-        get() = (sourceHashesJson as? JsonObject).orEmpty().mapNotNull { (key, value) ->
-            (value as? JsonPrimitive)?.takeIf { it.isString }?.let { Uuid.parseOrNull(it.content) }?.let { key to it }
-        }.toMap()
+    val sourceHashes: Map<String, Uuid> get() = sourceHashesOf(sourceHashesJson)
 
     companion object {
+        fun sourceHashesOf(json: JsonElement?): Map<String, Uuid> =
+            (json as? JsonObject).orEmpty().mapNotNull { (key, value) ->
+                (value as? JsonPrimitive)?.takeIf { it.isString }?.let { Uuid.parseOrNull(it.content) }?.let { key to it }
+            }.toMap()
+
         fun sourceHashesJson(hashes: Map<String, Uuid>): JsonElement? =
             hashes.ifEmpty { null }?.let { JsonObject(it.mapValues { (_, hash) -> JsonPrimitive(hash.toString()) }) }
     }

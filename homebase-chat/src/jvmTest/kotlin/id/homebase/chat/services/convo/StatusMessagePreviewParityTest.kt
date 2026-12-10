@@ -8,6 +8,7 @@ import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.ConversationUiModel.Companion.updateWithLatestMessage
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.agentui.AgentUiActionDescriptor
+import id.homebase.chat.moments.MomentDescriptor
 import id.homebase.chat.services.MessageAppData
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.core.avatars.ConversationAvatarModel
@@ -251,6 +252,21 @@ class StatusMessagePreviewParityTest {
         )
         assertNull(bump(afterReal, press, statusMessageMs), "a card action reply must not change the conversation row")
         assertEquals("see you tomorrow", afterReal.single().lastMessage)
+        assertEquals(1, afterReal.single().unreadCount)
+    }
+
+    /** A moment is quiet: a peer's moment after the real message leaves the preview, the sort key and the unread count alone. */
+    @Test
+    fun moment_leavesPreviewSortKeyAndUnreadAlone() {
+        val afterReal = assertNotNull(bump(listOf(basicRow()), realMessage, realMessageMs))
+        val moment = message(
+            author = alice,
+            userDateMs = statusMessageMs,
+            content = "Moment",
+            messageContent = MessageContent.Moment(MomentDescriptor.shared("", emptyMap())),
+        )
+        assertNull(bump(afterReal, moment, statusMessageMs), "a moment must not change the conversation row")
+        assertEquals(realMessageMs, afterReal.single().latestMessageTimestamp.toEpochMilliseconds())
         assertEquals(1, afterReal.single().unreadCount)
     }
 

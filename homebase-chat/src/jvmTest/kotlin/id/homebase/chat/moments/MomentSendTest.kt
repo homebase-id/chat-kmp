@@ -1,0 +1,93 @@
+package id.homebase.chat.moments
+
+import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.files.DriveOutboxUploader
+import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.api.client.drives.upload.UploadFileRequest
+import id.homebase.api.common.OdinId
+import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.services.ChatMessageSenderServiceTestFixture
+import id.homebase.chat.services.ChatProtocol
+import id.homebase.chat.services.MessageAppData
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+class MomentSendTest {
+
+    private val hash0 = Uuid.random()
+    private val hash1 = Uuid.random()
+
+    private fun target(conversationId: Uuid) = MessageUiModel(
+        id = Uuid.random(),
+        globalTransitId = null,
+        fileId = Uuid.random(),
+        conversationId = conversationId,
+        content = "",
+        userDate = Instant.fromEpochMilliseconds(1_000),
+        modified = null,
+        created = Instant.fromEpochMilliseconds(1_000),
+        originalAuthor = OdinId("alice.test"),
+        sender = OdinId("alice.test"),
+        displayName = "Alice",
+        localReadTimestamp = null,
+        isPendingSend = false,
+        versionTag = Uuid.NIL,
+        messageAppData = MessageAppData(
+            sourceHashesJson = MessageAppData.sourceHashesJson(mapOf("chat_web0" to hash0, "chat_web1" to hash1)),
+        ),
+        reactionPreview = null,
+        previewThumbnail = null,
+        payloads = persistentListOf(
+            PayloadDescriptor(key = "chat_web0", contentType = "image/jpeg"),
+            PayloadDescriptor(key = "chat_web1", contentType = "image/jpeg"),
+            PayloadDescriptor(key = "chat_links", contentType = "image/png"),
+        ),
+        keyHeader = KeyHeader.empty(),
+        hasMore = false,
+    )
+
+    @Test
+    fun descriptorMarking_copiesOnlyTheChosenHashes() {
+        val target = target(Uuid.random())
+        val one = MomentDescriptor.marking(target, listOf("chat_web1"))
+        assertEquals(target.id, one.target)
+        assertEquals(mapOf("chat_web1" to hash1), one.sourceHashes)
+        assertEquals(mapOf("chat_web0" to hash0, "chat_web1" to hash1), MomentDescriptor.marking(target, null).sourceHashes)
+    }
+
+    @Test
+    fun markMoment_sendsAMomentWithoutAPush() = runTest {
+        ChatMessageSenderServiceTestFixture().use { fixture ->
+            val service = fixture.build(scope = this)
+            val conversationId = fixture.seedConversation(others = listOf("alice.test"))
+            val messageId = Uuid.random()
+
+            service.markMoment(messageId = messageId, target = target(conversationId), payloadKeys = listOf("chat_web0"))
+
+            val row = fixture.drainOutboxInDependencyOrder().single { it.uniqueId == messageId }
+            assertEquals(DriveOutboxUploader.UploadNewFile, row.uploadType)
+            val request = OdinSystemSerializer.deserialize<UploadFileRequest>(row.json.decodeToString())
+            assertEquals(false, request.transitOptions?.useAppNotification)
+            assertEquals(listOf(OdinId("alice.test")), request.transitOptions?.recipients)
+            assertEquals(ChatProtocol.ChatMomentMessageDataType, request.metadata.appData.dataType)
+        }
+    }
+
+    @Test
+    fun markMoment_refusesAPayloadThatIsNotPhotoOrVideo() = runTest {
+        ChatMessageSenderServiceTestFixture().use { fixture ->
+            val service = fixture.build(scope = this)
+            val conversationId = fixture.seedConversation(others = listOf("alice.test"))
+            assertFailsWith<IllegalArgumentException> {
+                service.markMoment(messageId = Uuid.random(), target = target(conversationId), payloadKeys = listOf("chat_links"))
+            }
+            assertEquals(0L, fixture.outboxRowCount())
+        }
+    }
+}

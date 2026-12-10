@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.ContactPage
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.SmartToy
@@ -75,6 +76,7 @@ fun typedMessageContentLabel(messageContent: MessageContent?): ContentLabel? = w
     is MessageContent.FileShare -> ContentLabel(messageContent.displayLabel, HomebaseIcons.Filesync)
     is MessageContent.AgentUi -> ContentLabel(messageContent.displayLabel, Icons.Default.SmartToy)
     is MessageContent.AgentUiAction -> ContentLabel(messageContent.displayLabel, Icons.Default.TouchApp)
+    is MessageContent.Moment -> ContentLabel(messageContent.displayLabel, Icons.Default.AutoAwesome)
     is MessageContent.Unknown -> ContentLabel(messageContent.displayLabel, Icons.AutoMirrored.Outlined.HelpOutline)
     null -> null
 }

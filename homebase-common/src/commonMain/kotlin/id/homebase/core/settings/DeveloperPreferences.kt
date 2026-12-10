@@ -26,8 +26,18 @@ class DeveloperPreferences(private val databaseManager: DatabaseManager) {
         _profileCardEnabled.value = value
     }
 
+    private val _momentsInChatEnabled = MutableStateFlow(readBoolean(MOMENTS_IN_CHAT_KEY, default = false))
+    val momentsInChatEnabled: StateFlow<Boolean> = _momentsInChatEnabled.asStateFlow()
+
+    suspend fun setMomentsInChatEnabled(value: Boolean) {
+        if (_momentsInChatEnabled.value == value) return
+        keyValue.upsertValue(MOMENTS_IN_CHAT_KEY, encode(value))
+        _momentsInChatEnabled.value = value
+    }
+
     fun reload() {
         _profileCardEnabled.value = readBoolean(PROFILE_CARD_KEY, default = false)
+        _momentsInChatEnabled.value = readBoolean(MOMENTS_IN_CHAT_KEY, default = false)
     }
 
     private fun readBoolean(key: Uuid, default: Boolean): Boolean {
@@ -47,5 +57,6 @@ class DeveloperPreferences(private val databaseManager: DatabaseManager) {
         val PROFILE_CARD_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0901")
         // 0a0902 was Photos' dark launch; installs may still hold it, so don't reuse it.
         // 0a0903 was Filesync's "Sync shared files to computers"; installs may still hold it, so don't reuse it.
+        val MOMENTS_IN_CHAT_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0904")
     }
 }

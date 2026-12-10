@@ -268,9 +268,9 @@ class ChatReadCountWrapperTest {
         }
     }
 
-    // A status message (202) and an agent-card action reply (220) are not the row's last message.
+    // A status message (202), an agent-card action reply (220) and a moment (221) are not the row's last message.
     @Test
-    fun lastMessage_skipsStatusMessagesAndCardActionReplies() = runTest {
+    fun lastMessage_skipsStatusMessagesCardActionRepliesAndMoments() = runTest {
         DatabaseManager({ createInMemoryDatabase() }).use { dbm ->
             val identityId = Uuid.random()
             val driveId = Uuid.random()
@@ -281,6 +281,7 @@ class ChatReadCountWrapperTest {
             insertHomebaseFile(dbm, identityId, driveId, card)
             insertHomebaseFile(dbm, identityId, driveId, createMockHomebaseFile(Uuid.random(), driveId, 7878, convId, t.addMilliseconds(2000), dataType = 220))
             insertHomebaseFile(dbm, identityId, driveId, createMockHomebaseFile(Uuid.random(), driveId, 7878, convId, t.addMilliseconds(3000), dataType = 202))
+            insertHomebaseFile(dbm, identityId, driveId, createMockHomebaseFile(Uuid.random(), driveId, 7878, convId, t.addMilliseconds(4000), dataType = 221))
 
             val row = dbm.chatReadCount.selectAllConversationPlusLastMessage(identityId).single()
             assertEquals(card.fileMetadata.appData.uniqueId, row.message?.fileMetadata?.appData?.uniqueId)

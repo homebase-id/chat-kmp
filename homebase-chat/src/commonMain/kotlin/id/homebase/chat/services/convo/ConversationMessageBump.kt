@@ -19,10 +19,10 @@ import kotlin.uuid.Uuid
  * last message left every denormalised field unchanged). Returns the
  * new list otherwise.
  *
- * A **status message** (`dataType = 202`) or an **agent-card action reply**
- * (`dataType = 220`, shown on its card like a poll vote) is not a last message
+ * A **status message** (`dataType = 202`), an **agent-card action reply**
+ * (`dataType = 220`, shown on its card like a poll vote) or a **moment** (`dataType = 221`) is not a last message
  * and returns null outright ([leavesConversationRow]), matching cold-load
- * enrichment, whose query excludes `dataType IN (202, 220)` — when the two disagree the row's preview *and* sort key
+ * enrichment, whose query excludes `dataType IN (202, 220, 221)` — when the two disagree the row's preview *and* sort key
  * change on restart (#1153). The exclusion has to be duplicated rather than
  * moved into the SQL: status visibility depends on decrypted content the query
  * can't read, so a row it returned could fail to map and blank the preview
@@ -82,9 +82,9 @@ import kotlin.uuid.Uuid
  * @return                       the new list, or null if the message
  *                               doesn't trigger a change.
  */
-/** A status message or an agent-card action reply: neither is the row's last message, bumps unread, nor unarchives. */
+/** A status message, an agent-card action reply or a moment: none is the row's last message, bumps unread, nor unarchives. */
 internal val MessageUiModel.leavesConversationRow: Boolean
-    get() = isStatusMessage || messageContent is MessageContent.AgentUiAction
+    get() = isStatusMessage || messageContent is MessageContent.AgentUiAction || messageContent is MessageContent.Moment
 
 internal fun applyIncomingMessageBump(
     items: List<ConversationUiModel>,

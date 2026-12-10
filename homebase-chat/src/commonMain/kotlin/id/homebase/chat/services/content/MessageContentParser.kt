@@ -14,6 +14,7 @@ import id.homebase.chat.fileshare.FileShareDescriptor
 import id.homebase.chat.dice.DiceRollDescriptor
 import id.homebase.chat.event.EventDescriptor
 import id.homebase.chat.groodle.GroodleDescriptor
+import id.homebase.chat.moments.MomentDescriptor
 import id.homebase.chat.calling.CallEventDescriptor
 import id.homebase.chat.poll.PollDescriptor
 import id.homebase.chat.services.ChatProtocol
@@ -65,6 +66,7 @@ object MessageContentParser {
             ChatProtocol.ChatFileShareMessageDataType -> parseFileShare(content)
             ChatProtocol.ChatAgentUiMessageDataType -> parseAgentUi(content)
             ChatProtocol.ChatAgentUiActionMessageDataType -> parseAgentUiAction(content)
+            ChatProtocol.ChatMomentMessageDataType -> parseMoment(content)
             // MessageAppData-shaped dataTypes — caller deserializes content
             // as MessageAppData. 0 = plain text/media; 211 = Location, whose
             // descriptor lives on a payload (the header content is still a
@@ -255,6 +257,19 @@ object MessageContentParser {
         MessageContent.AgentUiAction(null)
     }
 
+    private fun parseMoment(content: String): MessageContent.Moment = try {
+        val descriptor = OdinSystemSerializer.deserialize<MomentDescriptor>(content)
+        if (descriptor.isValid()) {
+            MessageContent.Moment(descriptor)
+        } else {
+            Logger.w(tag = TAG) { "Moment descriptor failed validation; keys=${descriptor.keys?.size} marked=${descriptor.isMarkedAfterwards}" }
+            MessageContent.Moment(null)
+        }
+    } catch (e: Exception) {
+        Logger.w(tag = TAG, throwable = e) { "Moment parse failed; rendering chip" }
+        MessageContent.Moment(null)
+    }
+
     /**
      * Senders only ever construct a [MessageContent] subtype with a real
      * descriptor, so a null descriptor — or a [MessageContent.Unknown] kind —
@@ -305,6 +320,10 @@ object MessageContentParser {
             OdinSystemSerializer.serialize(
                 requireNotNull(content.descriptor) { "AgentUiAction descriptor must be non-null on send" }
             )
+        is MessageContent.Moment ->
+            OdinSystemSerializer.serialize(
+                requireNotNull(content.descriptor) { "Moment descriptor must be non-null on send" }
+            )
         is MessageContent.Unknown ->
             error("Unknown message kind (dataType=${content.dataType}) cannot be serialized")
     }
@@ -321,6 +340,7 @@ object MessageContentParser {
         is MessageContent.Location -> ChatProtocol.ChatLocationMessageDataType
         is MessageContent.AgentUi -> ChatProtocol.ChatAgentUiMessageDataType
         is MessageContent.AgentUiAction -> ChatProtocol.ChatAgentUiActionMessageDataType
+        is MessageContent.Moment -> ChatProtocol.ChatMomentMessageDataType
         is MessageContent.Unknown ->
             error("Unknown message kind (dataType=${content.dataType}) cannot be re-sent")
     }
@@ -347,6 +367,7 @@ object MessageContentParser {
         is MessageContent.FileShare,
         is MessageContent.AgentUi,
         is MessageContent.AgentUiAction,
+        is MessageContent.Moment,
         is MessageContent.Location -> true
         is MessageContent.Unknown, null -> false
     }
