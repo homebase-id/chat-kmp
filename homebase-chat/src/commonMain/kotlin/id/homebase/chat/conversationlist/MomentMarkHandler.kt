@@ -53,11 +53,18 @@ internal class MomentMarkHandler(
             }
         }
 
-    /** A moment share's mark, already planned; the share says the outcome. A message being marked or removed is left alone. */
-    suspend fun markForShare(pointer: MomentPointer, description: String?) {
-        if (!claim(pointer.target.id)) return
+    /**
+     * A moment share's mark, planned again against the moments held now; true when it was sent. A message being
+     * marked or removed is left alone, and so is what became a moment meanwhile.
+     */
+    suspend fun markForShare(pointer: MomentPointer, description: String?): Boolean {
+        if (!claim(pointer.target.id)) return false
         try {
-            send(pointer.target, pointer.payloadKeys, description)
+            val moments = messagesUiState.value.moments?.takeIf { it.conversationId == pointer.target.conversationId }
+            val plan = planMomentMark(pointer.target, pointer.payloadKeys, moments?.mediaKeys) as? MomentMarkPlan.Send
+                ?: return false
+            send(pointer.target, plan.payloadKeys, description)
+            return true
         } finally {
             release(pointer.target.id)
         }

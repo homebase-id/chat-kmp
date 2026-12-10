@@ -1071,6 +1071,7 @@ fun ConversationListUi(
                                 revealed = transition.currentState == EnterExitState.Visible,
                                 momentsInChat = messagesUiState.momentsInChat,
                                 momentSendQuality = messagesUiState.momentSendQuality,
+                                momentSharing = messagesUiState.isSharingMoment,
                                 onUiAction = onUiAction,
                             )
                         }

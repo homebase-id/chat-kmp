@@ -40,6 +40,7 @@ import id.homebase.chat.viewonce.rememberViewOnceComposerState
 import id.homebase.core.util.toMessageMarkdown
 import id.homebase.resources.MR
 import id.homebase.resources.cd_send_to
+import id.homebase.resources.chat_moment_sharing
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -59,13 +60,15 @@ internal fun AttachmentEditorHost(
     // Null: no Moment chip.
     onShareMoment: ((caption: String, quality: SendQuality) -> Unit)? = null,
     momentSendQuality: SendQuality = sendQuality,
+    momentSharing: Boolean = false,
 ) {
     var captionEmojiPickerOpen by remember { mutableStateOf(false) }
     val viewOnceState = rememberViewOnceComposerState()
     val viewOnceEligible = isViewOnceEligible(data.attachments)
     LaunchedEffect(viewOnceEligible) { viewOnceState.onEligibilityChanged(viewOnceEligible) }
     val viewOnce = viewOnceState.requested && viewOnceEligible
-    val momentOffered = onShareMoment != null && !viewOnce && canShareAsMoment(data.attachments)
+    val momentMedia = remember(data.attachments) { canShareAsMoment(data.attachments) }
+    val momentOffered = onShareMoment != null && !viewOnce && momentMedia
     var momentToggle by remember(momentOffered) { mutableStateOf(MomentToggle()) }
     val moment = momentToggle.on
     val viewOnceIsVideo = data.attachments.singleOrNull() is AttachmentPendingFile.FileVideo
@@ -82,6 +85,7 @@ internal fun AttachmentEditorHost(
             else onUiAction(ConversationListUiAction.SetSendQuality(it))
         },
         momentChecked = if (momentOffered) moment else null,
+        momentEnabled = !momentSharing,
         onMomentToggle = { momentToggle = momentToggle.toggled(momentSendQuality) },
         centerImageInPage = true,
         addMoreEnabled = !viewOnce,
@@ -157,6 +161,7 @@ internal fun AttachmentEditorHost(
                     }
                 },
                 nextInsteadOfSend = data.isChatListCapture,
+                busyDescription = if (momentSharing) stringResource(MR.string.chat_moment_sharing) else null,
                 onEmojiPickerVisibilityChanged = { captionEmojiPickerOpen = it },
                 onPasteImage = { imageBytes ->
                     onUiAction(

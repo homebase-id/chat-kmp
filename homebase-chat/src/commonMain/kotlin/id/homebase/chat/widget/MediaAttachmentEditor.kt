@@ -222,6 +222,7 @@ fun MediaAttachmentEditor(
     onSetSendQuality: ((SendQuality) -> Unit)? = null,
     // Null hides the Moment chip.
     momentChecked: Boolean? = null,
+    momentEnabled: Boolean = true,
     onMomentToggle: () -> Unit = {},
     onDismiss: (() -> Unit)? = null,
     collapseSecondaryChrome: Boolean = false,
@@ -826,7 +827,7 @@ fun MediaAttachmentEditor(
                     )
                 }
             }
-            if (momentChecked != null) MomentChip(checked = momentChecked, onToggle = onMomentToggle)
+            if (momentChecked != null) MomentChip(checked = momentChecked, enabled = momentEnabled, onToggle = onMomentToggle)
         }
         }
         } // end AnimatedVisibility (tool row)
@@ -904,10 +905,11 @@ private fun MediaQualityChoice(
 }
 
 @Composable
-private fun MomentChip(checked: Boolean, onToggle: () -> Unit) {
+private fun MomentChip(checked: Boolean, enabled: Boolean, onToggle: () -> Unit) {
     FilterChip(
         selected = checked,
         onClick = onToggle,
+        enabled = enabled,
         label = { Text(stringResource(MR.string.chat_moment_toggle)) },
         leadingIcon = {
             Icon(

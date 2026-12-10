@@ -29,5 +29,7 @@ data class AttachmentInput(
     val sourceHash: Uuid? = null,
 )
 
-fun AttachmentInput.isPhotoOrVideo(): Boolean =
-    !forceSticker && (contentType.startsWith("image/") || VideoCompressionService.canRead(contentType))
+fun AttachmentInput.isPhotoOrVideo(): Boolean = isPhotoOrVideo(contentType, forceSticker)
+
+fun isPhotoOrVideo(contentType: String, sticker: Boolean): Boolean =
+    !sticker && (contentType.startsWith("image/") || VideoCompressionService.canRead(contentType))

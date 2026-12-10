@@ -70,6 +70,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ripple
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -1460,11 +1462,14 @@ fun MessageTextFieldForAttachment(
     viewOnceToggle: ViewOnceToggle? = null,
     // Chat-list capture has no chat yet: Next moves on to the recipient picker, so no emoji and no Send.
     nextInsteadOfSend: Boolean = false,
+    // Non-null: the send is running and Send shows a spinner described by this; when it ends, Send can be pressed again.
+    busyDescription: String? = null,
 ) {
     val enterSendsMessage = rememberEnterSendsMessage()
     val linkDialog = remember { LinkDialogState() }
     val clipboardText = rememberClipboardText()
-    var hasSent by remember { mutableStateOf(false) }
+    val busy = busyDescription != null
+    var hasSent by remember(busy) { mutableStateOf(false) }
     val autocomplete = rememberComposerAutocompleteController()
     val isKeyboardVisible by keyboardAsState()
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -1536,7 +1541,7 @@ fun MessageTextFieldForAttachment(
                             autocomplete = autocomplete,
                             enterSendsMessage = enterSendsMessage,
                             onSend = {
-                                if (!hasSent) {
+                                if (!hasSent && !busy) {
                                     hasSent = !nextInsteadOfSend
                                     onSendMessage()
                                 }
@@ -1617,10 +1622,14 @@ fun MessageTextFieldForAttachment(
                     ) {
                         IconButton(
                             onClick = { hasSent = !nextInsteadOfSend; onSendMessage() },
-                            enabled = !hasSent,
+                            enabled = !hasSent && !busy,
                             colors = sendButtonColors,
                         ) {
-                            Icon(
+                            if (busyDescription != null) CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp).semantics { contentDescription = busyDescription },
+                                strokeWidth = 2.dp,
+                                color = LocalContentColor.current,
+                            ) else Icon(
                                 imageVector = if (nextInsteadOfSend) Icons.AutoMirrored.Filled.ArrowForward
                                 else Icons.AutoMirrored.Filled.Send,
                                 contentDescription = stringResource(
