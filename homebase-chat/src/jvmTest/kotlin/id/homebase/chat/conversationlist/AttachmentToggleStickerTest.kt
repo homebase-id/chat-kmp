@@ -168,8 +168,8 @@ class AttachmentToggleStickerTest {
     }
 
     private fun MessageListUiState.editedIsSticker(id: Uuid): Boolean =
-        (fullScreenOverlay as FullScreenOverlay.AttachmentData).attachments.first { it.attachmentId == id }
-            .let { it is AttachmentPendingFile.FileImage && it.forceSticker }
+        ((fullScreenOverlay as FullScreenOverlay.AttachmentData).attachments.first { it.attachmentId == id }
+            as AttachmentPendingFile.FileImage).forceSticker
 
     @Test
     fun crop_keepsTheStickerSetting() = runTest {

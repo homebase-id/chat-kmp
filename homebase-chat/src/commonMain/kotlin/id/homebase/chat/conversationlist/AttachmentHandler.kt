@@ -473,9 +473,11 @@ internal class AttachmentHandler(
     private fun AttachmentPendingFile.editedTo(tempPath: String) = AttachmentPendingFile.FileImage(
         id = attachmentId,
         file = id.homebase.core.clipboard.platformFileFromPath(tempPath),
-        forceSticker = (this as? AttachmentPendingFile.FileImage)?.forceSticker
-            ?: (this as? AttachmentPendingFile.Gallery)?.forceSticker
-            ?: false,
+        forceSticker = when (this) {
+            is AttachmentPendingFile.FileImage -> forceSticker
+            is AttachmentPendingFile.Gallery -> forceSticker
+            else -> false
+        },
     )
 
     /* Draw on attachment — same shape as crop, different result bus. */
