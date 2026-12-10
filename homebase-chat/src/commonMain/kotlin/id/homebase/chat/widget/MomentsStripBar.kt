@@ -4,6 +4,7 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +98,24 @@ internal fun rememberMomentsStripScroll(shown: Boolean, list: ScrollableState): 
     }
     return scroll
 }
+
+/** Whether [list] sits at its end, for the strip; a row landing while it does keeps it there, as auto-follow brings it in. */
+@Composable
+internal fun rememberListAtEnd(list: LazyListState): State<Boolean> {
+    val atEnd = remember(list) { mutableStateOf(true) }
+    LaunchedEffect(list) {
+        var previousTotal = -1
+        snapshotFlow { list.layoutInfo.let { it.totalItemsCount to (it.visibleItemsInfo.lastOrNull()?.index ?: -1) } }
+            .collect { (total, lastVisible) ->
+                atEnd.value = nextListAtEnd(atEnd.value, previousTotal, total, lastVisible)
+                previousTotal = total
+            }
+    }
+    return atEnd
+}
+
+internal fun nextListAtEnd(wasAtEnd: Boolean, previousTotal: Int, total: Int, lastVisible: Int): Boolean =
+    if (wasAtEnd && previousTotal in 1 until total) true else total == 0 || lastVisible >= total - 1
 
 /** The strip at the top of the message list: who has new moments, how many, and the way to them. */
 @Composable

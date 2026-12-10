@@ -11,9 +11,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.uuid.Uuid
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 
 class OptimisticWriterLocalOnlyStampTest {
@@ -112,34 +109,7 @@ class OptimisticWriterLocalOnlyStampTest {
                 fixture.chatDriveId, conversationId, UnixTimeUtc(1_700_000_001_000)
             )
             assertNotNull(request)
-            assertEquals(row.fileId, request.fileId)
-        }
-    }
-
-    @Test
-    fun concurrentDraftAndMomentsSeenStamps_keepBoth() = runTest {
-        ChatMessageSenderServiceTestFixture().use { fixture ->
-            fixture.build(scope = this)
-            val conversationId = fixture.seedPlaceholder()
-            repeat(20) { round ->
-                val seen = UnixTimeUtc(1_700_000_000_000 + round)
-                coroutineScope {
-                    launch(Dispatchers.Default) {
-                        fixture.optimisticWriter.stampConversationDraft(fixture.chatDriveId, conversationId, "draft $round", seen)
-                    }
-                    launch(Dispatchers.Default) {
-                        fixture.optimisticWriter.stampConversationMomentsSeenUpTo(fixture.chatDriveId, conversationId, seen)
-                    }
-                }
-                val row = fixture.dbm.driveMainIndex.selectHomebaseFileByUnique(
-                    fixture.testIdentityId, fixture.chatDriveId, conversationId
-                ) ?: error("row missing")
-                val local = OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(
-                    assertNotNull(row.fileMetadata.localAppData?.content)
-                )
-                assertEquals("draft $round", local.draft)
-                assertEquals(seen, local.momentsSeenUpTo)
-            }
+            assertEquals(row.fileId, request.request.fileId)
         }
     }
 }

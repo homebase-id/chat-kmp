@@ -6,6 +6,7 @@ import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
 import id.homebase.chat.widget.MomentsStripScroll
+import id.homebase.chat.widget.nextListAtEnd
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -130,5 +131,19 @@ class MomentsStripTest {
         assertEquals(0f, scroll.visiblePx)
         scroll.collapsedFraction = 0.5f
         assertEquals(40f, scroll.visiblePx)
+    }
+
+    @Test
+    fun aRowLandingAtTheEndKeepsTheListAtItsEnd() {
+        assertTrue(nextListAtEnd(wasAtEnd = true, previousTotal = 10, total = 11, lastVisible = 9))
+        assertFalse(nextListAtEnd(wasAtEnd = false, previousTotal = 10, total = 11, lastVisible = 9))
+        assertFalse(nextListAtEnd(wasAtEnd = true, previousTotal = 11, total = 11, lastVisible = 8))
+        assertTrue(nextListAtEnd(wasAtEnd = false, previousTotal = 11, total = 11, lastVisible = 10))
+    }
+
+    @Test
+    fun onlySomeoneElsesMomentCanBeUnseen() {
+        assertTrue(moment(anna, 1).canBeUnseen(me))
+        assertFalse(moment(me, 1).canBeUnseen(me))
     }
 }

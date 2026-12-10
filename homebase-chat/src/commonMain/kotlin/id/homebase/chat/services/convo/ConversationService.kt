@@ -1410,8 +1410,7 @@ class ConversationService(
 
         // Behind the tag write, as in archive: the first write's server echo replaces the local row.
         audit.step(4, "stampConversationExitedAt + tryEnqueue(dep=$tagWrite)")
-        optimisticWriter.stampConversationExitedAt(chatDrive, conversationId)
-            ?.let { outboxSync.enqueueLatest(it, dependencyUniqueId = tagWrite) }
+        optimisticWriter.stampConversationExitedAt(chatDrive, conversationId, dependencyUniqueId = tagWrite)
         audit.finish()
     }
 
@@ -1826,8 +1825,7 @@ class ConversationService(
     /** Cleared on unarchive so a re-archive whose stamp fails falls back to
      *  "never auto-unarchive" instead of a stale timestamp. */
     private suspend fun stampArchivedAt(conversationId: Uuid, at: UnixTimeUtc?, dependencyUniqueId: Uuid?) {
-        optimisticWriter.stampConversationArchivedAt(chatDrive, conversationId, at)
-            ?.let { outboxSync.enqueueLatest(it, dependencyUniqueId = dependencyUniqueId) }
+        optimisticWriter.stampConversationArchivedAt(chatDrive, conversationId, at, dependencyUniqueId)
     }
 
     suspend fun unarchiveConversation(conversationId: Uuid) {
@@ -2729,13 +2727,15 @@ class ConversationService(
         readPersistedDraft(conversationId).also { lastPersistedDraft = conversationId to it }
     }
 
-    private suspend fun readPersistedDraft(conversationId: Uuid): String? {
+    private suspend fun readPersistedDraft(conversationId: Uuid): String? = readLocalAppData(conversationId)?.draft
+
+    private suspend fun readLocalAppData(conversationId: Uuid): ConversationLocalAppDataJson? {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
         val file = dbm.driveMainIndex.selectHomebaseFileByUnique(identityId, chatDrive, conversationId)
             ?: return null
         return file.fileMetadata.localAppData?.content?.let {
             try {
-                OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it).draft
+                OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it)
             } catch (_: Throwable) {
                 null
             }
@@ -2744,16 +2744,15 @@ class ConversationService(
 
     /** Moves [conversationId]'s moments seen-up-to forward to [upTo], synced to my own devices; never back. */
     suspend fun markMomentsSeen(conversationId: Uuid, upTo: Instant): Unit = momentsSeenMutex.withLock {
-        val current = participantLookup.getConversationById(conversationId)?.momentsSeenUpTo
+        // The persisted value, not the merged model: a write another device's push dropped is made again.
+        val current = readLocalAppData(conversationId)?.momentsSeenUpTo?.toInstant()
         if (current != null && upTo <= current) return@withLock
         // A page closing mid-write would otherwise leave the stamp local, never pushed.
-        withContext(NonCancellable) {
-            val request = optimisticWriter.stampConversationMomentsSeenUpTo(chatDrive, conversationId, UnixTimeUtc(upTo))
-                ?: return@withContext
-            val result = outboxSync.enqueueLatest(request)
-            if (result is EnqueueResult.Failed) {
-                Logger.w(throwable = result.cause) { "markMomentsSeen: enqueue failed for convo=$conversationId" }
-            }
+        val queued = withContext(NonCancellable) {
+            optimisticWriter.stampConversationMomentsSeenUpTo(chatDrive, conversationId, UnixTimeUtc(upTo))?.queued
+        }
+        if (queued is EnqueueResult.Failed) {
+            Logger.w(throwable = queued.cause) { "markMomentsSeen: enqueue failed for convo=$conversationId" }
         }
     }
 
@@ -2774,10 +2773,10 @@ class ConversationService(
     suspend fun updateLocalDraft(conversationId: Uuid, draft: String?): Unit = draftMutex.withLock {
         val capped = draft?.truncateToCodePoints(draftMaxCodepoints)?.ifBlank { null }
         if (lastPersistedDraft == (conversationId to capped)) return@withLock
-        val request = optimisticWriter
+        val result = optimisticWriter
             .stampConversationDraft(chatDrive, conversationId, capped, UnixTimeUtc())
+            ?.queued
             ?: return@withLock
-        val result = outboxSync.enqueueLatest(request)
         if (result is EnqueueResult.Failed) {
             Logger.w(throwable = result.cause) { "updateLocalDraft: enqueue failed for convo=$conversationId, will retry on next save" }
             return@withLock
@@ -2805,12 +2804,11 @@ class ConversationService(
     suspend fun clearLocalDraft(conversationId: Uuid): Unit = draftMutex.withLock {
         lastPersistedDraft = conversationId to null
         if (readPersistedDraft(conversationId) == null) return@withLock
-        val request = optimisticWriter.stampConversationDraft(chatDrive, conversationId, null, UnixTimeUtc())
-        if (request == null) {
+        val result = optimisticWriter.stampConversationDraft(chatDrive, conversationId, null, UnixTimeUtc())?.queued
+        if (result == null) {
             lastPersistedDraft = null
             return@withLock
         }
-        val result = outboxSync.enqueueLatest(request)
         if (result is EnqueueResult.Failed) {
             Logger.w(throwable = result.cause) { "clearLocalDraft: enqueue failed for convo=$conversationId" }
             lastPersistedDraft = null
@@ -2860,7 +2858,7 @@ class ConversationService(
             val convo = participantLookup.getConversationById(id) ?: continue
             val target = UnixTimeUtc(convo.lastRead.toEpochMilliseconds())
             try {
-                val request = optimisticWriter.stampConversationLastReadTime(
+                val write = optimisticWriter.stampConversationLastReadTime(
                     driveId = chatDrive,
                     conversationId = id,
                     newLastReadTime = target,
@@ -2869,7 +2867,7 @@ class ConversationService(
                     // reads it back from localAppData.
                     latestMessageTimestamp = UnixTimeUtc(convo.latestMessageTimestamp.toEpochMilliseconds()),
                 )
-                if (request == null) {
+                if (write == null) {
                     if (optimisticWriter.isLocalOnlyConversation(chatDrive, id)) {
                         participantLookup.clearLastReadDirtyIfUnchanged(id, target)
                         continue
@@ -2882,7 +2880,7 @@ class ConversationService(
                 }
                 // A queued row carries the snapshot from when it was queued, so enqueueLatest
                 // supersedes it. Only a real Failed leaves the conversation dirty for a retry.
-                val result = outboxSync.enqueueLatest(request)
+                val result = write.queued
                 if (!result.enqueued && result != EnqueueResult.AlreadyQueued) {
                     Logger.w(tag = "MarkAsRead") {
                         "ConversationService.flushDirtyLastRead: enqueue → $result for convo=$id — left dirty, will retry next flush"

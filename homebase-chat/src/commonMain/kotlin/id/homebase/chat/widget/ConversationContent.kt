@@ -367,9 +367,10 @@ fun ConversationContent(
     }
 
     val hasMomentsStrip = uiState.momentsStrip != null
+    val listAtEnd by rememberListAtEnd(listState)
     val momentsStripShown = showsMomentsStrip(
         hasStrip = hasMomentsStrip,
-        atEnd = !uiState.hasNewerMessages && !showScrollToBottom,
+        atEnd = !uiState.hasNewerMessages && listAtEnd,
         searching = uiState.isSearchActive,
     )
     val momentsStripScroll = rememberMomentsStripScroll(momentsStripShown, listState)

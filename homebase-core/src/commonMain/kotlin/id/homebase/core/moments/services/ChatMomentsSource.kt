@@ -6,6 +6,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.ChatMoment
 import id.homebase.chat.moments.MomentStream
+import id.homebase.chat.moments.canBeUnseen
 import id.homebase.chat.moments.describeMoment
 import id.homebase.chat.moments.isMarked
 import id.homebase.chat.moments.postedBy
@@ -141,8 +142,8 @@ class ChatMomentsSource(
     override suspend fun markViewed(upTo: MomentFeedItem) = Unit
 
     override suspend fun markShown(moment: MomentFeedItem) {
-        if (moment.senderOdinId == null) return
-        moments.value[moment.id]?.let { markSeen(conversationId, it.message.created) }
+        val shown = moments.value[moment.id]?.takeIf { it.canBeUnseen(credentialsManager.getActiveDomain()) } ?: return
+        markSeen(conversationId, shown.message.created)
     }
 
     override fun removal(moment: MomentFeedItem): MomentRemoval =

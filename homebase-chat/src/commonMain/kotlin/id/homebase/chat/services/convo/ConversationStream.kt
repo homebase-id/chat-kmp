@@ -839,7 +839,6 @@ class ConversationStream(
         // loads (cold start, reconnect).
         if (result.isNewlyRemoved) {
             optimisticWriter.stampConversationExitedAt(chatDrive, existing.id)
-                ?.let { outboxSync.enqueueLatest(it) }
         }
 
         _conversations.update { current ->

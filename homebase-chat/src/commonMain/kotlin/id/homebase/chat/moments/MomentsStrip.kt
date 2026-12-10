@@ -32,6 +32,9 @@ fun momentsStrip(moments: List<ChatMoment>, seenUpTo: Instant?, self: OdinId?): 
 
 /** Someone else's moment the server stamped after [seenUpTo]; the sender can't set `created`. */
 fun ChatMoment.isUnseen(seenUpTo: Instant?, self: OdinId?): Boolean =
-    !message.isPostedBy(self) && (seenUpTo == null || message.created > seenUpTo)
+    canBeUnseen(self) && (seenUpTo == null || message.created > seenUpTo)
+
+/** Only someone else's moment is ever unseen, so only theirs moves the seen-up-to. */
+fun ChatMoment.canBeUnseen(self: OdinId?): Boolean = !message.isPostedBy(self)
 
 fun showsMomentsStrip(hasStrip: Boolean, atEnd: Boolean, searching: Boolean): Boolean = hasStrip && atEnd && !searching

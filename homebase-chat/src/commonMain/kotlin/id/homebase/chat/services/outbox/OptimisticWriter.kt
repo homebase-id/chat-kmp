@@ -72,8 +72,8 @@ class OptimisticWriter(
     private val loggedLocalOnlySkips = mutableSetOf<Uuid>()
     private val localOnlySkipLock = Mutex()
 
-    // One read-modify-write of a conversation's localAppData at a time: the draft, read marker and moments seen-up-to
-    // share that content, and two interleaved writes would each drop the other's field.
+    // One stamp-and-queue of a conversation's localAppData at a time: the draft, read marker and moments seen-up-to
+    // share that content, so interleaved writes would drop each other's field or queue snapshots out of order.
     private val localAppDataLocks = mutableMapOf<Pair<Uuid, Uuid>, Mutex>()
 
     private suspend fun localAppDataLockFor(driveId: Uuid, conversationId: Uuid): Mutex =
@@ -870,8 +870,8 @@ class OptimisticWriter(
     private fun HomebaseFile.optimisticStamp(): UnixTimeUtc =
         fileMetadata.updated.addMilliseconds(1)
 
-    suspend fun stampConversationExitedAt(driveId: Uuid, conversationId: Uuid): UpdateLocalAppdataContentOutboxRequest? =
-        stampConversationLocalAppData(driveId, conversationId, "stampConversationExitedAt") {
+    suspend fun stampConversationExitedAt(driveId: Uuid, conversationId: Uuid, dependencyUniqueId: Uuid? = null): LocalAppDataWrite? =
+        stampConversationLocalAppData(driveId, conversationId, "stampConversationExitedAt", dependencyUniqueId) {
             it.copy(lastExitedAt = UnixTimeUtc())
         }
 
@@ -879,8 +879,9 @@ class OptimisticWriter(
         driveId: Uuid,
         conversationId: Uuid,
         archivedAt: UnixTimeUtc?,
-    ): UpdateLocalAppdataContentOutboxRequest? =
-        stampConversationLocalAppData(driveId, conversationId, "stampConversationArchivedAt") {
+        dependencyUniqueId: Uuid? = null,
+    ): LocalAppDataWrite? =
+        stampConversationLocalAppData(driveId, conversationId, "stampConversationArchivedAt", dependencyUniqueId) {
             it.copy(archivedAt = archivedAt)
         }
 
@@ -889,7 +890,7 @@ class OptimisticWriter(
         conversationId: Uuid,
         newLastReadTime: UnixTimeUtc,
         latestMessageTimestamp: UnixTimeUtc? = null,
-    ): UpdateLocalAppdataContentOutboxRequest? =
+    ): LocalAppDataWrite? =
         stampConversationLocalAppData(driveId, conversationId, "stampConversationLastReadTime") {
             it.copy(
                 lastReadTime = newLastReadTime,
@@ -912,7 +913,7 @@ class OptimisticWriter(
         conversationId: Uuid,
         draft: String?,
         updatedAt: UnixTimeUtc,
-    ): UpdateLocalAppdataContentOutboxRequest? =
+    ): LocalAppDataWrite? =
         stampConversationLocalAppData(driveId, conversationId, "stampConversationDraft") {
             it.withDraftLww(draft, updatedAt)
         }
@@ -921,7 +922,7 @@ class OptimisticWriter(
         driveId: Uuid,
         conversationId: Uuid,
         seenUpTo: UnixTimeUtc,
-    ): UpdateLocalAppdataContentOutboxRequest? =
+    ): LocalAppDataWrite? =
         stampConversationLocalAppData(driveId, conversationId, "stampConversationMomentsSeenUpTo") {
             it.copy(momentsSeenUpTo = UnixTimeUtc.later(it.momentsSeenUpTo, seenUpTo))
         }
@@ -960,9 +961,11 @@ class OptimisticWriter(
         driveId: Uuid,
         conversationId: Uuid,
         opName: String,
+        dependencyUniqueId: Uuid? = null,
         mutate: (ConversationLocalAppDataJson) -> ConversationLocalAppDataJson,
-    ): UpdateLocalAppdataContentOutboxRequest? = localAppDataLockFor(driveId, conversationId).withLock {
+    ): LocalAppDataWrite? = localAppDataLockFor(driveId, conversationId).withLock {
         stampConversationLocalAppDataLocked(driveId, conversationId, opName, mutate)
+            ?.let { LocalAppDataWrite(it, outboxSync.enqueueLatest(it, dependencyUniqueId = dependencyUniqueId)) }
     }
 
     private suspend fun stampConversationLocalAppDataLocked(
@@ -1136,3 +1139,6 @@ sealed interface MutationOutcome {
     data object NoRow : MutationOutcome
     data class Refused(val cause: Throwable?) : MutationOutcome
 }
+
+/** A conversation's localAppData stamped locally, and how queuing its push went. */
+data class LocalAppDataWrite(val request: UpdateLocalAppdataContentOutboxRequest, val queued: EnqueueResult)

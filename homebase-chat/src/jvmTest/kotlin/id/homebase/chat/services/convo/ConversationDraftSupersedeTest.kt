@@ -2,6 +2,7 @@ package id.homebase.chat.services.convo
 
 import id.homebase.api.client.drives.upload.UpdateLocalAppdataContentOutboxRequest
 import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.serialization.OutboxSerializer
 import id.homebase.api.sync.database.Outbox
 import kotlin.test.Test
@@ -12,6 +13,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.uuid.Uuid
 
@@ -48,7 +51,7 @@ class ConversationDraftSupersedeTest {
     fun clearBehindAPendingLastReadRowSendsTheClearLast() = inFixture { fixture, service, convoId ->
         fixture.optimisticWriter.stampConversationDraft(fixture.chatDriveId, convoId, draft, UnixTimeUtc())
         val lastRead = fixture.optimisticWriter
-            .stampConversationLastReadTime(fixture.chatDriveId, convoId, UnixTimeUtc())!!
+            .stampConversationLastReadTime(fixture.chatDriveId, convoId, UnixTimeUtc())!!.request
         fixture.outboxSync.tryEnqueue(lastRead, sendNow = false)
         assertTrue(fixture.outboxRowCount() == 1L)
 
@@ -86,5 +89,25 @@ class ConversationDraftSupersedeTest {
         val sent = fixture.drainOutboxInDependencyOrder()
         assertEquals(1, sent.size)
         assertFalse(sent.last().content().contains(draft), "retry never reached the outbox")
+    }
+
+    @Test
+    fun concurrentDraftAndMomentsSeenWritesQueueBothFieldsLast() = inFixture { fixture, _, convoId ->
+        repeat(20) { round ->
+            val seen = UnixTimeUtc(1_700_000_000_000 + round)
+            coroutineScope {
+                launch(Dispatchers.Default) {
+                    fixture.optimisticWriter.stampConversationDraft(fixture.chatDriveId, convoId, "draft $round", seen)
+                }
+                launch(Dispatchers.Default) {
+                    fixture.optimisticWriter.stampConversationMomentsSeenUpTo(fixture.chatDriveId, convoId, seen)
+                }
+            }
+            val queued = OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(
+                fixture.drainOutboxInDependencyOrder().last().content(),
+            )
+            assertEquals("draft $round", queued.draft)
+            assertEquals(seen, queued.momentsSeenUpTo)
+        }
     }
 }
