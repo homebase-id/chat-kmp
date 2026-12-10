@@ -3847,4 +3847,11 @@
     <string name="filesync_kept_rest">You'll be asked about the rest of your selection next.</string>
     <string name="filesync_delete_check_failed">Couldn't check what's in the folder, so nothing was deleted.</string>
     <string name="filesync_kept_within">%1$s (in %2$s)</string>
+    <string name="photobase_share_as_moment">Share as moment</string>
+    <string name="photobase_moment_shared">Shared as a moment in %1$s.</string>
+    <string name="photobase_moment_share_failed">Couldn't share the moment: %1$s</string>
+    <string name="chat_moment_share_to">Share as a moment in</string>
+    <string name="chat_moment_share_in">Share as a moment in %1$s</string>
+    <string name="chat_moment_description">Description (optional)</string>
+    <string name="chat_moment_sharing">Sharing…</string>
 </resources>

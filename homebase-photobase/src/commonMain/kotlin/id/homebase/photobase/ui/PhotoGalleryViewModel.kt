@@ -11,6 +11,8 @@ import id.homebase.api.client.serverReason
 import id.homebase.api.sync.DriveState
 import id.homebase.api.video.isHlsVideo
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.chat.conversationlist.RecipientGroupModel
+import id.homebase.chat.conversationlist.RecipientModel
 import id.homebase.core.util.AlbumSaveResult
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.photobase.gallery.LibraryDays
@@ -87,6 +89,7 @@ data class PhotoGalleryUiState(
     /** The photo whose Share sheet is open, asking the size and the location. */
     val shareOffer: PhotoGalleryItem? = null,
     val saving: Uuid? = null,
+    val momentShare: MomentShareDraft? = null,
 ) {
     val isSyncing: Boolean get() = syncedSoFar != null
     val selecting: Boolean get() = selected.isNotEmpty()
@@ -99,6 +102,7 @@ data class PhotoGalleryUiState(
             favorites = all && held.all { it.favorite },
             archived = all && held.all { it.archived },
             addableToLibrary = all && held.all { it.addableToLibrary },
+            held = all,
         )
     }
 }
@@ -107,6 +111,16 @@ data class PickedPhotos(
     val favorites: Boolean = false,
     val archived: Boolean = false,
     val addableToLibrary: Boolean = false,
+    /** Every picked photo is in the days read, so an action that needs each one's file can start. */
+    val held: Boolean = false,
+)
+
+/** Share as moment's sheet: the selection when it opened, the chats, the one chosen, and whether it's sending. */
+data class MomentShareDraft(
+    val items: List<PhotoGalleryItem>,
+    val recipients: List<RecipientGroupModel>,
+    val chosen: RecipientModel? = null,
+    val sending: Boolean = false,
 )
 
 /** A copy from an app that only its albums show. */
@@ -129,6 +143,8 @@ sealed interface PhotoGalleryEvent {
     /** Standard or HD, but no smaller copy can be made: only Original can go. */
     data object ShareOnlyOriginal : PhotoGalleryEvent
     data class ShareFailed(val kind: FailureKind, val reason: String?) : PhotoGalleryEvent
+    data class MomentShared(val recipient: RecipientModel) : PhotoGalleryEvent
+    data class MomentShareFailed(val kind: FailureKind, val reason: String?) : PhotoGalleryEvent
     /** How a save ended: shown by the gallery, or by the app ([OutlivedSaves]) once the gallery has gone. */
     sealed interface SaveOutcome : PhotoGalleryEvent
     data class Saved(val location: String) : SaveOutcome
@@ -186,6 +202,12 @@ sealed interface PhotoGalleryUiAction {
     data class ShareAs(val choice: ShareChoice) : PhotoGalleryUiAction
     data object DismissShare : PhotoGalleryUiAction
     data class Save(val item: PhotoGalleryItem) : PhotoGalleryUiAction
+    /** The selection, from the toolbar. */
+    data object ShareAsMoment : PhotoGalleryUiAction
+    /** Null goes back to the list of chats. */
+    data class ChooseMomentChat(val recipient: RecipientModel?) : PhotoGalleryUiAction
+    data class ShareMoment(val description: String) : PhotoGalleryUiAction
+    data object DismissMomentShare : PhotoGalleryUiAction
 }
 
 /**
@@ -219,8 +241,10 @@ class PhotoGalleryViewModel(
     private val outlived: (PhotoGalleryEvent.SaveOutcome) -> Boolean = OutlivedSaves::offer,
     /** Deletes a refused save's file nothing took: it's the decrypted original. */
     private val discardRefused: (AlbumSaveResult.Refused) -> Unit = {},
+    private val momentShare: PhotoMomentShare? = null,
 ) : ViewModel() {
     val canShare: Boolean get() = exportForShare != null
+    val canShareAsMoment: StateFlow<Boolean> = momentShare?.enabled ?: MutableStateFlow(false)
     val canSave: Boolean get() = saveToDevice != null
 
     private val shelf = gallery.shelf
@@ -389,6 +413,43 @@ class PhotoGalleryViewModel(
         }
     }
 
+    private fun openMomentShare() {
+        val share = momentShare?.takeIf { it.enabled.value } ?: return
+        val state = _uiState.value
+        if (state.momentShare != null || !state.picked().held) return
+        val items = state.loaded.values.flatten().filter { it.fileId in state.selected }
+        _uiState.update { it.copy(momentShare = MomentShareDraft(items, share.recipients())) }
+    }
+
+    // The app's scope where there is one: a send the person started finishes even if they leave.
+    private fun shareMoment(description: String) {
+        val share = momentShare ?: return
+        val draft = _uiState.value.momentShare ?: return
+        val recipient = draft.chosen ?: return
+        if (draft.sending) return
+        _uiState.update { it.copy(momentShare = draft.copy(sending = true)) }
+        (moveScope ?: viewModelScope).launch {
+            var shared = false
+            try {
+                if (share.share(recipient, description, draft.items)) {
+                    shared = true
+                    val sent = draft.items.mapTo(HashSet()) { it.fileId }
+                    _uiState.update { it.copy(momentShare = null, selected = it.selected - sent) }
+                    _events.send(PhotoGalleryEvent.MomentShared(recipient))
+                } else {
+                    _events.send(PhotoGalleryEvent.ShareMissing)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(tag = TAG, throwable = e) { "moment of ${draft.items.size} photos not shared" }
+                _events.send(PhotoGalleryEvent.MomentShareFailed(FailureKind.of(e), e.serverReason() ?: e.message))
+            } finally {
+                if (!shared) _uiState.update { state -> state.copy(momentShare = state.momentShare?.copy(sending = false)) }
+            }
+        }
+    }
+
     // A save outcome the screen never took goes to the app (onUndeliveredElement).
     override fun onCleared() {
         _events.cancel()
@@ -402,6 +463,14 @@ class PhotoGalleryViewModel(
             }
             is PhotoGalleryUiAction.ShareAs -> share(action.choice)
             PhotoGalleryUiAction.DismissShare -> _uiState.update { it.copy(shareOffer = null) }
+            PhotoGalleryUiAction.ShareAsMoment -> openMomentShare()
+            is PhotoGalleryUiAction.ChooseMomentChat -> _uiState.update { state ->
+                state.copy(momentShare = state.momentShare?.takeUnless { it.sending }?.copy(chosen = action.recipient) ?: state.momentShare)
+            }
+            is PhotoGalleryUiAction.ShareMoment -> shareMoment(action.description)
+            PhotoGalleryUiAction.DismissMomentShare -> _uiState.update { state ->
+                if (state.momentShare?.sending == true) state else state.copy(momentShare = null)
+            }
             PhotoGalleryUiAction.Refresh -> {
                 refresh()
                 window.value = window.value?.let { Window(it.first, it.last) }

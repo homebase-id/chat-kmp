@@ -24,6 +24,7 @@ import id.homebase.api.video.toVideoQuality
 import co.touchlab.kermit.Logger
 import kotlin.coroutines.cancellation.CancellationException
 import id.homebase.api.coroutines.cpuDispatcher
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -57,6 +58,8 @@ data class UploadSource(
     val inputBlobUrl: String? = null,
     /** Files only: what the app keeps on the payload for itself, such as a note's preview (`x`). */
     val appContent: String? = null,
+    /** The app's own id for the picture, used as its source hash instead of the file's (UPLOADS.md section 3.8). */
+    val sourceHash: Uuid? = null,
 )
 
 data class UploadOptions(
@@ -103,7 +106,8 @@ object UserUploadBuilder {
         val hashing = Semaphore(2)
         val hashes = sources.indices.map { i ->
             if (options.sourceHashes && takesSourceHash(sources[i], contentTypes[i], fileOps, canReadVideo)) {
-                async(cpu) { hashing.withPermit { sourceHash(sources[i].path, fileOps) } }
+                sources[i].sourceHash?.let { CompletableDeferred(it) }
+                    ?: async(cpu) { hashing.withPermit { sourceHash(sources[i].path, fileOps) } }
             } else null
         }
         val built = sources.mapIndexed { index, source ->

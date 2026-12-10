@@ -55,6 +55,7 @@ private fun AttachmentInput.toUploadSource() = UploadSource(
     trimStartMs = trimStartMs,
     trimEndMs = trimEndMs,
     inputBlobUrl = inputBlobUrl,
+    sourceHash = sourceHash,
 )
 
 internal fun SendQuality.uploadOptions(): UploadOptions =

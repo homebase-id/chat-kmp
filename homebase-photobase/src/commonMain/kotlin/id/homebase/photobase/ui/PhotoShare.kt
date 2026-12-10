@@ -44,12 +44,8 @@ class PhotoShareExport(private val downloads: PayloadDownloadService, private va
 
     suspend fun export(item: PhotoGalleryItem, choice: ShareChoice): String? {
         val payload = item.payload
-        // An HLS video downloads as one MP4: the playable type names it.
         val contentType = payload.playableContentType.orEmpty()
-        val source = downloads.exportPlayable(
-            item.driveId, item.fileId, payload, payload.keyHeaderIn(item.keyHeader),
-            ExportDestination.Scratch("share_src_", ".${extensionForContentType(contentType)}"),
-        ) ?: return null
+        val source = downloads.exportOriginal(item, "share_src_") ?: return null
         var exported: MediaExport.Exported? = null
         try {
             val metadata = if (choice.location) MetadataPolicy.KEEP else MetadataPolicy.STRIP
@@ -66,6 +62,15 @@ class PhotoShareExport(private val downloads: PayloadDownloadService, private va
             exported?.path?.let { fileOps.deleteTempFile(it) }
         }
     }
+}
+
+/** [item]'s original, decrypted into a scratch file; an HLS video as one MP4, which its playable type names. Null when the server has none. */
+suspend fun PayloadDownloadService.exportOriginal(item: PhotoGalleryItem, prefix: String): String? {
+    val payload = item.payload
+    return exportPlayable(
+        item.driveId, item.fileId, payload, payload.keyHeaderIn(item.keyHeader),
+        ExportDestination.Scratch(prefix, ".${extensionForContentType(payload.playableContentType.orEmpty())}"),
+    )
 }
 
 /** The original, decrypted, onto the device. */

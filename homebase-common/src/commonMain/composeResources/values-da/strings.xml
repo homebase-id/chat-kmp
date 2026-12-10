@@ -3691,4 +3691,11 @@
     <string name="filesync_kept_rest">Du bliver spurgt om resten af dit valg bagefter.</string>
     <string name="filesync_delete_check_failed">Kunne ikke tjekke, hvad der er i mappen, så intet blev slettet.</string>
     <string name="filesync_kept_within">%1$s (i %2$s)</string>
+    <string name="photobase_share_as_moment">Del som moment</string>
+    <string name="photobase_moment_shared">Delt som moment i %1$s.</string>
+    <string name="photobase_moment_share_failed">Kunne ikke dele momentet: %1$s</string>
+    <string name="chat_moment_share_to">Del som moment i</string>
+    <string name="chat_moment_share_in">Del som moment i %1$s</string>
+    <string name="chat_moment_description">Beskrivelse (valgfri)</string>
+    <string name="chat_moment_sharing">Deler…</string>
 </resources>

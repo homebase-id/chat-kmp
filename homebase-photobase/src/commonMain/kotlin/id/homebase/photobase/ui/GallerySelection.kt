@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.MoveUp
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.DeleteForever
@@ -70,6 +71,11 @@ import id.homebase.resources.photobase_save_no_access
 import id.homebase.resources.photobase_save_not_converted
 import id.homebase.resources.photobase_save_sign_in
 import id.homebase.resources.photobase_share_busy
+import id.homebase.resources.photobase_share_as_moment
+import id.homebase.resources.photobase_moment_shared
+import id.homebase.resources.photobase_moment_share_failed
+import id.homebase.resources.you
+import id.homebase.chat.widget.label
 import id.homebase.resources.photobase_share_failed
 import id.homebase.resources.photobase_share_keeps_metadata
 import id.homebase.resources.photobase_share_missing
@@ -92,6 +98,8 @@ internal fun SelectionToolbar(
     onConfirm: (PhotoGalleryUiAction) -> Unit,
     onAddToAlbum: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Null when Share as moment isn't offered. */
+    onShareAsMoment: (() -> Unit)? = null,
 ) {
     HorizontalFloatingToolbar(expanded = true, modifier = modifier) {
         val moveTo = { to: PhotoShelf -> { onAction(PhotoGalleryUiAction.MoveSelected(to)) } }
@@ -99,6 +107,9 @@ internal fun SelectionToolbar(
         val toAlbum: @Composable () -> Unit = { AlbumButton(enabled, onAddToAlbum) }
         val toLibrary: @Composable () -> Unit = { ToolbarAction(Icons.Outlined.MoveUp, MR.string.photobase_add_to_library, enabled) { onAction(PhotoGalleryUiAction.ToTimeline()) } }
         val toBin: @Composable () -> Unit = { ToolbarAction(Icons.Outlined.Delete, MR.string.photobase_bin_move, enabled) { onConfirm(PhotoGalleryUiAction.MoveSelected(PhotoShelf.Bin)) } }
+        val asMoment: @Composable (OverflowMenuItem) -> Unit = { item ->
+            if (onShareAsMoment != null) item(MR.string.photobase_share_as_moment, Icons.Outlined.AutoAwesome, enabled && picked.held, onShareAsMoment)
+        }
         when (gallery.shelf) {
             PhotoShelf.Library -> {
                 heart()
@@ -112,12 +123,14 @@ internal fun SelectionToolbar(
                     ToolbarAction(Icons.Outlined.Archive, MR.string.photobase_archive_move, enabled, moveTo(PhotoShelf.Archive))
                 }
                 toBin()
+                if (onShareAsMoment != null) OverflowMenu(asMoment)
             }
             PhotoShelf.Archive -> {
                 heart()
                 toAlbum()
                 ToolbarAction(Icons.Outlined.Unarchive, MR.string.photobase_archive_unarchive, enabled, moveTo(PhotoShelf.Library))
                 toBin()
+                if (onShareAsMoment != null) OverflowMenu(asMoment)
             }
             PhotoShelf.Bin -> {
                 ToolbarAction(Icons.Outlined.RestoreFromTrash, MR.string.photobase_bin_restore, enabled, moveTo(PhotoShelf.Library))
@@ -141,6 +154,7 @@ internal fun SelectionToolbar(
                     if (gallery is PhotoGallery.Album) {
                         item(MR.string.photobase_album_remove, Icons.Outlined.RemoveCircleOutline, enabled) { onAction(PhotoGalleryUiAction.RemoveSelectedFromAlbum) }
                     }
+                    asMoment(item)
                 }
             }
         }
@@ -202,6 +216,10 @@ internal suspend fun SnackbarHostState.show(event: PhotoGalleryEvent, onAction: 
         PhotoGalleryEvent.ShareMissing -> getString(MR.string.photobase_share_missing)
         PhotoGalleryEvent.ShareKeepsMetadata -> getString(MR.string.photobase_share_keeps_metadata)
         PhotoGalleryEvent.ShareOnlyOriginal -> getString(MR.string.photobase_share_only_original)
+        is PhotoGalleryEvent.MomentShared -> getString(MR.string.photobase_moment_shared, event.recipient.label(getString(MR.string.you)))
+        is PhotoGalleryEvent.MomentShareFailed -> originalFailed(
+            event.kind, MR.string.photobase_share_sign_in, MR.string.photobase_share_no_access,
+        ) { getString(MR.string.photobase_moment_share_failed, event.reason ?: getString(MR.string.error_unknown)) }
         is PhotoGalleryEvent.ShareFailed -> originalFailed(
             event.kind, MR.string.photobase_share_sign_in, MR.string.photobase_share_no_access,
         ) { getString(MR.string.photobase_share_failed, event.reason ?: getString(MR.string.error_unknown)) }

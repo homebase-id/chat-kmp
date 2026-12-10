@@ -368,7 +368,7 @@ private fun SendToSearchField(state: TextFieldState, modifier: Modifier) {
     )
 }
 
-private fun RecipientModel.label(youLabel: String): String = when (this) {
+fun RecipientModel.label(youLabel: String): String = when (this) {
     is RecipientModel.Contact -> name
     is RecipientModel.Conversation -> conversation.getDisplayName(youLabel)
 }
