@@ -9,6 +9,8 @@ enum class CardOption {
     ACCENT,
     PORTRAIT_SHAPE,
     PORTRAIT_SIZE,
+    HEADER_LAYOUT,
+    HEADER_SOURCE,
     SOCIALS_STYLE,
     BLOCK_STYLE,
     BUTTON_FILL,
@@ -79,6 +81,8 @@ object CardDesignSpecs {
     private val PINNED_CHAT_KINDS = listOf("links", "moments")
     private val ALL_OPTIONS = CardOption.entries.toSet()
     private val BUTTON_OPTIONS = setOf(CardOption.BUTTON_FILL, CardOption.BUTTON_CORNERS, CardOption.BUTTON_SHADOW)
+    // Mirrors odin-js HEADER_DESIGNS: only links and board draw a hero or a banner.
+    private val OWN_HEADER_OPTIONS = ALL_OPTIONS - CardOption.HEADER_LAYOUT - CardOption.HEADER_SOURCE
 
     // Poster's ground tints a photo and its paper section is set in the ground colour, so it only takes dark grounds (posterTakes).
     private val specs = listOf(
@@ -103,7 +107,7 @@ object CardDesignSpecs {
             ALL_OPTIONS,
             portraitSlots = 1,
             presetOrder = listOf("links", "moments", "chat"),
-            defaults = mapOf(CardOption.BACKGROUND to "circles", CardOption.DISPLAY_FONT to "montserrat-alt", CardOption.TEXT_FONT to "montserrat", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "circle", CardOption.BLOCK_STYLE to "boxed", CardOption.SOCIALS_STYLE to "bar"),
+            defaults = mapOf(CardOption.HEADER_LAYOUT to CardHeaders.CLASSIC, CardOption.HEADER_SOURCE to CardHeaders.PHOTO, CardOption.BACKGROUND to "circles", CardOption.DISPLAY_FONT to "montserrat-alt", CardOption.TEXT_FONT to "montserrat", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "circle", CardOption.BLOCK_STYLE to "boxed", CardOption.SOCIALS_STYLE to "bar"),
             accent = "#4FD1C5",
             schemes = listOf(
                 CardColourScheme("forest", "#1E5B45", "#FFFFFF", "#BFD6CC", "#FFFFFF", "#173B2E", listOf("#F2B84B", "#9BE3B8", "#7FD4E8", "#F5C6A5")),
@@ -118,7 +122,7 @@ object CardDesignSpecs {
         ),
         CardDesignSpec(
             CardDesign.COLLAGE,
-            ALL_OPTIONS,
+            OWN_HEADER_OPTIONS,
             orderedKinds = PINNED_CHAT_KINDS,
             portraitSlots = 2,
             presetOrder = listOf("chat", "links", "moments"),
@@ -139,7 +143,7 @@ object CardDesignSpecs {
         ),
         CardDesignSpec(
             CardDesign.DOSSIER,
-            ALL_OPTIONS,
+            OWN_HEADER_OPTIONS,
             orderedKinds = PINNED_CHAT_KINDS,
             portraitSlots = 1,
             presetOrder = listOf("chat", "moments", "links"),
@@ -162,7 +166,7 @@ object CardDesignSpecs {
             ALL_OPTIONS,
             portraitSlots = 1,
             presetOrder = listOf("links", "moments", "chat"),
-            defaults = mapOf(CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to "montserrat", CardOption.TEXT_FONT to "montserrat", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "circle", CardOption.SOCIALS_STYLE to "glyphs", CardOption.BLOCK_STYLE to "boxed"),
+            defaults = mapOf(CardOption.HEADER_LAYOUT to CardHeaders.CLASSIC, CardOption.HEADER_SOURCE to CardHeaders.PHOTO, CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to "montserrat", CardOption.TEXT_FONT to "montserrat", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "circle", CardOption.SOCIALS_STYLE to "glyphs", CardOption.BLOCK_STYLE to "boxed"),
             accent = "#1A66D6",
             presetAccents = listOf("#2E6FB5", "#5A4FB5", "#1F7A70", "#C23B2A"),
             schemes = listOf(
@@ -238,6 +242,7 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
             corners = buttons?.corners?.takeIf { has(CardOption.BUTTON_CORNERS) },
             shadow = buttons?.shadow?.takeIf { has(CardOption.BUTTON_SHADOW) },
         ).orNull(),
+        header = header?.takeIf { has(CardOption.HEADER_LAYOUT) },
     )
 }
 

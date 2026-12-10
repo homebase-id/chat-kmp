@@ -186,4 +186,21 @@ class CardDesignMatrixGoldenTest {
         }
         golden("backgrounds.json", json)
     }
+
+    @Test
+    fun headers() {
+        val samples = listOf("hero", "banner").flatMap { layout ->
+            CardHeaders.SOURCES.map { source -> CardOverrides().with(CardOption.HEADER_LAYOUT, layout).with(CardOption.HEADER_SOURCE, source) }
+        }
+        val json = buildJsonObject {
+            put("layouts", buildJsonObject {
+                for (design in designs) {
+                    val offered = CardDesignSpecs.of(design)?.options.orEmpty().contains(CardOption.HEADER_LAYOUT)
+                    put(design, buildJsonArray { (if (offered) CardHeaders.LAYOUTS else listOf(CardHeaders.CLASSIC)).forEach { add(JsonPrimitive(it)) } })
+                }
+            })
+            put("samples", buildJsonArray { samples.forEach { add(it.prunedFor(CardDesign.LINKS).toJson()) } })
+        }
+        golden("headers.json", json)
+    }
 }

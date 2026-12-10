@@ -77,6 +77,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
+import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.SystemDriveConstants
+import id.homebase.core.image.HomebaseImageData
 
 /**
  * Renders the card editor's chrome in every state, light and dark, to PNGs for design review.
@@ -540,6 +543,38 @@ class ProfileCardEditorShotsTest {
     fun k18PhotoSizeRendersEveryState() {
         for (dark in listOf(false, true)) {
             for (shot in k18Shots) render(shot, dark)
+        }
+    }
+
+    private val cover = HomebaseImageData(
+        driveId = SystemDriveConstants.homePageConfigDrive.alias,
+        fileId = Uuid.random(),
+        payloadKey = "hdr",
+        isEncrypted = false,
+        lastModified = null,
+        keyHeader = KeyHeader.empty(),
+    )
+    private fun header(layout: String, source: String = CardHeaders.PHOTO) =
+        CardOverrides().with(CardOption.HEADER_LAYOUT, layout).with(CardOption.HEADER_SOURCE, source)
+    private val withCover = base.copy(headerImage = cover)
+
+    private val k20Shots = listOf(
+        photoShot("k20-01-header-board-classic", withCover),
+        photoShot("k20-02-header-board-hero", withCover.copy(previewOverrides = header("hero"))),
+        photoShot("k20-03-header-board-banner-cover", withCover.copy(previewOverrides = header("banner", CardHeaders.COVER))),
+        photoShot("k20-04-header-links-banner-no-cover", links.copy(previewOverrides = header("banner"))),
+        photoShot("k20-05-header-circle-banner", withCover.copy(cards = listOf(public, card(friends)), selectedAudience = friends, previewOverrides = header("banner"))),
+        photoShot("k20-06-header-font-scale", withCover.copy(previewOverrides = header("banner")), fontScale = 1.6f),
+        photoShot("k20-07-header-rtl", withCover.copy(previewOverrides = header("hero")), rtl = true),
+        photoShot("k20-08-header-narrow", withCover.copy(previewOverrides = header("banner")), widthDp = 360),
+        photoShot("k20-09-header-wide", withCover.copy(previewOverrides = header("banner")), widthDp = 900),
+        photoShot("k20-10-header-collage", withCover.copy(previewDesign = CardDesign.COLLAGE)),
+    )
+
+    @Test
+    fun k20HeaderLayoutRendersEveryState() {
+        for (dark in listOf(false, true)) {
+            for (shot in k20Shots) render(shot, dark)
         }
     }
 

@@ -2763,6 +2763,13 @@
     <string name="profile_card_size_small">Small</string>
     <string name="profile_card_size_medium">Medium</string>
     <string name="profile_card_size_large">Large</string>
+    <string name="profile_card_option_header_layout">Header layout</string>
+    <string name="profile_card_header_classic">Classic</string>
+    <string name="profile_card_header_hero">Hero</string>
+    <string name="profile_card_header_banner">Banner</string>
+    <string name="profile_card_option_header_source">Header photo</string>
+    <string name="profile_card_header_source_photo">Profile photo</string>
+    <string name="profile_card_header_source_cover">Home page cover</string>
     <string name="profile_card_option_socials_style">Social links style</string>
     <string name="profile_card_option_block_order">Section order</string>
     <string name="profile_card_option_block_style">Content style</string>
