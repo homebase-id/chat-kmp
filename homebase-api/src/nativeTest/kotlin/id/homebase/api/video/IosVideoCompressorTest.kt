@@ -133,7 +133,6 @@ class IosVideoCompressorTest {
 
     @Test
     fun aVideoNamedWithoutAVideoExtensionIsReadByItsBytes() = runBlocking<Unit> {
-        // A photo library export is named `.bin`, its type unknown until read.
         for (name in listOf("landscape_1080p_gps.mp4", "iphone_hevc.mov")) {
             val unnamed = fileOps.createUploadTempPath("unnamed_", ".bin")
             NSFileManager.defaultManager.removeItemAtPath(unnamed, null)

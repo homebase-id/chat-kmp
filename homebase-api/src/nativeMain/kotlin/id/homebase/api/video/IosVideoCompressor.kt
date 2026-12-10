@@ -150,7 +150,7 @@ internal object IosVideoCompressor : VideoCompressor {
         private val keepMetadata: Boolean,
         private val sourceVideoBitrateBps: Int?,
     ) {
-        private val asset = videoAsset(input)
+        private val asset by lazy { videoAsset(input) }
 
         suspend fun run(onProgress: VideoProgressListener?) = withContext(Dispatchers.IO) {
             val video = asset.firstVideoTrack() ?: fail("no video track")
