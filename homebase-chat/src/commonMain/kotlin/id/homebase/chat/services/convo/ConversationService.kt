@@ -1849,6 +1849,12 @@ class ConversationService(
         // ---- end DEBUG ----
     }
 
+    suspend fun setCopiesMomentsToPhotos(conversationId: Uuid, on: Boolean) {
+        updateConversationTags(conversationId) {
+            if (on) it - ChatProtocol.ConversationMomentsNotCopiedTag else it + ChatProtocol.ConversationMomentsNotCopiedTag
+        }
+    }
+
     suspend fun unpinConversation(conversationId: Uuid) {
         // ---- DEBUG instrumentation ----
         val audit = MethodAudit("unpinConversation")

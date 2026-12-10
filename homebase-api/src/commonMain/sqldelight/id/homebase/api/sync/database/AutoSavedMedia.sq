@@ -1,4 +1,5 @@
--- One row per payload the chat media auto-save has already written to the device album.
+-- One row per chat payload a consumer has already handled: the media auto-save keys it by the file's id, the
+-- Photos moment copy by the moment's uniqueId with its payload key prefixed.
 -- Required, not an optimisation: BatchReceived re-fires for edits, reactions and delivery-status
 -- fan-out, and a re-sync replays the whole window, so without a durable marker a reaction to an
 -- old photo re-saves it and a re-sync duplicates the album.
@@ -15,6 +16,10 @@ VALUES (?, ?);
 isSaved:
 SELECT COUNT(*) FROM AutoSavedMedia
 WHERE fileId = ? AND payloadKey = ?;
+
+savedIn:
+SELECT fileId, payloadKey FROM AutoSavedMedia
+WHERE fileId IN ?;
 
 deleteAll:
 DELETE FROM AutoSavedMedia;

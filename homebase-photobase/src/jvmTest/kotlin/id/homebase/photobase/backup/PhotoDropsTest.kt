@@ -222,7 +222,7 @@ class PhotoDropsTest {
     }
 }
 
-private object NoLocalRows : OptimisticLocalWriter {
+internal object NoLocalRows : OptimisticLocalWriter {
     override suspend fun writeNewFile(
         driveId: Uuid,
         keyHeader: KeyHeader,

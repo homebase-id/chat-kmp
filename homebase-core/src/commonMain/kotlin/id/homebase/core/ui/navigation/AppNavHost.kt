@@ -245,6 +245,7 @@ import id.homebase.core.ui.assets.Photos
 import id.homebase.core.ui.assets.PhotosOutlined
 import id.homebase.core.photobase.PhotobasePreferences
 import id.homebase.photobase.gallery.PhotoGallery
+import id.homebase.photobase.ui.MomentAlbumsScreen
 import id.homebase.photobase.ui.PhotoLibraryScreen
 import id.homebase.photobase.ui.OutlivedSaves
 import id.homebase.photobase.ui.PhotoGalleryEvent
@@ -2587,6 +2588,17 @@ fun AppNavHost(
                             composable<Route.PhotoLibrary> {
                                 if (isAuthenticated) {
                                     PhotoLibraryScreen(
+                                        viewModel = koinViewModel(),
+                                        onOpen = { navController.navigate(Route.PhotoGalleryView(it.key)) },
+                                        onOpenMoments = { navController.navigate(Route.PhotoMomentAlbums) },
+                                        onBack = { navController.popBackStack() },
+                                    )
+                                }
+                            }
+
+                            composable<Route.PhotoMomentAlbums> {
+                                if (isAuthenticated) {
+                                    MomentAlbumsScreen(
                                         viewModel = koinViewModel(),
                                         onOpen = { navController.navigate(Route.PhotoGalleryView(it.key)) },
                                         onBack = { navController.popBackStack() },

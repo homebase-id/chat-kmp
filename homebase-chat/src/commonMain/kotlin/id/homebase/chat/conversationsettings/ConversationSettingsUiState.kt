@@ -27,6 +27,8 @@ data class ConversationSettingsUiState(
      * itself.
      */
     val liveShareUntilMs: Long? = null,
+    /** The "Copy moments to Photos" row, shown while moments in chat are. */
+    val showsMomentCopy: Boolean = false,
     val uiEvent: ConversationSettingsUiEvent? = null,
 )
 
