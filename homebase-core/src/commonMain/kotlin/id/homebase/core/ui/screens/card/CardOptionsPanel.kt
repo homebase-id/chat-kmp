@@ -15,6 +15,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.ui.layout.ContentScale
 import id.homebase.core.image.HomebaseImage
+import androidx.compose.foundation.Image
+import org.jetbrains.compose.resources.painterResource
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.resources.profile_card_background_all
 import id.homebase.resources.profile_card_gradient_across
@@ -631,7 +633,9 @@ private fun BackgroundRow(
     val photo = (images.keys.firstOrNull() ?: CardBackgrounds.PHOTO.takeIf { selected == CardBackgrounds.PHOTO })?.let { first ->
         CardBackdrop(source = saved.source ?: first, dim = saved.dim ?: CardBackgrounds.DEFAULT_DIM)
     }
-    val backdrops = mapOf(CardBackgrounds.GRADIENT to gradient, CardBackgrounds.PHOTO to photo)
+    val wallpaper = saved.takeIf { it.id != null }
+        ?: CardBackdrop(id = CARD_WALLPAPERS.first().id)
+    val backdrops = mapOf(CardBackgrounds.GRADIENT to gradient, CardBackgrounds.PHOTO to photo, CardBackgrounds.WALLPAPER to wallpaper)
     var editing by rememberSaveable(design) { mutableStateOf<String?>(null) }
     val tunable = { id: String? -> id != null && (backdrops[id] != null || (CardBackgrounds.isPattern(id) && id != preset)) }
     val open = editing?.takeIf { it == selected && tunable(it) }
@@ -672,8 +676,11 @@ private fun BackgroundRow(
                 }
                 else -> {
                     BackToBackgrounds(enabled) { editing = null }
-                    if (kind == CardBackgrounds.GRADIENT) GradientChoices(edit, gradients, enabled) { onBackdrop(kind, it) }
-                    else PhotoChoices(edit, images, enabled) { onBackdrop(kind, it) }
+                    when (kind) {
+                        CardBackgrounds.GRADIENT -> GradientChoices(edit, gradients, enabled) { onBackdrop(kind, it) }
+                        CardBackgrounds.WALLPAPER -> WallpaperChoices(edit, enabled) { onBackdrop(kind, it) }
+                        else -> PhotoChoices(edit, images, enabled) { onBackdrop(kind, it) }
+                    }
                 }
             }
         }
@@ -720,7 +727,11 @@ private fun PatternStrengths(pattern: String, current: String?, ground: Color, i
 @Composable
 private fun BackdropPreview(kind: String, backdrop: CardBackdrop, images: Map<String, HomebaseImageData>) {
     val image = backdrop.source?.let { images[it] }
-    if (kind == CardBackgrounds.PHOTO && image != null) {
+    val wallpaper = wallpaperOf(backdrop.id)
+    if (kind == CardBackgrounds.WALLPAPER && wallpaper != null) {
+        Image(painterResource(wallpaper.thumbnail), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxSize().background(wallpaper.veil.copy(alpha = PHOTO_DIM.getValue(wallpaper.shownDim(backdrop.dim)))))
+    } else if (kind == CardBackgrounds.PHOTO && image != null) {
         HomebaseImage(imageData = image, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = PHOTO_DIM[backdrop.dim] ?: 0f)))
     } else if (backdrop.from != null && backdrop.to != null) {
@@ -784,17 +795,47 @@ private fun PhotoChoices(current: CardBackdrop, images: Map<String, HomebaseImag
         }
         ChoiceDivider()
     }
-    CardBackgrounds.DIMS.forEach { dim ->
+    DimChoices(CardBackgrounds.PHOTO, current, CardBackgrounds.DIMS, current.dim, Color.Black, Color.White, images, enabled, onPick)
+}
+
+@Composable
+private fun DimChoices(
+    kind: String,
+    current: CardBackdrop,
+    dims: List<String>,
+    selected: String?,
+    veil: Color,
+    ink: Color,
+    images: Map<String, HomebaseImageData>,
+    enabled: Boolean,
+    onPick: (CardBackdrop) -> Unit,
+) = dims.forEach { dim ->
+    Swatch(
+        fill = veil,
+        selected = dim == selected,
+        enabled = enabled,
+        description = stringResource(dimLabel(dim)),
+        onClick = { onPick(current.copy(dim = dim)) },
+    ) {
+        BackdropPreview(kind, current.copy(dim = dim), images)
+        Text(stringResource(MR.string.profile_card_photo_dim_sample), color = ink, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun WallpaperChoices(current: CardBackdrop, enabled: Boolean, onPick: (CardBackdrop) -> Unit) {
+    val wallpaper = wallpaperOf(current.id) ?: return
+    val dim = wallpaper.shownDim(current.dim)
+    DimChoices(CardBackgrounds.WALLPAPER, current, wallpaper.readableDims, dim, wallpaper.veil, wallpaper.ink, emptyMap(), enabled, onPick)
+    ChoiceDivider()
+    CARD_WALLPAPERS.forEach { option ->
         Swatch(
-            fill = Color.Black,
-            selected = dim == current.dim,
+            fill = option.veil,
+            selected = option.id == wallpaper.id,
             enabled = enabled,
-            description = stringResource(dimLabel(dim)),
-            onClick = { onPick(current.copy(dim = dim)) },
-        ) {
-            BackdropPreview(CardBackgrounds.PHOTO, current.copy(dim = dim), images)
-            Text(stringResource(MR.string.profile_card_photo_dim_sample), color = Color.White, style = MaterialTheme.typography.labelLarge)
-        }
+            description = stringResource(option.label),
+            onClick = { onPick(CardBackdrop(dim = option.shownDim(dim), id = option.id)) },
+        ) { BackdropPreview(CardBackgrounds.WALLPAPER, CardBackdrop(dim = option.shownDim(dim), id = option.id), emptyMap()) }
     }
 }
 

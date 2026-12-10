@@ -191,7 +191,7 @@ class ProfileCardOptionDefaultsTest {
 
     @Test
     fun backgroundOffersOnlyWhatTheWebOverrideListAcceptsBesideThePreset() {
-        val web = setOf("none", "circles", "blobs", "dots", "waves", "lines", "rings", "grid", "checker", "zigzag", "confetti", "contours", "halftone", "sparkles", "gradient", "photo")
+        val web = setOf("none", "circles", "blobs", "dots", "waves", "lines", "rings", "grid", "checker", "zigzag", "confetti", "contours", "halftone", "sparkles", "gradient", "photo", "wallpaper")
         for (design in listOf(CardDesign.BOARD, CardDesign.COLLAGE, CardDesign.POSTER, CardDesign.DOSSIER, CardDesign.LINKS)) {
             val extra = CardBackgrounds.variantsFor(design).toSet() - CardBackgrounds.presetFor(design)
             assertTrue(web.containsAll(extra), "$design offers non-web backgrounds: ${extra - web}")
