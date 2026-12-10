@@ -50,6 +50,53 @@ suspend fun ChatMessageSenderService.shareMoment(
     )
 }
 
+enum class MomentShareOutcome { Shared, AlreadyMoment }
+
+/**
+ * Shares [attachments] as one moment, except those already in the chat from someone else, which [mark] points at
+ * instead ([planMomentShare]); with nothing left to share, the first mark carries [description]. Hashes that can't be
+ * read leave every item shared.
+ */
+suspend fun ChatMessageSenderService.shareOrMarkMoment(
+    conversationId: Uuid,
+    description: String,
+    attachments: List<AttachmentInput>,
+    loaded: List<MessageUiModel>,
+    moments: ConversationMoments?,
+    self: OdinId?,
+    fileOperationsProvider: FileOperationsProvider,
+    quality: SendQuality,
+    mark: suspend (pointer: MomentPointer, description: String?) -> Unit,
+    sentAt: UnixTimeUtc = UnixTimeUtc.now(),
+): MomentShareOutcome {
+    val hashes = readSourceHashes(attachments, fileOperationsProvider)
+    val plan = planMomentShare(hashes, loaded, moments, self)
+    plan.marks.forEachIndexed { index, pointer ->
+        mark(pointer, description.takeIf { plan.share.isEmpty() && index == 0 })
+    }
+    if (plan.share.isEmpty()) return if (plan.marks.isEmpty()) MomentShareOutcome.AlreadyMoment else MomentShareOutcome.Shared
+    shareMoment(
+        messageId = Uuid.random(),
+        conversationId = conversationId,
+        description = description,
+        attachments = plan.share.map { attachments[it].copy(sourceHash = hashes[it]) },
+        sentAt = sentAt,
+        fileOperationsProvider = fileOperationsProvider,
+        quality = quality,
+    )
+    return MomentShareOutcome.Shared
+}
+
+private suspend fun readSourceHashes(attachments: List<AttachmentInput>, fileOperationsProvider: FileOperationsProvider): List<Uuid?> =
+    try {
+        MessageAttachmentBuilder.sourceHashes(attachments, fileOperationsProvider)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.w(tag = "MomentSend", throwable = e) { "No source hashes for a moment share; sharing every item" }
+        attachments.map { null }
+    }
+
 /** Marks [target]'s photos and videos named by [payloadKeys] (null: all of them) as a moment. */
 suspend fun ChatMessageSenderService.markMoment(
     messageId: Uuid,

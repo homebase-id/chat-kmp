@@ -192,9 +192,6 @@ internal fun isViewOnceCandidate(current: AttachmentPendingFile?): Boolean = whe
 internal fun isViewOnceEligible(attachments: List<AttachmentPendingFile>): Boolean =
     attachments.size == 1 && isViewOnceCandidate(attachments.single())
 
-internal fun isMomentEligible(attachments: List<AttachmentPendingFile>): Boolean =
-    attachments.isNotEmpty() && attachments.all(::isViewOnceCandidate)
-
 internal fun viewOnceToggleFor(
     attachments: List<AttachmentPendingFile>,
     requested: Boolean,

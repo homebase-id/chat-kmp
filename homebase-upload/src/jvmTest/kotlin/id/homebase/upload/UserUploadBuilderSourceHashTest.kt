@@ -80,6 +80,13 @@ class UserUploadBuilderSourceHashTest {
     }
 
     @Test
+    fun aHashReadAheadIsUsedAsGiven() = runTest {
+        val given = PhotoUniqueId.fromContentDigests(listOf(ByteArray(32) { 7 }))
+        val bundle = build(listOf(UploadSource(temp(photo, ".jpg"), "image/jpeg", sourceHash = given)), UploadOptions(sourceHashes = true))
+        assertEquals(mapOf("chat_web0" to given), bundle.sourceHashes)
+    }
+
+    @Test
     fun anAppThatDoesntAskGetsNone() = runTest {
         val bundle = build(listOf(UploadSource(temp(photo, ".jpg"), "image/jpeg")), UploadOptions())
         assertTrue(bundle.sourceHashes.isEmpty())

@@ -2,6 +2,7 @@ package id.homebase.chat.conversationlist
 
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.api.image.SendQuality
+import id.homebase.core.settings.SendQualityApp
 import id.homebase.chat.widget.preview.FilePreviewKind
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Immutable
@@ -96,6 +97,8 @@ data class MessageListUiState(
     val replyToMessage: MessageUiModel? = null,
     val replyToPayloadKey: String? = null,
     val sendQuality: SendQuality = SendQuality.Standard,
+    /** The Moments app's send quality, where the editor's Moment toggle starts. */
+    val momentSendQuality: SendQuality = SendQualityApp.Moments.default,
     val battleTargetMessage: MessageUiModel? = null,
     val isSearchActive: Boolean = false,
     val searchQuery: String = "",

@@ -6,6 +6,7 @@ import id.homebase.chat.conversationlist.ConversationListUiEvent.ShowErrorMessag
 import id.homebase.chat.conversationlist.ConversationListUiEvent.ShowInfoMessage
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.MomentMarkPlan
+import id.homebase.chat.moments.MomentPointer
 import id.homebase.chat.moments.MomentStream
 import id.homebase.chat.moments.MomentUnmarkResult
 import id.homebase.chat.moments.markMoment
@@ -46,15 +47,29 @@ internal class MomentMarkHandler(
                 MomentMarkPlan.NotLoaded -> Logger.w(tag = TAG) { "Mark of ${target.id} before the moments were read" }
                 MomentMarkPlan.AlreadyMoment -> sendEvent(ShowInfoMessage(MR.string.chat_moment_already))
                 is MomentMarkPlan.Send -> {
-                    chatMessageSenderService.markMoment(Uuid.random(), target, plan.payloadKeys)
-                    messagesUiState.update { state ->
-                        val moments = state.moments?.takeIf { it.conversationId == target.conversationId }
-                        state.copy(moments = moments?.withMark(target, plan.payloadKeys) ?: state.moments)
-                    }
+                    send(target, plan.payloadKeys, description = null)
                     sendEvent(ShowInfoMessage(MR.string.chat_moment_marked))
                 }
             }
         }
+
+    /** A moment share's mark, already planned; the share says the outcome. A message being marked or removed is left alone. */
+    suspend fun markForShare(pointer: MomentPointer, description: String?) {
+        if (!claim(pointer.target.id)) return
+        try {
+            send(pointer.target, pointer.payloadKeys, description)
+        } finally {
+            release(pointer.target.id)
+        }
+    }
+
+    private suspend fun send(target: MessageUiModel, payloadKeys: List<String>?, description: String?) {
+        chatMessageSenderService.markMoment(Uuid.random(), target, payloadKeys, description = description)
+        messagesUiState.update { state ->
+            val moments = state.moments?.takeIf { it.conversationId == target.conversationId }
+            state.copy(moments = moments?.withMark(target, payloadKeys) ?: state.moments)
+        }
+    }
 
     fun unmark(target: MessageUiModel, payloadKeys: List<String>?) =
         runOnce(target.id, MR.string.chat_error_moment_remove) {
@@ -67,13 +82,19 @@ internal class MomentMarkHandler(
             )
         }
 
-    private fun runOnce(messageId: Uuid, failure: StringResource, work: suspend () -> Unit) {
+    private fun claim(messageId: Uuid): Boolean {
         var started = false
         messagesUiState.update { state ->
             started = messageId !in state.momentsBusy
             if (started) state.copy(momentsBusy = state.momentsBusy + messageId) else state
         }
-        if (!started) return
+        return started
+    }
+
+    private fun release(messageId: Uuid) = messagesUiState.update { it.copy(momentsBusy = it.momentsBusy - messageId) }
+
+    private fun runOnce(messageId: Uuid, failure: StringResource, work: suspend () -> Unit) {
+        if (!claim(messageId)) return
         scope.launch {
             try {
                 work()
@@ -83,7 +104,7 @@ internal class MomentMarkHandler(
                 Logger.w(tag = TAG, throwable = e) { "Moment mark or remove failed for $messageId" }
                 sendEvent(ShowErrorMessage(failure, e.message ?: ""))
             } finally {
-                messagesUiState.update { it.copy(momentsBusy = it.momentsBusy - messageId) }
+                release(messageId)
             }
         }
     }

@@ -236,6 +236,7 @@ class ConversationListViewModel(
                 .distinctByEmoji()
                 .toPersistentList(),
             sendQuality = userPreferences.sendQuality(SendQualityApp.Chat),
+            momentSendQuality = userPreferences.sendQuality(SendQualityApp.Moments),
         )
     )
     val messagesUiState: StateFlow<MessageListUiState> = _messagesUiState.asStateFlow()
@@ -347,6 +348,7 @@ class ConversationListViewModel(
         sendEvent = ::sendEvent,
         dispatch = ::onAction,
         ensureThumbnail = { f -> attachmentHandler.ensureThumbnail(f) },
+        markMomentForShare = { pointer, description -> momentMarkHandler.markForShare(pointer, description) },
     )
 
     private val attachmentHandler: AttachmentHandler = AttachmentHandler(
@@ -585,7 +587,9 @@ class ConversationListViewModel(
         // This view model lives as long as the Chats tab: follow the setting, which Settings → Apps → Chats also writes.
         viewModelScope.launch {
             userPreferences.preferenceState.collect { prefs ->
-                _messagesUiState.update { it.copy(sendQuality = prefs.sendQuality(SendQualityApp.Chat)) }
+                _messagesUiState.update {
+                    it.copy(sendQuality = prefs.sendQuality(SendQualityApp.Chat), momentSendQuality = prefs.sendQuality(SendQualityApp.Moments))
+                }
             }
         }
         optionalDriveActivation?.let { activation ->

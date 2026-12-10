@@ -641,26 +641,30 @@ long-pressed in a multi-item message, else for the whole set:
 conversation shows a "Moment" chip in its tool row, after the quality chip, off by default:
 
 - **Only photos and videos.** The chip is hidden unless every picked item is a photo or video that
-  isn't a sticker, and while view-once is on; view-once is hidden while the chip is on. Adding a
+  isn't a sticker (`canShareAsMoment`), and while view-once is on; view-once is hidden while the chip is on. Adding a
   file that doesn't qualify hides the chip and turns it off. The chat-list camera, which picks its
   recipient later, has no chip.
 - **Send shares one moment.** With the chip on, Send shares the whole set as one moment
   (`shareMoment`) instead of a message, and the caption is its description. A reply being written
   stays in the composer.
-- **HD for this send.** Turning it on moves a Standard photo or video quality to HD for this send
-  only; the quality chip then changes this send's quality, not the setting, and turning the moment
-  off restores the setting. The quality still goes through `UserUploadBuilder` as for any send.
+- **The Moments quality for this send.** Turning it on starts this send at the Moments app's send
+  quality (`SendQualityApp.Moments`, HD by default, which is how a Standard chat setting moves to
+  HD; assumed to be the intent). The quality chip then changes this send's quality, not a setting,
+  and turning the moment off restores the chat setting. The quality still goes through
+  `UserUploadBuilder` as for any send.
 - **Pointing instead of copying.** Before sending, each item's source hash is read off the main
-  thread by the builder's own rule (UPLOADS.md section 3.8). An item whose hash matches a photo or
-  video of a loaded message from someone else (on the server, not deleted, not a moment message) is
-  not uploaded again: it becomes a mark of that message's matching payloads, one mark per message,
-  credited to its sender; if the stream already holds that hash it is left out, as the menu's mark
-  does. The rest go in the shared moment. When every item became a mark, the first mark carries the
+  thread by the builder's own rule (UPLOADS.md section 3.8), once: the shared items carry it into
+  the build. Items whose hash matches a photo or video of a loaded message from someone else (on
+  the server, not deleted, not a moment message) are not uploaded again: they become one mark of
+  that message, credited to its sender, planned by the menu's own `planMomentMark`, so items the
+  stream already holds are left out, and before the moments are read they are shared instead. The
+  marks go through `MomentMarkHandler`, which skips a message whose mark or remove is running. The
+  rest go in the shared moment. When every item became a mark, the first mark carries the
   caption as its `description`. An item whose hash can't be read is shared; if no hash can be read
   at all, the whole set is shared. The matching looks only at the loaded messages and the held
   `ConversationMoments`, so a match beyond the loaded window is sent as a copy.
-- **Outcome.** The editor closes on Send; a snackbar says the moment was shared, or names the step
-  that failed with the server's reason.
+- **Outcome.** The editor closes on Send; a snackbar says the moment was shared (or that it already
+  was one), or that sharing failed, with the server's reason.
 
 `ConversationMoments` (my sent marks by the message they mark, and the stream's media keys) is
 read from the database when the conversation opens, whenever the chat database changes for it

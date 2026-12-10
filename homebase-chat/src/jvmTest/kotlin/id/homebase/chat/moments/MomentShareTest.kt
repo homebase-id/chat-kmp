@@ -64,7 +64,7 @@ class MomentShareTest {
     )
 
     private fun plan(hashes: List<Uuid?>, loaded: List<MessageUiModel>, stream: Set<Any> = emptySet()) =
-        planMomentShare(hashes, loaded, stream, me)
+        planMomentShare(hashes, loaded, ConversationMoments(Uuid.NIL, mediaKeys = stream), me)
 
     @Test
     fun noMatch_sharesEveryItem() {
@@ -82,11 +82,14 @@ class MomentShareTest {
     }
 
     @Test
-    fun everyItemMatched_onlyMarks_oneMarkPerMessage_wholeSetAsNull() {
+    fun everyItemMatched_onlyMarks_oneMarkPerMessage() {
         val annas = message(anna, mapOf("chat_web0" to hashA, "chat_web1" to hashB))
         val bens = message(ben, mapOf("chat_web0" to hashC))
         assertEquals(
-            MomentSharePlan(emptyList(), listOf(MomentPointer(annas, null), MomentPointer(bens, null))),
+            MomentSharePlan(
+                emptyList(),
+                listOf(MomentPointer(annas, listOf("chat_web1", "chat_web0")), MomentPointer(bens, listOf("chat_web0"))),
+            ),
             plan(listOf(hashB, hashC, hashA), listOf(annas, bens)),
         )
     }
@@ -96,9 +99,15 @@ class MomentShareTest {
         val annas = message(anna, mapOf("chat_web0" to hashA))
         assertEquals(MomentSharePlan(listOf(0, 1), emptyList()), plan(listOf(null, null), listOf(annas)))
         assertEquals(
-            MomentSharePlan(listOf(0), listOf(MomentPointer(annas, null))),
+            MomentSharePlan(listOf(0), listOf(MomentPointer(annas, listOf("chat_web0")))),
             plan(listOf(null, hashA), listOf(annas)),
         )
+    }
+
+    @Test
+    fun beforeTheMomentsAreRead_matchesAreShared() {
+        val annas = message(anna, mapOf("chat_web0" to hashA))
+        assertEquals(MomentSharePlan(listOf(0, 1), emptyList()), planMomentShare(listOf(hashB, hashA), listOf(annas), null, me))
     }
 
     @Test
@@ -125,13 +134,14 @@ class MomentShareTest {
             MomentSharePlan(emptyList(), listOf(MomentPointer(annas, listOf("chat_web1")))),
             plan(listOf(hashA, hashB), listOf(annas), stream = setOf(hashA)),
         )
+        assertEquals(MomentSharePlan(emptyList(), emptyList()), plan(listOf(hashA), listOf(annas), stream = setOf(hashA)))
     }
 
     @Test
     fun theEarliestCopy_isPointedAt() {
         val later = message(ben, mapOf("chat_web0" to hashA), created = noon + 5.minutes)
         val earlier = message(anna, mapOf("chat_web0" to hashA))
-        assertEquals(listOf(MomentPointer(earlier, null)), plan(listOf(hashA), listOf(later, earlier)).marks)
+        assertEquals(listOf(MomentPointer(earlier, listOf("chat_web0"))), plan(listOf(hashA), listOf(later, earlier)).marks)
     }
 
     @Test
@@ -140,31 +150,26 @@ class MomentShareTest {
         assertEquals(listOf(MomentPointer(annas, listOf("chat_web0"))), plan(listOf(hashA, hashA), listOf(annas)).marks)
     }
 
+    private val chatSetting = SendQuality.Standard
+    private val momentSetting = SendQuality(MediaQuality.HD, MediaQuality.HD)
+
     @Test
-    fun toggle_isOffByDefault_andLeavesTheSettingAlone() {
-        val setting = SendQuality(MediaQuality.STANDARD, MediaQuality.HD)
+    fun toggle_isOffByDefault_andUsesTheChatSetting() {
         assertFalse(MomentToggle().on)
-        assertEquals(setting, MomentToggle().qualityFor(setting))
-        assertEquals(MomentToggle(), MomentToggle().withQuality(SendQuality.Standard))
+        assertEquals(chatSetting, MomentToggle().qualityFor(chatSetting))
     }
 
     @Test
-    fun turningItOn_movesStandardToHd_andLeavesHigherAlone() {
-        val on = MomentToggle().toggled(SendQuality(MediaQuality.STANDARD, MediaQuality.STANDARD))
+    fun turningItOn_startsFromTheMomentsSetting() {
+        val on = MomentToggle().toggled(momentSetting)
         assertTrue(on.on)
-        assertEquals(SendQuality(MediaQuality.HD, MediaQuality.HD), on.qualityFor(SendQuality.Standard))
-        val original = SendQuality(MediaQuality.ORIGINAL, MediaQuality.HD)
-        assertEquals(original, MomentToggle().toggled(original).qualityFor(original))
+        assertEquals(momentSetting, on.qualityFor(chatSetting))
     }
 
     @Test
-    fun theUserCanSwitchBack_andTurningItOffRestoresTheSetting() {
-        val setting = SendQuality.Standard
-        val back = MomentToggle().toggled(setting).withQuality(SendQuality(MediaQuality.STANDARD, MediaQuality.HD))
-        assertEquals(SendQuality(MediaQuality.STANDARD, MediaQuality.HD), back.qualityFor(setting))
-        val off = back.toggled(setting)
+    fun turningItOff_restoresTheChatSetting() {
+        val off = MomentToggle(SendQuality.Standard).toggled(momentSetting)
         assertFalse(off.on)
-        assertEquals(setting, off.qualityFor(setting))
-        assertEquals(SendQuality(MediaQuality.HD, MediaQuality.HD), off.toggled(setting).qualityFor(setting))
+        assertEquals(chatSetting, off.qualityFor(chatSetting))
     }
 }

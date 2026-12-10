@@ -59,10 +59,9 @@ import id.homebase.api.file.contentType
 import id.homebase.api.file.resolveContentType
 import id.homebase.core.util.toMessageMarkdown
 import id.homebase.core.widget.ReactionDisplayItem
-import id.homebase.chat.moments.markMoment
-import id.homebase.chat.moments.planMomentShare
-import id.homebase.chat.moments.shareMoment
-import id.homebase.resources.chat_error_moment_mark
+import id.homebase.chat.moments.MomentPointer
+import id.homebase.chat.moments.MomentShareOutcome
+import id.homebase.chat.moments.shareOrMarkMoment
 import id.homebase.resources.chat_error_moment_share
 import id.homebase.resources.chat_moment_already
 import id.homebase.resources.chat_moment_shared
@@ -254,6 +253,7 @@ internal class MessageActionsHandler(
     private val sendEvent: (ConversationListUiEvent) -> Unit,
     private val dispatch: (ConversationListUiAction) -> Unit,
     private val ensureThumbnail: suspend (AttachmentPendingFile.FileVideo) -> AttachmentPendingFile.FileVideo,
+    private val markMomentForShare: suspend (MomentPointer, description: String?) -> Unit,
 ) {
 
     /**
@@ -632,61 +632,43 @@ internal class MessageActionsHandler(
     fun handleShareMoment(action: ConversationListUiAction.ShareMoment) {
         val state = messagesUiState.value
         val loaded = state.messages.mapNotNull { (it as? MessageListContentModel.Message)?.message }
-        val streamKeys = state.moments?.takeIf { it.conversationId == action.conversationId }?.mediaKeys.orEmpty()
+        val moments = state.moments?.takeIf { it.conversationId == action.conversationId }
         val self = uiState.value.ownerSession?.odinId
-        val description = action.description.trimEnd()
         messagesUiState.update { it.copy(fullScreenOverlay = null) }
         clearComposerDraft(action.conversationId)
         scope.launch {
-            var step = MR.string.chat_error_moment_mark
             try {
-                val attachments = toAttachmentInputs(action.attachments)
-                val plan = planMomentShare(momentSourceHashes(attachments), loaded, streamKeys, self)
-                val sentAt = UnixTimeUtc.now()
-                plan.marks.forEachIndexed { index, mark ->
-                    chatMessageSenderService.markMoment(
-                        messageId = Uuid.random(),
-                        target = mark.target,
-                        payloadKeys = mark.payloadKeys,
-                        sentAt = sentAt,
-                        description = description.takeIf { plan.share.isEmpty() && index == 0 },
+                val outcome = fileOperationsProvider.withReadableImages(toAttachmentInputs(action.attachments)) { readable ->
+                    chatMessageSenderService.shareOrMarkMoment(
+                        conversationId = action.conversationId,
+                        description = action.description.trimEnd(),
+                        attachments = readable,
+                        loaded = loaded,
+                        moments = moments,
+                        self = self,
+                        fileOperationsProvider = fileOperationsProvider,
+                        quality = action.quality,
+                        mark = markMomentForShare,
                     )
                 }
-                step = MR.string.chat_error_moment_share
-                if (plan.share.isNotEmpty()) {
-                    fileOperationsProvider.withReadableImages(plan.share.map(attachments::get)) { readable ->
-                        chatMessageSenderService.shareMoment(
-                            messageId = Uuid.random(),
-                            conversationId = action.conversationId,
-                            description = description,
-                            attachments = readable,
-                            sentAt = sentAt,
-                            fileOperationsProvider = fileOperationsProvider,
-                            quality = action.quality,
-                        )
-                    }
-                }
-                sendEvent(ShowInfoMessage(if (plan.marks.isEmpty() && plan.share.isEmpty()) MR.string.chat_moment_already else MR.string.chat_moment_shared))
+                sendEvent(
+                    ShowInfoMessage(
+                        when (outcome) {
+                            MomentShareOutcome.Shared -> MR.string.chat_moment_shared
+                            MomentShareOutcome.AlreadyMoment -> MR.string.chat_moment_already
+                        }
+                    )
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Logger.w(tag = TAG, throwable = e) { "Moment share failed in conversation=${action.conversationId}" }
                 sendEvent(
                     if (e is SourceUnavailableException) ShowErrorMessage(MR.string.chat_error_attachment_unavailable)
-                    else ShowErrorMessage(step, e.message ?: "")
+                    else ShowErrorMessage(MR.string.chat_error_moment_share, e.message ?: "")
                 )
             }
         }
-    }
-
-    // Unread hashes only cost the pointing: the whole set is shared.
-    private suspend fun momentSourceHashes(attachments: List<AttachmentInput>): List<Uuid?> = try {
-        MessageAttachmentBuilder.sourceHashes(attachments, fileOperationsProvider)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Logger.w(tag = TAG, throwable = e) { "No source hashes for a moment share; sharing every item" }
-        attachments.map { null }
     }
 
     fun handleReplyToMessage(action: ConversationListUiAction.ReplyToMessage) {

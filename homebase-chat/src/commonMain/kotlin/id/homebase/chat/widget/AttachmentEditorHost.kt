@@ -33,6 +33,7 @@ import id.homebase.chat.conversationlist.ConversationListUiAction.UnAttachFile
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.conversationlist.isChatListCapture
 import id.homebase.chat.moments.MomentToggle
+import id.homebase.chat.moments.canShareAsMoment
 import id.homebase.chat.viewonce.ViewOnceIntroSheet
 import id.homebase.chat.viewonce.ViewOnceToast
 import id.homebase.chat.viewonce.rememberViewOnceComposerState
@@ -57,15 +58,16 @@ internal fun AttachmentEditorHost(
     onSend: (caption: String, viewOnce: Boolean) -> Unit,
     // Null: no Moment chip.
     onShareMoment: ((caption: String, quality: SendQuality) -> Unit)? = null,
+    momentSendQuality: SendQuality = sendQuality,
 ) {
     var captionEmojiPickerOpen by remember { mutableStateOf(false) }
     val viewOnceState = rememberViewOnceComposerState()
     val viewOnceEligible = isViewOnceEligible(data.attachments)
     LaunchedEffect(viewOnceEligible) { viewOnceState.onEligibilityChanged(viewOnceEligible) }
     val viewOnce = viewOnceState.requested && viewOnceEligible
-    val momentOffered = onShareMoment != null && !viewOnce && isMomentEligible(data.attachments)
+    val momentOffered = onShareMoment != null && !viewOnce && canShareAsMoment(data.attachments)
     var momentToggle by remember(momentOffered) { mutableStateOf(MomentToggle()) }
-    val moment = momentOffered && momentToggle.on
+    val moment = momentToggle.on
     val viewOnceIsVideo = data.attachments.singleOrNull() is AttachmentPendingFile.FileVideo
     MediaAttachmentEditor(
         attachments = data.attachments,
@@ -76,11 +78,11 @@ internal fun AttachmentEditorHost(
         onSaveFile = { onUiAction(SaveFile(it)) },
         sendQuality = momentToggle.qualityFor(sendQuality),
         onSetSendQuality = {
-            if (moment) momentToggle = momentToggle.withQuality(it)
+            if (moment) momentToggle = MomentToggle(it)
             else onUiAction(ConversationListUiAction.SetSendQuality(it))
         },
         momentChecked = if (momentOffered) moment else null,
-        onMomentToggle = { momentToggle = momentToggle.toggled(sendQuality) },
+        onMomentToggle = { momentToggle = momentToggle.toggled(momentSendQuality) },
         centerImageInPage = true,
         addMoreEnabled = !viewOnce,
         onAddFile = onAddFile,
