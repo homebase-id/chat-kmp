@@ -1,8 +1,8 @@
 package id.homebase.core.notifications
 
 /**
- * Platform-specific badge count management for app icon badges. Every call returns without
- * waiting on the OS notification service, so it is safe from the main thread.
+ * Platform-specific badge count management for app icon badges. Safe from the main thread: no
+ * call queues behind another notification call that is still waiting on the system.
  */
 expect object BadgeManager {
     fun increment()
