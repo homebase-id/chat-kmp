@@ -265,7 +265,9 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
   | 20, 21, 22 | From an app, e.g. a moment copied from chat (`FromAppStatus`) | its albums, Archive, Bin |
 
   The timeline shows only 0. Albums show the library and archive statuses of every band, so a copy
-  from chat shows in its Moments album and never in the main grid. "Add to library" moves 20 to 0.
+  from chat shows in its Moments album and never in the main grid. Nothing writes the app band yet;
+  "Add to library" will move 20 to 0, and archiving, binning and leaving an album must work from an
+  album for these copies, since no other gallery shows them.
   `ArchivalStatus` keeps a number this app doesn't name, so an app that doesn't know a band still
   writes it back unchanged; one from before that change (2026-12-08) reads it as 0, so nothing writes
   a new band until a release that knows it has shipped.
