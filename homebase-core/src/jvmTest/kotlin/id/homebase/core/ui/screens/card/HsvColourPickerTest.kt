@@ -20,6 +20,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import id.homebase.core.ui.theme.HomebaseTheme
 import java.io.File
+import java.util.Locale
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -89,36 +91,47 @@ class HsvColourPickerTest {
         assertEquals(120f, Hsv.of(hex()).hue, 1f)
     }
 
-    // CARD_SHOTS_DIR writes the picker as the phone sheet and the wide panel show it.
+    // CARD_SHOTS_DIR writes the picker as the phone sheet and the wide panel show it, and at 360dp in English and Danish at two font scales.
     @Test
     fun pickerRendersOnPhoneAndDesktopWidths() {
-        val start = CardOverrides(palette = CardPalette(ground = "#F5E6C8", ink = "#B8A07A", surface = "#3A2E1F", surfaceInk = "#F5E6C8"))
         for (dark in listOf(false, true)) {
-            for ((name, widthDp) in listOf("phone" to 393, "panel" to 440)) {
-                runDesktopComposeUiTest((widthDp * SCALE).toInt(), (1000 * SCALE).toInt()) {
-                    setContent {
-                        CompositionLocalProvider(LocalDensity provides Density(SCALE, 1f)) {
-                            HomebaseTheme(darkTheme = dark, updatesSystemChrome = false) { CardExpressiveTheme {
-                                var overrides by remember { mutableStateOf(start) }
-                                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                                    CardColourPicker(
-                                        CardDesign.BOARD, overrides, enabled = true,
-                                        onColours = { overrides = overrides.withCustomColours(it, CardDesign.BOARD) },
-                                        modifier = Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
-                                        onDone = {}.takeIf { name == "panel" },
-                                    )
-                                }
-                            } }
-                        }
-                    }
-                    onNodeWithContentDescription("Saturation and brightness").performMouseInput { click(Offset(width * 0.7f, height * 0.3f)) }
-                    waitForIdle()
-                    val image = onAllNodes(isRoot()).onFirst().captureToImage()
-                    outDir?.let { ImageIO.write(image.toAwtImage(), "png", File(it, "picker-$name-${if (dark) "dark" else "light"}.png")) }
-                }
+            for ((name, widthDp) in listOf("phone" to 393, "panel" to 440)) shot("picker-$name-${if (dark) "dark" else "light"}", widthDp, dark, panel = name == "panel")
+        }
+        val original = Locale.getDefault()
+        try {
+            for (language in listOf("en", "da")) {
+                Locale.setDefault(Locale.forLanguageTag(language))
+                for (scale in listOf(1f, 1.3f)) shot("picker-360-$language-$scale", 360, dark = false, fontScale = scale)
             }
+        } finally {
+            Locale.setDefault(original)
         }
     }
+
+    private fun shot(name: String, widthDp: Int, dark: Boolean, panel: Boolean = false, fontScale: Float = 1f) =
+        runDesktopComposeUiTest((widthDp * SCALE).toInt(), (1000 * SCALE).toInt()) {
+            val start = CardOverrides(palette = CardPalette(ground = "#F5E6C8", ink = "#B8A07A", surface = "#3A2E1F", surfaceInk = "#F5E6C8"))
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(SCALE, fontScale)) {
+                    HomebaseTheme(darkTheme = dark, updatesSystemChrome = false) { CardExpressiveTheme {
+                        var overrides by remember { mutableStateOf(start) }
+                        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                            CardColourPicker(
+                                CardDesign.BOARD, overrides, enabled = true,
+                                onColours = { overrides = overrides.withCustomColours(it, CardDesign.BOARD) },
+                                modifier = Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+                                onDone = {}.takeIf { panel },
+                            )
+                        }
+                    } }
+                }
+            }
+            onNode(hasContentDescription("Saturation and brightness") or hasContentDescription("Mætning og lysstyrke"))
+                .performMouseInput { click(Offset(width * 0.7f, height * 0.3f)) }
+            waitForIdle()
+            val image = onAllNodes(isRoot()).onFirst().captureToImage()
+            outDir?.let { ImageIO.write(image.toAwtImage(), "png", File(it, "$name.png")) }
+        }
 
     private companion object {
         const val SCALE = 2f
