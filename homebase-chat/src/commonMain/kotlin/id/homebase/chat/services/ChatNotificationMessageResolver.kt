@@ -55,7 +55,7 @@ class ChatNotificationMessageResolver(
         val group = conversation(conversationId)?.takeIf { it.isGroupConversation }
         val image = if (withImage && kind in VISUAL_KINDS) {
             media.firstOrNull { it.isVisualMedia() }?.let { payload ->
-                withTimeoutOrNull(IMAGE_LOAD_TIMEOUT_MS) { notificationImage(message, payload)?.let { loadImage(it) } }
+                withTimeoutOrNull(IMAGE_LOAD_TIMEOUT_MS) { messagePayloadImage(message, payload)?.let { loadImage(it) } }
             }
         } else null
         return NotificationMessagePreview(
@@ -67,12 +67,13 @@ class ChatNotificationMessageResolver(
     }
 }
 
-internal fun notificationImage(message: MessageUiModel, payload: PayloadDescriptor): HomebaseImageData? {
+internal fun messagePayloadImage(message: MessageUiModel, payload: PayloadDescriptor): HomebaseImageData? {
     val iv = payload.iv?.bytes ?: return null
     return HomebaseImageData.from(
         driveId = chatTargetDrive.alias,
         fileId = message.fileId,
         descriptor = payload,
+        previewThumbnail = payload.previewThumbnail?.toEmbeddedThumb() ?: message.previewThumbnail,
         keyHeader = KeyHeader(iv = iv, aesKey = message.keyHeader.aesKey),
     )
 }

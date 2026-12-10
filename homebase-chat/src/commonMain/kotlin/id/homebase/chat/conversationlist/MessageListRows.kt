@@ -2,14 +2,17 @@ package id.homebase.chat.conversationlist
 
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.moments.MomentThumbnail
 import id.homebase.chat.moments.MomentsInWindow
 import id.homebase.chat.moments.creditedTo
+import id.homebase.chat.moments.momentLineThumbnails
 import id.homebase.chat.moments.momentDescriptor
 import id.homebase.chat.moments.momentsInWindow
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.content.MessageContent
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlin.uuid.Uuid
 
 /**
  * The conversation's rows for [messages], oldest first: each day under its section, status messages as
@@ -58,6 +61,12 @@ internal fun messageListRows(
         }
     }
 }
+
+/** Each moment line given its images from [thumbnails], by moment message id. */
+internal fun List<MessageListContentModel>.withMomentThumbnails(thumbnails: Map<Uuid, MomentThumbnail>): List<MessageListContentModel> =
+    map { row ->
+        if (row is MessageListContentModel.Moment) row.copy(thumbnails = momentLineThumbnails(row.messageIds, thumbnails)) else row
+    }
 
 private fun MessageListContentModel.rowDate() = when (this) {
     is MessageListContentModel.Message -> message.userDate

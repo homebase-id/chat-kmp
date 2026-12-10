@@ -1234,7 +1234,6 @@ fun ConversationContent(
                                         ) {
                                             MomentStatusLine(
                                                 line = item,
-                                                thumbnails = uiState.momentThumbnails,
                                                 onClick = { onUiAction(ConversationListUiAction.OpenMoment(item.messageIds)) },
                                             )
                                         }

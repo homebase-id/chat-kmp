@@ -174,11 +174,7 @@ internal fun MomentsStripBar(
                 )
             }
         } else {
-            Box {
-                strip.people.forEachIndexed { index, person ->
-                    RingedAvatar(person, Modifier.padding(start = (index * AvatarStep).dp))
-                }
-            }
+            OverlappingStack(strip.people, step = AvatarStep, lastOnTop = true) { RingedAvatar(it) }
         }
         Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
             Text(
@@ -206,7 +202,7 @@ internal fun MomentsStripBar(
     }
 }
 
-private const val AvatarStep = 22
+private val AvatarStep = 22.dp
 
 @Composable
 private fun RingedAvatar(person: MomentsStripPerson, modifier: Modifier = Modifier) {

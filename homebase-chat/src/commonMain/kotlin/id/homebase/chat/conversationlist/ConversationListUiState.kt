@@ -191,8 +191,6 @@ data class MessageListUiState(
     val sharingMomentIn: Set<Uuid> = emptySet(),
     /** The open conversation's moments strip; null when it has no moments or the flag is off. */
     val momentsStrip: MomentsStrip? = null,
-    /** The open conversation's moment line images, by moment message id. */
-    val momentThumbnails: ImmutableMap<Uuid, MomentThumbnail> = persistentMapOf(),
 )
 
 /**
@@ -333,6 +331,8 @@ sealed class MessageListContentModel(val id: String) {
         val sharerName: String,
         val sharedByYou: Boolean,
         val userDate: Instant,
+        /** Newest first, at most three. */
+        val thumbnails: List<MomentThumbnail> = emptyList(),
     ) : MessageListContentModel("moment-${messageIds.first()}")
     data class Message(
         val message: MessageUiModel,
