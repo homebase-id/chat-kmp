@@ -751,7 +751,7 @@ class FilesyncSharingTest {
 
     @Test
     fun comingOnlineSealsToWhoeverIsReadyThenWaitsBeforeAskingAgain() = runTest {
-        val upkeep = FilesyncShareUpkeep(sharing, appCredentials, MutableStateFlow(true), EventBus(), backgroundScope)
+        val upkeep = FilesyncShareUpkeep(sharing, MutableStateFlow(true), EventBus(), backgroundScope)
         sharedPages += """{"searchResults":[],"hasMoreRows":false}"""
 
         upkeep.upkeep()
@@ -1092,7 +1092,7 @@ class FilesyncSharingTest {
     @Test
     fun loggingOutSignsFilesyncOutAndForgetsTheCircleKeys() = runTest {
         val events = EventBus()
-        FilesyncShareUpkeep(sharing, appCredentials, MutableStateFlow(false), events, backgroundScope)
+        FilesyncShareUpkeep(sharing, MutableStateFlow(false), events, backgroundScope)
         sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null)
 
         events.emit(BackendEvent.SessionEnded)

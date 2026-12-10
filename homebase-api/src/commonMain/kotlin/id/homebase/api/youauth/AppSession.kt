@@ -5,6 +5,7 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.storage.KeyValueStore
+import kotlin.concurrent.Volatile
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.io.encoding.Base64
@@ -56,6 +57,7 @@ class AppSession(val clientId: String) {
     val credentials = CredentialsManager()
 
     /** Locks this app's circles' keys. */
+    @Volatile
     var appKey: ByteArray? = null
         private set
 
@@ -66,9 +68,10 @@ class AppSession(val clientId: String) {
 
     suspend fun show(signIns: AppSignIns?) {
         val signIn = signIns?.apps?.get(clientId.lowercase())
+        // signedIn turns false before the credentials go, and true only once they're there.
         if (signIn == null) {
-            credentials.removeAllCredentials()
             appKey = null
+            credentials.removeAllCredentials()
             return
         }
         credentials.setActiveCredentials(signIn.credentials(signIns.identity))

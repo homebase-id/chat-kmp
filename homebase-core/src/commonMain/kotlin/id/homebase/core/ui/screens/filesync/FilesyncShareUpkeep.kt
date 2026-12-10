@@ -1,7 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
 import co.touchlab.kermit.Logger
-import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import kotlin.coroutines.cancellation.CancellationException
@@ -19,7 +18,6 @@ import kotlinx.coroutines.launch
  */
 class FilesyncShareUpkeep(
     private val sharing: FilesyncSharing,
-    private val credentials: CredentialsManager,
     private val online: StateFlow<Boolean>,
     eventBus: EventBus,
     private val scope: CoroutineScope,
@@ -47,7 +45,7 @@ class FilesyncShareUpkeep(
         // A phone comes back online on every return to the foreground.
         if (lastRun?.let { it.elapsedNow() < MIN_INTERVAL } == true) return
         // Sharing was never turned on here.
-        if (step("reading the Filesync sign-in") { FilesyncSession.session.signedIn } != true) return
+        if (!FilesyncSession.session.signedIn) return
         lastRun = TimeSource.Monotonic.markNow()
         step("sealing keys") { sharing.sealPending() }
         step("bringing editors up to date") { sharing.syncEditors() }

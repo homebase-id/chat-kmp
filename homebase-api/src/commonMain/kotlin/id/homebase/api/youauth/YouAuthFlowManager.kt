@@ -203,8 +203,9 @@ class YouAuthFlowManager(
                     SecureStorage.get(YouAuthStorageKeys.CLIENT_AUTH_TOKEN)!!,
                     SecureByteArray(SecureStorage.get(YouAuthStorageKeys.SHARED_SECRET)!!)
                 )
-                credentialsManager.setActiveCredentials(apiCredentials)
+                // Before the credentials: what starts on them may already look for the other apps' sign-ins.
                 stepOrLog("load the other apps' sign-ins") { loadApps(identity) }
+                credentialsManager.setActiveCredentials(apiCredentials)
 
                 // We don't have the raw tokens here, but we know we're authenticated
                 _authState.value =
@@ -415,7 +416,8 @@ class YouAuthFlowManager(
                 !authCodeFlowState.again || signInAgainStillWanted(authCodeFlowState.identity, credentialsManager.getActiveCredentials())
             }
             if (!wanted) {
-                // A sign-out landed meanwhile: what it replaced goes as its own sign-in did.
+                // A sign-out landed meanwhile: this sign-in's token and the one it replaced both go.
+                deleteClientLater(apiCredentials)
                 replaced?.let(::deleteClientLater)
                 return
             }
@@ -437,7 +439,6 @@ class YouAuthFlowManager(
             Logger.e(throwable = e, tag = TAG) { "Error completing auth (again=${authCodeFlowState.again})" }
             if (!authCodeFlowState.again) _authState.value = YouAuthState.Error(e.message ?: "Unknown error")
         } finally {
-            callbackRegistry.remove(state)
             SecureStorage.remove(YouAuthStorageKeys.PENDING_REDIRECT_FLOW)
             callbackReceived = false
             if (authCodeFlowState.again) _signInAgainResults.tryEmit(signedIn)
@@ -551,7 +552,10 @@ class YouAuthFlowManager(
 
     // A start without any finds an older version's or none, and keeps that, so the next start reads one entry.
     private suspend fun loadApps(identity: OdinId) = appsLock.withLock {
-        val signIns = appSignIns.load()?.takeIf { it.identity == identity }
+        val stored = appSignIns.load()
+        // Another identity's, left by a sign-out that didn't finish: deleted on the server too.
+        if (stored != null && stored.identity != identity) goneSignIns(stored, null).forEach(::deleteClientLater)
+        val signIns = stored?.takeIf { it.identity == identity }
             ?: AppSignIns(identity, importOldSignIns(identity)).also(appSignIns::save)
         showApps(signIns)
     }
