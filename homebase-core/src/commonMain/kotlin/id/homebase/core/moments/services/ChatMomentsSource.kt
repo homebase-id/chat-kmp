@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import org.jetbrains.compose.resources.StringResource
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 /** What the viewer shows for a chat's moment beyond a drive moment's fields. */
@@ -56,7 +57,7 @@ data class MomentInChat(
  * One chat's moments ([MomentStream.momentsFlow]: my stream), for the Moments viewer. A moment's reactions and
  * comments are the chat message's own: the shared moment's, or the marked message's. Comments are its replies
  * in the chat, read-only, since a new one would be a chat reply in the conversation. Nothing here uploads, so
- * there are no pending previews; seen state isn't kept yet.
+ * there are no pending previews. Seen state is the chat's seen-up-to, by the server time of the moment opened.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatMomentsSource(
@@ -66,6 +67,7 @@ class ChatMomentsSource(
     private val sender: ChatMessageSenderService,
     private val credentialsManager: CredentialsManager,
     private val scope: CoroutineScope,
+    private val markSeen: suspend (conversationId: Uuid, upTo: Instant) -> Unit,
 ) : MomentsSource {
     override val offers = MomentsSourceOffers(audienceTools = false, newComments = false, create = false, uploads = false)
 
@@ -136,7 +138,9 @@ class ChatMomentsSource(
 
     override suspend fun discardFailedMoment(momentId: Uuid) = Unit
 
-    override suspend fun markViewed(upTo: MomentFeedItem) = Unit
+    override suspend fun markViewed(upTo: MomentFeedItem) {
+        moments.value[upTo.id]?.let { markSeen(conversationId, it.message.created) }
+    }
 
     override fun removal(moment: MomentFeedItem): MomentRemoval =
         if (moment.inChat?.removesForEveryone == true) {

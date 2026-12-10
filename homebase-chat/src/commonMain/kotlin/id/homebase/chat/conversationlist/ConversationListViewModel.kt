@@ -100,6 +100,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import id.homebase.chat.moments.ConversationMoments
 import id.homebase.chat.moments.momentsInWindow
+import id.homebase.chat.moments.momentsStrip
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -115,6 +116,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
@@ -584,6 +586,23 @@ class ConversationListViewModel(
                     }
                 }
                 .collect { moments -> _messagesUiState.update { it.copy(moments = moments) } }
+        }
+        viewModelScope.launch {
+            combine(_uiState.map { it.selectedConversationId }, developerPreferences.momentsInChatEnabled) { id, on ->
+                id.takeIf { on }
+            }
+                .distinctUntilChanged()
+                .flatMapLatest { id ->
+                    if (id == null) return@flatMapLatest flowOf(null)
+                    val self = credentialsManager.getActiveDomain()
+                    val seenUpTo = conversationStream.conversations
+                        .map { data -> data.items.firstOrNull { it.id == id }?.momentsSeenUpTo }
+                        .distinctUntilChanged()
+                    combine(momentStream.momentsFlow(id, self), seenUpTo) { moments, seen ->
+                        moments?.let { momentsStrip(it, seen, self) }
+                    }
+                }
+                .collect { strip -> _messagesUiState.update { it.copy(momentsStrip = strip) } }
         }
         // This view model lives as long as the Chats tab: follow the setting, which Settings → Apps → Chats also writes.
         viewModelScope.launch {

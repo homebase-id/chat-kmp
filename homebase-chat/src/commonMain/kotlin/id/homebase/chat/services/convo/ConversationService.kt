@@ -62,6 +62,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import id.homebase.chat.moments.advancedMomentsSeenUpTo
+import kotlin.time.Instant
 import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
 
@@ -167,6 +169,7 @@ class ConversationService(
     private val draftMutex = Mutex()
     // The outbox check and the delete+enqueue in a rebuild must not interleave with another rebuild.
     private val rebuildMutex = Mutex()
+    private val momentsSeenMutex = Mutex()
     private var lastPersistedDraft: Pair<Uuid, String?>? = null
     // ponytail: 2000 codepoints keeps the header comfortably under the 7 KB cap
     // for normal text; a longer draft is truncated (raise only with a payload
@@ -2725,16 +2728,30 @@ class ConversationService(
         readPersistedDraft(conversationId).also { lastPersistedDraft = conversationId to it }
     }
 
-    private suspend fun readPersistedDraft(conversationId: Uuid): String? {
+    private suspend fun readPersistedDraft(conversationId: Uuid): String? = readLocalAppData(conversationId)?.draft
+
+    private suspend fun readLocalAppData(conversationId: Uuid): ConversationLocalAppDataJson? {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
         val file = dbm.driveMainIndex.selectHomebaseFileByUnique(identityId, chatDrive, conversationId)
             ?: return null
         return file.fileMetadata.localAppData?.content?.let {
             try {
-                OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it).draft
+                OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it)
             } catch (_: Throwable) {
                 null
             }
+        }
+    }
+
+    /** Moves [conversationId]'s moments seen-up-to forward to [upTo], synced to my own devices; never back. */
+    suspend fun markMomentsSeen(conversationId: Uuid, upTo: Instant): Unit = momentsSeenMutex.withLock {
+        val current = readLocalAppData(conversationId)?.momentsSeenUpTo?.toInstant()
+        val next = advancedMomentsSeenUpTo(current, upTo) ?: return@withLock
+        val request = optimisticWriter.stampConversationMomentsSeenUpTo(chatDrive, conversationId, UnixTimeUtc(next))
+            ?: return@withLock
+        val result = outboxSync.enqueueLatest(request)
+        if (result is EnqueueResult.Failed) {
+            Logger.w(throwable = result.cause) { "markMomentsSeen: enqueue failed for convo=$conversationId" }
         }
     }
 

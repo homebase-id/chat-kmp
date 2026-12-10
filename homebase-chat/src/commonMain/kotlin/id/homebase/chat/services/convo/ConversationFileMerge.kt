@@ -121,6 +121,7 @@ internal fun mergeConversationFileUpdate(
         // owns it — carry it from `incoming` or a live edit / clear on another
         // device (or this one) wouldn't update the list row. #1122.
         draft = incoming.draft,
+        momentsSeenUpTo = laterOf(existing.momentsSeenUpTo, incoming.momentsSeenUpTo),
         conversationState = resolvedState,
         exitedAt = resolvedExitedAt,
         fileUpdated = incoming.fileUpdated,
@@ -173,6 +174,7 @@ internal fun mergeReloadedConversationRow(
         dirty = reconciled.dirty,
         unreadCount = prior.unreadCount,
         unreadMentionCount = prior.unreadMentionCount,
+        momentsSeenUpTo = laterOf(prior.momentsSeenUpTo, disk.momentsSeenUpTo),
     )
 
     val merged = if (
@@ -231,3 +233,5 @@ internal fun reloadedRows(current: List<ConversationUiModel>, disk: List<Convers
 /** Appends [conversation] unless its id is already listed; a keyed LazyColumn crashes on a duplicate id. */
 internal fun ConversationsData.withInserted(conversation: ConversationUiModel): ConversationsData =
     if (items.any { it.id == conversation.id }) this else copy(items = items + conversation)
+
+private fun laterOf(a: Instant?, b: Instant?): Instant? = if (a == null || (b != null && b > a)) b else a

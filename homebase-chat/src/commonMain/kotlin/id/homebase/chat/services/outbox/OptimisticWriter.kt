@@ -910,6 +910,15 @@ class OptimisticWriter(
             it.withDraftLww(draft, updatedAt)
         }
 
+    suspend fun stampConversationMomentsSeenUpTo(
+        driveId: Uuid,
+        conversationId: Uuid,
+        seenUpTo: UnixTimeUtc,
+    ): UpdateLocalAppdataContentOutboxRequest? =
+        stampConversationLocalAppData(driveId, conversationId, "stampConversationMomentsSeenUpTo") {
+            it.copy(momentsSeenUpTo = UnixTimeUtc.later(it.momentsSeenUpTo, seenUpTo))
+        }
+
     /**
      * Generic sibling of [stampConversationLastReadTime] for non-chat callers
      * (e.g. the moments feed "last viewed" watermark, which has no

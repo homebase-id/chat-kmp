@@ -73,6 +73,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import id.homebase.chat.moments.showsMomentsStrip
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
@@ -362,6 +365,14 @@ fun ConversationContent(
             lastVisibleIndex < totalItems - 1
         }.collect { showScrollToBottom = it }
     }
+
+    val momentsStripShown = showsMomentsStrip(
+        momentsInChat = uiState.momentsInChat,
+        strip = uiState.momentsStrip,
+        atEnd = !uiState.hasNewerMessages && !showScrollToBottom,
+        searching = uiState.isSearchActive,
+    )
+    val momentsStripScroll = rememberMomentsStripScroll(momentsStripShown, listState)
 
     val pendingMention = uiState.nextMention?.messageId
     LaunchedEffect(listState, pendingMention) {
@@ -857,6 +868,12 @@ fun ConversationContent(
                                 showConversationMenu = false
                                 onUiAction(ConversationListUiAction.SearchMessagesClicked)
                             },
+                            onMoments = if (uiState.momentsInChat) {
+                                {
+                                    showConversationMenu = false
+                                    onUiAction(ConversationListUiAction.OpenMoment(emptyList()))
+                                }
+                            } else null,
                             onDelete = {
                                 showConversationMenu = false
                                 onUiAction(
@@ -1110,7 +1127,7 @@ fun ConversationContent(
                 }
 
                 Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth().nestedScroll(momentsStripScroll.connection),
                 ) {
                     if (!uiState.isLoadingMessages) {
                         CompositionLocalProvider(LocalExpandedMessages provides expandedMessages, LocalAgentUiConversation provides agentUiConversation) {
@@ -1152,7 +1169,9 @@ fun ConversationContent(
                                 when (item) {
                                     is MessageListContentModel.Header -> {
                                         Column(
-                                            modifier = if (animationsEnabled) Modifier.animateItem() else Modifier
+                                            modifier = (if (animationsEnabled) Modifier.animateItem() else Modifier)
+                                                // Clear of the moments strip, which lies over the list.
+                                                .padding(top = if (uiState.momentsInChat && uiState.momentsStrip != null) with(LocalDensity.current) { momentsStripScroll.heightPx.toDp() } else 0.dp)
                                         ) {
                                             AvatarNameDisplay(
                                                 modifier = Modifier.fillMaxWidth()
@@ -1361,6 +1380,16 @@ fun ConversationContent(
                             modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
                             state = listState
                         )
+
+                        if (uiState.momentsInChat) {
+                            MomentsStripOverlay(
+                                strip = uiState.momentsStrip,
+                                scroll = momentsStripScroll,
+                                isGroup = conversation.conversation.isGroupConversation,
+                                onOpen = { strip -> onUiAction(ConversationListUiAction.OpenMoment(listOf(strip.openAt))) },
+                                modifier = Modifier.align(Alignment.TopCenter),
+                            )
+                        }
 
                         Column(
                             modifier = Modifier.align(Alignment.TopCenter)

@@ -738,6 +738,10 @@
     <string name="chat_error_moment_marks_partial">Delt som et øjeblik, men nogle billeder, der allerede er i denne chat, kunne ikke markeres: %1$s</string>
     <string name="chat_moment_sharing">Deler…</string>
     <string name="chat_moment_hide">Skjul for mig</string>
+    <string name="chat_moments_strip_open">Åbn øjeblikke</string>
+    <string name="chat_moments_strip_avatar">%1$s har nye øjeblikke</string>
+    <string name="chat_moments_strip_names_two">%1$s og %2$s</string>
+    <string name="chat_moments_strip_names_three">%1$s, %2$s og %3$s</string>
     <string name="chat_moment_hidden">Skjult fra dine øjeblikke</string>
     <string name="chat_moment_nothing_to_hide">Intet at skjule: det er allerede skjult</string>
     <string name="chat_error_moment_hide">Kunne ikke skjule dette øjeblik: %1$s</string>

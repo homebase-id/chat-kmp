@@ -296,4 +296,8 @@
         <item quantity="one">You shared a moment</item>
         <item quantity="other">You shared %1$d moments</item>
     </plurals>
+    <plurals name="chat_moments_strip_new">
+        <item quantity="one">%1$d new moment</item>
+        <item quantity="other">%1$d new moments</item>
+    </plurals>
 </resources>

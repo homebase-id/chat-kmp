@@ -789,6 +789,10 @@
     <string name="chat_moment_hide">Hide for me</string>
     <string name="chat_moment_hidden">Hidden from your moments</string>
     <string name="chat_moment_nothing_to_hide">Nothing to hide: it's already hidden</string>
+    <string name="chat_moments_strip_open">Open moments</string>
+    <string name="chat_moments_strip_avatar">%1$s has new moments</string>
+    <string name="chat_moments_strip_names_two">%1$s and %2$s</string>
+    <string name="chat_moments_strip_names_three">%1$s, %2$s and %3$s</string>
     <string name="chat_error_moment_hide">Couldn't hide this moment: %1$s</string>
     <string name="chat_error_moment_hide_incomplete">Couldn't hide all of it. Try again.</string>
     <string name="chat_message_reaction">Reaction</string>
