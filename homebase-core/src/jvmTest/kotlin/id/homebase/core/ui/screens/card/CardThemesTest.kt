@@ -26,6 +26,13 @@ class CardThemesTest {
     }
 
     @Test
+    fun overAWallpaperOnlyTheButtonsAreTheCardsToKeepReadable() {
+        val pool = CARD_THEMES.first { it.id == "poolside" }.overrides
+        assertTrue(pool.copy(palette = pool.palette!!.copy(ink = "#1E5660")).isReadable(CardDesign.LINKS))
+        assertFalse(pool.copy(palette = pool.palette!!.copy(surfaceInk = "#EEEEEE")).isReadable(CardDesign.LINKS))
+    }
+
+    @Test
     fun themesAreUniqueAndCoverEveryDesign() {
         assertEquals(CARD_THEMES.size, CARD_THEMES.map { it.id }.toSet().size)
         assertEquals(CARD_THEMES.size, CARD_THEMES.map { it.overrides }.toSet().size)

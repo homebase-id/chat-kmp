@@ -57,6 +57,8 @@ private fun theme(
 private fun palette(ground: String, ink: String, muted: String, surface: String, surfaceInk: String, accent: String? = null) =
     CardPalette(ground = ground, ink = ink, muted = muted, accent = accent, surface = surface, surfaceInk = surfaceInk)
 
+private fun wallpaper(id: String, dim: String) = CardBackdrop(dim = wallpaperOf(id)!!.shownDim(dim), id = id)
+
 private fun scheme(design: String, id: String, accent: String? = null): CardPalette =
     CardDesignSpecs.of(design)!!.schemes.first { it.id == id }.applyTo(null).copy(accent = accent)
 
@@ -68,13 +70,13 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     ),
     theme(
         "poolside", MR.string.profile_card_theme_poolside, CardDesign.LINKS,
-        null, "montserrat-alt" to "montserrat",
-        CardBackgrounds.PHOTO, CardBackdrop(source = CardBackgrounds.PHOTO, dim = "light"), CardButtons("glass", "pill", "soft"), blockStyle = "label",
+        palette("#1E5660", "#FFFFFF", "#DDEFF0", "#FFFFFF", "#141414"), "montserrat-alt" to "montserrat",
+        CardBackgrounds.WALLPAPER, wallpaper("pool", "medium"), CardButtons("solid", "pill", "soft"), blockStyle = "label",
     ),
     theme(
         "clay", MR.string.profile_card_theme_clay, CardDesign.LINKS,
         palette("#4A3D36", "#FFFFFF", "#E8DDD6", "#E9A983", "#3A1F12", accent = "#E9A983"), "montserrat-alt" to "montserrat",
-        CardBackgrounds.GRADIENT, CardBackdrop(from = "#6B5A50", to = "#2E2622", direction = "down"), CardButtons("solid", "square", "none"), blockStyle = "label",
+        CardBackgrounds.WALLPAPER, wallpaper("dunes", "light"), CardButtons("solid", "square", "none"), blockStyle = "label",
     ),
     theme(
         "track", MR.string.profile_card_theme_track, CardDesign.LINKS,
@@ -83,8 +85,8 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     ),
     theme(
         "concrete", MR.string.profile_card_theme_concrete, CardDesign.LINKS,
-        null, "montserrat" to "montserrat",
-        CardBackgrounds.PHOTO, CardBackdrop(source = CardBackgrounds.PHOTO, dim = "medium"), CardButtons("glass", "rounded", "none"), blockStyle = "label",
+        palette("#3C3C3C", "#FFFFFF", "#E2E2E2", "#FFFFFF", "#141414"), "montserrat" to "montserrat",
+        CardBackgrounds.WALLPAPER, wallpaper("concrete", "medium"), CardButtons("solid", "rounded", "none"), blockStyle = "label",
     ),
     theme(
         "pastry", MR.string.profile_card_theme_pastry, CardDesign.LINKS,
@@ -94,12 +96,12 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme(
         "paper", MR.string.profile_card_theme_paper, CardDesign.LINKS,
         palette("#E9E8E4", "#111111", "#4A4A46", "#FFFFFF", "#111111", accent = "#111111"), "newsreader" to "newsreader",
-        CardBackgrounds.NONE, null, CardButtons("solid", "square", "soft"), blockStyle = "label",
+        CardBackgrounds.WALLPAPER, wallpaper("paper", "light"), CardButtons("solid", "square", "soft"), blockStyle = "label",
     ),
     theme(
         "dusk", MR.string.profile_card_theme_dusk, CardDesign.LINKS,
         palette("#7A3A6A", "#FFFFFF", "#F3DDE8", "#FFFFFF", "#1F2E3A", accent = "#FFD6A5"), "montserrat-alt" to "montserrat",
-        CardBackgrounds.GRADIENT, CardBackdrop(from = "#9C3C63", to = "#1C5E6E", direction = "down"), CardButtons("solid", "pill", "none"), blockStyle = "label",
+        CardBackgrounds.WALLPAPER, wallpaper("sunset", "medium"), CardButtons("solid", "pill", "none"), blockStyle = "label",
     ),
     theme(
         "court", MR.string.profile_card_theme_court, CardDesign.LINKS,
@@ -109,12 +111,12 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme(
         "neon", MR.string.profile_card_theme_neon, CardDesign.LINKS,
         palette("#2A0F4A", "#FFFFFF", "#E8D8F2", "#B84A28", "#FFFFFF", accent = "#FF9A6B"), "montserrat-alt" to "montserrat",
-        CardBackgrounds.GRADIENT, CardBackdrop(from = "#8E1B5C", to = "#2A0F4A", direction = "glow"), CardButtons("solid", "slight", "none"), blockStyle = "label",
+        CardBackgrounds.WALLPAPER, wallpaper("bridge", "light"), CardButtons("solid", "slight", "none"), blockStyle = "label",
     ),
     theme(
         "jungle", MR.string.profile_card_theme_jungle, CardDesign.LINKS,
         palette("#2B751C", "#FFFFFF", "#E6F3E0", "#FFFFFF", "#1B3A12", accent = "#D8F26B"), "newsreader" to "newsreader",
-        "blobs", CardBackdrop(strength = "medium"), CardButtons("solid", "square", "none"), blockStyle = "label",
+        CardBackgrounds.WALLPAPER, wallpaper("palms", "medium"), CardButtons("solid", "square", "none"), blockStyle = "label",
     ),
     theme(
         "cloud", MR.string.profile_card_theme_cloud, CardDesign.LINKS,
@@ -124,22 +126,22 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme(
         "pastel", MR.string.profile_card_theme_pastel, CardDesign.LINKS,
         palette("#DCCFD8", "#141414", "#3A3A3A", "#FFFFFF", "#141414", accent = "#3A55A0"), "montserrat" to "montserrat",
-        CardBackgrounds.GRADIENT, CardBackdrop(from = "#C8D4E6", to = "#F0C4B8", direction = "down"), CardButtons("solid", "slight", "hard"), blockStyle = "label",
+        CardBackgrounds.WALLPAPER, wallpaper("pastel", "light"), CardButtons("solid", "slight", "hard"), blockStyle = "label",
     ),
     theme(
         "ridge", MR.string.profile_card_theme_ridge, CardDesign.LINKS,
         null, "space-mono" to "space-mono",
-        CardBackgrounds.PHOTO, CardBackdrop(source = CardBackgrounds.PHOTO, dim = "strong"), CardButtons("glass", "pill", "none"), blockStyle = "label",
+        CardBackgrounds.WALLPAPER, wallpaper("ridge", "medium"), CardButtons("glass", "pill", "none"), blockStyle = "label",
     ),
     theme(
         "aurora", MR.string.profile_card_theme_aurora, CardDesign.LINKS,
         palette("#2A1F8A", "#FFFFFF", "#DCD4F2", "#FF8A1F", "#2A1050", accent = "#FF8A1F"), "space-mono" to "montserrat",
-        CardBackgrounds.GRADIENT, CardBackdrop(from = "#6A1FB0", to = "#14227A", direction = "diagonal"), CardButtons("solid", "pill", "none"), blockStyle = "label",
+        CardBackgrounds.WALLPAPER, wallpaper("ember", "light"), CardButtons("solid", "pill", "none"), blockStyle = "label",
     ),
     theme(
         "pitch", MR.string.profile_card_theme_pitch, CardDesign.LINKS,
         palette("#1E4A2C", "#FFFFFF", "#CFE0D4", "#EDEDED", "#111111", accent = "#9BE3B8"), "montserrat-alt" to "montserrat",
-        "rings", CardBackdrop(strength = "medium"), CardButtons("solid", "pill", "none"), blockStyle = "label",
+        CardBackgrounds.WALLPAPER, wallpaper("grass", "strong"), CardButtons("solid", "pill", "none"), blockStyle = "label",
     ),
     theme(
         "blueprint", MR.string.profile_card_theme_blueprint, CardDesign.BOARD,
@@ -171,11 +173,12 @@ internal val CardTheme.needsPhoto: Boolean get() = overrides.background == CardB
 
 internal fun CardOverrides.isTheme(theme: CardTheme, design: String): Boolean = design == theme.design && withTheme(theme) == this
 
-// A photo backdrop brings its own readable palette (odin-js PHOTO_PALETTE).
+// A photo or wallpaper backdrop brings its own readable ink (odin-js PHOTO_PALETTE, WALLPAPER_TEXT); only the buttons stay the palette's.
 internal fun CardOverrides.isReadable(design: String): Boolean {
     val spec = CardDesignSpecs.of(design) ?: return false
     if (background == CardBackgrounds.PHOTO) return true
     val colours = pickedColours(design)
+    if (background == CardBackgrounds.WALLPAPER) return contrastRatio(colours.surfaceInk!!, colours.surface!!) >= READABLE_CONTRAST
     val grounds = if (background == CardBackgrounds.GRADIENT) listOfNotNull(backdrop?.from, backdrop?.to) else listOf(colours.ground!!)
     val accent = (palette?.accent ?: spec.accent).takeIf { CardOption.ACCENT in spec.options && it.isNotEmpty() }
     val muted = palette?.muted
@@ -227,6 +230,7 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random): Ca
                     if (gradient == null) next.with(CardOption.BACKGROUND, CardBackgrounds.NONE)
                     else next.withBackdrop(kind, CardBackdrop(from = gradient.first, to = gradient.second, direction = CardBackgrounds.DIRECTIONS.random(random)))
                 }
+                kind == CardBackgrounds.WALLPAPER -> CARD_WALLPAPERS.random(random).let { next.withBackdrop(kind, CardBackdrop(dim = it.shownDim(null), id = it.id)) }
                 CardBackgrounds.isPattern(kind) -> next.withBackdrop(kind, CardBackdrop(strength = SHUFFLE_STRENGTHS.random(random)))
                 else -> next.with(CardOption.BACKGROUND, kind)
             }
