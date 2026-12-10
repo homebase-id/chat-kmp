@@ -37,7 +37,7 @@ internal fun conversationMoments(
     targets: Map<Uuid, MessageUiModel>,
     self: OdinId?,
 ): ConversationMoments {
-    val sent = moments.filter { !it.isPendingSend && !it.isFailedSend }
+    val sent = moments.filter { it.isOnServer }
     val resolved = resolveMoments(sent, targets)
     val held = resolved.associate { moment -> moment.momentMessageId to moment.payloads.mapTo(HashSet()) { it.key } }
     val mine = sent
@@ -56,7 +56,7 @@ internal fun conversationMoments(
         mine = mine,
     )
     return moments
-        .filter { it.isPendingSend && !it.isFailedSend && !it.isDeleted && it.isFromActiveUser(self) }
+        .filter { !it.isOnServer && it.isPendingSend && !it.isDeleted && it.isFromActiveUser(self) }
         .mapNotNull { (it.messageContent as? MessageContent.Moment)?.descriptor }
         .fold(stream) { acc, descriptor ->
             val target = descriptor.target?.let(targets::get) ?: return@fold acc
@@ -77,7 +77,7 @@ internal fun momentMenuEntry(
     busy: Boolean,
     pressedKey: String?,
 ): MomentMenuEntry? {
-    if (!momentsInChat || myMarks == null || busy || message.isDeleted || message.isPendingSend || message.isFailedSend) return null
+    if (!momentsInChat || myMarks == null || busy || message.isDeleted || !message.isOnServer) return null
     if (message.dataType == ChatProtocol.ChatMomentMessageDataType) return null
     val media = message.momentMedia().map { it.key }
     if (media.isEmpty()) return null

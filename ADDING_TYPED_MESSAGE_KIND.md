@@ -606,8 +606,10 @@ send the two shapes. Its `ActionPolicy` is `StructuredOneShot`.
 with a moment entry, decided by `momentMenuEntry` (`moments/MomentMark.kt`) for the item
 long-pressed in a multi-item message, else for the whole set:
 
-- **"Mark as moment"** on a message with moment media (`momentMedia()`: photos and videos, never
-  stickers) that is sent, not deleted, and not a moment message itself.
+- **"Mark as moment"** on a message with moment media (`momentMedia()`: the photos and videos of a
+  plain message or a moment; never stickers, a link preview, a location map or another typed
+  kind's art such as an event cover) that is on the server, not deleted, and not a moment message
+  itself.
 - **"Remove from moments"** instead, when my sent marks show that item in the stream (or, for the
   whole set, every item); a mark of mine whose photo someone else's earlier moment shows doesn't
   count. Every sent mark of mine of the message that names the item changes (`planMomentUnmark`),
@@ -619,8 +621,11 @@ long-pressed in a multi-item message, else for the whole set:
   remove. A shared moment gets no entry: deleting it would delete its photos. Unsharing it,
   removing someone else's mark, the owner's remove and hiding a moment for oneself are part of
   the delete rules, not this menu.
-- **Only sent marks are moments.** A mark still sending or failed shows as its own bubble with
-  retry and delete, so it never turns the entry into Remove. A mark of mine still sending does
+- **Only sent marks are moments.** Sent means its create reached the server
+  (`MessageUiModel.isOnServer`): an edit re-adds the pending tag, but a mark whose edit is pending or
+  failed is still on the server and stays a moment and in the status line. A mark whose create is
+  still sending or failed shows as its own bubble with retry and delete, so it never turns the
+  entry into Remove. A mark of mine still sending does
   count against a duplicate.
 - **Not before the first read.** Until the conversation's moments are read, the menu has no moment
   entry and a mark is refused.

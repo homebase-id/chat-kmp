@@ -170,6 +170,15 @@ class MessageListRowsTest {
     }
 
     @Test
+    fun aMomentWhoseEditIsPendingOrFailed_staysInTheLine() {
+        val editing = moment(me).copy(isPendingSend = true, versionTag = Uuid.random())
+        val editFailed = moment(me).copy(isFailedSend = true, versionTag = Uuid.random())
+
+        val line = rows(listOf(editing, editFailed)).single() as MessageListContentModel.Moment
+        assertEquals(listOf(editing.id, editFailed.id), line.messageIds)
+    }
+
+    @Test
     fun theLeftOutRule_isWhatAJumpChecks() {
         val photo = message(ben, isDeleted = true)
         val gone = message(anna, MessageContent.Moment(MomentDescriptor(target = photo.id)))

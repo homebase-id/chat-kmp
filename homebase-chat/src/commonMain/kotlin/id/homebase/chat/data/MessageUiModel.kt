@@ -119,6 +119,9 @@ data class MessageUiModel(
 ) {
     fun isAuthoredBy(domain: OdinId?): Boolean = (originalAuthor == domain)
 
+    /** Its create reached the server. An edit re-adds the pending tag (a failed one, the failed tag), but the server's versionTag stays. */
+    val isOnServer: Boolean get() = versionTag != Uuid.NIL || (!isPendingSend && !isFailedSend)
+
     fun isEditableBy(domain: OdinId?): Boolean = isAuthoredBy(domain) && actionPolicy.allowEdit
 
     private fun soleMediaPayload(): PayloadDescriptor? = payloads

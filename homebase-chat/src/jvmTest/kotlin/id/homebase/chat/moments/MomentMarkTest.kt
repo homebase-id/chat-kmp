@@ -211,6 +211,33 @@ class MomentMarkTest {
     }
 
     @Test
+    fun aMarkWhoseEditIsPendingOrFailed_isStillSent_aCreateStillSendingIsNot() {
+        val target = photos()
+        val editing = mark(me, target, listOf("chat_web0")).copy(isPendingSend = true, versionTag = Uuid.random())
+        val editFailed = mark(me, target, listOf("chat_web1")).copy(isFailedSend = true, versionTag = Uuid.random())
+        val creating = mark(me, target).copy(isPendingSend = true)
+
+        val moments = moments(listOf(editing, editFailed, creating), mapOf(target.id to target))
+
+        assertEquals(setOf(editing.id, editFailed.id), moments.mine.getValue(target.id).map { it.id }.toSet())
+        assertEquals(MomentMenuEntry.Remove, entry(target, moments.mine.getValue(target.id)))
+    }
+
+    @Test
+    fun aMessageWhoseEditIsPending_canBeMarked() {
+        assertEquals(MomentMenuEntry.Mark, entry(photos(me).copy(isPendingSend = true, versionTag = Uuid.random())))
+    }
+
+    @Test
+    fun locationMapsAndTypedKindsArt_areNeverMomentMedia() {
+        val map = PayloadDescriptor(key = ChatProtocol.PAYLOAD_KEY_LOCATION, contentType = "image/png")
+        assertEquals(listOf("chat_web0"), message(anna, listOf(photo("chat_web0"), map)).momentMedia().map { it.key })
+        val event = MessageContent.Event(null)
+        assertEquals(emptyList(), message(anna, listOf(photo("chat_web0")), content = event).momentMedia())
+        assertNull(entry(message(anna, listOf(photo("chat_web0")), content = event)))
+    }
+
+    @Test
     fun unmarkingTheWholeSet_deletesAllMyMarks() {
         val first = only("chat_web0")
         assertEquals(

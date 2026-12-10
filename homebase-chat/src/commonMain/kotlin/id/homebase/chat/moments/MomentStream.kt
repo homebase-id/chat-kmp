@@ -151,8 +151,12 @@ internal fun resolveMoments(moments: List<MessageUiModel>, targets: Map<Uuid, Me
 fun momentMediaKey(sourceHash: Uuid?, sourceMessageId: Uuid, payloadKey: String): Any =
     sourceHash ?: (sourceMessageId to payloadKey)
 
+// A typed kind's images are its own art (an event cover, a location map), not photos shared into the chat.
 internal fun MessageUiModel.momentMedia(): List<PayloadDescriptor> =
-    replyQuoteConversationMediaPayloads().filter { it.isVisualMedia() && it.imageFile()?.isSticker != true }
+    if (messageContent != null && messageContent !is MessageContent.Moment) emptyList()
+    else replyQuoteConversationMediaPayloads().filter {
+        it.key != ChatProtocol.PAYLOAD_KEY_LOCATION && it.isVisualMedia() && it.imageFile()?.isSticker != true
+    }
 
 /** A moment message's own hashes ride in its descriptor. */
 internal fun MessageUiModel.sourceHashes(): Map<String, Uuid> =
