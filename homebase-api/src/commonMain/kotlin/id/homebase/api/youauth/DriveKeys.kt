@@ -17,7 +17,10 @@ import kotlin.uuid.Uuid
 
 /** The zero-knowledge keys one app holds on this device: each granted drive's key, opened with that app's own key. */
 interface DriveKeys {
-    /** Locks key headers on [alias]; null when it isn't zero knowledge. Read from the server within the minute: a held key may be out of date. */
+    /**
+     * Locks key headers on [alias]; null when it isn't zero knowledge. A key is read from the server within the minute:
+     * a held one may be out of date. Chat's own store trusts its list of private drives, read again at every connect.
+     */
     suspend fun lockingKey(alias: Uuid): ByteArray?
 
     /** Opens key headers locked with [alias]'s key; null when this device can't. */
@@ -100,7 +103,7 @@ class AppDriveKeys(
         return reading.withLock {
             current(fresh) ?: run {
                 // The last sign-in's keys aren't kept once it's gone or replaced.
-                held = null
+                held?.let { if (!isCurrent(it.token, it.appKey)) held = null }
                 val token = session.credentials.getActiveCredentials()?.clientAccessToken ?: throw AppNotSignedIn(session.clientId)
                 val appKey = session.appKey ?: throw AppNotSignedIn(session.clientId)
                 failedRead?.let { if (it.token == token && it.at.elapsedNow() < FAILED_READ_HOLD) throw it.failure }

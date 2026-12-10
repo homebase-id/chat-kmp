@@ -44,8 +44,8 @@ import id.homebase.api.sync.database.OutboxUploader
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import id.homebase.api.youauth.AppClients
-import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.isUnauthorized
+import kotlin.coroutines.cancellation.CancellationException
 import id.homebase.api.youauth.AppNotSignedIn
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.DriveKeys
@@ -72,15 +72,16 @@ class DriveOutboxUploader(
         val files: DriveFileProvider,
         val keys: DriveKeys,
         private val app: AppSession? = null,
-        private val token: ApiCredentials? = null,
     ) {
-        // A 401 to a mini-app's own token: the server no longer takes it, so the app is signed out here and its rows wait.
+        // A mini-app's send that failed for want of its sign-in, refused or gone meanwhile, waits for the next one.
+        // Signing the app out is its own sign-in's call, never the outbox's.
         suspend fun <T> send(block: suspend Sender.() -> T): T = try {
             block()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            if (app == null || !e.isUnauthorized()) throw e
-            app.refused(token)
-            throw AppNotSignedIn(app.clientId, e)
+            if (app != null && (e.isUnauthorized() || !app.signedIn)) throw AppNotSignedIn(app.clientId, e)
+            throw e
         }
     }
 
@@ -90,7 +91,7 @@ class DriveOutboxUploader(
     private suspend fun senderOf(clientId: String?): Sender {
         val app = apps.of(clientId ?: return own)
         if (!app.session.ready()) throw AppNotSignedIn(clientId)
-        return Sender(app.uploads, app.files, app.driveKeys, app.session, app.session.credentials.getActiveCredentials())
+        return Sender(app.uploads, app.files, app.driveKeys, app.session)
     }
 
     override suspend fun upload(
