@@ -21,6 +21,8 @@ import id.homebase.api.util.truncateToCodePoints
 import id.homebase.api.video.VideoCompressionService
 import id.homebase.api.video.VideoQuality
 import id.homebase.api.video.toVideoQuality
+import co.touchlab.kermit.Logger
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.uuid.Uuid
 
 
@@ -265,9 +267,17 @@ object UserUploadBuilder {
     }
 
     // A Photos asset is read through its original resource: a whole-asset read can't fetch a video.
-    private suspend fun sourceHash(path: String, fileOps: FileOperationsProvider): Uuid =
-        fileOps.withResolvedFile(path, resolve = fileOps.isPhotoLibraryAsset(path)) {
-            PhotoUniqueId.fromContentDigests(listOf(fileOps.blake3Digest(it)))
+    // Optional, like a message from an older app: one that can't be read is left out, never failing the send.
+    private suspend fun sourceHash(path: String, fileOps: FileOperationsProvider): Uuid? =
+        try {
+            fileOps.withResolvedFile(path, resolve = fileOps.isPhotoLibraryAsset(path)) {
+                PhotoUniqueId.fromContentDigests(listOf(fileOps.blake3Digest(it)))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(tag = "UserUploadBuilder", throwable = e) { "no source hash for a picked file" }
+            null
         }
 
     // A file's app content is plain text (a note's preview), so it is cut a character at a time until it fits once sealed.

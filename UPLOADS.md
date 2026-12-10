@@ -297,6 +297,7 @@ A chat photo or video carries a **source hash**: an id for the picture the user 
 - **When:** the builder takes it from the picked file (an iOS Photos asset resolved to its original resource), streamed, before anything is compressed, re-encoded or stripped, so the same pick hashes the same at every quality and metadata policy.
 - **Which:** images and videos (`k` `i` and `v`); not stickers, audio, files or app payloads. Only an app that asks (`UploadOptions.sourceHashes`) gets them: today chat's own sends. Photos has its own hashes and doesn't ask.
 - **Where:** in `PayloadBundle.sourceHashes`, payload name → hash. Chat writes it into the message's own content (`MessageAppData`, `"sh":{"chat_web0":"<uuid>"}`), left out when empty; not in descriptor content. Readers that don't know it ignore it, and a message without it parses as before. A forward or an edit keeps it with the rest of the content.
+- **Optional.** A hash that can't be read is left out and the send goes on, as for a message from an older app.
 - **Never the `uniqueId`.** People send the same picture again, and the server refuses a second file with the same `uniqueId`; each message keeps its own.
 
 ## 4. The builder
