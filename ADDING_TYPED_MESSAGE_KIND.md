@@ -639,7 +639,9 @@ against a duplicate mark. There is no unhide yet. Between two different moments 
 winner goes by each viewer's server time, so it can differ per viewer.
 
 **Sending.** `ChatMessageSenderService.shareMoment` and `.markMoment` (`moments/MomentSend.kt`)
-send the two shapes. Its `ActionPolicy` is `StructuredOneShot`.
+send the two shapes. Photos' selection sends the shared shape ("Share as moment", `MomentShareService`): a chat
+picked from the recipient list, an optional description, the Moments send quality, and each item's Photos ID
+as its source hash. Its `ActionPolicy` is `StructuredOneShot`.
 
 **Marking afterwards.** With the flag on, the message long-press menu (own and received) starts
 with a moment entry, decided by `momentMenuEntry` (`moments/MomentMark.kt`) for the item

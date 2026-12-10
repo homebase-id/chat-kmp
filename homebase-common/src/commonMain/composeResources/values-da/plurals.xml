@@ -104,4 +104,8 @@
         <item quantity="one">%1$d nyt øjeblik</item>
         <item quantity="other">%1$d nye øjeblikke</item>
     </plurals>
+    <plurals name="chat_moment_not_media">
+        <item quantity="one">%1$d af de valgte er ikke et foto eller en video, så intet blev delt. Kun fotos og videoer kan være et moment.</item>
+        <item quantity="other">%1$d af de valgte er ikke fotos eller videoer, så intet blev delt. Kun fotos og videoer kan være et moment.</item>
+    </plurals>
 </resources>

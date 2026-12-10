@@ -3723,4 +3723,20 @@
     <string name="filesync_kept_rest">Du bliver spurgt om resten af dit valg bagefter.</string>
     <string name="filesync_delete_check_failed">Kunne ikke tjekke, hvad der er i mappen, så intet blev slettet.</string>
     <string name="filesync_kept_within">%1$s (i %2$s)</string>
+    <string name="photobase_share_as_moment">Del som moment</string>
+    <string name="chat_moment_shared_in">Delt som moment i %1$s.</string>
+    <string name="chat_moment_share_failed">Kunne ikke dele momentet: %1$s</string>
+    <string name="chat_moment_share_unreachable">Kunne ikke nå din Homebase for at dele momentet. Tjek din forbindelse, og prøv igen.</string>
+    <string name="chat_moment_share_busy">Din Homebase har travlt og kunne ikke dele momentet. Prøv igen om lidt.</string>
+    <string name="chat_moment_share_sign_in">Kunne ikke dele momentet: log ind igen for at nå din Homebase.</string>
+    <string name="chat_moment_source_gone">Kunne ikke dele momentet: et foto eller en video i det er ikke længere på din Homebase.</string>
+    <string name="chat_moment_share_to">Del som moment i</string>
+    <string name="chat_moment_share_in">Del som moment i %1$s</string>
+    <string name="chat_moment_description">Beskrivelse (valgfri)</string>
+    <string name="chat_moment_share_no_access">Kunne ikke dele momentet: appen har ikke længere adgang. Giv den adgang igen i dine Homebase-indstillinger.</string>
+    <string name="chat_moment_share_storage_full">Kunne ikke dele momentet: din Homebase-lagerplads er fuld. Frigør plads, og prøv igen.</string>
+    <string name="chat_moment_video_not_converted">Kunne ikke dele momentet: en video kunne ikke laves til en fil, der kan sendes.</string>
+    <string name="chat_moment_too_many">Et moment kan højst rumme %1$d fotos og færre med videoer. Vælg færre, og prøv igen.</string>
+    <string name="chat_moment_signed_out">Log ind igen for at dele et moment.</string>
+    <string name="chat_moment_no_chats">Ingen chats eller kontakter at dele med endnu.</string>
 </resources>

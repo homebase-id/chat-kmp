@@ -87,6 +87,20 @@ class UserUploadBuilderSourceHashTest {
     }
 
     @Test
+    fun aGivenSourceHashIsUsedInsteadOfTheFilesButOnlyWhereOneWouldBeTaken() = runTest {
+        val (photoId, videoId, stickerId) = List(3) { kotlin.uuid.Uuid.random() }
+        val bundle = build(
+            listOf(
+                UploadSource(temp(photo, ".jpg"), "image/jpeg", sourceHash = photoId),
+                UploadSource(temp(ByteArray(200_000) { (it % 247).toByte() }, ".mp4"), "video/mp4", sourceHash = videoId),
+                UploadSource(temp(photo, ".jpg"), "image/jpeg", sticker = true, sourceHash = stickerId),
+            ),
+            UploadOptions(MediaQuality.HD, sourceHashes = true),
+        )
+        assertEquals(mapOf("chat_web0" to photoId, "chat_web1" to videoId), bundle.sourceHashes)
+    }
+
+    @Test
     fun anAppThatDoesntAskGetsNone() = runTest {
         val bundle = build(listOf(UploadSource(temp(photo, ".jpg"), "image/jpeg")), UploadOptions())
         assertTrue(bundle.sourceHashes.isEmpty())

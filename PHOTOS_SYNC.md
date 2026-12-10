@@ -316,7 +316,7 @@ member who has Photos set up, so it stays theirs whatever happens to the chat.
 
 | Case | What happens |
 | --- | --- |
-| The moment's source hash is a photo on my Photos drive (e.g. my own photo coming back) | No copy; that photo gets the chat's album tag and stays where it is |
+| The moment's source hash is a photo on my Photos drive (e.g. my own photo coming back, or one I shared from Photos, whose source hash is its Photos ID: UPLOADS.md section 3.8) | No copy; that photo gets the chat's album tag and stays where it is |
 | The bytes I received are already a photo on my Photos drive (the same photo from a second chat) | No copy; that photo gets this chat's album tag too |
 | Neither | A new copy at status 20, tagged with the chat's album. A photo's `uniqueId` = `PhotoUniqueId.fromContentDigests(listOf(blake3(received bytes)))`; a video's, whose received bytes are a remux that may differ by device, is made from the message's `uniqueId` and payload key, so it never equals a backup's (UPLOADS.md section 5) |
 | The source hash, or the new copy's `uniqueId`, was deleted for good before | No copy, as backup doesn't send it again (§3.2) |
