@@ -99,6 +99,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import id.homebase.chat.moments.momentsInWindow
+import id.homebase.chat.moments.MomentThumbnail
 import id.homebase.chat.moments.MomentsInChat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -247,6 +248,7 @@ class ConversationListViewModel(
     val messagesSearchTextState = TextFieldState()
     val messageInputTextState = RichTextState().applyDefaultStyling()
     private var currentConversationJob: Job? = null
+    private var momentThumbnails: Map<Uuid, MomentThumbnail> = emptyMap()
 
     // Conversations whose next message emission should land the user at the
     // newest message (set by the ScrollToLatest action, consumed once in the
@@ -584,7 +586,15 @@ class ConversationListViewModel(
                     }
                 }
                 .collect { inChat ->
-                    _messagesUiState.update { it.copy(moments = inChat?.moments, momentsStrip = inChat?.strip) }
+                    // The window's rows read this inside their own update, so set it first.
+                    momentThumbnails = inChat?.thumbnails.orEmpty()
+                    _messagesUiState.update {
+                        it.copy(
+                            moments = inChat?.moments,
+                            momentsStrip = inChat?.strip,
+                            messages = it.messages.withMomentThumbnails(momentThumbnails).toPersistentList(),
+                        )
+                    }
                 }
         }
         // This view model lives as long as the Chats tab: follow the setting, which Settings → Apps → Chats also writes.
@@ -2347,7 +2357,7 @@ class ConversationListViewModel(
                             _messagesUiState.update {
                                 it.copy(
                                     isLoadingMessages = false,
-                                    messages = messagesModels.toPersistentList(),
+                                    messages = messagesModels.withMomentThumbnails(momentThumbnails).toPersistentList(),
                                     agentUiReplies = agentUiReplies.toPersistentList(),
                                     scrollPosition = newScroll
                                         ?: it.scrollPosition?.takeIf { pos -> pos.triggerScroll },
