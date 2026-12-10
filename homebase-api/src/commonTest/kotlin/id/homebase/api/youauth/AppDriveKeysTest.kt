@@ -18,6 +18,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.uuid.Uuid
@@ -82,6 +83,31 @@ class AppDriveKeysTest {
         keys.openingKey(location)
         assertEquals(1, reads, "opening a file needs no fresh key")
         keys.lockingKey(location)
+        assertEquals(2, reads)
+    }
+
+    @Test
+    fun anOrdinaryDrivesFilesNeedNoFreshRead() = runTest {
+        signIn("location-token")
+        server = grant()
+        keys.lockingKey(ordinary)
+
+        clock += 2.minutes
+        assertNull(keys.lockingKey(ordinary))
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun aFailedReadIsHeldBrieflyNotRepeatedPerFile() = runTest {
+        signIn("location-token")
+        server = null
+
+        repeat(3) { assertFailsWith<IllegalStateException> { keys.lockingKey(location) } }
+        assertEquals(1, reads)
+
+        clock += 11.seconds
+        server = grant()
+        assertContentEquals(driveKey, keys.lockingKey(location))
         assertEquals(2, reads)
     }
 

@@ -7,7 +7,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
@@ -26,32 +28,38 @@ interface DriveKeys {
     suspend fun isZeroKnowledgeDrive(alias: Uuid): Boolean
 }
 
+// A drive made again has a new key, and the server can't tell a file locked with the old one.
+internal val LOCKING_KEY_FRESH = 1.minutes
+
+// Files locked one after another while the network fails share one failure, not a timeout each.
+internal val FAILED_READ_HOLD = 10.seconds
+
 internal class OpenedDriveKeys(val drives: Map<Uuid, ByteArray?>, val writeOnly: Map<Uuid, ByteArray>)
 
 /** Every zero-knowledge drive [context] grants, with its key opened by [appKey] (null: no copy for this app yet), and their write-only keys. */
-internal suspend fun openGrantedDriveKeys(context: SecurityContext, appKey: ByteArray?, tag: String): OpenedDriveKeys {
+internal suspend fun openGrantedDriveKeys(context: SecurityContext, appKey: ByteArray?): OpenedDriveKeys {
     val drives = context.driveGrants
         // A write-only grant gets no copy however often the device signs in: it isn't locked, it deposits.
         .filter { it.zkAppKeyEncryptedStorageKey != null || (it.isZeroKnowledge && DrivePermission.Read in it.permissionedDrive.permission) }
         .associate { grant ->
             val alias = Uuid.parse(grant.permissionedDrive.drive.alias)
             // A zero-knowledge drive the app has no copy for yet stays locked until a sign-in brings one.
-            alias to grant.zkAppKeyEncryptedStorageKey?.let { locked -> appKey?.let { openLocked(alias, locked, it, "this device's app key", tag) } }
+            alias to grant.zkAppKeyEncryptedStorageKey?.let { locked -> appKey?.let { openLocked(alias, locked, it, "this device's app key") } }
         }
     val writeOnly = context.driveGrants.mapNotNull { grant ->
         val locked = grant.zkStorageKeyEncryptedWriteOnlyPrivateKey ?: return@mapNotNull null
         val alias = Uuid.parse(grant.permissionedDrive.drive.alias)
         val driveKey = drives[alias] ?: return@mapNotNull null
-        openLocked(alias, locked, driveKey, "its drive key", tag)?.let { alias to it }
+        openLocked(alias, locked, driveKey, "its drive key")?.let { alias to it }
     }.toMap()
     return OpenedDriveKeys(drives, writeOnly)
 }
 
-private suspend fun openLocked(alias: Uuid, locked: String, key: ByteArray, keyName: String, tag: String): ByteArray? =
+private suspend fun openLocked(alias: Uuid, locked: String, key: ByteArray, keyName: String): ByteArray? =
     try {
         ZkLock.open(Base64.decode(locked), key)
     } catch (e: Exception) {
-        Logger.e(throwable = e, tag = tag) { "A key of zero-knowledge drive $alias didn't open with $keyName" }
+        Logger.e(throwable = e, tag = "DriveKeys") { "A key of zero-knowledge drive $alias didn't open with $keyName" }
         null
     }
 
@@ -67,9 +75,11 @@ class AppDriveKeys(
     private class Held(val token: String, val at: TimeMark, val keys: OpenedDriveKeys)
 
     @Volatile private var held: Held? = null
+    @Volatile private var failedRead: Pair<TimeMark, Exception>? = null
     private val reading = Mutex()
 
     override suspend fun lockingKey(alias: Uuid): ByteArray? {
+        if (!isZeroKnowledgeDrive(alias)) return null
         val keys = read(fresh = true)
         if (alias !in keys.drives) return null
         return keys.drives[alias] ?: throw FileDecryptionException.NoDriveKey(alias)
@@ -87,7 +97,17 @@ class AppDriveKeys(
             current(fresh) ?: run {
                 val token = session.credentials.getActiveCredentials()?.clientAccessToken ?: throw AppNotSignedIn(session.clientId)
                 val appKey = session.appKey ?: throw AppNotSignedIn(session.clientId)
-                val keys = openGrantedDriveKeys(fetchGrant(), appKey, TAG)
+                failedRead?.let { (at, e) -> if (at.elapsedNow() < FAILED_READ_HOLD) throw e }
+                val grant = try {
+                    fetchGrant()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failedRead = timeSource.markNow() to e
+                    throw e
+                }
+                failedRead = null
+                val keys = openGrantedDriveKeys(grant, appKey)
                 // A sign-out or another sign-in while the grant was read: these keys aren't the session's now.
                 if (session.credentials.getActiveCredentials()?.clientAccessToken != token) throw AppNotSignedIn(session.clientId)
                 held = Held(token, timeSource.markNow(), keys)
@@ -103,10 +123,6 @@ class AppDriveKeys(
         return now.keys
     }
 
-    private companion object {
-        const val TAG = "AppDriveKeys"
-        val LOCKING_KEY_FRESH = 1.minutes
-    }
 }
 
 /** The app [clientId] isn't signed in on this device: its work waits for a sign-in. */

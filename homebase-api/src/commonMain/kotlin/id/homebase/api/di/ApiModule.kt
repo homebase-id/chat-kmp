@@ -1,5 +1,7 @@
 package id.homebase.api.di
 
+import id.homebase.api.youauth.DriveKeys
+import id.homebase.api.youauth.ZkKeyStore
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.HttpClientProvider
 import id.homebase.api.client.auth.CredentialsManager
@@ -97,6 +99,8 @@ val apiModule = module {
     }
     singleOf(::VideoPreloadService)
     singleOf(::CredentialsManager)
+    // This app's own zero-knowledge keys; a mini-app's providers are built with its own (AppClients).
+    single<DriveKeys> { ZkKeyStore }
     singleOf(::OwnerSessionRepository)
     // Last-known-good owner-server IP: the store + the production-capture bridge (its init arms
     // the global registry the Android and desktop OkHttp EventListener forwards to).
@@ -132,10 +136,10 @@ val apiModule = module {
 
     single { UsernameStorage() }
 
-    factory { DriveQueryProvider(get(), get()) }
-    factory { DriveUploadProvider(get(), get(), get()) }
+    factoryOf(::DriveQueryProvider)
+    factoryOf(::DriveUploadProvider)
 
-    factory { DriveFileProvider(get(), get(), get()) }
+    factoryOf(::DriveFileProvider)
     factoryOf(::PayloadDownloadService)
     factoryOf(::PayloadReader)
     factoryOf(::DriveFileOperationsProvider)

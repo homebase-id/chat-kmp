@@ -13,9 +13,9 @@ import id.homebase.api.client.drives.upload.UploadFileMetadata
 import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.peer.PeerDriveUploadProvider
+import id.homebase.api.client.profile.FakeFileOperationsProvider
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
-import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.Outbox
@@ -29,11 +29,9 @@ import id.homebase.api.youauth.AppSignIns
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.request.forms.InputProvider
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -58,16 +56,7 @@ class AppOutboxRowTest {
     @AfterTest
     fun tearDown() = dbm.close()
 
-    private val fileOps = object : FileOperationsProvider {
-        override fun getCacheDirectory() = ""
-        override fun openFileInput(path: String): InputProvider = error("not used")
-        override suspend fun readFileBytes(path: String): ByteArray = error("not used")
-        override fun deleteTempFile(path: String) = false
-        override fun getFileSize(path: String) = 0L
-        override suspend fun writeBytesToTempFile(bytes: ByteArray, prefix: String, suffix: String): String = error("not used")
-        override suspend fun writeBytesToShareOutboundFile(bytes: ByteArray, suffix: String): String = error("not used")
-        override suspend fun writeStream(path: String, data: Flow<ByteArray>) = error("not used")
-    }
+    private val fileOps = FakeFileOperationsProvider()
 
     private val http = HttpClient(MockEngine { request ->
         tokensSent += request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")

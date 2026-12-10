@@ -123,7 +123,7 @@ suspend fun EncryptedKeyHeader.open(
     }
 
 private suspend fun EncryptedKeyHeader.openWithDriveKey(driveId: Uuid, keys: DriveKeys): KeyHeader {
-    val rawKey = keys.openingKey(driveId) ?: throw FileDecryptionException.NoDriveKey(driveId)
+    val rawKey = zkDriveKey(driveId, keys)
     val driveKey = SecureByteArray(rawKey)
     // Only a well-formed header and key that still don't decrypt mean another key; a format this version can't
     // read, a damaged header or a damaged key fail as before.
@@ -212,7 +212,8 @@ private suspend fun KeyHeader.lockedWith(driveKey: SecureByteArray): EncryptedKe
 private suspend fun KeyHeader.lockedWithDriveKey(driveId: Uuid): EncryptedKeyHeader = lockedWith(SecureByteArray(zkDriveKey(driveId)))
 
 /** The key that locks key headers on the zero-knowledge drive [driveId] (a drive's id is its alias). */
-private fun zkDriveKey(driveId: Uuid): ByteArray = ZkKeyStore.driveKey(driveId) ?: throw FileDecryptionException.NoDriveKey(driveId)
+private suspend fun zkDriveKey(driveId: Uuid, keys: DriveKeys = ZkKeyStore): ByteArray =
+    keys.openingKey(driveId) ?: throw FileDecryptionException.NoDriveKey(driveId)
 
 internal const val DECRYPTION_FAILURE_APP_DATA =
     """{"message":"Decryption Failure","deliveryStatus":50,"isEdited":false}"""

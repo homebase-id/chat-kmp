@@ -15,8 +15,6 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.json.Json
 import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
@@ -27,12 +25,6 @@ object ZkKeyStore : DriveKeys {
     private const val APP_KEY = "zk_app_key"
     private const val DRIVE_KEYS = "zk_drive_keys"
     private const val WRITE_ONLY_KEYS = "zk_drive_write_only_keys"
-
-    // A drive made again has a new key, and the server can't tell a file locked with the old one.
-    private val LOCKING_KEY_FRESH = 1.minutes
-
-    // Files locked one after another while the network fails share one failure, not a timeout each.
-    private val FAILED_READ_HOLD = 10.seconds
 
     @Volatile var storage: KeyValueStore = SecureKeyValueStore
         set(value) {
@@ -165,7 +157,7 @@ object ZkKeyStore : DriveKeys {
     /** Opens the drive keys [context] carries, locked with the app's key; returns the drives whose key arrived or changed. */
     suspend fun openDriveKeys(context: SecurityContext, keep: () -> Boolean = { true }): Set<Uuid> {
         val before = loadedDrives()
-        val opened = openGrantedDriveKeys(context, appKey(), TAG)
+        val opened = openGrantedDriveKeys(context, appKey())
         // Nothing is saved until every key is open, and not at all after a sign-out: clear() takes the same lock.
         synchronized(saving) {
             if (!keep()) throw SignedOutDuringRead()
