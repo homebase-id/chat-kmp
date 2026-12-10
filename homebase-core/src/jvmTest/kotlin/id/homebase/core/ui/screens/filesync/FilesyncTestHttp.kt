@@ -8,6 +8,7 @@ import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.youauth.AppSession
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.forms.InputProvider
@@ -45,7 +46,7 @@ internal fun filesyncSharing(http: HttpClient, credentials: CredentialsManager, 
 // Never the machine's real secure storage: a dev app's Filesync sign-in lives there.
 internal fun keepFilesyncSignInInMemory() {
     val stored = mutableMapOf<String, String>()
-    FilesyncSession.store = object : FilesyncSession.Store {
+    FilesyncSession.store = object : AppSession.Store {
         override fun get(key: String) = stored[key]
         override fun put(key: String, value: String) { stored[key] = value }
         override fun remove(key: String) { stored.remove(key) }

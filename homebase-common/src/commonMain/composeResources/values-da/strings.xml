@@ -1350,6 +1350,8 @@
     <string name="dev_menu_profile_card_desc">Vis dit profilkort i Indstillinger og profileditoren.</string>
     <string name="dev_menu_frame_hitch_logging">Log hak i brugerfladen</string>
     <string name="dev_menu_frame_hitch_logging_desc">Skriv en linje i loggen for hvert 10. sekund, hvor skærmen hakkede. Bruger lidt batteri.</string>
+    <string name="dev_menu_multi_app_sign_in">Log også ind på Drive og Location</string>
+    <string name="dev_menu_multi_app_sign_in_desc">Næste login giver også Drive og Location deres egne nøgler. Kun til en server, der understøtter det.</string>
     <string name="dev_menu_clear_data">Ryd alle data</string>
     <string name="dev_menu_test_notification">Test rig notifikation</string>
     <string name="dev_menu_test_temporal_read">Test tidsbestemt placeringslæsning (Frodo)</string>

@@ -107,6 +107,10 @@ class YouAuthFlowManager(
     private val clearPlatformCaches: suspend () -> Unit = {},
     // Runs on every logout, bounded by the caller, and never blocks it. False: the session is dead, so nothing server-side can work.
     private val beforeLogout: suspend (hasSession: Boolean) -> Unit = {},
+    // The other apps this one acts for: their tokens come with this app's own sign-in, and go with its sign-out.
+    private val alsoApps: List<AppSession> = emptyList(),
+    // Until every server knows `also_apps`, a sign-in names them only when this says so.
+    private val alsoAppsWanted: () -> Boolean = { false },
 ) {
     private val _authState = MutableStateFlow<YouAuthState>(YouAuthState.Initializing)
     val authState: StateFlow<YouAuthState> = _authState.asStateFlow()
@@ -198,6 +202,7 @@ class YouAuthFlowManager(
                     )
                 ShareAuthBridge.setAuthenticated(true, identity.domainName)
                 NotificationExtensionStore.publishCredentials(apiCredentials)
+                alsoApps.forEach { it.restore(identity) }
                 Logger.i(tag = TAG) { "Session restored for $identity" }
                 return
             }
@@ -304,7 +309,8 @@ class YouAuthFlowManager(
                     permissionRequest = permissionRequest.toJson(),
                     state = state,
                     redirectUri = redirectUri,
-                    zkAppKey = true
+                    zkAppKey = true,
+                    alsoApps = if (mine && alsoAppsWanted()) alsoApps.map { it.clientId } else emptyList(),
                 )
 
             val authorizeEndpoint = "https://$identity/api/v2/youauth/authorize"
@@ -406,6 +412,7 @@ class YouAuthFlowManager(
 
             ShareAuthBridge.setAuthenticated(true, result.identity.domainName)
             NotificationExtensionStore.publishCredentials(apiCredentials)
+            result.apps?.let { saveAlsoApps(it) }
             Logger.i(tag = TAG) { "Authentication completed successfully for ${result.identity}" }
             replaced?.let { _replacedSignIns.tryEmit(it) }
         } catch (e: Exception) {
@@ -502,6 +509,7 @@ class YouAuthFlowManager(
         stepOrLog("removeActiveCredentials") { credentialsManager.removeActiveCredentials() }
         stepOrLog("clearCredentials") { CredentialStorage.clearCredentials() }
         stepOrLog("clearZkKeys") { ZkKeyStore.clear() }
+        alsoApps.forEach { stepOrLog("forget ${it.clientId}") { it.forget() } }
         // A sign-in-again still open in a browser tab must not land on the next session.
         stepOrLog("clearPendingFlows") { callbackRegistry.clear() }
         stepOrLog("clearAuth") { ShareAuthBridge.clearAuth() }
@@ -518,6 +526,20 @@ class YouAuthFlowManager(
         Logger.i(tag = TAG) { "User logged out" }
     }
 
+
+    // Each app's answer is its own: one app's error leaves this sign-in and the others as they are.
+    private suspend fun saveAlsoApps(answers: List<AppAuthResult>) {
+        answers.forEach { answer ->
+            val session = alsoApps.firstOrNull { it.clientId.equals(answer.clientId, ignoreCase = true) } ?: return@forEach
+            try {
+                answer.result?.let { session.save(it) } ?: session.refuse(answer.error ?: YouAuthAppError.SERVER_ERROR)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.e(throwable = e, tag = TAG) { "${answer.clientId}'s sign-in wasn't kept" }
+            }
+        }
+    }
 
     /** Check if authentication is in progress. */
     val isAuthenticating: Boolean

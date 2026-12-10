@@ -389,6 +389,8 @@ import id.homebase.core.ui.screens.contactbook.UserCircleService
 import id.homebase.core.config.getWebDropPermissionExtensionConfig
 import id.homebase.core.config.getFilesyncPermissionExtensionConfig
 import id.homebase.core.location.EmergencyCircleNotifier
+import id.homebase.core.location.locationAppSession
+import id.homebase.core.ui.screens.filesync.FilesyncSession
 import id.homebase.core.location.GpsRequestReason
 import id.homebase.core.location.PushLocationCapture
 import id.homebase.core.location.LocationPreferences
@@ -734,6 +736,9 @@ val appModule = module {
             httpClient = get(),
             driveFileProviderCached = get(),
             contactInfo = get(),
+            alsoApps = listOf(FilesyncSession.session, locationAppSession),
+            // Hiding the developer menu hides the switch, so it turns this off too.
+            alsoAppsWanted = { get<UserPreferences>().let { it.multiAppSignIn.value && it.preferenceState.value.showDeveloperMenu } },
             beforeLogout = { hasSession ->
                 get<PhotoBackupEntry>().onBeforeLogout(hasSession)
                 // Not on sign-in: a cold start from the share sheet routes the share before sign-in finishes.

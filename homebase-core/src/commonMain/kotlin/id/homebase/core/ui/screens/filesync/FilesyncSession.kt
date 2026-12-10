@@ -3,51 +3,43 @@ package id.homebase.core.ui.screens.filesync
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
-import id.homebase.api.common.SecureByteArray
-import id.homebase.api.storage.SecureStorage
 import id.homebase.api.youauth.AppPermissionType
+import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.AuthResult
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.core.config.filesyncAppRegistration
 import id.homebase.core.filesync.FilesyncProtocol
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlin.io.encoding.Base64
 
 /**
- * Temporary, until one sign-in reaches several apps: this device signs in to Filesync as well, since only the app that
- * owns its drive may write circles, their keys and shares on it. That token does nothing else; the app's own session,
- * keys and credentials never see it. Signing out of the app forgets it ([forget]).
+ * This device's sign-in to Filesync ([session]), since only the app that owns its drive may write circles, their keys
+ * and shares on it. That token does nothing else; the app's own session, keys and credentials never see it. The app's
+ * sign-in brings it when it names Filesync in `also_apps`; until then [signInUrl] signs in to Filesync alone. Signing out
+ * of the app forgets it.
  */
 object FilesyncSession {
+    val session = AppSession(FilesyncProtocol.AppSlug)
+
+    // Where the sign-in was kept before one sign-in reached several apps: moved into [session]'s own entry once.
     private const val IDENTITY = "filesync_session_identity"
     private const val TOKEN = "filesync_session_token"
     private const val SHARED_SECRET = "filesync_session_shared_secret"
     private const val APP_KEY = "filesync_session_app_key"
+    private val legacy = listOf(IDENTITY, TOKEN, SHARED_SECRET, APP_KEY)
 
     /** Where the sign-in is kept between runs; tests keep it in memory. */
-    internal interface Store {
-        fun get(key: String): String?
-        fun put(key: String, value: String)
-        fun remove(key: String)
-    }
-
-    internal var store: Store = object : Store {
-        override fun get(key: String) = SecureStorage.get(key)
-        override fun put(key: String, value: String) = SecureStorage.put(key, value)
-        override fun remove(key: String) = SecureStorage.remove(key)
-    }
+    internal var store: AppSession.Store
+        get() = session.store
+        set(value) { session.store = value }
 
     /** Filesync's token, for the providers that write as Filesync. */
-    val credentials = CredentialsManager()
+    val credentials: CredentialsManager get() = session.credentials
 
-    private val _signedIn = MutableStateFlow(false)
-    val signedIn: StateFlow<Boolean> = _signedIn.asStateFlow()
+    val signedIn: StateFlow<Boolean> get() = session.signedIn
 
     /** Filesync's AppZkK, which locks its circles' keys. */
-    var appKey: ByteArray? = null
-        private set
+    val appKey: ByteArray? get() = session.appKey
 
     /** [restore]s the identity [app] is signed in as; whether Filesync is signed in now. */
     suspend fun restoreFor(app: CredentialsManager): Boolean =
@@ -55,39 +47,28 @@ object FilesyncSession {
 
     /** Loads the stored sign-in when it is [identity]'s; a stored one of another identity is forgotten. */
     suspend fun restore(identity: OdinId): Boolean {
-        if (_signedIn.value) return true
-        val stored = store.get(IDENTITY) ?: return false
-        if (!stored.equals(identity.domainName, ignoreCase = true)) {
-            forget()
-            return false
+        moveLegacy()
+        return session.restore(identity)
+    }
+
+    private suspend fun moveLegacy() {
+        val token = store.get(TOKEN) ?: return
+        val identity = store.get(IDENTITY)
+        val secret = store.get(SHARED_SECRET)
+        val key = store.get(APP_KEY)
+        if (identity != null && secret != null && key != null) {
+            runCatching { session.save(AuthResult(token, secret, OdinId(identity), Base64.decode(key))) }
         }
-        val token = store.get(TOKEN) ?: return false
-        val secret = store.get(SHARED_SECRET)?.let(Base64::decode) ?: return false
-        val key = store.get(APP_KEY)?.let(Base64::decode) ?: return false
-        use(ApiCredentials.create(identity, token, SecureByteArray(secret)), key)
-        return true
+        legacy.forEach(store::remove)
     }
 
-    internal suspend fun save(result: AuthResult) {
-        val key = checkNotNull(result.zkAppKey) { "Filesync's sign-in brought no app key" }
-        store.put(IDENTITY, result.identity.domainName)
-        store.put(TOKEN, result.clientAuthToken)
-        store.put(SHARED_SECRET, result.sharedSecret)
-        store.put(APP_KEY, Base64.encode(key))
-        use(ApiCredentials.create(result.identity, result.clientAuthToken, SecureByteArray(Base64.decode(result.sharedSecret))), key)
-    }
+    internal suspend fun save(result: AuthResult) = session.save(result)
 
-    internal suspend fun use(filesync: ApiCredentials, key: ByteArray) {
-        credentials.setActiveCredentials(filesync)
-        appKey = key
-        _signedIn.value = true
-    }
+    internal suspend fun use(filesync: ApiCredentials, key: ByteArray) = session.use(filesync, key)
 
     suspend fun forget() {
-        listOf(IDENTITY, TOKEN, SHARED_SECRET, APP_KEY).forEach(store::remove)
-        credentials.removeAllCredentials()
-        appKey = null
-        _signedIn.value = false
+        legacy.forEach(store::remove)
+        session.forget()
     }
 
     /**

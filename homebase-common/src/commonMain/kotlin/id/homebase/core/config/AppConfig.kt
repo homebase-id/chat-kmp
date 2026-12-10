@@ -537,6 +537,9 @@ val stickerTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     )
 )
 
+/** The Location app's slug: the app that owns the Location drive and its emergency circle (odin-core `LocationApp`). */
+const val LOCATION_APP_SLUG = "location"
+
 // Location-specific permission config — drive-only, no extra app permissions.
 // Mirrors the Vault/Moments optional-drive permission shape.
 val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(

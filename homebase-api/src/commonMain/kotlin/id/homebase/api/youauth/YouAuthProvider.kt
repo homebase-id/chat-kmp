@@ -27,8 +27,13 @@ data class AuthResult(
     val clientAuthToken: String,
     val sharedSecret: String,
     val identity: OdinId,
-    val zkAppKey: ByteArray? = null
+    val zkAppKey: ByteArray? = null,
+    /** The `also_apps` answers, in the order asked; null when the server sent none. */
+    val apps: List<AppAuthResult>? = null,
 )
+
+/** One `also_apps` app's sign-in: its [result], or the [error] (a [YouAuthAppError]) it got instead. */
+data class AppAuthResult(val clientId: String, val result: AuthResult? = null, val error: String? = null)
 
 class YouAuthProvider(
     private val httpClient: HttpClient,
@@ -155,8 +160,30 @@ class YouAuthProvider(
             clientAuthToken = Base64.encode(clientAuthToken),
             sharedSecret = Base64.encode(sharedSecret),
             identity = identity,
-            zkAppKey = token.zkAppKey?.let { openZkAppKey(it.bytes, keyPair, password) }
+            zkAppKey = token.zkAppKey?.let { openZkAppKey(it.bytes, keyPair, password) },
+            apps = token.apps?.map { openAppToken(it, identity, exchangedSecret, keyPair, password) },
         )
+    }
+
+    // One app's failure stays its own: the sign-in and every other app go on.
+    private suspend fun openAppToken(
+        app: YouAuthAppTokenResponse,
+        identity: OdinId,
+        exchangedSecret: SecureByteArray,
+        keyPair: EccKeyPair,
+        password: SecureByteArray,
+    ): AppAuthResult {
+        app.error?.let { return AppAuthResult(app.clientId, error = it) }
+        return try {
+            val sharedSecret = AesCbc.decrypt(app.base64SharedSecretCipher!!.bytes, exchangedSecret.unsafeBytes, app.base64SharedSecretIv!!.bytes)
+            val clientAuthToken = AesCbc.decrypt(app.base64ClientAuthTokenCipher!!.bytes, exchangedSecret.unsafeBytes, app.base64ClientAuthTokenIv!!.bytes)
+            val zkAppKey = app.zkAppKey?.let { openZkAppKey(it.bytes, keyPair, password) }
+                ?: return AppAuthResult(app.clientId, error = YouAuthAppError.ZK_APP_KEY_MISSING)
+            AppAuthResult(app.clientId, AuthResult(Base64.encode(clientAuthToken), Base64.encode(sharedSecret), identity, zkAppKey))
+        } catch (e: Exception) {
+            Logger.e(throwable = e, tag = TAG) { "${app.clientId}'s token didn't open" }
+            AppAuthResult(app.clientId, error = YouAuthAppError.SERVER_ERROR)
+        }
     }
 
     // A key that doesn't open leaves the sign-in working and the zero-knowledge drives locked.
