@@ -259,6 +259,8 @@ internal fun CardOptionsPanel(
     onShuffle: () -> Unit,
     hasPhoto: Boolean,
     wide: Boolean,
+    category: String?,
+    onCategory: (String) -> Unit,
     modifier: Modifier = Modifier,
     images: Map<String, HomebaseImageData> = emptyMap(),
     onBackdrop: (String, CardBackdrop) -> Unit = { _, _ -> },
@@ -268,15 +270,13 @@ internal fun CardOptionsPanel(
     val orderable = spec?.reorderable(hasLinks).orEmpty()
     val options = CardOption.entries.filter { spec != null && it in spec.options && (it != CardOption.BLOCK_ORDER || orderable.size > 1) }
     val categories = remember(options, styles.isEmpty()) { cardCategories(options, styles.isNotEmpty()) }
-    // Not keyed on the design: a theme switches it from the Themes pane, which then stays open.
-    var picked by rememberSaveable { mutableStateOf(categories.first().key) }
-    val current = categories.firstOrNull { it.key == picked } ?: categories.first()
+    val current = categories.firstOrNull { it.key == category } ?: categories.first()
     var pickingColours by rememberSaveable(design) { mutableStateOf(false) }
     // Beside the card, a dialog would cover the card being coloured.
     val pickInPanel = wide
     if (pickingColours && !pickInPanel) CardColourSheet(design, overrides, enabled, onCustomColours, onDismiss = { pickingColours = false })
     val pick = { category: CardCategory ->
-        picked = category.key
+        onCategory(category.key)
         pickingColours = false
     }
     val motion = MaterialTheme.motionScheme

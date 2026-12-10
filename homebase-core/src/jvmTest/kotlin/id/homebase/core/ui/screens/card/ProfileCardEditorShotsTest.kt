@@ -147,7 +147,6 @@ class ProfileCardEditorShotsTest {
         mainClock.advanceTimeBy(SETTLE_MS)
     }
 
-    // Each option's category in the rail or tabs.
     private fun tool(option: String): ComposeUiTest.() -> Unit = {
         val category = when (option) {
             "Ready-made styles", "Accent colour" -> "colours"
@@ -155,7 +154,8 @@ class ProfileCardEditorShotsTest {
             "Photo size" -> "header"
             "Social links style", "Content style" -> "buttons"
             "Background pattern" -> "background"
-            else -> "design"
+            "Section order" -> "design"
+            else -> error("No category for $option")
         }
         // The semantic click reaches a tab scrolled out of view and leaves no hover highlight behind.
         onNodeWithTag("card_category_$category").performSemanticsAction(SemanticsActions.OnClick)

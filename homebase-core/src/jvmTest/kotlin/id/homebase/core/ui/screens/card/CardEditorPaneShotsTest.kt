@@ -18,7 +18,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -102,8 +102,7 @@ class CardEditorPaneShotsTest {
         }
 
     private fun ComposeUiTest.open(category: String) {
-        val tab = onAllNodesWithTag("card_category_$category")
-        if (tab.fetchSemanticsNodes().isNotEmpty()) tab.onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        onNodeWithTag("card_category_$category").performSemanticsAction(SemanticsActions.OnClick)
     }
 
     private companion object {

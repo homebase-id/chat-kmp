@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -180,6 +181,10 @@ private val ROOMY_LAYOUT_MIN_WIDTH = 1080.dp
 private val PREVIEW_MAX_WIDTH = 440.dp
 // The design rail and pane sit beside the card from the width a dialog gets room.
 private val DESIGN_SPLIT_MIN_WIDTH = 600.dp
+// A landscape phone is wide but short, so it keeps the sheet under the card.
+private val DESIGN_SPLIT_MIN_HEIGHT = 480.dp
+// Under this the pane narrows, so the card beside it stays readable.
+private val PREVIEW_MIN_WIDTH = 200.dp
 private val PANE_WIDTH = 320.dp
 private val WIDE_PANE_WIDTH = 360.dp
 private val ROOMY_PANE_WIDTH = 400.dp
@@ -498,12 +503,14 @@ internal fun ProfileCardEditorContent(
             // The viewer's sheet width: the preview lays the card out there and scales it down, so it wraps like the saved card.
             val cardWidth = minOf(maxWidth, WIDE_SHEET_MAX_WIDTH)
             val contentOpen = mode == EditorMode.Content
-            val split = if (contentOpen) wide else maxWidth >= DESIGN_SPLIT_MIN_WIDTH
+            val split = if (contentOpen) wide else maxWidth >= DESIGN_SPLIT_MIN_WIDTH && maxHeight >= DESIGN_SPLIT_MIN_HEIGHT
             val paneWidth = when {
                 maxWidth >= ROOMY_LAYOUT_MIN_WIDTH -> ROOMY_PANE_WIDTH
                 wide -> WIDE_PANE_WIDTH
-                else -> PANE_WIDTH
+                else -> minOf(PANE_WIDTH, maxWidth - CATEGORY_RAIL_WIDTH - 48.dp - PREVIEW_MIN_WIDTH)
             }
+            // Above the layout branches, so rotating or resizing across them keeps the open category.
+            var designCategory by rememberSaveable { mutableStateOf<String?>(null) }
             var previewOpen by rememberSaveable { mutableStateOf(false) }
             var previewWidth by rememberSaveable { mutableStateOf(PreviewWidth.Desktop) }
             val previewing = previewOpen && contentOpen && showCard
@@ -548,6 +555,8 @@ internal fun ProfileCardEditorContent(
                     onRemovePhoto = onRemovePhoto,
                     metrics = metrics,
                     split = split,
+                    category = designCategory,
+                    onCategory = { designCategory = it },
                     shape = shape,
                     modifier = modifier,
                 )
@@ -668,6 +677,7 @@ internal fun ProfileCardEditorContent(
                             .weight(1f)
                             .fillMaxWidth()
                             .navigationBarsPadding()
+                            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
                             .padding(start = if (contentOpen) 24.dp else 0.dp, end = 24.dp, bottom = 24.dp, top = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.Top,
@@ -958,6 +968,8 @@ private fun EditorPanel(
     onRemovePhoto: () -> Unit,
     metrics: PanelMetrics,
     split: Boolean,
+    category: String?,
+    onCategory: (String) -> Unit,
     shape: Shape,
     modifier: Modifier = Modifier,
 ) {
@@ -1036,6 +1048,8 @@ private fun EditorPanel(
             coverAvailable = coverAvailable,
             hasLinks = items.any { it.type == ProfileAttributeTypes.LINK && it.shown },
             wide = split,
+            category = category,
+            onCategory = onCategory,
             modifier = Modifier.fillMaxSize(),
         )
     }

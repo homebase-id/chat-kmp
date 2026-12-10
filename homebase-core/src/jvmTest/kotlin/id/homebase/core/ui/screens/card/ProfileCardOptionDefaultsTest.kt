@@ -263,6 +263,20 @@ class ProfileCardOptionDefaultsTest {
         it.config.getOrNull(SemanticsProperties.Role) == Role.RadioButton && it.config.contains(SemanticsProperties.Text)
     }
 
+    // The header's layout, size and shape groups, then the content style, with the design's own value picked in each.
+    @Test
+    fun withNoOverridesTheHeaderAndContentStyleTilesPickThePreset() {
+        panel(CardDesign.LINKS) {
+            pick("header")
+            val picked = onAllNodes(isTile).fetchSemanticsNodes().filter { it.config[SemanticsProperties.Selected] }
+            assertEquals(listOf("Classic", "Medium", "Circle"), picked.map { it.config[SemanticsProperties.Text].joinToString("") { t -> t.text } })
+            pick("buttons")
+            val styles = onAllNodes(isTile).fetchSemanticsNodes().take(CardDesignSpecs.PRESENTATIONS.size)
+            assertEquals(listOf(true) + List(styles.size - 1) { false }, styles.map { it.config[SemanticsProperties.Selected] }, "the preset style leads and alone is picked")
+            assertEquals(1, onAllNodes(isTile).fetchSemanticsNodes().count { it.config[SemanticsProperties.Selected] }, "no button fill, corners or shadow is picked")
+        }
+    }
+
     @Test
     fun thePresetsValueLeadsEveryFontRowAndIsSelectedWithNoOverrides() {
         for (design in presetChips.keys) panel(design) {

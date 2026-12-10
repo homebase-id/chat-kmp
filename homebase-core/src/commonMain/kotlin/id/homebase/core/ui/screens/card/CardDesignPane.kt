@@ -222,7 +222,6 @@ internal fun TileGrid(count: Int, minTileWidth: Dp, modifier: Modifier = Modifie
     }
 }
 
-/** A picture of the choice over its name, ringed and badged when picked. */
 @Composable
 internal fun OptionTile(
     label: String?,
@@ -310,7 +309,6 @@ internal fun cardFontFamily(font: String?): FontFamily? {
     return remember(loaded) { FontFamily(loaded) }
 }
 
-// The card's own ground under a sketch of the card: its photo, name and three buttons in the theme's fill, corners and shadow.
 @Composable
 internal fun BoxScope.ThemePreview(theme: CardTheme) {
     val overrides = theme.overrides
@@ -364,7 +362,6 @@ internal fun BoxScope.ThemePreview(theme: CardTheme) {
     }
 }
 
-/** One of the card's buttons, as the web draws [fill], [corners] and [shadow], with a line of its label in it. */
 internal fun DrawScope.drawCardButton(
     rect: Rect,
     fill: String?,
