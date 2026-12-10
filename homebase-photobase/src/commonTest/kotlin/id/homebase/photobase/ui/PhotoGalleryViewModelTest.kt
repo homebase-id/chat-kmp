@@ -22,6 +22,7 @@ import id.homebase.photobase.gallery.PhotoAlbumSource
 import id.homebase.photobase.RecordGoneException
 import id.homebase.photobase.gallery.PhotoAlbum
 import id.homebase.photobase.gallery.PhotoShelf
+import id.homebase.photobase.gallery.StatusMove
 import id.homebase.photobase.gallery.galleryTestFile
 import id.homebase.photobase.gallery.addedAt
 import id.homebase.api.client.drives.files.ArchivalStatus
@@ -834,7 +835,7 @@ class PhotoGalleryViewModelTest {
         assertEquals(listOf(ArchivalStatus.Removed to picked), server.moved.map { it.first to it.second.toSet() })
         val done = assertIs<PhotoGalleryEvent.Moved>(events.single())
         assertEquals(PhotoMoveResult(done = 2, written = picked), done.result.copy(moved = emptyMap()))
-        assertEquals(PhotoGalleryUiAction.Undo(picked, from = PhotoShelf.Bin, to = PhotoShelf.Library), done.undo)
+        assertEquals(PhotoGalleryUiAction.PutBack(picked.associateWith { StatusMove(ArchivalStatus.None, ArchivalStatus.Removed) }), done.undo)
         assertFalse(viewModel.uiState.value.busy)
 
         viewModel.onAction(done.undo!!)
@@ -907,7 +908,7 @@ class PhotoGalleryViewModelTest {
         viewModel.onAction(PhotoGalleryUiAction.MovePhotoToBin(second))
         runCurrent()
         assertTrue(viewModel.uiState.value.busy)
-        viewModel.onAction(PhotoGalleryUiAction.Undo(setOf(first), from = PhotoShelf.Bin, to = PhotoShelf.Library))
+        viewModel.onAction(PhotoGalleryUiAction.PutBack(mapOf(first to StatusMove(ArchivalStatus.None, ArchivalStatus.Removed))))
         server.gate?.complete(Unit)
         advanceUntilIdle()
 
@@ -985,7 +986,7 @@ class PhotoGalleryViewModelTest {
         advanceUntilIdle()
         val restored = assertIs<PhotoGalleryEvent.Moved>(events.single())
         assertEquals(MoveAction.Restore, restored.action)
-        assertEquals(PhotoGalleryUiAction.Undo(setOf(photo), from = PhotoShelf.Library, to = PhotoShelf.Bin), restored.undo)
+        assertEquals(PhotoGalleryUiAction.PutBack(mapOf(photo to StatusMove(ArchivalStatus.Removed, ArchivalStatus.None))), restored.undo)
         assertEquals(ArchivalStatus.None, server.status[photo])
         listening.cancel()
         screen.cancel()
@@ -1020,7 +1021,7 @@ class PhotoGalleryViewModelTest {
         val listening = launch { viewModel.events.collect { events += it } }
         val picked = library.photos.getValue(3).take(2).mapTo(HashSet()) { it.fileId }
         picked.forEach { viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(it)) }
-        assertFalse(viewModel.uiState.value.picked(album = null).favorites)
+        assertFalse(viewModel.uiState.value.picked().favorites)
 
         viewModel.onAction(PhotoGalleryUiAction.SetFavorite(true))
         advanceUntilIdle()
@@ -1088,9 +1089,9 @@ class PhotoGalleryViewModelTest {
         advanceUntilIdle()
 
         viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(a))
-        assertTrue(viewModel.uiState.value.picked(album = null).favorites)
+        assertTrue(viewModel.uiState.value.picked().favorites)
         viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(b))
-        assertFalse(viewModel.uiState.value.picked(album = null).favorites)
+        assertFalse(viewModel.uiState.value.picked().favorites)
         screen.cancel()
     }
 
@@ -1332,26 +1333,18 @@ class PhotoGalleryViewModelTest {
     }
 
     @Test
-    fun theToolbarOffersAddToLibraryOnlyForCopiesFromAnAppAndKeepsALastAlbumsCopyInIt() = runTest {
+    fun theSelectionIsAddableToTheLibraryOnlyWhenEveryPickIsACopyOnlyItsAlbumsShow() = runTest {
         val library = Library(1..3, perDay = 4)
-        val album = Uuid.random()
-        val other = Uuid.random()
         val photos = library.photos.getValue(3)
-        val onlyHere = photos[0].copy(archival = PhotoShelf.Library.fromApp, tags = setOf(album, PhotobaseProtocol.FavoriteTag))
-        val elsewhereToo = photos[1].copy(archival = PhotoShelf.Library.fromApp, tags = setOf(album, other))
-        val own = photos[2].copy(tags = setOf(album))
-        library.photos[3] = listOf(onlyHere, elsewhereToo, own, photos[3])
-        val (viewModel, screen) = moverViewModel(library, Server(), gallery = PhotoGallery.Album(album))
-        fun picking(vararg items: PhotoGalleryItem): PickedPhotos {
-            viewModel.onAction(PhotoGalleryUiAction.ClearSelection)
-            items.forEach { viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(it.fileId)) }
-            return viewModel.uiState.value.picked(album)
-        }
+        val copy = photos[0].copy(archival = PhotoShelf.Library.fromApp)
+        val archivedCopy = photos[1].copy(archival = PhotoShelf.Archive.fromApp)
+        library.photos[3] = listOf(copy, archivedCopy) + photos.drop(2)
+        val (viewModel, screen) = moverViewModel(library, Server(), gallery = PhotoGallery.Album(Uuid.random()))
 
-        assertEquals(PickedPhotos(fromApp = true, removable = true), picking(elsewhereToo))
-        assertEquals(PickedPhotos(fromApp = true, removable = false), picking(onlyHere, elsewhereToo))
-        assertEquals(PickedPhotos(fromApp = false, removable = false), picking(onlyHere, own))
-        assertEquals(PickedPhotos(fromApp = false, removable = true), picking(own))
+        viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(copy.fileId))
+        assertTrue(viewModel.uiState.value.picked().addableToLibrary)
+        viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(archivedCopy.fileId))
+        assertFalse(viewModel.uiState.value.picked().addableToLibrary, "an archived copy shows in the Archive")
         screen.cancel()
     }
 

@@ -93,7 +93,7 @@ class PhotoMoverTest {
     fun aMoveSendsEachPhotoAtTheVersionTheDeviceHoldsThenSyncsOnce() = runTest {
         val photos = List(3) { photo() }
 
-        val result = mover.move(photos.map { it.fileId }, PhotoShelf.Library, PhotoShelf.Bin)
+        val result = mover.move(photos.map { it.fileId }, listOf(PhotoShelf.Library), PhotoShelf.Bin)
 
         assertEquals(PhotoMoveResult(done = 3), result.counts())
         assertEquals(List(3) { ArchivalStatus.Removed }, photos.map(::statusOnServer))
@@ -106,7 +106,7 @@ class PhotoMoverTest {
         val photo = photo()
         server.files[photo.fileId] = server.files.getValue(photo.fileId).newVersion()
 
-        val result = mover.move(listOf(photo.fileId), PhotoShelf.Library, PhotoShelf.Bin)
+        val result = mover.move(listOf(photo.fileId), listOf(PhotoShelf.Library), PhotoShelf.Bin)
 
         assertEquals(PhotoMoveResult(done = 1), result.counts())
         assertEquals(ArchivalStatus.Removed, statusOnServer(photo))
@@ -130,7 +130,7 @@ class PhotoMoverTest {
         val photo = photo(ArchivalStatus.Removed)
         server.files[photo.fileId] = server.files.getValue(photo.fileId).at(ArchivalStatus.None).newVersion()
 
-        assertEquals(PhotoMoveResult(done = 1), mover.move(listOf(photo.fileId), PhotoShelf.Bin, PhotoShelf.Library).counts())
+        assertEquals(PhotoMoveResult(done = 1), mover.move(listOf(photo.fileId), listOf(PhotoShelf.Bin), PhotoShelf.Library).counts())
         assertEquals(1, server.sent.size)
     }
 
@@ -141,7 +141,7 @@ class PhotoMoverTest {
         server.files.remove(moving.fileId)
         server.files.remove(deleting.fileId)
 
-        assertEquals(PhotoMoveResult(done = 0, changedElsewhere = 1), mover.move(listOf(moving.fileId), PhotoShelf.Library, PhotoShelf.Bin).counts())
+        assertEquals(PhotoMoveResult(done = 0, changedElsewhere = 1), mover.move(listOf(moving.fileId), listOf(PhotoShelf.Library), PhotoShelf.Bin).counts())
         assertEquals(PhotoMoveResult(done = 1), mover.deleteForGood(listOf(deleting.fileId)).counts())
     }
 
@@ -150,7 +150,7 @@ class PhotoMoverTest {
         val photo = photo()
         server.alwaysAhead = true
 
-        assertEquals(PhotoMoveResult(done = 0, changedElsewhere = 1), mover.move(listOf(photo.fileId), PhotoShelf.Library, PhotoShelf.Bin).counts())
+        assertEquals(PhotoMoveResult(done = 0, changedElsewhere = 1), mover.move(listOf(photo.fileId), listOf(PhotoShelf.Library), PhotoShelf.Bin).counts())
         assertEquals(2, server.sent.size)
     }
 
@@ -158,7 +158,7 @@ class PhotoMoverTest {
     fun photosAlreadyThereAreNotSentAndNothingSyncs() = runTest {
         val photo = photo(ArchivalStatus.Removed)
 
-        assertEquals(PhotoMoveResult(done = 1), mover.move(listOf(photo.fileId), PhotoShelf.Library, PhotoShelf.Bin).counts())
+        assertEquals(PhotoMoveResult(done = 1), mover.move(listOf(photo.fileId), listOf(PhotoShelf.Library), PhotoShelf.Bin).counts())
         assertEquals(0, server.sent.size)
         assertEquals(0, syncs)
     }
@@ -167,7 +167,7 @@ class PhotoMoverTest {
     fun aPhotoTheDeviceNoLongerHoldsWasChangedElsewhere() = runTest {
         val photo = photo()
 
-        assertEquals(PhotoMoveResult(done = 1, changedElsewhere = 1), mover.move(listOf(photo.fileId, Uuid.random()), PhotoShelf.Library, PhotoShelf.Bin).counts())
+        assertEquals(PhotoMoveResult(done = 1, changedElsewhere = 1), mover.move(listOf(photo.fileId, Uuid.random()), listOf(PhotoShelf.Library), PhotoShelf.Bin).counts())
     }
 
     @Test
@@ -185,17 +185,17 @@ class PhotoMoverTest {
         val photo = photo()
         server.refuseWith = OdinClientErrorCode.InvalidFile
 
-        assertEquals(PhotoMoveResult(done = 0, failed = 1), mover.move(listOf(photo.fileId), PhotoShelf.Library, PhotoShelf.Bin).counts())
+        assertEquals(PhotoMoveResult(done = 0, failed = 1), mover.move(listOf(photo.fileId), listOf(PhotoShelf.Library), PhotoShelf.Bin).counts())
         assertEquals(1, syncs, "a refusal may follow writes that went through")
     }
 
     @Test
     fun undoRightAfterAMoveAsksTheServerWhereThePhotoIsRatherThanTheDevicesCopy() = runTest {
         val photo = photo()
-        mover.move(listOf(photo.fileId), PhotoShelf.Library, PhotoShelf.Bin)
+        mover.move(listOf(photo.fileId), listOf(PhotoShelf.Library), PhotoShelf.Bin)
         // The sync hasn't brought this phone's own move back yet.
 
-        val result = mover.move(listOf(photo.fileId), PhotoShelf.Bin, PhotoShelf.Library)
+        val result = mover.move(listOf(photo.fileId), listOf(PhotoShelf.Bin), PhotoShelf.Library)
 
         assertEquals(PhotoMoveResult(done = 1), result.counts())
         assertEquals(setOf(photo.fileId), result.written)
@@ -208,7 +208,7 @@ class PhotoMoverTest {
         val movedElsewhere = photo()
         server.files[movedElsewhere.fileId] = server.files.getValue(movedElsewhere.fileId).at(ArchivalStatus.Removed).newVersion()
 
-        val result = mover.move(listOf(mine.fileId, movedElsewhere.fileId), PhotoShelf.Library, PhotoShelf.Bin)
+        val result = mover.move(listOf(mine.fileId, movedElsewhere.fileId), listOf(PhotoShelf.Library), PhotoShelf.Bin)
 
         assertEquals(PhotoMoveResult(done = 2), result.counts())
         assertEquals(setOf(mine.fileId), result.written, "Undo mustn't bring back what another device binned")
@@ -219,7 +219,7 @@ class PhotoMoverTest {
         val photos = List(DriveFileHttpProvider.FILE_BATCH + 5) { photo() }
         server.throwFromRequest = 1
 
-        val result = mover.move(photos.map { it.fileId }, PhotoShelf.Library, PhotoShelf.Bin)
+        val result = mover.move(photos.map { it.fileId }, listOf(PhotoShelf.Library), PhotoShelf.Bin)
 
         assertEquals(PhotoMoveResult(done = DriveFileHttpProvider.FILE_BATCH, failed = 5), result.counts())
         assertEquals(1, syncs)
@@ -230,7 +230,7 @@ class PhotoMoverTest {
         val photo = photo()
         server.throwFromRequest = 0
 
-        assertFailsWith<IllegalStateException> { mover.move(listOf(photo.fileId), PhotoShelf.Library, PhotoShelf.Bin) }
+        assertFailsWith<IllegalStateException> { mover.move(listOf(photo.fileId), listOf(PhotoShelf.Library), PhotoShelf.Bin) }
     }
 
     @Test
@@ -249,7 +249,7 @@ class PhotoMoverTest {
         server.files[writtenElsewhere.fileId] = server.files.getValue(writtenElsewhere.fileId).newVersion()
         server.headersFail = true
 
-        val result = mover.move(listOf(moving.fileId, writtenElsewhere.fileId), PhotoShelf.Library, PhotoShelf.Bin)
+        val result = mover.move(listOf(moving.fileId, writtenElsewhere.fileId), listOf(PhotoShelf.Library), PhotoShelf.Bin)
 
         assertEquals(PhotoMoveResult(done = 1, failed = 1), result.counts())
         assertEquals(setOf(moving.fileId), result.written, "Undo still has the one that moved")
@@ -316,9 +316,9 @@ class PhotoMoverTest {
     fun anArchivedPhotoGoesToTheBinAndBackToTheArchive() = runTest {
         val photo = photo(ArchivalStatus.Archived)
 
-        assertEquals(PhotoMoveResult(done = 1), mover.move(listOf(photo.fileId), PhotoShelf.Archive, PhotoShelf.Bin).counts())
+        assertEquals(PhotoMoveResult(done = 1), mover.move(listOf(photo.fileId), listOf(PhotoShelf.Archive), PhotoShelf.Bin).counts())
         assertEquals(ArchivalStatus.Removed, statusOnServer(photo))
-        assertEquals(PhotoMoveResult(done = 1), mover.move(listOf(photo.fileId), PhotoShelf.Bin, PhotoShelf.Archive).counts())
+        assertEquals(PhotoMoveResult(done = 1), mover.move(listOf(photo.fileId), listOf(PhotoShelf.Bin), PhotoShelf.Archive).counts())
         assertEquals(ArchivalStatus.Archived, statusOnServer(photo))
     }
 
@@ -327,7 +327,7 @@ class PhotoMoverTest {
         val photo = photo(ArchivalStatus.Archived)
         server.files[photo.fileId] = server.files.getValue(photo.fileId).at(ArchivalStatus.None).newVersion()
 
-        assertEquals(PhotoMoveResult(done = 0, changedElsewhere = 1), mover.move(listOf(photo.fileId), PhotoShelf.Archive, PhotoShelf.Bin).counts())
+        assertEquals(PhotoMoveResult(done = 0, changedElsewhere = 1), mover.move(listOf(photo.fileId), listOf(PhotoShelf.Archive), PhotoShelf.Bin).counts())
         assertEquals(ArchivalStatus.None, statusOnServer(photo))
     }
 
@@ -337,13 +337,13 @@ class PhotoMoverTest {
     private suspend fun keepsItsBandThroughTheArchiveAndTheBin(start: ArchivalStatus) {
         val photo = photo(start)
 
-        mover.move(listOf(photo.fileId), PhotoShelf.Library, PhotoShelf.Archive)
+        mover.move(listOf(photo.fileId), listOf(PhotoShelf.Library), PhotoShelf.Archive)
         assertEquals(ArchivalStatus(start.value + 1), statusOnServer(photo))
         device[photo.fileId] = server.files.getValue(photo.fileId)
-        mover.move(listOf(photo.fileId), PhotoShelf.Archive, PhotoShelf.Bin)
+        mover.move(listOf(photo.fileId), listOf(PhotoShelf.Archive), PhotoShelf.Bin)
         assertEquals(ArchivalStatus(start.value + 2), statusOnServer(photo))
         device[photo.fileId] = server.files.getValue(photo.fileId)
-        assertEquals(PhotoMoveResult(done = 1), mover.move(listOf(photo.fileId), PhotoShelf.Bin, PhotoShelf.Library).counts())
+        assertEquals(PhotoMoveResult(done = 1), mover.move(listOf(photo.fileId), listOf(PhotoShelf.Bin), PhotoShelf.Library).counts())
         assertEquals(start, statusOnServer(photo), "back where it came from, not on the timeline")
     }
 
@@ -358,7 +358,7 @@ class PhotoMoverTest {
         val library = photo(ArchivalStatus.Removed)
         val folder = photo(ArchivalStatus(12))
 
-        assertEquals(PhotoMoveResult(done = 2), mover.move(listOf(library.fileId, folder.fileId), PhotoShelf.Bin, PhotoShelf.Library).counts())
+        assertEquals(PhotoMoveResult(done = 2), mover.move(listOf(library.fileId, folder.fileId), listOf(PhotoShelf.Bin), PhotoShelf.Library).counts())
         assertEquals(listOf(ArchivalStatus.None, inFolder), listOf(library, folder).map(::statusOnServer))
         assertEquals(2, server.sent.size, "one request per place")
         assertEquals(1, syncs)
@@ -450,7 +450,7 @@ class PhotoMoverTest {
         val photo = photo(ArchivalStatus.None)
         server.files[photo.fileId] = server.files.getValue(photo.fileId).at(inFolder).newVersion()
 
-        assertEquals(PhotoMoveResult(done = 0, changedElsewhere = 1), mover.move(listOf(photo.fileId), PhotoShelf.Library, PhotoShelf.Archive).counts())
+        assertEquals(PhotoMoveResult(done = 0, changedElsewhere = 1), mover.move(listOf(photo.fileId), listOf(PhotoShelf.Library), PhotoShelf.Archive).counts())
         assertEquals(inFolder, statusOnServer(photo))
     }
 }

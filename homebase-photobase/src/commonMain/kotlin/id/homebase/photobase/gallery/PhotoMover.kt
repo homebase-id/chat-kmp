@@ -21,8 +21,7 @@ import kotlinx.coroutines.sync.withPermit
 
 /**
  * [done] photos went where they were sent; [changedElsewhere] another device had moved or deleted first; [failed] the
- * server refused, or a request after the first didn't get through. [written] are the photos this call moved itself,
- * and [moved] the status each of those had and was given, when the call changed statuses.
+ * server refused, or a request after the first didn't get through. [written] are the photos this call moved itself.
  */
 data class PhotoMoveResult(
     val done: Int,
@@ -80,9 +79,6 @@ class PhotoMover(
     /** Asks the drive to sync, so the device's copy catches up with the writes. */
     private val sync: () -> Unit,
 ) {
-    suspend fun move(fileIds: Collection<Uuid>, from: PhotoShelf, to: PhotoShelf): PhotoMoveResult = move(fileIds, listOf(from), to)
-
-    /** Moves each photo from whichever of [from] it's on to [to]. */
     suspend fun move(fileIds: Collection<Uuid>, from: Collection<PhotoShelf>, to: PhotoShelf): PhotoMoveResult =
         write(fileIds, filesOf(fileIds), from.filter { it != to }.flatMap { to.movesFrom(it).toList() }.toMap())
 
@@ -91,7 +87,7 @@ class PhotoMover(
 
     /** Puts each photo of a move's [moved] back at the status it had, if it's still where that move put it. */
     suspend fun putBack(moved: Map<Uuid, StatusMove>): PhotoMoveResult =
-        write(moved.keys, filesOf(moved.keys), "put back") { fileId -> moved.getValue(fileId).let { mapOf(it.to to it.from) } }
+        write(moved.keys, filesOf(moved.keys), emptyMap(), back = moved)
 
     suspend fun deleteForGood(fileIds: Collection<Uuid>): PhotoMoveResult = write(fileIds, filesOf(fileIds), DELETE)
 
@@ -126,20 +122,15 @@ class PhotoMover(
     /** Deletes for good what the bin shows, not what reached the server since. */
     suspend fun empty(): PhotoMoveResult = binned().let { files -> write(files.map { it.fileId }, files, DELETE) }
 
-    private suspend fun write(fileIds: Collection<Uuid>, files: List<HomebaseFile>, moves: Map<ArchivalStatus, ArchivalStatus?>): PhotoMoveResult {
-        val deleting = moves.isNotEmpty() && moves.values.all { it == null }
-        return write(fileIds, files, if (deleting) "deleted for good" else "$moves", deleting) { moves }
-    }
-
-    /** Each photo with one of its [moves]' keys goes to its value; [deleting] deletes them for good instead. */
+    /** Each photo with one of [moves]' keys goes to its value, null deleting it for good; one in [back] goes back instead. */
     private suspend fun write(
         fileIds: Collection<Uuid>,
         files: List<HomebaseFile>,
-        what: String,
-        deleting: Boolean = false,
-        moves: (Uuid) -> Map<ArchivalStatus, ArchivalStatus?>,
+        moves: Map<ArchivalStatus, ArchivalStatus?>,
+        back: Map<Uuid, StatusMove> = emptyMap(),
     ): PhotoMoveResult {
-        val tally = Tally(goneIsDone = deleting)
+        val movesOf = { fileId: Uuid -> back[fileId]?.let { mapOf(it.to to it.from) } ?: moves }
+        val tally = Tally(goneIsDone = moves.isNotEmpty() && moves.values.all { it == null })
         val held = files.associateBy { it.fileId }
         val ready = mutableListOf<Write>()
         // Not held (gone, or a header that won't parse), or maybe this phone's own last write not synced back yet:
@@ -148,7 +139,7 @@ class PhotoMover(
         for (fileId in fileIds.distinct()) {
             val file = held[fileId]
             val versionTag = file?.fileMetadata?.versionTag
-            val moving = moves(fileId)
+            val moving = movesOf(fileId)
             when {
                 file != null && file.fileState != FileState.Active -> tally.gone(1)
                 file != null && versionTag != null && file.archival in moving -> {
@@ -158,16 +149,16 @@ class PhotoMover(
                 else -> unsure += fileId
             }
         }
-        ready += reconsider(unsure, moves, tally)
+        ready += reconsider(unsure, movesOf, tally)
         if (ready.isEmpty()) return tally.result()
         try {
-            val again = sendAll(ready, moves, tally)
-            if (again.isNotEmpty()) sendAll(again, moves, tally, retry = false)
+            val again = sendAll(ready, movesOf, tally)
+            if (again.isNotEmpty()) sendAll(again, movesOf, tally, retry = false)
         } finally {
             sync()
         }
         return tally.result().also {
-            Logger.i(tag = TAG) { "$what: ${it.done} done, ${it.changedElsewhere} changed elsewhere, ${it.failed} failed" }
+            Logger.i(tag = TAG) { "${if (tally.goneIsDone) "deleted for good" else if (back.isNotEmpty()) "put back" else moves}: ${it.done} done, ${it.changedElsewhere} changed elsewhere, ${it.failed} failed" }
         }
     }
 

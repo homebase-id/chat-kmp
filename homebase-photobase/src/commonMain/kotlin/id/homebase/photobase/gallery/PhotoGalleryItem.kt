@@ -37,10 +37,14 @@ data class PhotoGalleryItem(
 ) {
     val favorite: Boolean get() = PhotobaseProtocol.FavoriteTag in tags
 
-    val archived: Boolean get() = PhotoShelf.of(archival) == PhotoShelf.Archive
+    val shelf: PhotoShelf? get() = PhotoShelf.of(archival)
 
-    /** A copy from an app, shown only in its albums until it's added to the library. */
-    val fromApp: Boolean get() = archival == PhotoShelf.Library.fromApp
+    val band: PhotoBand? get() = PhotoBand.of(archival)
+
+    val archived: Boolean get() = shelf == PhotoShelf.Archive
+
+    /** False for a photo its shelf's gallery leaves out: one in a phone folder, or a copy from an app, on the timeline. */
+    val shownOnShelf: Boolean get() = shelf?.shown?.contains(archival) == true
 
     /** Where it was taken, from its header; parsed each call, so read it once. */
     fun photoContent(): PhotoContent? = parseRecord<PhotoContent>(content, "photo $fileId")

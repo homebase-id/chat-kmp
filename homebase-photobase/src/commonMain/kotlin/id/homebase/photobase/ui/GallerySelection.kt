@@ -30,6 +30,7 @@ import id.homebase.api.client.FailureKind
 import id.homebase.core.widget.WithTooltip
 import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.photobase.gallery.PhotoShelf
+import id.homebase.photobase.gallery.wouldStrand
 import id.homebase.resources.MR
 import id.homebase.resources.action_undo
 import id.homebase.resources.error_unknown
@@ -128,13 +129,13 @@ internal fun SelectionToolbar(
                 }
                 toAlbum()
                 // Its albums are the only galleries a copy from an app shows in, so it's added to the library from there.
-                if (picked.fromApp) ToolbarAction(Icons.Outlined.MoveUp, MR.string.photobase_add_to_library, enabled) { onAction(PhotoGalleryUiAction.ToTimeline()) }
+                if (picked.addableToLibrary) ToolbarAction(Icons.Outlined.MoveUp, MR.string.photobase_add_to_library, enabled) { onAction(PhotoGalleryUiAction.ToTimeline()) }
                 if (picked.archived) {
                     ToolbarAction(Icons.Outlined.Unarchive, MR.string.photobase_archive_unarchive, enabled, moveTo(PhotoShelf.Library))
                 } else {
                     ToolbarAction(Icons.Outlined.Archive, MR.string.photobase_archive_move, enabled, moveTo(PhotoShelf.Archive))
                 }
-                if (gallery is PhotoGallery.Album && picked.removable) {
+                if (gallery is PhotoGallery.Album && !wouldStrand(picked.held, gallery.id)) {
                     ToolbarAction(Icons.Outlined.RemoveCircleOutline, MR.string.photobase_album_remove, enabled) { onAction(PhotoGalleryUiAction.RemoveSelectedFromAlbum) }
                 }
                 toBin()

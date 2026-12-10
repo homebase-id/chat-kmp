@@ -163,14 +163,16 @@ class PhotoGallerySelectionTest {
     fun anAlbumsToolbarAddsCopiesFromAnAppToTheLibraryAndKeepsAPhotoInItsLastAlbum() = runComposeUiTest {
         val actions = mutableListOf<PhotoGalleryUiAction>()
         val picked = mutableStateOf(PickedPhotos())
+        val album = PhotoGallery.Album(Uuid.random())
         setContent {
-            SelectionToolbar(PhotoGallery.Album(Uuid.random()), enabled = true, picked = picked.value, onAction = { actions += it }, onConfirm = { actions += it }, onAddToAlbum = {})
+            SelectionToolbar(album, enabled = true, picked = picked.value, onAction = { actions += it }, onConfirm = { actions += it }, onAddToAlbum = {})
         }
 
         for (action in listOf("Add to favorites", "Add to album", "Archive", "Remove from album", "Move to bin")) onNodeWithContentDescription(action).assertExists()
         onNodeWithContentDescription("Add to library").assertDoesNotExist()
 
-        picked.value = PickedPhotos(fromApp = true, removable = false)
+        val onlyHere = galleryItem().copy(archival = PhotoShelf.Library.fromApp, tags = setOf(album.id))
+        picked.value = PickedPhotos(addableToLibrary = true, held = listOf(onlyHere))
         onNodeWithContentDescription("Remove from album").assertDoesNotExist()
         onNodeWithContentDescription("Add to library").performClick()
         onNodeWithContentDescription("Archive").performClick()

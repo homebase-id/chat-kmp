@@ -28,6 +28,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
@@ -196,5 +197,17 @@ class PhotoAlbumsTest {
         assertFailsWith<IllegalStateException> { albums.delete(id) }
 
         assertEquals(emptyList(), deleted)
+    }
+
+    @Test
+    fun takingACopyFromAnAppOutOfItsLastAlbumWouldStrandIt() {
+        val album = Uuid.random()
+        val onlyHere = galleryItem().copy(archival = PhotoShelf.Library.fromApp, tags = setOf(album, PhotobaseProtocol.FavoriteTag))
+        val elsewhereToo = galleryItem().copy(archival = PhotoShelf.Library.fromApp, tags = setOf(album, Uuid.random()))
+        val archived = galleryItem().copy(archival = PhotoShelf.Archive.fromApp, tags = setOf(album))
+        val own = galleryItem().copy(tags = setOf(album))
+
+        assertTrue(wouldStrand(listOf(own, onlyHere), album))
+        assertFalse(wouldStrand(listOf(own, elsewhereToo, archived), album), "the archive still shows an archived copy")
     }
 }

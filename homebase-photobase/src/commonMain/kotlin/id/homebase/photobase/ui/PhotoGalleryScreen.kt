@@ -844,7 +844,7 @@ internal fun photoActions(
         share,
         save,
         ViewerAction(stringResource(MR.string.photobase_action_add_to), Icons.Outlined.Add, enabled) { onAddToAlbum(item.fileId) },
-        if (item.fromApp) ViewerAction(stringResource(MR.string.photobase_add_to_library), Icons.Outlined.MoveUp, enabled) { onAddToLibrary(item.fileId) } else null,
+        if (item.addableToLibrary) ViewerAction(stringResource(MR.string.photobase_add_to_library), Icons.Outlined.MoveUp, enabled) { onAddToLibrary(item.fileId) } else null,
         onMoveToBin?.let { ViewerAction(stringResource(MR.string.photobase_bin_title), Icons.Outlined.Delete, enabled) { it(item.fileId) } },
     )
 }
@@ -1001,7 +1001,7 @@ private fun GalleryGrid(
                 SelectionToolbar(
                     gallery = gallery,
                     enabled = !uiState.busy,
-                    picked = uiState.picked((gallery as? PhotoGallery.Album)?.id),
+                    picked = uiState.picked(),
                     onAction = onAction,
                     onConfirm = onConfirm,
                     onAddToAlbum = onAddToAlbum,

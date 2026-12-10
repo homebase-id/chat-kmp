@@ -19,12 +19,12 @@ enum class PhotoShelf(val status: ArchivalStatus) {
     Archive(ArchivalStatus.Archived),
     Bin(ArchivalStatus.Removed);
 
-    /** Every status a photo here has, one per band, in the same order on every shelf. */
-    val statuses = listOf(0, PhotobaseProtocol.PhoneFolderStatus, PhotobaseProtocol.FromAppStatus).map { ArchivalStatus(status.value + it) }
+    /** Every status a photo here has, one per band, in the bands' order. */
+    val statuses = PhotoBand.entries.map { ArchivalStatus(status.value + it.offset) }
 
-    val inPhoneFolder = statuses[1]
+    val inPhoneFolder = statuses[PhotoBand.PhoneFolder.ordinal]
 
-    val fromApp = statuses[2]
+    val fromApp = statuses[PhotoBand.FromApp.ordinal]
 
     /** A photo's status here, by its status on [from]; a photo from a phone folder or an app stays one. */
     fun movesFrom(from: PhotoShelf): Map<ArchivalStatus, ArchivalStatus> = from.statuses.zip(statuses).toMap()
@@ -35,6 +35,17 @@ enum class PhotoShelf(val status: ArchivalStatus) {
     companion object {
         /** Where a photo with [status] is; null for a status Photos doesn't use. */
         fun of(status: ArchivalStatus): PhotoShelf? = entries.firstOrNull { status in it.statuses }
+    }
+}
+
+/** Where a photo came from, which it keeps on every shelf. */
+enum class PhotoBand(internal val offset: Int) {
+    Own(0),
+    PhoneFolder(PhotobaseProtocol.PhoneFolderStatus),
+    FromApp(PhotobaseProtocol.FromAppStatus);
+
+    companion object {
+        fun of(status: ArchivalStatus): PhotoBand? = PhotoShelf.of(status)?.let { entries[it.statuses.indexOf(status)] }
     }
 }
 

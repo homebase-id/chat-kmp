@@ -23,6 +23,7 @@ import id.homebase.photobase.gallery.PhotoMoveResult
 import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.photobase.gallery.PhotoShelf
 import id.homebase.photobase.gallery.StatusMove
+import id.homebase.photobase.gallery.PhotoBand
 import id.homebase.photobase.gallery.PhotoGalleryItem
 import id.homebase.photobase.gallery.PhotoGallerySource
 import id.homebase.photobase.gallery.librarySynced
@@ -90,22 +91,28 @@ data class PhotoGalleryUiState(
     val isSyncing: Boolean get() = syncedSoFar != null
     val selecting: Boolean get() = selected.isNotEmpty()
 
-    /** What the picked photos have in common, as far as the days held show, for the toolbar of this [album] or another gallery. */
-    fun picked(album: Uuid?): PickedPhotos {
+    /** What every picked photo is, as far as the days held show. */
+    fun picked(): PickedPhotos {
         val held = loaded.values.asSequence().flatten().filter { it.fileId in selected }.toList()
         val all = held.isNotEmpty() && held.size == selected.size
         return PickedPhotos(
             favorites = all && held.all { it.favorite },
             archived = all && held.all { it.archived },
-            fromApp = all && held.all { it.fromApp },
-            // A copy from an app taken out of its last album would show in no gallery.
-            removable = held.none { it.fromApp && it.tags - PhotobaseProtocol.FavoriteTag == setOf(album) },
+            addableToLibrary = all && held.all { it.addableToLibrary },
+            held = held,
         )
     }
 }
 
-/** Whether every picked photo is a favourite, archived, or a copy from an app, and whether they can leave the album. */
-data class PickedPhotos(val favorites: Boolean = false, val archived: Boolean = false, val fromApp: Boolean = false, val removable: Boolean = true)
+data class PickedPhotos(
+    val favorites: Boolean = false,
+    val archived: Boolean = false,
+    val addableToLibrary: Boolean = false,
+    val held: List<PhotoGalleryItem> = emptyList(),
+)
+
+/** A copy from an app that only its albums show. */
+internal val PhotoGalleryItem.addableToLibrary: Boolean get() = band == PhotoBand.FromApp && !shownOnShelf
 
 enum class MoveAction { Archive, Unarchive, MoveToBin, Restore, DeleteForGood, Empty, Favorite, Unfavorite, AddToAlbum, RemoveFromAlbum, ToTimeline, BackToPhoneFolder, AddToLibrary, OutOfLibrary }
 
@@ -159,11 +166,9 @@ sealed interface PhotoGalleryUiAction {
     data class MovePhotoToBin(val fileId: Uuid) : PhotoGalleryUiAction
     data object DeleteForGood : PhotoGalleryUiAction
     data object EmptyBin : PhotoGalleryUiAction
-    data class Undo(val fileIds: Set<Uuid>, val from: PhotoShelf, val to: PhotoShelf) : PhotoGalleryUiAction
     /** Out of a phone folder or the apps' band onto the timeline; a null [fileId], from the toolbar, means the selection. */
     data class ToTimeline(val fileId: Uuid? = null) : PhotoGalleryUiAction
-    /** Puts each photo a move [moved] back where it was; says so as [action]. */
-    data class PutBack(val moved: Map<Uuid, StatusMove>, val action: MoveAction) : PhotoGalleryUiAction
+    data class PutBack(val moved: Map<Uuid, StatusMove>) : PhotoGalleryUiAction
     /** A null [fileId], from the toolbar, means the selection. */
     data class SetFavorite(val favorite: Boolean, val fileId: Uuid? = null) : PhotoGalleryUiAction
     /** Puts [tag], a heart or an album, back on [fileIds], or takes it off them again. */
@@ -419,12 +424,12 @@ class PhotoGalleryViewModel(
             is PhotoGalleryUiAction.MovePhotoToBin -> moveTo(setOf(action.fileId), PhotoShelf.Bin)
             PhotoGalleryUiAction.DeleteForGood -> takeSelection()?.let { runMove(MoveAction.DeleteForGood, it, restoreSelection = true) { ids -> deleteForGood(ids) } }
             PhotoGalleryUiAction.EmptyBin -> runMove(MoveAction.Empty, emptySet()) { empty() }
-            is PhotoGalleryUiAction.Undo -> runMove(moveAction(action.from, action.to), action.fileIds) { move(it, action.from, action.to) }
             is PhotoGalleryUiAction.ToTimeline -> (action.fileId?.let(::setOf) ?: takeSelection())?.let { ids ->
-                val (moved, back) = if (gallery is PhotoGallery.PhoneFolder) MoveAction.ToTimeline to MoveAction.BackToPhoneFolder else MoveAction.AddToLibrary to MoveAction.OutOfLibrary
-                runMove(moved, ids, restoreSelection = action.fileId == null, undo = { PhotoGalleryUiAction.PutBack(it.moved, back) }) { toTimeline(it) }
+                runMove(MoveAction.ToTimeline, ids, restoreSelection = action.fileId == null, undo = { PhotoGalleryUiAction.PutBack(it.moved) }) { toTimeline(it) }
             }
-            is PhotoGalleryUiAction.PutBack -> runMove(action.action, action.moved.keys) { putBack(action.moved) }
+            is PhotoGalleryUiAction.PutBack -> action.moved.values.firstOrNull()?.let { first ->
+                runMove(moveActionOf(StatusMove(first.to, first.from)), action.moved.keys) { putBack(action.moved) }
+            }
             is PhotoGalleryUiAction.SetFavorite -> (action.fileId?.let(::setOf) ?: takeSelection())?.let { ids ->
                 setTag(PhotobaseProtocol.FavoriteTag, action.favorite, ids, restoreSelection = action.fileId == null, undoable = true)
             }
@@ -512,21 +517,11 @@ class PhotoGalleryViewModel(
         return ids
     }
 
-    private fun moveTo(ids: Set<Uuid>, to: PhotoShelf, restoreSelection: Boolean = false) {
-        val from = shelf
-        when {
-            from != null -> runMove(moveAction(from, to), ids, restoreSelection, undo = { PhotoGalleryUiAction.Undo(it.written, from = to, to = from) }) {
-                move(it, from, to)
-            }
-            // Its photos are in the library or the archive: each moves from where it is, and Undo puts it back there.
-            gallery is PhotoGallery.Tagged -> {
-                val usual = if (to == PhotoShelf.Library) PhotoShelf.Archive else PhotoShelf.Library
-                runMove(moveAction(usual, to), ids, restoreSelection, undo = { PhotoGalleryUiAction.PutBack(it.moved, moveAction(to, usual)) }) {
-                    move(it, listOf(PhotoShelf.Library, PhotoShelf.Archive), to)
-                }
-            }
+    // A tagged gallery's photos are in the library or the archive: each moves from where it is.
+    private fun moveTo(ids: Set<Uuid>, to: PhotoShelf, restoreSelection: Boolean = false) =
+        runMove(moveAction(shelf, to), ids, restoreSelection, undo = { PhotoGalleryUiAction.PutBack(it.moved) }) {
+            move(it, shelf?.let(::listOf) ?: listOf(PhotoShelf.Library, PhotoShelf.Archive), to)
         }
-    }
 
     private fun setTag(tag: Uuid, on: Boolean, ids: Set<Uuid>, restoreSelection: Boolean, undoable: Boolean) {
         // The server answers done for a photo already as asked; Undo mustn't take those back.
@@ -558,7 +553,9 @@ class PhotoGalleryViewModel(
     ) = runLocked {
         try {
             val result = mover.block(ids)
-            _events.send(PhotoGalleryEvent.Moved(action, result, result.takeIf { it.written.isNotEmpty() }?.let { undo?.invoke(it) }))
+            // Said as what moved, which only the server's answer tells: a phone folder's photo or an app's copy.
+            val said = result.moved.values.firstOrNull()?.let(::moveActionOf) ?: action
+            _events.send(PhotoGalleryEvent.Moved(said, result, result.takeIf { it.written.isNotEmpty() }?.let { undo?.invoke(it) }))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -702,11 +699,22 @@ class PhotoGalleryViewModel(
     }
 }
 
-private fun moveAction(from: PhotoShelf, to: PhotoShelf): MoveAction = when {
+private fun moveAction(from: PhotoShelf?, to: PhotoShelf?): MoveAction = when {
     to == PhotoShelf.Bin -> MoveAction.MoveToBin
     from == PhotoShelf.Bin -> MoveAction.Restore
     to == PhotoShelf.Archive -> MoveAction.Archive
     else -> MoveAction.Unarchive
+}
+
+private fun moveActionOf(move: StatusMove): MoveAction {
+    val from = PhotoShelf.of(move.from)
+    val to = PhotoShelf.of(move.to)
+    if (from != to) return moveAction(from, to)
+    return when (PhotoBand.of(move.to)) {
+        PhotoBand.Own -> if (PhotoBand.of(move.from) == PhotoBand.PhoneFolder) MoveAction.ToTimeline else MoveAction.AddToLibrary
+        PhotoBand.PhoneFolder -> MoveAction.BackToPhoneFolder
+        else -> MoveAction.OutOfLibrary
+    }
 }
 
 internal fun PhotoGalleryItem.toViewer(): FullScreenOverlay =

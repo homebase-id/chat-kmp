@@ -198,3 +198,7 @@ suspend fun DriveQueryProvider.photosTagged(tag: Uuid): List<Uuid> = buildList {
         cursor = page.cursorState?.takeIf { page.hasMoreRows && it != cursor }
     } while (cursor != null)
 }
+
+/** Whether taking [photos] out of [album] leaves one in no gallery; deleting an album doesn't check this yet. */
+fun wouldStrand(photos: Collection<PhotoGalleryItem>, album: Uuid): Boolean =
+    photos.any { it.band == PhotoBand.FromApp && !it.shownOnShelf && it.tags - PhotobaseProtocol.FavoriteTag == setOf(album) }
