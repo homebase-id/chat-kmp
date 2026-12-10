@@ -201,15 +201,12 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
     val colours = scheme?.applyTo(null)
     val ink = Color(scheme?.let { hexToArgb(it.ink) } ?: CardDesign.inkArgb(design))
     val chosen = background?.takeIf { has(CardOption.BACKGROUND) && it in CardBackgrounds.variantsFor(design) }
-    // The web keeps ink and accent as set over a backdrop, so whatever the last edit was, they're kept readable here.
+    val accent = palette?.accent?.takeIf { has(CardOption.ACCENT) }
+    val shownAccent = (accent ?: spec.accent.takeIf { it.isNotEmpty() })?.let { Color(hexToArgb(it)) }
+    // The web keeps ink and accent as set over a gradient, so whatever the last edit was, they're kept readable here.
     val kept = chosen?.let { kind ->
         val set = backdrop?.forKind(kind)
-        if (kind == CardBackgrounds.GRADIENT) set?.readableWith(ink)?.let { kind to it } else kind to set
-    }
-    val accent = palette?.accent?.takeIf { has(CardOption.ACCENT) }.let { saved ->
-        val shown = saved ?: spec.accent.takeIf { it.isNotEmpty() }
-        if (kept?.first != CardBackgrounds.PHOTO || shown == null || readsOnPhoto(shown)) saved
-        else CardDesignSpecs.accentsFor(design, palette?.ground).firstOrNull(::readsOnPhoto) ?: PHOTO_ACCENT
+        if (kind == CardBackgrounds.GRADIENT) set?.readableWith(ink, shownAccent)?.let { kind to it } else kind to set
     }
     return CardOverrides(
         palette = (colours ?: CardPalette()).copy(accent = accent).takeUnless { it == CardPalette() },

@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.card
 
+import androidx.compose.ui.graphics.luminance
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -296,20 +297,15 @@ class CardOverridesTest {
     }
 
     @Test
-    fun aPhotoKeepsAnAccentThatReadsOnItsGroundWhateverTheEditOrder() {
-        val photo = CardOverrides(background = "photo", backdrop = CardBackdrop(source = "photo", dim = "medium"))
-        val swapped = photo.with(CardOption.ACCENT, "#1B1F24").prunedFor(CardDesign.LINKS).palette?.accent
-        assertTrue(swapped != null && swapped != "#1B1F24" && readsOnPhoto(swapped))
-        assertEquals("#F2B84B", photo.with(CardOption.ACCENT, "#F2B84B").prunedFor(CardDesign.LINKS).palette?.accent)
-        assertEquals("#1B1F24", photo.copy(background = "dots").with(CardOption.ACCENT, "#1B1F24").prunedFor(CardDesign.LINKS).palette?.accent)
-    }
-
-    @Test
     fun aGradientTheInkNoLongerReadsOnIsSwappedForOneItDoes() {
         val pale = CardOverrides(background = "gradient", backdrop = CardBackdrop(from = "#FBD3C4", to = "#F6B6CF", direction = "glow"))
         assertEquals(pale.backdrop, pale.prunedFor(CardDesign.LINKS).backdrop)
-        val dark = CardDesignSpecs.of(CardDesign.LINKS)!!.schemes.first { readsOnPhoto(it.ink) }
-        val swapped = pale.with(CardOption.COLOURS, dark.ground).prunedFor(CardDesign.LINKS).backdrop!!
+        val (dark, accent) = CardDesignSpecs.of(CardDesign.LINKS)!!.schemes.flatMap { s -> s.accents.map { s to it } }.first { (s, a) ->
+            val ink = androidx.compose.ui.graphics.Color(hexToArgb(s.ink))
+            ink.luminance() > 0.5f && gradientsReadableWith(ink, androidx.compose.ui.graphics.Color(hexToArgb(a))).isNotEmpty()
+        }
+        val swapped = pale.with(CardOption.COLOURS, dark.ground).with(CardOption.ACCENT, accent).prunedFor(CardDesign.LINKS).backdrop!!
         assertTrue(swapped.from != "#FBD3C4" && swapped.direction == "glow")
+        assertTrue(gradientsReadableWith(androidx.compose.ui.graphics.Color.White, androidx.compose.ui.graphics.Color(0xFF2E6FB5)).isEmpty())
     }
 }

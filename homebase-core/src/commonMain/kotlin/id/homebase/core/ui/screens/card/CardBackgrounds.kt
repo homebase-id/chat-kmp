@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -232,10 +233,6 @@ internal val GRADIENTS = listOf(
 
 private const val READABLE = 4.5f
 private const val READABLE_GRAPHIC = 3f
-private val PHOTO_GROUND = Color(0xFF141414)
-internal const val PHOTO_ACCENT = "#7FD4E8"
-
-internal fun readsOnPhoto(accent: String): Boolean = contrast(Color(hexToArgb(accent)), PHOTO_GROUND) >= READABLE_GRAPHIC
 
 private fun contrast(a: Color, b: Color): Float {
     val light = maxOf(a.luminance(), b.luminance())
@@ -243,22 +240,32 @@ private fun contrast(a: Color, b: Color): Float {
     return (light + 0.05f) / (dark + 0.05f)
 }
 
-internal fun CardBackdrop.readableWith(ink: Color): CardBackdrop? {
-    if (readsOn(ink, from!!, to!!)) return this
-    return gradientsReadableWith(ink).firstOrNull()?.let { (f, t) -> copy(from = f, to = t) }
+internal fun CardBackdrop.readableWith(ink: Color, accent: Color?): CardBackdrop? {
+    if (readsOn(ink, accent, from!!, to!!)) return this
+    return gradientsReadableWith(ink, accent).firstOrNull()?.let { (f, t) -> copy(from = f, to = t) }
 }
 
-internal fun gradientsReadableWith(ink: Color): List<Pair<String, String>> =
-    GRADIENTS.filter { (from, to) -> readsOn(ink, from, to) }
+internal fun gradientsReadableWith(ink: Color, accent: Color? = null): List<Pair<String, String>> =
+    GRADIENTS.filter { (from, to) -> readsOn(ink, accent, from, to) }
 
-private fun readsOn(ink: Color, vararg stops: String) = stops.all { contrast(ink, Color(hexToArgb(it))) >= READABLE }
+private fun readsOn(ink: Color, accent: Color?, vararg stops: String) = stops.map { Color(hexToArgb(it)) }.all {
+    contrast(ink, it) >= READABLE && (accent == null || contrast(accent, it) >= READABLE_GRAPHIC)
+}
 
 /** Mirrors odin-js parts/Background.tsx: what the web draws for each direction. */
 internal fun DrawScope.drawGradient(from: Color, to: Color, direction: String) {
     val w = size.width
     val h = size.height
     val brush = when (direction) {
-        "glow" -> Brush.radialGradient(listOf(from, to), center = Offset(w / 2f, 0f), radius = maxOf(w * 1.3f, h * 0.9f))
+        "glow" -> {
+            // CSS radial-gradient(130% 90% at 50% 0%) is an ellipse: a circle of the x radius squashed on y.
+            val rx = w * 1.3f
+            val ry = h * 0.9f
+            scale(1f, ry / rx, pivot = Offset(w / 2f, 0f)) {
+                drawRect(Brush.radialGradient(listOf(from, to), center = Offset(w / 2f, 0f), radius = rx), size = Size(w, h * rx / ry))
+            }
+            return
+        }
         "diagonal" -> Brush.linearGradient(listOf(from, to), start = Offset.Zero, end = Offset(w, h))
         "across" -> Brush.horizontalGradient(listOf(from, to))
         else -> Brush.verticalGradient(listOf(from, to))

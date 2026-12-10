@@ -622,13 +622,14 @@ private fun BackgroundRow(
     val ink = Color(overrides.palette?.ink?.let(::hexToArgb) ?: scheme?.let { hexToArgb(it.ink) } ?: CardDesign.inkArgb(design))
     val selected = CardDesignSpecs.selectedValue(design, CardOption.BACKGROUND, overrides.background)
     val preset = CardBackgrounds.presetFor(design)
-    val gradients = remember(ink) { gradientsReadableWith(ink) }
+    val accent = (overrides.palette?.accent ?: CardDesignSpecs.of(design)?.accent?.takeIf { it.isNotEmpty() })?.let { Color(hexToArgb(it)) }
+    val gradients = remember(ink, accent) { gradientsReadableWith(ink, accent) }
     val saved = overrides.backdrop ?: CardBackdrop()
     val gradient = saved.takeIf { it.from != null && it.to != null }
         ?: gradients.firstOrNull()?.let { (from, to) -> CardBackdrop(from = from, to = to, direction = CardBackgrounds.DEFAULT_DIRECTION) }
-    // A saved photo stays shown and selected even when this audience has no image to draw it with.
+    // A saved photo stays shown, with its own source, even when that image is missing: the card draws it bare too.
     val photo = (images.keys.firstOrNull() ?: CardBackgrounds.PHOTO.takeIf { selected == CardBackgrounds.PHOTO })?.let { first ->
-        CardBackdrop(source = saved.source?.takeIf { it in images || images.isEmpty() } ?: first, dim = saved.dim ?: CardBackgrounds.DEFAULT_DIM)
+        CardBackdrop(source = saved.source ?: first, dim = saved.dim ?: CardBackgrounds.DEFAULT_DIM)
     }
     val backdrops = mapOf(CardBackgrounds.GRADIENT to gradient, CardBackgrounds.PHOTO to photo)
     var editing by rememberSaveable(design) { mutableStateOf<String?>(null) }
