@@ -152,6 +152,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.backhandler.BackHandler
 import id.homebase.core.widget.MorphShape
 import id.homebase.core.widget.adaptiveSheetIsWide
 import id.homebase.core.widget.connectedButtonShapes
@@ -274,6 +276,7 @@ internal fun CardOptionsPanel(
     if (pickingColours && !pickInPanel) CardColourSheet(design, overrides, enabled, onCustomColours, onDismiss = { pickingColours = false })
     val current = tools.firstOrNull { it.key == picked } ?: tools.firstOrNull() ?: return
     if (pickingColours && pickInPanel) {
+        @OptIn(ExperimentalComposeUiApi::class) @Suppress("DEPRECATION") BackHandler { pickingColours = false }
         CardColourPicker(design, overrides, enabled, onCustomColours, modifier.padding(horizontal = 24.dp), onDone = { pickingColours = false })
         return
     }
