@@ -147,9 +147,18 @@ class ProfileCardEditorShotsTest {
         mainClock.advanceTimeBy(SETTLE_MS)
     }
 
-    private fun tool(description: String): ComposeUiTest.() -> Unit = {
-        // The semantic click reaches a tool scrolled out of view and leaves no hover highlight behind.
-        onNodeWithContentDescription(description).performSemanticsAction(SemanticsActions.OnClick)
+    // Each option's category in the rail or tabs.
+    private fun tool(option: String): ComposeUiTest.() -> Unit = {
+        val category = when (option) {
+            "Ready-made styles", "Accent colour" -> "colours"
+            "Heading font", "Body font" -> "fonts"
+            "Photo size" -> "header"
+            "Social links style", "Content style" -> "buttons"
+            "Background pattern" -> "background"
+            else -> "design"
+        }
+        // The semantic click reaches a tab scrolled out of view and leaves no hover highlight behind.
+        onNodeWithTag("card_category_$category").performSemanticsAction(SemanticsActions.OnClick)
         mainClock.advanceTimeBy(SETTLE_MS)
     }
 
@@ -495,15 +504,15 @@ class ProfileCardEditorShotsTest {
         polishCustomise(
             "p37-background-gradient",
             base.copy(previewDesign = CardDesign.LINKS, previewOverrides = CardOverrides().withBackdrop(CardBackgrounds.GRADIENT, CardBackdrop(from = "#FBD3C4", to = "#F6B6CF", direction = "down"))),
-        ) { tool("Background pattern")(); onNodeWithContentDescription("Gradient").performClick(); mainClock.advanceTimeBy(SETTLE_MS) },
+        ) { tool("Background pattern")(); onAllNodesWithText("Gradient")[0].performSemanticsAction(SemanticsActions.OnClick); mainClock.advanceTimeBy(SETTLE_MS) },
         polishCustomise(
             "p38-background-strength",
             base.copy(previewDesign = CardDesign.BOARD, previewOverrides = CardOverrides(background = "dots", backdrop = CardBackdrop(strength = "bold"))),
-        ) { tool("Background pattern")(); onNodeWithContentDescription("Dots").performClick(); mainClock.advanceTimeBy(SETTLE_MS) },
+        ) { tool("Background pattern")(); onAllNodesWithText("Dots")[0].performSemanticsAction(SemanticsActions.OnClick); mainClock.advanceTimeBy(SETTLE_MS) },
         polishCustomise(
             "p39-background-wallpaper",
             base.copy(previewDesign = CardDesign.LINKS, previewOverrides = CardOverrides().withBackdrop(CardBackgrounds.WALLPAPER, CardBackdrop(dim = "medium", id = "pool"))),
-        ) { tool("Background pattern")(); onNodeWithContentDescription("Wallpaper").performClick(); mainClock.advanceTimeBy(SETTLE_MS) },
+        ) { tool("Background pattern")(); onNodeWithText("Pool").performSemanticsAction(SemanticsActions.OnClick); mainClock.advanceTimeBy(SETTLE_MS) },
     )
 
     @Test
@@ -736,7 +745,7 @@ class ProfileCardEditorShotsTest {
     fun thePaletteToolListsOnlyTheStylesTheOpenDesignSupportsAndAppliesOneOnTap() {
         val applied = mutableListOf<ResolvedCardStyle>()
         editorPanel(base.copy(previewDesign = CardDesign.POSTER), EditorMode.Design, onStyle = { applied += it }) {
-            onNodeWithContentDescription("Ready-made styles").performClick()
+            onNodeWithTag("card_category_colours").performClick()
             waitForIdle()
             for (name in listOf("Espresso", "Midnight", "Wine", "Pine", "Cobalt", "Rust", "Slate", "Plum")) onNodeWithText(name).assertExists()
             for (name in listOf("Forest", "Sage", "Paper", "Purple")) onAllNodesWithText(name).assertCountEquals(0)
@@ -746,21 +755,20 @@ class ProfileCardEditorShotsTest {
     }
 
     @Test
-    fun thePaletteToolLeadsWithOnePaletteTabAndNoDefaultChips() {
+    fun theColoursCategoryShowsItsStylesAndNoDefaultChips() {
         editorPanel(base.copy(previewDesign = CardDesign.BOARD), EditorMode.Design) {
-            onNodeWithContentDescription("Ready-made styles").performClick()
+            onNodeWithTag("card_category_colours").performClick()
             waitForIdle()
-            onAllNodesWithContentDescription("Choose a design").assertCountEquals(1)
-            onAllNodesWithContentDescription("Colours").assertCountEquals(0)
+            onAllNodesWithText("Choose a design").assertCountEquals(0)
             onNodeWithText("Ocean").assertExists()
             onAllNodesWithText("Default").assertCountEquals(0)
         }
     }
 
     @Test
-    fun thePaletteToolNoLongerOffersTheDesignNameButton() {
+    fun theColoursCategoryNoLongerOffersTheDesignNameButton() {
         editorPanel(base.copy(previewDesign = CardDesign.BOARD), EditorMode.Design) {
-            onNodeWithContentDescription("Ready-made styles").performClick()
+            onNodeWithTag("card_category_colours").performClick()
             waitForIdle()
             onAllNodesWithText("Board").assertCountEquals(0)
         }
@@ -769,7 +777,7 @@ class ProfileCardEditorShotsTest {
     @Test
     fun onAWideWindowYourColoursOpenInThePanelBesideTheCard() {
         editorPanel(ownColours, EditorMode.Design, widthDp = 1280, heightDp = 820) {
-            onNodeWithContentDescription("Ready-made styles").performClick()
+            onNodeWithTag("card_category_colours").performClick()
             onNodeWithContentDescription("Pick your own colours").performClick()
             waitForIdle()
             onNodeWithText("Your colours").assertExists()

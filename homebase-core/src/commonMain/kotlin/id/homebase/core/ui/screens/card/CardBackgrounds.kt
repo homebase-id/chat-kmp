@@ -1,19 +1,6 @@
 package id.homebase.core.ui.screens.card
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -23,11 +10,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import id.homebase.resources.MR
 import id.homebase.resources.profile_card_background_blobs
 import id.homebase.resources.profile_card_background_circles
@@ -280,47 +262,3 @@ internal val PHOTO_DIM = mapOf("light" to 0.25f, "medium" to 0.45f, "strong" to 
 
 // The tiles draw patterns in the ink, stronger than the card's accent wash, so the steps read at tile size.
 internal val PATTERN_PREVIEW_ALPHA = mapOf("subtle" to 0.22f, "medium" to 0.42f, "bold" to 0.7f)
-
-@Composable
-internal fun BackgroundTileFrame(
-    selected: Boolean,
-    enabled: Boolean,
-    description: String,
-    onClick: () -> Unit,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    val shape = RoundedCornerShape(12.dp)
-    val ring = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-    val interactions = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .size(width = 56.dp, height = 72.dp)
-            .clip(shape)
-            .border(if (selected) 2.5.dp else 1.dp, ring, shape)
-            .selectable(selected, interactions, LocalIndication.current, enabled, Role.RadioButton, onClick)
-            .semantics { contentDescription = description },
-        content = content,
-    )
-}
-
-@Composable
-internal fun BackgroundTile(
-    id: String,
-    selected: Boolean,
-    enabled: Boolean,
-    ground: Color,
-    ink: Color,
-    description: String,
-    strength: String? = null,
-    badge: @Composable BoxScope.() -> Unit = {},
-    onClick: () -> Unit,
-) = BackgroundTileFrame(selected, enabled, description, onClick) {
-    Canvas(Modifier.fillMaxSize()) {
-        drawRect(ground)
-        when (id) {
-            CardBackgrounds.NONE -> drawLine(ink.copy(alpha = 0.5f), Offset(size.width * 0.2f, size.height * 0.8f), Offset(size.width * 0.8f, size.height * 0.2f), strokeWidth = 3f)
-            else -> backgroundPattern(id, ink.copy(alpha = PATTERN_PREVIEW_ALPHA[strength] ?: 0.22f))
-        }
-    }
-    badge()
-}

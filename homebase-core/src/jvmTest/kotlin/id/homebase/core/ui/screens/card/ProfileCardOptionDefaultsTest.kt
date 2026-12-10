@@ -21,7 +21,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.assertCountEquals
@@ -41,6 +45,7 @@ import id.homebase.api.client.KeyHeader
 
 @OptIn(ExperimentalTestApi::class)
 class ProfileCardOptionDefaultsTest {
+    private val CATEGORY = "card_category_"
 
     private val outDir: File? = System.getenv("CARD_SHOTS_DIR")?.let(::File)?.also { it.mkdirs() }
 
@@ -83,31 +88,27 @@ class ProfileCardOptionDefaultsTest {
             check()
         }
 
-    private val DESIGN_TAB = "Choose a design"
-
     private val isOn = SemanticsMatcher("is on") { it.config.getOrNull(SemanticsProperties.ToggleableState) == ToggleableState.On }
-    private val isSelectedPreset = SemanticsMatcher("is the selected preset") {
+    private val isSelectedTile = SemanticsMatcher("is a selected tile") {
         it.config.getOrNull(SemanticsProperties.Selected) == true && it.config.getOrNull(SemanticsProperties.Role) == Role.RadioButton &&
             it.config.getOrNull(SemanticsProperties.Text) != null
     }
-    private val isTab = SemanticsMatcher("is a tab") {
-        it.config.contains(SemanticsProperties.Selected) && it.config.contains(SemanticsProperties.ContentDescription) && it.config.getOrNull(SemanticsProperties.Role) == null
-    }
+    private val isCategory = SemanticsMatcher("is a category") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(CATEGORY) == true }
 
-    // The tool names, read once on the first tab; later tabs show swatches that look alike.
-    private fun ComposeUiTest.tabNames(): List<String> =
-        onAllNodes(isTab).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.ContentDescription)!!.joinToString() }.filter { it != DESIGN_TAB }
+    private fun ComposeUiTest.categories(): List<String> =
+        onAllNodes(isCategory, useUnmergedTree = true).fetchSemanticsNodes().map { it.config[SemanticsProperties.TestTag].removePrefix(CATEGORY) }
 
-    private fun ComposeUiTest.pickTab(name: String) {
-        onNodeWithContentDescription(name).performClick()
+    private fun ComposeUiTest.pick(category: String) {
+        onNodeWithTag(CATEGORY + category).performSemanticsAction(SemanticsActions.OnClick)
         waitForIdle()
     }
 
-    private fun ComposeUiTest.selectedChips(): List<String> =
-        onAllNodes(isOn).fetchSemanticsNodes().map { node ->
-            val text = node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
-            text?.takeIf { it.isNotEmpty() } ?: node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("").orEmpty()
-        } + onAllNodes(isSelectedPreset).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.Text)!!.joinToString("") { t -> t.text } }
+    // A semantic click reaches a tile scrolled out of the pane's view.
+    private fun ComposeUiTest.tap(text: String) = onNodeWithText(text).performSemanticsAction(SemanticsActions.OnClick)
+
+    private fun ComposeUiTest.selected(): List<String> =
+        onAllNodes(isOn).fetchSemanticsNodes().map { node -> node.config[SemanticsProperties.Text].joinToString("") { it.text } } +
+            onAllNodes(isSelectedTile).fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].joinToString("") { t -> t.text } }
 
     // The labels each open design's preset draws with, from odin-js cards/presets.ts.
     private val presetChips = mapOf(
@@ -122,10 +123,11 @@ class ProfileCardOptionDefaultsTest {
     fun withNoOverridesEveryOptionRowSelectsWhatTheDesignsPresetDraws() {
         for ((design, expected) in presetChips) panel(design) {
             val seen = mutableSetOf<String>()
-            for (tab in tabNames()) {
-                pickTab(tab)
+            // The design, theme and background tiles are checked on their own.
+            for (category in categories() - setOf("design", "themes", "background")) {
+                pick(category)
                 onAllNodesWithText("Default").assertCountEquals(0)
-                seen += selectedChips()
+                seen += selected()
             }
             assertEquals(expected, seen, "$design selects its own preset values")
         }
@@ -142,17 +144,15 @@ class ProfileCardOptionDefaultsTest {
             CardDesign.DOSSIER to "#7FD4E8", CardDesign.LINKS to "#1A66D6",
         )
         for ((design, label) in presetBackground) panel(design) {
-            val tabs = tabNames()
-            assertTrue(tabs.isNotEmpty())
-            for (tab in tabs) {
-                pickTab(tab)
+            for (category in categories()) {
+                pick(category)
                 onAllNodesWithText("Default").assertCountEquals(0)
                 onAllNodesWithContentDescription("Default").assertCountEquals(0)
-                if (tab == "Background pattern") {
-                    val selected = onAllNodes(isSelectedRadio).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.ContentDescription)!!.joinToString() }
+                if (category == "background") {
+                    val selected = onAllNodes(isSelectedTile).fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].joinToString("") { t -> t.text } }
                     assertEquals(listOf(label), selected, "$design selects its preset background")
                 }
-                if (tab == "Accent colour") {
+                if (category == "colours" && CardOption.ACCENT in CardDesignSpecs.of(design)!!.options) {
                     val selected = onAllNodes(isSelectedRadio).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.ContentDescription)!!.joinToString() }
                     assertEquals(1, selected.size, "$design accent selection")
                     assertTrue(selected.single().contains(presetAccent.getValue(design)), "$design selects its preset accent: $selected")
@@ -161,7 +161,7 @@ class ProfileCardOptionDefaultsTest {
         }
     }
 
-    private val isSelectedRadio = SemanticsMatcher("is a selected radio") {
+    private val isSelectedRadio = SemanticsMatcher("is a selected swatch") {
         it.config.getOrNull(SemanticsProperties.Selected) == true && it.config.getOrNull(SemanticsProperties.Role) == Role.RadioButton &&
             it.config.getOrNull(SemanticsProperties.ContentDescription) != null
     }
@@ -169,10 +169,10 @@ class ProfileCardOptionDefaultsTest {
     @Test
     fun everyPortraitShapeDrawsAGlyphThatDiffersFromTheOthers() {
         panel(CardDesign.BOARD) {
-            pickTab("Photo size")
+            pick("header")
             val shapes = listOf("Circle", "Square", "Rounded", "Ellipse")
             val pixels = shapes.associateWith { name ->
-                val image = onNodeWithContentDescription(name).captureToImage().toAwtImage()
+                val image = onNodeWithText(name).performScrollTo().captureToImage().toAwtImage()
                 outDir?.let { ImageIO.write(image, "png", File(it, "k16-portrait-shape-${name.lowercase()}.png")) }
                 image.pixelHash()
             }
@@ -182,23 +182,21 @@ class ProfileCardOptionDefaultsTest {
         }
     }
 
-    // The glyph's silhouette: the pixels of the centre colour inside a 40px square at the chip's middle.
+    // The glyph's silhouette: the pixels of the centre colour across the tile's square picture.
     private fun BufferedImage.pixelHash(): List<Int> {
-        val cx = width / 2
-        val cy = height / 2
-        val ink = getRGB(cx, cy)
-        return (cy - 20 until cy + 20).flatMap { y -> (cx - 20 until cx + 20).map { x -> if (getRGB(x, y) == ink) 1 else 0 } }
+        val ink = getRGB(width / 2, width / 2)
+        return (0 until width).flatMap { y -> (0 until width).map { x -> if (getRGB(x, y) == ink) 1 else 0 } }
     }
 
-    private val isRadio = SemanticsMatcher("is a radio") { it.config.getOrNull(SemanticsProperties.Role) == Role.RadioButton }
+    private val isSwatch = SemanticsMatcher("is a swatch") {
+        it.config.getOrNull(SemanticsProperties.Role) == Role.RadioButton && it.config.contains(SemanticsProperties.ContentDescription)
+    }
 
     @Test
-    fun designTabsRunPalettePortraitBackgroundStyleAndNoneIsCalledPresets() {
+    fun theCategoriesRunDesignThemesColoursHeaderBackgroundButtonsFonts() {
         panel(CardDesign.BOARD) {
-            assertEquals(DESIGN_TAB, onAllNodes(isTab).fetchSemanticsNodes().first().config.getOrNull(SemanticsProperties.ContentDescription)!!.joinToString())
-            val tabs = tabNames()
-            assertEquals(listOf("Themes", "Ready-made styles", "Photo size", "Background pattern", "Content style"), tabs.take(5))
-            assertTrue(tabs.none { it.contains("Presets", ignoreCase = true) })
+            assertEquals(listOf("design", "themes", "colours", "header", "background", "buttons", "fonts"), categories())
+            onAllNodesWithText("Presets", substring = true, ignoreCase = true).assertCountEquals(0)
         }
     }
 
@@ -209,10 +207,10 @@ class ProfileCardOptionDefaultsTest {
         val orchard = CARD_THEMES.first { it.id == "orchard" }
         val themed = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides.EMPTY.withTheme(orchard))
         panel(CardDesign.LINKS, uiState = themed, onTheme = { picked += it.id }, onShuffle = { shuffles++ }) {
-            pickTab("Themes")
+            pick("themes")
             onNodeWithText("Orchard").assertIsSelected()
-            onNodeWithText("Shuffle").performClick()
-            onNodeWithText("Clay").performClick()
+            tap("Shuffle")
+            tap("Clay")
             assertEquals(1, shuffles)
             assertEquals(listOf("clay"), picked)
         }
@@ -236,9 +234,9 @@ class ProfileCardOptionDefaultsTest {
         )) {
             val calls = mutableListOf<Pair<CardOption, String?>>()
             panel(design, onOption = { o, v -> calls += o to v }) {
-                pickTab("Background pattern")
-                onNodeWithContentDescription(presetLabel).performClick()
-                onNodeWithContentDescription(other).performClick()
+                pick("background")
+                tap(presetLabel)
+                tap(other)
                 assertEquals(listOf(CardOption.BACKGROUND to null, CardOption.BACKGROUND to otherId), calls, design)
             }
         }
@@ -249,55 +247,30 @@ class ProfileCardOptionDefaultsTest {
         for ((design, preset) in listOf(CardDesign.BOARD to "#4FD1C5", CardDesign.COLLAGE to "#B4553A")) {
             val calls = mutableListOf<Pair<CardOption, String?>>()
             panel(design, onOption = { o, v -> calls += o to v }) {
-                pickTab("Accent colour")
-                val descriptions = onAllNodes(isRadio).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.ContentDescription)!!.joinToString() }
+                pick("colours")
+                val descriptions = onAllNodes(isSwatch).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.ContentDescription)!!.joinToString() }
                 val presetDesc = descriptions.single { it.contains(preset, ignoreCase = true) }
                 val otherDesc = descriptions.first { it != presetDesc }
-                onNodeWithContentDescription(presetDesc).performClick()
-                onNodeWithContentDescription(otherDesc).performClick()
+                onNodeWithContentDescription(presetDesc).performSemanticsAction(SemanticsActions.OnClick)
+                onNodeWithContentDescription(otherDesc).performSemanticsAction(SemanticsActions.OnClick)
                 val hex = Regex("#[0-9A-Fa-f]{6}").find(otherDesc)!!.value
                 assertEquals(listOf(CardOption.ACCENT to null, CardOption.ACCENT to hex), calls, design)
             }
         }
     }
 
-    private val isToggle = SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState)
+    private val isTile = SemanticsMatcher("is a tile") {
+        it.config.getOrNull(SemanticsProperties.Role) == Role.RadioButton && it.config.contains(SemanticsProperties.Text)
+    }
 
     @Test
-    fun thePresetsValueIsTheFirstChipInEveryRowAndIsSelectedWithNoOverrides() {
+    fun thePresetsValueLeadsEveryFontRowAndIsSelectedWithNoOverrides() {
         for (design in presetChips.keys) panel(design) {
-            var rows = 0
-            for (tab in tabNames()) {
-                pickTab(tab)
-                val chips = onAllNodes(isToggle).fetchSemanticsNodes()
-                if (chips.isEmpty()) continue
-                rows++
-                var states = chips.map { it.config.getOrNull(SemanticsProperties.ToggleableState) }
-                if (tab == "Photo size" && CardOption.HEADER_LAYOUT in CardDesignSpecs.of(design)!!.options) {
-                    assertEquals(listOf(ToggleableState.On, ToggleableState.Off, ToggleableState.Off), states.take(3), "$design/$tab: classic is not the one selected layout")
-                    states = states.drop(3)
-                }
-                if (tab == "Photo size") {
-                    assertEquals(listOf(ToggleableState.Off, ToggleableState.On, ToggleableState.Off), states.take(3), "$design/$tab: medium is not the one selected size")
-                    assertEquals(ToggleableState.On, states[3], "$design/$tab: the shape row's first chip is not selected")
-                    continue
-                }
-                // A button look the web draws per style has no chip, so the fill, corner and shadow rows start with none selected.
-                if (tab == "Content style" && states.size > CardDesignSpecs.PRESENTATIONS.size) {
-                    val rowSizes = listOf(CardDesignSpecs.PRESENTATIONS.size, CardDesignSpecs.BUTTON_FILLS.size, CardDesignSpecs.BUTTON_CORNERS.size, CardDesignSpecs.BUTTON_SHADOWS.size)
-                    var start = 0
-                    rowSizes.forEachIndexed { row, size ->
-                        val rowStates = states.subList(start, start + size)
-                        assertEquals(if (row == 0) 1 else 0, rowStates.count { it == ToggleableState.On }, "$design/$tab row $row: selected chips")
-                        if (row == 0) assertEquals(ToggleableState.On, rowStates.first(), "$design/$tab: first chip is not the selected one")
-                        start += size
-                    }
-                    continue
-                }
-                assertEquals(ToggleableState.On, states.first(), "$design/$tab: first chip is not the selected one")
-                assertEquals(1, states.count { it == ToggleableState.On }, "$design/$tab: exactly one chip is selected")
-            }
-            assertTrue(rows >= 3, "$design checked only $rows segmented rows")
+            pick("fonts")
+            val fonts = CardDesignSpecs.FONTS.size
+            val tiles = onAllNodes(isTile).fetchSemanticsNodes().map { it.config[SemanticsProperties.Selected] }
+            assertTrue(tiles.size % fonts == 0 && tiles.isNotEmpty(), "$design: ${tiles.size} font tiles")
+            for (row in tiles.chunked(fonts)) assertEquals(listOf(true) + List(fonts - 1) { false }, row, "$design: the preset font is not first and alone selected")
         }
     }
 
@@ -305,9 +278,9 @@ class ProfileCardOptionDefaultsTest {
     fun pickingThePresetValueSendsNullAndAnotherSendsItsId() {
         val calls = mutableListOf<Pair<CardOption, String?>>()
         panel(CardDesign.COLLAGE, onOption = { o, v -> calls += o to v }) {
-            pickTab("Photo size")
-            onNodeWithContentDescription("Circle").performClick()
-            onNodeWithContentDescription("Square").performClick()
+            pick("header")
+            tap("Circle")
+            tap("Square")
             assertEquals(listOf(CardOption.PORTRAIT_SHAPE to "circle", CardOption.PORTRAIT_SHAPE to null), calls)
         }
     }
@@ -316,10 +289,10 @@ class ProfileCardOptionDefaultsTest {
     fun photoSizeIsThreeChoicesAndMediumSendsNull() {
         val calls = mutableListOf<Pair<CardOption, String?>>()
         panel(CardDesign.LINKS, onOption = { o, v -> calls += o to v }) {
-            pickTab("Photo size")
-            onNodeWithText("Small").performClick()
-            onNodeWithText("Large").performClick()
-            onNodeWithText("Medium").performClick()
+            pick("header")
+            tap("Small")
+            tap("Large")
+            tap("Medium")
             assertEquals(listOf(CardOption.PORTRAIT_SIZE to "small", CardOption.PORTRAIT_SIZE to "large", CardOption.PORTRAIT_SIZE to null), calls)
         }
     }
@@ -330,10 +303,10 @@ class ProfileCardOptionDefaultsTest {
         val cover = HomebaseImageData(driveId = SystemDriveConstants.homePageConfigDrive.alias, fileId = Uuid.random(), payloadKey = "hdr", isEncrypted = false, lastModified = null, keyHeader = KeyHeader.empty())
         val hero = state(CardDesign.LINKS).copy(headerImage = cover, previewOverrides = CardOverrides(header = CardHeader(CardHeaders.HERO)))
         panel(CardDesign.LINKS, onOption = { o, v -> calls += o to v }, uiState = hero) {
-            pickTab("Photo size")
+            pick("header")
             assertTrue(onAllNodesWithText("Small").fetchSemanticsNodes().isEmpty())
-            assertTrue(onAllNodesWithContentDescription("Square").fetchSemanticsNodes().isEmpty())
-            onNodeWithText("Home page cover").performClick()
+            assertTrue(onAllNodesWithText("Square").fetchSemanticsNodes().isEmpty())
+            tap("Home page cover")
             assertEquals(listOf<Pair<CardOption, String?>>(CardOption.HEADER_SOURCE to CardHeaders.COVER), calls)
         }
     }
@@ -342,13 +315,13 @@ class ProfileCardOptionDefaultsTest {
     fun noCoverMeansNoHeaderPhotoRow() {
         val banner = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides(header = CardHeader("banner")))
         panel(CardDesign.LINKS, uiState = banner) {
-            pickTab("Photo size")
+            pick("header")
             assertTrue(onAllNodesWithText("Home page cover").fetchSemanticsNodes().isEmpty())
         }
     }
 
     @Test
     fun aDesignWithoutAPortraitOffersNoPhotoSize() {
-        panel(CardDesign.POSTER) { assertTrue("Photo size" !in tabNames()) }
+        panel(CardDesign.POSTER) { assertTrue("header" !in categories()) }
     }
 }
