@@ -2,6 +2,8 @@ package id.homebase.core.config
 
 import id.homebase.api.browser.LocalCallbackServer
 import id.homebase.api.client.HttpClientProvider
+import id.homebase.api.client.auth.ApiCredentials
+import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.EccKeySize
@@ -24,6 +26,8 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.io.encoding.Base64
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 
@@ -38,7 +42,8 @@ class MultiAppSignInLiveTest {
     fun oneSignInGivesEachAppItsOwnWorkingToken() = runBlocking<Unit> {
         val identity = OdinId(System.getenv("ALSO_APPS_IDENTITY") ?: return@runBlocking println("ALSO_APPS_IDENTITY not set: skipped"))
         val urlFile = File(checkNotNull(System.getenv("ALSO_APPS_URL_FILE")) { "ALSO_APPS_URL_FILE not set" })
-        val apps = (System.getenv("ALSO_APPS") ?: "${FilesyncProtocol.AppSlug},$LOCATION_APP_SLUG").split(",")
+        // Empty: the request a released app sends, with no other apps.
+        val apps = (System.getenv("ALSO_APPS") ?: "${FilesyncProtocol.AppSlug},$LOCATION_APP_SLUG").split(",").filter { it.isNotBlank() }
 
         val password = SecureByteArray(generateUuidBytes())
         val keyPair = generateEccKeyPair(password, EccKeySize.P384, 1)
@@ -70,7 +75,16 @@ class MultiAppSignInLiveTest {
             val result = YouAuthProvider(http, identity).finalizeAuthentication(
                 identity, keyPair, password, checkNotNull(params["public_key"]), checkNotNull(params["salt"]),
             )
-            println("chat: token ${result.clientAuthToken.length} chars, app key ${result.zkAppKey?.size} bytes")
+            val chat = CredentialsManager().apply {
+                setActiveCredentials(ApiCredentials.create(identity, result.clientAuthToken, SecureByteArray(Base64.decode(result.sharedSecret))))
+            }
+            val chatDrives = SecurityContextProvider(http, chat).readSecurityContext().permissionContext.permissionGroups.flatMap { it.driveGrants.orEmpty() }.size
+            println("chat: token works, app key ${result.zkAppKey?.size} bytes, $chatDrives drive grants")
+            assertTrue(chatDrives > 0, "chat's token reaches no drive")
+            if (apps.isEmpty()) {
+                assertNull(result.apps, "a sign-in naming no other apps got answers for some")
+                return@runBlocking println("no other apps asked, none answered")
+            }
 
             val answers = assertNotNull(result.apps, "the server answered no apps")
             assertEquals(apps, answers.map { it.clientId })
