@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
@@ -256,8 +257,7 @@ private val PHOTO_ROWS_GAP = 16.dp
 private val SIZE_GLYPH_GAP = 6.dp
 private val BLOCK_TILE_SPACING = 6.dp
 private val BLOCK_TILE_CORNER = 12.dp
-// Not words: how white text reads at each dimming.
-private const val DIM_SAMPLE = "Aa"
+private const val DIM_SAMPLE_TEXT = "Aa"
 
 @Composable
 internal fun CardOptionsPanel(
@@ -692,7 +692,6 @@ private fun BackdropTile(
     if (selected) EditBadge()
 }
 
-// A picked tile with settings opens them on a second tap, which the badge says.
 @Composable
 private fun BoxScope.EditBadge() {
     Icon(
@@ -706,13 +705,13 @@ private fun BoxScope.EditBadge() {
 
 @Composable
 private fun PatternStrengths(pattern: String, current: String?, ground: Color, ink: Color, enabled: Boolean, onPick: (String?) -> Unit) {
-    val picked = current ?: CardBackgrounds.STRENGTHS.first()
+    val picked = current ?: CardBackgrounds.DEFAULT_STRENGTH
     CardBackgrounds.STRENGTHS.forEach { strength ->
         BackgroundTile(
             pattern, strength == picked, enabled, ground, ink,
             description = stringResource(strengthLabel(strength)),
             strength = strength,
-        ) { onPick(strength.takeIf { it != CardBackgrounds.STRENGTHS.first() }) }
+        ) { onPick(strength.takeIf { it != CardBackgrounds.DEFAULT_STRENGTH }) }
     }
 }
 
@@ -740,14 +739,14 @@ private fun BackToBackgrounds(enabled: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun ChoiceDivider() {
-    Box(Modifier.padding(horizontal = 6.dp).size(width = 1.dp, height = SWATCH_SIZE).background(MaterialTheme.colorScheme.outlineVariant))
+    VerticalDivider(Modifier.padding(horizontal = 6.dp).height(SWATCH_SIZE), color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
 private fun GradientChoices(current: CardBackdrop, gradients: List<Pair<String, String>>, enabled: Boolean, onPick: (CardBackdrop) -> Unit) {
     val direction = current.direction ?: CardBackgrounds.DEFAULT_DIRECTION
     val pairs = (listOf(current.from!! to current.to!!) + gradients).distinctBy { (f, t) -> f.uppercase() to t.uppercase() }
-    // Directions come first so the picked pair, revealed last, is the one scrolled into view.
+    // Directions first: the picked pair, revealed last, wins the scroll.
     CardBackgrounds.DIRECTIONS.forEach { option ->
         Swatch(
             fill = Color(hexToArgb(current.from)),
@@ -777,7 +776,7 @@ private fun PhotoChoices(current: CardBackdrop, images: Map<String, HomebaseImag
                 fill = Color.Black,
                 selected = source == current.source,
                 enabled = enabled,
-                description = stringResource(if (source == "header") MR.string.profile_card_photo_source_header else MR.string.profile_card_photo_source_photo),
+                description = stringResource(if (source == CardBackgrounds.HEADER) MR.string.profile_card_photo_source_header else MR.string.profile_card_photo_source_photo),
                 onClick = { onPick(current.copy(source = source)) },
             ) { BackdropPreview(CardBackgrounds.PHOTO, current.copy(source = source), images) }
         }
@@ -792,7 +791,7 @@ private fun PhotoChoices(current: CardBackdrop, images: Map<String, HomebaseImag
             onClick = { onPick(current.copy(dim = dim)) },
         ) {
             BackdropPreview(CardBackgrounds.PHOTO, current.copy(dim = dim), images)
-            Text(DIM_SAMPLE, color = Color.White, style = MaterialTheme.typography.labelLarge)
+            Text(DIM_SAMPLE_TEXT, color = Color.White, style = MaterialTheme.typography.labelLarge)
         }
     }
 }

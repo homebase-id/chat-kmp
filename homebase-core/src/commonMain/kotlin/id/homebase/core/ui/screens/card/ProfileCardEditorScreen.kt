@@ -979,8 +979,8 @@ private fun EditorPanel(
     val items = remember(uiState.attributes, uiState.circles, uiState.selectedAudience, uiState.cards) { uiState.contentItems }
     val backdropImages = remember(uiState.attributes, uiState.selectedAudience, uiState.headerImage) {
         listOfNotNull(
-            uiState.attributes.photoFor(uiState.selectedAudience)?.photoImageData()?.let { "photo" to it },
-            uiState.headerImage?.let { "header" to it },
+            uiState.attributes.photoFor(uiState.selectedAudience)?.photoImageData()?.let { CardBackgrounds.PHOTO to it },
+            uiState.headerImage?.let { CardBackgrounds.HEADER to it },
         ).toMap()
     }
     Surface(

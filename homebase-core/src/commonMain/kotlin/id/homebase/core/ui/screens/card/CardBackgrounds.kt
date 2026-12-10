@@ -53,11 +53,13 @@ object CardBackgrounds {
     const val PHOTO = "photo"
     val BACKDROPS = listOf(GRADIENT, PHOTO)
     val DIRECTIONS = listOf("down", "diagonal", "across", "glow")
-    val SOURCES = listOf("photo", "header")
-    val DIMS = listOf("light", "medium", "strong")
+    const val HEADER = "header"
+    val SOURCES = listOf(PHOTO, HEADER)
+    val DIMS get() = PHOTO_DIM.keys.toList()
     const val DEFAULT_DIRECTION = "down"
     const val DEFAULT_DIM = "medium"
-    val STRENGTHS = listOf("subtle", "medium", "bold")
+    val STRENGTHS get() = PATTERN_PREVIEW_ALPHA.keys.toList()
+    const val DEFAULT_STRENGTH = "subtle"
 
     fun isPattern(id: String?): Boolean = id != null && id != NONE && id !in BACKDROPS
     private val SHARED = listOf("dots", "waves", "lines", "rings", "grid", "checker", "zigzag", "confetti", "contours", "halftone", "sparkles")
@@ -236,7 +238,8 @@ internal const val PHOTO_ACCENT = "#7FD4E8"
 internal fun readsOnPhoto(accent: String): Boolean = contrast(Color(hexToArgb(accent)), PHOTO_GROUND) >= READABLE_GRAPHIC
 
 private fun contrast(a: Color, b: Color): Float {
-    val (light, dark) = listOf(a.luminance(), b.luminance()).sortedDescending()
+    val light = maxOf(a.luminance(), b.luminance())
+    val dark = minOf(a.luminance(), b.luminance())
     return (light + 0.05f) / (dark + 0.05f)
 }
 
