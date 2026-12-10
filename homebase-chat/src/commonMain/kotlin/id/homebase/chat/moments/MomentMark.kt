@@ -10,7 +10,7 @@ import kotlin.uuid.Uuid
 data class ConversationMoments(
     /** [momentMediaKey] of every item in the stream. */
     val mediaKeys: Set<Any> = emptySet(),
-    /** My moment messages by the message holding their media: my marks of it, or my own shared moment. */
+    /** My marks by the message they mark; a shared moment carries its photos, so it is never here. */
     val mine: Map<Uuid, List<Uuid>> = emptyMap(),
 )
 
@@ -25,8 +25,8 @@ internal fun conversationMoments(
     mine = moments
         .filter { !it.isDeleted && it.isFromActiveUser(self) }
         .mapNotNull { moment ->
-            val descriptor = (moment.messageContent as? MessageContent.Moment)?.descriptor ?: return@mapNotNull null
-            (descriptor.target ?: moment.id) to moment.id
+            val target = (moment.messageContent as? MessageContent.Moment)?.descriptor?.target ?: return@mapNotNull null
+            target to moment.id
         }
         .groupBy({ it.first }, { it.second }),
 )

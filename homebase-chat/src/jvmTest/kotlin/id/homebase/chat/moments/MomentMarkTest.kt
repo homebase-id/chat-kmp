@@ -108,15 +108,14 @@ class MomentMarkTest {
     }
 
     @Test
-    fun someoneElsesMomentMessage_offersNothing_myOwnOffersRemove() {
-        val theirs = shared(anna)
-        assertNull(entry(theirs))
+    fun aSharedMomentMessage_offersNothing_evenMyOwn() {
+        assertNull(entry(shared(anna)))
         val mine = shared(me)
-        assertEquals(MomentMenuEntry.Remove(listOf(mine.id)), entry(mine, mine = listOf(mine.id)))
+        assertNull(entry(mine, mine = conversationMoments(listOf(mine), emptyList(), me).mine[mine.id]))
     }
 
     @Test
-    fun myMoments_areMyUndeletedMarksByTarget_andMyOwnSharedMoments() {
+    fun myMoments_areOnlyMyUndeletedMarks_byTarget() {
         val target = photos()
         val myMark = mark(me, target, listOf("chat_web0"))
         val myOtherMark = mark(null, target, listOf("chat_web1"))
@@ -130,7 +129,7 @@ class MomentMarkTest {
         )
 
         assertEquals(
-            mapOf(target.id to listOf(myMark.id, myOtherMark.id), myShare.id to listOf(myShare.id)),
+            mapOf(target.id to listOf(myMark.id, myOtherMark.id)),
             moments.mine,
         )
     }

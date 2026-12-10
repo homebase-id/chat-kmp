@@ -52,7 +52,7 @@ fun MessageItem(
     onCopyText: (String) -> Unit = {},
     savedStickerSourceIds: Set<Uuid> = emptySet(),
     momentsInChat: Boolean = false,
-    /** My moment messages holding this message's media. */
+    /** My marks of this message. */
     myMoments: List<Uuid>? = null,
     momentBusy: Boolean = false,
 ) {

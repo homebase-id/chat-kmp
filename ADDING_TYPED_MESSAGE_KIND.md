@@ -608,10 +608,11 @@ with a moment entry, decided by `momentMenuEntry` (`moments/MomentMark.kt`):
 - **"Mark as moment"** on a message with moment media (`momentMedia()`: photos and videos, never
   stickers) that is sent, not deleted, and not someone else's moment message. Long-pressed on one
   item of a multi-item message, it marks that item; anywhere else, the whole set.
-- **"Remove from moments"** instead, when the message is one of mine in the stream: an own mark
-  targets it, or it is my own shared moment. It deletes those moment messages for everyone through
-  the ordinary message delete. Removing someone else's mark, the owner's remove and hiding a moment
-  for oneself are part of the delete rules, not this menu.
+- **"Remove from moments"** instead, when an own mark targets the message. It deletes my mark
+  messages (metadata only) for everyone through the ordinary message delete; the marked message
+  stays. A shared moment gets no entry: deleting it would delete its photos. Unsharing it, removing
+  someone else's mark, the owner's remove and hiding a moment for oneself are part of the delete
+  rules, not this menu.
 - **No duplicates.** Items already in the chat's stream (same source hash, else same message and
   payload key, `momentMediaKey`) are left out of the mark. With none left, nothing is sent and a
   snackbar says it's already a moment.
@@ -619,7 +620,7 @@ with a moment entry, decided by `momentMenuEntry` (`moments/MomentMark.kt`):
   second start is ignored. Success says so in a snackbar, since the status line can be far from
   the message; a failure names the step and passes the server's reason on (UI_BEHAVIORS.md).
 
-`ConversationMoments` (my moments by the message holding the media, and the stream's media keys)
+`ConversationMoments` (my marks by the message they mark, and the stream's media keys)
 is read from the database when the conversation opens and again whenever a moment in the loaded
 window changes.
 
