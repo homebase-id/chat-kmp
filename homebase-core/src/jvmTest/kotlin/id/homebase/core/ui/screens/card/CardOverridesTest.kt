@@ -121,6 +121,9 @@ class CardOverridesTest {
         CardOption.SOCIALS_STYLE -> "socials"
         CardOption.BLOCK_ORDER -> "blocks[].kind"
         CardOption.BLOCK_STYLE -> "blocks[].presentation"
+        CardOption.BUTTON_FILL -> "buttons.fill"
+        CardOption.BUTTON_CORNERS -> "buttons.corners"
+        CardOption.BUTTON_SHADOW -> "buttons.shadow"
     }
 
     private fun resolves(descriptor: SerialDescriptor, path: String): Boolean {
@@ -307,5 +310,31 @@ class CardOverridesTest {
         val swapped = pale.with(CardOption.COLOURS, dark.ground).with(CardOption.ACCENT, accent).prunedFor(CardDesign.LINKS).backdrop!!
         assertTrue(swapped.from != "#FBD3C4" && swapped.direction == "glow")
         assertTrue(gradientsReadableWith(androidx.compose.ui.graphics.Color.White, androidx.compose.ui.graphics.Color(0xFF2E6FB5)).isEmpty())
+    }
+
+    @Test
+    fun buttonsAreValidatedPerPartAndEditedOnePartAtATime() {
+        fun read(json: String) = CardOverrides.fromJson(Json.parseToJsonElement(json).jsonObject).buttons
+        assertEquals(CardButtons("glass", "pill", "hard"), read("""{"buttons":{"fill":"glass","corners":"pill","shadow":"hard"}}"""))
+        assertEquals(CardButtons(corners = "square"), read("""{"buttons":{"fill":"neon","corners":"square","shadow":3}}"""))
+        assertNull(read("""{"buttons":{"fill":"neon"}}"""))
+        assertNull(read("""{"buttons":"pill"}"""))
+
+        val pill = CardOverrides.EMPTY.with(CardOption.BUTTON_CORNERS, "pill")
+        assertEquals(CardButtons(corners = "pill"), pill.buttons)
+        assertEquals("pill", pill.valueOf(CardOption.BUTTON_CORNERS))
+        assertEquals(CardButtons(fill = "outline", corners = "pill"), pill.with(CardOption.BUTTON_FILL, "outline").buttons)
+        assertNull(pill.with(CardOption.BUTTON_CORNERS, null).buttons)
+    }
+
+    @Test
+    fun everyDesignKeepsItsButtonsAndTheLabelPresentation() {
+        val styled = CardOverrides(buttons = CardButtons("outline", "slight", "soft"))
+        for (design in CardDesign.all) assertEquals(styled.buttons, styled.prunedFor(design).buttons, design)
+        assertTrue("label" in CardDesignSpecs.PRESENTATIONS)
+        assertTrue(CardDesignSpecs.BUTTON_PRESENTATIONS.all { it in CardDesignSpecs.PRESENTATIONS })
+        // The panel draws the corner chips in the fill row, so a design offers all three parts or none.
+        val parts = setOf(CardOption.BUTTON_FILL, CardOption.BUTTON_CORNERS, CardOption.BUTTON_SHADOW)
+        for (design in CardDesign.all) assertTrue(parts.map { CardDesignSpecs.of(design)!!.options.contains(it) }.toSet().size == 1, design)
     }
 }

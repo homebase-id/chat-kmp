@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Texture
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Tune
@@ -155,7 +156,10 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
@@ -210,6 +214,18 @@ import id.homebase.resources.profile_card_presentation_bare
 import id.homebase.resources.profile_card_presentation_boxed
 import id.homebase.resources.profile_card_presentation_row
 import id.homebase.resources.profile_card_presentation_button
+import id.homebase.resources.profile_card_presentation_label
+import id.homebase.resources.profile_card_button_fill_solid
+import id.homebase.resources.profile_card_button_fill_glass
+import id.homebase.resources.profile_card_button_fill_outline
+import id.homebase.resources.profile_card_button_corners_square
+import id.homebase.resources.profile_card_button_corners_slight
+import id.homebase.resources.profile_card_button_corners_rounded
+import id.homebase.resources.profile_card_button_corners_pill
+import id.homebase.resources.profile_card_button_shadow_none
+import id.homebase.resources.profile_card_button_shadow_soft
+import id.homebase.resources.profile_card_button_shadow_strong
+import id.homebase.resources.profile_card_button_shadow_hard
 import id.homebase.resources.profile_card_option_display_font
 import id.homebase.resources.profile_card_option_drag
 import id.homebase.resources.profile_card_option_move_down
@@ -258,6 +274,13 @@ private val TOOLBAR_SIDE_INSET = 0.dp
 private val SWATCH_ROW_INSET = OPTION_SIDE_INSET - 4.dp
 private const val REVEAL_MARGIN = 0.6f
 private val PHOTO_ROWS_GAP = 16.dp
+// Three rows of chips only fit the phone panel this close together.
+private val STYLE_ROWS_GAP = 8.dp
+private val BUTTON_GLYPH_WIDTH = 26.dp
+private val BUTTON_GLYPH_HEIGHT = 14.dp
+private val BUTTON_GROUPS_GAP = 8.dp
+// Seven glyph chips only fit one 393dp row this tight.
+private val GLYPH_CHIP_PADDING = 8.dp
 private val SIZE_GLYPH_GAP = 6.dp
 private val BLOCK_TILE_SPACING = 6.dp
 private val BLOCK_TILE_CORNER = 12.dp
@@ -319,9 +342,14 @@ internal fun CardOptionsPanel(
             // The picked tool names itself in the group below, so the control stands alone here.
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
+                val rowsScroll = rememberScrollState()
                 if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, modifier = Modifier.fillMaxSize())
                 else if (group.isEmpty()) CardStyleRow(styles, overrides, design, enabled, onStyle, custom = custom, onCustom = { pickingColours = true })
-                else Column(verticalArrangement = Arrangement.spacedBy(PHOTO_ROWS_GAP)) {
+                // Large text can outgrow the panel with the button rows shown; they scroll rather than squash.
+                else Column(
+                    modifier = Modifier.fadingEdges(rowsScroll, vertical = true).verticalScroll(rowsScroll),
+                    verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
+                ) {
                     for (option in group) OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop)
                 }
             }
@@ -395,6 +423,44 @@ private fun OptionControl(
             onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
         ) { style ->
             SegmentLabel(stringResource(presentationLabel(style.orEmpty())))
+        }
+        CardOption.BUTTON_FILL -> if (showsButtons(design, overrides)) {
+            ScrollableChoiceRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = OPTION_SIDE_INSET,
+                horizontalArrangement = Arrangement.spacedBy(BUTTON_GROUPS_GAP, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlyphGroup(
+                    values = CardDesignSpecs.BUTTON_FILLS,
+                    selected = overrides.valueOf(option),
+                    enabled = enabled,
+                    chipHeight = chipHeight,
+                    description = { stringResource(buttonFillLabel(it)) },
+                    onSelect = { onOption(option, it.takeUnless { v -> v == overrides.valueOf(option) }) },
+                ) { ButtonGlyph(it) }
+                GlyphGroup(
+                    values = CardDesignSpecs.BUTTON_CORNERS,
+                    selected = overrides.valueOf(CardOption.BUTTON_CORNERS),
+                    enabled = enabled,
+                    chipHeight = chipHeight,
+                    description = { stringResource(buttonCornersLabel(it)) },
+                    onSelect = { onOption(CardOption.BUTTON_CORNERS, it.takeUnless { v -> v == overrides.valueOf(CardOption.BUTTON_CORNERS) }) },
+                ) { CornerGlyph(it) }
+            }
+        }
+        CardOption.BUTTON_CORNERS -> Unit
+        CardOption.BUTTON_SHADOW -> if (showsButtons(design, overrides)) {
+            val selected = overrides.valueOf(option)
+            val colors = MaterialTheme.colorScheme
+            SegmentedChoices(
+                values = CardDesignSpecs.BUTTON_SHADOWS,
+                selected = selected,
+                enabled = enabled,
+                chipHeight = chipHeight,
+                description = { stringResource(buttonShadowLabel(it.orEmpty())) },
+                onSelect = { onOption(option, it.takeUnless { v -> v == selected }) },
+            ) { shadow -> ShadowGlyph(shadow.orEmpty(), face = if (shadow == selected && enabled) colors.primary else colors.surfaceContainerHighest) }
         }
         CardOption.SOCIALS_STYLE -> SegmentedChoices(
             values = CardDesignSpecs.presetFirst(design, option, CardDesignSpecs.SOCIALS_STYLES),
@@ -565,25 +631,147 @@ private fun SegmentedChoices(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             values.forEachIndexed { index, value ->
-                val label = description?.invoke(value)
-                ToggleButton(
+                ChoiceToggle(
                     checked = value == selected,
-                    onCheckedChange = { onSelect(value) },
                     enabled = enabled,
                     shapes = if (connected) connectedButtonShapes(index, values.size) else LOOSE_CHOICE_SHAPES,
-                    colors = ToggleButtonDefaults.colors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    modifier = Modifier
-                        .revealWhenSelected(value == selected)
-                        .widthIn(min = segmentWidth)
-                        .height(chipHeight)
-                        .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
+                    minWidth = segmentWidth,
+                    chipHeight = chipHeight,
+                    description = description?.invoke(value),
+                    onClick = { onSelect(value) },
                 ) { content(value) }
             }
         }
+    }
+}
+
+@Composable
+private fun ChoiceToggle(
+    checked: Boolean,
+    enabled: Boolean,
+    shapes: ToggleButtonShapes,
+    minWidth: Dp,
+    chipHeight: Dp,
+    description: String?,
+    onClick: () -> Unit,
+    horizontalPadding: Dp = 12.dp,
+    content: @Composable RowScope.() -> Unit,
+) {
+    ToggleButton(
+        checked = checked,
+        onCheckedChange = { onClick() },
+        enabled = enabled,
+        shapes = shapes,
+        colors = ToggleButtonDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        contentPadding = PaddingValues(horizontal = horizontalPadding),
+        modifier = Modifier
+            .revealWhenSelected(checked)
+            .widthIn(min = minWidth)
+            .height(chipHeight)
+            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
+        content = content,
+    )
+}
+
+@Composable
+private fun GlyphGroup(
+    values: List<String>,
+    selected: String?,
+    enabled: Boolean,
+    chipHeight: Dp,
+    description: @Composable (String) -> String,
+    onSelect: (String) -> Unit,
+    glyph: @Composable (String) -> Unit,
+) {
+    Row(
+        modifier = Modifier.selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+        values.forEachIndexed { index, value ->
+            ChoiceToggle(
+                checked = value == selected,
+                enabled = enabled,
+                shapes = connectedButtonShapes(index, values.size),
+                minWidth = 0.dp,
+                chipHeight = chipHeight,
+                description = description(value),
+                onClick = { onSelect(value) },
+                horizontalPadding = GLYPH_CHIP_PADDING,
+            ) { glyph(value) }
+        }
+    }
+}
+
+private fun showsButtons(design: String, overrides: CardOverrides): Boolean =
+    CardDesignSpecs.selectedValue(design, CardOption.BLOCK_STYLE, overrides.valueOf(CardOption.BLOCK_STYLE)) in CardDesignSpecs.BUTTON_PRESENTATIONS
+
+@Composable
+private fun ButtonGlyph(fill: String) {
+    val color = LocalContentColor.current
+    Canvas(modifier = Modifier.size(BUTTON_GLYPH_WIDTH, BUTTON_GLYPH_HEIGHT)) {
+        val radius = CornerRadius(size.height / 2)
+        val stroke = Stroke(1.5.dp.toPx())
+        when (fill) {
+            "glass" -> {
+                drawRoundRect(color.copy(alpha = 0.3f), cornerRadius = radius)
+                drawRoundRect(color.copy(alpha = 0.6f), cornerRadius = radius, style = Stroke(1.dp.toPx()))
+            }
+            "outline" -> drawRoundRect(color, cornerRadius = radius, style = stroke, topLeft = Offset(stroke.width / 2, stroke.width / 2), size = Size(size.width - stroke.width, size.height - stroke.width))
+            else -> drawRoundRect(color, cornerRadius = radius)
+        }
+    }
+}
+
+@Composable
+private fun CornerGlyph(corners: String) {
+    val color = LocalContentColor.current
+    Canvas(modifier = Modifier.size(GLYPH_SIZE)) {
+        val width = 2.dp.toPx()
+        val inset = width / 2 + size.minDimension * 0.15f
+        val extent = size.minDimension - inset
+        val radius = (extent - inset) * when (corners) {
+            "square" -> 0f
+            "slight" -> 0.3f
+            "rounded" -> 0.6f
+            else -> 1f
+        }
+        val path = Path().apply {
+            moveTo(inset, extent)
+            lineTo(inset, inset + radius)
+            if (radius > 0f) arcTo(Rect(inset, inset, inset + radius * 2, inset + radius * 2), 180f, 90f, false)
+            lineTo(extent, inset)
+        }
+        drawPath(path, color, style = Stroke(width, cap = StrokeCap.Round))
+    }
+}
+
+// [face] is the chip's own colour, so only the shadow outside the button shows.
+@Composable
+private fun ShadowGlyph(shadow: String, face: Color) {
+    val color = LocalContentColor.current
+    Canvas(modifier = Modifier.size(BUTTON_GLYPH_WIDTH, BUTTON_GLYPH_HEIGHT + 4.dp)) {
+        val body = Size(size.width - 4.dp.toPx(), BUTTON_GLYPH_HEIGHT.toPx() - 2.dp.toPx())
+        val radius = CornerRadius(4.dp.toPx())
+        val origin = Offset(1.dp.toPx(), 1.dp.toPx())
+        fun blur(steps: Int, drop: Float) = repeat(steps) { i ->
+            val spread = (i + 1) * 1.dp.toPx()
+            drawRoundRect(
+                color.copy(alpha = 0.5f / steps),
+                topLeft = origin + Offset(-spread / 2, drop - spread / 2 + spread),
+                size = Size(body.width + spread, body.height + spread),
+                cornerRadius = CornerRadius(radius.x + spread),
+            )
+        }
+        when (shadow) {
+            "soft" -> blur(2, 0.5.dp.toPx())
+            "strong" -> blur(4, 1.5.dp.toPx())
+            "hard" -> drawRoundRect(color, topLeft = origin + Offset(2.5.dp.toPx(), 2.5.dp.toPx()), size = body, cornerRadius = radius)
+        }
+        drawRoundRect(face, topLeft = origin, size = body, cornerRadius = radius)
+        drawRoundRect(color, topLeft = origin, size = body, cornerRadius = radius, style = Stroke(1.5.dp.toPx()))
     }
 }
 
@@ -1085,7 +1273,7 @@ private val PALETTE_TOOL = PanelTool("presets", Icons.Outlined.Palette, MR.strin
 private val TAB_GROUPS = listOf(
     listOf(CardOption.PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE),
     listOf(CardOption.BACKGROUND),
-    listOf(CardOption.BLOCK_STYLE),
+    listOf(CardOption.BLOCK_STYLE, CardOption.BUTTON_FILL, CardOption.BUTTON_CORNERS, CardOption.BUTTON_SHADOW),
 )
 
 private fun optionLabel(option: CardOption): StringResource = when (option) {
@@ -1098,7 +1286,7 @@ private fun optionLabel(option: CardOption): StringResource = when (option) {
     CardOption.PORTRAIT_SIZE -> MR.string.profile_card_option_portrait_size
     CardOption.SOCIALS_STYLE -> MR.string.profile_card_option_socials_style
     CardOption.BLOCK_ORDER -> MR.string.profile_card_option_block_order
-    CardOption.BLOCK_STYLE -> MR.string.profile_card_option_block_style
+    CardOption.BLOCK_STYLE, CardOption.BUTTON_FILL, CardOption.BUTTON_CORNERS, CardOption.BUTTON_SHADOW -> MR.string.profile_card_option_block_style
 }
 
 private fun toolLabel(option: CardOption): StringResource = when (option) {
@@ -1111,7 +1299,7 @@ private fun toolLabel(option: CardOption): StringResource = when (option) {
     CardOption.PORTRAIT_SIZE -> MR.string.profile_card_tool_photo
     CardOption.SOCIALS_STYLE -> MR.string.profile_card_tool_socials
     CardOption.BLOCK_ORDER -> MR.string.profile_card_tool_order
-    CardOption.BLOCK_STYLE -> MR.string.profile_card_tool_style
+    CardOption.BLOCK_STYLE, CardOption.BUTTON_FILL, CardOption.BUTTON_CORNERS, CardOption.BUTTON_SHADOW -> MR.string.profile_card_tool_style
 }
 
 private fun optionIcon(option: CardOption): ImageVector = when (option) {
@@ -1123,7 +1311,7 @@ private fun optionIcon(option: CardOption): ImageVector = when (option) {
     CardOption.PORTRAIT_SHAPE, CardOption.PORTRAIT_SIZE -> Icons.Outlined.AccountCircle
     CardOption.SOCIALS_STYLE -> Icons.Outlined.AlternateEmail
     CardOption.BLOCK_ORDER -> Icons.Outlined.ViewAgenda
-    CardOption.BLOCK_STYLE -> Icons.Outlined.Style
+    CardOption.BLOCK_STYLE, CardOption.BUTTON_FILL, CardOption.BUTTON_CORNERS, CardOption.BUTTON_SHADOW -> Icons.Outlined.Style
 }
 
 private fun fontLabel(font: String): StringResource = when (font) {
@@ -1160,7 +1348,28 @@ private fun presentationLabel(style: String): StringResource = when (style) {
     "boxed" -> MR.string.profile_card_presentation_boxed
     "row" -> MR.string.profile_card_presentation_row
     "button" -> MR.string.profile_card_presentation_button
+    "label" -> MR.string.profile_card_presentation_label
     else -> MR.string.profile_card_presentation_bare
+}
+
+private fun buttonFillLabel(fill: String): StringResource = when (fill) {
+    "glass" -> MR.string.profile_card_button_fill_glass
+    "outline" -> MR.string.profile_card_button_fill_outline
+    else -> MR.string.profile_card_button_fill_solid
+}
+
+private fun buttonCornersLabel(corners: String): StringResource = when (corners) {
+    "square" -> MR.string.profile_card_button_corners_square
+    "slight" -> MR.string.profile_card_button_corners_slight
+    "rounded" -> MR.string.profile_card_button_corners_rounded
+    else -> MR.string.profile_card_button_corners_pill
+}
+
+private fun buttonShadowLabel(shadow: String): StringResource = when (shadow) {
+    "soft" -> MR.string.profile_card_button_shadow_soft
+    "strong" -> MR.string.profile_card_button_shadow_strong
+    "hard" -> MR.string.profile_card_button_shadow_hard
+    else -> MR.string.profile_card_button_shadow_none
 }
 
 private fun blockLabel(kind: String): StringResource = when (kind) {

@@ -37,6 +37,7 @@ class CardDesignMatrixGoldenTest {
         portraits = listOf(CardPortrait("photo", "rounded", ring = 2.0, shadow = "soft", tilt = 5.0, tape = true, mono = true, size = "large")),
         blocks = listOf(CardBlock("posts", "row"), CardBlock("links", "button"), CardBlock("chat", "boxed")),
         socials = "handles",
+        buttons = CardButtons(fill = "glass", corners = "pill", shadow = "hard"),
     )
 
     private val designs = CardDesign.all
@@ -140,6 +141,10 @@ class CardDesignMatrixGoldenTest {
             put("portraitSizes", buildJsonArray { CardDesignSpecs.PORTRAIT_SIZES.forEach { add(JsonPrimitive(it)) } })
             put("socialsStyles", buildJsonArray { CardDesignSpecs.SOCIALS_STYLES.forEach { add(JsonPrimitive(it)) } })
             put("blockKinds", buildJsonArray { CardDesignSpecs.BLOCK_KINDS.forEach { add(JsonPrimitive(it)) } })
+            put("presentations", buildJsonArray { CardDesignSpecs.PRESENTATIONS.forEach { add(JsonPrimitive(it)) } })
+            put("buttonFills", buildJsonArray { CardDesignSpecs.BUTTON_FILLS.forEach { add(JsonPrimitive(it)) } })
+            put("buttonCorners", buildJsonArray { CardDesignSpecs.BUTTON_CORNERS.forEach { add(JsonPrimitive(it)) } })
+            put("buttonShadows", buildJsonArray { CardDesignSpecs.BUTTON_SHADOWS.forEach { add(JsonPrimitive(it)) } })
             put("audienceTemplates", buildJsonObject {
                 fun template(audience: CardAudience) = cardTemplateFor(audience)!!.let {
                     buildJsonObject {

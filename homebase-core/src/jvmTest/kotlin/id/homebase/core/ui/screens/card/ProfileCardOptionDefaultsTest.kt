@@ -249,6 +249,18 @@ class ProfileCardOptionDefaultsTest {
                     assertEquals(ToggleableState.On, states[3], "$design/$tab: the shape row's first chip is not selected")
                     continue
                 }
+                // A button look the web draws per style has no chip, so the fill, corner and shadow rows start with none selected.
+                if (tab == "Content style" && states.size > CardDesignSpecs.PRESENTATIONS.size) {
+                    val rowSizes = listOf(CardDesignSpecs.PRESENTATIONS.size, CardDesignSpecs.BUTTON_FILLS.size, CardDesignSpecs.BUTTON_CORNERS.size, CardDesignSpecs.BUTTON_SHADOWS.size)
+                    var start = 0
+                    rowSizes.forEachIndexed { row, size ->
+                        val rowStates = states.subList(start, start + size)
+                        assertEquals(if (row == 0) 1 else 0, rowStates.count { it == ToggleableState.On }, "$design/$tab row $row: selected chips")
+                        if (row == 0) assertEquals(ToggleableState.On, rowStates.first(), "$design/$tab: first chip is not the selected one")
+                        start += size
+                    }
+                    continue
+                }
                 assertEquals(ToggleableState.On, states.first(), "$design/$tab: first chip is not the selected one")
                 assertEquals(1, states.count { it == ToggleableState.On }, "$design/$tab: exactly one chip is selected")
             }
