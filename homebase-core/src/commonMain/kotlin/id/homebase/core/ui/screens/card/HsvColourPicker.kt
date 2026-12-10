@@ -78,11 +78,11 @@ private val THUMB_RADIUS = 12.dp
 private const val KEY_STEP = 0.02f
 private val ARROWS = mapOf(Key.DirectionLeft to (-1 to 0), Key.DirectionRight to (1 to 0), Key.DirectionDown to (0 to -1), Key.DirectionUp to (0 to 1))
 
-// Holds the HSV being dragged, since a grey, white or black hex has no hue or saturation to come back from.
+// Holds the HSV being dragged, since a grey, white or black hex has no hue to come back from, even once Poster darkens it.
 @Composable
 internal fun HsvColourPicker(hex: String, enabled: Boolean, onHex: (String) -> Unit, modifier: Modifier = Modifier) {
     var held by remember { mutableStateOf(Hsv.of(hex)) }
-    val hsv = if (held.toHex().equals(hex, ignoreCase = true)) held else Hsv.of(hex)
+    val hsv = if (held.toHex().equals(hex, ignoreCase = true)) held else Hsv.of(hex).let { if (it.saturation == 0f) it.copy(hue = held.hue) else it }
     val set = { next: Hsv ->
         held = next
         onHex(next.toHex())

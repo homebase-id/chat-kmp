@@ -40,9 +40,9 @@ class HsvColourPickerTest {
 
     private val outDir: File? = System.getenv("CARD_SHOTS_DIR")?.let(::File)?.also { it.mkdirs() }
 
-    private fun picker(start: String, check: ComposeUiTest.(() -> String) -> Unit) = runDesktopComposeUiTest(800, 800) {
+    private fun picker(start: String, store: (String) -> String = { it }, check: ComposeUiTest.(() -> String) -> Unit) = runDesktopComposeUiTest(800, 800) {
         var hex by mutableStateOf(start)
-        setContent { HsvColourPicker(hex, enabled = true, onHex = { hex = it }, modifier = Modifier.width(320.dp)) }
+        setContent { HsvColourPicker(hex, enabled = true, onHex = { hex = store(it) }, modifier = Modifier.width(320.dp)) }
         check { hex }
     }
 
@@ -64,6 +64,18 @@ class HsvColourPickerTest {
         square.performMouseInput { click(bottomLeft) }
         waitForIdle()
         assertEquals(0f, Hsv.of(hex()).saturation, "no hue left in ${hex()}")
+        square.performMouseInput { click(topRight) }
+        waitForIdle()
+        val hue = Hsv.of(hex()).hue
+        assertTrue(hue in 210f..220f, "kept the blue hue, got $hue")
+    }
+
+    @Test
+    fun aHueSurvivesAGreyTheCardStoresDarker() = picker("#1A66D6", store = { if (Hsv.of(it).saturation == 0f) "#333333" else it }) { hex ->
+        val square = onNodeWithContentDescription("Saturation and brightness")
+        square.performMouseInput { click(topLeft) }
+        waitForIdle()
+        assertEquals("#333333", hex())
         square.performMouseInput { click(topRight) }
         waitForIdle()
         val hue = Hsv.of(hex()).hue
