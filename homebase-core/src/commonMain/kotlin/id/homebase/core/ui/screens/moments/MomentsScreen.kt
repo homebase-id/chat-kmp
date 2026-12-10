@@ -47,6 +47,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.PhotoAlbum
@@ -122,6 +123,7 @@ import id.homebase.core.moments.MomentsAlbumZoom
 import id.homebase.core.moments.MomentsViewMode
 import id.homebase.core.moments.services.MomentFeedItem
 import id.homebase.core.moments.services.MomentSource
+import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.moments.services.MomentsVideoSession
 import id.homebase.core.ui.screens.moments.widget.MomentDatePill
 import id.homebase.core.ui.screens.moments.widget.MomentInlineVideoTile
@@ -154,6 +156,7 @@ import id.homebase.resources.moments_view_reels
 import id.homebase.resources.moments_view_timeline
 import id.homebase.resources.moments_welcome
 import id.homebase.resources.upload_failed_action_delete
+import id.homebase.resources.menu_back
 import id.homebase.resources.upload_failed_action_dismiss
 import id.homebase.resources.upload_failed_sheet_body
 import id.homebase.resources.upload_failed_sheet_title
@@ -187,6 +190,8 @@ fun MomentsScreen(
      * navigating.
      */
     onOpenMoment: (momentId: String, payloadKey: String?) -> Unit = { _, _ -> },
+    title: String? = null,
+    onNavigateBack: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -245,7 +250,10 @@ fun MomentsScreen(
         onAddReaction = viewModel::addReaction,
         onDeleteFailedMoment = viewModel::deleteFailedMoment,
         onDismissUpload = viewModel::dismissUpload,
-        detailPane = { momentId -> MomentDetailPaneHost(momentId) },
+        momentsSource = viewModel.momentsSource,
+        title = title,
+        onNavigateBack = onNavigateBack,
+        detailPane = { momentId -> MomentDetailPaneHost(momentId, viewModel.momentsSource) },
     )
 }
 
@@ -261,8 +269,11 @@ internal fun MomentsAdaptiveContent(
     onAddReaction: (Uuid, String) -> Unit,
     onDeleteFailedMoment: (Uuid) -> Unit,
     onDismissUpload: (Uuid) -> Unit,
+    momentsSource: MomentsSource,
     detailPane: @Composable (Uuid) -> Unit,
     onFeedPaneWidthChange: (Dp) -> Unit = {},
+    title: String? = null,
+    onNavigateBack: (() -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     // Follows the stored width, and leads it during a drag so the store is written once per gesture.
@@ -309,6 +320,9 @@ internal fun MomentsAdaptiveContent(
                 onAddReaction = onAddReaction,
                 onDeleteFailedMoment = onDeleteFailedMoment,
                 onDismissUpload = onDismissUpload,
+                momentsSource = momentsSource,
+                title = title,
+                onNavigateBack = onNavigateBack,
                 listState = listState,
                 selectedMomentId = if (showPane) effectiveSelectedId else null,
                 commentsSheetOnTap = !showPane,
@@ -392,11 +406,11 @@ internal fun MomentsAdaptiveContent(
  * so clicking through moments does not accumulate view models.
  */
 @Composable
-private fun MomentDetailPaneHost(momentId: Uuid) {
+private fun MomentDetailPaneHost(momentId: Uuid, momentsSource: MomentsSource) {
     DisposableViewModelStoreOwner {
         val detailVm: MomentDetailViewModel = koinViewModel(
             key = "moment-detail-pane-$momentId",
-        ) { parametersOf(momentId, null) }
+        ) { parametersOf(momentId, null, momentsSource) }
         MomentDetailPane(
             viewModel = detailVm,
             onNavigateBack = null,
@@ -428,6 +442,9 @@ private fun CompactMomentsLayout(
     onAddReaction: (Uuid, String) -> Unit,
     onDeleteFailedMoment: (Uuid) -> Unit,
     onDismissUpload: (Uuid) -> Unit,
+    momentsSource: MomentsSource,
+    title: String?,
+    onNavigateBack: (() -> Unit)?,
     listState: LazyListState,
     selectedMomentId: Uuid?,
     commentsSheetOnTap: Boolean,
@@ -450,6 +467,8 @@ private fun CompactMomentsLayout(
                 onProfileClick = onProfileClick,
                 wide = wide,
                 onCreateMoment = if (createInTopBar) onCreateMoment else null,
+                title = title,
+                onNavigateBack = onNavigateBack,
                 modifier = Modifier.padding(horizontal = columnInset),
             )
         },
@@ -505,6 +524,7 @@ private fun CompactMomentsLayout(
                         listState = listState,
                         onDeleteFailedMoment = onDeleteFailedMoment,
                         onDismissUpload = onDismissUpload,
+                        momentsSource = momentsSource,
                         modifier = columnModifier,
                     ) }
                     MomentsViewMode.Album -> FeedColumn { columnModifier -> MomentsAlbumGrid(
@@ -519,6 +539,7 @@ private fun CompactMomentsLayout(
                     ) }
                     MomentsViewMode.Reels -> MomentsReelsView(
                         moments = moments,
+                        momentsSource = momentsSource,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -554,6 +575,7 @@ private fun MomentsFeedList(
     capMediaHeight: Boolean = false,
     onDeleteFailedMoment: (Uuid) -> Unit = {},
     onDismissUpload: (Uuid) -> Unit = {},
+    momentsSource: MomentsSource,
     listState: LazyListState,
     modifier: Modifier = Modifier,
 ) {
@@ -730,6 +752,7 @@ private fun MomentsFeedList(
         MomentCommentsSheetHost(
             momentId = sheetMomentId,
             sheetState = commentsSheetState,
+            momentsSource = momentsSource,
             onDismiss = { commentsMomentId = null },
         )
     }
@@ -741,6 +764,7 @@ private fun MomentsFeedList(
     if (reactorsMomentId != null) {
         MomentReactionsSheetHost(
             momentId = reactorsMomentId,
+            momentsSource = momentsSource,
             onDismiss = { reactionsMomentId = null },
         )
     }
@@ -761,12 +785,13 @@ private fun MomentsFeedList(
 private fun MomentCommentsSheetHost(
     momentId: Uuid,
     sheetState: SheetState,
+    momentsSource: MomentsSource,
     onDismiss: () -> Unit,
 ) {
     DisposableViewModelStoreOwner {
         val detailVm: MomentDetailViewModel = koinViewModel(
             key = "moment-comments-sheet-$momentId",
-        ) { parametersOf(momentId, null) }
+        ) { parametersOf(momentId, null, momentsSource) }
         val uiState by detailVm.uiState.collectAsStateWithLifecycle()
         // Deleting the moment from the sheet's description menu does an
         // optimistic local remove, so the feed card vanishes on its own. There's
@@ -889,12 +914,13 @@ private fun MomentCommentsMediaBand(
 @Composable
 private fun MomentReactionsSheetHost(
     momentId: Uuid,
+    momentsSource: MomentsSource,
     onDismiss: () -> Unit,
 ) {
     DisposableViewModelStoreOwner {
         val detailVm: MomentDetailViewModel = koinViewModel(
             key = "moment-reactions-sheet-$momentId",
-        ) { parametersOf(momentId, null) }
+        ) { parametersOf(momentId, null, momentsSource) }
         val uiState by detailVm.uiState.collectAsStateWithLifecycle()
         LaunchedEffect(momentId) {
             detailVm.onAction(MomentDetailUiAction.OpenReactionsSheet)
@@ -1528,10 +1554,22 @@ private fun MomentsTopAppBar(
     onProfileClick: () -> Unit,
     wide: Boolean,
     onCreateMoment: (() -> Unit)?,
+    title: String?,
+    onNavigateBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     TopAppBar(
         modifier = modifier,
+        navigationIcon = {
+            if (onNavigateBack != null) {
+                IconButton(onClick = onNavigateBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(MR.string.menu_back),
+                    )
+                }
+            }
+        },
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1563,7 +1601,7 @@ private fun MomentsTopAppBar(
                 }
                 if (!wide || ownerSession != null) Spacer(modifier = Modifier.width(16.dp))
                 Text(
-                    text = stringResource(MR.string.moments_label),
+                    text = title ?: stringResource(MR.string.moments_label),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,

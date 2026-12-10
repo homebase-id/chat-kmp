@@ -21,17 +21,15 @@ import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.toChatDeliveryStatus
 import id.homebase.chat.services.toErrorDetailRes
-import id.homebase.core.moments.services.MomentActionService
-import id.homebase.core.moments.services.MomentCommentsService
 import id.homebase.core.moments.services.MomentFeedItem
 import id.homebase.core.moments.services.MomentGroup
 import id.homebase.core.moments.services.MomentGroupService
 import id.homebase.core.moments.services.MomentSource
-import id.homebase.core.moments.services.MomentsFeedService
 import id.homebase.core.moments.services.MomentsPostSenderService
 import id.homebase.core.moments.services.MomentsRecipientId
 import id.homebase.core.moments.services.MomentsRecipientLookupService
 import id.homebase.core.moments.services.MomentsRecipientsSnapshot
+import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.settings.UserPreferences
 import id.homebase.core.util.AlbumSaveResult
 import id.homebase.core.util.AlbumSaver
@@ -57,26 +55,24 @@ private const val TAG = "MomentDetailViewModel"
 
 /**
  * Resolves a single moment by id from the live feed flow. We deliberately
- * source from [MomentsFeedService] rather than re-querying the DB:
+ * source from [MomentsSource.feed] rather than re-querying the DB:
  *  - The user lands here from the feed, where the moment is already in
  *    memory — no extra read needed for the happy path.
  *  - When new sync batches arrive (e.g. a description edit replays from
- *    another device), [MomentsFeedService] re-emits and the detail screen
+ *    another device), the source re-emits and the detail screen
  *    re-renders automatically.
  *  - On cold start before the feed has loaded, `moment` stays null and the
  *    screen shows a loading state until the feed populates.
  *
- * Comments stream from [MomentCommentsService.commentsFor] for the same
+ * Comments stream from [MomentsSource.commentsFor] for the same
  * `momentId` — the service handles cold-load + live event-bus updates so the
  * VM just merges the snapshot into uiState.
  */
 class MomentDetailViewModel(
     private val momentId: Uuid,
     private val initialPayloadKey: String?,
-    feedService: MomentsFeedService,
-    private val commentsService: MomentCommentsService,
+    private val momentsSource: MomentsSource,
     private val postSender: MomentsPostSenderService,
-    private val actionService: MomentActionService,
     private val credentialsManager: CredentialsManager,
     private val userPreferences: UserPreferences,
     momentGroupService: MomentGroupService,
@@ -181,7 +177,7 @@ class MomentDetailViewModel(
      * state.
      */
     private val momentWithSharedWith: kotlinx.coroutines.flow.Flow<MomentWithSharedWith> = combine(
-        feedService.feed,
+        momentsSource.feed,
         momentGroupService.groups,
         conversationStream.conversations,
         contactService.contacts,
@@ -198,7 +194,7 @@ class MomentDetailViewModel(
     val uiState: StateFlow<MomentDetailUiState> = combine(
         momentWithSharedWith,
         _overlay,
-        commentsService.commentsFor(momentId),
+        momentsSource.commentsFor(momentId),
         _screenLocal,
         _selfOdinId,
     ) { momentBundle, overlay, comments, local, self ->
@@ -644,7 +640,7 @@ class MomentDetailViewModel(
         _screenLocal.update { it.copy(isReactionsLoading = true) }
         viewModelScope.launch {
             try {
-                val raw = actionService.getReactionsForMoment(momentId)
+                val raw = momentsSource.getReactionsForMoment(momentId)
                 val resolved = raw.map { entry ->
                     val displayName = contactService.resolveByOdinId(entry.odinId).name
                         .takeIf { it.isNotBlank() }
@@ -812,7 +808,7 @@ class MomentDetailViewModel(
     private fun toggleMomentReaction(emoji: String) {
         viewModelScope.launch {
             try {
-                actionService.toggleReactionOnMoment(momentId, emoji)
+                momentsSource.toggleReactionOnMoment(momentId, emoji)
             } catch (t: Throwable) {
                 Logger.e(throwable = t, tag = TAG) {
                     "toggleReactionOnMoment failed: ${t.message}"
@@ -825,7 +821,7 @@ class MomentDetailViewModel(
     private fun toggleCommentReaction(commentId: Uuid, emoji: String) {
         viewModelScope.launch {
             try {
-                actionService.toggleReactionOnComment(commentId, emoji)
+                momentsSource.toggleReactionOnComment(commentId, emoji)
             } catch (t: Throwable) {
                 Logger.e(throwable = t, tag = TAG) {
                     "toggleReactionOnComment failed: ${t.message}"
@@ -956,7 +952,7 @@ class MomentDetailViewModel(
         }
         viewModelScope.launch {
             try {
-                actionService.deleteComment(commentId, deleteForEveryone = forEveryone)
+                momentsSource.deleteComment(commentId, deleteForEveryone = forEveryone)
             } catch (t: Throwable) {
                 Logger.e(throwable = t, tag = TAG) { "deleteComment failed: ${t.message}" }
                 _events.tryEmit(MomentDetailUiEvent.CommentDeleteFailed(t.message))
@@ -977,7 +973,7 @@ class MomentDetailViewModel(
         _screenLocal.update { it.copy(isDeletingMoment = true, showDeleteDialog = false) }
         viewModelScope.launch {
             try {
-                actionService.deleteMoment(momentId, deleteForEveryone = forEveryone)
+                momentsSource.deleteMoment(momentId, deleteForEveryone = forEveryone)
                 // Optimistic delete already removed the moment from the feed;
                 // surface the event so the screen pops back to the feed
                 // without waiting for a follow-up state read.

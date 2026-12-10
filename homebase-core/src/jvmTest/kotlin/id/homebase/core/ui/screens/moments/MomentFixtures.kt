@@ -3,7 +3,12 @@ package id.homebase.core.ui.screens.moments
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.OdinId
+import id.homebase.core.moments.services.MomentCommentItem
 import id.homebase.core.moments.services.MomentFeedItem
+import id.homebase.core.moments.services.MomentsCapabilities
+import id.homebase.core.moments.services.MomentsSource
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.uuid.Uuid
 
 internal fun testMoment(
@@ -30,3 +35,16 @@ internal fun testMoment(
     versionTag = null,
     ownReactions = emptyList(),
 )
+
+internal class FakeMomentsSource(moments: List<MomentFeedItem> = emptyList()) : MomentsSource {
+    override val feed = MutableStateFlow(moments)
+    override val isLoaded = MutableStateFlow(true)
+    override val capabilities = MomentsCapabilities(canCreate = false, canEditAudience = false, showsProfileHeader = false)
+    override fun commentsFor(momentId: Uuid): StateFlow<List<MomentCommentItem>> = MutableStateFlow(emptyList())
+    override suspend fun getReactionsForMoment(momentId: Uuid) = emptyList<id.homebase.core.widget.EmojiReaction>()
+    override suspend fun toggleReactionOnMoment(momentId: Uuid, emoji: String) = error("not used")
+    override suspend fun toggleReactionOnComment(commentId: Uuid, emoji: String) = error("not used")
+    override suspend fun deleteMoment(momentId: Uuid, deleteForEveryone: Boolean) = Unit
+    override suspend fun deleteComment(commentId: Uuid, deleteForEveryone: Boolean) = Unit
+    override suspend fun markViewed(newestReceivedCreatedMs: Long) = Unit
+}

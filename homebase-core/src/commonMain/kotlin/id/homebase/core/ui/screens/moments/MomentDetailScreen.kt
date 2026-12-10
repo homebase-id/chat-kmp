@@ -132,7 +132,8 @@ import id.homebase.core.moments.MomentsPreferences
 import id.homebase.core.moments.MomentsViewMode
 import id.homebase.core.moments.services.MomentCommentItem
 import id.homebase.core.moments.services.MomentFeedItem
-import id.homebase.core.moments.services.MomentsFeedService
+import id.homebase.core.moments.services.MomentsDriveSource
+import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.moments.services.MomentsVideoSession
 import id.homebase.core.settings.rememberEnterSendsMessage
 import id.homebase.common.widget.ImageInfoOverlay
@@ -257,7 +258,7 @@ private const val MOMENT_DEEPLINK_SYNC_TIMEOUT_MS = 8_000L
  * fully-featured [MomentDetailPane] with its own [MomentDetailViewModel] —
  * comments, reactions, full-screen overlays, etc. all work per moment.
  *
- * Source list: [MomentsFeedService.feed], the same flow the feed list
+ * Source list: [MomentsSource.feed], the same flow the feed list
  * subscribes to. No load-more here — the service keeps every moment for the
  * active drive in memory, so the pager surfaces exactly what's already
  * loaded.
@@ -282,11 +283,11 @@ fun MomentDetailPager(
     initialMomentId: Uuid,
     initialPayloadKey: String?,
     openCommentsInitially: Boolean = false,
+    momentsSource: MomentsSource = koinInject<MomentsDriveSource>(),
     onNavigateBack: () -> Unit,
 ) {
-    val feedService = koinInject<MomentsFeedService>()
     val momentsPreferences = koinInject<MomentsPreferences>()
-    val feed by feedService.feed.collectAsStateWithLifecycle()
+    val feed by momentsSource.feed.collectAsStateWithLifecycle()
     val viewMode by momentsPreferences.viewMode.collectAsStateWithLifecycle()
 
     // The service emits its own canonical (userDate) order, but the feed
@@ -341,6 +342,7 @@ fun MomentDetailPager(
         initialMomentId = initialMomentId,
         initialPayloadKey = initialPayloadKey,
         openCommentsInitially = openCommentsInitially,
+        momentsSource = momentsSource,
         onNavigateBack = onNavigateBack,
     )
 }
@@ -360,6 +362,7 @@ private fun MomentDetailLoadedPager(
     // Only the initial page honours this — see [openCommentsInitially] on
     // [MomentDetailPane]. Defaults false so Reels never auto-opens comments.
     openCommentsInitially: Boolean = false,
+    momentsSource: MomentsSource,
     // Nullable so the embedded Reels view mode ([MomentsReelsView]) can run the
     // same pager with no back target — the per-page pane suppresses its back
     // arrow when this is null.
@@ -448,6 +451,7 @@ private fun MomentDetailLoadedPager(
             parametersOf(
                 pageMomentId,
                 if (isInitialPage) initialPayloadKey else null,
+                momentsSource,
             )
         }
         // Only the settled page drives autoplay. `currentPage` flips
@@ -483,6 +487,7 @@ private fun MomentDetailLoadedPager(
 @Composable
 fun MomentsReelsView(
     moments: List<MomentFeedItem>,
+    momentsSource: MomentsSource,
     modifier: Modifier = Modifier,
 ) {
     val newest = moments.firstOrNull() ?: return
@@ -491,6 +496,7 @@ fun MomentsReelsView(
             feed = moments,
             initialMomentId = newest.id,
             initialPayloadKey = null,
+            momentsSource = momentsSource,
             onNavigateBack = null,
         )
     }

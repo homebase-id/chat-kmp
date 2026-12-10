@@ -15,10 +15,9 @@ import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.moments.MomentsAlbumZoom
 import id.homebase.core.moments.MomentsPreferences
 import id.homebase.core.moments.MomentsViewMode
-import id.homebase.core.moments.services.MomentActionService
 import id.homebase.core.moments.services.MomentFeedItem
-import id.homebase.core.moments.services.MomentsFeedService
 import id.homebase.core.moments.services.MomentsPostSenderService
+import id.homebase.core.moments.services.MomentsSource
 import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +32,7 @@ import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
 /**
- * Thin wrapper over [MomentsFeedService] for the feed screen. The service is a
+ * Thin wrapper over a [MomentsSource] for the feed screen. The tab's service is a
  * singleton started by `AppModule.onPostAuthenticated`, so the VM only
  * subscribes — no start() call here.
  *
@@ -41,23 +40,22 @@ import kotlin.uuid.Uuid
  * to render the chat-style header (avatar with status indicators).
  */
 class MomentsFeedViewModel(
-    private val feedService: MomentsFeedService,
+    val momentsSource: MomentsSource,
     ownerSessionRepository: OwnerSessionRepository,
     authConnectionCoordinator: AuthConnectionCoordinator,
     eventBus: EventBus,
     postSender: MomentsPostSenderService,
     private val optimisticWriter: OptimisticWriter,
-    private val actionService: MomentActionService,
     private val momentsPreferences: MomentsPreferences,
 ) : ViewModel() {
 
     // Seeded from the service's snapshot so a re-entry never shows a first frame with no moments.
     private val _uiState = MutableStateFlow(
         MomentsFeedUiState(
-            moments = sortedFor(feedService.feed.value, momentsPreferences.viewMode.value),
+            moments = sortedFor(momentsSource.feed.value, momentsPreferences.viewMode.value),
             viewMode = momentsPreferences.viewMode.value,
             feedPaneWidth = momentsPreferences.feedPaneWidthDp.value?.dp,
-            isLoading = !feedService.isLoaded.value,
+            isLoading = !momentsSource.isLoaded.value,
         )
     )
     val uiState: StateFlow<MomentsFeedUiState> = _uiState.asStateFlow()
@@ -106,7 +104,7 @@ class MomentsFeedViewModel(
     fun addReaction(momentId: Uuid, emoji: String) {
         viewModelScope.launch {
             try {
-                actionService.toggleReactionOnMoment(momentId, emoji)
+                momentsSource.toggleReactionOnMoment(momentId, emoji)
             } catch (t: Throwable) {
                 Logger.e(throwable = t, tag = TAG) {
                     "addReaction failed for moment=$momentId emoji=$emoji: ${t.message}"
@@ -140,7 +138,7 @@ class MomentsFeedViewModel(
     fun markFeedViewed(newestReceivedCreatedMs: Long) {
         viewModelScope.launch {
             try {
-                feedService.markViewed(newestReceivedCreatedMs)
+                momentsSource.markViewed(newestReceivedCreatedMs)
             } catch (t: Throwable) {
                 Logger.e(throwable = t, tag = TAG) {
                     "markFeedViewed failed for watermark=$newestReceivedCreatedMs: ${t.message}"
@@ -180,7 +178,7 @@ class MomentsFeedViewModel(
         viewModelScope.launch {
             var lastSize = -1
             var lastNewestId: String? = null
-            combine(feedService.feed, momentsPreferences.viewMode, feedService.isLoaded) { list, mode, loaded ->
+            combine(momentsSource.feed, momentsPreferences.viewMode, momentsSource.isLoaded) { list, mode, loaded ->
                 Triple(list, mode, loaded)
             }.collect { (list, mode, loaded) ->
                 val sorted = sortedFor(list, mode)
