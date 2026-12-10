@@ -8,7 +8,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
-import id.homebase.api.image.ImageFormat
 import id.homebase.api.image.ImageUtils
 import id.homebase.api.image.toImageBitmap
 import id.homebase.imageeditor.core.Bounds
@@ -19,6 +18,7 @@ import id.homebase.imageeditor.core.draw.BrushType
 import id.homebase.imageeditor.core.draw.DrawingModel
 import id.homebase.imageeditor.core.draw.Stroke
 import id.homebase.imageeditor.core.io.CropPreprocessor
+import id.homebase.imageeditor.core.io.CropPreprocessorResult
 import id.homebase.imageeditor.core.io.DrawFinalizer
 import id.homebase.imageeditor.ui.widget.colorForPosition
 import kotlinx.coroutines.Dispatchers
@@ -83,8 +83,7 @@ class DrawEditorViewModel(
 
     val drawingModel: DrawingModel = DrawingModel()
 
-    private var originalBytes: ByteArray? = null
-    private var natural: Size? = null
+    private var prepared: CropPreprocessorResult? = null
     private var visibleViewportPx: RectF = RectF()
     private val viewLocal: Matrix2D = Matrix2D()
     private val bitmapProjection: Matrix2D = Matrix2D()
@@ -102,14 +101,13 @@ class DrawEditorViewModel(
                 _uiState.update { it.copy(isLoading = false, errorMessageKey = "draw_error_load") }
                 return@launch
             }
-            originalBytes = bytes
             val prep = withContext(Dispatchers.Default) { CropPreprocessor.prepare(bytes) }
             if (prep == null) {
                 _uiState.update { it.copy(isLoading = false, errorMessageKey = "draw_error_load") }
                 return@launch
             }
+            prepared = prep
             previewBitmap = prep.previewBytes.toImageBitmap()
-            natural = prep.naturalSize
 
             // Kick off a blurred copy of the preview in the background; the
             // overlay falls back to a gray placeholder while it's loading.
@@ -300,18 +298,16 @@ class DrawEditorViewModel(
     // -------- Save --------
 
     private fun save() {
-        val bytes = originalBytes ?: return
-        val nat = natural ?: return
+        val prep = prepared ?: return
         _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.Default) {
                     DrawFinalizer.finalize(
-                        originalBytes = bytes,
-                        naturalSize = nat,
+                        originalBytes = prep.originalBytes,
+                        naturalSize = prep.naturalSize,
                         model = drawingModel,
-                        outputFormat = ImageFormat.JPEG,
-                        quality = 90,
+                        transparent = prep.hasTransparency(),
                     )
                 }
                 resultBus.postResult(requestId, result)
