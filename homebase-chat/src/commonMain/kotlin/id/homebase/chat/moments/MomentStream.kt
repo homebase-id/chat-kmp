@@ -28,7 +28,26 @@ import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 /** What the open chat knows of its moments: the facts its menus decide on, and its strip (null: no moments). */
-data class MomentsInChat(val moments: ConversationMoments, val strip: MomentsStrip?)
+data class MomentsInChat(
+    val moments: ConversationMoments,
+    val strip: MomentsStrip?,
+    val thumbnails: Map<Uuid, MomentThumbnail> = emptyMap(),
+)
+
+/** The image a moment's status line shows: the first item the stream resolved it to, on the message holding it. */
+data class MomentThumbnail(val source: MessageUiModel, val payload: PayloadDescriptor)
+
+const val MaxMomentLineThumbnails = 3
+
+/** By moment message id; a moment the stream leaves out (retracted, its target gone, hidden) has none. */
+fun momentThumbnails(stream: List<ChatMoment>): Map<Uuid, MomentThumbnail> =
+    stream.mapNotNull { moment ->
+        moment.payloads.firstOrNull()?.let { moment.momentMessageId to MomentThumbnail(moment.source, it) }
+    }.toMap()
+
+/** A status line's images for its [messageIds] (oldest first), newest first. */
+fun momentLineThumbnails(messageIds: List<Uuid>, thumbnails: Map<Uuid, MomentThumbnail>): List<MomentThumbnail> =
+    messageIds.asReversed().mapNotNull(thumbnails::get).take(MaxMomentLineThumbnails)
 
 /** One moment in a conversation's stream, resolved to the media it shows. */
 data class ChatMoment(
@@ -71,7 +90,7 @@ class MomentStream(
             conversationMoments(conversationId, all, targets, self) to myStream(all, targets, self)
         }
         return combine(reads, conversations.momentsSeenUpToFlow(conversationId)) { (moments, mine), seenUpTo ->
-            MomentsInChat(moments, momentsStrip(mine, seenUpTo, self))
+            MomentsInChat(moments, momentsStrip(mine, seenUpTo, self), momentThumbnails(mine))
         }
     }
 
