@@ -455,14 +455,10 @@ internal class AttachmentHandler(
                     "cropped_image",
                     fileSuffixFromBytes(action.croppedBytes),
                 )
-                val newFile = AttachmentPendingFile.FileImage(
-                    id = action.attachmentId,
-                    file = id.homebase.core.clipboard.platformFileFromPath(tempPath),
-                )
                 val overlay = messagesUiState.value.fullScreenOverlay
                 if (overlay !is FullScreenOverlay.AttachmentData) return@launch
                 val newAttachments = overlay.attachments.map { existing ->
-                    if (existing.attachmentId == action.attachmentId) newFile else existing
+                    if (existing.attachmentId == action.attachmentId) existing.editedTo(tempPath) else existing
                 }
                 messagesUiState.update {
                     it.copy(fullScreenOverlay = overlay.copy(attachments = newAttachments))
@@ -473,6 +469,16 @@ internal class AttachmentHandler(
             }
         }
     }
+
+    private fun AttachmentPendingFile.editedTo(tempPath: String) = AttachmentPendingFile.FileImage(
+        id = attachmentId,
+        file = platformFileFromPath(tempPath),
+        forceSticker = when (this) {
+            is AttachmentPendingFile.FileImage -> forceSticker
+            is AttachmentPendingFile.Gallery -> forceSticker
+            else -> false
+        },
+    )
 
     /* Draw on attachment — same shape as crop, different result bus. */
     fun handleRequestDrawAttachment(action: ConversationListUiAction.RequestDrawAttachment) {
@@ -523,14 +529,10 @@ internal class AttachmentHandler(
                     "painted_image",
                     fileSuffixFromBytes(action.paintedBytes),
                 )
-                val newFile = AttachmentPendingFile.FileImage(
-                    id = action.attachmentId,
-                    file = id.homebase.core.clipboard.platformFileFromPath(tempPath),
-                )
                 val overlay = messagesUiState.value.fullScreenOverlay
                 if (overlay !is FullScreenOverlay.AttachmentData) return@launch
                 val newAttachments = overlay.attachments.map { existing ->
-                    if (existing.attachmentId == action.attachmentId) newFile else existing
+                    if (existing.attachmentId == action.attachmentId) existing.editedTo(tempPath) else existing
                 }
                 messagesUiState.update {
                     it.copy(fullScreenOverlay = overlay.copy(attachments = newAttachments))
