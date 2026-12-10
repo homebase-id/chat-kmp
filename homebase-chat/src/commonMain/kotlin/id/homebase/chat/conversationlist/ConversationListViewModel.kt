@@ -98,6 +98,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
+import id.homebase.chat.moments.ConversationMoments
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -111,6 +112,9 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -155,7 +159,7 @@ enum class ConversationLoadTrigger {
     Unknown,
 }
 
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ConversationListViewModel(
     private val reportingUrlProvider: ReportingUrlProvider,
     private val conversationStream: ConversationStream,
@@ -564,6 +568,19 @@ class ConversationListViewModel(
         addCloseable(stickerPermissionViewModel)
         viewModelScope.launch {
             developerPreferences.momentsInChatEnabled.collect { on -> _messagesUiState.update { it.copy(momentsInChat = on) } }
+        }
+        viewModelScope.launch {
+            combine(_uiState.map { it.selectedConversationId }, developerPreferences.momentsInChatEnabled) { id, on ->
+                id.takeIf { on }
+            }
+                .distinctUntilChanged()
+                .flatMapLatest { id ->
+                    flow {
+                        emit(ConversationMoments())
+                        if (id != null) emitAll(momentStream.conversationMomentsFlow(id, credentialsManager.getActiveDomain()))
+                    }
+                }
+                .collect { moments -> _messagesUiState.update { it.copy(moments = moments) } }
         }
         // This view model lives as long as the Chats tab: follow the setting, which Settings → Apps → Chats also writes.
         viewModelScope.launch {
@@ -1537,8 +1554,7 @@ class ConversationListViewModel(
             is ConversationListUiAction.OpenReplyTarget -> messageActionsHandler.handleOpenReplyTarget(action)
             is ConversationListUiAction.OpenMoment -> Unit
             is ConversationListUiAction.MarkMoment -> momentMarkHandler.mark(action.message, action.payloadKeys)
-            is ConversationListUiAction.RemoveMoment ->
-                momentMarkHandler.remove(action.messageId, action.conversationId, action.momentMessageIds)
+            is ConversationListUiAction.RemoveMoment -> momentMarkHandler.unmark(action.message)
 
             ConversationListUiAction.DismissEventDetailFromReply -> messageActionsHandler.handleDismissEventDetailFromReply()
 
@@ -2164,11 +2180,6 @@ class ConversationListViewModel(
 
                         is ChatMessagesData.Messages -> {
                             val exitedAt = exitedAtFor(conversationId)
-                            momentMarkHandler.onWindow(
-                                conversationId,
-                                messageState.window.messages,
-                                developerPreferences.momentsInChatEnabled.value,
-                            )
 
                             val window = messageState.window
                             val windowMessages = window.messages

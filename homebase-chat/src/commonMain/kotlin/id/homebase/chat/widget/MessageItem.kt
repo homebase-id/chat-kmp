@@ -52,8 +52,7 @@ fun MessageItem(
     onCopyText: (String) -> Unit = {},
     savedStickerSourceIds: Set<Uuid> = emptySet(),
     momentsInChat: Boolean = false,
-    /** My marks of this message. */
-    myMoments: List<Uuid>? = null,
+    markedByMe: Boolean = false,
     momentBusy: Boolean = false,
 ) {
     val odinId: OdinId? = try {
@@ -192,15 +191,14 @@ fun MessageItem(
             )
         }
     } else null
-    val momentEntry = momentMenuEntry(message, momentsInChat, myMoments, momentBusy)
+    val momentEntry = momentMenuEntry(message, momentsInChat, markedByMe, momentBusy)
     val momentActions = momentEntry?.let { entry ->
         remember(message, entry) {
             MomentMenuActions(isMarked = entry is MomentMenuEntry.Remove) { pressedKey ->
                 onUiAction(
                     when (entry) {
                         MomentMenuEntry.Mark -> ConversationListUiAction.MarkMoment(message, message.momentKeysFor(pressedKey))
-                        is MomentMenuEntry.Remove ->
-                            ConversationListUiAction.RemoveMoment(message.id, message.conversationId, entry.momentMessageIds)
+                        MomentMenuEntry.Remove -> ConversationListUiAction.RemoveMoment(message)
                     }
                 )
             }

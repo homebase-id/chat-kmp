@@ -33,18 +33,17 @@ internal fun conversationMoments(
 
 sealed interface MomentMenuEntry {
     data object Mark : MomentMenuEntry
-    data class Remove(val momentMessageIds: List<Uuid>) : MomentMenuEntry
+    data object Remove : MomentMenuEntry
 }
 
-/** [myMoments] is [ConversationMoments.mine] for [message]. */
 internal fun momentMenuEntry(
     message: MessageUiModel,
     momentsInChat: Boolean,
-    myMoments: List<Uuid>?,
+    markedByMe: Boolean,
     busy: Boolean,
 ): MomentMenuEntry? {
     if (!momentsInChat || busy || message.isDeleted || message.isPendingSend || message.isFailedSend) return null
-    if (!myMoments.isNullOrEmpty()) return MomentMenuEntry.Remove(myMoments)
+    if (markedByMe) return MomentMenuEntry.Remove
     if (message.dataType == ChatProtocol.ChatMomentMessageDataType) return null
     return MomentMenuEntry.Mark.takeIf { message.momentMedia().isNotEmpty() }
 }

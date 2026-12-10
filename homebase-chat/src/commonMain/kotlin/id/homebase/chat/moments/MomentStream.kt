@@ -4,7 +4,16 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.MessageUiModel
+import co.touchlab.kermit.Logger
 import id.homebase.chat.services.ChatMessageStream
+import id.homebase.chat.services.ChatMessagesData
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.convo.ConversationParticipantLookup
@@ -25,6 +34,7 @@ data class ChatMoment(
 )
 
 /** Every moment in a conversation, read from the local database. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class MomentStream(
     private val chatMessageStream: ChatMessageStream,
     private val conversations: ConversationParticipantLookup,
@@ -32,6 +42,26 @@ class MomentStream(
 
     /** Newest first; see [resolveMoments]. */
     suspend fun momentsIn(conversationId: Uuid): List<ChatMoment> = load(conversationId).second
+
+    /** Reread whenever a moment in the conversation's loaded window changes; a failed read is logged and skipped. */
+    fun conversationMomentsFlow(conversationId: Uuid, self: OdinId?): Flow<ConversationMoments> =
+        chatMessageStream.observeMessages(conversationId)
+            .filterIsInstance<ChatMessagesData.Messages>()
+            .map { data ->
+                data.window.messages
+                    .filter { it.dataType == ChatProtocol.ChatMomentMessageDataType }
+                    .map { WindowMoment(it.id, it.isDeleted, it.isPendingSend) }
+            }
+            .distinctUntilChanged()
+            .transformLatest {
+                try {
+                    emit(conversationMoments(conversationId, self))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(tag = "MomentStream", throwable = e) { "Couldn't read the moments of $conversationId" }
+                }
+            }
 
     suspend fun conversationMoments(conversationId: Uuid, self: OdinId?): ConversationMoments {
         val (moments, resolved) = load(conversationId)
@@ -59,6 +89,8 @@ class MomentStream(
         val visible = moments.filterNot { it.isHiddenByExit(exitedAt) }
         return visible to resolveMoments(visible, targets.filterValues { !it.isHiddenByExit(exitedAt) })
     }
+
+    private data class WindowMoment(val id: Uuid, val isDeleted: Boolean, val isPendingSend: Boolean)
 
     private companion object {
         const val TARGET_CHUNK = 500

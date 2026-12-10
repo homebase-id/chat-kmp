@@ -242,7 +242,7 @@ fun ConversationMenu(
     }
 }
 
-/** The moment entry of a message's menu; [onClick] gets the gallery item the menu was opened on, if any. */
+/** [onClick] gets the gallery item the menu was opened on, if any. */
 class MomentMenuActions(
     val isMarked: Boolean,
     val onClick: (pressedKey: String?) -> Unit,
@@ -299,7 +299,8 @@ internal fun ReceivedMessagePopup(
     onCopy: () -> Unit,
     onCopyImage: (() -> Unit)? = null,
     stickerActions: StickerMenuActions? = null,
-    momentActions: MomentMenuActions? = null,
+    momentMarked: Boolean? = null,
+    onMoment: () -> Unit = {},
     onDelete: () -> Unit,
     onTogglePin: () -> Unit,
     onBlock: () -> Unit,
@@ -308,7 +309,8 @@ internal fun ReceivedMessagePopup(
     val policy = message.actionPolicy
     // The menu body is remembered, so the targeted gallery image must be read through this.
     val currentCopyImage by rememberUpdatedState(onCopyImage)
-    val currentMomentActions by rememberUpdatedState(momentActions)
+    val currentMomentMarked by rememberUpdatedState(momentMarked)
+    val currentOnMoment by rememberUpdatedState(onMoment)
     val actionMenu = remember(policy, onBattle, message.isPinned, stickerActions?.isSaved) {
         movableContentOf<Unit> {
             Surface(
@@ -322,9 +324,7 @@ internal fun ReceivedMessagePopup(
                 Column(
                     modifier = Modifier.width(IntrinsicSize.Max)
                 ) {
-                    currentMomentActions?.let { moment ->
-                        MomentMenuItem(moment.isMarked) { moment.onClick(null) }
-                    }
+                    currentMomentMarked?.let { marked -> MomentMenuItem(marked) { currentOnMoment() } }
                     ListItemActionNormalIcon(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onMessageInfo,
@@ -475,7 +475,8 @@ internal fun SentMessagePopup(
     onCopy: () -> Unit,
     onCopyImage: (() -> Unit)? = null,
     stickerActions: StickerMenuActions? = null,
-    momentActions: MomentMenuActions? = null,
+    momentMarked: Boolean? = null,
+    onMoment: () -> Unit = {},
     onShare: (() -> Unit)?,
     onEdit: (() -> Unit)?,
     onDelete: () -> Unit,
@@ -484,7 +485,8 @@ internal fun SentMessagePopup(
     val policy = message.actionPolicy
     // The menu body is remembered, so the targeted gallery image must be read through this.
     val currentCopyImage by rememberUpdatedState(onCopyImage)
-    val currentMomentActions by rememberUpdatedState(momentActions)
+    val currentMomentMarked by rememberUpdatedState(momentMarked)
+    val currentOnMoment by rememberUpdatedState(onMoment)
     val actionMenu = remember(policy, onBattle, message.isPinned, stickerActions?.isSaved) {
         movableContentOf<Unit> {
             Surface(
@@ -498,9 +500,7 @@ internal fun SentMessagePopup(
                 Column(
                     modifier = Modifier.width(IntrinsicSize.Max)
                 ) {
-                    currentMomentActions?.let { moment ->
-                        MomentMenuItem(moment.isMarked) { moment.onClick(null) }
-                    }
+                    currentMomentMarked?.let { marked -> MomentMenuItem(marked) { currentOnMoment() } }
                     ListItemActionNormalIcon(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onMessageInfo,

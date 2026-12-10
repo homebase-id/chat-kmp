@@ -66,8 +66,8 @@ class MomentMarkTest {
         content = MessageContent.Moment(MomentDescriptor.shared("", mapOf("chat_web0" to hashA))),
     )
 
-    private fun entry(message: MessageUiModel, mine: List<Uuid>? = null, flag: Boolean = true, busy: Boolean = false) =
-        momentMenuEntry(message, flag, mine, busy)
+    private fun entry(message: MessageUiModel, markedByMe: Boolean = false, flag: Boolean = true, busy: Boolean = false) =
+        momentMenuEntry(message, flag, markedByMe, busy)
 
     @Test
     fun ownAndReceivedPhotos_offerMark() {
@@ -80,7 +80,7 @@ class MomentMarkTest {
     fun flagOff_offersNothing() {
         val target = photos()
         assertNull(entry(target, flag = false))
-        assertNull(entry(target, mine = listOf(Uuid.random()), flag = false))
+        assertNull(entry(target, markedByMe = true, flag = false))
     }
 
     @Test
@@ -97,21 +97,20 @@ class MomentMarkTest {
         assertNull(entry(photos(me).copy(isPendingSend = true)))
         assertNull(entry(photos(me).copy(isFailedSend = true)))
         assertNull(entry(photos(), busy = true))
-        assertNull(entry(photos(), mine = listOf(Uuid.random()), busy = true))
+        assertNull(entry(photos(), markedByMe = true, busy = true))
     }
 
     @Test
-    fun markedByMe_offersRemoveOfMyMarks() {
-        val marks = listOf(Uuid.random(), Uuid.random())
-        assertEquals(MomentMenuEntry.Remove(marks), entry(photos(), mine = marks))
-        assertEquals(MomentMenuEntry.Mark, entry(photos(), mine = emptyList()))
+    fun markedByMe_offersRemove() {
+        assertEquals(MomentMenuEntry.Remove, entry(photos(), markedByMe = true))
+        assertEquals(MomentMenuEntry.Mark, entry(photos(), markedByMe = false))
     }
 
     @Test
     fun aSharedMomentMessage_offersNothing_evenMyOwn() {
         assertNull(entry(shared(anna)))
         val mine = shared(me)
-        assertNull(entry(mine, mine = conversationMoments(listOf(mine), emptyList(), me).mine[mine.id]))
+        assertNull(entry(mine, markedByMe = mine.id in conversationMoments(listOf(mine), emptyList(), me).mine))
     }
 
     @Test

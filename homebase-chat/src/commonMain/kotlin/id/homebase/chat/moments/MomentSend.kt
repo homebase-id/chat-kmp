@@ -4,7 +4,12 @@ import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.image.SendQuality
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.api.common.OdinId
+import id.homebase.chat.services.ChatMessageActionService
 import id.homebase.chat.services.ChatMessageSenderService
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.SendMessageResult
 import id.homebase.chat.services.builder.AttachmentInput
@@ -61,4 +66,12 @@ suspend fun ChatMessageSenderService.markMoment(
         previousMessageUniqueId = null,
         userDate = sentAt,
     )
+}
+
+/** Deletes [self]'s marks of [target] for everyone; the marked message stays. */
+suspend fun ChatMessageActionService.unmarkMoment(target: MessageUiModel, momentStream: MomentStream, self: OdinId?) {
+    val marks = momentStream.conversationMoments(target.conversationId, self).mine[target.id].orEmpty()
+    coroutineScope {
+        marks.map { async { deleteMessage(it, deleteForEveryone = true) } }.awaitAll()
+    }
 }

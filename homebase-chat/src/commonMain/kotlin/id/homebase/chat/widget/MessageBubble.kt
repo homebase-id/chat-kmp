@@ -344,9 +344,8 @@ fun SentMessageBubble(
                                 { popupMode = MessagePopupMode.None; copy(key) }
                             }
                         },
-                        momentActions = momentActions?.let { a ->
-                            MomentMenuActions(a.isMarked) { popupMode = MessagePopupMode.None; a.onClick(menuImageKey) }
-                        },
+                        momentMarked = momentActions?.isMarked,
+                        onMoment = { popupMode = MessagePopupMode.None; momentActions?.onClick(menuImageKey) },
                         stickerActions = stickerActions?.let { a ->
                             StickerMenuActions(
                                 isSaved = a.isSaved,
@@ -837,9 +836,8 @@ fun ReceivedMessageBubble(
                                 { popupMode = MessagePopupMode.None; copy(key) }
                             }
                         },
-                        momentActions = momentActions?.let { a ->
-                            MomentMenuActions(a.isMarked) { popupMode = MessagePopupMode.None; a.onClick(menuImageKey) }
-                        },
+                        momentMarked = momentActions?.isMarked,
+                        onMoment = { popupMode = MessagePopupMode.None; momentActions?.onClick(menuImageKey) },
                         stickerActions = stickerActions?.let { a ->
                             StickerMenuActions(
                                 isSaved = a.isSaved,
