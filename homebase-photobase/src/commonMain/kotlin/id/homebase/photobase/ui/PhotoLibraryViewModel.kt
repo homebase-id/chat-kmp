@@ -27,6 +27,7 @@ class PhotoLibraryViewModel(
     galleries: List<Pair<PhotoGallery, Flow<LibraryDays>>>,
     private val albumSource: PhotoAlbumSource? = null,
     phoneFolderSource: PhotoAlbumList? = null,
+    momentAlbumSource: PhotoAlbumList? = null,
     // The app's: leaving the screen mustn't stop a save halfway. Null runs it on the view model's own.
     private val writeScope: CoroutineScope? = null,
 ) : ViewModel() {
@@ -50,6 +51,9 @@ class PhotoLibraryViewModel(
 
     /** Null until read. */
     val phoneFolders: StateFlow<List<PhotoAlbum>?> = phoneFolderSource?.albums ?: MutableStateFlow(null)
+
+    /** One per chat whose moments were copied; null until read. */
+    val momentAlbums: StateFlow<List<PhotoAlbum>?> = momentAlbumSource?.albums ?: MutableStateFlow(null)
 
     private val _createFailed = Channel<Unit>(Channel.BUFFERED)
     val createFailed: Flow<Unit> = _createFailed.receiveAsFlow()

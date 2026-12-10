@@ -43,7 +43,7 @@ class KoinGraphTest {
                 definition<id.homebase.photobase.gallery.PhotoMover>(kotlin.Function2::class, kotlin.Function1::class, kotlin.Function0::class),
                 definition<id.homebase.photobase.ui.PhotoLibraryViewModel>(kotlin.collections.List::class),
                 definition<id.homebase.photobase.gallery.PhotoGalleries>(kotlin.Function2::class, kotlin.Int::class),
-                definition<id.homebase.photobase.gallery.PhotoAlbums>(kotlinx.coroutines.flow.Flow::class, kotlin.Function0::class),
+                definition<id.homebase.photobase.gallery.PhotoAlbums>(kotlin.Function2::class, kotlinx.coroutines.flow.Flow::class, kotlin.Function0::class, id.homebase.photobase.gallery.AlbumKind::class),
                 definition<id.homebase.photobase.PhotobaseRecord>(kotlin.Function3::class, kotlin.Function2::class),
                 definition<id.homebase.core.notifications.NotificationService>(kotlinx.coroutines.flow.StateFlow::class, kotlinx.coroutines.flow.Flow::class),
                 definition<id.homebase.core.share.ShareRouter>(id.homebase.core.notifications.AppNavigator::class, kotlinx.coroutines.flow.StateFlow::class),

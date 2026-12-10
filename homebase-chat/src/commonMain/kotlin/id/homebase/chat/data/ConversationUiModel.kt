@@ -25,6 +25,7 @@ data class ConversationUiModel(
     val avatarTiny: EmbeddedThumb?,
     val participants: List<OdinId> = listOf(),
     val isPinned: Boolean = false,
+    val copiesMomentsToPhotos: Boolean = true,
     val lastRead: Instant,
     /**
      * True when [lastRead] has advanced locally but that advance hasn't been

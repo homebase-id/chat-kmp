@@ -95,7 +95,7 @@ class DriveOutboxUploaderTagUntouchedFileTest {
         serverMetadata = ServerMetadata(),
     )
 
-    private suspend fun send() {
+    private suspend fun send(onlyIfUntouched: Boolean = true) {
         val fileOps = FakeFileOperationsProvider()
         DriveOutboxUploader(
             driveUploadProvider = DriveUploadProvider(http, credentials, fileOps),
@@ -106,10 +106,10 @@ class DriveOutboxUploaderTagUntouchedFileTest {
             credentialsManager = credentials,
             peerUploadProvider = PeerDriveUploadProvider(http, credentials, fileOps),
             fileHttpProvider = DriveFileHttpProvider(http, credentials),
-        ).upload(row(), EventBus())
+        ).upload(row(onlyIfUntouched), EventBus())
     }
 
-    private fun row() = Outbox(
+    private fun row(onlyIfUntouched: Boolean) = Outbox(
         rowId = 1L,
         driveId = driveId,
         uniqueId = Uuid.random(),
@@ -120,7 +120,7 @@ class DriveOutboxUploaderTagUntouchedFileTest {
         checkOutCount = 0,
         checkOutStamp = null,
         uploadType = DriveOutboxUploader.TagUntouchedFile,
-        json = OdinSystemSerializer.serialize(TagUntouchedFileOutboxRequest(driveId, uniqueId, listOf(tag))).encodeToByteArray(),
+        json = OdinSystemSerializer.serialize(TagUntouchedFileOutboxRequest(driveId, uniqueId, listOf(tag), onlyIfUntouched)).encodeToByteArray(),
         files = null,
     )
 
@@ -138,6 +138,13 @@ class DriveOutboxUploaderTagUntouchedFileTest {
         send()
 
         assertEquals(1, batches.size, "not tried again over the change")
+    }
+
+    @Test
+    fun withoutOnlyIfUntouchedTheTagGoesOnWhateverTheLocalDataHolds() = runTest {
+        send(onlyIfUntouched = false)
+
+        assertEquals(LocalTagsBatch(addTags = listOf(tag), removeTags = emptyList(), files = listOf(LocalTagsFile(fileId, null))), batches.single())
     }
 
     @Test

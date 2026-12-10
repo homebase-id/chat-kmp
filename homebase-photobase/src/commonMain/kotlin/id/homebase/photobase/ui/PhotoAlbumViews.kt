@@ -36,6 +36,7 @@ import id.homebase.core.image.forGridTile
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.core.widget.NameDialog
 import id.homebase.photobase.gallery.PhotoAlbum
+import id.homebase.photobase.gallery.PhotoGalleryItem
 import id.homebase.resources.MR
 import id.homebase.resources.create
 import id.homebase.resources.photobase_album_add
@@ -48,7 +49,7 @@ import kotlin.uuid.Uuid
 
 /** The album's newest photo, or its icon while it has none. */
 @Composable
-internal fun AlbumCover(album: PhotoAlbum, modifier: Modifier = Modifier) {
+internal fun AlbumCover(cover: PhotoGalleryItem?, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .aspectRatio(1f)
@@ -56,7 +57,7 @@ internal fun AlbumCover(album: PhotoAlbum, modifier: Modifier = Modifier) {
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
-        val imageData = remember(album.cover) { album.cover?.tileImageData()?.forGridTile() }
+        val imageData = remember(cover) { cover?.tileImageData()?.forGridTile() }
         if (imageData != null) {
             HomebaseImage(imageData = imageData, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         } else {
@@ -65,14 +66,17 @@ internal fun AlbumCover(album: PhotoAlbum, modifier: Modifier = Modifier) {
     }
 }
 
-/** An album on the Library screen: its cover, name and how many photos it has. */
 @Composable
-internal fun AlbumCard(album: PhotoAlbum, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+internal fun photosCounted(photos: Int): String = pluralStringResource(MR.plurals.photobase_library_count, photos, photos)
+
+/** An album on the Library screen: its cover, name and how much it holds. */
+@Composable
+internal fun AlbumCard(name: String, cover: PhotoGalleryItem?, counted: String, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onOpen).padding(4.dp)) {
-        AlbumCover(album, Modifier.fillMaxWidth())
-        Text(album.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        AlbumCover(cover, Modifier.fillMaxWidth())
+        Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         Text(
-            pluralStringResource(MR.plurals.photobase_library_count, album.photos, album.photos),
+            counted,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -95,8 +99,8 @@ internal fun AlbumPickerSheet(albums: StateFlow<List<PhotoAlbum>?>, leaveOut: Uu
             for (album in shown.orEmpty().filter { it.id != leaveOut }) {
                 ListItem(
                     headlineContent = { Text(album.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = { Text(pluralStringResource(MR.plurals.photobase_library_count, album.photos, album.photos)) },
-                    leadingContent = { AlbumCover(album, Modifier.size(48.dp)) },
+                    supportingContent = { Text(photosCounted(album.photos)) },
+                    leadingContent = { AlbumCover(album.cover, Modifier.size(48.dp)) },
                     modifier = Modifier.clickable { dismiss { onPick(album.id) } },
                 )
             }
