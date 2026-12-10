@@ -19,10 +19,9 @@ class CropPreprocessorResult(
     val previewBytes: ByteArray,
     val naturalSize: Size,
 ) {
-    /** Whether the crop must be PNG, as JPEG would put the transparent parts on black. Every pixel of the
-     *  preview (at most 2048 px) is read, so a small hole counts and a large source isn't decoded again. */
+    // The crop must then be PNG: JPEG would put the transparent parts on black.
     fun hasTransparency(): Boolean =
-        contentTypeFromBytes(originalBytes) in setOf("image/png", "image/webp", "image/gif") &&
+        contentTypeFromBytes(originalBytes) != "image/jpeg" &&
             ImageUtils.decodeToArgb(previewBytes)?.pixels?.any { it ushr 24 != 0xFF } == true
 }
 

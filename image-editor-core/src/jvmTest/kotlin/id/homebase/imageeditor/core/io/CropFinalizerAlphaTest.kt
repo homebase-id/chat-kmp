@@ -37,9 +37,9 @@ class CropFinalizerAlphaTest {
 
     @Test
     fun aSmallTransparentHoleInALargePngKeepsItsTransparency() = runTest {
-        val img = BufferedImage(2000, 2000, BufferedImage.TYPE_INT_ARGB)
-        for (x in 0 until 2000) for (y in 0 until 2000) {
-            img.setRGB(x, y, if (x in 1003 until 1013 && y in 517 until 527) 0 else 0xFFFFFFFF.toInt())
+        val img = BufferedImage(4096, 4096, BufferedImage.TYPE_INT_ARGB)
+        for (x in 0 until 4096) for (y in 0 until 4096) {
+            img.setRGB(x, y, if (x in 2006 until 2026 && y in 1034 until 1054) 0 else 0xFFFFFFFF.toInt())
         }
         val png = ByteArrayOutputStream().also { ImageIO.write(img, "png", it) }.toByteArray()
 

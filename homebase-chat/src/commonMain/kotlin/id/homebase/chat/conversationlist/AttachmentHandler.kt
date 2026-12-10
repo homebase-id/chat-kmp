@@ -521,7 +521,7 @@ internal class AttachmentHandler(
                 val tempPath = fileOperationsProvider.writeBytesToTempFile(
                     action.paintedBytes,
                     "painted_image",
-                    ".jpg",
+                    fileSuffixFromBytes(action.paintedBytes),
                 )
                 val newFile = AttachmentPendingFile.FileImage(
                     id = action.attachmentId,
