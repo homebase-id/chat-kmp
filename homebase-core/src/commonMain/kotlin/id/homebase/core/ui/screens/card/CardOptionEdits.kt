@@ -45,8 +45,8 @@ fun CardOverrides.with(
     CardOption.TEXT_FONT -> copy(type = (type ?: CardTypeface()).copy(text = value).takeUnless { it == CardTypeface() })
     CardOption.PORTRAIT_SHAPE -> withPortrait { it.copy(shape = value) }
     CardOption.PORTRAIT_SIZE -> withPortrait { it.copy(size = value?.takeUnless { v -> v == CardDesignSpecs.DEFAULT_PORTRAIT_SIZE }) }
-    CardOption.HEADER_LAYOUT -> copy(header = value?.takeIf { it in CardHeaders.LAYOUTS && it != CardHeaders.CLASSIC }?.let { CardHeader(it, header?.source ?: CardHeaders.PHOTO) })
-    CardOption.HEADER_SOURCE -> copy(header = header?.copy(source = value?.takeIf { it in CardHeaders.SOURCES } ?: CardHeaders.PHOTO))
+    CardOption.HEADER_LAYOUT -> copy(header = CardHeader.of(value, header?.source))
+    CardOption.HEADER_SOURCE -> copy(header = header?.let { CardHeader.of(it.layout, value) })
     CardOption.SOCIALS_STYLE -> copy(socials = value)
     CardOption.BLOCK_ORDER -> this
     CardOption.BLOCK_STYLE -> withBlockStyle(value, presetOrder)

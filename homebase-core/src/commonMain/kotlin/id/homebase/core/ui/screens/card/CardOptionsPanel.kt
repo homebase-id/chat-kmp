@@ -383,7 +383,7 @@ private fun OptionControl(
             chipHeight = chipHeight,
             onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
         ) { source ->
-            SegmentLabel(stringResource(if (source == CardHeaders.COVER) MR.string.profile_card_header_source_cover else MR.string.profile_card_header_source_photo))
+            SegmentLabel(stringResource(headerSourceLabel(source.orEmpty())))
         }
         CardOption.BLOCK_STYLE -> SegmentedChoices(
             values = CardDesignSpecs.presetFirst(design, option, CardDesignSpecs.PRESENTATIONS),
@@ -731,7 +731,6 @@ private fun SizeGlyph(shape: String, size: String) {
     }
 }
 
-// A phone in miniature: the portrait and two lines of text, under a photo for hero and banner.
 @Composable
 private fun HeaderLayoutGlyph(layout: String) {
     val color = LocalContentColor.current
@@ -741,9 +740,9 @@ private fun HeaderLayoutGlyph(layout: String) {
         val corner = CornerRadius(w * 0.2f)
         val photo = color.copy(alpha = 0.45f)
         when (layout) {
-            CardHeaders.HERO -> drawRoundRect(photo, size = Size(w, h * 0.58f), cornerRadius = corner)
             CardHeaders.CLASSIC -> drawCircle(color, radius = w * 0.2f, center = Offset(w / 2, h * 0.24f))
-            else -> {
+            CardHeaders.HERO -> drawRoundRect(photo, size = Size(w, h * 0.58f), cornerRadius = corner)
+            CardHeaders.BANNER -> {
                 drawRoundRect(photo, size = Size(w, h * 0.3f), cornerRadius = corner)
                 drawCircle(color, radius = w * 0.2f, center = Offset(w / 2, h * 0.32f))
             }
@@ -910,24 +909,23 @@ private data class PanelTool(val key: String, val icon: ImageVector, val label: 
 private val DESIGN_TOOL = PanelTool("design", Icons.Outlined.Dashboard, MR.string.profile_card_tool_design, MR.string.profile_card_option_design)
 private val PALETTE_TOOL = PanelTool("presets", Icons.Outlined.Palette, MR.string.profile_card_tool_palette, MR.string.profile_card_option_presets)
 
-// After Palette: Photo (size, with the shape row under it, and the header rows), Background, Style, then the rest one tab each in their usual order.
+// After Palette: Photo (size, with the shape row under it), Background, Style, then the rest one tab each in their usual order.
 private val TAB_GROUPS = listOf(
     listOf(CardOption.PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE, CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE),
     listOf(CardOption.BACKGROUND),
     listOf(CardOption.BLOCK_STYLE),
 )
 
-/** The tallest tab's rows of chips, stacked, so the panel can be made tall enough to show them all. */
 internal fun optionRowsHeight(design: String, chipHeight: Dp): Dp {
     val options = CardDesignSpecs.of(design)?.options.orEmpty()
     val rows = TAB_GROUPS.maxOf { group -> group.count { it in options } }.coerceAtLeast(1)
     return chipHeight * rows + PHOTO_ROWS_GAP * (rows - 1)
 }
 
-// Drawn above the portrait rows of the Photo tab, in the order the card draws them.
+// The tab keeps the size row's name; the header rows still come first, as the card draws them.
 private val HEADER_ROWS = setOf(CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE)
 
-// The home page cover is offered only where there is one to show, and a hero draws no portrait to size.
+// A hero draws no portrait to size.
 private fun CardOverrides.showsRow(option: CardOption, coverAvailable: Boolean): Boolean = when (option) {
     CardOption.HEADER_SOURCE -> header != null && (coverAvailable || header.source == CardHeaders.COVER)
     CardOption.PORTRAIT_SIZE -> header?.layout != CardHeaders.HERO
@@ -936,9 +934,12 @@ private fun CardOverrides.showsRow(option: CardOption, coverAvailable: Boolean):
 
 private fun headerLayoutLabel(layout: String): StringResource = when (layout) {
     CardHeaders.HERO -> MR.string.profile_card_header_hero
-    CardHeaders.CLASSIC -> MR.string.profile_card_header_classic
-    else -> MR.string.profile_card_header_banner
+    CardHeaders.BANNER -> MR.string.profile_card_header_banner
+    else -> MR.string.profile_card_header_classic
 }
+
+private fun headerSourceLabel(source: String): StringResource =
+    if (source == CardHeaders.COVER) MR.string.profile_card_header_source_cover else MR.string.profile_card_header_source_photo
 
 private fun optionLabel(option: CardOption): StringResource = when (option) {
     CardOption.COLOURS -> MR.string.profile_card_option_colours
