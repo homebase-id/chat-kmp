@@ -3,6 +3,7 @@ package id.homebase.core.location.emergency
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
+import id.homebase.api.sync.database.BufferedLocationPoint
 import id.homebase.core.ui.screens.location.model.LocationTrackHour
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +23,11 @@ data class EmergencyLocateResult(
     val windowMs: Long,
     val fetchedAtMs: Long,
     val hours: List<LocationTrackHour>,
-)
+) {
+    /** The newest point across all the peer's devices; its `bat` is set only where the hour file recorded it. */
+    val lastFix: BufferedLocationPoint?
+        get() = hours.mapNotNull { hour -> hour.points.maxByOrNull { it.t } }.maxByOrNull { it.t }
+}
 
 /**
  * In-memory store of emergency-retrieved peer location history, keyed by peer domain.

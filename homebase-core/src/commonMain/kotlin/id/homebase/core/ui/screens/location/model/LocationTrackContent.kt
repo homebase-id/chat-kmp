@@ -80,24 +80,39 @@ data class LocationTrackHour(
     val fullCount: Int,
     /** Battery % at the hour's first point (header only); null for payload/older files. */
     val battery: Int? = null,
+    /** Battery % at the hour's last stored point (header only); null for payload/older files. */
+    val batteryLast: Int? = null,
 ) {
     /** True when a full-resolution payload rides alongside the header trace. */
     val hasOverflowPayload: Boolean get() = fullCount > points.size
+
+    /** The hour's battery readings, each also put on the point it was read at. */
+    fun withBattery(first: Int?, last: Int?): LocationTrackHour {
+        val lastIndex = points.lastIndex
+        return copy(
+            battery = first,
+            batteryLast = last,
+            points = points.mapIndexed { i, p ->
+                val reading = (if (i == lastIndex) last else null) ?: (if (i == 0) first else null)
+                if (reading == null) p else p.copy(bat = reading)
+            },
+        )
+    }
 }
 
 /**
  * Compact positional encoding of the header trace:
  * ```
  * { "v":1, "deviceId":"…", "hourStart":…, "count":n, "full":N?, "t0":ms, "bat":pct?,
- *   "bbox":[minLatE5,minLonE5,maxLatE5,maxLonE5],
+ *   "batLast":pct?, "bbox":[minLatE5,minLonE5,maxLatE5,maxLonE5],
  *   "pts":[[dtSec,latE5,lonE5,accM,spdE1,hdgDeg,flags,steps?],…] }
  * ```
  * lat/lon as integer 1e-5 degrees (≈1.1 m — below GPS accuracy), dt as whole
  * seconds from t0, speed as 0.1 m/s, heading as whole degrees; flags bit0 = fg,
  * bits1+ = source index; steps = pedometer delta since the previous point (or
- * null); bat = battery % at the hour's first point. Integers keep the JSON
- * dense. Trailing optional fields are appended, so older 7-element points and
- * `bat`-less summaries still decode.
+ * null); bat / batLast = battery % at the hour's first / last stored point.
+ * Integers keep the JSON dense. Trailing optional fields are appended, so older
+ * 7-element points and `bat`- or `batLast`-less summaries still decode.
  */
 object LocationTrackCodec {
 
@@ -144,6 +159,7 @@ object LocationTrackCodec {
             // Battery for the hour = the first point's reading (chaining hour
             // files reconstructs the curve). thinUniform always keeps point 0.
             stored.first().bat?.let { put("bat", it) }
+            stored.last().bat?.let { put("batLast", it) }
             put("bbox", buildJsonArray {
                 add(JsonPrimitive(stored.minOf { it.lat.toE5() }))
                 add(JsonPrimitive(stored.minOf { it.lon.toE5() }))
@@ -194,7 +210,9 @@ object LocationTrackCodec {
             hourStartMs = hourStart,
             points = pts,
             fullCount = obj["full"]?.jsonPrimitive?.intOrNull ?: pts.size,
-            battery = obj["bat"]?.jsonPrimitive?.intOrNull,
+        ).withBattery(
+            first = obj["bat"]?.jsonPrimitive?.intOrNull,
+            last = obj["batLast"]?.jsonPrimitive?.intOrNull,
         )
     }.getOrNull()
 

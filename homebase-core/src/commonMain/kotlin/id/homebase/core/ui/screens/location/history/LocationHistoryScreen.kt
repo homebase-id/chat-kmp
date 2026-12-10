@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.core.ui.screens.location.devices.LastSeenRow
 import id.homebase.core.util.formatMediumDate
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
@@ -161,6 +162,9 @@ fun LocationHistoryScreen(
                 .consumeWindowInsets(innerPadding)
                 .padding(innerPadding),
         ) {
+            // Peer mode: where they last were, whichever day is shown.
+            uiState.peerLastFix?.let { LastSeenRow(it) }
+
             // ── Day navigation ──
             Row(
                 modifier = Modifier
