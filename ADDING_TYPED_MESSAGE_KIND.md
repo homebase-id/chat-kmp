@@ -825,9 +825,11 @@ header names it), with no app bottom bar; `offers.create` is false, so there is 
   `ChatMomentsSource` keeps (the Moments tab's badge is unchanged); for a moment someone else posted
   it hands its `created` to `ConversationService.markMomentsSeen`, which does nothing unless that is
   past the stored value (the conversation file's, not the merged model's, so a value another
-  device's write dropped is written again), then writes optimistically and queues the push. Every
+  device's write dropped is written again, as the later of it and the merged value) or its last push
+  failed to queue, then writes optimistically and queues the push. Every
   write of that content (draft, read marker, seen-up-to) stamps and queues under one lock per
-  conversation, so no write drops another's field and the pushes queue in stamp order. It only
+  conversation, shared app-wide (`LocalAppDataLocks`), so no write drops another's field and the
+  pushes queue in stamp order. It only
   moves forward, and the conversation merges keep the later of the two values. Being a watermark, opening a moment marks the older ones seen too, and
   the wide pane and Reels, which start on the newest, mark everything. Like every field of that
   content, two devices writing it at once can lose one write: the last push wins the whole content.

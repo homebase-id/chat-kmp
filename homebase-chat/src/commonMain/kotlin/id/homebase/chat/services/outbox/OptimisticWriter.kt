@@ -54,6 +54,7 @@ class OptimisticWriter(
     private val dbm: DatabaseManager,
     private val eventBus: EventBus,
     private val outboxSync: OutboxSync,
+    private val localAppDataLocks: LocalAppDataLocks = LocalAppDataLocks(),
 ) {
     companion object {
         private const val TAG = "OptimisticWriter"
@@ -71,13 +72,6 @@ class OptimisticWriter(
     private val reactionToggleLocksGuard = Mutex()
     private val loggedLocalOnlySkips = mutableSetOf<Uuid>()
     private val localOnlySkipLock = Mutex()
-
-    // One stamp-and-queue of a conversation's localAppData at a time: the draft, read marker and moments seen-up-to
-    // share that content, so interleaved writes would drop each other's field or queue snapshots out of order.
-    private val localAppDataLocks = mutableMapOf<Pair<Uuid, Uuid>, Mutex>()
-
-    private suspend fun localAppDataLockFor(driveId: Uuid, conversationId: Uuid): Mutex =
-        reactionToggleLocksGuard.withLock { localAppDataLocks.getOrPut(driveId to conversationId) { Mutex() } }
 
     private suspend fun reactionLockFor(driveId: Uuid, uniqueId: Uuid): Mutex =
         reactionToggleLocksGuard.withLock {
@@ -963,7 +957,7 @@ class OptimisticWriter(
         opName: String,
         dependencyUniqueId: Uuid? = null,
         mutate: (ConversationLocalAppDataJson) -> ConversationLocalAppDataJson,
-    ): LocalAppDataWrite? = localAppDataLockFor(driveId, conversationId).withLock {
+    ): LocalAppDataWrite? = localAppDataLocks.lockFor(driveId, conversationId).withLock {
         stampConversationLocalAppDataLocked(driveId, conversationId, opName, mutate)
             ?.let { LocalAppDataWrite(it, outboxSync.enqueueLatest(it, dependencyUniqueId = dependencyUniqueId)) }
     }
@@ -1142,3 +1136,16 @@ sealed interface MutationOutcome {
 
 /** A conversation's localAppData stamped locally, and how queuing its push went. */
 data class LocalAppDataWrite(val request: UpdateLocalAppdataContentOutboxRequest, val queued: EnqueueResult)
+
+/**
+ * One stamp-and-queue of a conversation's localAppData at a time, app-wide (OptimisticWriter is a factory): the
+ * draft, read marker, exit and moments seen-up-to share that content, so interleaved writes would drop each other's
+ * field or queue snapshots out of order.
+ */
+class LocalAppDataLocks {
+    private val locks = mutableMapOf<Pair<Uuid, Uuid>, Mutex>()
+    private val guard = Mutex()
+
+    suspend fun lockFor(driveId: Uuid, conversationId: Uuid): Mutex =
+        guard.withLock { locks.getOrPut(driveId to conversationId) { Mutex() } }
+}

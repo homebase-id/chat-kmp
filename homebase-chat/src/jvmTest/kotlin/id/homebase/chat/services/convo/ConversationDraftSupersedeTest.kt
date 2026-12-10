@@ -5,6 +5,7 @@ import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.serialization.OutboxSerializer
 import id.homebase.api.sync.database.Outbox
+import id.homebase.chat.services.outbox.OptimisticWriter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -93,6 +94,10 @@ class ConversationDraftSupersedeTest {
 
     @Test
     fun concurrentDraftAndMomentsSeenWritesQueueBothFieldsLast() = inFixture { fixture, _, convoId ->
+        // A second writer, as Koin's factory hands out: only the shared locks keep the two apart.
+        val otherWriter = OptimisticWriter(
+            fixture.credentialsManager, fixture.dbm, fixture.eventBus, fixture.outboxSync, fixture.localAppDataLocks,
+        )
         repeat(20) { round ->
             val seen = UnixTimeUtc(1_700_000_000_000 + round)
             coroutineScope {
@@ -100,7 +105,7 @@ class ConversationDraftSupersedeTest {
                     fixture.optimisticWriter.stampConversationDraft(fixture.chatDriveId, convoId, "draft $round", seen)
                 }
                 launch(Dispatchers.Default) {
-                    fixture.optimisticWriter.stampConversationMomentsSeenUpTo(fixture.chatDriveId, convoId, seen)
+                    otherWriter.stampConversationMomentsSeenUpTo(fixture.chatDriveId, convoId, seen)
                 }
             }
             val queued = OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(
@@ -109,5 +114,17 @@ class ConversationDraftSupersedeTest {
             assertEquals("draft $round", queued.draft)
             assertEquals(seen, queued.momentsSeenUpTo)
         }
+    }
+
+    @Test
+    fun momentsSeenWrite_restoresTheKnownWatermarkAndRetriesAFailedPush() {
+        val t1 = kotlin.time.Instant.fromEpochMilliseconds(1_000)
+        val t2 = kotlin.time.Instant.fromEpochMilliseconds(2_000)
+        val t3 = kotlin.time.Instant.fromEpochMilliseconds(3_000)
+        assertEquals(t2, momentsSeenWrite(upTo = t2, known = null, stored = t1, retrying = false))
+        assertEquals(null, momentsSeenWrite(upTo = t1, known = t2, stored = t2, retrying = false))
+        assertEquals(t3, momentsSeenWrite(upTo = t1, known = t3, stored = t1, retrying = false))
+        assertEquals(t3, momentsSeenWrite(upTo = t2, known = t3, stored = null, retrying = false))
+        assertEquals(t2, momentsSeenWrite(upTo = t2, known = t2, stored = t2, retrying = true))
     }
 }

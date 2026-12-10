@@ -66,6 +66,7 @@ class ConversationServiceTestFixture : AutoCloseable {
         private set
     lateinit var eventBus: EventBus
         private set
+    val localAppDataLocks = id.homebase.chat.services.outbox.LocalAppDataLocks()
     lateinit var outboxSync: OutboxSync
         private set
     lateinit var introductionSender: FakeIntroductionSender
@@ -126,6 +127,7 @@ class ConversationServiceTestFixture : AutoCloseable {
             dbm = dbm,
             eventBus = eventBus,
             outboxSync = outboxSync,
+            localAppDataLocks = localAppDataLocks,
         )
 
         return ConversationService(

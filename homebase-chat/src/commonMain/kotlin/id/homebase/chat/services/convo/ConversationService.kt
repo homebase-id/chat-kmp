@@ -171,6 +171,7 @@ class ConversationService(
     // The outbox check and the delete+enqueue in a rebuild must not interleave with another rebuild.
     private val rebuildMutex = Mutex()
     private val momentsSeenMutex = Mutex()
+    private val momentsSeenPushFailed = mutableSetOf<Uuid>()
     private var lastPersistedDraft: Pair<Uuid, String?>? = null
     // ponytail: 2000 codepoints keeps the header comfortably under the 7 KB cap
     // for normal text; a longer draft is truncated (raise only with a payload
@@ -2744,15 +2745,21 @@ class ConversationService(
 
     /** Moves [conversationId]'s moments seen-up-to forward to [upTo], synced to my own devices; never back. */
     suspend fun markMomentsSeen(conversationId: Uuid, upTo: Instant): Unit = momentsSeenMutex.withLock {
-        // The persisted value, not the merged model: a write another device's push dropped is made again.
-        val current = readLocalAppData(conversationId)?.momentsSeenUpTo?.toInstant()
-        if (current != null && upTo <= current) return@withLock
+        val target = momentsSeenWrite(
+            upTo = upTo,
+            known = participantLookup.getConversationById(conversationId)?.momentsSeenUpTo,
+            stored = readLocalAppData(conversationId)?.momentsSeenUpTo?.toInstant(),
+            retrying = conversationId in momentsSeenPushFailed,
+        ) ?: return@withLock
         // A page closing mid-write would otherwise leave the stamp local, never pushed.
         val queued = withContext(NonCancellable) {
-            optimisticWriter.stampConversationMomentsSeenUpTo(chatDrive, conversationId, UnixTimeUtc(upTo))?.queued
+            optimisticWriter.stampConversationMomentsSeenUpTo(chatDrive, conversationId, UnixTimeUtc(target))?.queued
         }
-        if (queued is EnqueueResult.Failed) {
-            Logger.w(throwable = queued.cause) { "markMomentsSeen: enqueue failed for convo=$conversationId" }
+        if (queued != null && !queued.enqueued && queued != EnqueueResult.AlreadyQueued) {
+            Logger.w { "markMomentsSeen: enqueue → $queued for convo=$conversationId, will retry on the next view" }
+            momentsSeenPushFailed += conversationId
+        } else {
+            momentsSeenPushFailed -= conversationId
         }
     }
 
@@ -2926,4 +2933,14 @@ class ConversationService(
         flushDirtyLastRead()
     }
 
+}
+
+/**
+ * What [ConversationService.markMomentsSeen] writes, or null to skip: the later of [upTo] and the [known] (merged)
+ * value, so a field another device's write dropped comes back whole. Skipped only when the [stored] file value
+ * already has it and the last push of it didn't fail.
+ */
+internal fun momentsSeenWrite(upTo: Instant, known: Instant?, stored: Instant?, retrying: Boolean): Instant? {
+    val target = if (known != null && known > upTo) known else upTo
+    return target.takeIf { retrying || stored == null || it > stored }
 }
