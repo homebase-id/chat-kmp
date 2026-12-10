@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.image.ArgbImage
 import id.homebase.api.image.ImageFormat
 import id.homebase.api.image.ImageUtils
+import id.homebase.api.image.STICKER_MAX_EDGE
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,7 +31,7 @@ object StickerImageProcessor {
      * bounds upload/storage/download cost. Mirrors the 512px sticker convention used by
      * Signal / WhatsApp / Telegram.
      */
-    const val STICKER_MAX_DIM = 512
+    const val STICKER_MAX_DIM = STICKER_MAX_EDGE
 
     // PNG is lossless so quality is a no-op for the encoder, but the API requires it.
     private const val STICKER_PNG_QUALITY = 100
