@@ -124,7 +124,6 @@ internal class FakeUploader(
     var transcodes = false
     var beforeTranscode: suspend (DeviceBackupAsset) -> Unit = {}
     var duringTranscode: suspend (DeviceBackupAsset) -> Unit = {}
-    /** Rows that went past the guard's give-way check, to their thumbnails. */
     val pastGiveWay = mutableListOf<String>()
     /** Rows the guard held back: their clip had stopped the app before. */
     val clipsHeld = mutableListOf<String>()

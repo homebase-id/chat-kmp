@@ -1102,12 +1102,12 @@ class PhotoBackupRunTest {
     }
 
     @Test
-    fun aClipThatFindsTheVideoLockTakenGivesWayInsteadOfWaiting() = runTest {
+    fun aClipThatFindsAVideoStartedSinceItsEarlyCheckGivesWay() = runTest {
         source.next = fullListing(asset("video", mediaType = BackupMediaType.Video), asset("live", mediaType = BackupMediaType.LivePhoto))
         val uploader = uploader()
         uploader.transcodes = true
         val video = CompletableDeferred<Unit>()
-        // The photo passes the early check while nothing holds the lock; the video takes it before the clip's transcode.
+        // The photo passes the early check before the video starts; the video starts before the clip's transcode.
         uploader.handOffTime = { if (it.deviceAssetId == "video") 1.seconds else Duration.ZERO }
         uploader.beforeTranscode = { if (it.deviceAssetId == "live") delay(2.seconds) }
         uploader.duringTranscode = { if (it.deviceAssetId == "video") video.await() }
@@ -1119,6 +1119,27 @@ class PhotoBackupRunTest {
         assertTrue("live" in uploader.pastGiveWay)
         assertTrue(ledger.row("live")!!.nextAttemptAt > now, "the clip gave way, not waiting out the video's hand-off")
         assertEquals(0L, ledger.unfinishedPrepares(idOf("live")))
+        video.complete(Unit)
+    }
+
+    @Test
+    fun aLivePhotoGivesWayToAVideoBeforeItIsExported() = runTest {
+        val liveHashed = CompletableDeferred<Unit>()
+        hashGates["live"] = liveHashed
+        source.next = fullListing(asset("video", mediaType = BackupMediaType.Video), asset("live", mediaType = BackupMediaType.LivePhoto))
+        val uploader = uploader()
+        uploader.transcodes = true
+        val video = CompletableDeferred<Unit>()
+        uploader.duringTranscode = { if (it.deviceAssetId == "video") video.await() }
+        val (run, _) = newRun(uploader)
+
+        backgroundScope.launch { run.run(request(trigger = BackupTrigger.Foreground)) }
+        advanceTimeBy(1.seconds)
+        liveHashed.complete(Unit)
+        advanceTimeBy(1.seconds)
+
+        assertEquals(listOf("video"), uploader.handedOff, "no export for a photo that gives way")
+        assertTrue(ledger.row("live")!!.nextAttemptAt > now)
         video.complete(Unit)
     }
 

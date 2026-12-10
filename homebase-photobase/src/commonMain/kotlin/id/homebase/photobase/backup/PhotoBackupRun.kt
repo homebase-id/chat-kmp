@@ -683,10 +683,13 @@ class PhotoBackupRun(
                 } else {
                     var clipHeld = false
                     // A clip makes way for a video, not for another clip: that one is short, and the photo would wait a minute.
+                    fun giveWayToAVideo() {
+                        if (videosPreparing.value > 0) throw VideoWorkYieldedException()
+                    }
+                    // A Live Photo's clip is known before its export; a motion photo's only once its file is read.
+                    if (BackupMediaType.ofCode(row.mediaType) == BackupMediaType.LivePhoto) giveWayToAVideo()
                     handOff(row, uniqueId, object : TranscodeGuard {
-                        override fun giveWayIfBusy() {
-                            if (videosPreparing.value > 0) throw VideoWorkYieldedException()
-                        }
+                        override fun giveWayIfBusy() = giveWayToAVideo()
 
                         override suspend fun invoke(transcode: suspend () -> HandOffResult): HandOffResult? {
                             giveWayIfBusy()
@@ -703,38 +706,33 @@ class PhotoBackupRun(
     }
 
     // One at a time, so a process death points at the transcode that ran and no other. Null once earlier tries never ended.
-    private suspend fun <T : Any> crashGuarded(row: DeviceBackupAsset, uniqueId: Uuid, block: suspend () -> T): T? {
-        videoPrepare.lock()
-        try {
-            return coroutineScope {
-                val unfinished = ledger.unfinishedPrepares(uniqueId)
-                if (unfinished >= MAX_UNFINISHED_PREPARES) {
-                    Logger.w(tag = TAG) { "asset ${row.deviceAssetId}: $unfinished prepares never ended" }
-                    return@coroutineScope null
-                }
-                ledger.prepareStarting(uniqueId)
-                // Ended on cancel, not on return: a cancelled ffmpeg can take 30 s to stop, and the app being killed then is no crash.
-                val ended = launch(start = CoroutineStart.UNDISPATCHED) {
-                    try {
-                        awaitCancellation()
-                    } finally {
-                        withContext(NonCancellable) {
-                            try {
-                                ledger.prepareEnded(uniqueId)
-                            } catch (e: Exception) {
-                                Logger.w(tag = TAG, throwable = e) { "couldn't clear the prepare count of ${row.deviceAssetId}" }
-                            }
+    private suspend fun <T : Any> crashGuarded(row: DeviceBackupAsset, uniqueId: Uuid, block: suspend () -> T): T? = videoPrepare.withLock {
+        coroutineScope {
+            val unfinished = ledger.unfinishedPrepares(uniqueId)
+            if (unfinished >= MAX_UNFINISHED_PREPARES) {
+                Logger.w(tag = TAG) { "asset ${row.deviceAssetId}: $unfinished prepares never ended" }
+                return@coroutineScope null
+            }
+            ledger.prepareStarting(uniqueId)
+            // Ended on cancel, not on return: a cancelled ffmpeg can take 30 s to stop, and the app being killed then is no crash.
+            val ended = launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    withContext(NonCancellable) {
+                        try {
+                            ledger.prepareEnded(uniqueId)
+                        } catch (e: Exception) {
+                            Logger.w(tag = TAG, throwable = e) { "couldn't clear the prepare count of ${row.deviceAssetId}" }
                         }
                     }
                 }
-                try {
-                    block()
-                } finally {
-                    ended.cancel()
-                }
             }
-        } finally {
-            videoPrepare.unlock()
+            try {
+                block()
+            } finally {
+                ended.cancel()
+            }
         }
     }
 

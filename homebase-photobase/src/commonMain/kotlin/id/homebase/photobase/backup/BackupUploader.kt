@@ -22,7 +22,7 @@ sealed interface HandOffResult {
 fun interface TranscodeGuard {
     suspend operator fun invoke(transcode: suspend () -> HandOffResult): HandOffResult?
 
-    /** Called once a photo is known to have a clip, before its thumbnails: throws [id.homebase.api.video.VideoWorkYieldedException] to give way now. */
+    /** Called once a photo is known to have a clip, before its upload is built: throws [id.homebase.api.video.VideoWorkYieldedException] to give way now. */
     fun giveWayIfBusy() {}
 }
 
