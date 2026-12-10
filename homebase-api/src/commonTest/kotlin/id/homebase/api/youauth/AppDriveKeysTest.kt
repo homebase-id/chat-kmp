@@ -90,15 +90,30 @@ class AppDriveKeysTest {
         assertEquals(2, reads)
     }
 
+    // A drive made private since its keys were read: a new file there is locked with its key, never the shared secret.
     @Test
-    fun anOrdinaryDrivesFilesNeedNoFreshRead() = runTest {
+    fun aDriveMadePrivateSinceIsLockedWithItsKey() = runTest {
         signIn("location-token")
-        server = grant()
-        keys.lockingKey(ordinary)
+        server = SecurityContext(CallerContext(securityLevel = "app"), PermissionContext(listOf(PermissionGroup(driveGrants = listOf(drive(location, zeroKnowledge = false, locked = null))))))
+        assertNull(keys.lockingKey(location))
 
         clock += 2.minutes
-        assertNull(keys.lockingKey(ordinary))
-        assertEquals(1, reads)
+        server = grant()
+        assertContentEquals(driveKey, keys.lockingKey(location))
+    }
+
+    // A sign-in again sets its token and then its app key: keys opened in between aren't kept for it.
+    @Test
+    fun keysOpenedWithAnotherAppKeyArentKept() = runTest {
+        signIn("location-token")
+        server = grant()
+        keys.openingKey(location)
+
+        val newAppKey = ByteArrayUtil.getRndByteArray(16)
+        signIn("location-token", newAppKey)
+        server = grant(lockedWith = newAppKey)
+        assertContentEquals(driveKey, keys.openingKey(location))
+        assertEquals(2, reads)
     }
 
     @Test

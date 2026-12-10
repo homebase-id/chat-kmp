@@ -73,16 +73,17 @@ class AppDriveKeys(
     private val fetchGrant: suspend () -> SecurityContext,
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : DriveKeys {
-    private class Held(val token: String, val at: TimeMark, val keys: OpenedDriveKeys)
+    // The sign-in they were read under: its token and the app key that opened them, which a sign-in again replaces one after the other.
+    private class Held(val token: String, val appKey: ByteArray, val at: TimeMark, val keys: OpenedDriveKeys)
 
-    @Volatile private var held: Held? = null
     private class Failed(val token: String, val at: TimeMark, val failure: Exception)
 
+    @Volatile private var held: Held? = null
     @Volatile private var failedRead: Failed? = null
     private val reading = Mutex()
 
+    // Always fresh, also to find a drive isn't zero knowledge: one made private since keeps no file readable to the server.
     override suspend fun lockingKey(alias: Uuid): ByteArray? {
-        if (!isZeroKnowledgeDrive(alias)) return null
         val keys = read(fresh = true)
         if (alias !in keys.drives) return null
         return keys.drives[alias] ?: throw FileDecryptionException.NoDriveKey(alias)
@@ -98,6 +99,8 @@ class AppDriveKeys(
         current(fresh)?.let { return it }
         return reading.withLock {
             current(fresh) ?: run {
+                // The last sign-in's keys aren't kept once it's gone or replaced.
+                held = null
                 val token = session.credentials.getActiveCredentials()?.clientAccessToken ?: throw AppNotSignedIn(session.clientId)
                 val appKey = session.appKey ?: throw AppNotSignedIn(session.clientId)
                 failedRead?.let { if (it.token == token && it.at.elapsedNow() < FAILED_READ_HOLD) throw it.failure }
@@ -114,8 +117,8 @@ class AppDriveKeys(
                 failedRead = null
                 val keys = openGrantedDriveKeys(grant, appKey)
                 // A sign-out or another sign-in while the grant was read: these keys aren't the session's now.
-                if (session.credentials.getActiveCredentials()?.clientAccessToken != token) throw AppNotSignedIn(session.clientId)
-                held = Held(token, timeSource.markNow(), keys)
+                if (!isCurrent(token, appKey)) throw AppNotSignedIn(session.clientId)
+                held = Held(token, appKey, timeSource.markNow(), keys)
                 keys
             }
         }
@@ -123,15 +126,13 @@ class AppDriveKeys(
 
     private suspend fun current(fresh: Boolean): OpenedDriveKeys? {
         val now = held ?: return null
-        if (now.token != session.credentials.getActiveCredentials()?.clientAccessToken) {
-            // Signed out or in again: the last sign-in's keys aren't kept around.
-            held = null
-            return null
-        }
+        if (!isCurrent(now.token, now.appKey)) return null
         if (fresh && now.at.elapsedNow() >= LOCKING_KEY_FRESH) return null
         return now.keys
     }
 
+    private suspend fun isCurrent(token: String, appKey: ByteArray) =
+        session.credentials.getActiveCredentials()?.clientAccessToken == token && session.appKey?.contentEquals(appKey) == true
 }
 
 /** The app [clientId] isn't signed in on this device: its work waits for a sign-in. */
