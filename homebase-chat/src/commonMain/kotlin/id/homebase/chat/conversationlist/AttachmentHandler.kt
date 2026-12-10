@@ -17,6 +17,7 @@ import id.homebase.core.audio.MicrophoneBlockedException
 import id.homebase.core.audio.NoMicrophoneException
 import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.api.file.contentType
+import id.homebase.api.file.fileSuffixFromBytes
 import id.homebase.chat.services.image.StickerImageProcessor
 import id.homebase.chat.services.image.removeBackground
 import id.homebase.chat.services.image.warmUpBackgroundRemoval
@@ -452,7 +453,7 @@ internal class AttachmentHandler(
                 val tempPath = fileOperationsProvider.writeBytesToTempFile(
                     action.croppedBytes,
                     "cropped_image",
-                    clipboardImageSuffix(action.croppedBytes),
+                    fileSuffixFromBytes(action.croppedBytes),
                 )
                 val newFile = AttachmentPendingFile.FileImage(
                     id = action.attachmentId,

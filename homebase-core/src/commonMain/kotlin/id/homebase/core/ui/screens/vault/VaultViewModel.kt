@@ -36,7 +36,6 @@ import id.homebase.core.ui.screens.vault.model.VaultSection
 import id.homebase.core.ui.screens.vault.model.VaultSectionContent
 import id.homebase.api.file.contentType
 import id.homebase.api.file.contentTypeFromBytes
-import id.homebase.api.file.extensionForContentType
 import id.homebase.core.vault.VaultPreferences
 import id.homebase.core.scan.ScannedDocumentType
 import id.homebase.core.share.ShareContentProcessor
@@ -51,6 +50,7 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.file.fileSuffixFromBytes
 import id.homebase.api.sync.DriveState
 import id.homebase.core.files.materializeForUpload
 import id.homebase.core.files.toUploadPath
@@ -860,7 +860,7 @@ class VaultViewModel(
             tool = action.tool,
             readSource = { attachment.file.readBytes() },
         ) { editedBytes ->
-            val tempPath = fileOperationsProvider.writeBytesToTempFile(editedBytes, EDIT_TEMP_PREFIX, "." + extensionForContentType(contentTypeFromBytes(editedBytes)))
+            val tempPath = fileOperationsProvider.writeBytesToTempFile(editedBytes, EDIT_TEMP_PREFIX, fileSuffixFromBytes(editedBytes))
             editCopies += tempPath
             val replaced = AttachmentPendingFile.FileImage(
                 id = action.attachmentId,
@@ -922,7 +922,7 @@ class VaultViewModel(
                 fileOperationsProvider.readFileBytes(path)
             },
         ) { editedBytes ->
-            val tempPath = fileOperationsProvider.writeBytesToTempFile(editedBytes, EDIT_TEMP_PREFIX, "." + extensionForContentType(contentTypeFromBytes(editedBytes)))
+            val tempPath = fileOperationsProvider.writeBytesToTempFile(editedBytes, EDIT_TEMP_PREFIX, fileSuffixFromBytes(editedBytes))
             // Refresh the gallery thumbnail immediately from the edited local file
             // while the outbox replace propagates.
             localAttachmentStore.put(

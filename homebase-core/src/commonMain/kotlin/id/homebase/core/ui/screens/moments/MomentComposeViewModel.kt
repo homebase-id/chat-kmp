@@ -18,9 +18,8 @@ import io.github.vinceglb.filekit.readBytes
 import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.settings.UserPreferences
 import id.homebase.api.file.contentType
-import id.homebase.api.file.contentTypeFromBytes
-import id.homebase.api.file.extensionForContentType
 import id.homebase.api.file.resolveContentType
+import id.homebase.api.file.fileSuffixFromBytes
 import id.homebase.api.util.isBlobUrl
 import id.homebase.imageeditor.ui.CropResultBus
 import id.homebase.imageeditor.ui.DrawResultBus
@@ -328,7 +327,7 @@ class MomentComposeViewModel(
     private fun handleApplyImageBytes(attachmentId: Uuid, bytes: ByteArray, prefix: String) {
         viewModelScope.launch {
             try {
-                val tempPath = fileOperationsProvider.writeBytesToTempFile(bytes, prefix, "." + extensionForContentType(contentTypeFromBytes(bytes)))
+                val tempPath = fileOperationsProvider.writeBytesToTempFile(bytes, prefix, fileSuffixFromBytes(bytes))
                 val newFile = AttachmentPendingFile.FileImage(
                     id = attachmentId,
                     file = platformFileFromPath(tempPath),
