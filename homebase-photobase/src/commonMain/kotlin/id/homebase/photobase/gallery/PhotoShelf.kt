@@ -12,22 +12,24 @@ import kotlin.uuid.Uuid
 
 /**
  * Where a photo is, by its archival status on the server; photos move between these. A photo from a phone app folder
- * has [inPhoneFolder] instead, and keeps it as it moves, so it goes back to its folder.
+ * has [inPhoneFolder] instead, and a copy from an app [fromApp]; each keeps it as it moves, so it goes back where it came from.
  */
 enum class PhotoShelf(val status: ArchivalStatus) {
     Library(ArchivalStatus.None),
     Archive(ArchivalStatus.Archived),
     Bin(ArchivalStatus.Removed);
 
-    val inPhoneFolder = ArchivalStatus(status.value + PhotobaseProtocol.PhoneFolderStatus)
+    /** Every status a photo here has, one per band, in the same order on every shelf. */
+    val statuses = listOf(0, PhotobaseProtocol.PhoneFolderStatus, PhotobaseProtocol.FromAppStatus).map { ArchivalStatus(status.value + it) }
 
-    /** Every status a photo here has. */
-    val statuses = listOf(status, inPhoneFolder)
+    val inPhoneFolder = statuses[1]
 
-    /** A photo's status here, by its status on [from]; a photo from a phone folder stays one. */
+    val fromApp = statuses[2]
+
+    /** A photo's status here, by its status on [from]; a photo from a phone folder or an app stays one. */
     fun movesFrom(from: PhotoShelf): Map<ArchivalStatus, ArchivalStatus> = from.statuses.zip(statuses).toMap()
 
-    /** What the gallery of this shelf shows: the timeline leaves out the phone folders' photos. */
+    /** What the gallery of this shelf shows: the timeline leaves out the phone folders' photos and the apps' copies. */
     internal val shown: List<ArchivalStatus> get() = if (this == Library) listOf(status) else statuses
 
     companion object {
