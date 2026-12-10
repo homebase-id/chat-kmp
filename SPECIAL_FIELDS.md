@@ -36,7 +36,7 @@ uses its control and stores the canonical form.
   a full-screen searchable list.
 - **Emoji** are picked with `EmojiSelectorDialog` or `EmojiSelectorSheet` (homebase-common
   `core/widget/EmojiSelection.kt`).
-- **Colours** are picked with `HsvColourPicker` (homebase-core `core/ui/screens/card/HsvColourPicker.kt`),
+- **Card colours** are picked with `HsvColourPicker` (homebase-core `core/ui/screens/card/HsvColourPicker.kt`),
   a saturation and brightness square over a hue slider, with a hex field only as a secondary input.
 - **Search** boxes are `StyledSearchTextField` or `MinimalSearchTextField` (homebase-common
   `core/widget/StyledSearchTextField.kt`).

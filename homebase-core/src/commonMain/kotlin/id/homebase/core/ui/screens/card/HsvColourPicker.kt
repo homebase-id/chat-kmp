@@ -55,8 +55,7 @@ internal data class Hsv(val hue: Float, val saturation: Float, val value: Float)
 
     companion object {
         fun of(hex: String): Hsv {
-            val argb = hexToArgb(hex)
-            val (r, g, b) = listOf(16, 8, 0).map { (argb shr it and 0xFF) / 255f }
+            val (r, g, b) = channels(hex).map { it / 255f }
             val max = maxOf(r, g, b)
             val d = max - minOf(r, g, b)
             val hue = when {
@@ -72,9 +71,12 @@ internal data class Hsv(val hue: Float, val saturation: Float, val value: Float)
 
 private val HUES = List(7) { Color.hsv(it * 60f % 360f, 1f, 1f) }
 private val SQUARE_HEIGHT = 168.dp
+private val SQUARE_CORNER = 16.dp
+private val MIN_TOUCH_TARGET = 48.dp
 private val TRACK_HEIGHT = 16.dp
 private val THUMB_RADIUS = 12.dp
 private const val KEY_STEP = 0.02f
+private val ARROWS = mapOf(Key.DirectionLeft to (-1 to 0), Key.DirectionRight to (1 to 0), Key.DirectionDown to (0 to -1), Key.DirectionUp to (0 to 1))
 
 // Holds the HSV being dragged, since a grey, white or black hex has no hue or saturation to come back from.
 @Composable
@@ -95,29 +97,17 @@ internal fun HsvColourPicker(hex: String, enabled: Boolean, onHex: (String) -> U
 private fun ShadeSquare(hsv: Hsv, enabled: Boolean, onShade: (Float, Float) -> Unit) {
     val description = stringResource(MR.string.profile_card_colours_shade)
     val state = stringResource(MR.string.profile_card_colours_shade_state, (hsv.saturation * 100).roundToInt(), (hsv.value * 100).roundToInt())
-    val ring = MaterialTheme.colorScheme.secondary
-    val corner = 16.dp
     ColourArea(
         enabled = enabled,
-        ring = ring,
-        shape = RoundedCornerShape(corner),
+        shape = RoundedCornerShape(SQUARE_CORNER),
         onPoint = { x, y -> onShade(x, 1 - y) },
-        onKey = { key ->
-            when (key) {
-                Key.DirectionLeft -> onShade((hsv.saturation - KEY_STEP).coerceIn(0f, 1f), hsv.value)
-                Key.DirectionRight -> onShade((hsv.saturation + KEY_STEP).coerceIn(0f, 1f), hsv.value)
-                Key.DirectionDown -> onShade(hsv.saturation, (hsv.value - KEY_STEP).coerceIn(0f, 1f))
-                Key.DirectionUp -> onShade(hsv.saturation, (hsv.value + KEY_STEP).coerceIn(0f, 1f))
-                else -> return@ColourArea false
-            }
-            true
-        },
+        onNudge = { dx, dy -> onShade((hsv.saturation + dx * KEY_STEP).coerceIn(0f, 1f), (hsv.value + dy * KEY_STEP).coerceIn(0f, 1f)) },
         modifier = Modifier.height(SQUARE_HEIGHT).semantics {
             contentDescription = description
             stateDescription = state
         },
     ) {
-        val radius = CornerRadius(corner.toPx())
+        val radius = CornerRadius(SQUARE_CORNER.toPx())
         drawRoundRect(Color.hsv(hsv.hue, 1f, 1f), cornerRadius = radius)
         drawRoundRect(Brush.horizontalGradient(listOf(Color.White, Color.White.copy(alpha = 0f))), cornerRadius = radius)
         drawRoundRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)), cornerRadius = radius)
@@ -128,22 +118,12 @@ private fun ShadeSquare(hsv: Hsv, enabled: Boolean, onShade: (Float, Float) -> U
 @Composable
 private fun HueSlider(hsv: Hsv, enabled: Boolean, onHue: (Float) -> Unit) {
     val description = stringResource(MR.string.profile_card_colours_hue)
-    val ring = MaterialTheme.colorScheme.secondary
     ColourArea(
         enabled = enabled,
-        ring = ring,
         shape = CircleShape,
         onPoint = { x, _ -> onHue(x * 360f) },
-        onKey = { key ->
-            when (key) {
-                Key.DirectionLeft, Key.DirectionDown -> onHue((hsv.hue - 360f * KEY_STEP).coerceIn(0f, 360f))
-                Key.DirectionRight, Key.DirectionUp -> onHue((hsv.hue + 360f * KEY_STEP).coerceIn(0f, 360f))
-                else -> return@ColourArea false
-            }
-            true
-        },
-        // 48dp tall for the finger; the track drawn inside it is thinner.
-        modifier = Modifier.height(48.dp).semantics {
+        onNudge = { dx, dy -> onHue((hsv.hue + (dx + dy) * 360f * KEY_STEP).coerceIn(0f, 360f)) },
+        modifier = Modifier.height(MIN_TOUCH_TARGET).semantics {
             contentDescription = description
             progressBarRangeInfo = ProgressBarRangeInfo(hsv.hue, 0f..360f)
             if (enabled) setProgress { onHue(it.coerceIn(0f, 360f)); true }
@@ -164,10 +144,9 @@ private fun HueSlider(hsv: Hsv, enabled: Boolean, onHue: (Float) -> Unit) {
 @Composable
 private fun ColourArea(
     enabled: Boolean,
-    ring: Color,
     shape: Shape,
     onPoint: (Float, Float) -> Unit,
-    onKey: (Key) -> Boolean,
+    onNudge: (dx: Int, dy: Int) -> Unit,
     modifier: Modifier,
     draw: DrawScope.() -> Unit,
 ) {
@@ -177,9 +156,13 @@ private fun ColourArea(
     Canvas(
         modifier
             .fillMaxWidth()
-            .focusRing(focused, shape, ring, outset = 3.dp)
+            .focusRing(focused, shape, MaterialTheme.colorScheme.secondary, outset = 3.dp)
             .focusable(enabled, interactions)
-            .onKeyEvent { enabled && it.type == KeyEventType.KeyDown && onKey(it.key) }
+            .onKeyEvent { event ->
+                val (dx, dy) = ARROWS[event.key] ?: return@onKeyEvent false
+                if (enabled && event.type == KeyEventType.KeyDown) onNudge(dx, dy)
+                enabled
+            }
             .handCursor(enabled)
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput

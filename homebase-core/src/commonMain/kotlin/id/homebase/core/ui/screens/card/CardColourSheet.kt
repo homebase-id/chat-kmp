@@ -3,17 +3,10 @@
 package id.homebase.core.ui.screens.card
 
 import androidx.compose.foundation.layout.Arrangement
-import id.homebase.core.widget.connectedButtonShapes
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.material3.ToggleButtonShapes
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.FilledTonalToggleButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -26,12 +19,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,10 +45,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import id.homebase.common.util.formatDecimal
 import id.homebase.core.ui.screens.profile.PanelHeader
 import id.homebase.core.widget.AdaptiveSheet
+import id.homebase.core.widget.connectedButtonShapes
 import id.homebase.resources.MR
 import id.homebase.resources.decimal_separator
 import id.homebase.resources.done
@@ -139,7 +138,7 @@ internal fun CardColourPicker(
             PanelHeader(icon = Icons.Outlined.Palette, title = stringResource(MR.string.profile_card_colours_custom_title), modifier = Modifier.weight(1f))
             if (onDone != null) TextButton(onClick = onDone) { Text(stringResource(MR.string.done)) }
         }
-        // One row, so on a phone the shade square fits in the half-open sheet with the card still in view.
+        // One row, so the shade square fits the half-open sheet on a phone.
         Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
             ColourTarget.entries.forEachIndexed { index, entry ->
                 TargetButton(
@@ -151,7 +150,7 @@ internal fun CardColourPicker(
                 )
             }
         }
-        key(target) { HsvColourPicker(value, enabled, onHex = { pick(colours.with(target, it)) }) }
+        HsvColourPicker(value, enabled, onHex = { pick(colours.with(target, it)) })
         ScrollableChoiceRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             swatches.forEach { hex ->
                 Swatch(
@@ -183,12 +182,7 @@ private fun RowScope.TargetButton(label: String, hex: String, selected: Boolean,
         checked = selected,
         onCheckedChange = { onClick() },
         shapes = shapes,
-        colors = FilledTonalToggleButtonDefaults.colors(
-            containerColor = colors.surfaceContainerHighest,
-            contentColor = colors.onSurfaceVariant,
-            checkedContainerColor = colors.secondaryContainer,
-            checkedContentColor = colors.onSecondaryContainer,
-        ),
+        colors = quietToggleColors(),
         contentPadding = PaddingValues(vertical = 8.dp),
         modifier = Modifier.weight(1f).heightIn(min = 64.dp).handCursor().semantics { role = Role.RadioButton },
     ) {
