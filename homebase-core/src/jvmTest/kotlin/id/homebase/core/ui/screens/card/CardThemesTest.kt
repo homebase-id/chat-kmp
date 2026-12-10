@@ -56,7 +56,8 @@ class CardThemesTest {
 
     @Test
     fun shuffleOnlyYieldsReadableCardsAndKeepsTheContent() {
-        val card = CardOverrides(fields = CardFields(hidden = listOf("bio")), socials = "bar")
+        val card = CardOverrides(fields = CardFields(hidden = listOf("bio")), socials = "bar", header = CardHeader(CardHeaders.BANNER, CardHeaders.COVER))
+            .with(CardOption.PORTRAIT_SIZE, "large")
         for (design in CardDesign.all) {
             val random = Random(design.hashCode())
             repeat(200) {
@@ -66,6 +67,8 @@ class CardThemesTest {
                 assertEquals(shuffled, CardOverrides.fromJson(shuffled.toJson()), design)
                 assertTrue(shuffled.header?.layout != CardHeaders.HERO, design)
                 assertEquals(card.fields, shuffled.fields)
+                assertEquals(card.prunedFor(design).valueOf(CardOption.PORTRAIT_SIZE), shuffled.valueOf(CardOption.PORTRAIT_SIZE), design)
+                shuffled.header?.let { assertEquals(CardHeaders.COVER, it.source, design) }
                 assertTrue(shuffled != card.prunedFor(design), design)
             }
         }

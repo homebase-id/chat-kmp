@@ -111,7 +111,6 @@ private fun tileWidths(labels: List<String>, labelStyle: TextStyle): List<Dp> {
     }
 }
 
-/** Shuffle first, then every theme; a theme on another design switches the design too. */
 @Composable
 internal fun CardThemeRow(
     design: String,

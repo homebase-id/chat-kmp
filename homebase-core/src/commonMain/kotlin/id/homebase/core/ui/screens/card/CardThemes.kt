@@ -26,7 +26,6 @@ import id.homebase.resources.profile_card_theme_velvet
 import kotlin.random.Random
 import org.jetbrains.compose.resources.StringResource
 
-// Applying one keeps the card's fields, socials and section order.
 internal data class CardTheme(val id: String, val label: StringResource, val design: String, val overrides: CardOverrides)
 
 private fun theme(
@@ -144,7 +143,7 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     ),
     theme(
         "blueprint", MR.string.profile_card_theme_blueprint, CardDesign.BOARD,
-        palette("#12355B", "#EAF2FB", "#A3BBD4", "#1E4A78", "#EAF2FB", accent = "#F2B84B"), "space-mono" to "space-mono",
+        palette("#12365B", "#EAF2FB", "#A3BBD4", "#1E4A78", "#EAF2FB", accent = "#F2B84B"), "space-mono" to "space-mono",
         "grid", CardBackdrop(strength = "medium"), CardButtons("outline", "square", "none"), portraitShape = "square", header = CardHeaders.BANNER,
     ),
     theme(
@@ -205,7 +204,6 @@ private const val SHUFFLE_TRIES = 50
 // A bold pattern runs through the writing, so only a theme picks it.
 private val SHUFFLE_STRENGTHS = CardBackgrounds.STRENGTHS - "bold"
 
-// The card's fields, socials and section order stay.
 internal fun CardOverrides.shuffled(design: String, random: Random = Random): CardOverrides {
     val spec = CardDesignSpecs.of(design) ?: return this
     fun has(option: CardOption) = option in spec.options
@@ -213,7 +211,7 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random): Ca
     // A preset's own art (Collage's speckle) isn't a value the web accepts back.
     val backgrounds = CardBackgrounds.variantsFor(design).filter { CardBackgrounds.known(it) != null } - CardBackgrounds.PHOTO
     repeat(SHUFFLE_TRIES) {
-        var next = CardOverrides(fields = fields, socials = socials, blocks = blocks)
+        var next = CardOverrides(fields = fields, socials = socials, blocks = blocks).with(CardOption.PORTRAIT_SIZE, valueOf(CardOption.PORTRAIT_SIZE))
         if (has(CardOption.COLOURS)) {
             val scheme = spec.schemes.random(random)
             next = next.with(CardOption.COLOURS, scheme.ground, design = design)
@@ -237,6 +235,7 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random): Ca
         next = next.with(CardOption.DISPLAY_FONT, display).with(CardOption.TEXT_FONT, text)
         if (has(CardOption.PORTRAIT_SHAPE)) next = next.with(CardOption.PORTRAIT_SHAPE, CardDesignSpecs.PORTRAIT_SHAPES.random(random))
         if (has(CardOption.HEADER_LAYOUT)) next = next.with(CardOption.HEADER_LAYOUT, (CardHeaders.LAYOUTS - CardHeaders.HERO).random(random))
+            .with(CardOption.HEADER_SOURCE, header?.source)
         if (has(CardOption.BLOCK_STYLE)) next = next.with(CardOption.BLOCK_STYLE, CardDesignSpecs.BUTTON_PRESENTATIONS.random(random), spec.presetOrder, design)
         next = next.with(CardOption.BUTTON_FILL, CardDesignSpecs.BUTTON_FILLS.random(random))
             .with(CardOption.BUTTON_CORNERS, CardDesignSpecs.BUTTON_CORNERS.random(random))
