@@ -1123,6 +1123,26 @@ class PhotoBackupRunTest {
     }
 
     @Test
+    fun aClipWaitsForAnotherClipInsteadOfGivingWay() = runTest {
+        source.next = fullListing(asset("a", mediaType = BackupMediaType.LivePhoto), asset("b", mediaType = BackupMediaType.LivePhoto))
+        val uploader = uploader()
+        uploader.transcodes = true
+        val firstClip = CompletableDeferred<Unit>()
+        uploader.duringTranscode = { if (it.deviceAssetId == "a") firstClip.await() }
+        uploader.beforeTranscode = { if (it.deviceAssetId == "b") delay(1.seconds) }
+        val (run, _) = newRun(uploader)
+
+        val going = backgroundScope.launch { run.run(request(trigger = BackupTrigger.Foreground)) }
+        advanceTimeBy(2.seconds)
+        firstClip.complete(Unit)
+        going.join()
+
+        assertEquals(BackupState.Done.code, state("a"))
+        assertEquals(BackupState.Done.code, state("b"), "done in the same run, not put off a minute")
+        assertTrue(uploader.clipsHeld.isEmpty())
+    }
+
+    @Test
     fun aVideoThatGaveWayToAChatSendIsRetriedWithoutCountingAFailure() = runTest {
         source.next = fullListing(asset("clip"))
         val uploader = uploader()

@@ -682,13 +682,16 @@ class PhotoBackupRun(
                     }
                 } else {
                     var clipHeld = false
+                    // A clip makes way for a video, not for another clip: that one is short, and the photo would wait a minute.
                     handOff(row, uniqueId, object : TranscodeGuard {
                         override fun giveWayIfBusy() {
-                            if (videoPrepare.isLocked) throw VideoWorkYieldedException()
+                            if (videosPreparing.value > 0) throw VideoWorkYieldedException()
                         }
 
-                        override suspend fun invoke(transcode: suspend () -> HandOffResult) =
-                            crashGuarded(row, uniqueId, giveWay = true, transcode).also { clipHeld = it == null }
+                        override suspend fun invoke(transcode: suspend () -> HandOffResult): HandOffResult? {
+                            giveWayIfBusy()
+                            return crashGuarded(row, uniqueId, transcode).also { clipHeld = it == null }
+                        }
                     })
                     // Queued without its clip: a later resend tries the clip again.
                     if (clipHeld) ledger.prepareEnded(uniqueId)
@@ -700,14 +703,8 @@ class PhotoBackupRun(
     }
 
     // One at a time, so a process death points at the transcode that ran and no other. Null once earlier tries never ended.
-    // [giveWay]: a clip doesn't wait out a video's whole hand-off; the photo comes back once the video is done.
-    private suspend fun <T : Any> crashGuarded(
-        row: DeviceBackupAsset,
-        uniqueId: Uuid,
-        giveWay: Boolean = false,
-        block: suspend () -> T,
-    ): T? {
-        if (!giveWay) videoPrepare.lock() else if (!videoPrepare.tryLock()) throw VideoWorkYieldedException()
+    private suspend fun <T : Any> crashGuarded(row: DeviceBackupAsset, uniqueId: Uuid, block: suspend () -> T): T? {
+        videoPrepare.lock()
         try {
             return coroutineScope {
                 val unfinished = ledger.unfinishedPrepares(uniqueId)
