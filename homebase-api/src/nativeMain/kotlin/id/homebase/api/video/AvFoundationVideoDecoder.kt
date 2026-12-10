@@ -1,7 +1,6 @@
 package id.homebase.api.video
 
 import id.homebase.api.file.plainFilePath
-import id.homebase.api.file.nsFileUrl
 import co.touchlab.kermit.Logger
 import id.homebase.api.foundation.toByteArray
 import kotlinx.cinterop.CValue
@@ -15,7 +14,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import platform.AVFoundation.AVAsset
 import platform.AVFoundation.AVAssetImageGenerator
-import platform.AVFoundation.AVURLAsset
 import platform.AVFoundation.valueWithCMTime
 import platform.CoreGraphics.CGSizeMake
 import platform.CoreMedia.CMTime
@@ -116,7 +114,7 @@ internal class AvFoundationVideoDecoder : VideoDecoder {
 // Blocks while AVFoundation loads the track, so call it off the main thread.
 @OptIn(ExperimentalForeignApi::class)
 internal fun sdrGenerator(videoPath: String): Pair<AVAssetImageGenerator, List<LongRange>>? {
-    val asset = AVURLAsset.URLAssetWithURL(nsFileUrl(videoPath), null)
+    val asset = videoAsset(videoPath)
     val track = asset.firstVideoTrack() ?: return null
     val (width, height) = track.uprightSize()
     if (width <= 0 || height <= 0) return null

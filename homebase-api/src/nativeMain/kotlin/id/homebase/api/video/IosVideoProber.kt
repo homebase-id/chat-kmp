@@ -1,6 +1,5 @@
 package id.homebase.api.video
 
-import id.homebase.api.file.nsFileUrl
 import kotlin.math.roundToLong
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +15,7 @@ internal actual fun platformVideoProber(): VideoProber = IosVideoProber
 @OptIn(ExperimentalForeignApi::class)
 internal object IosVideoProber : VideoProber {
     override suspend fun getDurationMs(inputPath: String): Long = withContext(Dispatchers.IO) {
-        val seconds = CMTimeGetSeconds(AVURLAsset.URLAssetWithURL(nsFileUrl(inputPath), null).duration)
+        val seconds = CMTimeGetSeconds(videoAsset(inputPath).duration)
         if (seconds.isNaN() || seconds <= 0) 0L else (seconds * 1000.0).roundToLong()
     }
 

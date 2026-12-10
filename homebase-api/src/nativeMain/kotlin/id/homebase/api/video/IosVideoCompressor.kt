@@ -57,7 +57,6 @@ import platform.AVFoundation.AVMetadataIdentifierQuickTimeMetadataLocationISO670
 import platform.AVFoundation.AVMutableMetadataItem
 import platform.AVFAudio.AVNumberOfChannelsKey
 import platform.AVFAudio.AVSampleRateKey
-import platform.AVFoundation.AVURLAsset
 import platform.AVFoundation.AVVideoAverageBitRateKey
 import platform.AVFoundation.AVVideoCodecKey
 import platform.AVFoundation.AVVideoCodecTypeH264
@@ -151,7 +150,7 @@ internal object IosVideoCompressor : VideoCompressor {
         private val keepMetadata: Boolean,
         private val sourceVideoBitrateBps: Int?,
     ) {
-        private val asset = AVURLAsset.URLAssetWithURL(nsFileUrl(input), null)
+        private val asset = videoAsset(input)
 
         suspend fun run(onProgress: VideoProgressListener?) = withContext(Dispatchers.IO) {
             val video = asset.firstVideoTrack() ?: fail("no video track")
