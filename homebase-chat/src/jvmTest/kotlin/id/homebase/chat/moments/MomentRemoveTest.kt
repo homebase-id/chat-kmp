@@ -232,6 +232,35 @@ class MomentRemoveTest {
     }
 
     @Test
+    fun aWholeSet_isRemoveWhenAnyItemIsMine_andHideOnlyWhenNoneIs() {
+        val annas = photos(anna)
+        val myOne = MyMark(Uuid.random(), listOf("chat_web0"), setOf("chat_web0"))
+        val bens = OtherMark(Uuid.random(), listOf("chat_web1"), false)
+        assertEquals(MomentMenuEntry.Remove, entry(annas, others = listOf(bens), myMarks = listOf(myOne)))
+        assertEquals(MomentMenuEntry.Mark, entry(annas, others = listOf(bens)))
+        assertEquals(MomentMenuEntry.Hide, entry(annas, others = listOf(bens, OtherMark(Uuid.random(), listOf("chat_web0"), true))))
+    }
+
+    @Test
+    fun theOwner_isWhoeverPostedTheMessageHere_soAForwarderOwnsTheirForward() {
+        val forwardedByMe = photos(anna).copy(sender = me)
+        val bensMark = mark(ben, forwardedByMe)
+        assertEquals(emptyList(), stream(bensMark, retraction(me, bensMark), targets = listOf(forwardedByMe)))
+        assertEquals(listOf(bensMark.id), stream(bensMark, retraction(anna, bensMark), targets = listOf(forwardedByMe)).map { it.momentMessageId })
+        assertEquals(MomentMenuEntry.Remove, entry(forwardedByMe, others = listOf(OtherMark(bensMark.id, null, false))))
+        assertEquals(MomentMenuEntry.Hide, entry(photos(me).copy(sender = anna), others = listOf(OtherMark(bensMark.id, null, false))))
+    }
+
+    @Test
+    fun myRetractionStillSending_alreadyTakesTheMarkOutOfOthers() {
+        val mine = photos(me)
+        val bensMark = mark(ben, mine)
+        val sending = retraction(me, bensMark).copy(isPendingSend = true)
+        assertNull(conversationMoments(Uuid.NIL, listOf(bensMark, sending), mapOf(mine.id to mine), me).others[mine.id])
+        assertEquals(1, conversationMoments(Uuid.NIL, listOf(bensMark, sending.copy(isFailedSend = true, isPendingSend = false)), mapOf(mine.id to mine), me).others[mine.id]?.size)
+    }
+
+    @Test
     fun myOwnMarks_stillGetRemove_onSomeoneElsesPhoto() {
         val annas = photos(anna)
         val myMark = MyMark(Uuid.random(), null, setOf("chat_web0", "chat_web1"))

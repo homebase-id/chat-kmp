@@ -56,15 +56,18 @@ internal fun conversationMoments(
     val sent = moments.filter { it.isOnServer }
     val retracted = retractionsIn(sent, targets, self)
     val resolved = resolveMoments(sent, targets, retracted)
+    // My retractions still sending already take their marks, so Remove isn't offered, nor sent, twice.
+    val byId = moments.associateBy { it.id }
+    val retracting = honouredRetractions(moments, { byId[it] ?: targets[it] }, self, countMyUnsent = true)
     val others = sent
         .filter { !it.isDeleted && !it.isFromActiveUser(self) }
         .mapNotNull { moment ->
             val descriptor = moment.momentDescriptor() ?: return@mapNotNull null
             val target = descriptor.target ?: return@mapNotNull null
             val named = descriptor.keys
-            val keys = if (moment.id !in retracted) named else {
+            val keys = if (moment.id !in retracting) named else {
                 val all = named ?: targets[target]?.momentMedia()?.map { it.key } ?: return@mapNotNull null
-                all.filterNot { retracted.takes(moment.id, it) }.ifEmpty { return@mapNotNull null }
+                all.filterNot { retracting.takes(moment.id, it) }.ifEmpty { return@mapNotNull null }
             }
             target to OtherMark(moment.id, keys, moment.isMomentHidden)
         }
@@ -125,9 +128,9 @@ internal fun momentMenuEntry(
     fun held(key: String) = myMarks.any { key in it.held }
     val covered = keys.all { key -> held(key) || othersMarks.any { it.covers(key) } }
     return when {
-        keys.all(::held) -> MomentMenuEntry.Remove
+        keys.any(::held) -> MomentMenuEntry.Remove
         !covered -> MomentMenuEntry.Mark
-        message.isFromActiveUser(self) -> MomentMenuEntry.Remove
+        message.isPostedBy(self) -> MomentMenuEntry.Remove
         keys.any { key -> othersMarks.any { !it.hidden && it.covers(key) } } -> MomentMenuEntry.Hide
         // Already a moment, only in marks I hid; there's no unhide yet.
         else -> null

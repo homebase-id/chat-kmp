@@ -865,12 +865,16 @@ class ChatMessageSenderService(
         // tagging carry dataType=0; their forwards inherit that — accepting
         // the same backwards-incompatibility we accept on the original
         // wire-level messages.
-        val forwardedDataType = sourceFile.fileMetadata.appData.dataType ?: 0
-        // Forwarding never makes a moment in another chat: a shared one arrives as the plain photos of a retracted share.
-        val content = (MessageContentParser.parse(forwardedDataType, sourceContent) as? MessageContent.Moment)?.descriptor
+        val sourceDataType = sourceFile.fileMetadata.appData.dataType ?: 0
+        // Forwarding never makes a moment elsewhere: a shared one goes as an ordinary media message, its description the text.
+        val sharedMoment = (MessageContentParser.parse(sourceDataType, sourceContent) as? MessageContent.Moment)?.descriptor
             ?.takeIf { it.isShared }
-            ?.let { MessageContentParser.serialize(MessageContent.Moment(it.copy(retracted = true))) }
-            ?: sourceContent
+        val forwardedDataType = if (sharedMoment != null) 0 else sourceDataType
+        val content = sharedMoment?.let {
+            OdinSystemSerializer.serialize(
+                MessageAppData(message = JsonPrimitive(it.description.orEmpty()), sourceHashesJson = it.sourceHashesJson),
+            )
+        } ?: sourceContent
 
         val typed = MessageContentParser.parse(forwardedDataType, content)
         require(typed?.actions?.allowForward != false) { "dataType $forwardedDataType cannot be forwarded" }
@@ -902,10 +906,10 @@ class ChatMessageSenderService(
             val built = if (messageAppData == null) {
                 MessageBuildResult(headerContent = content, payloadBundle = media)
             } else {
-                val fullText = chatMessageStream.loadFullMessage(
+                val fullText = (if (sharedMoment != null) null else chatMessageStream.loadFullMessage(
                     conversationId = sourceFile.fileMetadata.appData.groupId!!,
                     messageId = sourceMessageUniqueId
-                ) ?: messageAppData.getMessage()
+                )) ?: messageAppData.getMessage()
 
                 buildMessageContentAndBundle(
                     preVersionedMessageData = messageAppData.copy(

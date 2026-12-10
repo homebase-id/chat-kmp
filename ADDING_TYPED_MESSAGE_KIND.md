@@ -578,7 +578,9 @@ A shared moment its sender removed carries `"retracted":true`: its message is ed
 through the ordinary message update, keeping its photos, description and `sh`. It is no longer a
 moment anywhere, and in the chat it is an ordinary photo or video bubble (its description as the
 text), with the flag on or off, with a plain message's actions except edit (`Moment.actions`).
-Forwarding a shared moment always sends it retracted, so a forward never makes a moment elsewhere. An older app reading it ignores the field, which is the accepted
+Forwarding a shared moment sends an ordinary media message (`dataType` 0, its description as the
+text, its `sh` kept), so a forward never makes a moment elsewhere and pushes and counts as unread
+like any message. An older app reading it ignores the field, which is the accepted
 cost of a dev-flag feature.
 
 No id, author or time: the envelope has them (the sharer is `originalAuthor`; the photo's owner is
@@ -621,10 +623,10 @@ left out, and so are the photos a retraction takes out of a moment, before dupli
 so a later moment of the same photo that isn't retracted can show it.
 A mark never beats the moment message it marks.
 
-**Whose retraction counts.** A retraction is honoured only when its author is the original author
-(`originalAuthor`, null being me) of the photos the retracted moment shows: for a mark, the marked
-message's author; for a shared moment, its own sender (who would normally retract it with
-`retracted` instead). Anyone else's retraction, an unsent one, one of a retraction, and one of a
+**Whose retraction counts.** A retraction is honoured only when whoever posted it is the photo's
+owner: whoever posted the message here (its `sender`, null being me), so a forwarder owns their
+forward. For a mark, that is the marked message's poster; for a shared moment, its own (who would
+normally retract it with `retracted` instead). Anyone else's retraction, an unsent one, one of a retraction, and one of a
 moment that isn't here change nothing; an unsent retraction keeps its bubble with retry. Retractions of one moment add up; one naming no `keys` takes it all.
 
 **Hide for me.** Anyone can hide a moment for themselves. It is a local tag on the moment message
@@ -648,7 +650,7 @@ long-pressed in a multi-item message, else for the whole set:
   kind's art such as an event cover) that is on the server, not deleted, and not a moment message
   itself.
 - **"Remove from moments"** instead, when my sent marks show that item in the stream (or, for the
-  whole set, every item); a mark of mine whose photo someone else's earlier moment shows doesn't
+  whole set, any item); a mark of mine whose photo someone else's earlier moment shows doesn't
   count. Every sent mark of mine of the message that names the item changes (`planMomentUnmark`),
   whether or not it shows anything: for the whole set it is deleted; for one item it is edited in
   place through the ordinary message update to name only its other items (its `sh` narrowed to
@@ -656,15 +658,15 @@ long-pressed in a multi-item message, else for the whole set:
   Each change stands alone; unless every one went through (a delete counts only once queued), a
   snackbar says the remove didn't finish, and with no mark to change, that there was nothing to
   remove.
-- **"Remove from moments" by the photo's owner.** On my own message (I'm its original author, a
-  missing `originalAuthor` being me, as for retractions),
-  when every item is shown by my marks or named by someone else's mark (`ConversationMoments.others`:
+- **"Remove from moments" by the photo's owner.** On a message I posted here (as for
+  retractions), when every item is shown by my marks or named by someone else's mark (`ConversationMoments.others`:
   their sent marks of it, less what honoured retractions took), Remove also sends a retraction for
   each of their marks naming the item (`planMomentRetractions`: for the whole set, the whole mark;
   for one item, that item, or the whole mark when it named only that). My own marks change as
-  above. Each retraction is sent on its own and counts like a mark change.
-- **"Hide for me"** on someone else's message, when every item is shown by my marks or named by
-  another member's mark, and one of theirs naming it isn't hidden yet. When only marks I hid cover
+  above. Each retraction is sent on its own and counts like a mark change. My retractions still
+  sending already take their marks out of `others`, so Remove isn't offered, or sent, twice.
+- **"Hide for me"** on someone else's message, when no item is shown by my marks, every item is
+  named by another member's mark, and one of theirs naming it isn't hidden yet. When only marks I hid cover
   it, there is no entry: it is still a moment for the duplicate check, and there is no unhide. It hides each of their
   marks naming the item, whole (a mark is hidden as one moment, not per photo). Each hide stands
   alone; a snackbar says it's hidden, or that it didn't finish.

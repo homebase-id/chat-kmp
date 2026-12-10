@@ -202,7 +202,7 @@ suspend fun ChatMessageSenderService.unmarkMoment(
 ): MomentUnmarkResult {
     val moments = momentStream.conversationMoments(target.conversationId, self)
     val changes = planMomentUnmark(target, moments.mine[target.id].orEmpty(), payloadKeys)
-    val retractions = if (target.isFromActiveUser(self)) planMomentRetractions(moments.others[target.id].orEmpty(), payloadKeys) else emptyList()
+    val retractions = if (target.isPostedBy(self)) planMomentRetractions(moments.others[target.id].orEmpty(), payloadKeys) else emptyList()
     if (changes.isEmpty() && retractions.isEmpty()) return MomentUnmarkResult.NothingToRemove
     val work = changes.map { change ->
         suspend {

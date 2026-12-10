@@ -170,20 +170,25 @@ internal fun retractionsIn(moments: List<MessageUiModel>, targets: Map<Uuid, Mes
     return honouredRetractions(moments, { byId[it] ?: targets[it] }, self)
 }
 
-/** A retraction counts only from the original author of the photos the moment shows; [find] looks up moments and targets. */
+/**
+ * A retraction counts only from whoever posted the photos the moment shows in this chat; [find] looks up moments and
+ * targets. With [countMyUnsent], my retractions still sending count too.
+ */
 internal fun honouredRetractions(
     messages: List<MessageUiModel>,
     find: (Uuid) -> MessageUiModel?,
     self: OdinId?,
+    countMyUnsent: Boolean = false,
 ): Retracted {
     val lost = mutableMapOf<Uuid, Set<String>?>()
     for (retraction in messages) {
-        if (retraction.isDeleted || !retraction.isOnServer) continue
+        val counted = retraction.isOnServer || (countMyUnsent && retraction.isPendingSend && retraction.isPostedBy(self))
+        if (retraction.isDeleted || !counted) continue
         val retracts = retraction.momentDescriptor()?.retracts ?: continue
         val moment = find(retracts) ?: continue
         val descriptor = moment.momentDescriptor()?.takeUnless { it.isRetraction } ?: continue
         val owner = descriptor.target?.let { find(it) ?: continue } ?: moment
-        if (retraction.creditedTo(self) != owner.creditedTo(self)) continue
+        if (retraction.postedBy(self) != owner.postedBy(self)) continue
         val keys = retraction.momentDescriptor()?.keys?.toSet()
         lost[moment.id] = if (moment.id !in lost) keys else lost[moment.id]?.let { prev -> keys?.let { prev + it } }
     }
@@ -200,6 +205,11 @@ internal fun List<String>?.covers(key: String): Boolean = this == null || key in
 
 // The server leaves originalAuthor off my own messages.
 internal fun MessageUiModel.creditedTo(self: OdinId?): OdinId? = if (isFromActiveUser(self)) self else originalAuthor
+
+// Who posted it in this chat, a forwarder for a forward; the server leaves the sender off my own messages.
+internal fun MessageUiModel.postedBy(self: OdinId?): OdinId? = sender ?: self
+
+internal fun MessageUiModel.isPostedBy(self: OdinId?): Boolean = postedBy(self) == self
 
 internal fun MessageUiModel.momentDescriptor(): MomentDescriptor? = (messageContent as? MessageContent.Moment)?.descriptor
 
