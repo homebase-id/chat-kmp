@@ -34,6 +34,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -227,6 +228,20 @@ class UploadServiceTest {
         assertNull(enqueued.optimisticFileId, "no optimistic id when writeOptimistic = false")
         assertEquals(1L, countRows(h))
         assertTrue(h.writer.newFileIds.isEmpty())
+    }
+
+    // Sent to another identity's server, an upload goes on this app's own token: it can't name a mini-app.
+    @Test
+    fun aMiniAppsUploadCantGoOverPeer() = runTest {
+        val h = buildHarness(backgroundScope)
+        val uid = Uuid.random()
+        val spec = MediaUploadSpec(
+            driveId = driveId, uniqueId = uid, keyHeader = KeyHeader.newRandom16(), bundle = null, metadata = metadata(uid),
+            sendNow = false, overPeer = true, app = "location",
+        )
+
+        assertFailsWith<IllegalArgumentException> { h.service.prepare(spec, backgroundScope) }
+        assertEquals("location", h.service.prepare(spec.copy(overPeer = false), backgroundScope).request.app)
     }
 
     @Test

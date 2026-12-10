@@ -131,6 +131,8 @@ class UploadService(
      * [ContentChangedException] when a payload no longer matches [MediaUploadSpec.contentHashes].
      */
     suspend fun prepare(spec: MediaUploadSpec, scope: CoroutineScope): PreparedUpload {
+        // A send to another identity goes on this app's own token: no mini-app's.
+        require(spec.app == null || !spec.overPeer) { "an upload over peer can't name a mini-app" }
         val encrypted = spec.metadata.isEncrypted
         val fullBundle = sealOrStage(spec.uniqueId, spec.bundle, spec.keyHeader.aesKey, encrypted, scope, spec.contentHashes)
         try {
@@ -146,8 +148,6 @@ class UploadService(
                 fileSystemType = spec.requestFileSystemType,
                 sealDescriptorContent = spec.sealDescriptorContent,
                 withCommentedFileKey = spec.withCommentedFileKey,
-                shares = spec.shares,
-                globalTransitId = spec.globalTransitId,
                 app = spec.app,
             )
             return PreparedUpload(spec, request, sent, encryptor)

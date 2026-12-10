@@ -47,6 +47,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 // A row a mini-app queued goes out with that app's own token, never this app's; any other row with this app's.
@@ -131,7 +132,8 @@ class AppOutboxRowTest {
         signIn()
         locationRefused = true
 
-        assertFailsWith<UnauthorizedException> { uploader.upload(row(app = "location"), EventBus()) }
+        val refused = assertFailsWith<AppNotSignedIn>("waits uncharged at once") { uploader.upload(row(app = "location"), EventBus()) }
+        assertTrue(refused.cause is UnauthorizedException)
 
         assertFalse(location.signedIn)
         assertFailsWith<AppNotSignedIn> { uploader.upload(row(app = "location"), EventBus()) }

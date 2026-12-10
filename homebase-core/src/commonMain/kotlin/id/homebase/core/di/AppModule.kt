@@ -713,6 +713,8 @@ val appModule = module {
     // Stickers) — see OptionalDriveActivation.
     single { OptionalDriveActivation(get(), get()) }
 
+    single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
+
     // Bound here rather than in homebase-api's ApiModule because the logout hook
     // needs platform singletons (Coil ImageLoader, FileOperationsProvider) that
     // don't exist at the homebase-api layer. The hook clears every cache that
@@ -726,7 +728,6 @@ val appModule = module {
     // DriveFileProviderCached and PublicProfileProviderCached already delete
     // their encrypted disk directories in their own clearCaches(), which
     // YouAuthFlowManager.logout() invokes immediately before this hook.
-    single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
     single {
         val imageLoader: ImageLoader = get()
         val homebaseImageLoader: HomebaseImageLoader = get()

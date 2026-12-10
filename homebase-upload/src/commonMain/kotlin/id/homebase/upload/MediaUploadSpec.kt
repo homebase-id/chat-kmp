@@ -2,7 +2,6 @@ package id.homebase.upload
 
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.FileSystemType
-import id.homebase.api.client.drives.shares.ShareRequest
 import id.homebase.api.client.drives.upload.TransitOptions
 import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.drives.upload.UploadFileMetadata
@@ -60,9 +59,6 @@ data class MediaUploadSpec(
     val sealDescriptorContent: Boolean = false,
     /** Encrypted uploads only. */
     val contentHashes: ContentHashes? = null,
-    /** A new file's share rows on a Private Share drive, their keys bound to [globalTransitId]. */
-    val shares: List<ShareRequest>? = null,
-    val globalTransitId: Uuid? = null,
     /** See [UploadFileRequest.app]. */
     val app: String? = null,
 )

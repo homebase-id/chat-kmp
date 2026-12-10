@@ -123,7 +123,11 @@ class AppDriveKeys(
 
     private suspend fun current(fresh: Boolean): OpenedDriveKeys? {
         val now = held ?: return null
-        if (now.token != session.credentials.getActiveCredentials()?.clientAccessToken) return null
+        if (now.token != session.credentials.getActiveCredentials()?.clientAccessToken) {
+            // Signed out or in again: the last sign-in's keys aren't kept around.
+            held = null
+            return null
+        }
         if (fresh && now.at.elapsedNow() >= LOCKING_KEY_FRESH) return null
         return now.keys
     }
@@ -131,4 +135,4 @@ class AppDriveKeys(
 }
 
 /** The app [clientId] isn't signed in on this device: its work waits for a sign-in. */
-class AppNotSignedIn(val clientId: String) : IllegalStateException("$clientId isn't signed in on this device")
+class AppNotSignedIn(val clientId: String, cause: Throwable? = null) : IllegalStateException("$clientId isn't signed in on this device", cause)

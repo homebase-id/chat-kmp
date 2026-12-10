@@ -66,8 +66,9 @@ data class ServerFile(
                 throw FileDecryptionException.KeyHeaderDecryptionFailed(e)
             }
 
-            // The transform request names no file system, so the server looks among standard files.
-            if (sharedSecretEncryptedKeyHeader.type == EncryptionType.Sealed && fileSystemType == FileSystemType.Standard) {
+            // The transform request names no file system, so the server looks among standard files. It goes on this
+            // app's own token with its own keys, so not for a file a mini-app's keys opened.
+            if (sharedSecretEncryptedKeyHeader.type == EncryptionType.Sealed && fileSystemType == FileSystemType.Standard && keys === ZkKeyStore) {
                 SealedKeyHeaders.opened(driveId, fileId, fileMetadata.versionTag, sharedSecretEncryptedKeyHeader, resolvedKeyHeader)
             }
 

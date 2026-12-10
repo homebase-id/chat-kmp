@@ -78,8 +78,9 @@ class DriveOutboxUploader(
         suspend fun <T> send(block: suspend Sender.() -> T): T = try {
             block()
         } catch (e: Exception) {
-            if (app != null && e.isUnauthorized()) app.refused(token)
-            throw e
+            if (app == null || !e.isUnauthorized()) throw e
+            app.refused(token)
+            throw AppNotSignedIn(app.clientId, e)
         }
     }
 
