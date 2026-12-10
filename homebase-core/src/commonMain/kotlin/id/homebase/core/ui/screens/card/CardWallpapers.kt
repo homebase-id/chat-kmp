@@ -66,7 +66,7 @@ internal data class CardWallpaper(
     val veil: Color get() = if (tone == DARK) Color.Black else Color.White
     val ink: Color get() = if (tone == DARK) Color.White else Color(0xFF141414)
 
-    fun veiled(dim: String, colour: String): Color = mix(Color(hexToArgb(colour)), veil, PHOTO_DIM.getValue(dim))
+    private fun veiled(dim: String, colour: String): Color = veil.copy(alpha = PHOTO_DIM.getValue(dim)).compositeOver(Color(hexToArgb(colour)))
 
     /** Mirrors odin-js `readableDims`: the dims under which ink and muted keep 4.5:1 on the worst block. */
     val readableDims: List<String> by lazy {
@@ -87,9 +87,6 @@ internal data class CardWallpaper(
         const val LIGHT = "light"
     }
 }
-
-// Channel-wise in sRGB, as CSS draws a translucent veil; Compose's lerp mixes in Oklab.
-private fun mix(a: Color, b: Color, t: Float) = Color(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t)
 
 internal val CARD_WALLPAPERS: List<CardWallpaper> = listOf(
     CardWallpaper("pool", CardWallpaper.DARK, "#709DA1", "#96B8B7", MR.drawable.card_wallpaper_pool, MR.string.profile_card_wallpaper_pool),

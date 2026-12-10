@@ -316,7 +316,7 @@ class CardOverridesTest {
         assertEquals("""{"background":"wallpaper","backdrop":{"dim":"strong","id":"pool"}}""", json)
         assertEquals(pool, parse(json))
         assertEquals(pool, pool.prunedFor(CardDesign.LINKS))
-        // An id this app doesn't ship drops the backdrop, so the web keeps the preset, as it does for the id.
+        // An id this app doesn't ship drops the backdrop, so the web keeps the preset.
         val unknown = parse("""{"background":"wallpaper","backdrop":{"id":"moon","dim":"strong"}}""")
         assertEquals(CardBackdrop(dim = "strong"), unknown.backdrop)
         assertNull(unknown.prunedFor(CardDesign.LINKS).backdrop)

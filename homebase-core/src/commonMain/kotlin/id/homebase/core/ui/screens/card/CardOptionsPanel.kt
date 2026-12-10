@@ -634,7 +634,7 @@ private fun BackgroundRow(
         CardBackdrop(source = saved.source ?: first, dim = saved.dim ?: CardBackgrounds.DEFAULT_DIM)
     }
     val wallpaper = saved.takeIf { it.id != null }
-        ?: CARD_WALLPAPERS.first().let { CardBackdrop(dim = it.shownDim(null), id = it.id) }
+        ?: CardBackdrop(id = CARD_WALLPAPERS.first().id)
     val backdrops = mapOf(CardBackgrounds.GRADIENT to gradient, CardBackgrounds.PHOTO to photo, CardBackgrounds.WALLPAPER to wallpaper)
     var editing by rememberSaveable(design) { mutableStateOf<String?>(null) }
     val tunable = { id: String? -> id != null && (backdrops[id] != null || (CardBackgrounds.isPattern(id) && id != preset)) }
@@ -795,17 +795,30 @@ private fun PhotoChoices(current: CardBackdrop, images: Map<String, HomebaseImag
         }
         ChoiceDivider()
     }
-    CardBackgrounds.DIMS.forEach { dim ->
-        Swatch(
-            fill = Color.Black,
-            selected = dim == current.dim,
-            enabled = enabled,
-            description = stringResource(dimLabel(dim)),
-            onClick = { onPick(current.copy(dim = dim)) },
-        ) {
-            BackdropPreview(CardBackgrounds.PHOTO, current.copy(dim = dim), images)
-            Text(stringResource(MR.string.profile_card_photo_dim_sample), color = Color.White, style = MaterialTheme.typography.labelLarge)
-        }
+    DimChoices(CardBackgrounds.PHOTO, current, CardBackgrounds.DIMS, current.dim, Color.Black, Color.White, images, enabled, onPick)
+}
+
+@Composable
+private fun DimChoices(
+    kind: String,
+    current: CardBackdrop,
+    dims: List<String>,
+    selected: String?,
+    veil: Color,
+    ink: Color,
+    images: Map<String, HomebaseImageData>,
+    enabled: Boolean,
+    onPick: (CardBackdrop) -> Unit,
+) = dims.forEach { dim ->
+    Swatch(
+        fill = veil,
+        selected = dim == selected,
+        enabled = enabled,
+        description = stringResource(dimLabel(dim)),
+        onClick = { onPick(current.copy(dim = dim)) },
+    ) {
+        BackdropPreview(kind, current.copy(dim = dim), images)
+        Text(stringResource(MR.string.profile_card_photo_dim_sample), color = ink, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -813,19 +826,7 @@ private fun PhotoChoices(current: CardBackdrop, images: Map<String, HomebaseImag
 private fun WallpaperChoices(current: CardBackdrop, enabled: Boolean, onPick: (CardBackdrop) -> Unit) {
     val wallpaper = wallpaperOf(current.id) ?: return
     val dim = wallpaper.shownDim(current.dim)
-    // Only the dims its text reads under.
-    wallpaper.readableDims.forEach { option ->
-        Swatch(
-            fill = wallpaper.veil,
-            selected = option == dim,
-            enabled = enabled,
-            description = stringResource(dimLabel(option)),
-            onClick = { onPick(current.copy(dim = option)) },
-        ) {
-            BackdropPreview(CardBackgrounds.WALLPAPER, current.copy(dim = option), emptyMap())
-            Text(stringResource(MR.string.profile_card_photo_dim_sample), color = wallpaper.ink, style = MaterialTheme.typography.labelLarge)
-        }
-    }
+    DimChoices(CardBackgrounds.WALLPAPER, current, wallpaper.readableDims, dim, wallpaper.veil, wallpaper.ink, emptyMap(), enabled, onPick)
     ChoiceDivider()
     CARD_WALLPAPERS.forEach { option ->
         Swatch(
