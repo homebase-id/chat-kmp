@@ -197,3 +197,19 @@ internal fun planMomentMark(target: MessageUiModel, requested: List<String>?, me
         else -> MomentMarkPlan.Send(fresh)
     }
 }
+
+/** A mark points at an earlier message; a shared moment carries its own photos. */
+val ChatMoment.isMarked: Boolean get() = source.id != momentMessageId
+
+/** What the viewer's detail menu does with a moment; ADDING_TYPED_MESSAGE_KIND.md has the rules. */
+enum class MomentViewerRemoval {
+    RetractShare, DeleteMark, RetractMark, Hide;
+
+    val forEveryone: Boolean get() = this != Hide
+}
+
+fun ChatMoment.viewerRemoval(self: OdinId?): MomentViewerRemoval = when {
+    message.isPostedBy(self) -> if (isMarked) MomentViewerRemoval.DeleteMark else MomentViewerRemoval.RetractShare
+    isMarked && source.isPostedBy(self) -> MomentViewerRemoval.RetractMark
+    else -> MomentViewerRemoval.Hide
+}

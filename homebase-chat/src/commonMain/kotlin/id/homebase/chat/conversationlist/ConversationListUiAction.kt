@@ -277,7 +277,8 @@ sealed interface ConversationListUiAction {
      * everything else falls back to [ScrollToMessageId].
      */
     data class OpenReplyTarget(val messageId: Uuid, val payloadKey: String? = null) : ConversationListUiAction
-    data class OpenMoment(val momentMessageId: Uuid) : ConversationListUiAction
+    /** A status line's run of moments; the viewer opens at the first it still has. */
+    data class OpenMoment(val momentMessageIds: List<Uuid>) : ConversationListUiAction
     data class MarkMoment(val message: MessageUiModel, val payloadKeys: List<String>?) : ConversationListUiAction
     data class RemoveMoment(val message: MessageUiModel, val payloadKeys: List<String>?) : ConversationListUiAction
     data class HideMoment(val message: MessageUiModel, val payloadKeys: List<String>?) : ConversationListUiAction

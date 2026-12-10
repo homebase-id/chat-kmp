@@ -6,6 +6,8 @@ import id.homebase.chat.services.ChatDeliveryStatus
 import id.homebase.core.moments.services.MomentCommentItem
 import id.homebase.core.moments.services.MomentFeedItem
 import id.homebase.core.moments.services.MomentsRecipientId
+import id.homebase.core.moments.services.MomentRemoval
+import id.homebase.core.moments.services.MomentsSourceOffers
 import id.homebase.core.moments.services.MomentsRecipientsSnapshot
 import id.homebase.core.util.AlbumSaveResult
 import kotlin.uuid.Uuid
@@ -13,6 +15,8 @@ import org.jetbrains.compose.resources.StringResource
 
 data class MomentDetailUiState(
     val moment: MomentFeedItem? = null,
+    val offers: MomentsSourceOffers = MomentsSourceOffers(),
+    val removal: MomentRemoval? = null,
     val isLoading: Boolean = true,
     /**
      * Coil model for a just-posted moment whose payloads haven't landed yet
@@ -257,6 +261,8 @@ sealed interface SharedWithDisplay {
     data object Private : SharedWithDisplay
     data object JustYou : SharedWithDisplay
     data class Recipients(val entries: List<SharedWithEntry>) : SharedWithDisplay
+    /** A chat's moment: who made it one (null: me), and for a mark who sent the photos (null: me). */
+    data class InChat(val sharedBy: String?, val sentBy: String?, val isMarked: Boolean, val sharedAtMs: Long) : SharedWithDisplay
 }
 
 sealed interface SharedWithEntry {
@@ -379,6 +385,9 @@ sealed interface MomentDetailUiAction {
      * picked recipients via `MomentsPostSenderService.addRecipientsToMoment`.
      */
     data object ConfirmAddRecipients : MomentDetailUiAction
+
+    /** Back to the chat, at the moment's message or status line. */
+    data object ShowInChat : MomentDetailUiAction
 }
 
 sealed interface MomentDetailUiEvent {

@@ -96,6 +96,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -132,7 +133,7 @@ import id.homebase.core.moments.MomentsPreferences
 import id.homebase.core.moments.MomentsViewMode
 import id.homebase.core.moments.services.MomentCommentItem
 import id.homebase.core.moments.services.MomentFeedItem
-import id.homebase.core.moments.services.MomentsFeedService
+import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.moments.services.MomentsVideoSession
 import id.homebase.core.settings.rememberEnterSendsMessage
 import id.homebase.common.widget.ImageInfoOverlay
@@ -144,6 +145,7 @@ import id.homebase.core.ui.screens.moments.widget.MomentVideoTapMode
 import id.homebase.core.ui.screens.moments.widget.SenderAvatarBadge
 import id.homebase.core.util.showSaveFailed
 import id.homebase.core.util.showSavedTo
+import id.homebase.core.util.formatTimestamp
 import id.homebase.core.widget.rememberExpandedSheetState
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
@@ -162,6 +164,12 @@ import kotlinx.io.files.Path
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
 import id.homebase.resources.chat_message_delete_for_everyone
+import id.homebase.resources.error_unknown
+import id.homebase.resources.moments_chat_sent_by
+import id.homebase.resources.moments_chat_sent_by_you
+import id.homebase.resources.moments_chat_shared_by
+import id.homebase.resources.moments_chat_shared_by_you
+import id.homebase.resources.moments_chat_show_in_chat
 import id.homebase.resources.chat_message_delete_for_me
 import id.homebase.resources.delivered_to
 import id.homebase.resources.failed
@@ -227,6 +235,8 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.format.MonthNames
 import kotlinx.datetime.format.char
 import kotlinx.datetime.toLocalDateTime
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -257,10 +267,9 @@ private const val MOMENT_DEEPLINK_SYNC_TIMEOUT_MS = 8_000L
  * fully-featured [MomentDetailPane] with its own [MomentDetailViewModel] —
  * comments, reactions, full-screen overlays, etc. all work per moment.
  *
- * Source list: [MomentsFeedService.feed], the same flow the feed list
- * subscribes to. No load-more here — the service keeps every moment for the
- * active drive in memory, so the pager surfaces exactly what's already
- * loaded.
+ * Source list: [MomentsSource.feed], the same flow the feed list
+ * subscribes to. No load-more here — the source holds every moment in
+ * memory, so the pager surfaces exactly what's already loaded.
  *
  * VM lifetime: each page allocates a Koin-scoped VM keyed by `momentId`. The
  * VMs are tied to the nav back-stack entry, so they outlive page
@@ -282,11 +291,11 @@ fun MomentDetailPager(
     initialMomentId: Uuid,
     initialPayloadKey: String?,
     openCommentsInitially: Boolean = false,
+    momentsSource: MomentsSource,
     onNavigateBack: () -> Unit,
 ) {
-    val feedService = koinInject<MomentsFeedService>()
     val momentsPreferences = koinInject<MomentsPreferences>()
-    val feed by feedService.feed.collectAsStateWithLifecycle()
+    val feed by momentsSource.feed.collectAsStateWithLifecycle()
     val viewMode by momentsPreferences.viewMode.collectAsStateWithLifecycle()
 
     // The service emits its own canonical (userDate) order, but the feed
@@ -341,6 +350,7 @@ fun MomentDetailPager(
         initialMomentId = initialMomentId,
         initialPayloadKey = initialPayloadKey,
         openCommentsInitially = openCommentsInitially,
+        momentsSource = momentsSource,
         onNavigateBack = onNavigateBack,
     )
 }
@@ -360,6 +370,7 @@ private fun MomentDetailLoadedPager(
     // Only the initial page honours this — see [openCommentsInitially] on
     // [MomentDetailPane]. Defaults false so Reels never auto-opens comments.
     openCommentsInitially: Boolean = false,
+    momentsSource: MomentsSource,
     // Nullable so the embedded Reels view mode ([MomentsReelsView]) can run the
     // same pager with no back target — the per-page pane suppresses its back
     // arrow when this is null.
@@ -448,6 +459,7 @@ private fun MomentDetailLoadedPager(
             parametersOf(
                 pageMomentId,
                 if (isInitialPage) initialPayloadKey else null,
+                momentsSource,
             )
         }
         // Only the settled page drives autoplay. `currentPage` flips
@@ -483,6 +495,7 @@ private fun MomentDetailLoadedPager(
 @Composable
 fun MomentsReelsView(
     moments: List<MomentFeedItem>,
+    momentsSource: MomentsSource,
     modifier: Modifier = Modifier,
 ) {
     val newest = moments.firstOrNull() ?: return
@@ -491,6 +504,7 @@ fun MomentsReelsView(
             feed = moments,
             initialMomentId = newest.id,
             initialPayloadKey = null,
+            momentsSource = momentsSource,
             onNavigateBack = null,
         )
     }
@@ -530,6 +544,7 @@ fun MomentDetailPane(
     val fileSystemHandler = getUriHandler()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val removalFailure by rememberUpdatedState(uiState.removal?.failure)
 
     // Pop the detail screen as soon as the delete completes. The optimistic
     // writer has already removed the moment from the feed by this point;
@@ -549,6 +564,9 @@ fun MomentDetailPane(
                 )
                 is MomentDetailUiEvent.MediaSaved -> scope.launch { snackbarHostState.showSavedTo(event.location) }
                 is MomentDetailUiEvent.MediaSaveFailed -> scope.launch { snackbarHostState.showSaveFailed(event.message) }
+                is MomentDetailUiEvent.DeleteFailed -> removalFailure?.let { failure ->
+                    scope.launch { snackbarHostState.showRemovalFailed(failure, event.message) }
+                }
                 else -> Unit
             }
         }
@@ -772,6 +790,7 @@ internal fun DetailContent(
             commentsEnabled = moment.commentsEnabled,
             onAction = onAction,
             onDismiss = { showCommentsSheet = false },
+            snackbarHostState = snackbarHostState,
             // Media shrinks to the top 1/3 (MOMENT_MEDIA_FRACTION_WITH_COMMENTS);
             // keep the sheet a little under the remaining 2/3 so the gap absorbs
             // the sheet's drag handle / rounded top and the whole media — even a
@@ -858,6 +877,7 @@ private fun MomentOverflowMenu(
     onInfoClick: () -> Unit,
     showAddPeople: Boolean,
     onAddPeopleClick: () -> Unit,
+    deleteLabel: StringResource,
     onDeleteClick: () -> Unit,
     iconTint: Color = Color.Unspecified,
 ) {
@@ -926,7 +946,7 @@ private fun MomentOverflowMenu(
                 )
             }
             DropdownMenuItem(
-                text = { Text(stringResource(MR.string.moments_detail_menu_delete)) },
+                text = { Text(stringResource(deleteLabel)) },
                 onClick = {
                     expanded = false
                     onDeleteClick()
@@ -1294,10 +1314,11 @@ private fun MomentMediaScaffold(
                             onInfoClick = { showCurrentInfo = true },
                             // Author-only: only the original author can widen
                             // the audience of a moment.
-                            showAddPeople = uiState.isMine,
+                            showAddPeople = uiState.isMine && uiState.offers.audienceTools,
                             onAddPeopleClick = {
                                 onAction(MomentDetailUiAction.RequestAddRecipients)
                             },
+                            deleteLabel = uiState.removal?.label ?: MR.string.moments_detail_menu_delete,
                             onDeleteClick = {
                                 onAction(MomentDetailUiAction.RequestDeleteMoment)
                             },
@@ -2123,6 +2144,8 @@ private fun CommentsSheet(
     // and re-expand the shrunk media in parallel with the slide-down. Defaults
     // to a locally-remembered state for callers that don't need that coupling.
     sheetState: SheetState = rememberExpandedSheetState(),
+    // Inside the sheet: a modal sheet covers the screen's own host.
+    snackbarHostState: SnackbarHostState? = null,
 ) {
     // Swiping the (now fully-scrollable) body should only ever scroll it — never
     // dismiss the sheet. ModalBottomSheet otherwise hands the leftover downward
@@ -2175,7 +2198,12 @@ private fun CommentsSheet(
                     else Modifier,
                 ),
         )
+        snackbarHostState?.let { SnackbarHost(it) }
     }
+}
+
+internal suspend fun SnackbarHostState.showRemovalFailed(failure: StringResource, detail: String?) {
+    showSnackbar(getString(failure, detail ?: getString(MR.string.error_unknown)))
 }
 
 /**
@@ -2246,6 +2274,7 @@ private fun CommentsPanelContent(
                         MaterialTheme.typography.bodyMedium
                     },
                     isMine = uiState.isMine,
+                    deleteLabel = uiState.removal?.label ?: MR.string.moments_detail_menu_delete,
                     isEditing = uiState.isEditingDescription,
                     draft = uiState.descriptionDraft,
                     isSaving = uiState.isSavingDescription,
@@ -2271,6 +2300,7 @@ private fun CommentsPanelContent(
                     onToggleSharedWith = {
                         onAction(MomentDetailUiAction.ToggleSharedWithExpansion(it))
                     },
+                    onShowInChat = { onAction(MomentDetailUiAction.ShowInChat) },
                     isMine = uiState.isMine,
                     isTransferHistoryLoading = uiState.isTransferHistoryLoading,
                     recipientDeliveries = uiState.recipientDeliveries,
@@ -2308,7 +2338,7 @@ private fun CommentsPanelContent(
             if (uiState.comments.isEmpty()) {
                 item(key = "comments-empty") {
                     CommentsEmpty(
-                        invite = commentsEnabled,
+                        invite = commentsEnabled && uiState.offers.newComments,
                         docked = docked,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2332,7 +2362,7 @@ private fun CommentsPanelContent(
                 }
             }
         }
-        if (commentsEnabled) {
+        if (commentsEnabled && uiState.offers.newComments) {
             val composer: @Composable () -> Unit = {
                 AddCommentRow(
                     draft = uiState.commentDraft,
@@ -2490,6 +2520,7 @@ internal fun MomentCommentsSheet(
     // state and drop the shrunk media band in parallel with the slide-down.
     // Defaults to a locally-remembered state for any other caller.
     sheetState: SheetState = rememberExpandedSheetState(),
+    snackbarHostState: SnackbarHostState? = null,
 ) {
     CommentsSheet(
         uiState = uiState,
@@ -2505,6 +2536,7 @@ internal fun MomentCommentsSheet(
         // bright instead of being dimmed by the default modal scrim.
         scrimColor = Color.Transparent,
         sheetState = sheetState,
+        snackbarHostState = snackbarHostState,
     )
 
     // The description menu's Delete lands here. Wired in this entry point (the
@@ -2721,6 +2753,7 @@ private fun MetadataSection(
     sharedWith: SharedWithDisplay?,
     sharedWithExpanded: Boolean,
     onToggleSharedWith: (expanded: Boolean) -> Unit,
+    onShowInChat: () -> Unit,
     isMine: Boolean,
     isTransferHistoryLoading: Boolean,
     recipientDeliveries: List<RecipientDeliveryUiModel>,
@@ -2742,6 +2775,7 @@ private fun MetadataSection(
                 sharedWith = sharedWith,
                 expanded = sharedWithExpanded,
                 onToggleExpansion = onToggleSharedWith,
+                onShowInChat = onShowInChat,
                 isMine = isMine,
                 isTransferHistoryLoading = isTransferHistoryLoading,
                 recipientDeliveries = recipientDeliveries,
@@ -2771,6 +2805,7 @@ private fun SharedWithRow(
     sharedWith: SharedWithDisplay,
     expanded: Boolean,
     onToggleExpansion: (Boolean) -> Unit,
+    onShowInChat: () -> Unit,
     isMine: Boolean,
     isTransferHistoryLoading: Boolean,
     recipientDeliveries: List<RecipientDeliveryUiModel>,
@@ -2779,6 +2814,7 @@ private fun SharedWithRow(
     when (sharedWith) {
         SharedWithDisplay.Private -> PrivateRow()
         SharedWithDisplay.JustYou -> JustYouRow()
+        is SharedWithDisplay.InChat -> InChatRow(sharedWith, onShowInChat)
         is SharedWithDisplay.Recipients -> RecipientsRow(
             entries = sharedWith.entries,
             recipientAvatars = recipientAvatars,
@@ -2788,6 +2824,46 @@ private fun SharedWithRow(
             isTransferHistoryLoading = isTransferHistoryLoading,
             recipientDeliveries = recipientDeliveries,
         )
+    }
+}
+
+@Composable
+private fun InChatRow(inChat: SharedWithDisplay.InChat, onShowInChat: () -> Unit) {
+    val sharedBy = inChat.sharedBy?.let { stringResource(MR.string.moments_chat_shared_by, it) }
+        ?: stringResource(MR.string.moments_chat_shared_by_you)
+    val sentBy = if (!inChat.isMarked) null else {
+        inChat.sentBy?.let { stringResource(MR.string.moments_chat_sent_by, it) }
+            ?: stringResource(MR.string.moments_chat_sent_by_you)
+    }
+    val sharedAt = formatTimestamp(Instant.fromEpochMilliseconds(inChat.sharedAtMs))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.Chat,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = sharedBy, style = MaterialTheme.typography.bodyMedium)
+            if (sentBy != null) {
+                Text(
+                    text = sentBy,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = sharedAt,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TextButton(onClick = onShowInChat) {
+            Text(stringResource(MR.string.moments_chat_show_in_chat))
+        }
     }
 }
 
@@ -3151,6 +3227,7 @@ private fun MetadataRow(label: String, value: String) {
 private fun MomentDescriptionSection(
     description: String,
     isMine: Boolean,
+    deleteLabel: StringResource,
     isEditing: Boolean,
     draft: String,
     isSaving: Boolean,
@@ -3223,6 +3300,7 @@ private fun MomentDescriptionSection(
                 if (isMine) {
                     MomentDescriptionMenu(
                         onEdit = onStartEdit,
+                        deleteLabel = deleteLabel,
                         onDelete = onDelete,
                     )
                 }
@@ -3242,6 +3320,7 @@ private fun MomentDescriptionSection(
 @Composable
 private fun MomentDescriptionMenu(
     onEdit: () -> Unit,
+    deleteLabel: StringResource,
     onDelete: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -3264,7 +3343,7 @@ private fun MomentDescriptionMenu(
                 },
             )
             DropdownMenuItem(
-                text = { Text(stringResource(MR.string.moments_detail_menu_delete)) },
+                text = { Text(stringResource(deleteLabel)) },
                 onClick = {
                     expanded = false
                     onDelete()

@@ -624,6 +624,13 @@ decode comes on top. So decodes in which Lanczos reads more than 24 MP run one a
   level is the message page and the pinned bar; the ViewModel adds `unpinExpiredPins` and the
   pinned observer on top (not measured yet).
 
+- **A chat's moments viewer scans the conversation for replies.** A reply names the message it answers only
+  in its encrypted content (`replyPreview.replyUniqueId`), so there is no index to ask. `MomentStream.repliesTo`
+  pages the whole conversation newest first back to the oldest moment's source and groups the replies: the cost
+  grows with the history behind that moment, once per open viewer and again on each change in the conversation
+  (a batch for it, a reply in its window). Not measured. Idea: a `replyUniqueId` column on the main index, written
+  when the content is decrypted, and an index on it.
+
 ## Tried
 
 | Date | Change | Result | Kept? |

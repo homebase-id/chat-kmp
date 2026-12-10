@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
@@ -65,11 +66,9 @@ class MomentsFeedService(
     // ordering and the spec's "vertical chronological feed."
     private val byId = mutableMapOf<Uuid, MomentFeedItem>()
 
-    private val _feed = MutableStateFlow<List<MomentFeedItem>>(emptyList())
-    val feed: StateFlow<List<MomentFeedItem>> = _feed.asStateFlow()
-
-    private val _isLoaded = MutableStateFlow(false)
-    val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
+    private val _load = MutableStateFlow(MomentsLoad.Loading)
+    val load: StateFlow<MomentsLoad> = _load.asStateFlow()
+    val feed: StateFlow<List<MomentFeedItem>> = load.view { it.moments }
 
     /**
      * Count of moments received from other identities that are newer than the
@@ -157,6 +156,7 @@ class MomentsFeedService(
      * scope (no group filter).
      */
     private suspend fun coldLoad() {
+        var outcome = MomentsLoad.State.Loaded
         try {
             val active = credentialsManager.getActiveCredentials() ?: return
             val identityId = active.getIdentityId()
@@ -191,13 +191,13 @@ class MomentsFeedService(
                 "coldLoad: rows=${result.records.size} loaded=${byId.size} " +
                     "skippedSoftDeleted=$skippedSoftDeleted skippedUnparseable=$skippedUnparseable"
             }
-            emitSorted()
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) {
                 "Cold-load failed: ${e.message}"
             }
+            outcome = MomentsLoad.State.Failed
         } finally {
-            _isLoaded.value = true
+            emitSorted(outcome)
         }
     }
 
@@ -259,8 +259,10 @@ class MomentsFeedService(
         if (changed) emitSorted()
     }
 
-    private fun emitSorted() {
-        _feed.value = byId.values.sortedByDescending { it.userDateMs }
+    // Only the cold load moves the state; everything else keeps whatever it is at the write.
+    private fun emitSorted(state: MomentsLoad.State? = null) {
+        val sorted = byId.values.sortedByDescending { it.userDateMs }
+        _load.update { MomentsLoad(sorted, state ?: it.state) }
     }
 
     /**
@@ -270,7 +272,7 @@ class MomentsFeedService(
      */
     fun reset() {
         byId.clear()
-        _feed.value = emptyList()
+        _load.update { it.copy(moments = emptyList()) }
     }
 }
 
@@ -366,6 +368,8 @@ data class MomentFeedItem(
      *    instead of adding it.
      */
     val ownReactions: List<String>,
+    /** Set when the moment is a chat's ([ChatMomentsSource]); null on the moments drive. */
+    val inChat: MomentInChat? = null,
 )
 
 internal fun HomebaseFile.toFeedItem(): MomentFeedItem? {

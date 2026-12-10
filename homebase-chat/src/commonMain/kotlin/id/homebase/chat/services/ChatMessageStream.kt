@@ -196,8 +196,7 @@ class ChatMessageStream(
     fun databaseChanges(conversationId: Uuid): Flow<Unit> = eventBus.events
         .filter { event ->
             when (event) {
-                is BackendEvent.DataEvent.BatchReceived ->
-                    event.driveId == chatDrive && event.batchData.any { it.fileMetadata.appData.groupId == conversationId }
+                is BackendEvent.DataEvent.BatchReceived -> event.touches(conversationId)
                 is BackendEvent.DriveEvent.Stopped -> event.driveId == chatDrive && event.totalCount > 0
                 is BackendEvent.OutboxEvent.ItemCompleted -> event.driveId == chatDrive
                 is BackendEvent.OutboxEvent.OutboxItemDropped -> event.driveId == chatDrive
@@ -205,6 +204,14 @@ class ChatMessageStream(
             }
         }
         .map { }
+
+    /** A batch touching [conversationId]: one pushed live, or my own optimistic write. */
+    fun conversationBatches(conversationId: Uuid): Flow<Unit> = eventBus.events
+        .filter { it is BackendEvent.DataEvent.BatchReceived && it.touches(conversationId) }
+        .map { }
+
+    private fun BackendEvent.DataEvent.BatchReceived.touches(conversationId: Uuid) =
+        driveId == chatDrive && batchData.any { it.fileMetadata.appData.groupId == conversationId }
 
     fun hasCachedMessages(conversationId: Uuid): Boolean =
         paginatedState.hasCachedMessages(conversationId)
