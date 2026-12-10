@@ -3659,6 +3659,10 @@
     <string name="photobase_album_delete_confirm_text">Albummet forsvinder fra alle dine enheder. Billederne i det bliver, hvor de er.</string>
     <string name="photobase_album_empty_state">Vælg billeder i dit bibliotek, og tryk på Føj til album for at lægge dem her.</string>
     <string name="photobase_albums_none">Ingen albummer endnu.</string>
+    <string name="chat_copy_moments_to_photos">Kopiér moments til Fotos</string>
+    <string name="chat_copy_moments_to_photos_desc">Moments, der deles i denne chat, gemmes i chattens album under Moments i dine Fotos.</string>
+    <string name="photobase_moments_title">Moments</string>
+    <string name="photobase_moments_album_empty_state">Moments, der deles i denne chat, kopieres hertil.</string>
     <string name="photobase_phone_folders_title">Telefon</string>
     <string name="photobase_phone_folder_empty_state">Billeder, der er sikkerhedskopieret fra denne mappe på dine telefoner, vises her.</string>
     <string name="photobase_phone_folder_to_timeline">Flyt til biblioteket</string>

@@ -174,6 +174,10 @@ sealed class Route {
     data object PhotoLibrary : Route() { @JvmField internal val Companion = this }
 
     @Serializable
+    @SerialName("photo-moment-albums")
+    data object PhotoMomentAlbums : Route() { @JvmField internal val Companion = this }
+
+    @Serializable
     @SerialName("photo-gallery")
     data class PhotoGalleryView(val key: String) : Route()
 

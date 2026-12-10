@@ -16,6 +16,7 @@ import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.upload.CreateFileResult
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.drives.upload.PayloadUploadReceipt
+import id.homebase.api.client.drives.upload.TagFileOutboxRequest
 import id.homebase.api.client.drives.upload.TagUntouchedFileOutboxRequest
 import id.homebase.api.client.drives.upload.FileUpdateInstructionSet
 import id.homebase.api.client.drives.upload.LocalAppData
@@ -78,6 +79,7 @@ class DriveOutboxUploader(
                 DeleteFilesByGroupId -> deleteFilesByGroupId(outboxRecord)
                 TransformKeyHeaders -> transformKeyHeaders(outboxRecord)
                 TagUntouchedFile -> tagUntouchedFile(outboxRecord)
+                TagFile -> tagFile(outboxRecord)
             }
         } catch (e: ClientException) {
             // Always rethrow — never swallow a terminal error by returning
@@ -554,6 +556,17 @@ class DriveOutboxUploader(
         }
     }
 
+    private suspend fun tagFile(outboxRecord: Outbox) {
+        val request = OutboxSerializer.decode<TagFileOutboxRequest>(outboxRecord)
+        val file = fileProvider.getFileHeaderByUid(request.driveId, request.uniqueId) ?: throw FileNotThereYetException(request.uniqueId)
+        val answer = fileHttpProvider.updateLocalTags(request.driveId, listOf(file.fileId), add = listOf(request.tag), remove = emptyList())
+            .results.single()
+        when (answer.errorCode) {
+            null, OdinClientErrorCode.FileNotFound -> Unit
+            else -> throw IllegalStateException("tagFile: ${request.uniqueId} refused: ${answer.errorCode}")
+        }
+    }
+
     private suspend fun toggleReaction(outboxRecord: Outbox) {
         val request = OutboxSerializer.decode<ToggleReactionOutboxRequest>(outboxRecord)
         reactionProvider.toggleReaction(
@@ -670,6 +683,7 @@ class DriveOutboxUploader(
         const val TransformKeyHeaders = 13L
         const val UploadNewFileOverPeer = 14L
         const val TagUntouchedFile = 15L
+        const val TagFile = 16L
     }
 }
 

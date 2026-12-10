@@ -64,6 +64,9 @@ enum class AlbumKind(val fileType: Int, internal val shown: List<ArchivalStatus>
 
     /** A phone app folder the backup fills: its photos' groupId, set as they're uploaded; it shows those still in it. */
     PhoneFolder(PhotobaseProtocol.PhoneFolderFileType, listOf(PhotoShelf.Library.inPhoneFolder), byName = true),
+
+    /** A chat's moments: the local tag on the copies, named by the chat. */
+    Moments(PhotobaseProtocol.MomentsAlbumFileType, PhotoShelf.Library.statuses + PhotoShelf.Archive.statuses, byName = true),
 }
 
 class PhotoAlbums(
@@ -111,7 +114,7 @@ class PhotoAlbums(
     }
 
     override suspend fun create(name: String): Uuid {
-        check(kind == AlbumKind.Album) { "a phone folder's id is its name's" }
+        check(kind == AlbumKind.Album) { "a phone folder's id is its name's, a Moments album's its chat's" }
         val id = Uuid.random()
         write(id, name, create = true)
         return id
@@ -119,12 +122,12 @@ class PhotoAlbums(
 
     // One deleted elsewhere mustn't come back by a rename.
     override suspend fun rename(id: Uuid, name: String) {
-        check(kind == AlbumKind.Album) { "a phone folder is named by its phones" }
+        check(kind == AlbumKind.Album) { "a phone folder is named by its phones, a Moments album by its chat" }
         write(id, name, create = false)
     }
 
     override suspend fun delete(id: Uuid) {
-        check(kind == AlbumKind.Album) { "a phone folder's photos carry no tag to take off" }
+        check(kind == AlbumKind.Album) { "only the user's own albums are deleted" }
         val tagged = (store.taggedFileIds(id) + taggedOnServer(id)).distinct()
         // A record gone first would leave tags no album names, and nothing to delete again to clear them.
         if (tagged.isNotEmpty() && mover.setTag(id, on = false, tagged).failed > 0) throw IllegalStateException("album $id: tags not all taken off")
@@ -177,7 +180,26 @@ suspend fun PhotobaseRecord.ensurePhoneFolder(id: Uuid, name: String) {
     write(id, PhotobaseProtocol.PhoneFolderFileType) { albumContent(name) }
 }
 
-private fun albumContent(name: String): String = OdinSystemSerializer.serialize(AlbumContent(name.trim().truncateToCodePoints(MAX_NAME)))
+/**
+ * The Moments album [id] named [name]; a name it has already writes nothing. Without [create], one that isn't there
+ * stays gone.
+ */
+suspend fun PhotobaseRecord.nameMomentsAlbum(id: Uuid, name: String, create: Boolean) {
+    val existing = header(id)?.takeIf { it.fileState == FileState.Active }
+    if (existing == null && !create) return
+    if (existing != null && parseRecord<AlbumContent>(existing.fileMetadata.appData.content, "album $id")?.name == albumName(name)) return
+    write(id, PhotobaseProtocol.MomentsAlbumFileType, create) { albumContent(name) }
+}
+
+/** The Moments albums the device holds, by id, with their names. */
+suspend fun PhotoGalleryStore.momentAlbumNames(): Map<Uuid, String> = albumRecords(AlbumKind.Moments).mapNotNull { file ->
+    val id = file.fileMetadata.appData.uniqueId ?: return@mapNotNull null
+    parseRecord<AlbumContent>(file.fileMetadata.appData.content, "album $id")?.let { id to it.name }
+}.toMap()
+
+private fun albumName(name: String) = name.trim().truncateToCodePoints(MAX_NAME)
+
+private fun albumContent(name: String): String = OdinSystemSerializer.serialize(AlbumContent(albumName(name)))
 
 private const val MAX_NAME = 100
 

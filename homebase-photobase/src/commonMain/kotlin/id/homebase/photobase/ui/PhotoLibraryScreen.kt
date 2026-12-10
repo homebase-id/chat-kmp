@@ -27,6 +27,7 @@ import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsSectionHeader
 import id.homebase.core.widget.SettingsTopBar
+import id.homebase.photobase.gallery.PhotoAlbum
 import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.resources.MR
 import id.homebase.resources.photobase_album_new
@@ -34,16 +35,33 @@ import id.homebase.resources.photobase_albums_none
 import id.homebase.resources.photobase_albums_title
 import id.homebase.resources.photobase_album_failed
 import id.homebase.resources.photobase_library_count
+import id.homebase.resources.photobase_moments_chats
+import id.homebase.resources.photobase_moments_title
 import id.homebase.resources.photobase_phone_folders_title
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import kotlin.uuid.Uuid
+
+/** One album per chat whose moments were copied into Photos. */
+@Composable
+fun MomentAlbumsScreen(viewModel: PhotoLibraryViewModel, onOpen: (PhotoGallery) -> Unit, onBack: () -> Unit) {
+    val albums by viewModel.momentAlbums.collectAsStateWithLifecycle()
+    Scaffold(topBar = { SettingsTopBar(stringResource(MR.string.photobase_moments_title), onBack) }) { innerPadding ->
+        LazyVerticalGrid(columns = GridCells.Adaptive(160.dp), modifier = Modifier.padding(innerPadding)) {
+            items(albums.orEmpty(), key = { it.id.toString() }) { album ->
+                AlbumCard(album, onOpen = { onOpen(PhotoGallery.MomentsAlbum(album.id)) }, modifier = Modifier.padding(8.dp))
+            }
+        }
+    }
+}
 
 @Composable
-fun PhotoLibraryScreen(viewModel: PhotoLibraryViewModel, onOpen: (PhotoGallery) -> Unit, onBack: () -> Unit) {
+fun PhotoLibraryScreen(viewModel: PhotoLibraryViewModel, onOpen: (PhotoGallery) -> Unit, onOpenMoments: () -> Unit, onBack: () -> Unit) {
     val counts by viewModel.counts.collectAsStateWithLifecycle()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
     val phoneFolders by viewModel.phoneFolders.collectAsStateWithLifecycle()
+    val momentAlbums by viewModel.momentAlbums.collectAsStateWithLifecycle()
     var naming by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) { viewModel.createFailed.collect { snackbar.showSnackbar(getString(MR.string.photobase_album_failed)) } }
@@ -73,7 +91,17 @@ fun PhotoLibraryScreen(viewModel: PhotoLibraryViewModel, onOpen: (PhotoGallery) 
                     }
                 }
             }
-            if (albums?.isEmpty() == true) {
+            momentAlbums?.takeIf { it.isNotEmpty() }?.let { chats ->
+                item(key = "moments") {
+                    AlbumCard(
+                        PhotoAlbum(Uuid.NIL, stringResource(MR.string.photobase_moments_title), cover = chats.mapNotNull { it.cover }.maxByOrNull { it.capturedAtMs }),
+                        onOpen = onOpenMoments,
+                        modifier = Modifier.padding(8.dp),
+                        counted = pluralStringResource(MR.plurals.photobase_moments_chats, chats.size, chats.size),
+                    )
+                }
+            }
+            if (albums?.isEmpty() == true && momentAlbums.isNullOrEmpty()) {
                 item(key = "none", span = { GridItemSpan(maxLineSpan) }) {
                     Text(
                         stringResource(MR.string.photobase_albums_none),

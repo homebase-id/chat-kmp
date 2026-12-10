@@ -108,6 +108,10 @@ import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.chat.services.XorIdUtil
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.ChatMediaAutoSaveService
+import id.homebase.chat.moments.MomentPhotoCopyService
+import id.homebase.chat.moments.MomentPhotoLibrary
+import id.homebase.photobase.backup.MomentCopies
+import id.homebase.photobase.gallery.momentAlbumNames
 import id.homebase.chat.services.ChatMessageStream
 import id.homebase.chat.services.SurfacedListener
 import id.homebase.chat.services.ChatNotificationMessageResolver
@@ -425,6 +429,7 @@ val CirclePermissionQualifier = named("circlePermission")
 val FilesyncPermissionQualifier = named("filesyncPermission")
 val PhotobasePermissionQualifier = named("photobasePermission")
 val PhoneFoldersQualifier = named("phoneFolders")
+val MomentAlbumsQualifier = named("momentAlbums")
 
 val EmailPermissionQualifier = named("emailPermission")
 
@@ -897,6 +902,7 @@ val appModule = module {
                 // An event collector with no UI referent, so nothing else constructs it. Resolved
                 // here and NOT createdAtStart: Koin starts before the database (AppStartup).
                 get<ChatMediaAutoSaveService>()
+                get<MomentPhotoCopyService>().start()
                 // Likewise: it takes the sealed key headers files arrive with, so it's in place before the first sync.
                 get<KeyHeaderTransformQueue>()
 
@@ -1094,6 +1100,7 @@ val appModule = module {
     single<MessageLookup> { get<ChatMessageStream>() }
     singleOf(::MomentStream)
     singleOf(::ChatMediaAutoSaveService)
+    single { MomentPhotoCopyService(getOrNull(), get(), get(), get(), get(), get(), get(), get(), get()) }
     singleOf(::ShareSuggestionDonor)
     singleOf(::ChatMessageSenderService) bind StatusMessageSender::class
     singleOf(::HomebaseImageLoader)
@@ -1615,6 +1622,7 @@ val appModule = module {
                 get<PhotoGalleries>().forget()
                 get<PhotoAlbumSource>().forget()
                 get<PhotoAlbumList>(PhoneFoldersQualifier).forget()
+                get<PhotoAlbumList>(MomentAlbumsQualifier).forget()
                 get<PhotoBackupEntry>().forgetDrive()
                 // Also when a 403 took the drive out of this session, or it would stay in the list every device mounts from.
                 val registry = get<DriveRegistry>()
@@ -1667,6 +1675,21 @@ val appModule = module {
     }
     single<PhotoAlbumSource> { photoAlbums(AlbumKind.Album) }
     single<PhotoAlbumList>(PhoneFoldersQualifier) { photoAlbums(AlbumKind.PhoneFolder) }
+    single<PhotoAlbumList>(MomentAlbumsQualifier) { photoAlbums(AlbumKind.Moments) }
+    single<MomentPhotoLibrary> {
+        val albums = get<PhotoGalleryStore>()
+        MomentCopies(
+            fileOps = get(),
+            setUp = get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive),
+            ready = { photosMounted() && PhotosDrive.notReadyNow() == null },
+            dedupe = ServerBackupDedupe(get()),
+            record = get(),
+            localAlbums = { albums.momentAlbumNames() },
+            outboxSync = get(),
+            uploadService = get(),
+            scope = supervisedScope("moment-copies", ioDispatcher),
+        )
+    }
     single { PhotoCommentsService(get(), get(), get(), get(), get(), get(), get(), get()) }
     single { PhotoActionService(get(), get(), get(), get(), get()) }
     factory<PhotoInfoSource> {
@@ -1683,7 +1706,7 @@ val appModule = module {
     viewModel { params -> photoGalleryViewModel(params.getOrNull<PhotoGallery>() ?: PhotoGallery.Library) }
     viewModel {
         val galleries = get<PhotoGalleries>()
-        PhotoLibraryViewModel(PhotoGallery.away.map { it to galleries.of(it).days.days }, get(), get(PhoneFoldersQualifier), writeScope = get())
+        PhotoLibraryViewModel(PhotoGallery.away.map { it to galleries.of(it).days.days }, get(), get(PhoneFoldersQualifier), get(MomentAlbumsQualifier), writeScope = get())
     }
     viewModel(FilesyncPermissionQualifier) {
         val drives = get<DriveQueryProvider>()
@@ -1995,6 +2018,7 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         moveScope = get(),
         albumSource = get(),
         phoneFolders = get(PhoneFoldersQualifier),
+        momentAlbums = get(MomentAlbumsQualifier),
         comments = get(),
         actions = get(),
         photoInfo = get(),

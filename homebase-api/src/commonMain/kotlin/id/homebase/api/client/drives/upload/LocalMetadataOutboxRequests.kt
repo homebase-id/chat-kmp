@@ -23,6 +23,10 @@ data class UpdateLocalMetadataTagsOutboxRequest(
 @Serializable
 data class TagUntouchedFileOutboxRequest(val driveId: Uuid, val uniqueId: Uuid, val tags: List<Uuid>)
 
+/** [tag] goes on the file with [uniqueId] once it's on [driveId], beside whatever else its local data holds. */
+@Serializable
+data class TagFileOutboxRequest(val driveId: Uuid, val uniqueId: Uuid, val tag: Uuid)
+
 @Serializable
 data class UpdateLocalAppdataContentOutboxRequest(
     val driveId: Uuid,

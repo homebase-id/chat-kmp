@@ -1,0 +1,277 @@
+package id.homebase.photobase.backup
+
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.OdinClientErrorCode
+import id.homebase.api.client.ClientException
+import id.homebase.api.client.ProblemDetails
+import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.cache.DriveFileProviderCached
+import id.homebase.api.client.drives.files.ArchivalStatus
+import id.homebase.api.client.drives.files.DriveFileProvider
+import id.homebase.api.client.drives.files.DriveOutboxUploader
+import id.homebase.api.client.drives.upload.TagFileOutboxRequest
+import id.homebase.api.client.drives.upload.UploadFileMetadata
+import id.homebase.api.client.drives.upload.UploadFileRequest
+import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.crypto.Blake3Hasher
+import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.file.OkioFileOperationsProvider
+import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.serialization.OutboxSerializer
+import id.homebase.api.sync.database.DatabaseManager
+import id.homebase.api.sync.database.Outbox
+import id.homebase.api.sync.database.OutboxSync
+import id.homebase.api.sync.database.OutboxUploader
+import id.homebase.api.video.VideoPayloadProcessor
+import id.homebase.chat.moments.MomentCopyItem
+import id.homebase.chat.moments.MomentCopyOutcome
+import id.homebase.core.photobase.PhotobaseProtocol
+import id.homebase.photobase.PhotobaseRecord
+import id.homebase.photobase.gallery.galleryTestFile
+import id.homebase.upload.PayloadBundleEncryptionService
+import id.homebase.upload.PayloadCacheSeeder
+import id.homebase.upload.UploadService
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respondError
+import io.ktor.http.HttpStatusCode
+import java.io.File
+import kotlin.io.encoding.Base64
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okio.FileSystem
+
+/** PHOTOS_SYNC.md section 3.6, "The copy rules": through the real builder, upload service and Outbox queue. */
+class MomentCopiesTest {
+    private val workDir = File.createTempFile("momentcopies", "test").let { it.delete(); it.mkdirs(); it }
+    private val fileOps: FileOperationsProvider = object : OkioFileOperationsProvider(FileSystem.SYSTEM, File(workDir, "cache").absolutePath) {
+        override fun getOutboxStagingDirectory(): String = File(workDir, "outbox-temp").apply { mkdirs() }.absolutePath
+    }
+    private val db = DatabaseManager({ JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY) })
+
+    /** The Photos drive: photos by uniqueId, and those deleted from the bin for good. */
+    private val photos = mutableSetOf<Uuid>()
+    private val deletedForGood = mutableSetOf<Uuid>()
+
+    /** Album records on the server, by uniqueId, with their content as readable JSON. */
+    private val records = mutableMapOf<Uuid, HomebaseFile>()
+    private var recordCreates = 0
+    // Reads that find no album: a device that looked before another's album landed.
+    private var hideRecords = 0
+
+    @AfterTest
+    fun close() {
+        db.close()
+        workDir.deleteRecursively()
+    }
+
+    private val record = PhotobaseRecord(
+        getFileHeaderByUid = { _, uniqueId -> if (hideRecords > 0) { hideRecords--; null } else records[uniqueId] },
+        uploadFile = { request ->
+            val id = request.metadata.appData.uniqueId!!
+            if (id in records) throw ClientException(400, OdinClientErrorCode.ExistingFileWithUniqueId, "exists", null, ProblemDetails(status = 400, title = "exists"))
+            recordCreates++
+            records[id] = recordFile(id, request.metadata.readable(request.keyHeader))
+        },
+        updateFileByUniqueId = { request -> records[request.uniqueId] = recordFile(request.uniqueId, request.metadata.readable(request.keyHeader!!)) },
+        softDelete = { _, _ -> error("no record is deleted") },
+    )
+
+    private suspend fun UploadFileMetadata.readable(keyHeader: KeyHeader) = keyHeader.decrypt(Base64.decode(appData.content!!)).decodeToString()
+
+    private fun recordFile(id: Uuid, content: String) = galleryTestFile(0).let {
+        it.copy(
+            fileMetadata = it.fileMetadata.copy(
+                appData = it.fileMetadata.appData.copy(uniqueId = id, fileType = PhotobaseProtocol.MomentsAlbumFileType, content = content),
+                payloads = emptyList(),
+                versionTag = Uuid.random(),
+            ),
+        )
+    }
+
+    private fun CoroutineScope.copies(): MomentCopies {
+        val outbox = OutboxSync(db, NothingSent, EventBus(), this)
+        val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
+        val creds = CredentialsManager()
+        val seeder = PayloadCacheSeeder(DriveFileProvider(http, creds, DriveFileProviderCached(http, creds, fileOps)), fileOps)
+        val service = UploadService(PayloadBundleEncryptionService(fileOps, VideoPayloadProcessor(fileOps), EventBus()), outbox, NoLocalRows, seeder)
+        return MomentCopies(
+            fileOps = fileOps,
+            setUp = flowOf(true),
+            ready = { true },
+            dedupe = { ids -> OnServer(ids.filterTo(mutableSetOf()) { it in photos }, ids.filterTo(mutableSetOf()) { it in deletedForGood }) },
+            record = record,
+            localAlbums = { emptyMap() },
+            outboxSync = outbox,
+            uploadService = service,
+            scope = this,
+        )
+    }
+
+    private fun item(bytes: ByteArray, album: Uuid, sourceHash: Uuid? = null, name: String = "Anna", downloads: MutableList<Uuid>? = null) = MomentCopyItem(
+        albumId = album,
+        albumName = name,
+        sourceHash = sourceHash,
+        sentAtMs = 1_650_000_000_000,
+        fileName = "IMG_0042.jpg",
+        write = { path ->
+            downloads?.add(album)
+            File(path).writeBytes(bytes)
+            true
+        },
+    )
+
+    private suspend fun uploads(): List<UploadFileRequest> =
+        db.outbox.selectUntriedByDriveAndType(PhotobaseProtocol.DriveAlias, DriveOutboxUploader.UploadNewFile).map { OutboxSerializer.decode<UploadFileRequest>(it) }
+
+    private suspend fun tags(): Set<Pair<Uuid, Uuid>> =
+        db.outbox.selectUntriedByDriveAndType(PhotobaseProtocol.DriveAlias, DriveOutboxUploader.TagFile)
+            .map { OutboxSerializer.decode<TagFileOutboxRequest>(it) }.mapTo(mutableSetOf()) { it.uniqueId to it.tag }
+
+    private suspend fun UploadFileRequest.photoContent(): PhotoContent =
+        OdinSystemSerializer.deserialize<PhotoContent>(metadata.readable(keyHeader))
+
+    private fun albumName(id: Uuid) = records[id]?.fileMetadata?.appData?.content?.let { Json.parseToJsonElement(it).jsonObject["name"]?.jsonPrimitive?.content }
+
+    private fun idOf(bytes: ByteArray) = HashedAsset(listOf(Blake3Hasher().apply { update(bytes) }.digest())).uniqueId
+
+    @Test
+    fun aPhotoIDontHaveIsANewCopyAtTwentyKeyedByTheBytesIReceivedWithItsSourceHashBeside() = runTest {
+        val bytes = jpeg(64, 48)
+        val (album, sourceHash) = List(2) { Uuid.random() }
+
+        val outcome = backgroundScope.copies().copy(item(bytes, album, sourceHash))
+
+        assertEquals(MomentCopyOutcome.Copied, outcome)
+        val upload = uploads().single()
+        val appData = upload.metadata.appData
+        assertEquals(idOf(bytes), appData.uniqueId, "the BLAKE3 of the bytes received, as Photos keys any photo")
+        assertEquals(ArchivalStatus(PhotobaseProtocol.FromAppStatus), appData.archivalStatus, "out of the timeline")
+        assertEquals(PhotobaseProtocol.PhotoFileType, appData.fileType)
+        assertEquals(1_650_000_000_000, appData.userDate, "no capture time in a chat photo: when it was sent")
+        assertEquals(sourceHash, upload.photoContent().sourceHash)
+        assertEquals(PhotobaseProtocol.ImagePayloadKey, upload.payloads.single().key)
+        assertTrue(upload.sealDescriptorContent)
+        assertTrue(upload.existingFileIsSuccess, "another device's copy of it counts as this one")
+        assertEquals(setOf(idOf(bytes) to album), tags())
+        assertEquals("Anna", albumName(album))
+    }
+
+    @Test
+    fun aPhotoMyLibraryHasBySourceHashIsTaggedNotCopiedAndNotEvenDownloaded() = runTest {
+        val bytes = jpeg(64, 48)
+        val (album, mine) = List(2) { Uuid.random() }
+        photos += mine
+        val downloads = mutableListOf<Uuid>()
+
+        val outcome = backgroundScope.copies().copy(item(bytes, album, sourceHash = mine, downloads = downloads))
+
+        assertEquals(MomentCopyOutcome.Tagged, outcome)
+        assertTrue(uploads().isEmpty())
+        assertTrue(downloads.isEmpty())
+        assertEquals(setOf(mine to album), tags())
+    }
+
+    @Test
+    fun theSamePhotoFromASecondChatGetsASecondAlbumTagAndNoSecondCopy() = runTest {
+        val bytes = jpeg(64, 48)
+        val (family, trip, hash) = List(3) { Uuid.random() }
+        val copies = backgroundScope.copies()
+
+        assertEquals(MomentCopyOutcome.Copied, copies.copy(item(bytes, family, hash, name = "Family")))
+        photos += idOf(bytes)
+        assertEquals(MomentCopyOutcome.Tagged, copies.copy(item(bytes, trip, hash, name = "Japan 26")))
+
+        assertEquals(1, uploads().size)
+        assertEquals(setOf(idOf(bytes) to family, idOf(bytes) to trip), tags())
+        assertEquals("Family", albumName(family))
+        assertEquals("Japan 26", albumName(trip))
+    }
+
+    @Test
+    fun anOlderSenderWithNoHashStillGetsACopy() = runTest {
+        val bytes = jpeg(64, 48)
+        val album = Uuid.random()
+
+        val outcome = backgroundScope.copies().copy(item(bytes, album, sourceHash = null))
+
+        assertEquals(MomentCopyOutcome.Copied, outcome)
+        assertNull(uploads().single().photoContent().sourceHash)
+        assertEquals(setOf(idOf(bytes) to album), tags())
+    }
+
+    @Test
+    fun aCopyDeletedForGoodBeforeIsntMadeAgain() = runTest {
+        val bytes = jpeg(64, 48)
+        deletedForGood += idOf(bytes)
+
+        assertEquals(MomentCopyOutcome.Skipped, backgroundScope.copies().copy(item(bytes, Uuid.random())))
+        assertTrue(uploads().isEmpty())
+        assertTrue(tags().isEmpty())
+        assertTrue(records.isEmpty(), "no album for nothing")
+    }
+
+    @Test
+    fun aFileThatIsntAPhotoOrVideoIsSkipped() = runTest {
+        assertEquals(MomentCopyOutcome.Skipped, backgroundScope.copies().copy(item("not a photo".encodeToByteArray(), Uuid.random())))
+        assertTrue(uploads().isEmpty())
+    }
+
+    @Test
+    fun aFailedDownloadIsTriedAgainLater() = runTest {
+        val failing = item(jpeg(64, 48), Uuid.random()).copy(write = { false })
+
+        assertFailsWith<MomentCopyFailedException> { backgroundScope.copies().copy(failing) }
+        assertTrue(uploads().isEmpty())
+    }
+
+    @Test
+    fun twoDevicesCopyingAtOnceTagIntoTheSameAlbum() = runTest {
+        val bytes = jpeg(64, 48)
+        val chat = Uuid.random()
+        val phone = backgroundScope.copies()
+        val laptop = backgroundScope.copies()
+
+        phone.copy(item(bytes, chat))
+        // The laptop read before the phone's album landed, so it makes one too.
+        hideRecords = 2
+        laptop.copy(item(bytes, chat))
+
+        assertEquals(1, records.size, "the chat's id is the album's on every device")
+        assertEquals(1, recordCreates, "the second device's create finds the first's and updates it")
+        assertEquals("Anna", albumName(chat))
+        assertEquals(setOf(idOf(bytes) to chat), tags())
+    }
+
+    @Test
+    fun aRenameRenamesTheAlbumAndNeverMakesOneThatsGone() = runTest {
+        val bytes = jpeg(64, 48)
+        val (group, gone) = List(2) { Uuid.random() }
+        val copies = backgroundScope.copies()
+        copies.copy(item(bytes, group, name = "Summer Holiday"))
+
+        copies.rename(group, "Summer Holiday Japan 26")
+        copies.rename(gone, "Nobody")
+
+        assertEquals("Summer Holiday Japan 26", albumName(group))
+        assertNull(records[gone])
+    }
+
+    private object NothingSent : OutboxUploader {
+        override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) = error("the queue is read, not sent")
+    }
+}

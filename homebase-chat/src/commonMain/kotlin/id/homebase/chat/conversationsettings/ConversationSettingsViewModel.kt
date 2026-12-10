@@ -15,6 +15,7 @@ import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.livelocation.LiveLocationReceiveStore
 import id.homebase.chat.services.livelocation.LiveLocationShareService
 import id.homebase.chat.services.livelocation.conversationLiveSharePinUntilMs
+import id.homebase.core.settings.DeveloperPreferences
 import id.homebase.core.ui.navigation.Route
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -40,6 +41,7 @@ class ConversationSettingsViewModel(
     private val contactService: ContactService,
     private val liveLocationShareService: LiveLocationShareService,
     private val liveLocationReceiveStore: LiveLocationReceiveStore,
+    private val developerPreferences: DeveloperPreferences,
 ) : ViewModel() {
 
     val route = savedStateHandle.toRoute<Route.ConversationSettings>()
@@ -50,12 +52,29 @@ class ConversationSettingsViewModel(
         loadData()
         loadOverview()
         observeLiveShare()
+        viewModelScope.launch {
+            developerPreferences.momentsInChatEnabled.collect { shown -> _uiState.update { it.copy(showsMomentCopy = shown) } }
+        }
     }
 
 
     fun onUiAction(action: ConversationSettingsUiAction) {
         when (action) {
             is ConversationSettingsUiAction.BackClicked -> _uiState.update { it.copy(uiEvent = ConversationSettingsUiEvent.Back)}
+            is ConversationSettingsUiAction.SetCopyMoments -> setCopyMoments(action.on)
+        }
+    }
+
+    private fun setCopyMoments(on: Boolean) {
+        val conversation = _uiState.value.conversation ?: return
+        _uiState.update { it.copy(conversation = conversation.copy(copiesMomentsToPhotos = on)) }
+        viewModelScope.launch {
+            try {
+                conversationService.setCopiesMomentsToPhotos(conversation.id, on)
+            } catch (e: Exception) {
+                Logger.e("Failed to save the moment copy setting", e)
+                _uiState.update { it.copy(conversation = it.conversation?.copy(copiesMomentsToPhotos = !on)) }
+            }
         }
     }
 

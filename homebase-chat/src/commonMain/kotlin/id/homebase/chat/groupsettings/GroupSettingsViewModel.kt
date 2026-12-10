@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import id.homebase.core.settings.DeveloperPreferences
 import kotlin.uuid.Uuid
 
 class GroupSettingsViewModel(
@@ -62,6 +63,7 @@ class GroupSettingsViewModel(
     private val driveFileProvider: DriveFileProvider,
     private val peerDriveQueryProvider: PeerDriveQueryProvider,
     private val chatMessageStream: ChatMessageStream,
+    private val developerPreferences: DeveloperPreferences,
 ) : ViewModel() {
 
     val route = savedStateHandle.toRoute<Route.GroupSettings>()
@@ -76,6 +78,9 @@ class GroupSettingsViewModel(
 
     init {
         loadOverview()
+        viewModelScope.launch {
+            developerPreferences.momentsInChatEnabled.collect { shown -> _uiState.update { it.copy(showsMomentCopy = shown) } }
+        }
         viewModelScope.launch {
             conversationStream.start()
             // conversationStream.conversations is a StateFlow over the WHOLE
@@ -137,11 +142,26 @@ class GroupSettingsViewModel(
         }
     }
 
+    private fun setCopyMoments(on: Boolean) {
+        val conversation = _uiState.value.conversation ?: return
+        _uiState.update { it.copy(conversation = conversation.copy(copiesMomentsToPhotos = on)) }
+        viewModelScope.launch {
+            try {
+                conversationService.setCopiesMomentsToPhotos(conversation.id, on)
+            } catch (e: Exception) {
+                Logger.e("Failed to save the moment copy setting", e)
+                _uiState.update { it.copy(conversation = it.conversation?.copy(copiesMomentsToPhotos = !on)) }
+            }
+        }
+    }
+
     fun onUiAction(action: GroupSettingsUiAction) {
         when (action) {
             is GroupSettingsUiAction.BackClicked -> {
                 _uiState.update { it.copy(uiEvent = Back) }
             }
+
+            is GroupSettingsUiAction.SetCopyMoments -> setCopyMoments(action.on)
 
             is GroupSettingsUiAction.AddMembersClicked -> {
                 _uiState.update { it.copy(uiEvent = ShowAddMembers(route.conversationId)) }

@@ -3679,6 +3679,10 @@
     <string name="photobase_album_delete_confirm_text">The album goes on all your devices. Its photos stay where they are.</string>
     <string name="photobase_album_empty_state">Select photos in your library and tap Add to album to put them here.</string>
     <string name="photobase_albums_none">No albums yet.</string>
+    <string name="chat_copy_moments_to_photos">Copy moments to Photos</string>
+    <string name="chat_copy_moments_to_photos_desc">Moments shared in this chat are saved to its album under Moments in your Photos.</string>
+    <string name="photobase_moments_title">Moments</string>
+    <string name="photobase_moments_album_empty_state">Moments shared in this chat are copied here.</string>
     <string name="photobase_phone_folders_title">Phone</string>
     <string name="photobase_phone_folder_empty_state">Photos backed up from this folder on your phones show here.</string>
     <string name="photobase_phone_folder_to_timeline">Move to library</string>

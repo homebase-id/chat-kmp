@@ -243,22 +243,7 @@ class PhotoDrops(
     }
 
     private class DroppedItem(val file: DroppedFile, val media: DroppedMedia, val hashed: HashedAsset) {
-        // A drop is its one attempt: a clip that won't transcode costs the motion now, never the photo.
-        fun row() = DeviceBackupAsset(
-            deviceAssetId = file.path,
-            albumIds = "",
-            mediaType = media.type.code,
-            createdAt = file.modifiedAtMs,
-            modifiedAt = file.modifiedAtMs,
-            size = file.sizeBytes,
-            contentHash = hashed.contentHash,
-            uniqueId = hashed.uniqueId.toString(),
-            state = BackupState.Hashed.code,
-            attempts = (BackupLedger.MAX_ATTEMPTS - 1).toLong(),
-            lastError = null,
-            nextAttemptAt = 0,
-            uploadTaskId = null,
-        )
+        fun row() = oneAttemptRow(file, media, hashed)
     }
 
     /** The drop as a library: an asset's id is its path, and its export the file, read in place. */
@@ -286,6 +271,23 @@ class PhotoDrops(
 }
 
 internal data class DroppedMedia(val type: BackupMediaType, val contentType: String)
+
+/** A file sent once, as it is, outside the phone's ledger: a clip that won't transcode costs the motion now, never the photo. */
+internal fun oneAttemptRow(file: DroppedFile, media: DroppedMedia, hashed: HashedAsset) = DeviceBackupAsset(
+    deviceAssetId = file.path,
+    albumIds = "",
+    mediaType = media.type.code,
+    createdAt = file.modifiedAtMs,
+    modifiedAt = file.modifiedAtMs,
+    size = file.sizeBytes,
+    contentHash = hashed.contentHash,
+    uniqueId = hashed.uniqueId.toString(),
+    state = BackupState.Hashed.code,
+    attempts = (BackupLedger.MAX_ATTEMPTS - 1).toLong(),
+    lastError = null,
+    nextAttemptAt = 0,
+    uploadTaskId = null,
+)
 
 /**
  * A photo by its bytes; a video by its name, typed by its bytes where they say. Null for anything else. An `ftyp` alone

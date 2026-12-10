@@ -8,6 +8,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.UtcOffset
 import kotlinx.datetime.toInstant
 import kotlinx.serialization.Serializable
+import kotlin.uuid.Uuid
 
 /**
  * The header content of a photo file, encrypted with it. The capture date rides in `userDate`, the id in `uniqueId`.
@@ -33,6 +34,8 @@ data class PhotoContent(
     val timeSetAtMs: Long? = null,
     /** The place was set by hand: the original's GPS details no longer describe it. */
     val placeByHand: Boolean? = null,
+    /** For a copy from an app, the id the sender gave the picture (UPLOADS.md section 3.8); never its uniqueId. */
+    val sourceHash: Uuid? = null,
 ) {
     val location: MediaLocation?
         get() = if (latitude != null && longitude != null) MediaLocation(latitude, longitude, altitude) else null
@@ -68,6 +71,7 @@ data class PhotoContent(
             folder = facts.folder?.truncateToCodePoints(MAX_TEXT),
             kinds = facts.kinds.sorted().ifEmpty { null },
             favorite = facts.favorite,
+            sourceHash = facts.sourceHash,
         )
     }
 }

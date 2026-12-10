@@ -119,6 +119,29 @@ class PhotoAlbumsTest {
     }
 
     @Test
+    fun momentsAlbumsComeByNameWithTheirCopiesFromChatThatTheTimelineLeavesOut() = runTest {
+        val (japan, anna, userAlbum) = List(3) { Uuid.random() }
+        val copy = photo(2_000, ArchivalStatus(PhotobaseProtocol.FromAppStatus), japan)
+        val mine = photo(1_000, ArchivalStatus.None, japan, anna)
+        synced(
+            record(japan, """{"name":"Summer Holiday Japan 26"}""", made = 10, fileType = PhotobaseProtocol.MomentsAlbumFileType),
+            record(anna, """{"name":"Anna"}""", made = 20, fileType = PhotobaseProtocol.MomentsAlbumFileType),
+            record(userAlbum, """{"name":"Trip"}""", made = 30),
+            copy,
+            mine,
+        )
+
+        val shown = albums(AlbumKind.Moments).albums.filterNotNull().first()
+
+        assertEquals(listOf(PhotoAlbum(anna, "Anna", photos = 1, cover = mine.toGalleryItem()), PhotoAlbum(japan, "Summer Holiday Japan 26", photos = 2, cover = copy.toGalleryItem())), shown)
+        assertEquals(mapOf(japan to "Summer Holiday Japan 26", anna to "Anna"), store.momentAlbumNames())
+        assertTrue(PhotoGallery.MomentsAlbum(japan).holds(copy))
+        assertTrue(!PhotoGallery.Library.holds(copy), "a copy from chat stays out of the timeline")
+        assertEquals(PhotoGallery.MomentsAlbum(japan), PhotoGallery.ofKey(PhotoGallery.MomentsAlbum(japan).key))
+        assertFailsWith<IllegalStateException> { albums(AlbumKind.Moments).rename(japan, "Mine now") }
+    }
+
+    @Test
     fun phoneFoldersComeByNameCountingOnlyThePhotosStillInThemAndOneWithNoRecordYetToo() = runTest {
         val (whatsApp, screenshots, album, unnamed) = List(4) { Uuid.random() }
         fun HomebaseFile.inGroup(group: Uuid) = copy(fileMetadata = fileMetadata.copy(appData = fileMetadata.appData.copy(groupId = group)))

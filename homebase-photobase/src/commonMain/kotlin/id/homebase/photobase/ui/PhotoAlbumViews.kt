@@ -67,12 +67,17 @@ internal fun AlbumCover(album: PhotoAlbum, modifier: Modifier = Modifier) {
 
 /** An album on the Library screen: its cover, name and how many photos it has. */
 @Composable
-internal fun AlbumCard(album: PhotoAlbum, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+internal fun AlbumCard(
+    album: PhotoAlbum,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    counted: String = pluralStringResource(MR.plurals.photobase_library_count, album.photos, album.photos),
+) {
     Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onOpen).padding(4.dp)) {
         AlbumCover(album, Modifier.fillMaxWidth())
         Text(album.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         Text(
-            pluralStringResource(MR.plurals.photobase_library_count, album.photos, album.photos),
+            counted,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

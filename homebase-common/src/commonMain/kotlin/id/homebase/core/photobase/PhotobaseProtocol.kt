@@ -25,6 +25,9 @@ object PhotobaseProtocol {
     /** A phone app folder (WhatsApp, Screenshots): its unique id, the same from every phone, is its photos' groupId. */
     const val PhoneFolderFileType = 7205
 
+    /** A chat's Moments album: its unique id is the conversation's, and the local tag on the moments copied from it. */
+    const val MomentsAlbumFileType = 7206
+
     /**
      * Added to a photo's archival status (0 library, 1 archive, 2 bin) when it came from a phone app folder: 10 in its
      * folder and not on the timeline, 11 archived, 12 binned. The band 10-19 is the phone folders'.
