@@ -4,7 +4,13 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** [rowSize] is what the row asked for, set only when the 10% rule enlarged this to the source's size. */
-data class PlannedImage(val width: Int, val height: Int, val quality: Int, val rowSize: ImageSize? = null) {
+data class PlannedImage(
+    val width: Int,
+    val height: Int,
+    val quality: Int,
+    val rowSize: ImageSize? = null,
+    val losslessIfTransparent: Boolean = false,
+) {
     val longEdge get() = max(width, height)
 }
 
@@ -22,6 +28,11 @@ data class MediaImagePlan(
 const val MAX_THUMBNAIL_BYTES = 1024 * 1024 - 32
 
 const val MAX_TINY_BYTES = 768
+
+/** A still sticker's final image is no larger than this on its long edge, in every setting. */
+const val STICKER_MAX_EDGE = 512
+
+private const val STICKER_QUALITY = 80
 
 private class Row(
     val longEdge: Int,
@@ -80,6 +91,13 @@ fun planMediaImages(source: ImageSize, setting: MediaQuality, makesFinalImage: B
 }
 
 // An untouched file's bytes don't follow its pixels, so without a final image the largest thumbnail stays.
+/** A still sticker over [STICKER_MAX_EDGE]: a final image at that size, and thumbnails planned as if it were that size. */
+fun planShrunkSticker(source: ImageSize, setting: MediaQuality): MediaImagePlan {
+    val final = sized(source, STICKER_MAX_EDGE, 0, STICKER_MAX_EDGE, STICKER_QUALITY, keepSourceWhenNear = false)
+    return planMediaImages(ImageSize(final.width, final.height), setting, makesFinalImage = false)
+        .copy(finalImage = final.copy(losslessIfTransparent = true))
+}
+
 private fun withoutCloseSteps(smallestFirst: List<PlannedImage>, finalImage: PlannedImage?) =
     smallestFirst.foldRightIndexed(emptyList<PlannedImage>()) { index, image, kept ->
         val above = kept.firstOrNull() ?: finalImage
