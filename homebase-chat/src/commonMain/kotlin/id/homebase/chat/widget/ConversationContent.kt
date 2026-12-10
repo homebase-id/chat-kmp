@@ -102,6 +102,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -119,6 +121,7 @@ import id.homebase.chat.agentui.AgentUiTreeLoader
 import id.homebase.chat.agentui.LocalAgentUiConversation
 import id.homebase.chat.agentui.agentUiConversation
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.moments.showsMomentsStrip
 import id.homebase.core.widget.LocalSnackbarAboveInputHost
 import id.homebase.core.widget.keepSnackbarsAbove
 import kotlinx.collections.immutable.ImmutableList
@@ -362,6 +365,15 @@ fun ConversationContent(
             lastVisibleIndex < totalItems - 1
         }.collect { showScrollToBottom = it }
     }
+
+    val hasMomentsStrip = uiState.momentsStrip != null
+    val listAtEnd by rememberListAtEnd(listState)
+    val momentsStripShown = showsMomentsStrip(
+        hasStrip = hasMomentsStrip,
+        atEnd = !uiState.hasNewerMessages && listAtEnd,
+        searching = uiState.isSearchActive,
+    )
+    val momentsStripScroll = rememberMomentsStripScroll(momentsStripShown, listState)
 
     val pendingMention = uiState.nextMention?.messageId
     LaunchedEffect(listState, pendingMention) {
@@ -857,6 +869,12 @@ fun ConversationContent(
                                 showConversationMenu = false
                                 onUiAction(ConversationListUiAction.SearchMessagesClicked)
                             },
+                            onMoments = if (uiState.momentsInChat) {
+                                {
+                                    showConversationMenu = false
+                                    onUiAction(ConversationListUiAction.OpenMoment(emptyList()))
+                                }
+                            } else null,
                             onDelete = {
                                 showConversationMenu = false
                                 onUiAction(
@@ -1110,7 +1128,7 @@ fun ConversationContent(
                 }
 
                 Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth().nestedScroll(momentsStripScroll.connection),
                 ) {
                     if (!uiState.isLoadingMessages) {
                         CompositionLocalProvider(LocalExpandedMessages provides expandedMessages, LocalAgentUiConversation provides agentUiConversation) {
@@ -1152,7 +1170,9 @@ fun ConversationContent(
                                 when (item) {
                                     is MessageListContentModel.Header -> {
                                         Column(
-                                            modifier = if (animationsEnabled) Modifier.animateItem() else Modifier
+                                            modifier = (if (animationsEnabled) Modifier.animateItem() else Modifier)
+                                                // Clear of the moments strip, which lies over the list.
+                                                .padding(top = if (hasMomentsStrip) with(LocalDensity.current) { momentsStripScroll.heightPx.toDp() } else 0.dp)
                                         ) {
                                             AvatarNameDisplay(
                                                 modifier = Modifier.fillMaxWidth()
@@ -1360,6 +1380,14 @@ fun ConversationContent(
                         HomebaseVerticalScrollbar(
                             modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
                             state = listState
+                        )
+
+                        MomentsStripOverlay(
+                            strip = uiState.momentsStrip,
+                            scroll = momentsStripScroll,
+                            isGroup = conversation.conversation.isGroupConversation,
+                            onOpen = { strip -> onUiAction(ConversationListUiAction.OpenMoment(listOf(strip.openAt))) },
+                            modifier = Modifier.align(Alignment.TopCenter),
                         )
 
                         Column(

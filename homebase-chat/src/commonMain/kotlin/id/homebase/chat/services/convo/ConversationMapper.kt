@@ -231,6 +231,7 @@ class ConversationMapper(
                     avatarModel = avatarModel,
                     admins = seededAdmins,
                     draft = localAppData?.draft,
+                    momentsSeenUpTo = localAppData?.momentsSeenUpTo?.toInstant(),
                     conversationState = conversationState,
                     isGroup = isGroup,
                     isLegacyGroup = isLegacyGroup,

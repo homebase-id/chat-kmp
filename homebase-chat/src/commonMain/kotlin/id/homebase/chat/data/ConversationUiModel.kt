@@ -53,6 +53,7 @@ data class ConversationUiModel(
      * across the user's own devices; null when there is no draft. #1122.
      */
     val draft: String? = null,
+    val momentsSeenUpTo: Instant? = null,
     val admins: Set<OdinId>,
     val conversationState: ConversationState = ConversationState.Active,
     val isGroup: Boolean = false,

@@ -546,6 +546,11 @@ fun MomentDetailPane(
     val scope = rememberCoroutineScope()
     val removalFailure by rememberUpdatedState(uiState.removal?.failure)
 
+    val shownMomentId = uiState.moment?.id?.takeIf { isShownPage }
+    LaunchedEffect(shownMomentId) {
+        if (shownMomentId != null) viewModel.markShown()
+    }
+
     // Pop the detail screen as soon as the delete completes. The optimistic
     // writer has already removed the moment from the feed by this point;
     // navigating back avoids a brief flash of the empty loading state.

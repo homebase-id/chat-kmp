@@ -109,7 +109,7 @@ class OptimisticWriterLocalOnlyStampTest {
                 fixture.chatDriveId, conversationId, UnixTimeUtc(1_700_000_001_000)
             )
             assertNotNull(request)
-            assertEquals(row.fileId, request.fileId)
+            assertEquals(row.fileId, request.request.fileId)
         }
     }
 }

@@ -794,6 +794,44 @@ header names it), with no app bottom bar; `offers.create` is false, so there is 
 - **Editing the description** is the sharer's, as in the Moments app: it edits the moment message's
   descriptor in place through the ordinary message update.
 - **What it doesn't offer.** Adding people and the delivery list (`offers.audienceTools` false),
-  posting comments, seen state (the moments row, #2841) and upload progress (`offers.uploads` false: a moment's
+  posting comments and upload progress (`offers.uploads` false: a moment's
   sending shows in the chat). Saving and sharing a photo or video work as in the Moments app, from the chat
   drive. Videos play inline with the Moments viewer's own player.
+
+**The moments strip and the other ways in.** With the flag on, a chat with moments in my stream
+(`momentsIn`) shows a slim strip under the top bar, about the pinned bar's height:
+
+- **What it says** (`momentsStrip`, `moments/MomentsStrip.kt`). A moment is unseen when someone
+  else posted it and the server stamped it (`created`, which the sender can't set) after the chat's
+  seen-up-to. With unseen moments it shows ringed avatars of who posted them, newest first, at
+  most three, a count through a plural ("3 new moments") and a chevron; a group also names them.
+  With none it reads "Moments", without rings. A chat with no moments has no strip.
+- **When it shows** (`showsMomentsStrip`). Only at the end of the conversation (the newest message
+  loaded and the last row visible; a row landing there while it is doesn't count as leaving, since
+  auto-follow brings it in), not while searching.
+  It lies over the top of the list rather than above it, so it never resizes the list: scrolling
+  back slides it up pixel for pixel through the list's nested scroll, like a Material 3 top app
+  bar's, and reaching the end again brings it back. Messages don't move either way.
+- **Tap** opens the viewer (`OpenMoment`) at the oldest unseen moment, or the newest with none
+  unseen. **⋮ → Moments**, next to Search, opens the whole stream at the top.
+- **One read.** `MomentStream.conversationMomentsFlow` gives the chat's `ConversationMoments` and
+  its strip (`MomentsInChat`) from one read per change; the strip follows the seen-up-to
+  (`ConversationParticipantLookup.momentsSeenUpToFlow`) without a reread.
+- **Seen state** is a watermark per chat: `momentsSeenUpTo` in the conversation file's
+  `localAppData.content` (`ConversationLocalAppDataJson`), the owner-private content that already
+  carries `lastReadTime` and the draft. It syncs across my own devices that way and never reaches
+  anyone else. A moment is seen once its detail page is shown (the settled pager page, the wide
+  pane, Reels): `MomentDetailViewModel.markShown` calls `MomentsSource.markShown`, which only
+  `ChatMomentsSource` keeps (the Moments tab's badge is unchanged); for a moment someone else posted
+  it hands its `created` to `ConversationService.markMomentsSeen`, which does nothing unless that is
+  past the stored value (the conversation file's, not the merged model's, so a value another
+  device's write dropped is written again, as the later of it and the merged value) or its last push
+  failed to queue, then writes optimistically and queues the push. Every
+  write of that content (draft, read marker, seen-up-to) stamps and queues under one lock per
+  conversation, shared app-wide (`LocalAppDataLocks`), so no write drops another's field and the
+  pushes queue in stamp order. It only
+  moves forward, and the conversation merges keep the later of the two values. Being a watermark, opening a moment marks the older ones seen too, and
+  the wide pane and Reels, which start on the newest, mark everything. Like every field of that
+  content, two devices writing it at once can lose one write: the last push wins the whole content.
+  An older app on another of my devices doesn't know the field, so its next write of that content
+  (a read, a draft) drops it, and moments read as unseen again until that device updates.

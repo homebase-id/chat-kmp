@@ -8,6 +8,7 @@ import id.homebase.chat.moments.MomentStream
 import id.homebase.chat.services.ChatMessageActionService
 import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.chat.services.convo.ConversationEnricher
+import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
 import id.homebase.core.contacts.ContactService
@@ -29,8 +30,11 @@ class ChatMomentsViewModel(
     conversationStream: ConversationStream,
     contactService: ContactService,
     ownerSessionRepository: OwnerSessionRepository,
+    conversationService: ConversationService,
 ) : ViewModel() {
-    val source = ChatMomentsSource(conversationId, momentStream, actions, sender, credentialsManager, viewModelScope)
+    val source = ChatMomentsSource(
+        conversationId, momentStream, actions, sender, credentialsManager, viewModelScope, conversationService::markMomentsSeen,
+    )
 
     private val enricher = ConversationEnricher()
 

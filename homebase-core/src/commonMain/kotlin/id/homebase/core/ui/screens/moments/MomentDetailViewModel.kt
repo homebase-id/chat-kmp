@@ -5,6 +5,7 @@ import id.homebase.api.video.isHlsVideo
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
+import kotlinx.coroutines.CancellationException
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.files.DriveFileProvider
@@ -632,6 +633,19 @@ class MomentDetailViewModel(
                 Logger.e(throwable = t, tag = TAG) { "addRecipientsToMoment failed: ${t.message}" }
                 _screenLocal.update { it.copy(isAddingRecipients = false) }
                 _events.tryEmit(MomentDetailUiEvent.AddRecipientsFailed(t.message))
+            }
+        }
+    }
+
+    fun markShown() {
+        val moment = uiState.value.moment ?: return
+        viewModelScope.launch {
+            try {
+                momentsSource.markShown(moment)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Logger.e(throwable = t, tag = TAG) { "markShown failed for moment=$momentId: ${t.message}" }
             }
         }
     }
