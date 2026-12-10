@@ -61,7 +61,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import kotlin.time.Instant
 import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
@@ -2744,11 +2746,14 @@ class ConversationService(
     suspend fun markMomentsSeen(conversationId: Uuid, upTo: Instant): Unit = momentsSeenMutex.withLock {
         val current = participantLookup.getConversationById(conversationId)?.momentsSeenUpTo
         if (current != null && upTo <= current) return@withLock
-        val request = optimisticWriter.stampConversationMomentsSeenUpTo(chatDrive, conversationId, UnixTimeUtc(upTo))
-            ?: return@withLock
-        val result = outboxSync.enqueueLatest(request)
-        if (result is EnqueueResult.Failed) {
-            Logger.w(throwable = result.cause) { "markMomentsSeen: enqueue failed for convo=$conversationId" }
+        // A page closing mid-write would otherwise leave the stamp local, never pushed.
+        withContext(NonCancellable) {
+            val request = optimisticWriter.stampConversationMomentsSeenUpTo(chatDrive, conversationId, UnixTimeUtc(upTo))
+                ?: return@withContext
+            val result = outboxSync.enqueueLatest(request)
+            if (result is EnqueueResult.Failed) {
+                Logger.w(throwable = result.cause) { "markMomentsSeen: enqueue failed for convo=$conversationId" }
+            }
         }
     }
 

@@ -54,7 +54,6 @@ import id.homebase.resources.chat_moments_strip_new
 import id.homebase.resources.chat_moments_strip_open
 import id.homebase.resources.moments_label
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
@@ -66,13 +65,17 @@ import kotlin.math.roundToInt
 @Stable
 internal class MomentsStripScroll {
     var heightPx by mutableFloatStateOf(0f)
-    var collapsedPx by mutableFloatStateOf(Float.MAX_VALUE)
 
-    val visiblePx: Float get() = (heightPx - collapsedPx).coerceAtLeast(0f)
+    /** 0 shown, 1 hidden; a fraction so a hidden strip stays hidden when it grows. */
+    var collapsedFraction by mutableFloatStateOf(1f)
+
+    val visiblePx: Float get() = heightPx * (1f - collapsedFraction)
 
     val connection = object : NestedScrollConnection {
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-            if (consumed.y > 0f) collapsedPx = (collapsedPx + consumed.y).coerceAtMost(heightPx)
+            if (consumed.y > 0f && heightPx > 0f) {
+                collapsedFraction = (collapsedFraction + consumed.y / heightPx).coerceAtMost(1f)
+            }
             return Offset.Zero
         }
     }
@@ -86,10 +89,8 @@ internal fun rememberMomentsStripScroll(shown: Boolean, list: ScrollableState): 
     LaunchedEffect(shown, list) {
         snapshotFlow { list.isScrollInProgress }.collectLatest { scrolling ->
             if (scrolling && shown) return@collectLatest
-            val height = snapshotFlow { scroll.heightPx }.first { it > 0f }
-            val target = if (shown) 0f else height
-            animate(scroll.collapsedPx.coerceAtMost(height), target, animationSpec = spec) { value, _ ->
-                scroll.collapsedPx = value
+            animate(scroll.collapsedFraction, if (shown) 0f else 1f, animationSpec = spec) { value, _ ->
+                scroll.collapsedFraction = value
             }
         }
     }

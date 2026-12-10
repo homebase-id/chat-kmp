@@ -72,6 +72,13 @@ class OptimisticWriter(
     private val loggedLocalOnlySkips = mutableSetOf<Uuid>()
     private val localOnlySkipLock = Mutex()
 
+    // One read-modify-write of a conversation's localAppData at a time: the draft, read marker and moments seen-up-to
+    // share that content, and two interleaved writes would each drop the other's field.
+    private val localAppDataLocks = mutableMapOf<Pair<Uuid, Uuid>, Mutex>()
+
+    private suspend fun localAppDataLockFor(driveId: Uuid, conversationId: Uuid): Mutex =
+        reactionToggleLocksGuard.withLock { localAppDataLocks.getOrPut(driveId to conversationId) { Mutex() } }
+
     private suspend fun reactionLockFor(driveId: Uuid, uniqueId: Uuid): Mutex =
         reactionToggleLocksGuard.withLock {
             reactionToggleLocks.getOrPut(driveId to uniqueId) { Mutex() }
@@ -950,6 +957,15 @@ class OptimisticWriter(
 
     @OptIn(ExperimentalEncodingApi::class)
     private suspend fun stampConversationLocalAppData(
+        driveId: Uuid,
+        conversationId: Uuid,
+        opName: String,
+        mutate: (ConversationLocalAppDataJson) -> ConversationLocalAppDataJson,
+    ): UpdateLocalAppdataContentOutboxRequest? = localAppDataLockFor(driveId, conversationId).withLock {
+        stampConversationLocalAppDataLocked(driveId, conversationId, opName, mutate)
+    }
+
+    private suspend fun stampConversationLocalAppDataLocked(
         driveId: Uuid,
         conversationId: Uuid,
         opName: String,

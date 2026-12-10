@@ -5,6 +5,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
+import id.homebase.chat.widget.MomentsStripScroll
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -118,5 +119,16 @@ class MomentsStripTest {
         assertFalse(showsMomentsStrip(hasStrip = true, atEnd = false, searching = false))
         assertFalse(showsMomentsStrip(hasStrip = false, atEnd = true, searching = false))
         assertFalse(showsMomentsStrip(hasStrip = true, atEnd = true, searching = true))
+    }
+
+    @Test
+    fun aHiddenStripStaysHiddenWhenItGrows() {
+        val scroll = MomentsStripScroll()
+        scroll.heightPx = 50f
+        assertEquals(0f, scroll.visiblePx)
+        scroll.heightPx = 80f
+        assertEquals(0f, scroll.visiblePx)
+        scroll.collapsedFraction = 0.5f
+        assertEquals(40f, scroll.visiblePx)
     }
 }
