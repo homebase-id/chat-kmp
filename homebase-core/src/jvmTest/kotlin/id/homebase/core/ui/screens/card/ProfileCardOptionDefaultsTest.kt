@@ -20,6 +20,8 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
@@ -61,6 +63,7 @@ class ProfileCardOptionDefaultsTest {
         uiState: ProfileCardUiState = state(design),
         onTheme: (CardTheme) -> Unit = {},
         onShuffle: () -> Unit = {},
+        onBackdrop: (String, CardBackdrop) -> Unit = { _, _ -> },
         check: ComposeUiTest.() -> Unit,
     ) =
         runDesktopComposeUiTest(width = 780, height = 1688) {
@@ -79,6 +82,7 @@ class ProfileCardOptionDefaultsTest {
                                 snackbarHostState = remember { SnackbarHostState() },
                                 onTheme = onTheme,
                                 onShuffle = onShuffle,
+                                onBackdrop = onBackdrop,
                             ) { Box(Modifier.fillMaxSize()) }
                         }
                     }
@@ -112,19 +116,19 @@ class ProfileCardOptionDefaultsTest {
 
     // The labels each open design's preset draws with, from odin-js cards/presets.ts.
     private val presetChips = mapOf(
-        CardDesign.BOARD to setOf("Ocean", "Medium", "Classic", "Circle", "Boxed", "Bar", "Alternates", "Montserrat"),
-        CardDesign.DOSSIER to setOf("Onyx", "Medium", "Square", "Rows", "Handles", "Archivo Black", "Space Mono"),
-        CardDesign.COLLAGE to setOf("Linen", "Medium", "Square", "Boxed", "Wordmarks", "Caveat", "Montserrat"),
-        CardDesign.POSTER to setOf("Espresso", "Plain", "Icons", "Newsreader"),
-        CardDesign.LINKS to setOf("Frost", "Medium", "Classic", "Circle", "Boxed", "Icons", "Montserrat"),
+        CardDesign.BOARD to setOf("Board", "Ocean", "Medium", "Classic", "Circle", "Boxed", "Bar", "Alternates", "Montserrat"),
+        CardDesign.DOSSIER to setOf("Dossier", "Onyx", "Medium", "Square", "Rows", "Handles", "Archivo Black", "Space Mono"),
+        CardDesign.COLLAGE to setOf("Collage", "Linen", "Medium", "Square", "Boxed", "Wordmarks", "Caveat", "Montserrat"),
+        CardDesign.POSTER to setOf("Poster", "Espresso", "Plain", "Icons", "Newsreader"),
+        CardDesign.LINKS to setOf("Simple", "Frost", "Medium", "Classic", "Circle", "Boxed", "Icons", "Montserrat"),
     )
 
     @Test
     fun withNoOverridesEveryOptionRowSelectsWhatTheDesignsPresetDraws() {
         for ((design, expected) in presetChips) panel(design) {
             val seen = mutableSetOf<String>()
-            // The design, theme and background tiles are checked on their own.
-            for (category in categories() - setOf("design", "themes", "background")) {
+            // The theme and background tiles are checked on their own.
+            for (category in categories() - setOf("theme", "background")) {
                 pick(category)
                 onAllNodesWithText("Default").assertCountEquals(0)
                 seen += selected()
@@ -136,8 +140,8 @@ class ProfileCardOptionDefaultsTest {
     @Test
     fun noTabOffersADefaultChipOrSwatchAndBackgroundSelectsThePresetPattern() {
         val presetBackground = mapOf(
-            CardDesign.BOARD to "Circles", CardDesign.COLLAGE to "Speckle",
-            CardDesign.POSTER to "No pattern", CardDesign.DOSSIER to "No pattern", CardDesign.LINKS to "No pattern",
+            CardDesign.BOARD to listOf("Pattern", "Circles"), CardDesign.COLLAGE to listOf("Pattern", "Speckle"),
+            CardDesign.POSTER to listOf("Plain"), CardDesign.DOSSIER to listOf("Plain"), CardDesign.LINKS to listOf("Plain"),
         )
         val presetAccent = mapOf(
             CardDesign.BOARD to "#4FD1C5", CardDesign.COLLAGE to "#B4553A", CardDesign.POSTER to "#F4F0EA",
@@ -150,7 +154,7 @@ class ProfileCardOptionDefaultsTest {
                 onAllNodesWithContentDescription("Default").assertCountEquals(0)
                 if (category == "background") {
                     val selected = onAllNodes(isSelectedTile).fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].joinToString("") { t -> t.text } }
-                    assertEquals(listOf(label), selected, "$design selects its preset background")
+                    assertEquals(label, selected, "$design selects its preset background")
                 }
                 if (category == "colours" && CardOption.ACCENT in CardDesignSpecs.of(design)!!.options) {
                     val selected = onAllNodes(isSelectedRadio).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.ContentDescription)!!.joinToString() }
@@ -169,7 +173,7 @@ class ProfileCardOptionDefaultsTest {
     @Test
     fun everyPortraitShapeDrawsAGlyphThatDiffersFromTheOthers() {
         panel(CardDesign.BOARD) {
-            pick("header")
+            pick("layout")
             val shapes = listOf("Circle", "Square", "Rounded", "Ellipse")
             val pixels = shapes.associateWith { name ->
                 val image = onNodeWithText(name).performScrollTo().captureToImage().toAwtImage()
@@ -193,9 +197,9 @@ class ProfileCardOptionDefaultsTest {
     }
 
     @Test
-    fun theCategoriesRunDesignThemesColoursHeaderBackgroundButtonsFonts() {
+    fun theCategoriesRunThemeLayoutColoursBackgroundButtonsText() {
         panel(CardDesign.BOARD) {
-            assertEquals(listOf("design", "themes", "colours", "header", "background", "buttons", "fonts"), categories())
+            assertEquals(listOf("theme", "layout", "colours", "background", "buttons", "text"), categories())
             onAllNodesWithText("Presets", substring = true, ignoreCase = true).assertCountEquals(0)
         }
     }
@@ -207,12 +211,73 @@ class ProfileCardOptionDefaultsTest {
         val orchard = CARD_THEMES.first { it.id == "orchard" }
         val themed = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides.EMPTY.withTheme(orchard))
         panel(CardDesign.LINKS, uiState = themed, onTheme = { picked += it.id }, onShuffle = { shuffles++ }) {
-            pick("themes")
+            pick("theme")
             onNodeWithText("Orchard").assertIsSelected()
             tap("Shuffle")
             tap("Clay")
             assertEquals(1, shuffles)
             assertEquals(listOf("clay"), picked)
+        }
+    }
+
+    @Test
+    fun theEditorOpensOnTheme() {
+        panel(CardDesign.BOARD) {
+            onNodeWithTag(CATEGORY + "theme").assertIsSelected()
+            onNodeWithText("Shuffle").assertExists()
+        }
+    }
+
+    @Test
+    fun aTweakedThemeStaysMarkedEdited() {
+        val orchard = CARD_THEMES.first { it.id == "orchard" }
+        val tweaked = CardOverrides.EMPTY.withTheme(orchard).with(CardOption.BUTTON_SHADOW, "hard")
+        panel(CardDesign.LINKS, uiState = state(CardDesign.LINKS).copy(previewOverrides = tweaked, startTheme = orchard.id)) {
+            onNodeWithText("Edited", useUnmergedTree = true).assertExists()
+            assertTrue(onAllNodes(isSelectedTile).fetchSemanticsNodes().isEmpty(), "no theme is picked once tweaked")
+        }
+        panel(CardDesign.LINKS, uiState = state(CardDesign.LINKS).copy(previewOverrides = tweaked)) {
+            onAllNodesWithText("Edited", useUnmergedTree = true).assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun backgroundShowsOnlyTheChosenStylesChoices() {
+        val calls = mutableListOf<Pair<CardOption, String?>>()
+        val backdrops = mutableListOf<String>()
+        panel(CardDesign.LINKS, onOption = { o, v -> calls += o to v }, onBackdrop = { kind, _ -> backdrops += kind }) {
+            pick("background")
+            onNodeWithText("Plain").assertIsSelected()
+            onAllNodesWithText("Dots").assertCountEquals(0)
+            onAllNodesWithText("Pool").assertCountEquals(0)
+            tap("Pattern")
+            tap("Wallpaper")
+            assertEquals(listOf<Pair<CardOption, String?>>(CardOption.BACKGROUND to "blobs"), calls)
+            assertEquals(listOf(CardBackgrounds.WALLPAPER), backdrops)
+        }
+        panel(CardDesign.LINKS, uiState = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides(background = "dots"))) {
+            pick("background")
+            onNodeWithText("Pattern").assertIsSelected()
+            onNodeWithText("Dots").assertExists()
+            onAllNodesWithText("Pool").assertCountEquals(0)
+        }
+        val pool = CardOverrides().withBackdrop(CardBackgrounds.WALLPAPER, CardBackdrop(dim = "medium", id = "pool"))
+        panel(CardDesign.LINKS, uiState = state(CardDesign.LINKS).copy(previewOverrides = pool)) {
+            pick("background")
+            onNodeWithText("Wallpaper").assertIsSelected()
+            onNodeWithText("Pool").assertExists()
+            onAllNodesWithText("Dots").assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun noReadableGradientSaysWhyInsteadOfHidingTheTile() {
+        val grey = CardOverrides(palette = CardPalette(ink = "#8A8A8A", accent = "#8A8A8A"))
+        assertTrue(gradientsReadableWith(Color(hexToArgb("#8A8A8A")), Color(hexToArgb("#8A8A8A"))).isEmpty(), "the fixture's ink reads on no gradient")
+        panel(CardDesign.LINKS, uiState = state(CardDesign.LINKS).copy(previewOverrides = grey)) {
+            pick("background")
+            onNodeWithText("Gradient").assertIsNotEnabled()
+            onNodeWithText("No gradient keeps your text readable with these colours.").assertExists()
         }
     }
 
@@ -267,11 +332,12 @@ class ProfileCardOptionDefaultsTest {
     @Test
     fun withNoOverridesTheHeaderAndContentStyleTilesPickThePreset() {
         panel(CardDesign.LINKS) {
-            pick("header")
+            pick("layout")
             val picked = onAllNodes(isTile).fetchSemanticsNodes().filter { it.config[SemanticsProperties.Selected] }
-            assertEquals(listOf("Classic", "Medium", "Circle"), picked.map { it.config[SemanticsProperties.Text].joinToString("") { t -> t.text } })
+            assertEquals(listOf("Simple", "Classic", "Medium", "Circle"), picked.map { it.config[SemanticsProperties.Text].joinToString("") { t -> t.text } })
             pick("buttons")
-            val styles = onAllNodes(isTile).fetchSemanticsNodes().take(CardDesignSpecs.PRESENTATIONS.size)
+            // Fill, corners and shadow lead, then the link styles.
+            val styles = onAllNodes(isTile).fetchSemanticsNodes().takeLast(CardDesignSpecs.PRESENTATIONS.size)
             assertEquals(listOf(true) + List(styles.size - 1) { false }, styles.map { it.config[SemanticsProperties.Selected] }, "the preset style leads and alone is picked")
             assertEquals(1, onAllNodes(isTile).fetchSemanticsNodes().count { it.config[SemanticsProperties.Selected] }, "no button fill, corners or shadow is picked")
         }
@@ -280,7 +346,7 @@ class ProfileCardOptionDefaultsTest {
     @Test
     fun thePresetsValueLeadsEveryFontRowAndIsSelectedWithNoOverrides() {
         for (design in presetChips.keys) panel(design) {
-            pick("fonts")
+            pick("text")
             val fonts = CardDesignSpecs.FONTS.size
             val tiles = onAllNodes(isTile).fetchSemanticsNodes().map { it.config[SemanticsProperties.Selected] }
             assertTrue(tiles.size % fonts == 0 && tiles.isNotEmpty(), "$design: ${tiles.size} font tiles")
@@ -292,7 +358,7 @@ class ProfileCardOptionDefaultsTest {
     fun pickingThePresetValueSendsNullAndAnotherSendsItsId() {
         val calls = mutableListOf<Pair<CardOption, String?>>()
         panel(CardDesign.COLLAGE, onOption = { o, v -> calls += o to v }) {
-            pick("header")
+            pick("layout")
             tap("Circle")
             tap("Square")
             assertEquals(listOf(CardOption.PORTRAIT_SHAPE to "circle", CardOption.PORTRAIT_SHAPE to null), calls)
@@ -303,7 +369,7 @@ class ProfileCardOptionDefaultsTest {
     fun photoSizeIsThreeChoicesAndMediumSendsNull() {
         val calls = mutableListOf<Pair<CardOption, String?>>()
         panel(CardDesign.LINKS, onOption = { o, v -> calls += o to v }) {
-            pick("header")
+            pick("layout")
             tap("Small")
             tap("Large")
             tap("Medium")
@@ -317,7 +383,7 @@ class ProfileCardOptionDefaultsTest {
         val cover = HomebaseImageData(driveId = SystemDriveConstants.homePageConfigDrive.alias, fileId = Uuid.random(), payloadKey = "hdr", isEncrypted = false, lastModified = null, keyHeader = KeyHeader.empty())
         val hero = state(CardDesign.LINKS).copy(headerImage = cover, previewOverrides = CardOverrides(header = CardHeader(CardHeaders.HERO)))
         panel(CardDesign.LINKS, onOption = { o, v -> calls += o to v }, uiState = hero) {
-            pick("header")
+            pick("layout")
             assertTrue(onAllNodesWithText("Small").fetchSemanticsNodes().isEmpty())
             assertTrue(onAllNodesWithText("Square").fetchSemanticsNodes().isEmpty())
             tap("Home page cover")
@@ -329,13 +395,16 @@ class ProfileCardOptionDefaultsTest {
     fun noCoverMeansNoHeaderPhotoRow() {
         val banner = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides(header = CardHeader("banner")))
         panel(CardDesign.LINKS, uiState = banner) {
-            pick("header")
+            pick("layout")
             assertTrue(onAllNodesWithText("Home page cover").fetchSemanticsNodes().isEmpty())
         }
     }
 
     @Test
     fun aDesignWithoutAPortraitOffersNoPhotoSize() {
-        panel(CardDesign.POSTER) { assertTrue("header" !in categories()) }
+        panel(CardDesign.POSTER) {
+            pick("layout")
+            onAllNodesWithText("Photo size").assertCountEquals(0)
+        }
     }
 }

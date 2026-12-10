@@ -27,11 +27,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Palette
@@ -72,6 +72,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,17 +86,17 @@ import id.homebase.resources.card_font_space_mono
 import id.homebase.resources.montserrat_alternates_light
 import id.homebase.resources.montserrat_regular
 import id.homebase.resources.profile_card_category_buttons
-import id.homebase.resources.profile_card_category_fonts
-import id.homebase.resources.profile_card_category_header
+import id.homebase.resources.profile_card_category_layout
+import id.homebase.resources.profile_card_category_text
+import id.homebase.resources.profile_card_category_theme
 import id.homebase.resources.profile_card_option_colours
 import id.homebase.resources.profile_card_tool_background
-import id.homebase.resources.profile_card_tool_design
-import id.homebase.resources.profile_card_tool_themes
 import org.jetbrains.compose.resources.Font
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 internal val CATEGORY_RAIL_WIDTH = 96.dp
+private val TAB_PADDING = 4.dp
 private val PHOTO_GROUND = Color(0xFF141414)
 private val TILE_SPACING = 12.dp
 private val TILE_RING = 2.dp
@@ -106,25 +107,25 @@ private val TILE_BADGE = 22.dp
 private const val DISABLED_TILE_ALPHA = 0.38f
 private const val MAX_TILE_GROWTH = 1.6f
 
-internal enum class CardCategory(val key: String, val icon: ImageVector, val label: StringResource, val options: Set<CardOption>) {
-    LAYOUT("design", Icons.Outlined.Dashboard, MR.string.profile_card_tool_design, setOf(CardOption.BLOCK_ORDER)),
-    THEMES("themes", Icons.Outlined.AutoAwesome, MR.string.profile_card_tool_themes, emptySet()),
-    COLOURS("colours", Icons.Outlined.Palette, MR.string.profile_card_option_colours, setOf(CardOption.COLOURS, CardOption.ACCENT)),
-    HEADER(
-        "header", Icons.Outlined.AccountCircle, MR.string.profile_card_category_header,
-        setOf(CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE, CardOption.PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE),
+internal enum class CardCategory(val key: String, val icon: ImageVector, val label: StringResource, val options: List<CardOption>) {
+    THEME("theme", Icons.Outlined.AutoAwesome, MR.string.profile_card_category_theme, emptyList()),
+    LAYOUT(
+        "layout", Icons.Outlined.Dashboard, MR.string.profile_card_category_layout,
+        listOf(CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE, CardOption.PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE, CardOption.BLOCK_ORDER),
     ),
-    BACKGROUND("background", Icons.Outlined.Wallpaper, MR.string.profile_card_tool_background, setOf(CardOption.BACKGROUND)),
+    COLOURS("colours", Icons.Outlined.Palette, MR.string.profile_card_option_colours, listOf(CardOption.COLOURS, CardOption.ACCENT)),
+    BACKGROUND("background", Icons.Outlined.Wallpaper, MR.string.profile_card_tool_background, listOf(CardOption.BACKGROUND)),
     BUTTONS(
         "buttons", Icons.Outlined.SmartButton, MR.string.profile_card_category_buttons,
-        setOf(CardOption.BLOCK_STYLE, CardOption.BUTTON_FILL, CardOption.BUTTON_CORNERS, CardOption.BUTTON_SHADOW, CardOption.SOCIALS_STYLE),
+        listOf(CardOption.BUTTON_FILL, CardOption.BUTTON_CORNERS, CardOption.BUTTON_SHADOW, CardOption.BLOCK_STYLE, CardOption.SOCIALS_STYLE),
     ),
-    FONTS("fonts", Icons.Outlined.TextFields, MR.string.profile_card_category_fonts, setOf(CardOption.DISPLAY_FONT, CardOption.TEXT_FONT)),
+    TEXT("text", Icons.Outlined.TextFields, MR.string.profile_card_category_text, listOf(CardOption.DISPLAY_FONT, CardOption.TEXT_FONT)),
 }
 
+// Theme and Layout are always there, so picking a layout never moves the tabs.
 internal fun cardCategories(options: List<CardOption>, hasStyles: Boolean): List<CardCategory> = CardCategory.entries.filter { category ->
     when (category) {
-        CardCategory.LAYOUT, CardCategory.THEMES -> true
+        CardCategory.THEME, CardCategory.LAYOUT -> true
         CardCategory.COLOURS -> hasStyles || category.options.any { it in options }
         else -> category.options.any { it in options }
     }
@@ -161,24 +162,41 @@ internal fun CardCategoryRail(categories: List<CardCategory>, current: CardCateg
 @Composable
 internal fun CardCategoryTabs(categories: List<CardCategory>, current: CardCategory, onPick: (CardCategory) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    PrimaryScrollableTabRow(
-        selectedTabIndex = categories.indexOf(current).coerceAtLeast(0),
-        edgePadding = 8.dp,
-        containerColor = Color.Transparent,
-        contentColor = colors.onSurface,
-        divider = { HorizontalDivider(color = colors.outlineVariant) },
-        modifier = modifier,
-    ) {
-        categories.forEach { category ->
-            Tab(
-                selected = category == current,
-                onClick = { onPick(category) },
-                text = { CategoryLabel(stringResource(category.label)) },
-                icon = { Icon(category.icon, contentDescription = null) },
-                selectedContentColor = colors.primary,
-                unselectedContentColor = colors.onSurfaceVariant,
-                modifier = Modifier.handCursor().testTag(categoryTag(category)),
-            )
+    val labels = categories.map { stringResource(it.label) }
+    val style = MaterialTheme.typography.labelMedium
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val natural = with(density) { labels.map { measurer.measure(it, style, maxLines = 1).size.width.toDp() + TAB_PADDING * 2 } }
+    BoxWithConstraints(modifier) {
+        // Tabs that fit share the spare width; only when they can't does the row scroll.
+        val spare = ((maxWidth - natural.fold(0.dp, Dp::plus)) / categories.size).coerceAtLeast(0.dp)
+        PrimaryScrollableTabRow(
+            selectedTabIndex = categories.indexOf(current).coerceAtLeast(0),
+            edgePadding = 0.dp,
+            minTabWidth = 0.dp,
+            containerColor = Color.Transparent,
+            contentColor = colors.onSurface,
+            divider = { HorizontalDivider(color = colors.outlineVariant) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            categories.forEachIndexed { index, category ->
+                Tab(
+                    selected = category == current,
+                    onClick = { onPick(category) },
+                    selectedContentColor = colors.primary,
+                    unselectedContentColor = colors.onSurfaceVariant,
+                    modifier = Modifier.width(natural[index] + spare).handCursor().testTag(categoryTag(category)),
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(horizontal = TAB_PADDING, vertical = 10.dp),
+                    ) {
+                        Icon(category.icon, contentDescription = null)
+                        Text(labels[index], style = style, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
         }
     }
 }
@@ -233,6 +251,7 @@ internal fun OptionTile(
     description: String? = null,
     role: Role = Role.RadioButton,
     labelStyle: TextStyle = MaterialTheme.typography.labelMedium,
+    note: String? = null,
     preview: @Composable BoxScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -263,6 +282,20 @@ internal fun OptionTile(
                 .focusRing(focused, shape, colors.secondary),
         ) {
             preview()
+            if (note != null) {
+                Text(
+                    text = note,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSecondaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .background(colors.secondaryContainer, CircleShape)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)

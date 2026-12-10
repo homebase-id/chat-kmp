@@ -1,67 +1,105 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package id.homebase.core.ui.screens.card
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import id.homebase.resources.MR
 import id.homebase.resources.profile_card_colours_custom_edit
-import id.homebase.resources.profile_card_style_custom
-import id.homebase.resources.profile_card_theme_shuffle
 import id.homebase.resources.profile_card_style_espresso
-import id.homebase.resources.profile_card_style_linen
-import id.homebase.resources.profile_card_style_onyx
 import id.homebase.resources.profile_card_style_frost
+import id.homebase.resources.profile_card_style_linen
 import id.homebase.resources.profile_card_style_ocean
+import id.homebase.resources.profile_card_style_onyx
+import id.homebase.resources.profile_card_theme_edited
+import id.homebase.resources.profile_card_theme_shuffle
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-private val STYLE_TILE = 80.dp
+private val PALETTE_TILE = 64.dp
 private val THEME_TILE = 96.dp
-private val STYLE_BADGE_INSET = 4.dp
-private val STYLE_BADGE_PADDING = 3.dp
-private val STYLE_BADGE_ICON = 14.dp
+private const val PALETTE_ASPECT = 1.2f
+
+// Colour swatches rather than little cards, so a palette never looks like a theme.
+@Composable
+internal fun CardStyleRow(styles: List<ResolvedCardStyle>, overrides: CardOverrides, design: String, enabled: Boolean, onStyle: (ResolvedCardStyle) -> Unit) {
+    val selectedId = remember(styles, overrides) { styles.firstOrNull { it.matches(overrides) }?.id }
+    val presetAccent = CardDesignSpecs.of(design)?.accent?.takeIf { it.isNotEmpty() }
+    TileGrid(styles.size, PALETTE_TILE) { i, modifier ->
+        val style = styles[i]
+        val ground = Color(hexToArgb(style.ground))
+        val ink = Color(hexToArgb(style.ink))
+        val accent = (style.accent ?: presetAccent)?.let { Color(hexToArgb(it)) }
+        OptionTile(stringResource(styleLabel(style, design)), style.id == selectedId, enabled, { onStyle(style) }, modifier, PALETTE_ASPECT) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawRect(ground)
+                val radius = size.minDimension * 0.2f
+                val y = size.height / 2
+                val inkAt = Offset(size.width / 2 - if (accent == null) 0f else radius * 0.7f, y)
+                drawCircle(ink, radius, inkAt)
+                if (accent != null) {
+                    val accentAt = Offset(size.width / 2 + radius * 0.7f, y)
+                    drawCircle(accent, radius, accentAt)
+                    drawCircle(ground, radius, accentAt, style = Stroke(radius * 0.18f))
+                }
+            }
+        }
+    }
+}
 
 @Composable
-internal fun CardStyleRow(
-    styles: List<ResolvedCardStyle>,
-    overrides: CardOverrides,
-    design: String,
-    enabled: Boolean,
-    onStyle: (ResolvedCardStyle) -> Unit,
-    custom: ResolvedCardStyle? = null,
-    onCustom: () -> Unit = {},
-) {
-    val matched = remember(styles, overrides) { styles.firstOrNull { it.matches(overrides) } }
-    val tiles = remember(custom, styles, overrides, design) { listOf(custom ?: customTile(overrides, design)) + styles }
-    val selectedId = if (custom != null) CUSTOM_STYLE_ID else matched?.id
-    TileGrid(tiles.size, STYLE_TILE) { i, modifier ->
-        val style = tiles[i]
-        OptionTile(
-            label = stringResource(styleLabel(style, design)),
-            selected = style.id == selectedId,
-            enabled = enabled,
-            onClick = { if (style.id == CUSTOM_STYLE_ID) onCustom() else onStyle(style) },
-            modifier = modifier,
-            aspectRatio = CARD_THUMB_ASPECT,
-            role = if (style.id == CUSTOM_STYLE_ID) Role.Button else Role.RadioButton,
-        ) { StyleThumbnail(style, design) }
+internal fun PickYourOwnColours(colours: CardPalette, picked: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = MaterialTheme.shapes.large,
+        color = if (picked) colors.secondaryContainer else colors.surfaceContainerHighest,
+        contentColor = if (picked) colors.onSecondaryContainer else colors.onSurface,
+        border = if (picked) BorderStroke(2.dp, colors.primary) else null,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).handCursor(enabled).semantics { selected = picked },
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            Icon(Icons.Outlined.Palette, contentDescription = null)
+            Text(stringResource(MR.string.profile_card_colours_custom_edit), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
+                listOf(colours.ground, colours.ink, colours.surface, colours.surfaceInk).forEach { hex ->
+                    InkDot(Color(hexToArgb(hex!!)), 20.dp, edge = colors.outline)
+                }
+            }
+        }
     }
 }
 
@@ -72,31 +110,36 @@ internal fun CardThemeRow(
     enabled: Boolean,
     designsEnabled: Boolean,
     hasPhoto: Boolean,
+    startTheme: String?,
     onTheme: (CardTheme) -> Unit,
     onShuffle: () -> Unit,
 ) {
     val selected = remember(design, overrides) { CARD_THEMES.firstOrNull { overrides.isTheme(it, design) }?.id }
-    val colors = MaterialTheme.colorScheme
+    val edited = startTheme.takeIf { selected == null }
     val labelStyle = MaterialTheme.typography.labelLarge
-    TileGrid(CARD_THEMES.size + 1, THEME_TILE) { i, modifier ->
-        if (i == 0) {
-            OptionTile(stringResource(MR.string.profile_card_theme_shuffle), false, enabled, onShuffle, modifier, CARD_THUMB_ASPECT, role = Role.Button, labelStyle = labelStyle) {
-                Box(Modifier.fillMaxSize().background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer, modifier = Modifier.size(32.dp))
-                }
+    val editedNote = stringResource(MR.string.profile_card_theme_edited)
+    FilledTonalButton(onClick = onShuffle, enabled = enabled, shapes = ButtonDefaults.shapes(), modifier = Modifier.handCursor(enabled)) {
+        Icon(Icons.Outlined.Shuffle, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+        Text(stringResource(MR.string.profile_card_theme_shuffle))
+    }
+    // Under the layout each one uses, so it's plain that picking a theme can change the layout.
+    for ((layout, themes) in CARD_THEMES.groupBy { it.design }) {
+        PaneSection(stringResource(designLabel(layout))) {
+            TileGrid(themes.size, THEME_TILE) { i, modifier ->
+                val theme = themes[i]
+                OptionTile(
+                    label = stringResource(theme.label),
+                    selected = theme.id == selected,
+                    enabled = enabled && (designsEnabled || theme.design == design) && (hasPhoto || !theme.needsPhoto),
+                    onClick = { onTheme(theme) },
+                    modifier = modifier,
+                    aspectRatio = CARD_THUMB_ASPECT,
+                    // Each theme's name set in its own heading face, as the card sets the owner's name.
+                    labelStyle = labelStyle.copy(fontFamily = cardFontFamily(theme.overrides.type?.display) ?: labelStyle.fontFamily),
+                    note = editedNote.takeIf { theme.id == edited },
+                ) { ThemePreview(theme) }
             }
-        } else {
-            val theme = CARD_THEMES[i - 1]
-            OptionTile(
-                label = stringResource(theme.label),
-                selected = theme.id == selected,
-                enabled = enabled && (designsEnabled || theme.design == design) && (hasPhoto || !theme.needsPhoto),
-                onClick = { onTheme(theme) },
-                modifier = modifier,
-                aspectRatio = CARD_THUMB_ASPECT,
-                // Each theme's name set in its own heading face, as the card sets the owner's name.
-                labelStyle = labelStyle.copy(fontFamily = cardFontFamily(theme.overrides.type?.display) ?: labelStyle.fontFamily),
-            ) { ThemePreview(theme) }
         }
     }
 }
@@ -109,35 +152,5 @@ private fun styleLabel(style: ResolvedCardStyle, design: String): StringResource
         CardDesign.LINKS -> MR.string.profile_card_style_frost
         else -> MR.string.profile_card_style_ocean
     }
-    CUSTOM_STYLE_ID -> MR.string.profile_card_style_custom
     else -> schemeLabel(style.id)
-}
-
-// With no accent of its own the tile draws the design's preset accent, as the card does.
-@Composable
-private fun BoxScope.StyleThumbnail(style: ResolvedCardStyle, design: String) {
-    val colors = MaterialTheme.colorScheme
-    CardDesignThumbnail(
-        design = design,
-        groundOverride = Color(hexToArgb(style.ground)),
-        inkOverride = Color(hexToArgb(style.ink)),
-        accentOverride = style.accent?.let { Color(hexToArgb(it)) },
-        portrait = style.portrait,
-        blocks = style.blocks,
-        socials = style.socials,
-        modifier = Modifier.fillMaxSize(),
-    )
-    if (style.id == CUSTOM_STYLE_ID) {
-        Icon(
-            imageVector = Icons.Outlined.Palette,
-            contentDescription = stringResource(MR.string.profile_card_colours_custom_edit),
-            tint = colors.onPrimaryContainer,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(STYLE_BADGE_INSET)
-                .background(colors.primaryContainer, CircleShape)
-                .padding(STYLE_BADGE_PADDING)
-                .size(STYLE_BADGE_ICON),
-        )
-    }
 }

@@ -128,7 +128,7 @@ import id.homebase.core.util.getUriHandler
 import id.homebase.resources.MR
 import id.homebase.resources.menu_back
 import id.homebase.resources.close
-import id.homebase.resources.profile_card_design_action
+import id.homebase.resources.profile_card_edit_design
 import id.homebase.resources.profile_card_preview
 import id.homebase.resources.profile_card_preview_desktop
 import id.homebase.resources.profile_card_preview_mobile
@@ -858,7 +858,7 @@ private fun PreviewWidthToggle(selected: PreviewWidth, onSelect: (PreviewWidth) 
 @Composable
 private fun DesignButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     IconButton(onClick = onClick, shapes = IconButtonDefaults.shapes(), modifier = modifier) {
-        Icon(Icons.Outlined.Palette, contentDescription = stringResource(MR.string.profile_card_design_action))
+        Icon(Icons.Outlined.Palette, contentDescription = stringResource(MR.string.profile_card_edit_design))
     }
 }
 
@@ -1046,6 +1046,7 @@ private fun EditorPanel(
             onShuffle = onShuffle,
             hasPhoto = CardBackgrounds.PHOTO in backdropImages,
             coverAvailable = coverAvailable,
+            startTheme = uiState.startTheme,
             hasLinks = items.any { it.type == ProfileAttributeTypes.LINK && it.shown },
             wide = split,
             category = category,

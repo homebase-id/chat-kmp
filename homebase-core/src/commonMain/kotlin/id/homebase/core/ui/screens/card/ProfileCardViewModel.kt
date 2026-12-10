@@ -98,6 +98,8 @@ data class ProfileCardUiState(
     val contentFailures: Int = 0,
     val pendingPublic: ContentWrite? = null,
     val pendingNameless: ContentWrite? = null,
+    // The theme this session started from, so the editor can mark it "Edited" after a tweak; never saved.
+    val startTheme: String? = null,
 ) {
     internal val contentItems: List<CardContentItem> get() = cardContentItems(attributes, circles, selectedAudience, selectedCard?.overrides?.fields)
 
@@ -124,6 +126,7 @@ data class ProfileCardUiState(
     val cardBottomArgb: Int? get() = edges[edgeKey]?.bottomArgb ?: paletteGround
     val canShare: Boolean get() = isCardReady && !isExporting
     val canSaveDesign: Boolean get() = hasUnsavedChanges && !isSavingDesign && !isCardBusy && !isCircleReadOnly
+    internal val themeInUse: String? get() = CARD_THEMES.firstOrNull { overrides.isTheme(it, design) }?.id
 }
 
 data class CardCircle(
@@ -374,10 +377,10 @@ class ProfileCardViewModel(
         switchDesign(theme.design, state.overrides.withTheme(theme))
     }
 
-    fun onShuffle() = editOverrides { it.shuffled(_uiState.value.design) }
+    fun onShuffle() = editOverrides(keepsTheme = false) { it.shuffled(_uiState.value.design) }
 
     private fun switchDesign(design: String, overrides: CardOverrides?) {
-        _uiState.update { it.copy(previewDesign = design, previewOverrides = overrides) }
+        _uiState.update { it.copy(previewDesign = design, previewOverrides = overrides, startTheme = it.themeInUse ?: it.startTheme) }
         designSwitchJob?.cancel()
         designSwitchJob = viewModelScope.launch {
             coverOutgoingDesign()
@@ -395,13 +398,13 @@ class ProfileCardViewModel(
 
     fun onBlockOrderChanged(kinds: List<String>?) = editOverrides { it.withBlockOrder(kinds) }
 
-    private fun editOverrides(edit: (CardOverrides) -> CardOverrides) {
+    private fun editOverrides(keepsTheme: Boolean = true, edit: (CardOverrides) -> CardOverrides) {
         val state = _uiState.value
         if (state.isSavingDesign) return
         val spec = CardDesignSpecs.of(state.design) ?: return
         val edited = edit(state.overrides).prunedFor(state.design)
         if (edited == state.overrides || spec.options.isEmpty()) return
-        _uiState.update { it.copy(previewOverrides = edited) }
+        _uiState.update { it.copy(previewOverrides = edited, startTheme = (state.themeInUse ?: state.startTheme).takeIf { keepsTheme }) }
         renderOptionEdit()
     }
 
@@ -497,7 +500,7 @@ class ProfileCardViewModel(
         dropUndo()
         designSwitchJob?.cancel()
         _cover.value = null
-        _uiState.update { it.copy(selectedAudience = audience, previewDesign = null, previewOverrides = null) }
+        _uiState.update { it.copy(selectedAudience = audience, previewDesign = null, previewOverrides = null, startTheme = null) }
         designSwitchJob = viewModelScope.launch {
             if (!_uiState.value.isExporting) coverOutgoingDesign()
             // One webview shows every card, so the next one would open at the previous one's scroll.
@@ -783,7 +786,7 @@ class ProfileCardViewModel(
 
     fun onPreviewDiscarded() {
         if (_uiState.value.previewDesign == null && _uiState.value.previewOverrides == null) return
-        _uiState.update { it.copy(previewDesign = null, previewOverrides = null) }
+        _uiState.update { it.copy(previewDesign = null, previewOverrides = null, startTheme = null) }
         render()
     }
 

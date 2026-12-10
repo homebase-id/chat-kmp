@@ -336,6 +336,22 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aTweakedThemeIsKeptAsTheStartUntilShuffled() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile))
+        val orchard = CARD_THEMES.first { it.id == "orchard" }
+
+        vm.onThemeSelected(orchard)
+        vm.onOptionSelected(CardOption.BUTTON_SHADOW, "hard")
+        vm.onOptionSelected(CardOption.BUTTON_CORNERS, "square")
+        advanceUntilIdle()
+
+        assertEquals(null, vm.uiState.value.themeInUse)
+        assertEquals(orchard.id, vm.uiState.value.startTheme)
+        vm.onShuffle()
+        assertEquals(null, vm.uiState.value.startTheme)
+    }
+
+    @Test
     fun aDesignPickedBeforeTheSiteDefaultsArriveIsKept() = runTest(dispatcher) {
         val host = FakeHost()
         val defaults = CompletableDeferred<CardSiteDefaults>()

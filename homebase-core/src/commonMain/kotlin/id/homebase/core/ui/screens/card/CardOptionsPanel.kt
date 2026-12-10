@@ -164,6 +164,7 @@ import id.homebase.resources.profile_card_gradient_diagonal
 import id.homebase.resources.profile_card_gradient_down
 import id.homebase.resources.profile_card_gradient_glow
 import id.homebase.resources.profile_card_gradient_swatch
+import id.homebase.resources.profile_card_gradient_unreadable
 import id.homebase.resources.profile_card_header_banner
 import id.homebase.resources.profile_card_header_classic
 import id.homebase.resources.profile_card_header_hero
@@ -172,10 +173,10 @@ import id.homebase.resources.profile_card_header_source_photo
 import id.homebase.resources.profile_card_option_accent
 import id.homebase.resources.profile_card_option_accent_swatch
 import id.homebase.resources.profile_card_option_background
+import id.homebase.resources.profile_card_background_pattern
 import id.homebase.resources.profile_card_option_block_order
 import id.homebase.resources.profile_card_option_block_style
 import id.homebase.resources.profile_card_option_colours
-import id.homebase.resources.profile_card_option_design
 import id.homebase.resources.profile_card_option_display_font
 import id.homebase.resources.profile_card_option_drag
 import id.homebase.resources.profile_card_option_header_layout
@@ -212,7 +213,6 @@ import id.homebase.resources.profile_card_socials_bar
 import id.homebase.resources.profile_card_socials_glyphs
 import id.homebase.resources.profile_card_socials_handles
 import id.homebase.resources.profile_card_socials_wordmark
-import id.homebase.resources.profile_card_wallpapers
 import kotlin.uuid.ExperimentalUuidApi
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
@@ -239,6 +239,8 @@ private val SAMPLE_TILE = 96.dp
 private val GLYPH_TILE = 64.dp
 private val FONT_TILE = 80.dp
 private val SMALL_TILE = 56.dp
+// The style row's own id for "any pattern"; never sent.
+private const val PATTERN_STYLE = "pattern"
 private const val SAMPLE_ASPECT = 1.45f
 
 @Composable
@@ -265,6 +267,7 @@ internal fun CardOptionsPanel(
     images: Map<String, HomebaseImageData> = emptyMap(),
     onBackdrop: (String, CardBackdrop) -> Unit = { _, _ -> },
     coverAvailable: Boolean = false,
+    startTheme: String? = null,
 ) {
     val spec = CardDesignSpecs.of(design)
     val orderable = spec?.reorderable(hasLinks).orEmpty()
@@ -314,17 +317,16 @@ internal fun CardOptionsPanel(
                         )
                     }
                     when (shown) {
+                        CardCategory.THEME -> CardThemeRow(design, overrides, enabled, designsEnabled, hasPhoto, startTheme, onTheme, onShuffle)
                         CardCategory.LAYOUT -> {
-                            PaneSection(stringResource(MR.string.profile_card_option_design)) {
-                                DesignGrid(design, enabled = designsEnabled && enabled, onSelect = onSelect)
-                            }
-                            if (CardOption.BLOCK_ORDER in options) OptionSection(CardOption.BLOCK_ORDER, design, overrides, enabled, orderable, onOption, onBlockOrder)
+                            PaneSection(null) { DesignGrid(design, enabled = designsEnabled && enabled, onSelect = onSelect) }
+                            OptionSections(shown, options, design, overrides, enabled, orderable, coverAvailable, onOption, onBlockOrder)
                         }
-                        CardCategory.THEMES -> CardThemeRow(design, overrides, enabled, designsEnabled, hasPhoto, onTheme, onShuffle)
                         CardCategory.COLOURS -> {
                             if (styles.isNotEmpty()) {
                                 PaneSection(stringResource(MR.string.profile_card_option_presets)) {
-                                    CardStyleRow(styles, overrides, design, enabled, onStyle, custom = custom, onCustom = { pickingColours = true })
+                                    CardStyleRow(styles, overrides, design, enabled, onStyle)
+                                    PickYourOwnColours(overrides.pickedColours(design), picked = custom != null, enabled) { pickingColours = true }
                                 }
                             }
                             if (CardOption.ACCENT in options) {
@@ -334,11 +336,7 @@ internal fun CardOptionsPanel(
                             }
                         }
                         CardCategory.BACKGROUND -> BackgroundSections(design, overrides, enabled, images, { onOption(CardOption.BACKGROUND, it) }, onBackdrop)
-                        else -> for (option in shown.options) {
-                            if (option in options && overrides.showsRow(design, option, coverAvailable)) {
-                                OptionSection(option, design, overrides, enabled, orderable, onOption, onBlockOrder)
-                            }
-                        }
+                        else -> OptionSections(shown, options, design, overrides, enabled, orderable, coverAvailable, onOption, onBlockOrder)
                     }
                 }
             }
@@ -362,17 +360,23 @@ internal fun CardOptionsPanel(
 }
 
 @Composable
-private fun OptionSection(
-    option: CardOption,
+private fun OptionSections(
+    category: CardCategory,
+    options: List<CardOption>,
     design: String,
     overrides: CardOverrides,
     enabled: Boolean,
     orderable: List<String>,
+    coverAvailable: Boolean,
     onOption: (CardOption, String?) -> Unit,
     onBlockOrder: (List<String>) -> Unit,
 ) {
-    PaneSection(stringResource(sectionLabel(option))) {
-        OptionControl(option, design, overrides, enabled, orderable, onOption, onBlockOrder)
+    for (option in category.options) {
+        if (option in options && overrides.showsRow(design, option, coverAvailable)) {
+            PaneSection(stringResource(sectionLabel(option))) {
+                OptionControl(option, design, overrides, enabled, orderable, onOption, onBlockOrder)
+            }
+        }
     }
 }
 
@@ -649,56 +653,95 @@ private fun BackgroundSections(
     }
     val backdrops = mapOf(CardBackgrounds.GRADIENT to gradient, CardBackgrounds.PHOTO to photo)
     val variants = CardBackgrounds.variantsFor(design)
-    // Wallpapers are shown one by one below, so the kind needs no tile of its own.
-    val kinds = variants.filter { it != CardBackgrounds.WALLPAPER && (it !in CardBackgrounds.BACKDROPS || backdrops[it] != null) }
+    val patterns = variants.filter { CardBackgrounds.isPattern(it) }
+    val style = when {
+        CardBackgrounds.isPattern(selected) -> PATTERN_STYLE
+        selected in CardBackgrounds.BACKDROPS -> selected!!
+        else -> CardBackgrounds.NONE
+    }
+    val wallpaper = wallpaperOf(saved.id).takeIf { style == CardBackgrounds.WALLPAPER }
+    val styles = listOf(CardBackgrounds.NONE, PATTERN_STYLE, CardBackgrounds.GRADIENT, CardBackgrounds.PHOTO, CardBackgrounds.WALLPAPER).filter {
+        when (it) {
+            PATTERN_STYLE -> patterns.isNotEmpty()
+            CardBackgrounds.PHOTO -> it in variants && photo != null
+            CardBackgrounds.NONE -> true
+            else -> it in variants
+        }
+    }
+    val pickPattern = { id: String -> onSelect(id.takeIf { it != preset }) }
     PaneSection(stringResource(MR.string.profile_card_option_background)) {
-        TileGrid(kinds.size, BACKGROUND_TILE) { index, modifier ->
-            val id = kinds[index]
-            val backdrop = backdrops[id]
-            val picked = selected == id
+        TileGrid(styles.size, SAMPLE_TILE) { index, modifier ->
+            val id = styles[index]
+            val pattern = selected.takeIf { style == PATTERN_STYLE } ?: patterns.firstOrNull()
+            val shownWallpaper = wallpaper ?: CARD_WALLPAPERS.first()
+            val wallpaperBackdrop = CardBackdrop(dim = shownWallpaper.shownDim(saved.dim.takeIf { wallpaper != null }), id = shownWallpaper.id)
             OptionTile(
-                label = stringResource(backgroundLabel(id)),
-                selected = picked,
-                enabled = enabled,
-                onClick = { if (backdrop == null) onSelect(id.takeIf { it != preset }) else if (!picked) onBackdrop(id, backdrop) },
+                label = stringResource(if (id == PATTERN_STYLE) MR.string.profile_card_background_pattern else backgroundLabel(id)),
+                selected = style == id,
+                enabled = enabled && (id != CardBackgrounds.GRADIENT || gradient != null),
+                onClick = {
+                    if (style != id) when (id) {
+                        CardBackgrounds.NONE -> pickPattern(id)
+                        PATTERN_STYLE -> pickPattern(pattern!!)
+                        CardBackgrounds.WALLPAPER -> onBackdrop(id, wallpaperBackdrop)
+                        else -> onBackdrop(id, backdrops.getValue(id)!!)
+                    }
+                },
                 modifier = modifier,
-                aspectRatio = 0.8f,
+                aspectRatio = SAMPLE_ASPECT,
             ) {
-                if (backdrop != null) BackdropPreview(id, backdrop, images)
-                else PatternPreview(id, ground, ink, strength = saved.strength.takeIf { picked })
+                when (id) {
+                    CardBackgrounds.NONE -> Box(Modifier.fillMaxSize().background(ground))
+                    PATTERN_STYLE -> PatternPreview(pattern!!, ground, ink, saved.strength.takeIf { style == PATTERN_STYLE })
+                    CardBackgrounds.WALLPAPER -> BackdropPreview(id, wallpaperBackdrop, emptyMap())
+                    else -> backdrops[id]?.let { BackdropPreview(id, it, images) } ?: Box(Modifier.fillMaxSize().background(ground))
+                }
             }
         }
+        if (CardBackgrounds.GRADIENT in styles && gradient == null) {
+            Text(
+                text = stringResource(MR.string.profile_card_gradient_unreadable),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
-    val chosen = selected?.let { backdrops[it] }
+    val chosen = backdrops[style]
     when {
-        CardBackgrounds.isPattern(selected) && selected != preset -> PaneSection(stringResource(backgroundLabel(selected!!))) {
-            val strength = saved.strength ?: CardBackgrounds.DEFAULT_STRENGTH
-            TileGrid(CardBackgrounds.STRENGTHS.size, BACKGROUND_TILE) { index, modifier ->
-                val option = CardBackgrounds.STRENGTHS[index]
-                OptionTile(stringResource(strengthLabel(option)), option == strength, enabled, {
-                    onBackdrop(selected, CardBackdrop(strength = option.takeIf { it != CardBackgrounds.DEFAULT_STRENGTH }))
-                }, modifier, aspectRatio = 0.8f) { PatternPreview(selected, ground, ink, option) }
+        style == PATTERN_STYLE -> PaneSection(null) {
+            TileGrid(patterns.size, BACKGROUND_TILE) { index, modifier ->
+                val id = patterns[index]
+                val picked = selected == id
+                OptionTile(stringResource(backgroundLabel(id)), picked, enabled, { pickPattern(id) }, modifier, aspectRatio = 0.8f) {
+                    PatternPreview(id, ground, ink, strength = saved.strength.takeIf { picked })
+                }
+            }
+            if (selected != preset) {
+                val strength = saved.strength ?: CardBackgrounds.DEFAULT_STRENGTH
+                TileGrid(CardBackgrounds.STRENGTHS.size, BACKGROUND_TILE) { index, modifier ->
+                    val option = CardBackgrounds.STRENGTHS[index]
+                    OptionTile(stringResource(strengthLabel(option)), option == strength, enabled, {
+                        onBackdrop(selected!!, CardBackdrop(strength = option.takeIf { it != CardBackgrounds.DEFAULT_STRENGTH }))
+                    }, modifier, aspectRatio = 0.8f) { PatternPreview(selected!!, ground, ink, option) }
+                }
             }
         }
-        selected == CardBackgrounds.GRADIENT && chosen != null -> PaneSection(stringResource(backgroundLabel(selected))) {
-            GradientChoices(chosen, gradients, enabled) { onBackdrop(selected, it) }
+        style == CardBackgrounds.GRADIENT && chosen != null -> PaneSection(null) {
+            GradientChoices(chosen, gradients, enabled) { onBackdrop(style, it) }
         }
-        selected == CardBackgrounds.PHOTO && chosen != null -> PaneSection(stringResource(backgroundLabel(selected))) {
-            PhotoChoices(chosen, images, enabled) { onBackdrop(selected, it) }
+        style == CardBackgrounds.PHOTO && chosen != null -> PaneSection(null) {
+            PhotoChoices(chosen, images, enabled) { onBackdrop(style, it) }
         }
-    }
-    if (CardBackgrounds.WALLPAPER in variants) {
-        val current = wallpaperOf(saved.id).takeIf { selected == CardBackgrounds.WALLPAPER }
-        PaneSection(stringResource(MR.string.profile_card_wallpapers)) {
+        style == CardBackgrounds.WALLPAPER -> PaneSection(null) {
             TileGrid(CARD_WALLPAPERS.size, CARD_TILE) { index, modifier ->
                 val option = CARD_WALLPAPERS[index]
-                val backdrop = CardBackdrop(dim = option.shownDim(saved.dim.takeIf { current != null }), id = option.id)
-                OptionTile(stringResource(option.label), option == current, enabled, {
-                    if (option != current) onBackdrop(CardBackgrounds.WALLPAPER, backdrop)
+                val backdrop = CardBackdrop(dim = option.shownDim(saved.dim.takeIf { wallpaper != null }), id = option.id)
+                OptionTile(stringResource(option.label), option == wallpaper, enabled, {
+                    if (option != wallpaper) onBackdrop(CardBackgrounds.WALLPAPER, backdrop)
                 }, modifier, aspectRatio = CARD_THUMB_ASPECT) { BackdropPreview(CardBackgrounds.WALLPAPER, backdrop, emptyMap()) }
             }
-            if (current != null) {
-                DimChoices(CardBackgrounds.WALLPAPER, saved, current.readableDims, current.shownDim(saved.dim), current.veil, current.ink, emptyMap(), enabled) {
+            if (wallpaper != null) {
+                DimChoices(CardBackgrounds.WALLPAPER, saved, wallpaper.readableDims, wallpaper.shownDim(saved.dim), wallpaper.veil, wallpaper.ink, emptyMap(), enabled) {
                     onBackdrop(CardBackgrounds.WALLPAPER, it)
                 }
             }

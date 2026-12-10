@@ -71,14 +71,33 @@ class CardEditorPaneShotsTest {
         }
     }
 
-    private fun shot(name: String, dims: Pair<Int, Int>, dark: Boolean, fontScale: Float, category: String) =
+    @Test
+    fun tweakedThemeAndEachBackgroundStyleRender() {
+        val edited = state.copy(previewOverrides = state.overrides.with(CardOption.BUTTON_SHADOW, "hard"), startTheme = poolside.id)
+        val extras = listOf(
+            Triple("theme-edited", edited, "theme"),
+            Triple("background-plain", state.copy(previewOverrides = CardOverrides()), "background"),
+            Triple("background-pattern", state.copy(previewOverrides = CardOverrides(background = "dots")), "background"),
+            Triple(
+                "background-gradient",
+                state.copy(previewOverrides = CardOverrides().withBackdrop(CardBackgrounds.GRADIENT, CardBackdrop(from = "#FBD3C4", to = "#F6B6CF", direction = "down"))),
+                "background",
+            ),
+            Triple("background-no-gradient", state.copy(previewOverrides = CardOverrides(palette = CardPalette(ink = "#8A8A8A", accent = "#8A8A8A"))), "background"),
+        )
+        for ((name, extra, category) in extras) {
+            for ((size, dims) in sizes.filter { it.first in setOf("393", "1280") }) shot("$size-$name", dims, dark = false, fontScale = 1f, category = category, start = extra)
+        }
+    }
+
+    private fun shot(name: String, dims: Pair<Int, Int>, dark: Boolean, fontScale: Float, category: String, start: ProfileCardUiState = state) =
         runDesktopComposeUiTest(width = (dims.first * SCALE).toInt(), height = (dims.second * SCALE).toInt()) {
             mainClock.autoAdvance = false
             setContent {
                 CompositionLocalProvider(LocalDensity provides Density(SCALE, fontScale)) {
                     HomebaseTheme(darkTheme = dark, updatesSystemChrome = false) {
                         CardExpressiveTheme {
-                            var uiState by remember { mutableStateOf(state) }
+                            var uiState by remember { mutableStateOf(start) }
                             ProfileCardEditorContent(
                                 uiState = uiState,
                                 onBack = {},
@@ -108,6 +127,6 @@ class CardEditorPaneShotsTest {
     private companion object {
         const val SCALE = 2f
         const val SETTLE_MS = 1_500L
-        val CATEGORIES = listOf("themes", "header", "background", "buttons", "fonts", "colours", "design")
+        val CATEGORIES = listOf("theme", "layout", "colours", "background", "buttons", "text")
     }
 }

@@ -142,19 +142,19 @@ class ProfileCardEditorShotsTest {
     )
 
     private val pickingColours: ComposeUiTest.() -> Unit = {
-        tool("Ready-made styles")(this)
-        onNodeWithContentDescription("Pick your own colours").performSemanticsAction(SemanticsActions.OnClick)
+        tool("Palettes")(this)
+        onNodeWithText("Pick your own colours").performSemanticsAction(SemanticsActions.OnClick)
         mainClock.advanceTimeBy(SETTLE_MS)
     }
 
     private fun tool(option: String): ComposeUiTest.() -> Unit = {
         val category = when (option) {
-            "Ready-made styles", "Accent colour" -> "colours"
-            "Heading font", "Body font" -> "fonts"
-            "Photo size" -> "header"
-            "Social links style", "Content style" -> "buttons"
-            "Background pattern" -> "background"
-            "Section order" -> "design"
+            "Palettes", "Accent colour" -> "colours"
+            "Heading font", "Body font" -> "text"
+            "Photo size" -> "layout"
+            "Social icons", "Link style" -> "buttons"
+            "Background style" -> "background"
+            "Section order" -> "layout"
             else -> error("No category for $option")
         }
         // The semantic click reaches a tab scrolled out of view and leaves no hover highlight behind.
@@ -171,7 +171,7 @@ class ProfileCardEditorShotsTest {
         Shot("04b-customise-unedited", base),
         Shot("05-customise-heading-font", edited, act = tool("Heading font")),
         Shot("06-customise-portrait", edited, act = tool("Photo size")),
-        Shot("07-customise-socials", edited, act = tool("Social links style")),
+        Shot("07-customise-socials", edited, act = tool("Social icons")),
         Shot("08-customise-order", edited, act = tool("Section order")),
         Shot("09-customise-poster", base.copy(previewDesign = CardDesign.POSTER)),
         Shot("10-customise-empty", base.copy(previewDesign = "zine")),
@@ -197,14 +197,14 @@ class ProfileCardEditorShotsTest {
         Shot("35-redmi-accent", schemed, widthDp = REDMI_W, heightDp = REDMI_H, act = tool("Accent colour")),
         Shot("36-redmi-heading-font", schemed, widthDp = REDMI_W, heightDp = REDMI_H, act = tool("Heading font")),
         Shot("37-redmi-portrait", schemed, widthDp = REDMI_W, heightDp = REDMI_H, act = tool("Photo size")),
-        Shot("38-redmi-socials", schemed, widthDp = REDMI_W, heightDp = REDMI_H, act = tool("Social links style")),
+        Shot("38-redmi-socials", schemed, widthDp = REDMI_W, heightDp = REDMI_H, act = tool("Social icons")),
         Shot("39-redmi-order", schemed, widthDp = REDMI_W, heightDp = REDMI_H, act = tool("Section order")),
         Shot("40-redmi-collage-colours", collageSchemed, widthDp = REDMI_W, heightDp = REDMI_H),
         Shot("41-redmi-dossier-colours", dossierSchemed, widthDp = REDMI_W, heightDp = REDMI_H),
         Shot("42-redmi-poster-colours", base.copy(previewDesign = CardDesign.POSTER), widthDp = REDMI_W, heightDp = REDMI_H),
         Shot("43-desktop-own-colours", ownColours, widthDp = 1280, heightDp = 820, act = pickingColours),
         Shot("44-tablet-own-colours", ownColours, widthDp = 820, heightDp = 1180, act = pickingColours),
-        Shot("45-desktop-own-colours-closed", ownColours, widthDp = 1280, heightDp = 820, act = tool("Ready-made styles")),
+        Shot("45-desktop-own-colours-closed", ownColours, widthDp = 1280, heightDp = 820, act = tool("Palettes")),
         Shot("46-redmi-own-colours", ownColours, widthDp = REDMI_W, heightDp = REDMI_H, act = pickingColours),
     )
 
@@ -469,7 +469,7 @@ class ProfileCardEditorShotsTest {
             polishBase.copy(previewDesign = CardDesign.BOARD),
             widthDp = REDMI_W,
             heightDp = REDMI_H,
-            act = tool("Content style"),
+            act = tool("Link style"),
         ),
         polishCustomise("p24-styles-board", schemed),
         polishCustomise("p25-styles-poster", base.copy(previewDesign = CardDesign.POSTER)),
@@ -500,19 +500,19 @@ class ProfileCardEditorShotsTest {
         }
     } + listOf(
         polishCustomise("p14-colours-saved-off-design", base.copy(previewOverrides = CardOverrides().with(CardOption.COLOURS, "#1E5B45"))),
-        polishCustomise("p36-background-row", base.copy(previewDesign = CardDesign.BOARD), tool("Background pattern")),
+        polishCustomise("p36-background-row", base.copy(previewDesign = CardDesign.BOARD), tool("Background style")),
         polishCustomise(
             "p37-background-gradient",
             base.copy(previewDesign = CardDesign.LINKS, previewOverrides = CardOverrides().withBackdrop(CardBackgrounds.GRADIENT, CardBackdrop(from = "#FBD3C4", to = "#F6B6CF", direction = "down"))),
-        ) { tool("Background pattern")(); onAllNodesWithText("Gradient")[0].performSemanticsAction(SemanticsActions.OnClick); mainClock.advanceTimeBy(SETTLE_MS) },
+        ) { tool("Background style")(); onAllNodesWithText("Gradient")[0].performSemanticsAction(SemanticsActions.OnClick); mainClock.advanceTimeBy(SETTLE_MS) },
         polishCustomise(
             "p38-background-strength",
             base.copy(previewDesign = CardDesign.BOARD, previewOverrides = CardOverrides(background = "dots", backdrop = CardBackdrop(strength = "bold"))),
-        ) { tool("Background pattern")(); onAllNodesWithText("Dots")[0].performSemanticsAction(SemanticsActions.OnClick); mainClock.advanceTimeBy(SETTLE_MS) },
+        ) { tool("Background style")(); onAllNodesWithText("Dots")[0].performSemanticsAction(SemanticsActions.OnClick); mainClock.advanceTimeBy(SETTLE_MS) },
         polishCustomise(
             "p39-background-wallpaper",
             base.copy(previewDesign = CardDesign.LINKS, previewOverrides = CardOverrides().withBackdrop(CardBackgrounds.WALLPAPER, CardBackdrop(dim = "medium", id = "pool"))),
-        ) { tool("Background pattern")(); onNodeWithText("Pool").performSemanticsAction(SemanticsActions.OnClick); mainClock.advanceTimeBy(SETTLE_MS) },
+        ) { tool("Background style")(); onNodeWithText("Pool").performSemanticsAction(SemanticsActions.OnClick); mainClock.advanceTimeBy(SETTLE_MS) },
     )
 
     @Test
@@ -759,7 +759,7 @@ class ProfileCardEditorShotsTest {
         editorPanel(base.copy(previewDesign = CardDesign.BOARD), EditorMode.Design) {
             onNodeWithTag("card_category_colours").performClick()
             waitForIdle()
-            onAllNodesWithText("Choose a design").assertCountEquals(0)
+            onAllNodesWithText("Poster").assertCountEquals(0)
             onNodeWithText("Ocean").assertExists()
             onAllNodesWithText("Default").assertCountEquals(0)
         }
@@ -778,7 +778,7 @@ class ProfileCardEditorShotsTest {
     fun onAWideWindowYourColoursOpenInThePanelBesideTheCard() {
         editorPanel(ownColours, EditorMode.Design, widthDp = 1280, heightDp = 820) {
             onNodeWithTag("card_category_colours").performClick()
-            onNodeWithContentDescription("Pick your own colours").performClick()
+            onNodeWithText("Pick your own colours").performClick()
             waitForIdle()
             onNodeWithText("Your colours").assertExists()
             onNodeWithText("Ocean").assertDoesNotExist()

@@ -166,7 +166,6 @@ internal fun CardColourPicker(
                 )
             }
         }
-        key(target) { HexField(value, enabled) { pick(colours.with(target, it)) } }
         if (design == CardDesign.POSTER && target == ColourTarget.GROUND) {
             Text(
                 text = stringResource(MR.string.profile_card_colours_poster_dark),
@@ -174,8 +173,10 @@ internal fun CardColourPicker(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        // Above the hex field, so the keyboard it opens doesn't cover the warning.
         ContrastWarning(colours.ink!!, colours.ground!!, MR.string.profile_card_colours_low_ink, enabled) { pick(colours.copy(ink = it)) }
         ContrastWarning(colours.surfaceInk!!, colours.surface!!, MR.string.profile_card_colours_low_button, enabled) { pick(colours.copy(surfaceInk = it)) }
+        key(target) { HexField(value, enabled) { pick(colours.with(target, it)) } }
     }
 }
 
