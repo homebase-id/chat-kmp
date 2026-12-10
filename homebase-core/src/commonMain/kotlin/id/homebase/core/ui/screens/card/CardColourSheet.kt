@@ -5,8 +5,8 @@ package id.homebase.core.ui.screens.card
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -45,7 +45,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.homebase.common.util.formatDecimal
 import id.homebase.core.ui.screens.profile.PanelHeader
@@ -138,16 +138,20 @@ internal fun CardColourPicker(
             PanelHeader(icon = Icons.Outlined.Palette, title = stringResource(MR.string.profile_card_colours_custom_title), modifier = Modifier.weight(1f))
             if (onDone != null) TextButton(onClick = onDone) { Text(stringResource(MR.string.done)) }
         }
-        // One row, so the shade square fits the half-open sheet on a phone.
-        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-            ColourTarget.entries.forEachIndexed { index, entry ->
-                TargetButton(
-                    label = stringResource(entry.label),
-                    hex = colours.of(entry),
-                    selected = entry == target,
-                    shapes = connectedButtonShapes(index, ColourTarget.entries.size),
-                    onClick = { target = entry },
-                )
+        // Two by two keeps the shade square in the half-open sheet on a phone, with room for the longest label at a large font.
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+            ColourTarget.entries.chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                    pair.forEachIndexed { index, entry ->
+                        TargetButton(
+                            label = stringResource(entry.label),
+                            hex = colours.of(entry),
+                            selected = entry == target,
+                            shapes = connectedButtonShapes(index, pair.size),
+                            onClick = { target = entry },
+                        )
+                    }
+                }
             }
         }
         HsvColourPicker(value, enabled, onHex = { pick(colours.with(target, it)) })
@@ -183,13 +187,12 @@ private fun RowScope.TargetButton(label: String, hex: String, selected: Boolean,
         onCheckedChange = { onClick() },
         shapes = shapes,
         colors = quietToggleColors(),
-        contentPadding = PaddingValues(vertical = 8.dp),
-        modifier = Modifier.weight(1f).heightIn(min = 64.dp).handCursor().semantics { role = Role.RadioButton },
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        modifier = Modifier.weight(1f).heightIn(min = 48.dp).handCursor().semantics { role = Role.RadioButton },
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            InkDot(Color(hexToArgb(hex)), 20.dp, edge = colors.outline)
-            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2)
-        }
+        InkDot(Color(hexToArgb(hex)), 16.dp, edge = colors.outline)
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
     }
 }
 
