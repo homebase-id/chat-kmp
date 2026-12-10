@@ -59,8 +59,8 @@ data class ServerFile(
             } catch (e: FileDecryptionException.WrongDriveKey) {
                 throw e
             } catch (e: CancellationException) {
-                // Only an outside key suspends on the network; any other path keeps reporting as it did.
-                if (externalFileKey != null) throw e
+                // Only an outside key or a mini-app's keys suspend on the network; Chat's path keeps reporting as it did.
+                if (externalFileKey != null || keys !== ZkKeyStore) throw e
                 throw FileDecryptionException.KeyHeaderDecryptionFailed(e)
             } catch (e: Throwable) {
                 throw FileDecryptionException.KeyHeaderDecryptionFailed(e)

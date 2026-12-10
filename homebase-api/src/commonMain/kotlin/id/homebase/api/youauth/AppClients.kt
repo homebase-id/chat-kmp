@@ -20,9 +20,14 @@ class AppClient(
 }
 
 /** The clients of every app the sign-in names besides this one. */
-class AppClients(private val apps: Map<String, AppClient> = emptyMap()) {
+class AppClients(apps: Map<String, AppClient> = emptyMap()) {
     constructor(flow: YouAuthFlowManager, httpClient: HttpClient, fileOperations: FileOperationsProvider, driveCache: DriveFileProviderCached) :
         this(flow.alsoApps.associate { it.clientId to AppClient(it, httpClient, fileOperations, driveCache) })
 
-    fun of(clientId: String): AppClient = apps[clientId] ?: error("$clientId isn't one of the apps this sign-in names")
+    private val apps = apps.mapKeys { it.key.lowercase() }
+
+    fun of(clientId: String): AppClient = apps[clientId.lowercase()] ?: throw UnknownApp(clientId)
 }
+
+/** Work for an app this version's sign-in doesn't name: no sign-in here can ever send it. */
+class UnknownApp(clientId: String) : IllegalStateException("$clientId isn't one of the apps this sign-in names")

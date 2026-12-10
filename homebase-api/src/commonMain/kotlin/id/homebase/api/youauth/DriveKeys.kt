@@ -2,6 +2,7 @@ package id.homebase.api.youauth
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.FileDecryptionException
+import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.crypto.ZkLock
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -75,7 +76,9 @@ class AppDriveKeys(
     private class Held(val token: String, val at: TimeMark, val keys: OpenedDriveKeys)
 
     @Volatile private var held: Held? = null
-    @Volatile private var failedRead: Pair<TimeMark, Exception>? = null
+    private class Failed(val token: String, val at: TimeMark, val failure: Exception)
+
+    @Volatile private var failedRead: Failed? = null
     private val reading = Mutex()
 
     override suspend fun lockingKey(alias: Uuid): ByteArray? {
@@ -97,13 +100,15 @@ class AppDriveKeys(
             current(fresh) ?: run {
                 val token = session.credentials.getActiveCredentials()?.clientAccessToken ?: throw AppNotSignedIn(session.clientId)
                 val appKey = session.appKey ?: throw AppNotSignedIn(session.clientId)
-                failedRead?.let { (at, e) -> if (at.elapsedNow() < FAILED_READ_HOLD) throw e }
+                failedRead?.let { if (it.token == token && it.at.elapsedNow() < FAILED_READ_HOLD) throw it.failure }
                 val grant = try {
                     fetchGrant()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    failedRead = timeSource.markNow() to e
+                    // As ZkKeyStore: the server's answer to the key read isn't the upload's own, and only a network failure is held.
+                    if (!e.isTransientNetworkFailure()) throw ZkKeyStore.DriveKeysNotRead(e)
+                    failedRead = Failed(token, timeSource.markNow(), e)
                     throw e
                 }
                 failedRead = null

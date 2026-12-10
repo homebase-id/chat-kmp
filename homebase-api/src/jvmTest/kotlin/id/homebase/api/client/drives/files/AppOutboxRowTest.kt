@@ -22,7 +22,10 @@ import id.homebase.api.sync.database.Outbox
 import id.homebase.api.sync.database.createInMemoryDatabase
 import id.homebase.api.youauth.AppClient
 import id.homebase.api.youauth.AppClients
+import id.homebase.api.client.UnauthorizedException
+import id.homebase.api.sync.database.classifyPermanentFailure
 import id.homebase.api.youauth.AppNotSignedIn
+import id.homebase.api.youauth.UnknownApp
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.AppSignIn
 import id.homebase.api.youauth.AppSignIns
@@ -41,6 +44,8 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.uuid.Uuid
 
@@ -58,14 +63,19 @@ class AppOutboxRowTest {
 
     private val fileOps = FakeFileOperationsProvider()
 
+    private var locationRefused = false
+
     private val http = HttpClient(MockEngine { request ->
-        tokensSent += request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")
+        val token = request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")
+        val json = headersOf(HttpHeaders.ContentType, "application/json")
+        // The app's key read: a drive that isn't zero knowledge, so the upload itself goes out.
+        if (request.url.encodedPath.endsWith("/auth/context")) {
+            return@MockEngine respond("""{"caller":{"securityLevel":"app"},"permissionContext":{"permissionGroups":[]}}""", headers = json)
+        }
+        tokensSent += token
+        if (locationRefused && token == "location-token") return@MockEngine respond("""{"title":"Unauthorized"}""", HttpStatusCode.Unauthorized, json)
         // Refused, so the test needs no server answer to a create: only who sent it matters here.
-        respond(
-            """{"status":400,"title":"refused","extensions":{"errorCode":"ArgumentError"}}""",
-            HttpStatusCode.BadRequest,
-            headersOf(HttpHeaders.ContentType, "application/json"),
-        )
+        respond("""{"status":400,"title":"refused","extensions":{"errorCode":"ArgumentError"}}""", HttpStatusCode.BadRequest, json)
     })
 
     private val cache = DriveFileProviderCached(http, chat, fileOps)
@@ -114,6 +124,26 @@ class AppOutboxRowTest {
             listOf(location.credentials.getActiveCredentials()!!.clientAccessToken, chat.getActiveCredentials()!!.clientAccessToken),
             tokensSent,
         )
+    }
+
+    @Test
+    fun aRefusedTokenSignsTheAppOutHereSoItsRowsWait() = runTest {
+        signIn()
+        locationRefused = true
+
+        assertFailsWith<UnauthorizedException> { uploader.upload(row(app = "location"), EventBus()) }
+
+        assertFalse(location.signedIn)
+        assertFailsWith<AppNotSignedIn> { uploader.upload(row(app = "location"), EventBus()) }
+    }
+
+    @Test
+    fun aRowForAnAppThisVersionDoesntNameIsDroppedNotRetried() = runTest {
+        signIn()
+
+        val unknown = assertFailsWith<UnknownApp> { uploader.upload(row(app = "nobody"), EventBus()) }
+        assertNotNull(classifyPermanentFailure(unknown))
+        assertFailsWith<ClientException> { uploader.upload(row(app = "LOCATION"), EventBus()) }
     }
 
     @Test

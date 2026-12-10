@@ -1,6 +1,8 @@
 package id.homebase.api.youauth
 
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.NetworkException
+import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.drives.FileDecryptionException
 import id.homebase.api.client.drives.lockKeyHeader
 import id.homebase.api.client.drives.open
@@ -10,6 +12,7 @@ import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.crypto.EncryptionType
 import id.homebase.api.crypto.ZkLock
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.IOException
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -34,8 +37,9 @@ class AppDriveKeysTest {
     private val session = AppSession("location")
 
     private var server: SecurityContext? = null
+    private var refusal: Exception? = null
     private var reads = 0
-    private val keys = AppDriveKeys(session, { reads++; server ?: error("unreachable") }, clock)
+    private val keys = AppDriveKeys(session, { reads++; refusal?.let { throw it }; server ?: throw NetworkException(IOException("unreachable")) }, clock)
 
     private suspend fun signIn(token: String, key: ByteArray = appKey) =
         session.show(AppSignIns(frodo, mapOf("location" to AppSignIn(token, Base64.encode(ByteArray(16) { 7 }), Base64.encode(key)))))
@@ -102,12 +106,34 @@ class AppDriveKeysTest {
         signIn("location-token")
         server = null
 
-        repeat(3) { assertFailsWith<IllegalStateException> { keys.lockingKey(location) } }
+        repeat(3) { assertFailsWith<NetworkException> { keys.lockingKey(location) } }
         assertEquals(1, reads)
 
         clock += 11.seconds
         server = grant()
         assertContentEquals(driveKey, keys.lockingKey(location))
+        assertEquals(2, reads)
+    }
+
+    @Test
+    fun aFailureHeldForOneSignInIsntAnothersAnswer() = runTest {
+        signIn("first-token")
+        assertFailsWith<NetworkException> { keys.lockingKey(location) }
+
+        signIn("second-token")
+        server = grant()
+        assertContentEquals(driveKey, keys.lockingKey(location))
+    }
+
+    // The server's answer to the key read isn't the upload's own: an upload mustn't be judged by it, nor is it held.
+    @Test
+    fun aRefusedKeyReadIsNamedAsOneAndAskedAgain() = runTest {
+        signIn("location-token")
+        refusal = NotFoundException()
+
+        val failure = assertFailsWith<ZkKeyStore.DriveKeysNotRead> { keys.lockingKey(location) }
+        assertTrue(failure.cause is NotFoundException)
+        assertFailsWith<ZkKeyStore.DriveKeysNotRead> { keys.lockingKey(location) }
         assertEquals(2, reads)
     }
 

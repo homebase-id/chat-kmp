@@ -1,6 +1,8 @@
 package id.homebase.api.sync.database
 
+import id.homebase.api.client.causes
 import id.homebase.api.client.drives.isMissingDriveKey
+import id.homebase.api.youauth.AppNotSignedIn
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.files.DeleteFilesByGroupIdOutboxRequest
 import id.homebase.api.client.isTransientNetworkFailure
@@ -408,11 +410,11 @@ class OutboxSync(
                     continue
                 }
 
-                // A private drive this device has no key for yet: it waits, uncharged, until the device
-                // signs in again, however long that takes. Charged, the row would drop after ~48h.
-                if (e.isMissingDriveKey()) {
+                // A private drive this device has no key for yet, or a mini-app not signed in here: it waits,
+                // uncharged, until the device signs in again, however long that takes. Charged, the row would drop after ~48h.
+                if (e.isMissingDriveKey() || e.causes().any { it is AppNotSignedIn }) {
                     Logger.w(
-                        "OutboxSync: no key for drive ${outboxRecord.driveId} yet — uniqueId=${outboxRecord.uniqueId} " +
+                        "OutboxSync: no key for drive ${outboxRecord.driveId} or no sign-in for its app yet — uniqueId=${outboxRecord.uniqueId} " +
                             "checked back in uncharged, retry in $NO_DRIVE_KEY_RETRY_SECONDS s"
                     )
                     checkedInOrGone(

@@ -4,6 +4,7 @@ import id.homebase.api.client.drives.FileDecryptionException
 import id.homebase.api.client.drives.files.DriveOutboxUploader
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.youauth.AppNotSignedIn
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
@@ -18,18 +19,27 @@ class OutboxNoDriveKeyTest {
     private val driveId = Uuid.random()
     private val eventBus = EventBus()
 
-    private class LockedDriveUploader : OutboxUploader {
+    private class Refusing(val failure: (Outbox) -> Exception) : OutboxUploader {
         override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {
-            throw FileDecryptionException.NoDriveKey(outboxRecord.driveId)
+            throw failure(outboxRecord)
         }
     }
 
     @Test
-    fun anUploadWithoutTheDriveKeyWaitsUncharged() {
+    fun anUploadWithoutTheDriveKeyWaitsUncharged() = waitsUncharged { FileDecryptionException.NoDriveKey(it.driveId) }
+
+    // A mini-app's row while it isn't signed in here, whether the sender or a key it opens on the way finds out.
+    @Test
+    fun aMiniAppsRowWaitsUnchargedForItsSignIn() {
+        waitsUncharged { AppNotSignedIn("location") }
+        waitsUncharged { FileDecryptionException.KeyHeaderDecryptionFailed(AppNotSignedIn("location")) }
+    }
+
+    private fun waitsUncharged(failure: (Outbox) -> Exception) {
         val db = DatabaseManager({ createInMemoryDatabase() })
         val page = Uuid.random()
         runTest {
-            val sync = OutboxSync(databaseManager = db, uploader = LockedDriveUploader(), eventBus = eventBus, scope = backgroundScope)
+            val sync = OutboxSync(databaseManager = db, uploader = Refusing(failure), eventBus = eventBus, scope = backgroundScope)
             sync.setOnline(true)
             db.outbox.insert(driveId, page, null, priority = 1, uploadType = DriveOutboxUploader.UploadNewFile,
                 json = byteArrayOf(), filePaths = null)
