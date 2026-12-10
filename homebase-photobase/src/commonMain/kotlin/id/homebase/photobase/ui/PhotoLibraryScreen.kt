@@ -1,6 +1,10 @@
 package id.homebase.photobase.ui
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -90,9 +94,15 @@ fun PhotoLibraryScreen(viewModel: PhotoLibraryViewModel, onOpen: (PhotoGallery) 
                     SettingsSectionHeader(stringResource(MR.string.photobase_phone_folders_title), Modifier.padding(start = 16.dp, top = 16.dp))
                 }
             }
-            items(phoneFolders.orEmpty(), key = { PhotoGallery.PhoneFolder(it.id).key }) { folder ->
-                val name = folder.name.ifBlank { stringResource(MR.string.photobase_phone_folders_title) }
-                AlbumCard(folder.copy(name = name), onOpen = { onOpen(PhotoGallery.PhoneFolder(folder.id)) }, modifier = Modifier.padding(8.dp))
+            if (!phoneFolders.isNullOrEmpty()) {
+                item(key = "phone-row", span = { GridItemSpan(maxLineSpan) }) {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
+                        items(phoneFolders.orEmpty(), key = { PhotoGallery.PhoneFolder(it.id).key }) { folder ->
+                            val name = folder.name.ifBlank { stringResource(MR.string.photobase_phone_folders_title) }
+                            AlbumCard(folder.copy(name = name), onOpen = { onOpen(PhotoGallery.PhoneFolder(folder.id)) }, modifier = Modifier.width(144.dp))
+                        }
+                    }
+                }
             }
         }
     }
