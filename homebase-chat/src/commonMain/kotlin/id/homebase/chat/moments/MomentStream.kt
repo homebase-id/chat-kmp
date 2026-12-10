@@ -82,7 +82,10 @@ internal fun resolveMoments(moments: List<MessageUiModel>, targets: Map<Uuid, Me
             sourceHashes = descriptor.sourceHashes + source.sourceHashes(),
         )
     }
+    val sharedIds = candidates.filter { it.source.id == it.momentMessageId }.map { it.momentMessageId }.toSet()
+    // A mark of a moment message comes after it, whatever the servers' times: the share keeps its photos.
     val kept = candidates.flatMap { moment -> moment.payloads.map { moment to it } }
+        .sortedBy { (moment, _) -> moment.source.id != moment.momentMessageId && moment.source.id in sharedIds }
         .distinctBy { (moment, payload) -> momentMediaKey(moment.sourceHashes[payload.key], moment.source.id, payload.key) }
         .groupBy({ it.first.momentMessageId }, { it.second })
     return candidates.mapNotNull { moment ->

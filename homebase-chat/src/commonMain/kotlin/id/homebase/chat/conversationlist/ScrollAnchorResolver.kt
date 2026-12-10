@@ -79,7 +79,7 @@ internal fun resolveAnchorIndex(
 internal fun resolveScrollToLatestPosition(
     messages: List<MessageListContentModel>,
 ): ScrollPosition? {
-    val lastMessageIndex = messages.indexOfLast { it is MessageListContentModel.Message }
+    val lastMessageIndex = messages.indexOfLast { it is MessageListContentModel.Message || it is MessageListContentModel.Moment }
     if (lastMessageIndex < 0) return null
     return ScrollPosition(firstVisibleItemIndex = lastMessageIndex, triggerScroll = true)
 }

@@ -124,6 +124,24 @@ class MomentSendTest {
     }
 
     @Test
+    fun aMark_neverBeatsTheMomentItMarks() {
+        val conversationId = Uuid.random()
+        val shared = target(conversationId).copy(
+            created = Instant.fromEpochMilliseconds(2_000),
+            messageAppData = MessageAppData(),
+            messageContent = MessageContent.Moment(MomentDescriptor.shared("", mapOf("chat_web0" to hash0))),
+        )
+        val mark = target(conversationId).copy(
+            id = Uuid.random(),
+            created = Instant.fromEpochMilliseconds(1_000),
+            payloads = null,
+            messageAppData = MessageAppData(),
+            messageContent = MessageContent.Moment(MomentDescriptor(target = shared.id)),
+        )
+        assertEquals(listOf(shared.id), resolveMoments(listOf(mark, shared), mapOf(shared.id to shared)).map { it.momentMessageId })
+    }
+
+    @Test
     fun markMoment_sendsAMomentWithoutAPush() = runTest {
         ChatMessageSenderServiceTestFixture().use { fixture ->
             val service = fixture.build(scope = this)

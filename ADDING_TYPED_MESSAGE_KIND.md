@@ -574,7 +574,9 @@ the target's author). `description` is capped at 280 code points and `keys`/`sh`
 conversation shows a moment as one line in the status-message style: "Anna shared a moment".
 Moments in a row by the same sharer collapse into one line with a count ("Anna shared 3 moments")
 until any other message or status line comes between; tapping it hands the newest moment's id to
-`ConversationListUiAction.OpenMoment`. With the flag off, or with a descriptor that doesn't parse,
+`ConversationListUiAction.OpenMoment`. A run also ends at a new day. A mark whose loaded target is deleted or has lost the chosen
+photos drops out of the line; one whose target isn't loaded still counts, so the line can count a
+moment the stream later drops (missing target, duplicate photo). With the flag off, or with a descriptor that doesn't parse,
 the message is a bubble showing the Unknown chip, which is also what an older app shows. The flag
 is `DeveloperPreferences.momentsInChatEnabled`, off by default, in the developer menu; it hides
 every chat moment feature until the strip and the viewer are in.
@@ -594,6 +596,8 @@ is skipped. A source hash appears once in the stream: a photo already in an earl
 out of a later one, and a later moment left with nothing is skipped. The check trusts the sender's
 hash; the earliest by the server's time wins, and a target's own hashes beat a mark's copies.
 Moments and targets past the conversation's exit cutoff are left out.
+A mark never beats the moment message it marks. Between two different moments of one photo the
+winner goes by each viewer's server time, so it can differ per viewer.
 
 **Sending.** `ChatMessageSenderService.shareMoment` and `.markMoment` (`moments/MomentSend.kt`)
 send the two shapes; there is no send UI yet. Its `ActionPolicy` is `StructuredOneShot`.

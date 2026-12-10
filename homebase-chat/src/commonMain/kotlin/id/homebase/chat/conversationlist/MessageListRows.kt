@@ -2,6 +2,7 @@ package id.homebase.chat.conversationlist
 
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.moments.momentMedia
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.content.MessageContent
 import kotlinx.datetime.TimeZone
@@ -17,16 +18,25 @@ internal fun messageListRows(
     self: OdinId?,
     timezone: TimeZone,
 ): List<MessageListContentModel> {
+    val byId = messages.associateBy { it.id }
     fun MessageUiModel.isMoment() = momentsInChat && dataType == ChatProtocol.ChatMomentMessageDataType
     fun MessageUiModel.isMomentLine() = isMoment() && (messageContent as? MessageContent.Moment)?.descriptor != null
+    // Only a loaded target can be seen to be gone; one outside the window still counts.
+    fun MessageUiModel.marksSomethingGone(): Boolean {
+        val descriptor = (messageContent as? MessageContent.Moment)?.descriptor ?: return false
+        val target = descriptor.target?.let(byId::get) ?: return false
+        return target.isDeleted || target.momentMedia().none { descriptor.keys == null || it.key in descriptor.keys }
+    }
     fun MessageUiModel.sharer() = if (isFromActiveUser(self)) self else originalAuthor
+    fun MessageUiModel.day() = userDate.toLocalDateTime(timezone).date
 
     val runs = mutableListOf<MutableList<MessageUiModel>>()
     for (msg in messages.sortedBy { it.userDate }) {
-        if (msg.isMoment() && msg.isDeleted) continue
+        if (msg.isMoment() && (msg.isDeleted || msg.marksSomethingGone())) continue
         val run = runs.lastOrNull()
-        if (msg.isMomentLine() && run != null && run[0].isMomentLine() && run[0].sharer() == msg.sharer()) run += msg
-        else runs += mutableListOf(msg)
+        val joinsRun = msg.isMomentLine() && run != null && run[0].isMomentLine() &&
+            run[0].sharer() == msg.sharer() && run.last().day() == msg.day()
+        if (joinsRun) run += msg else runs += mutableListOf(msg)
     }
     var systemIndex = 0
     val rows = runs.map { run ->

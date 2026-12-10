@@ -11,6 +11,7 @@ import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -134,5 +135,24 @@ class MessageListRowsTest {
         val all = messageListRows(listOf(moment(anna), message(ben)), momentsInChat = true, me, TimeZone.UTC)
         assertTrue(all.first() is MessageListContentModel.Section)
         assertEquals(3, all.size)
+    }
+
+    @Test
+    fun aNewDay_endsTheRun() {
+        val today = moment(anna)
+        val tomorrow = moment(anna).copy(userDate = noon + 1.days)
+        val lines = rows(listOf(today, tomorrow))
+        assertEquals(listOf(listOf(today.id), listOf(tomorrow.id)), lines.map { (it as MessageListContentModel.Moment).messageIds })
+    }
+
+    @Test
+    fun aMarkOfALoadedDeletedTarget_dropsOutWithoutSplittingTheRun() {
+        val photo = message(ben, isDeleted = true)
+        val a1 = moment(anna)
+        val gone = message(anna, MessageContent.Moment(MomentDescriptor(target = photo.id)))
+        val unloaded = message(anna, MessageContent.Moment(MomentDescriptor(target = Uuid.random())))
+
+        val line = rows(listOf(photo, a1, gone, unloaded)).last() as MessageListContentModel.Moment
+        assertEquals(listOf(a1.id, unloaded.id), line.messageIds)
     }
 }
