@@ -59,6 +59,7 @@ class GainmapDeviceTest {
             }
             val sticker = createMediaImages(source, "k", MediaQuality.HD, sticker = true, hdr = true)
             assertTrue(sticker.thumbnails.none { hasGainmap(it.thumbnailBytes) }, "a sticker stays SDR")
+            assertEquals(ImageFormat.WEBP, sticker.finalImage?.format, "a shrunk sticker's final image is SDR WebP")
             // Contact photos, video posters and PDF pages: not the photo people view.
             assertTrue(createThumbnails(source, "k").third.none { hasGainmap(it.thumbnailBytes) }, "other thumbnails stay SDR")
         }

@@ -118,7 +118,7 @@ All sizes are WebP. In each column, the last filled row is that setting's **fina
 | High definition | 4096 | 2160 | 8192 | – | **q80, final** | – |
 | Original file | – | – | – | – | – | **Untouched, final** |
 
-**Stickers** are outside the table: their final image is at most **512 px** on the long edge, in every setting. A still sticker over 512 px is scaled to exactly 512 px (no 10% band), and its thumbnails are planned as if it were that size. A sticker of 512 px or less, and an animated one (GIF, animated WebP, APNG), keeps its file. 512 px is a sticker drawn at 180 dp on a 3× screen; the background remover's cut-outs already stop there.
+**Stickers** are outside the table: their final image is at most **512 px** on the long edge, in every setting. A still sticker over 512 px is scaled to exactly 512 px (no 10% band), and its thumbnails are planned as if its file were that size, so the 512 px thumbnail stays: views stop a sticker at its largest thumbnail. A sticker of 512 px or less, and an animated one (GIF, animated WebP, APNG), keeps its file. 512 px is a sticker drawn at 180 dp on a 3× screen; the background remover's cut-outs already stop there.
 
 Words used in this document:
 
@@ -527,7 +527,8 @@ HEIC keeps its metadata in HEIF items rather than JPEG segments. Read it from th
 | Feed posts and comments | Feed's photo setting and video setting (default HD, HD) |
 | Group avatars and other incidental images through `MessageAttachmentBuilder` | Standard |
 | Stickers | Chat's photo setting for thumbnails, planned from the sticker at 512 px at most; a still sticker over 512 px gets a 512 px final image, otherwise the file stays the final image. No quality is recorded |
-| PDF previews, audio, Vault, contacts, video posters, saved stickers | Original's rows, as thumbnails only (Vault videos are HD) |
+| PDF previews, audio, Vault, contacts, video posters | Original's rows, as thumbnails only (Vault videos are HD) |
+| Saved stickers | Original's rows, as stickers: over 512 px, a 512 px final image |
 | Link and location previews | Tiny only, made with `createTinyPreview` |
 | Profile avatars | Their own sizes and budgets, plus the shared tiny rule |
 
