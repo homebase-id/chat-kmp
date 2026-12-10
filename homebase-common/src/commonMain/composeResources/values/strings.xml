@@ -474,7 +474,7 @@
     <string name="moments_chat_sent_by">Sent by %1$s</string>
     <string name="moments_chat_sent_by_you">Sent by you</string>
     <string name="moments_chat_show_in_chat">Show in chat</string>
-    <string name="moments_chat_empty">No moments in this chat</string>
+    <string name="moments_empty_none">No moments here yet.</string>
     <string name="moments_detail_reactions_see_who">See who reacted</string>
     <string name="moments_detail_reactions_sheet_empty">No reactions yet</string>
     <string name="moments_detail_reactions_filter_all">All %1$d</string>

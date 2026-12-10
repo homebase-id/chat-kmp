@@ -10,40 +10,42 @@ import id.homebase.chat.moments.describeMoment
 import id.homebase.chat.moments.isMarked
 import id.homebase.chat.moments.postedBy
 import id.homebase.chat.moments.removeFromViewer
-import id.homebase.chat.moments.shownInChatAt
 import id.homebase.chat.moments.viewerRemoval
 import id.homebase.chat.services.ChatMessageActionService
 import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.widget.EmojiReaction
+import id.homebase.resources.MR
+import id.homebase.resources.chat_error_moment_hide
+import id.homebase.resources.chat_error_moment_remove
+import id.homebase.resources.chat_moment_hide
+import id.homebase.resources.chat_moment_remove
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlin.uuid.Uuid
 
-/** What the viewer shows and offers for a moment of a chat. */
+/** What the viewer shows for a chat's moment beyond a drive moment's fields. */
 data class MomentInChat(
-    val conversationId: Uuid,
-    /** Who made it a moment; null is me. */
-    val sharedBy: OdinId?,
+    val isMarked: Boolean,
     /** For a mark, who posted the photos in the chat; null is me. */
     val sentBy: OdinId?,
-    val isMarked: Boolean,
-    /** The message "Show in chat" jumps to: the marked one, or a shared moment's status line. */
-    val shownInChatAt: Uuid,
-    /** Hide for me when false, else Remove for everyone. */
     val removesForEveryone: Boolean,
 )
 
@@ -62,17 +64,21 @@ class ChatMomentsSource(
     private val credentialsManager: CredentialsManager,
     private val scope: CoroutineScope,
 ) : MomentsSource {
-    override val offers = MomentsSourceOffers(audienceTools = false, newComments = false)
+    override val offers = MomentsSourceOffers(audienceTools = false, newComments = false, create = false)
 
     private val moments = MutableStateFlow<Map<Uuid, ChatMoment>?>(null)
     private val comments = mutableMapOf<Uuid, StateFlow<List<MomentCommentItem>>>()
+    private val shownInChatAt = Channel<Uuid>(Channel.BUFFERED)
+
+    /** The message each [showInChat] asks for: the marked one, or a shared moment's status line. */
+    val shownInChat: Flow<Uuid> = shownInChatAt.receiveAsFlow()
 
     override val feed: StateFlow<List<MomentFeedItem>> = flow {
         val self = credentialsManager.getActiveDomain()
         emitAll(
             momentStream.momentsFlow(conversationId, self).map { stream ->
                 moments.value = stream.associateBy { it.momentMessageId }
-                stream.map { it.toFeedItem(self) }
+                stream.map { it.chatMomentFeedItem(self, chatTargetDrive.alias) }
             },
         )
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -83,13 +89,18 @@ class ChatMomentsSource(
     override val pendingLocalPreviews: StateFlow<ImmutableMap<Uuid, Any>> =
         MutableStateFlow(persistentMapOf<Uuid, Any>()).asStateFlow()
 
+    // One read of the conversation for every moment's replies, while any page shows comments.
+    private val replies: StateFlow<Map<Uuid, List<MessageUiModel>>> = moments.filterNotNull()
+        .map { stream -> stream.values.map { it.source }.distinctBy { it.id } }
+        .distinctUntilChangedBy { sources -> sources.mapTo(HashSet()) { it.id } }
+        .flatMapLatest { sources -> momentStream.repliesFlow(conversationId, sources) }
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     override fun commentsFor(momentId: Uuid): StateFlow<List<MomentCommentItem>> = comments.getOrPut(momentId) {
-        moments.map { it?.get(momentId)?.source }
-            .filterNotNull()
-            .distinctUntilChangedBy { it.id }
-            .flatMapLatest { source -> momentStream.repliesFlow(source) }
-            .map { replies -> replies.map { it.toComment(momentId) } }
-            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        combine(moments, replies) { stream, byMessage ->
+            val source = stream?.get(momentId)?.source ?: return@combine emptyList()
+            byMessage[source.id].orEmpty().map { it.chatComment(momentId, chatTargetDrive.alias) }
+        }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
     }
 
     override suspend fun getReactionsForMoment(momentId: Uuid): List<EmojiReaction> =
@@ -106,7 +117,7 @@ class ChatMomentsSource(
     override suspend fun deleteComment(commentId: Uuid, deleteForEveryone: Boolean) = readOnly()
 
     override suspend fun editDescription(moment: MomentFeedItem, versionTag: Uuid, description: String) =
-        sender.describeMoment(moment(moment.id).momentMessageId, description, momentStream)
+        sender.describeMoment(moment.id, description, momentStream)
 
     override suspend fun deleteMoment(momentId: Uuid, deleteForEveryone: Boolean) =
         sender.removeFromViewer(moment(momentId), momentStream, actions, credentialsManager.getActiveDomain())
@@ -115,14 +126,21 @@ class ChatMomentsSource(
 
     override suspend fun markViewed(upTo: MomentFeedItem) = Unit
 
+    override fun removal(moment: MomentFeedItem): MomentRemoval =
+        if (moment.inChat?.removesForEveryone == true) {
+            MomentRemoval(MR.string.chat_moment_remove, confirms = false, failure = MR.string.chat_error_moment_remove)
+        } else {
+            MomentRemoval(MR.string.chat_moment_hide, confirms = false, failure = MR.string.chat_error_moment_hide)
+        }
+
+    override fun showInChat(momentId: Uuid) {
+        moments.value?.get(momentId)?.let { shownInChatAt.trySend(it.source.id) }
+    }
+
     private fun moment(id: Uuid): ChatMoment =
         moments.value?.get(id) ?: throw IllegalArgumentException("No moment $id in this chat")
 
     private fun readOnly(): Nothing = throw UnsupportedOperationException("A chat's comments are its replies, written in the chat")
-
-    private fun MessageUiModel.toComment(momentId: Uuid) = chatComment(momentId, chatTargetDrive.alias)
-
-    private fun ChatMoment.toFeedItem(self: OdinId?) = chatMomentFeedItem(self, chatTargetDrive.alias)
 }
 
 internal fun ChatMoment.chatMomentFeedItem(self: OdinId?, chatDriveId: Uuid): MomentFeedItem {
@@ -141,17 +159,14 @@ internal fun ChatMoment.chatMomentFeedItem(self: OdinId?, chatDriveId: Uuid): Mo
         reactionPreview = source.reactionPreview,
         senderOdinId = message.postedBy(self).takeUnless { it == self },
         originalAuthor = photosBy,
-        source = null,
+        source = MomentSource.Conversation(message.conversationId),
         recipients = emptyList(),
         commentsEnabled = true,
         versionTag = message.versionTag,
         ownReactions = source.ownReactions,
         inChat = MomentInChat(
-            conversationId = message.conversationId,
-            sharedBy = message.postedBy(self).takeUnless { it == self },
-            sentBy = photosBy.takeUnless { it == self }.takeIf { isMarked },
             isMarked = isMarked,
-            shownInChatAt = shownInChatAt,
+            sentBy = photosBy.takeUnless { it == self }.takeIf { isMarked },
             removesForEveryone = viewerRemoval(self).forEveryone,
         ),
     )

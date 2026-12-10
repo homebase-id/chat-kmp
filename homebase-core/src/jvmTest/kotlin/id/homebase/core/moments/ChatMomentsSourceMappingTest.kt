@@ -8,6 +8,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.ChatMoment
 import id.homebase.chat.services.MessageAppData
+import id.homebase.core.moments.services.MomentSource
 import id.homebase.core.moments.services.chatComment
 import id.homebase.core.moments.services.chatMomentFeedItem
 import kotlinx.collections.immutable.persistentListOf
@@ -60,10 +61,7 @@ class ChatMomentsSourceMappingTest {
     )
 
     private fun moment(message: MessageUiModel, source: MessageUiModel = message) = ChatMoment(
-        momentMessageId = message.id,
         message = message,
-        sharedBy = message.originalAuthor,
-        sharedAt = message.userDate,
         description = "Temple",
         source = source,
         payloads = listOf(photo),
@@ -71,7 +69,7 @@ class ChatMomentsSourceMappingTest {
     )
 
     @Test
-    fun aSharedMoment_isItsOwnMessage_withItsReactions_andShownAtItsStatusLine() {
+    fun aSharedMoment_isItsOwnMessage_withItsReactions() {
         val annas = message(anna, "2026-11-14T12:00:00Z", listOf(photo), hearts, own = listOf("❤️"))
         val item = moment(annas).chatMomentFeedItem(me, chatDrive)
 
@@ -85,11 +83,10 @@ class ChatMomentsSourceMappingTest {
         assertEquals(anna, item.senderOdinId)
         assertEquals(anna, item.originalAuthor)
         assertTrue(item.recipients.isEmpty())
+        assertEquals(MomentSource.Conversation(conversationId), item.source)
         val chat = item.inChat!!
-        assertEquals(anna, chat.sharedBy)
         assertNull(chat.sentBy)
         assertFalse(chat.isMarked)
-        assertEquals(annas.id, chat.shownInChatAt)
         assertFalse(chat.removesForEveryone)
     }
 
@@ -109,10 +106,8 @@ class ChatMomentsSourceMappingTest {
         assertEquals(anna, item.originalAuthor)
         assertEquals(bens.versionTag, item.versionTag)
         val chat = item.inChat!!
-        assertEquals(ben, chat.sharedBy)
         assertEquals(anna, chat.sentBy)
         assertTrue(chat.isMarked)
-        assertEquals(annas.id, chat.shownInChatAt)
     }
 
     @Test
@@ -124,7 +119,6 @@ class ChatMomentsSourceMappingTest {
         assertNull(item.senderOdinId)
         assertEquals(me, item.originalAuthor)
         val chat = item.inChat!!
-        assertNull(chat.sharedBy)
         assertNull(chat.sentBy)
         assertTrue(chat.removesForEveryone)
     }

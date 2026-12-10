@@ -187,7 +187,6 @@ import id.homebase.core.moments.MomentsPreferences
 import id.homebase.core.moments.services.MomentsDriveSource
 import id.homebase.core.ui.screens.moments.ChatMomentsScreen
 import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
-import id.homebase.core.ui.screens.moments.LocalShowMomentInChat
 import id.homebase.core.moments.services.MomentsFeedService
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.ui.screens.location.EmergencyContactPickerScreen
@@ -2111,13 +2110,10 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.ChatMoments> { backStackEntry ->
+                            composable<Route.ChatMoments> { entry ->
                                 if (isAuthenticated) {
-                                    val route = backStackEntry.toRoute<Route.ChatMoments>()
-                                    val chatMoments: ChatMomentsViewModel = koinViewModel {
-                                        parametersOf(Uuid.parse(route.conversationId))
-                                    }
-                                    CompositionLocalProvider(LocalShowMomentInChat provides remember(navController) { navController.showMomentInChat() }) {
+                                    val route = entry.toRoute<Route.ChatMoments>()
+                                    ChatMomentsHost(navController, route.conversationId, entry) { chatMoments ->
                                         ChatMomentsScreen(
                                             viewModel = chatMoments,
                                             initialMomentId = route.momentId?.let(Uuid::parseOrNull),
@@ -2132,13 +2128,13 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.ChatMomentDetail> { backStackEntry ->
+                            composable<Route.ChatMomentDetail> { entry ->
                                 if (isAuthenticated) {
-                                    val route = backStackEntry.toRoute<Route.ChatMomentDetail>()
-                                    val chatMoments: ChatMomentsViewModel = koinViewModel {
-                                        parametersOf(Uuid.parse(route.conversationId))
+                                    val route = entry.toRoute<Route.ChatMomentDetail>()
+                                    val feedEntry = remember(entry) {
+                                        navController.currentBackStack.value.lastOrNull { it.destination.hasRoute(Route.ChatMoments::class) } ?: entry
                                     }
-                                    CompositionLocalProvider(LocalShowMomentInChat provides remember(navController) { navController.showMomentInChat() }) {
+                                    ChatMomentsHost(navController, route.conversationId, feedEntry) { chatMoments ->
                                         MomentDetailPager(
                                             initialMomentId = Uuid.parse(route.momentId),
                                             initialPayloadKey = route.initialPayloadKey,
@@ -2864,9 +2860,25 @@ private fun NavHostController.selectConversationOnChatList(
     return true
 }
 
-// The conversation is still open under the viewer: back to it, at the message.
-private fun NavHostController.showMomentInChat(): (Uuid, Uuid) -> Unit = { conversationId, messageId ->
-    if (selectConversationOnChatList(conversationId, messageId = messageId)) popBackStack(Route.ChatList, inclusive = false)
+// One chat's moments for its feed and detail, held by [owner] (the feed's entry). The conversation is still open
+// under the viewer: "Show in chat" goes back to it, at the message.
+@Composable
+private fun ChatMomentsHost(
+    navController: NavHostController,
+    conversationId: String,
+    owner: ViewModelStoreOwner,
+    content: @Composable (ChatMomentsViewModel) -> Unit,
+) {
+    val id = Uuid.parse(conversationId)
+    val chatMoments: ChatMomentsViewModel = koinViewModel(viewModelStoreOwner = owner) { parametersOf(id) }
+    LaunchedEffect(chatMoments) {
+        chatMoments.source.shownInChat.collect { messageId ->
+            if (navController.selectConversationOnChatList(id, messageId = messageId)) {
+                navController.popBackStack(Route.ChatList, inclusive = false)
+            }
+        }
+    }
+    content(chatMoments)
 }
 
 // The name goes first: ChatList reads it when the path arrives.

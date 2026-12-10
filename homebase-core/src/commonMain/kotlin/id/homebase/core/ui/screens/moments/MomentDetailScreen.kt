@@ -97,7 +97,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -164,11 +163,7 @@ import id.homebase.core.widget.DialogTitle
 import kotlinx.io.files.Path
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
-import id.homebase.resources.chat_error_moment_hide
-import id.homebase.resources.chat_error_moment_remove
 import id.homebase.resources.chat_message_delete_for_everyone
-import id.homebase.resources.chat_moment_hide
-import id.homebase.resources.chat_moment_remove
 import id.homebase.resources.error_unknown
 import id.homebase.resources.moments_chat_sent_by
 import id.homebase.resources.moments_chat_sent_by_you
@@ -515,14 +510,6 @@ fun MomentsReelsView(
     }
 }
 
-/** Set by a chat's viewer: back to the conversation, at a message. */
-val LocalShowMomentInChat = staticCompositionLocalOf<((conversationId: Uuid, messageId: Uuid) -> Unit)?> { null }
-
-private fun MomentDetailUiState.removeLabel(): StringResource {
-    val chat = moment?.inChat ?: return MR.string.moments_detail_menu_delete
-    return if (chat.removesForEveryone) MR.string.chat_moment_remove else MR.string.chat_moment_hide
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun MomentDetailPane(
@@ -557,8 +544,7 @@ fun MomentDetailPane(
     val fileSystemHandler = getUriHandler()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val showInChat by rememberUpdatedState(LocalShowMomentInChat.current)
-    val inChat by rememberUpdatedState(uiState.moment?.inChat)
+    val removalFailure by rememberUpdatedState(uiState.removal?.failure)
 
     // Pop the detail screen as soon as the delete completes. The optimistic
     // writer has already removed the moment from the feed by this point;
@@ -578,9 +564,7 @@ fun MomentDetailPane(
                 )
                 is MomentDetailUiEvent.MediaSaved -> scope.launch { snackbarHostState.showSavedTo(event.location) }
                 is MomentDetailUiEvent.MediaSaveFailed -> scope.launch { snackbarHostState.showSaveFailed(event.message) }
-                is MomentDetailUiEvent.ShowInChat -> showInChat?.invoke(event.conversationId, event.messageId)
-                is MomentDetailUiEvent.DeleteFailed -> inChat?.let { chat ->
-                    val failure = if (chat.removesForEveryone) MR.string.chat_error_moment_remove else MR.string.chat_error_moment_hide
+                is MomentDetailUiEvent.DeleteFailed -> removalFailure?.let { failure ->
                     scope.launch {
                         snackbarHostState.showSnackbar(getString(failure, event.message ?: getString(MR.string.error_unknown)))
                     }
@@ -1335,7 +1319,7 @@ private fun MomentMediaScaffold(
                             onAddPeopleClick = {
                                 onAction(MomentDetailUiAction.RequestAddRecipients)
                             },
-                            deleteLabel = uiState.removeLabel(),
+                            deleteLabel = uiState.removal?.label ?: MR.string.moments_detail_menu_delete,
                             onDeleteClick = {
                                 onAction(MomentDetailUiAction.RequestDeleteMoment)
                             },
@@ -2284,7 +2268,7 @@ private fun CommentsPanelContent(
                         MaterialTheme.typography.bodyMedium
                     },
                     isMine = uiState.isMine,
-                    deleteLabel = uiState.removeLabel(),
+                    deleteLabel = uiState.removal?.label ?: MR.string.moments_detail_menu_delete,
                     isEditing = uiState.isEditingDescription,
                     draft = uiState.descriptionDraft,
                     isSaving = uiState.isSavingDescription,

@@ -1512,6 +1512,8 @@ val appModule = module {
             sender = get(),
             credentialsManager = get(),
             conversationStream = get(),
+            contactService = get(),
+            ownerSessionRepository = get(),
         )
     }
     viewModel { params ->

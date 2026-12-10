@@ -27,16 +27,17 @@ import kotlin.uuid.Uuid
 
 /** One moment in a conversation's stream, resolved to the media it shows. */
 data class ChatMoment(
-    val momentMessageId: Uuid,
     val message: MessageUiModel,
-    val sharedBy: OdinId?,
-    val sharedAt: Instant,
     val description: String?,
     /** The message holding the media: the moment itself, or the message it marks. */
     val source: MessageUiModel,
     val payloads: List<PayloadDescriptor>,
     val sourceHashes: Map<String, Uuid>,
-)
+) {
+    val momentMessageId: Uuid get() = message.id
+    val sharedBy: OdinId? get() = message.originalAuthor
+    val sharedAt: Instant get() = message.userDate
+}
 
 /** Every moment in a conversation, read from the local database. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -62,25 +63,26 @@ class MomentStream(
     fun momentsFlow(conversationId: Uuid, self: OdinId?): Flow<List<ChatMoment>> =
         rereadOnChange(conversationId, readAtOnce = true) { momentsIn(conversationId, self) }
 
-    /** [repliesTo], reread whenever the chat database changes for its conversation. */
-    fun repliesFlow(message: MessageUiModel): Flow<List<MessageUiModel>> =
-        merge(flowOf(Unit), chatMessageStream.databaseChanges(message.conversationId))
-            .transformLatest { emitOrLog(message.conversationId) { repliesTo(message) } }
+    /** [repliesTo], reread as [momentsFlow] is. */
+    fun repliesFlow(conversationId: Uuid, messages: List<MessageUiModel>): Flow<Map<Uuid, List<MessageUiModel>>> =
+        rereadOnChange(conversationId, readAtOnce = true) { repliesTo(conversationId, messages) }
 
     /**
-     * The replies in the chat quoting [message], newest first, not deleted: its conversation read newest first back
-     * to [message], since replies come after what they quote.
+     * The replies in the chat quoting each of [messages], by the id they quote, newest first: one read of the
+     * conversation, newest first, back to the oldest of them, since replies come after what they quote.
      */
-    suspend fun repliesTo(message: MessageUiModel): List<MessageUiModel> {
-        val exitedAt = conversations.getConversationById(message.conversationId)?.exitedAt
-        val replies = mutableListOf<MessageUiModel>()
+    suspend fun repliesTo(conversationId: Uuid, messages: List<MessageUiModel>): Map<Uuid, List<MessageUiModel>> {
+        val oldest = messages.minOfOrNull { it.userDate } ?: return emptyMap()
+        val ids = messages.mapTo(HashSet()) { it.id }
+        val exitedAt = conversations.getConversationById(conversationId)?.exitedAt
+        val read = mutableListOf<MessageUiModel>()
         var cursor: QueryBatchCursor? = null
         do {
-            val page = chatMessageStream.fetchMessages(conversationId = message.conversationId, cursor = cursor)
-            replies += repliesIn(page.records, message.id, exitedAt)
+            val page = chatMessageStream.fetchMessages(conversationId = conversationId, cursor = cursor)
+            read += page.records
             cursor = page.cursor
-        } while (page.hasMoreRows && page.records.lastOrNull()?.let { it.userDate >= message.userDate } == true)
-        return replies
+        } while (page.hasMoreRows && page.records.lastOrNull()?.let { it.userDate >= oldest } == true)
+        return repliesIn(read, ids, exitedAt)
     }
 
     private fun <T> rereadOnChange(conversationId: Uuid, readAtOnce: Boolean = false, read: suspend () -> T): Flow<T> {
@@ -173,10 +175,7 @@ internal fun resolveMoments(
         val payloads = source.momentMedia()
             .filter { descriptor.keys.covers(it.key) && !retracted.takes(moment.id, it.key) }
         ChatMoment(
-            momentMessageId = moment.id,
             message = moment,
-            sharedBy = moment.originalAuthor,
-            sharedAt = moment.userDate,
             description = descriptor.description,
             source = source,
             payloads = payloads,
@@ -296,11 +295,12 @@ internal fun momentsInWindow(window: List<MessageUiModel>, self: OdinId?): Momen
     return MomentsInWindow(leftOut, plain)
 }
 
-/** The replies among [messages] quoting [messageId], not deleted and not past the exit cutoff. */
-internal fun repliesIn(messages: List<MessageUiModel>, messageId: Uuid, exitedAt: Instant?): List<MessageUiModel> =
-    messages.filter {
-        it.messageAppData.replyPreview?.replyUniqueId == messageId && !it.isDeleted && !it.isHiddenByExit(exitedAt)
-    }
+/** The replies among [messages] quoting one of [ids], by the id quoted; not deleted and not past the exit cutoff. */
+internal fun repliesIn(messages: List<MessageUiModel>, ids: Set<Uuid>, exitedAt: Instant?): Map<Uuid, List<MessageUiModel>> =
+    messages
+        .filter { !it.isDeleted && !it.isHiddenByExit(exitedAt) }
+        .mapNotNull { reply -> reply.messageAppData.replyPreview?.replyUniqueId?.takeIf { it in ids }?.let { it to reply } }
+        .groupBy({ it.first }, { it.second })
 
 /** What makes two moments' items the same picture: its source hash, else the payload itself. */
 fun momentMediaKey(sourceHash: Uuid?, sourceMessageId: Uuid, payloadKey: String): Any =

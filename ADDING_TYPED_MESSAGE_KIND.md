@@ -756,9 +756,9 @@ whenever a moment in its loaded window changes.
 **The viewer from a chat.** With the flag on, tapping a moment status line (`OpenMoment`) opens the
 Moments app's viewer (Timeline, Album and Reels, the detail pager, reactions and comments) filtered
 to that chat, at the tapped moment: `Route.ChatMoments`, whose detail is `Route.ChatMomentDetail`,
-both fed by one `ChatMomentsSource` (homebase-core, `moments/services/ChatMomentsSource.kt`) per
-screen. Its header is a back arrow and the chat's name, with no app bottom bar, no create button
-and no FAB.
+both fed by one `ChatMomentsSource` (homebase-core, `moments/services/ChatMomentsSource.kt`) held
+by the feed's back-stack entry. Its header is a back arrow and the chat's name (as the chat's own
+header names it), with no app bottom bar; `offers.create` is false, so there is no create button.
 
 - **What it shows.** `MomentStream.momentsFlow` (my stream as `momentsIn` reads it: resolved,
   deduplicated, retractions honoured, what I hid left out), re-read on the same signals as
@@ -773,12 +773,13 @@ and no FAB.
 - **One set of reactions and comments**, the message's own: the shared moment's, or for a mark,
   the marked message's. Reactions are chat reactions on that message (`toggleReaction`,
   `getReactions`), which post nothing in the chat. Comments are that message's replies in the chat
-  (`MomentStream.repliesTo`: the conversation read newest first back to the message, replies
-  quoting it, not deleted), read-only: posting one from the viewer would send a chat reply, a
+  (`MomentStream.repliesTo`: one read of the conversation, newest first, back to the oldest
+  moment's message, grouped by the message each reply quotes, not deleted), read-only: posting one from the viewer would send a chat reply, a
   bubble in the chat, so the viewer has no composer (`MomentsSource.offers.newComments` is false)
   and no "be the first" line. A reply can be reacted to; editing and deleting replies stays in the
   chat. Counts show as in the Moments app; nothing prompts.
-- **Remove and Hide** in the detail menu, decided by `ChatMoment.viewerRemoval`: on my shared
+- **Remove and Hide** in the detail menu, decided by `ChatMoment.viewerRemoval` and described to
+  the viewer by `MomentsSource.removal` (its label, no dialog, its failure text): on my shared
   moment, Remove edits it to `retracted`; on my mark, Remove deletes the mark; on someone else's mark
   of my photo, Remove sends a retraction of the whole mark; otherwise Hide for me (the local tag).
   No dialog: the moment leaves the stream and the detail closes; a failure keeps it and says why.

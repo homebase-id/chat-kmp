@@ -4,7 +4,10 @@ import id.homebase.api.client.drives.files.reactions.ToggleReactionResult
 import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.widget.EmojiReaction
+import id.homebase.resources.MR
+import id.homebase.resources.moments_detail_menu_delete
 import kotlinx.collections.immutable.ImmutableMap
+import org.jetbrains.compose.resources.StringResource
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.uuid.Uuid
 
@@ -54,13 +57,24 @@ interface MomentsSource {
 
     /** Records that the user has seen received moments up to [upTo]; monotonic, best-effort. */
     suspend fun markViewed(upTo: MomentFeedItem)
+
+    /** How the detail menu takes [moment] away ([deleteMoment]). */
+    fun removal(moment: MomentFeedItem): MomentRemoval =
+        MomentRemoval(label = MR.string.moments_detail_menu_delete, confirms = true, failure = null)
+
+    /** Back to where [momentId] was shared, for a source that has such a place; else nothing. */
+    fun showInChat(momentId: Uuid) = Unit
 }
+
+/** The menu entry's [label]; whether it asks "for me or for everyone" first; what a failure says (null: nothing). */
+data class MomentRemoval(val label: StringResource, val confirms: Boolean, val failure: StringResource?)
 
 /**
  * [audienceTools]: adding people to a moment and its delivery list, which reach the moments drive directly.
  * [newComments]: a comment composer; without it comments are read-only.
+ * [create]: posting a new moment from the feed.
  */
-data class MomentsSourceOffers(val audienceTools: Boolean = true, val newComments: Boolean = true)
+data class MomentsSourceOffers(val audienceTools: Boolean = true, val newComments: Boolean = true, val create: Boolean = true)
 
 /** The Moments tab: every moment on the moments drive. */
 class MomentsDriveSource(

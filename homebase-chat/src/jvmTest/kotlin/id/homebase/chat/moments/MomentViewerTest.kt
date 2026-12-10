@@ -82,25 +82,24 @@ class MomentViewerTest {
         }
 
     @Test
-    fun aSharedMoment_showsItsOwnPhotos_andIsShownInChatAtItsStatusLine() {
+    fun aSharedMoment_showsItsOwnPhotos() {
         val annas = shared(anna)
         val moment = stream(annas).single()
         assertFalse(moment.isMarked)
         assertSame(annas, moment.message)
         assertSame(annas, moment.source)
-        assertEquals(annas.id, moment.shownInChatAt)
+        assertEquals(annas.id, moment.momentMessageId)
         assertEquals(listOf("chat_web0"), moment.payloads.map { it.key })
     }
 
     @Test
-    fun aMark_showsTheMarkedMessage_andIsShownInChatThere() {
+    fun aMark_showsTheMarkedMessage() {
         val annas = photos(anna)
         val bens = mark(ben, annas)
         val moment = stream(bens, targets = listOf(annas)).single()
         assertTrue(moment.isMarked)
         assertSame(bens, moment.message)
         assertSame(annas, moment.source)
-        assertEquals(annas.id, moment.shownInChatAt)
         assertEquals(anna, moment.source.postedBy(me))
         assertEquals(ben, moment.message.postedBy(me))
     }
@@ -130,15 +129,18 @@ class MomentViewerTest {
     }
 
     @Test
-    fun theRepliesOfAMessage_areThoseQuotingIt_notDeleted_andBeforeTheExit() {
+    fun replies_areGroupedByTheMessageTheyQuote_notDeleted_andBeforeTheExit() {
         val annas = photos(anna)
+        val bens = photos(ben)
         val reply = message(ben, replyTo = annas.id)
         val deleted = message(ben, replyTo = annas.id, deleted = true)
         val elsewhere = message(ben, replyTo = Uuid.random())
+        val toBen = message(anna, replyTo = bens.id)
         val plain = message(ben)
         val afterExit = message(ben, replyTo = annas.id)
-        val messages = listOf(afterExit, plain, elsewhere, deleted, reply, annas)
-        assertEquals(listOf(afterExit, reply), repliesIn(messages, annas.id, exitedAt = null))
-        assertEquals(listOf(reply), repliesIn(messages, annas.id, exitedAt = plain.userDate))
+        val messages = listOf(afterExit, plain, toBen, elsewhere, deleted, reply, bens, annas)
+        val ids = setOf(annas.id, bens.id)
+        assertEquals(mapOf(annas.id to listOf(afterExit, reply), bens.id to listOf(toBen)), repliesIn(messages, ids, exitedAt = null))
+        assertEquals(mapOf(annas.id to listOf(reply), bens.id to listOf(toBen)), repliesIn(messages, ids, exitedAt = plain.userDate))
     }
 }

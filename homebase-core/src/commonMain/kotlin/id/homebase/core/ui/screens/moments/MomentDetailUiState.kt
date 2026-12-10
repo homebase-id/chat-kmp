@@ -6,6 +6,7 @@ import id.homebase.chat.services.ChatDeliveryStatus
 import id.homebase.core.moments.services.MomentCommentItem
 import id.homebase.core.moments.services.MomentFeedItem
 import id.homebase.core.moments.services.MomentsRecipientId
+import id.homebase.core.moments.services.MomentRemoval
 import id.homebase.core.moments.services.MomentsSourceOffers
 import id.homebase.core.moments.services.MomentsRecipientsSnapshot
 import id.homebase.core.util.AlbumSaveResult
@@ -15,6 +16,7 @@ import org.jetbrains.compose.resources.StringResource
 data class MomentDetailUiState(
     val moment: MomentFeedItem? = null,
     val offers: MomentsSourceOffers = MomentsSourceOffers(),
+    val removal: MomentRemoval? = null,
     val isLoading: Boolean = true,
     /**
      * Coil model for a just-posted moment whose payloads haven't landed yet
@@ -421,6 +423,4 @@ sealed interface MomentDetailUiEvent {
     /** Audience successfully widened by [count] new recipients. */
     data class RecipientsAdded(val count: Int) : MomentDetailUiEvent
     data class AddRecipientsFailed(val message: String?) : MomentDetailUiEvent
-
-    data class ShowInChat(val conversationId: Uuid, val messageId: Uuid) : MomentDetailUiEvent
 }

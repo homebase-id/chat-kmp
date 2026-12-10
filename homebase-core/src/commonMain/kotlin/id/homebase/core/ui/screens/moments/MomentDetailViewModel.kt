@@ -207,6 +207,7 @@ class MomentDetailViewModel(
         MomentDetailUiState(
             moment = match,
             offers = momentsSource.offers,
+            removal = match?.let(momentsSource::removal),
             isLoading = match == null,
             pendingLocalPreviewModel = local.pendingLocalPreviewModel,
             fullScreenOverlay = overlay,
@@ -323,7 +324,7 @@ class MomentDetailViewModel(
     ): SharedWithDisplay? {
         moment.inChat?.let { chat ->
             return SharedWithDisplay.InChat(
-                sharedBy = chat.sharedBy?.displayName(contacts),
+                sharedBy = moment.senderOdinId?.displayName(contacts),
                 sentBy = chat.sentBy?.displayName(contacts),
                 isMarked = chat.isMarked,
                 sharedAtMs = moment.createdMs,
@@ -498,14 +499,11 @@ class MomentDetailViewModel(
             is MomentDetailUiAction.ToggleReactionOnComment ->
                 toggleCommentReaction(action.commentId, action.emoji)
 
-            // A chat's Remove or Hide is one choice already, with no "for me" or "for everyone" to ask.
             MomentDetailUiAction.RequestDeleteMoment ->
-                if (uiState.value.moment?.inChat != null) deleteMoment(forEveryone = true)
+                if (uiState.value.removal?.confirms == false) deleteMoment(forEveryone = true)
                 else _screenLocal.update { it.copy(showDeleteDialog = true) }
 
-            MomentDetailUiAction.ShowInChat -> uiState.value.moment?.inChat?.let { chat ->
-                _events.tryEmit(MomentDetailUiEvent.ShowInChat(chat.conversationId, chat.shownInChatAt))
-            }
+            MomentDetailUiAction.ShowInChat -> momentsSource.showInChat(momentId)
 
             MomentDetailUiAction.DismissDeleteDialog ->
                 _screenLocal.update { it.copy(showDeleteDialog = false) }
