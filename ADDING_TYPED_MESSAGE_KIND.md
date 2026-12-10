@@ -600,5 +600,26 @@ A mark never beats the moment message it marks. Between two different moments of
 winner goes by each viewer's server time, so it can differ per viewer.
 
 **Sending.** `ChatMessageSenderService.shareMoment` and `.markMoment` (`moments/MomentSend.kt`)
-send the two shapes; there is no send UI yet. Its `ActionPolicy` is `StructuredOneShot`.
+send the two shapes. Its `ActionPolicy` is `StructuredOneShot`.
+
+**Marking afterwards.** With the flag on, the message long-press menu (own and received) starts
+with a moment entry, decided by `momentMenuEntry` (`moments/MomentMark.kt`):
+
+- **"Mark as moment"** on a message with moment media (`momentMedia()`: photos and videos, never
+  stickers) that is sent, not deleted, and not someone else's moment message. Long-pressed on one
+  item of a multi-item message, it marks that item; anywhere else, the whole set.
+- **"Remove from moments"** instead, when the message is one of mine in the stream: an own mark
+  targets it, or it is my own shared moment. It deletes those moment messages for everyone through
+  the ordinary message delete. Removing someone else's mark, the owner's remove and hiding a moment
+  for oneself are part of the delete rules, not this menu.
+- **No duplicates.** Items already in the chat's stream (same source hash, else same message and
+  payload key, `momentMediaKey`) are left out of the mark. With none left, nothing is sent and a
+  snackbar says it's already a moment.
+- **One at a time.** While a mark or remove of a message runs, its menu has no moment entry and a
+  second start is ignored. Success says so in a snackbar, since the status line can be far from
+  the message; a failure names the step and passes the server's reason on (UI_BEHAVIORS.md).
+
+`ConversationMoments` (my moments by the message holding the media, and the stream's media keys)
+is read from the database when the conversation opens and again whenever a moment in the loaded
+window changes.
 
