@@ -3888,4 +3888,22 @@
     <string name="filesync_kept_rest">You'll be asked about the rest of your selection next.</string>
     <string name="filesync_delete_check_failed">Couldn't check what's in the folder, so nothing was deleted.</string>
     <string name="filesync_kept_within">%1$s (in %2$s)</string>
+    <string name="profile_card_tool_themes">Themes</string>
+    <string name="profile_card_option_themes">Themes</string>
+    <string name="profile_card_theme_shuffle">Shuffle</string>
+    <string name="profile_card_theme_sunset">Sunset</string>
+    <string name="profile_card_theme_aurora">Aurora</string>
+    <string name="profile_card_theme_spotlight">Spotlight</string>
+    <string name="profile_card_theme_citrus">Citrus</string>
+    <string name="profile_card_theme_linen">Linen</string>
+    <string name="profile_card_theme_forest">Forest</string>
+    <string name="profile_card_theme_blueprint">Blueprint</string>
+    <string name="profile_card_theme_candy">Candy</string>
+    <string name="profile_card_theme_scrapbook">Scrapbook</string>
+    <string name="profile_card_theme_seaside">Seaside</string>
+    <string name="profile_card_theme_lantern">Lantern</string>
+    <string name="profile_card_theme_terminal">Terminal</string>
+    <string name="profile_card_theme_broadsheet">Broadsheet</string>
+    <string name="profile_card_theme_noir">Noir</string>
+    <string name="profile_card_theme_velvet">Velvet</string>
 </resources>

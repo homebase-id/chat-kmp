@@ -1,0 +1,59 @@
+package id.homebase.core.ui.screens.card
+
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class CardThemesTest {
+    @Test
+    fun everyThemeSurvivesPruningAndReads() {
+        for (theme in CARD_THEMES) {
+            assertEquals(theme.overrides, theme.overrides.prunedFor(theme.design), theme.id)
+            assertTrue(theme.overrides.isReadable(theme.design), theme.id)
+        }
+    }
+
+    @Test
+    fun themesAreUniqueAndCoverEveryDesign() {
+        assertEquals(CARD_THEMES.size, CARD_THEMES.map { it.id }.toSet().size)
+        assertEquals(CARD_THEMES.size, CARD_THEMES.map { it.overrides }.toSet().size)
+        assertEquals(CardDesign.all.toSet(), CARD_THEMES.map { it.design }.toSet())
+    }
+
+    @Test
+    fun applyingAThemeKeepsFieldsAndSectionOrderAndIsThatTheme() {
+        val card = CardOverrides(fields = CardFields(hidden = listOf("bio")))
+            .withBlockOrder(listOf("moments", "chat", "links"))
+            .with(CardOption.SOCIALS_STYLE, "bar")
+        for (theme in CARD_THEMES) {
+            val themed = card.withTheme(theme)
+            assertEquals(card.fields, themed.fields, theme.id)
+            assertEquals(card.prunedFor(theme.design).blockOrder(), themed.blockOrder(), theme.id)
+            assertTrue(themed.isTheme(theme, theme.design), theme.id)
+            assertTrue(CARD_THEMES.none { it != theme && themed.isTheme(it, theme.design) }, theme.id)
+        }
+    }
+
+    @Test
+    fun anEditAfterAThemeShowsAsCustom() {
+        val theme = CARD_THEMES.first { it.design == CardDesign.LINKS }
+        val edited = CardOverrides.EMPTY.withTheme(theme).with(CardOption.BUTTON_SHADOW, "hard").prunedFor(theme.design)
+        assertTrue(CARD_THEMES.none { edited.isTheme(it, theme.design) })
+    }
+
+    @Test
+    fun shuffleOnlyYieldsReadableCardsAndKeepsTheContent() {
+        val card = CardOverrides(fields = CardFields(hidden = listOf("bio")), socials = "bar")
+        for (design in CardDesign.all) {
+            val random = Random(design.hashCode())
+            repeat(200) {
+                val shuffled = card.prunedFor(design).shuffled(design, random)
+                assertTrue(shuffled.isReadable(design), "$design $shuffled")
+                assertEquals(shuffled, shuffled.prunedFor(design), design)
+                assertEquals(card.fields, shuffled.fields)
+                assertTrue(shuffled != card.prunedFor(design), design)
+            }
+        }
+    }
+}

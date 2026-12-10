@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import id.homebase.resources.MR
 import id.homebase.resources.profile_card_colours_custom_edit
 import id.homebase.resources.profile_card_style_custom
+import id.homebase.resources.profile_card_theme_shuffle
 import id.homebase.resources.profile_card_style_espresso
 import id.homebase.resources.profile_card_style_linen
 import id.homebase.resources.profile_card_style_onyx
@@ -78,12 +81,7 @@ internal fun CardStyleRow(
     val selectedId = if (custom != null) CUSTOM_STYLE_ID else matched?.id
     val labels = tiles.map { stringResource(styleLabel(it, design)) }
     val labelStyle = MaterialTheme.typography.labelMedium
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    // A tile widens to its own name so none is cut; the drawing stays one size so the row's height is known.
-    val widths = remember(labels, labelStyle, density) {
-        labels.map { maxOf(STYLE_THUMB_WIDTH + STYLE_RING_GAP * 2, with(density) { measurer.measure(it, labelStyle).size.width.toDp() }) }
-    }
+    val widths = tileWidths(labels, labelStyle)
     ScrollableChoiceRow(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = STYLE_ROW_INSET,
@@ -101,6 +99,99 @@ internal fun CardStyleRow(
                 onClick = { if (style.id == CUSTOM_STYLE_ID) onCustom() else onStyle(style) },
             )
         }
+    }
+}
+
+// A tile widens to its own name so none is cut; the drawing stays one size so the row's height is known.
+@Composable
+private fun tileWidths(labels: List<String>, labelStyle: TextStyle): List<Dp> {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(labels, labelStyle, density) {
+        labels.map { maxOf(STYLE_THUMB_WIDTH + STYLE_RING_GAP * 2, with(density) { measurer.measure(it, labelStyle).size.width.toDp() }) }
+    }
+}
+
+/** Shuffle first, then every theme; a theme on another design switches the design too. */
+@Composable
+internal fun CardThemeRow(
+    design: String,
+    overrides: CardOverrides,
+    enabled: Boolean,
+    designsEnabled: Boolean,
+    onTheme: (CardTheme) -> Unit,
+    onShuffle: () -> Unit,
+) {
+    val selected = remember(design, overrides) { CARD_THEMES.firstOrNull { overrides.isTheme(it, design) }?.id }
+    val shuffle = stringResource(MR.string.profile_card_theme_shuffle)
+    val labels = CARD_THEMES.map { stringResource(it.label) }
+    val labelStyle = MaterialTheme.typography.labelMedium
+    val widths = tileWidths(listOf(shuffle) + labels, labelStyle)
+    val tiles = remember { CARD_THEMES.map { it.tile() } }
+    ScrollableChoiceRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = STYLE_ROW_INSET,
+        horizontalArrangement = Arrangement.spacedBy(STYLE_SPACING, Alignment.CenterHorizontally),
+    ) {
+        ShuffleTile(shuffle, labelStyle, enabled, widths.first(), onShuffle)
+        CARD_THEMES.forEachIndexed { i, theme ->
+            StyleTile(
+                style = tiles[i],
+                design = theme.design,
+                label = labels[i],
+                labelStyle = labelStyle,
+                selected = theme.id == selected,
+                enabled = enabled && (designsEnabled || theme.design == design),
+                width = widths[i + 1],
+                onClick = { onTheme(theme) },
+            )
+        }
+    }
+}
+
+// A photo backdrop draws under its own dark palette (odin-js overrides.ts PHOTO_PALETTE).
+private fun CardTheme.tile(): ResolvedCardStyle {
+    val photo = overrides.background == CardBackgrounds.PHOTO
+    val colours = overrides.pickedColours(design)
+    return ResolvedCardStyle(
+        id = id,
+        ground = if (photo) "#141414" else colours.ground!!,
+        ink = if (photo) "#FFFFFF" else colours.ink!!,
+        accent = overrides.valueOf(CardOption.ACCENT),
+        portrait = overrides.valueOf(CardOption.PORTRAIT_SHAPE),
+        socials = overrides.valueOf(CardOption.SOCIALS_STYLE),
+        blocks = overrides.valueOf(CardOption.BLOCK_STYLE),
+    )
+}
+
+@Composable
+private fun ShuffleTile(label: String, labelStyle: TextStyle, enabled: Boolean, width: Dp, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(width)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .handCursor(enabled),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .padding(STYLE_RING_GAP)
+                .size(STYLE_THUMB_WIDTH, STYLE_THUMB_HEIGHT)
+                .background(colors.secondaryContainer, RoundedCornerShape(STYLE_CORNER)),
+        ) {
+            Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer)
+        }
+        Text(
+            text = label,
+            style = labelStyle,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = STYLE_LABEL_GAP),
+        )
     }
 }
 
