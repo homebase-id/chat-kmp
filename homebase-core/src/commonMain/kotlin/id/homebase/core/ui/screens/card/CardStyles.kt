@@ -55,7 +55,6 @@ internal fun customStyle(styles: List<ResolvedCardStyle>, overrides: CardOverrid
     return customTile(overrides, design)
 }
 
-/** The Custom tile drawn in the card's own colours and layout. */
 internal fun customTile(overrides: CardOverrides, design: String): ResolvedCardStyle {
     val colours = overrides.pickedColours(design)
     return ResolvedCardStyle(

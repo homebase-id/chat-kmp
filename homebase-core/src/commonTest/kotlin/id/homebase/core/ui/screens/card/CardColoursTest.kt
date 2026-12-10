@@ -118,5 +118,16 @@ class CardColoursTest {
         val wine = CardOverrides().withStyle(cardStylesFor(CardDesign.POSTER).first { it.id == "wine" }, CardDesign.POSTER)
         val navyWine = wine.withCustomColours(wine.pickedColours(CardDesign.POSTER).copy(ground = "#10215C"), CardDesign.POSTER)
         assertEquals(posterPresetSurface("#10215C"), navyWine.palette?.surface)
+        val wineText = wine.withCustomColours(wine.pickedColours(CardDesign.POSTER).copy(ink = "#FFE9A8"), CardDesign.POSTER)
+        assertEquals(wine.palette?.surface, wineText.palette?.surface)
+    }
+
+    @Test
+    fun aStoredMutedIsKeptUntilTheTextOrBackgroundChanges() {
+        val webMuted = CardOverrides(palette = own.copy(muted = "#8899AA"))
+        val buttons = webMuted.withCustomColours(webMuted.pickedColours(CardDesign.BOARD).copy(surface = "#F2B84B"), CardDesign.BOARD)
+        assertEquals("#8899AA", buttons.palette?.muted)
+        val text = webMuted.withCustomColours(webMuted.pickedColours(CardDesign.BOARD).copy(ink = "#FFFFFF"), CardDesign.BOARD)
+        assertEquals(mutedFor("#FFFFFF", own.ground!!), text.palette?.muted)
     }
 }

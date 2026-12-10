@@ -73,7 +73,6 @@ private fun toHsl(hex: String): Triple<Double, Double, Double> {
     return Triple(h, s, l)
 }
 
-/** Every colour this palette sets is [other]'s; muted only when [withMuted]. */
 internal fun CardPalette.agreesWith(other: CardPalette, withMuted: Boolean = true): Boolean =
     listOfNotNull(ground to other.ground, ink to other.ink, (muted to other.muted).takeIf { withMuted }, surface to other.surface, surfaceInk to other.surfaceInk)
         .all { (own, its) -> own == null || own.equals(its, ignoreCase = true) }
@@ -94,9 +93,11 @@ fun CardOverrides.withCustomColours(colours: CardPalette, design: String): CardO
     val current = pickedColours(design)
     val ownSurface = current.surface!!
     val untouched = ownSurface.equals(posterPresetSurface(current.ground!!), ignoreCase = true) || ownSurface.equals(palette?.scheme()?.surface, ignoreCase = true)
-    val followsGround = poster && colours.surface == ownSurface && untouched
+    val groundKept = ground.equals(current.ground, ignoreCase = true)
+    val followsGround = poster && !groundKept && colours.surface == ownSurface && untouched
     val surface = if (followsGround && ground != null) posterPresetSurface(ground) else colours.surface
-    return copy(palette = colours.copy(ground = ground, muted = null, surface = surface, accent = palette?.accent)).prunedFor(design)
+    val muted = palette?.muted?.takeIf { groundKept && colours.ink.equals(current.ink, ignoreCase = true) }
+    return copy(palette = colours.copy(ground = ground, muted = muted, surface = surface, accent = palette?.accent)).prunedFor(design)
 }
 
 internal fun CardOverrides.pickedColours(design: String): CardPalette {
