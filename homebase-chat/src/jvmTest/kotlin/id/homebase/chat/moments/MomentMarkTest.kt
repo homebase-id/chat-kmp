@@ -152,10 +152,10 @@ class MomentMarkTest {
     }
 
     @Test
-    fun aSharedMomentMessage_offersNothing_evenMyOwn() {
-        assertNull(entry(shared(anna)))
+    fun aSharedMomentMessage_isNeverMarked_mineIsRemoved_anothersHidden() {
+        assertEquals(MomentMenuEntry.Hide, entry(shared(anna)))
         val mine = shared(me)
-        assertNull(entry(mine, moments(listOf(mine), emptyMap()).mine[mine.id].orEmpty()))
+        assertEquals(MomentMenuEntry.Remove, momentMenuEntry(mine, true, emptyList(), false, null, mine = true))
     }
 
     @Test

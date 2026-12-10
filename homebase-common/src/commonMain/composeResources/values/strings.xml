@@ -767,7 +767,7 @@
     <string name="chat_moment_remove">Remove from moments</string>
     <string name="chat_moment_marked">Marked as a moment</string>
     <string name="chat_moment_removed">Removed from moments</string>
-    <string name="chat_error_moment_remove_incomplete">Couldn't remove all of your marks from moments. Try again.</string>
+    <string name="chat_error_moment_remove_incomplete">Couldn't remove all of it from moments. Try again.</string>
     <string name="chat_moment_nothing_to_remove">Nothing to remove: your mark is gone or still sending</string>
     <string name="chat_moment_already">That's already a moment in this chat</string>
     <string name="chat_error_moment_mark">Couldn't mark this as a moment: %1$s</string>
@@ -778,6 +778,11 @@
     <string name="chat_error_moment_share_partial">The photos already in this chat were marked as moments, but the rest couldn't be shared: %1$s</string>
     <string name="chat_error_moment_marks_partial">Shared as a moment, but some photos already in this chat couldn't be marked: %1$s</string>
     <string name="chat_moment_sharing">Sharing…</string>
+    <string name="chat_moment_hide">Hide for me</string>
+    <string name="chat_moment_hidden">Hidden from your moments</string>
+    <string name="chat_moment_nothing_to_hide">Nothing to hide: it's already hidden</string>
+    <string name="chat_error_moment_hide">Couldn't hide this moment: %1$s</string>
+    <string name="chat_error_moment_hide_incomplete">Couldn't hide all of it. Try again.</string>
     <string name="chat_message_reaction">Reaction</string>
     <string name="chat_message_edit">Edit</string>
     <string name="chat_message_edit_message">Edit message</string>

@@ -19,6 +19,7 @@ import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.dice.DiceRollDescriptor
 import id.homebase.chat.dice.canBattle
 import id.homebase.chat.moments.MomentMenuEntry
+import id.homebase.chat.moments.OtherMark
 import id.homebase.chat.moments.MyMark
 import id.homebase.chat.moments.momentKeysFor
 import id.homebase.chat.moments.momentMenuEntry
@@ -54,6 +55,7 @@ fun MessageItem(
     savedStickerSourceIds: Set<Uuid> = emptySet(),
     momentsInChat: Boolean = false,
     myMarks: List<MyMark>? = null,
+    othersMarks: List<OtherMark> = emptyList(),
     momentBusy: Boolean = false,
 ) {
     val odinId: OdinId? = try {
@@ -193,15 +195,16 @@ fun MessageItem(
         }
     } else null
     val momentActions = if (momentsInChat) {
-        remember(message, myMarks, momentBusy) {
+        remember(message, myMarks, othersMarks, momentBusy, sentByYou) {
             MomentMenuActions(
-                entryFor = { pressedKey -> momentMenuEntry(message, true, myMarks, momentBusy, pressedKey) },
+                entryFor = { pressedKey -> momentMenuEntry(message, true, myMarks, momentBusy, pressedKey, othersMarks, sentByYou) },
                 onClick = { entry, pressedKey ->
                     val keys = message.momentKeysFor(pressedKey)
                     onUiAction(
                         when (entry) {
                             MomentMenuEntry.Mark -> ConversationListUiAction.MarkMoment(message, keys)
                             MomentMenuEntry.Remove -> ConversationListUiAction.RemoveMoment(message, keys)
+                            MomentMenuEntry.Hide -> ConversationListUiAction.HideMoment(message, keys)
                         }
                     )
                 },

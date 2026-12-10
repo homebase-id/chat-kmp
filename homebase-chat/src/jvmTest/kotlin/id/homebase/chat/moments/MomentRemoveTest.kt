@@ -1,0 +1,262 @@
+package id.homebase.chat.moments
+
+import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.files.DriveOutboxUploader
+import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.api.client.drives.upload.UploadFileRequest
+import id.homebase.api.common.OdinId
+import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.services.ChatMessageSenderServiceTestFixture
+import id.homebase.chat.services.ChatProtocol
+import id.homebase.chat.services.MessageAppData
+import id.homebase.chat.services.content.MessageContent
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+class MomentRemoveTest {
+
+    private val me = OdinId("me.test")
+    private val anna = OdinId("anna.test")
+    private val ben = OdinId("ben.test")
+    private val carol = OdinId("carol.test")
+    private val hashA = Uuid.random()
+    private val hashB = Uuid.random()
+    private val noon = Instant.parse("2026-11-14T12:00:00Z")
+    private var minute = 0
+
+    private fun photo(key: String) = PayloadDescriptor(key = key, contentType = "image/jpeg")
+
+    private fun message(
+        author: OdinId?,
+        payloads: List<PayloadDescriptor>? = null,
+        hashes: Map<String, Uuid> = emptyMap(),
+        content: MessageContent? = null,
+    ): MessageUiModel {
+        val at = noon + (minute++).minutes
+        return MessageUiModel(
+            id = Uuid.random(),
+            globalTransitId = null,
+            fileId = Uuid.random(),
+            conversationId = Uuid.NIL,
+            content = "",
+            userDate = at,
+            modified = null,
+            created = at,
+            originalAuthor = author,
+            sender = author,
+            displayName = "",
+            localReadTimestamp = null,
+            isPendingSend = false,
+            versionTag = Uuid.NIL,
+            messageAppData = MessageAppData(sourceHashesJson = MessageAppData.sourceHashesJson(hashes)),
+            reactionPreview = null,
+            previewThumbnail = null,
+            payloads = payloads?.toImmutableList(),
+            keyHeader = KeyHeader.empty(),
+            hasMore = false,
+            messageContent = content,
+            dataType = if (content is MessageContent.Moment) ChatProtocol.ChatMomentMessageDataType else 0,
+        )
+    }
+
+    private fun photos(author: OdinId?) = message(
+        author, listOf(photo("chat_web0"), photo("chat_web1")), mapOf("chat_web0" to hashA, "chat_web1" to hashB),
+    )
+
+    private fun mark(author: OdinId?, target: MessageUiModel, keys: List<String>? = null) =
+        message(author, content = MessageContent.Moment(MomentDescriptor.marking(target, keys)))
+
+    private fun shared(author: OdinId?, retracted: Boolean? = null) = message(
+        author, listOf(photo("chat_web0")),
+        content = MessageContent.Moment(MomentDescriptor.shared("Temple", mapOf("chat_web0" to hashA)).copy(retracted = retracted)),
+    )
+
+    private fun retraction(author: OdinId?, moment: MessageUiModel, keys: List<String>? = null) =
+        message(author, content = MessageContent.Moment(MomentDescriptor.retracting(moment.id, keys)))
+
+    private fun stream(vararg moments: MessageUiModel, targets: List<MessageUiModel> = emptyList(), hidden: Boolean = false) =
+        resolveMoments(moments.toList(), targets.associateBy { it.id }, me, leaveOutHidden = hidden)
+
+    // --- resolveMoments ---
+
+    @Test
+    fun theOwnersRetraction_takesTheMomentOut() {
+        val annas = photos(anna)
+        val bensMark = mark(ben, annas)
+        assertEquals(emptyList(), stream(bensMark, retraction(anna, bensMark), targets = listOf(annas)))
+    }
+
+    @Test
+    fun aRetractionFromAnyoneButTheOwner_isIgnored() {
+        val annas = photos(anna)
+        val bensMark = mark(ben, annas)
+        val byMarker = retraction(ben, bensMark)
+        val byCarol = retraction(carol, bensMark)
+        assertEquals(listOf(bensMark.id), stream(bensMark, byMarker, byCarol, targets = listOf(annas)).map { it.momentMessageId })
+    }
+
+    @Test
+    fun myOwnRetraction_ofAMarkOfMyPhoto_countsWithMyAuthorLeftOff() {
+        val mine = photos(null)
+        val bensMark = mark(ben, mine)
+        assertEquals(emptyList(), stream(bensMark, retraction(null, bensMark), targets = listOf(mine)))
+        assertEquals(emptyList(), stream(bensMark, retraction(me, bensMark), targets = listOf(mine)))
+    }
+
+    @Test
+    fun aRetractionWithKeys_takesOnlyThose_andRetractionsAddUp() {
+        val annas = photos(anna)
+        val bensMark = mark(ben, annas)
+        val one = retraction(anna, bensMark, listOf("chat_web1"))
+        assertEquals(listOf("chat_web0"), stream(bensMark, one, targets = listOf(annas)).single().payloads.map { it.key })
+        val other = retraction(anna, bensMark, listOf("chat_web0"))
+        assertEquals(emptyList(), stream(bensMark, one, other, targets = listOf(annas)))
+    }
+
+    @Test
+    fun aSharedMoment_isRetractedByItsFlag_orByItsSendersRetraction_notByAnotherMembers() {
+        assertEquals(emptyList(), stream(shared(anna, retracted = true)))
+        val annas = shared(anna)
+        assertEquals(emptyList(), stream(annas, retraction(anna, annas)))
+        assertEquals(listOf(annas.id), stream(annas, retraction(ben, annas)).map { it.momentMessageId })
+    }
+
+    @Test
+    fun aRetractedMoment_letsALaterMomentOfTheSamePhotoShowIt() {
+        val annas = photos(anna)
+        val bensMark = mark(ben, annas)
+        val carolsMark = mark(carol, annas)
+        assertEquals(listOf(bensMark.id), stream(bensMark, carolsMark, targets = listOf(annas)).map { it.momentMessageId })
+        assertEquals(
+            listOf(carolsMark.id),
+            stream(bensMark, carolsMark, retraction(anna, bensMark), targets = listOf(annas)).map { it.momentMessageId },
+        )
+    }
+
+    @Test
+    fun aRetractionOfARetraction_orOfAMissingMoment_changesNothing() {
+        val annas = shared(anna)
+        val first = retraction(anna, annas)
+        val byId = listOf(annas, first).associateBy { it.id }
+        assertEquals(mapOf<Uuid, Set<String>?>(annas.id to null), honouredRetractions(listOf(annas, first, retraction(anna, first)), byId::get, me))
+        assertEquals(emptyMap(), honouredRetractions(listOf(retraction(anna, photos(anna))), { null }, me))
+    }
+
+    @Test
+    fun hiddenMoments_leaveOnlyMyStream() {
+        val annas = photos(anna)
+        val hidden = mark(ben, annas).copy(isMomentHidden = true)
+        assertEquals(emptyList(), stream(hidden, targets = listOf(annas), hidden = true))
+        assertEquals(listOf(hidden.id), stream(hidden, targets = listOf(annas)).map { it.momentMessageId })
+    }
+
+    // --- ConversationMoments.others ---
+
+    @Test
+    fun others_areEveryoneElsesSentMarks_lessWhatTheOwnerRetracted() {
+        val mine = photos(me)
+        val bensMark = mark(ben, mine)
+        val carolsMark = mark(carol, mine).copy(isMomentHidden = true)
+        val myMark = mark(me, mine, listOf("chat_web0"))
+        val held = conversationMoments(Uuid.NIL, listOf(bensMark, carolsMark, myMark, retraction(me, bensMark, listOf("chat_web0"))), mapOf(mine.id to mine), me)
+        assertEquals(
+            listOf(OtherMark(bensMark.id, listOf("chat_web1"), false), OtherMark(carolsMark.id, null, true)),
+            held.others[mine.id],
+        )
+        val gone = conversationMoments(Uuid.NIL, listOf(bensMark, retraction(me, bensMark)), mapOf(mine.id to mine), me)
+        assertNull(gone.others[mine.id])
+    }
+
+    // --- the menu ---
+
+    private fun entry(message: MessageUiModel, mine: Boolean, others: List<OtherMark>, myMarks: List<MyMark> = emptyList(), pressed: String? = null) =
+        momentMenuEntry(message, true, myMarks, false, pressed, others, mine)
+
+    @Test
+    fun onMyPhotoOthersMarked_theOwnerGetsRemove() {
+        val mine = photos(me)
+        assertEquals(MomentMenuEntry.Remove, entry(mine, mine = true, others = listOf(OtherMark(Uuid.random(), null, false))))
+        assertEquals(
+            MomentMenuEntry.Remove,
+            entry(mine, mine = true, others = listOf(OtherMark(Uuid.random(), listOf("chat_web1"), false)), pressed = "chat_web1"),
+        )
+        assertEquals(
+            MomentMenuEntry.Mark,
+            entry(mine, mine = true, others = listOf(OtherMark(Uuid.random(), listOf("chat_web1"), false)), pressed = "chat_web0"),
+        )
+    }
+
+    @Test
+    fun onSomeoneElsesPhotoOthersMarked_iGetHideForMe_untilHidden() {
+        val annas = photos(anna)
+        val bens = OtherMark(Uuid.random(), null, false)
+        assertEquals(MomentMenuEntry.Hide, entry(annas, mine = false, others = listOf(bens)))
+        assertEquals(MomentMenuEntry.Mark, entry(annas, mine = false, others = listOf(bens.copy(hidden = true))))
+        assertEquals(MomentMenuEntry.Mark, entry(annas, mine = false, others = emptyList()))
+    }
+
+    @Test
+    fun myOwnMarks_stillGetRemove_onSomeoneElsesPhoto() {
+        val annas = photos(anna)
+        val myMark = MyMark(Uuid.random(), null, setOf("chat_web0", "chat_web1"))
+        assertEquals(MomentMenuEntry.Remove, entry(annas, mine = false, others = listOf(OtherMark(Uuid.random(), null, false)), myMarks = listOf(myMark)))
+    }
+
+    @Test
+    fun aSharedMoment_isRemovedByItsSender_hiddenByAnyoneElse() {
+        assertEquals(MomentMenuEntry.Remove, entry(shared(null), mine = true, others = emptyList()))
+        assertEquals(MomentMenuEntry.Hide, entry(shared(anna), mine = false, others = emptyList()))
+        assertNull(entry(shared(anna).copy(isMomentHidden = true), mine = false, others = emptyList()))
+        assertNull(entry(shared(null, retracted = true), mine = true, others = emptyList()))
+        val annas = photos(anna)
+        assertNull(entry(mark(anna, annas), mine = true, others = emptyList()))
+        assertNull(entry(retraction(anna, annas), mine = true, others = emptyList()))
+    }
+
+    @Test
+    fun retractions_takeTheWholeMarkForTheSet_orTheItem() {
+        val whole = OtherMark(Uuid.random(), null, false)
+        val two = OtherMark(Uuid.random(), listOf("chat_web0", "chat_web1"), false)
+        val onlyOne = OtherMark(Uuid.random(), listOf("chat_web1"), false)
+        val elsewhere = OtherMark(Uuid.random(), listOf("chat_web0"), false)
+        assertEquals(
+            listOf(MomentRetraction(whole.id, null), MomentRetraction(two.id, null)),
+            planMomentRetractions(listOf(whole, two), null),
+        )
+        assertEquals(
+            listOf(MomentRetraction(whole.id, listOf("chat_web1")), MomentRetraction(two.id, listOf("chat_web1")), MomentRetraction(onlyOne.id, null)),
+            planMomentRetractions(listOf(whole, two, onlyOne, elsewhere), listOf("chat_web1")),
+        )
+    }
+
+    @Test
+    fun hiding_takesEachUnhiddenMarkNamingTheItem_whole() {
+        val whole = OtherMark(Uuid.random(), null, false)
+        val hidden = OtherMark(Uuid.random(), null, true)
+        val elsewhere = OtherMark(Uuid.random(), listOf("chat_web0"), false)
+        assertEquals(listOf(whole.id), planMomentHide(listOf(whole, hidden, elsewhere), listOf("chat_web1")))
+        assertEquals(listOf(whole.id, elsewhere.id), planMomentHide(listOf(whole, hidden, elsewhere), null))
+    }
+
+    @Test
+    fun aRetraction_isSentQuietly() = runTest {
+        ChatMessageSenderServiceTestFixture().use { fixture ->
+            val service = fixture.build(scope = this)
+            val conversationId = fixture.seedConversation(others = listOf("alice.test"))
+
+            service.sendMomentRetraction(MomentRetraction(Uuid.random(), listOf("chat_web0")), conversationId)
+
+            val row = fixture.drainOutboxInDependencyOrder().single { it.uploadType == DriveOutboxUploader.UploadNewFile }
+            val request = OdinSystemSerializer.deserialize<UploadFileRequest>(row.json.decodeToString())
+            assertEquals(false, request.transitOptions?.useAppNotification)
+            assertEquals(ChatProtocol.ChatMomentMessageDataType, request.metadata.appData.dataType)
+        }
+    }
+}

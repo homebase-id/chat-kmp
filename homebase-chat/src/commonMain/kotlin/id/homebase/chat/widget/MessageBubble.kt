@@ -75,7 +75,6 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.common.SecureByteArray
 import id.homebase.chat.contactcard.ContactCardDescriptor
-import id.homebase.chat.moments.MomentMenuEntry
 import id.homebase.chat.fileshare.FileShareDescriptor
 import id.homebase.chat.conversationlist.DecryptedFileKey
 import id.homebase.chat.conversationlist.MessageClusterPosition
@@ -346,7 +345,7 @@ fun SentMessageBubble(
                                 { popupMode = MessagePopupMode.None; copy(key) }
                             }
                         },
-                        momentMarked = momentEntry?.let { it == MomentMenuEntry.Remove },
+                        momentEntry = momentEntry,
                         onMoment = {
                             popupMode = MessagePopupMode.None
                             momentEntry?.let { momentActions?.onClick(it, menuImageKey) }
@@ -842,7 +841,7 @@ fun ReceivedMessageBubble(
                                 { popupMode = MessagePopupMode.None; copy(key) }
                             }
                         },
-                        momentMarked = momentEntry?.let { it == MomentMenuEntry.Remove },
+                        momentEntry = momentEntry,
                         onMoment = {
                             popupMode = MessagePopupMode.None
                             momentEntry?.let { momentActions?.onClick(it, menuImageKey) }

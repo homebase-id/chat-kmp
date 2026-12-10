@@ -1560,6 +1560,7 @@ class ConversationListViewModel(
             is ConversationListUiAction.OpenMoment -> Unit
             is ConversationListUiAction.MarkMoment -> momentMarkHandler.mark(action.message, action.payloadKeys)
             is ConversationListUiAction.RemoveMoment -> momentMarkHandler.unmark(action.message, action.payloadKeys)
+            is ConversationListUiAction.HideMoment -> momentMarkHandler.hide(action.message, action.payloadKeys)
 
             ConversationListUiAction.DismissEventDetailFromReply -> messageActionsHandler.handleDismissEventDetailFromReply()
 
@@ -2474,9 +2475,10 @@ class ConversationListViewModel(
     private fun isExcludedFromView(conversationId: Uuid, messageId: Uuid): Boolean {
         val message = chatMessageStream.messageInWindow(conversationId, messageId) ?: return false
         return message.isHiddenByExit(exitedAtFor(conversationId)) ||
-            message.isLeftOutMoment(developerPreferences.momentsInChatEnabled.value) {
-                chatMessageStream.messageInWindow(conversationId, it)
-            }
+            message.isLeftOutMoment(
+                momentsInChat = developerPreferences.momentsInChatEnabled.value,
+                loaded = { chatMessageStream.messageInWindow(conversationId, it) },
+            )
     }
 
     private fun logJumpTargetLookup(

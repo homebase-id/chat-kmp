@@ -1,6 +1,7 @@
 package id.homebase.chat.conversationlist
 
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.MomentDescriptor
@@ -187,5 +188,51 @@ class MessageListRowsTest {
         assertTrue(gone.isLeftOutMoment(momentsInChat = true, loaded::get))
         assertFalse(gone.isLeftOutMoment(momentsInChat = false, loaded::get))
         assertFalse(moment(anna).isLeftOutMoment(momentsInChat = true, loaded::get))
+    }
+
+    private fun photoMessage(author: OdinId?) = message(author).copy(
+        payloads = kotlinx.collections.immutable.persistentListOf(
+            PayloadDescriptor(key = "chat_web0", contentType = "image/jpeg"),
+            PayloadDescriptor(key = "chat_web1", contentType = "image/jpeg"),
+        ),
+    )
+
+    private fun sharedPhoto(author: OdinId?, retracted: Boolean? = null) = message(
+        author, MessageContent.Moment(MomentDescriptor.shared("Temple", emptyMap()).copy(retracted = retracted)),
+    ).copy(payloads = kotlinx.collections.immutable.persistentListOf(PayloadDescriptor(key = "chat_web0", contentType = "image/jpeg")))
+
+    @Test
+    fun aRetractedSharedMoment_isAMessageRow_withTheFlagOnOrOff() {
+        val retracted = sharedPhoto(anna, retracted = true)
+        assertEquals(listOf(MessageListContentModel.Message(retracted)), rows(listOf(retracted)))
+        assertEquals(listOf(MessageListContentModel.Message(retracted)), rows(listOf(retracted), momentsInChat = false))
+    }
+
+    @Test
+    fun aSharedMomentIHid_orItsSenderRetracted_isAMessageRowShownAsRetracted() {
+        val hidden = sharedPhoto(anna).copy(isMomentHidden = true)
+        val row = rows(listOf(hidden)).single() as MessageListContentModel.Message
+        assertTrue((row.message.messageContent as MessageContent.Moment).descriptor!!.isRetractedShare)
+
+        val annas = sharedPhoto(anna)
+        val byAnna = message(anna, MessageContent.Moment(MomentDescriptor.retracting(annas.id, null)))
+        assertEquals(listOf(annas.id), rows(listOf(annas, byAnna)).map { (it as MessageListContentModel.Message).message.id })
+        val byBen = message(ben, MessageContent.Moment(MomentDescriptor.retracting(annas.id, null)))
+        assertTrue(rows(listOf(annas, byBen)).single() is MessageListContentModel.Moment)
+    }
+
+    @Test
+    fun aRetraction_neverShows_andAMarkTheOwnerRetractedOrIHid_dropsOut() {
+        val photo = photoMessage(anna)
+        val bensMark = message(ben, MessageContent.Moment(MomentDescriptor(target = photo.id)))
+        val retraction = message(anna, MessageContent.Moment(MomentDescriptor.retracting(bensMark.id, null)))
+        assertEquals(listOf(photo.id), rows(listOf(photo, bensMark, retraction)).map { (it as MessageListContentModel.Message).message.id })
+        assertEquals(listOf(photo.id), rows(listOf(photo, bensMark.copy(isMomentHidden = true))).map { (it as MessageListContentModel.Message).message.id })
+
+        val partly = message(anna, MessageContent.Moment(MomentDescriptor.retracting(bensMark.id, listOf("chat_web0"))))
+        assertTrue(rows(listOf(photo, bensMark, partly)).any { it is MessageListContentModel.Moment })
+        val notTheOwner = message(ben, MessageContent.Moment(MomentDescriptor.retracting(bensMark.id, null)))
+        assertTrue(rows(listOf(photo, bensMark, notTheOwner)).any { it is MessageListContentModel.Moment })
+        assertTrue(retraction.isLeftOutMoment(momentsInChat = true, loaded = { null }))
     }
 }
