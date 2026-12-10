@@ -74,9 +74,7 @@ internal fun CardStyleRow(
     onCustom: () -> Unit = {},
 ) {
     val matched = remember(styles, overrides) { styles.firstOrNull { it.matches(overrides) } }
-    // Always offered: on a preset it shows that preset's colours, as the starting point for the owner's own.
-    val customTile = custom ?: (matched ?: styles.first()).copy(id = CUSTOM_STYLE_ID, preset = null)
-    val tiles = listOf(customTile) + styles
+    val tiles = listOf(custom ?: customTile(overrides, design)) + styles
     val selectedId = if (custom != null) CUSTOM_STYLE_ID else matched?.id
     val labels = tiles.map { stringResource(styleLabel(it, design)) }
     val labelStyle = MaterialTheme.typography.labelMedium

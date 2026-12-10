@@ -177,7 +177,7 @@ object CardDesignSpecs {
         override ?: of(design)?.defaults?.get(option)
 
     /** [design]'s own scheme on [ground], or null for the preset's colours or a ground the design doesn't offer. */
-    fun schemeFor(design: String, ground: String?): CardColourScheme? =
+    private fun schemeFor(design: String, ground: String?): CardColourScheme? =
         of(design)?.schemes?.firstOrNull { it.ground.equals(ground, ignoreCase = true) }
 
     /** The accents on offer under [ground]; with no scheme picked, the preset's own accents, else the design's first scheme's. */
@@ -195,9 +195,9 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
     fun has(option: CardOption) = option in spec.options
     val shape = portraits?.firstOrNull()?.shape?.takeIf { has(CardOption.PORTRAIT_SHAPE) }
     val size = portraits?.firstOrNull()?.size?.takeIf { has(CardOption.PORTRAIT_SIZE) }
-    // A scheme only travels as one of this design's, so another design's ink never lands on a ground it wasn't checked against; the owner's own colours travel whole.
+    // A scheme only travels as one of this design's, so another design's ink never lands on a ground it wasn't checked against.
     val colours = palette?.takeIf { has(CardOption.COLOURS) }?.let { p ->
-        p.scheme()?.let { scheme -> scheme.takeIf { it in spec.schemes }?.applyTo(null) }
+        p.scheme()?.takeIf { it in spec.schemes }?.applyTo(null)
             ?: p.customColours()?.takeIf { design != CardDesign.POSTER || posterTakes(it.ground!!) }
     }
     val accent = palette?.accent?.takeIf { has(CardOption.ACCENT) }

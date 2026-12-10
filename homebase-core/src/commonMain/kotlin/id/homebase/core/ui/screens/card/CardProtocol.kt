@@ -43,13 +43,7 @@ object CardDesign {
             DOSSIER -> "#22262E"
             else -> "#FFFFFF"
         },
-        surfaceInk = when (design) {
-            POSTER -> "#F4F0EA"
-            COLLAGE -> "#3A2E22"
-            DOSSIER -> "#E9ECF1"
-            LINKS -> "#1B1F24"
-            else -> "#16304F"
-        },
+        surfaceInk = if (design in all && design != BOARD) argbToHex(inkArgb(design)) else "#16304F",
     )
 }
 

@@ -76,11 +76,9 @@ private fun CardPalette.with(target: ColourTarget, hex: String): CardPalette = w
     ColourTarget.SURFACE_INK -> copy(surfaceInk = hex)
 }
 
-private val HEX_INPUT = Regex("^#?[0-9a-fA-F]{6}$")
-
 private fun ratioText(ratio: Double): String = ((ratio * 10).roundToInt() / 10.0).toString()
 
-/** Free colours for the card: pick what to colour, then a swatch or a hex value. Low contrast warns and offers a fix, but is allowed. */
+// Low contrast warns and offers a fix, but is allowed.
 @Composable
 internal fun CardColourSheet(
     design: String,
@@ -166,14 +164,16 @@ private fun TargetRow(label: String, hex: String, selected: Boolean, index: Int,
 
 @Composable
 private fun HexField(value: String, onHex: (String) -> Unit) {
-    // Re-read when the colour changes elsewhere (a swatch, the fix, Poster's darkening), kept while a value is half typed.
+    // Keyed on value so a change from elsewhere resets it.
     var text by remember(value) { mutableStateOf(value) }
-    val valid = HEX_INPUT.matches(text)
+    val hex = "#" + text.removePrefix("#").uppercase()
+    val valid = CardOverrides.HEX_COLOUR.matches(hex)
     OutlinedTextField(
         value = text,
         onValueChange = { typed ->
             text = typed.trim()
-            if (HEX_INPUT.matches(text)) onHex("#" + text.removePrefix("#").uppercase())
+            val typedHex = "#" + text.removePrefix("#").uppercase()
+            if (CardOverrides.HEX_COLOUR.matches(typedHex)) onHex(typedHex)
         },
         label = { Text(stringResource(MR.string.profile_card_colours_hex)) },
         supportingText = if (valid) null else ({ Text(stringResource(MR.string.profile_card_colours_hex_invalid)) }),

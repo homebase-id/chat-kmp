@@ -67,7 +67,7 @@ data class CardOverrides(
         // The web's colour(): anything but #RRGGBB is dropped, and the app's hexToArgb would throw on it.
         private fun JsonObject.colour(key: String): String? = strictString(key)?.takeIf { HEX_COLOUR.matches(it) }
 
-        private val HEX_COLOUR = Regex("^#[0-9a-fA-F]{6}$")
+        internal val HEX_COLOUR = Regex("^#[0-9a-fA-F]{6}$")
 
         private fun <T> JsonObject.field(key: String, read: (JsonObject) -> T): T? =
             (this[key] as? JsonObject)?.let(read)
