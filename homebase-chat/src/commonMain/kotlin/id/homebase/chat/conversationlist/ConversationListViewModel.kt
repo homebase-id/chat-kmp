@@ -117,7 +117,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 import kotlin.time.TimeSource
 import kotlin.time.Clock
@@ -197,6 +196,7 @@ class ConversationListViewModel(
     private val optionalDriveActivation: id.homebase.core.sync.OptionalDriveActivation? = null,
     private val albumSaver: id.homebase.core.util.AlbumSaver,
     private val vaultFileSaver: id.homebase.core.vault.VaultFileSaver? = null,
+    private val developerPreferences: id.homebase.core.settings.DeveloperPreferences,
 ) : ViewModel() {
 
     companion object {
@@ -298,7 +298,7 @@ class ConversationListViewModel(
     private val jumpCoordinator = MessageJumpCoordinator(
         messagesUiState = _messagesUiState,
         isMessageInWindow = chatMessageStream::isMessageInWindow,
-        isExcludedFromView = ::isMessageHiddenByExit,
+        isExcludedFromView = ::isExcludedFromView,
         loadAroundMessage = chatMessageStream::loadConversationAroundMessage,
         reportUnavailable = ::reportJumpTargetUnavailable,
         reportExcluded = ::reportJumpTargetExcluded,
@@ -1521,6 +1521,7 @@ class ConversationListViewModel(
             }
 
             is ConversationListUiAction.OpenReplyTarget -> messageActionsHandler.handleOpenReplyTarget(action)
+            is ConversationListUiAction.OpenMoment -> Unit
 
             ConversationListUiAction.DismissEventDetailFromReply -> messageActionsHandler.handleDismissEventDetailFromReply()
 
@@ -2161,12 +2162,6 @@ class ConversationListViewModel(
                                 // Replies to a loaded agent card show on the card, so they neither take a row nor split the agent's cluster.
                                 val (messages, folded) = foldAgentUiReplies(windowMessages.filterNot { it.isHiddenByExit(exitedAt) })
                                 agentUiReplies = folded
-                                val timezone = TimeZone.currentSystemDefault()
-                                val groupedMessages =
-                                    messages.sortedBy { it.userDate }.groupBy { message ->
-                                        val date = message.userDate.toLocalDateTime(timezone).date
-                                        date
-                                    }
                                 // Top of the list: spinner while older messages page in,
                                 // Header (avatar + group title) only once we've reached the
                                 // start of the conversation. Otherwise the Header would sit
@@ -2183,29 +2178,14 @@ class ConversationListViewModel(
                                     models.add(MessageListContentModel.Header)
                                 }
 
-                                var systemIndex = 0
-                                models.addAll(groupedMessages.flatMap { (date, messages) ->
-                                    val sectionHeader = listOf(MessageListContentModel.Section(date))
-                                    val items = messages.map { msg ->
-                                        if (msg.isStatusMessage)
-                                            MessageListContentModel.System(
-                                                msg.content,
-                                                msg.userDate,
-                                                systemIndex++
-                                            )
-                                        else
-                                            MessageListContentModel.Message(msg)
-                                    }
-                                    val messageItems = items.filterIsInstance<MessageListContentModel.Message>()
-                                    val clustered = computeClusterPositions(messageItems)
-                                    val clusteredMap = clustered.associateBy { it.message.id }
-                                    sectionHeader + items.map { item ->
-                                        if (item is MessageListContentModel.Message)
-                                            clusteredMap[item.message.id] ?: item
-                                        else
-                                            item
-                                    }
-                                })
+                                models.addAll(
+                                    messageListRows(
+                                        messages = messages,
+                                        momentsInChat = developerPreferences.momentsInChatEnabled.value,
+                                        self = credentialsManager.getActiveDomain(),
+                                        timezone = TimeZone.currentSystemDefault(),
+                                    )
+                                )
                                 if (window.hasNewerMessages) {
                                     models.add(MessageListContentModel.LoadingNewer)
                                 }
@@ -2431,17 +2411,20 @@ class ConversationListViewModel(
         sendEvent(ShowInfoMessage(MR.string.conversation_jump_message_unavailable))
     }
 
-    /**
-     * The target is on disk and in the window but sits past the exit cutoff, so
-     * no window can ever satisfy the jump. Distinct copy from
-     * [reportJumpTargetUnavailable]: the message is not gone.
-     */
+    /** In the window but never rendered (past the exit cutoff, or a moment left out), so no window satisfies the jump. */
     private fun reportJumpTargetExcluded(conversationId: Uuid, messageId: Uuid) {
         Logger.w(tag = TAG) {
             "jump-to-message target excluded id=$conversationId message=$messageId — " +
-                "newer than exitedAt, not rendered in this conversation"
+                "past exitedAt or a moment left out of the list"
         }
-        sendEvent(ShowInfoMessage(MR.string.conversation_jump_message_after_exit))
+        val afterExit = chatMessageStream.messageInWindow(conversationId, messageId)
+            ?.isHiddenByExit(exitedAtFor(conversationId)) == true
+        sendEvent(
+            ShowInfoMessage(
+                if (afterExit) MR.string.conversation_jump_message_after_exit
+                else MR.string.conversation_jump_message_unavailable,
+            ),
+        )
     }
 
     private fun exitedAtFor(conversationId: Uuid): Instant? =
@@ -2449,10 +2432,12 @@ class ConversationListViewModel(
             .find { it.conversation.id == conversationId }
             ?.conversation?.exitedAt
 
-    private fun isMessageHiddenByExit(conversationId: Uuid, messageId: Uuid): Boolean {
-        val exitedAt = exitedAtFor(conversationId) ?: return false
-        return chatMessageStream.messageInWindow(conversationId, messageId)
-            ?.isHiddenByExit(exitedAt) == true
+    private fun isExcludedFromView(conversationId: Uuid, messageId: Uuid): Boolean {
+        val message = chatMessageStream.messageInWindow(conversationId, messageId) ?: return false
+        return message.isHiddenByExit(exitedAtFor(conversationId)) ||
+            message.isLeftOutMoment(developerPreferences.momentsInChatEnabled.value) {
+                chatMessageStream.messageInWindow(conversationId, it)
+            }
     }
 
     private fun logJumpTargetLookup(

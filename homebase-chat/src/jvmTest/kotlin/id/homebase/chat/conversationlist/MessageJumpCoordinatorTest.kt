@@ -136,6 +136,20 @@ class MessageJumpCoordinatorTest {
     }
 
     @Test
+    fun aMomentTarget_landsOnItsStatusLine() = runTest {
+        val target = Uuid.random()
+        val line = MessageListContentModel.Moment(listOf(Uuid.random(), target), alice, "Alice", false, baseTime)
+        val state = stateWith(listOf(message(Uuid.random())))
+        val harness = Harness(windowIds = emptyList(), onDisk = setOf(target))
+        val coordinator = harness.coordinator(state)
+
+        coordinator.jumpToMessage(conversationId, target)
+
+        assertEquals(JumpTargetResolution.Landed(1), coordinator.resolvePendingJump(listOf(message(Uuid.random()), line)))
+        assertNull(coordinator.pendingTarget)
+    }
+
+    @Test
     fun outOfWindowTarget_staysArmedUntilTheTargetLands() = runTest {
         val target = Uuid.random()
         val state = stateWith(listOf(message(Uuid.random())))

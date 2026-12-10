@@ -102,6 +102,9 @@ object ChatProtocol {
     /** A person's action on an [ChatAgentUiMessageDataType] card, sent back to the agent. See AGENT_UI.md. */
     const val ChatAgentUiActionMessageDataType = 220
 
+    /** A moment: photos shared as one, or a pointer to an earlier message's. See [id.homebase.chat.moments.MomentDescriptor]. */
+    const val ChatMomentMessageDataType = 221
+
     const val MessageFileType = 7878
 
     /** Derives a deterministic uniqueId for the admin file from a conversationId. */

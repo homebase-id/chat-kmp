@@ -288,4 +288,12 @@
         <item quantity="one">%2$s is synced with your computers and was deleted with things in it, so it stays in Recently deleted. Restore it, stop syncing it in Homebase Drive on each computer and delete what's in it. Once it's empty, you can delete it for good.</item>
         <item quantity="other">%2$s are synced with your computers and were deleted with things in them, so they stay in Recently deleted. Restore them, stop syncing them in Homebase Drive on each computer and delete what's in them. Once they're empty, you can delete them for good.</item>
     </plurals>
+    <plurals name="chat_moment_shared">
+        <item quantity="one">%1$s shared a moment</item>
+        <item quantity="other">%1$s shared %2$d moments</item>
+    </plurals>
+    <plurals name="chat_moment_shared_you">
+        <item quantity="one">You shared a moment</item>
+        <item quantity="other">You shared %1$d moments</item>
+    </plurals>
 </resources>

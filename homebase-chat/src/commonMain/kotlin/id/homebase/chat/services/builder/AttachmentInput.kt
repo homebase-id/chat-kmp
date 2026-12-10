@@ -1,5 +1,7 @@
 package id.homebase.chat.services.builder
 
+import id.homebase.api.video.VideoCompressionService
+
 // UI-safe attachment input (no keys, no crypto, no thumbnails)
 data class AttachmentInput(
     val filePath: String,
@@ -23,3 +25,6 @@ data class AttachmentInput(
      */
     val forceSticker: Boolean = false,
 )
+
+fun AttachmentInput.isPhotoOrVideo(): Boolean =
+    !forceSticker && (contentType.startsWith("image/") || VideoCompressionService.canRead(contentType))

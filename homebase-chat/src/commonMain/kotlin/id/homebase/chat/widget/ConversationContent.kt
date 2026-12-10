@@ -1138,6 +1138,7 @@ fun ConversationContent(
                                         is PendingOutgoingMessage -> "pending"
                                         is MessageListContentModel.Section -> "section"
                                         is MessageListContentModel.System -> "system"
+                                        is MessageListContentModel.Moment -> "moment"
                                         is MessageListContentModel.Header -> "header"
                                         is MessageListContentModel.UnreadSeparator -> "unread-separator"
                                         // Both spinner rows render the same composable.
@@ -1204,6 +1205,17 @@ fun ConversationContent(
                                             modifier = if (animationsEnabled) Modifier.animateItem() else Modifier
                                         ) {
                                             MessagesSystemMessage(text = item.text)
+                                        }
+                                    }
+
+                                    is MessageListContentModel.Moment -> {
+                                        Box(
+                                            modifier = if (animationsEnabled) Modifier.animateItem() else Modifier
+                                        ) {
+                                            MomentStatusLine(
+                                                line = item,
+                                                onClick = { onUiAction(ConversationListUiAction.OpenMoment(item.messageIds.last())) },
+                                            )
                                         }
                                     }
 
