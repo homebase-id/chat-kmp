@@ -59,6 +59,27 @@ class AppSessionTest {
     }
 
     @Test
+    fun aSignInKeepsEachAppsAnswerInItsOwnSession() = runTest {
+        val location = session()
+        val filesync = AppSession("filesync").also { it.store = memory }
+        filesync.save(result.copy(clientAuthToken = "old"))
+
+        keepAlsoApps(
+            listOf(filesync, location),
+            listOf(
+                AppAuthResult("LOCATION", result = result),
+                AppAuthResult("filesync", error = YouAuthAppError.REVOKED),
+                AppAuthResult("not-asked", result = result),
+            ),
+        )
+
+        assertTrue(location.signedIn.value)
+        assertFalse(filesync.signedIn.value)
+        assertEquals(YouAuthAppError.REVOKED, filesync.refused.value)
+        assertEquals(setOf("app_session_location"), stored.keys)
+    }
+
+    @Test
     fun signingOutForgetsIt() = runTest {
         val session = session()
         session.save(result)

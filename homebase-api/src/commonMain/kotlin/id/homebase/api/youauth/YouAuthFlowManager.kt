@@ -412,7 +412,7 @@ class YouAuthFlowManager(
 
             ShareAuthBridge.setAuthenticated(true, result.identity.domainName)
             NotificationExtensionStore.publishCredentials(apiCredentials)
-            result.apps?.let { saveAlsoApps(it) }
+            result.apps?.let { keepAlsoApps(alsoApps, it) }
             Logger.i(tag = TAG) { "Authentication completed successfully for ${result.identity}" }
             replaced?.let { _replacedSignIns.tryEmit(it) }
         } catch (e: Exception) {
@@ -527,20 +527,6 @@ class YouAuthFlowManager(
     }
 
 
-    // Each app's answer is its own: one app's error leaves this sign-in and the others as they are.
-    private suspend fun saveAlsoApps(answers: List<AppAuthResult>) {
-        answers.forEach { answer ->
-            val session = alsoApps.firstOrNull { it.clientId.equals(answer.clientId, ignoreCase = true) } ?: return@forEach
-            try {
-                answer.result?.let { session.save(it) } ?: session.refuse(answer.error ?: YouAuthAppError.SERVER_ERROR)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.e(throwable = e, tag = TAG) { "${answer.clientId}'s sign-in wasn't kept" }
-            }
-        }
-    }
-
     /** Check if authentication is in progress. */
     val isAuthenticating: Boolean
         get() = _authState.value == YouAuthState.Authenticating
@@ -596,6 +582,20 @@ internal suspend fun stepOrLog(name: String, step: suspend () -> Unit) {
         throw e
     } catch (e: Exception) {
         Logger.e(throwable = e, tag = "YouAuth") { "Logout step '$name' failed — continuing" }
+    }
+}
+
+// Each app's answer is its own: one app's error leaves the sign-in and the other apps as they are.
+internal suspend fun keepAlsoApps(sessions: List<AppSession>, answers: List<AppAuthResult>) {
+    answers.forEach { answer ->
+        val session = sessions.firstOrNull { it.clientId.equals(answer.clientId, ignoreCase = true) } ?: return@forEach
+        try {
+            answer.result?.let { session.save(it) } ?: session.refuse(answer.error ?: YouAuthAppError.SERVER_ERROR)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(throwable = e, tag = "YouAuth") { "${answer.clientId}'s sign-in wasn't kept" }
+        }
     }
 }
 
