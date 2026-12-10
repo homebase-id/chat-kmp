@@ -1610,6 +1610,7 @@ class ConversationListViewModel(
             is ConversationListUiAction.ToggleReaction -> messageActionsHandler.handleToggleReaction(action)
 
             is ConversationListUiAction.SendFile -> messageActionsHandler.handleSendFile(action)
+            is ConversationListUiAction.ShareMoment -> messageActionsHandler.handleShareMoment(action)
 
             is ConversationListUiAction.AttachPlatformFile -> attachmentHandler.handleAttachPlatformFile(action)
 

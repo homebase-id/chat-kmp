@@ -91,6 +91,14 @@ sealed interface ConversationListUiAction {
         val viewOnce: Boolean = false,
     ) : ConversationListUiAction
 
+    /** The editor's set shared as one moment at [quality], this send's own. */
+    data class ShareMoment(
+        val conversationId: Uuid,
+        val description: String,
+        val attachments: List<AttachmentPendingFile>,
+        val quality: SendQuality,
+    ) : ConversationListUiAction
+
     data class AttachGalleryItem(
         val conversationId: Uuid,
         val files: List<GalleryImage>,

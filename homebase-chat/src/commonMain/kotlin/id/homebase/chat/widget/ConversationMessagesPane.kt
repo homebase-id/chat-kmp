@@ -278,6 +278,7 @@ internal fun ConversationMessagesPane(
                                 textFieldState = textFieldState,
                                 launchers = launchers,
                                 revealed = transition.currentState == EnterExitState.Visible,
+                                momentsInChat = uiState.momentsInChat,
                                 onUiAction = onUiAction,
                             )
                         }

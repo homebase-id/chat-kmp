@@ -56,6 +56,7 @@ suspend fun ChatMessageSenderService.markMoment(
     target: MessageUiModel,
     payloadKeys: List<String>? = null,
     sentAt: UnixTimeUtc = UnixTimeUtc.now(),
+    description: String? = null,
 ): SendMessageResult {
     val media = target.momentMedia().map { it.key }
     require(media.isNotEmpty()) { "the target has no photos or videos" }
@@ -65,7 +66,7 @@ suspend fun ChatMessageSenderService.markMoment(
     return sendNewTypedMessage(
         messageUniqueId = messageId,
         conversationId = target.conversationId,
-        content = MessageContent.Moment(MomentDescriptor.marking(target, payloadKeys)),
+        content = MessageContent.Moment(MomentDescriptor.marking(target, payloadKeys, description)),
         previousMessageUniqueId = null,
         userDate = sentAt,
     )

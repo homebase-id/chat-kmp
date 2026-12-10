@@ -24,6 +24,8 @@ import id.homebase.api.video.toVideoQuality
 import co.touchlab.kermit.Logger
 import kotlin.coroutines.cancellation.CancellationException
 import id.homebase.api.coroutines.cpuDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -98,14 +100,7 @@ object UserUploadBuilder {
     ): PayloadBundle = coroutineScope {
         val keys = sources.indices.map(payloadKey)
         val contentTypes = sources.map { contentTypeOf(it, options, fileOps) }
-        val cpu = cpuDispatcher()
-        // A pick of many long videos would otherwise export and hash them all at once.
-        val hashing = Semaphore(2)
-        val hashes = sources.indices.map { i ->
-            if (options.sourceHashes && takesSourceHash(sources[i], contentTypes[i], fileOps, canReadVideo)) {
-                async(cpu) { hashing.withPermit { sourceHash(sources[i].path, fileOps) } }
-            } else null
-        }
+        val hashes = if (options.sourceHashes) startSourceHashes(sources, contentTypes, fileOps, canReadVideo) else sources.map { null }
         val built = sources.mapIndexed { index, source ->
             buildOne(source, contentTypes[index], index, keys[index], options, fileOps, pdfPageRenderer, canReadVideo)
         }
@@ -115,6 +110,33 @@ object UserUploadBuilder {
             previewThumbs = built.mapNotNull { it.thumbs?.preview },
             sourceHashes = keys.zip(hashes).mapNotNull { (key, hash) -> hash?.await()?.let { key to it } }.toMap(),
         )
+    }
+
+    /** Each source's hash as [build] would give it with [UploadOptions.sourceHashes], or null; nothing is built. */
+    suspend fun sourceHashes(
+        sources: List<UploadSource>,
+        options: UploadOptions,
+        fileOps: FileOperationsProvider,
+        canReadVideo: (contentType: String) -> Boolean = VideoCompressionService::canRead,
+    ): List<Uuid?> = coroutineScope {
+        val contentTypes = sources.map { contentTypeOf(it, options, fileOps) }
+        startSourceHashes(sources, contentTypes, fileOps, canReadVideo).map { it?.await() }
+    }
+
+    private suspend fun CoroutineScope.startSourceHashes(
+        sources: List<UploadSource>,
+        contentTypes: List<String>,
+        fileOps: FileOperationsProvider,
+        canReadVideo: (contentType: String) -> Boolean,
+    ): List<Deferred<Uuid?>?> {
+        val cpu = cpuDispatcher()
+        // A pick of many long videos would otherwise export and hash them all at once.
+        val hashing = Semaphore(2)
+        return sources.indices.map { i ->
+            if (takesSourceHash(sources[i], contentTypes[i], fileOps, canReadVideo)) {
+                async(cpu) { hashing.withPermit { sourceHash(sources[i].path, fileOps) } }
+            } else null
+        }
     }
 
     // The bytes decide an untyped file's type with the current format only; a library image's decode names its own.

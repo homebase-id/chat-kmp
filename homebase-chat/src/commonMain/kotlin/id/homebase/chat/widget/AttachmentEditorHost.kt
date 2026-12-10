@@ -32,6 +32,7 @@ import id.homebase.chat.conversationlist.ConversationListUiAction.SaveFile
 import id.homebase.chat.conversationlist.ConversationListUiAction.UnAttachFile
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.conversationlist.isChatListCapture
+import id.homebase.chat.moments.MomentToggle
 import id.homebase.chat.viewonce.ViewOnceIntroSheet
 import id.homebase.chat.viewonce.ViewOnceToast
 import id.homebase.chat.viewonce.rememberViewOnceComposerState
@@ -54,12 +55,17 @@ internal fun AttachmentEditorHost(
     onContentShown: () -> Unit,
     onUiAction: (ConversationListUiAction) -> Unit,
     onSend: (caption: String, viewOnce: Boolean) -> Unit,
+    // Null: no Moment chip.
+    onShareMoment: ((caption: String, quality: SendQuality) -> Unit)? = null,
 ) {
     var captionEmojiPickerOpen by remember { mutableStateOf(false) }
     val viewOnceState = rememberViewOnceComposerState()
     val viewOnceEligible = isViewOnceEligible(data.attachments)
     LaunchedEffect(viewOnceEligible) { viewOnceState.onEligibilityChanged(viewOnceEligible) }
     val viewOnce = viewOnceState.requested && viewOnceEligible
+    val momentOffered = onShareMoment != null && !viewOnce && isMomentEligible(data.attachments)
+    var momentToggle by remember(momentOffered) { mutableStateOf(MomentToggle()) }
+    val moment = momentOffered && momentToggle.on
     val viewOnceIsVideo = data.attachments.singleOrNull() is AttachmentPendingFile.FileVideo
     MediaAttachmentEditor(
         attachments = data.attachments,
@@ -68,8 +74,13 @@ internal fun AttachmentEditorHost(
         onContentShown = onContentShown,
         onPageChanged = onPageChanged,
         onSaveFile = { onUiAction(SaveFile(it)) },
-        sendQuality = sendQuality,
-        onSetSendQuality = { onUiAction(ConversationListUiAction.SetSendQuality(it)) },
+        sendQuality = momentToggle.qualityFor(sendQuality),
+        onSetSendQuality = {
+            if (moment) momentToggle = momentToggle.withQuality(it)
+            else onUiAction(ConversationListUiAction.SetSendQuality(it))
+        },
+        momentChecked = if (momentOffered) moment else null,
+        onMomentToggle = { momentToggle = momentToggle.toggled(sendQuality) },
         centerImageInPage = true,
         addMoreEnabled = !viewOnce,
         onAddFile = onAddFile,
@@ -134,10 +145,12 @@ internal fun AttachmentEditorHost(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                 state = textFieldState,
                 onSendMessage = {
-                    onSend(textFieldState.toMessageMarkdown(), viewOnce)
+                    val caption = textFieldState.toMessageMarkdown()
+                    if (moment) onShareMoment?.invoke(caption, momentToggle.qualityFor(sendQuality))
+                    else onSend(caption, viewOnce)
                 },
-                viewOnceToggle = remember(data.attachments, viewOnce, viewOnceState, viewOnceIsVideo, viewOnceEligible) {
-                    viewOnceToggleFor(data.attachments, viewOnce) {
+                viewOnceToggle = remember(data.attachments, viewOnce, viewOnceState, viewOnceIsVideo, viewOnceEligible, moment) {
+                    if (moment) null else viewOnceToggleFor(data.attachments, viewOnce) {
                         viewOnceState.toggle(viewOnceIsVideo, viewOnceEligible)
                     }
                 },

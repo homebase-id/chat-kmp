@@ -1069,6 +1069,7 @@ fun ConversationListUi(
                                 textFieldState = messageInputTextFieldState,
                                 launchers = launchers,
                                 revealed = transition.currentState == EnterExitState.Visible,
+                                momentsInChat = messagesUiState.momentsInChat,
                                 onUiAction = onUiAction,
                             )
                         }
