@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -132,10 +131,8 @@ class ChatRecipients(
     private val connectionService: ConnectionService,
     private val connectionRequestService: ConnectionRequestService,
 ) {
-    private val enricher = ConversationEnricher()
-
     /**
-     * Rebuilt as chats, contacts and connection status arrive, from the first ready chat list on; null when there
+     * Rebuilt as chats, contacts and connection status arrive, without waiting for the chats' sync; null when there
      * is no session to list them for.
      */
     fun groups(order: RecipientOrder): Flow<List<RecipientGroupModel>?> = flow {
@@ -144,22 +141,28 @@ class ChatRecipients(
         connectionService.start()
         connectionRequestService.start()
         emitAll(
-            combine(
-                conversationStream.conversations,
+            recipientGroupsOf(
+                conversationStream.conversations.map { it.items },
                 contactService.contacts,
                 connectionStatus(connectionService, connectionRequestService),
-                ownerSessionRepository.user,
-                credentialsManager.credentialsFlow,
-            ) { conversations, contacts, status, user, credentials ->
-                val session = synthesizeOwnerSession(user, credentials) ?: return@combine Listed(null)
-                if (!conversations.dataReady) return@combine null
-                val byId = contacts.associateBy { it.odinId }
-                Listed(recipientGroups(conversations.items.sendable(), contacts, order) { enricher.enrich(it, byId, session, status) })
-            }.filterNotNull().map { it.groups }.flowOn(Dispatchers.Default),
+                combine(ownerSessionRepository.user, credentialsManager.credentialsFlow, ::synthesizeOwnerSession),
+                order,
+            ).flowOn(Dispatchers.Default),
         )
     }
+}
 
-    private class Listed(val groups: List<RecipientGroupModel>?)
+internal fun recipientGroupsOf(
+    conversations: Flow<List<ConversationUiModel>>,
+    contacts: Flow<List<ContactUiModel>>,
+    status: Flow<ConnectionStatusContext>,
+    session: Flow<OwnerSession?>,
+    order: RecipientOrder,
+    enricher: ConversationEnricher = ConversationEnricher(),
+): Flow<List<RecipientGroupModel>?> = combine(conversations, contacts, status, session) { chats, contacts, status, session ->
+    if (session == null) return@combine null
+    val byId = contacts.associateBy { it.odinId }
+    recipientGroups(chats.sendable(), contacts, order) { enricher.enrich(it, byId, session, status) }
 }
 
 /** Chats a message can go to, newest first: not one the user has left or been removed from. */

@@ -15,6 +15,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.lifecycle.ViewModelStore
+import id.homebase.api.client.auth.OwnerSession
+import id.homebase.chat.conversationlist.ConnectionStatusContext
+import id.homebase.chat.conversationlist.recipientGroupsOf
 import kotlinx.coroutines.CancellationException
 import id.homebase.api.client.FailureKind
 import id.homebase.api.file.SourceUnavailableException
@@ -185,16 +191,15 @@ class MomentShareViewModelTest {
         assertTrue(viewModel.uiState.value!!.signedOut)
     }
 
-    @Test
-    fun anOutcomeAfterTheSheetIsGoneGoesToTheAppsSnackbar() = runTest(UnconfinedTestDispatcher()) {
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+    private suspend fun kotlinx.coroutines.test.TestScope.outcomeAfterTheSheetIsGone(fail: Exception?): List<MomentShareEvent> {
+        val gate = CompletableDeferred<Unit>()
         val viewModel = MomentShareViewModel(
             enabled = MutableStateFlow(true),
             recipients = flowOf(listOf(RecipientGroupModel(RecipientType.Contacts, listOf(anna)))),
-            send = { _, _, _ -> gate.await(); throw MomentSourceGone() },
+            send = { _, _, _ -> gate.await(); fail?.let { throw it } },
             scope = backgroundScope,
         )
-        val store = androidx.lifecycle.ViewModelStore().apply { put("share", viewModel) }
+        val store = ViewModelStore().apply { put("share", viewModel) }
         viewModel.open(MomentPicks(listOf("image/jpeg")) { files })
         viewModel.choose(anna)
         viewModel.share("")
@@ -202,7 +207,37 @@ class MomentShareViewModelTest {
         store.clear()
         gate.complete(Unit)
 
-        assertEquals(MomentShareEvent.SourceGone, OutlivedMomentShares.outcomes.first())
+        return buildList {
+            while (true) add(withTimeoutOrNull(1_000) { OutlivedMomentShares.outcomes.first() } ?: break)
+        }
+    }
+
+    @Test
+    fun aSuccessAfterTheSheetIsGoneShowsOnlyTheSuccessOnTheAppsSnackbar() = runTest(UnconfinedTestDispatcher()) {
+        assertEquals(listOf<MomentShareEvent>(MomentShareEvent.Shared(anna)), outcomeAfterTheSheetIsGone(fail = null))
+    }
+
+    @Test
+    fun aFailureAfterTheSheetIsGoneShowsOnceOnTheAppsSnackbar() = runTest(UnconfinedTestDispatcher()) {
+        assertEquals(listOf<MomentShareEvent>(MomentShareEvent.SourceGone), outcomeAfterTheSheetIsGone(fail = MomentSourceGone()))
+    }
+
+    @Test
+    fun aUserWithNoChatsYetGetsPastTheSpinnerWithContactsAndChatsFillIn() = runTest(UnconfinedTestDispatcher()) {
+        val chats = MutableStateFlow(emptyList<id.homebase.chat.data.ConversationUiModel>())
+        val session = OwnerSession(OdinId("me.test"), "Me", null, null, null, null, null, null)
+        val listed = recipientGroupsOf(
+            chats,
+            flowOf(listOf(anna.contact)),
+            flowOf(ConnectionStatusContext(emptyMap(), emptySet(), emptySet(), statusKnown = false)),
+            flowOf(session),
+            RecipientOrder.RecentChats,
+        )
+
+        assertEquals(listOf(RecipientType.Contacts), listed.first()!!.map { it.recipientType })
+
+        chats.value = listOf(testConversation(Uuid.random(), "me.test", listOf("ben.test")))
+        assertEquals(listOf(RecipientType.Recents, RecipientType.Contacts), listed.first()!!.map { it.recipientType })
     }
 
     @Test

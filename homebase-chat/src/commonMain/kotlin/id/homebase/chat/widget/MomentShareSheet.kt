@@ -76,7 +76,12 @@ fun MomentShareHost(viewModel: MomentShareViewModel, snackbar: SnackbarHostState
     val shared by rememberUpdatedState(onShared)
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
-            if (event is MomentShareEvent.Shared) shared()
+            when (event) {
+                is MomentShareEvent.Shared -> shared()
+                is MomentShareEvent.NotPhotoOrVideo, is MomentShareEvent.TooMany -> Unit
+                // The open sheet shows it.
+                MomentShareEvent.SourceGone, MomentShareEvent.VideoNotConverted, is MomentShareEvent.Failed -> return@collect
+            }
             snackbar.showSnackbar(event.message())
         }
     }

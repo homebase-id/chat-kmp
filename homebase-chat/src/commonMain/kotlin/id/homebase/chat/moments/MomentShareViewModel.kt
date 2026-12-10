@@ -18,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.onFailure
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -76,11 +77,10 @@ class MomentShareViewModel(
 
     private var picks: MomentPicks? = null
     private var listing: Job? = null
-    private var cleared = false
 
     fun open(picks: MomentPicks) {
         if (!enabled.value || _uiState.value != null) return
-        refusal(picks.contentTypes)?.let { _events.trySend(it); return }
+        refusal(picks.contentTypes)?.let { deliver(it); return }
         this.picks = picks
         _uiState.value = MomentShareUiState()
         listing = viewModelScope.launch {
@@ -109,12 +109,10 @@ class MomentShareViewModel(
         if (state.sending) return
         _uiState.value = state.copy(sending = true, failure = null)
         scope.launch {
-            val failure = try {
+            val outcome = try {
                 send(recipient, description, read())
                 close()
-                // Cleared, the channel hands it to OutlivedMomentShares.
-                _events.send(MomentShareEvent.Shared(recipient))
-                return@launch
+                MomentShareEvent.Shared(recipient)
             } catch (e: CancellationException) {
                 if (!currentCoroutineContext().isActive) throw e
                 Logger.w(tag = TAG, throwable = e) { "moment not shared: cancelled under the send" }
@@ -125,12 +123,17 @@ class MomentShareViewModel(
             } finally {
                 _uiState.update { it?.copy(sending = false) }
             }
-            if (cleared) OutlivedMomentShares.offer(failure) else _uiState.update { it?.copy(failure = failure) }
+            if (outcome !is MomentShareEvent.Shared) _uiState.update { it?.copy(failure = outcome) }
+            deliver(outcome)
         }
     }
 
+    // A cleared channel hands what it held to onUndeliveredElement; trySend on it doesn't, so this does.
+    private fun deliver(event: MomentShareEvent) {
+        _events.trySend(event).onFailure { OutlivedMomentShares.offer(event) }
+    }
+
     override fun onCleared() {
-        cleared = true
         _events.cancel()
     }
 
