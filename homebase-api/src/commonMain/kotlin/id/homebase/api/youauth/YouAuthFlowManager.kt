@@ -602,12 +602,12 @@ internal suspend fun stepOrLog(name: String, step: suspend () -> Unit) {
 }
 
 // Each app's answer is its own: one app's error leaves the sign-in and the other apps as they are.
-// A token a new one replaces is deleted on the server, as the app's own replaced sign-in is.
+// A replaced token is deleted on the server, as the app's own replaced sign-in is.
 internal suspend fun keepAlsoApps(identity: OdinId, sessions: List<AppSession>, answers: List<AppAuthResult>, deleteClient: (ApiCredentials) -> Unit) {
     answers.forEach { answer ->
         val session = sessions.firstOrNull { it.clientId.equals(answer.clientId, ignoreCase = true) } ?: return@forEach
         stepOrLog("keep ${answer.clientId}'s sign-in") {
-            // Loads a stored sign-in not loaded yet, which this one replaces; one of another identity goes.
+            // Loads what this replaces, and drops another identity's.
             session.restore(identity)
             val replaced = session.credentials.getActiveCredentials()
             val signIn = answer.result ?: return@stepOrLog session.refuse(answer.error ?: YouAuthAppError.SERVER_ERROR)

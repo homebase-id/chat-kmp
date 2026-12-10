@@ -6,7 +6,6 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.storage.KeyValueStore
-import id.homebase.api.storage.SecureRead
 import id.homebase.api.storage.SecureKeyValueStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,10 +14,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.io.encoding.Base64
 
-/**
- * Another app this one acts for, named by [clientId] in a sign-in's `also_apps`, with its own token, shared secret and
- * zero-knowledge key. Only the app that owns a drive and its circles may write their keys and shares.
- */
+/** Another app this one acts for, named in a sign-in's `also_apps`: only the app owning a drive may write its circles' keys and shares. */
 class AppSession(val clientId: String) {
     var store: KeyValueStore = SecureKeyValueStore
 
@@ -32,8 +28,6 @@ class AppSession(val clientId: String) {
     /** Locks this app's circles' keys. */
     var appKey: ByteArray? = null
         private set
-
-    val stored: SecureRead get() = store.read(key)
 
     /** Loads the stored sign-in when it is [identity]'s; one of another identity is forgotten. */
     suspend fun restore(identity: OdinId): Boolean {
