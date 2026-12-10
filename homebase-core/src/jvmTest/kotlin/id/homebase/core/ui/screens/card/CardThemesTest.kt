@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.card
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class CardThemesTest {
@@ -13,6 +14,14 @@ class CardThemesTest {
             assertEquals(theme.overrides, CardOverrides.fromJson(theme.overrides.toJson()), theme.id)
             assertTrue(theme.overrides.isReadable(theme.design), theme.id)
         }
+    }
+
+    @Test
+    fun collagesNameMustReadOnThePrintItCrosses() {
+        val night = CardOverrides.EMPTY.with(CardOption.COLOURS, "#1F1C19", design = CardDesign.COLLAGE).with(CardOption.ACCENT, "#F2B84B").prunedFor(CardDesign.COLLAGE)
+        assertFalse(night.isReadable(CardDesign.COLLAGE))
+        val kraft = CardOverrides.EMPTY.with(CardOption.COLOURS, "#C9A882", design = CardDesign.COLLAGE).with(CardOption.ACCENT, "#6B2A14").prunedFor(CardDesign.COLLAGE)
+        assertTrue(kraft.isReadable(CardDesign.COLLAGE))
     }
 
     @Test

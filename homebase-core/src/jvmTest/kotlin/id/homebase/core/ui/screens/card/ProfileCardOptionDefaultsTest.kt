@@ -206,15 +206,15 @@ class ProfileCardOptionDefaultsTest {
     fun themesTabShufflesAndAppliesAThemeAndMarksTheOneInUse() {
         val picked = mutableListOf<String>()
         var shuffles = 0
-        val sunset = CARD_THEMES.first { it.id == "sunset" }
-        val themed = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides.EMPTY.withTheme(sunset))
+        val orchard = CARD_THEMES.first { it.id == "orchard" }
+        val themed = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides.EMPTY.withTheme(orchard))
         panel(CardDesign.LINKS, uiState = themed, onTheme = { picked += it.id }, onShuffle = { shuffles++ }) {
             pickTab("Themes")
-            onNodeWithText("Sunset").assertIsSelected()
+            onNodeWithText("Orchard").assertIsSelected()
             onNodeWithText("Shuffle").performClick()
-            onNodeWithText("Aurora").performClick()
+            onNodeWithText("Clay").performClick()
             assertEquals(1, shuffles)
-            assertEquals(listOf("aurora"), picked)
+            assertEquals(listOf("clay"), picked)
         }
     }
 

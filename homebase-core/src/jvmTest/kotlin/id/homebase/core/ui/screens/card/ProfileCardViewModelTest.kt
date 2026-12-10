@@ -324,15 +324,15 @@ class ProfileCardViewModelTest {
     fun aThemeOnAnotherDesignSwitchesTheDesignAndRendersItsLookOnce() = runTest(dispatcher) {
         val host = FakeHost()
         val vm = viewModel(host, FakeSource(profile))
-        val terminal = CARD_THEMES.first { it.id == "terminal" }
+        val broadsheet = CARD_THEMES.first { it.id == "broadsheet" }
 
-        vm.onThemeSelected(terminal)
+        vm.onThemeSelected(broadsheet)
         advanceUntilIdle()
 
         assertEquals(CardDesign.DOSSIER, vm.uiState.value.design)
-        assertTrue(vm.uiState.value.overrides.isTheme(terminal, CardDesign.DOSSIER))
+        assertTrue(vm.uiState.value.overrides.isTheme(broadsheet, CardDesign.DOSSIER))
         assertEquals(listOf(CardDesign.LINKS, CardDesign.DOSSIER), host.rendered.map { it.design })
-        assertEquals(terminal.overrides.palette, host.rendered.last().overrides?.palette)
+        assertEquals(broadsheet.overrides.palette, host.rendered.last().overrides?.palette)
     }
 
     @Test

@@ -5,17 +5,23 @@ import id.homebase.resources.MR
 import id.homebase.resources.profile_card_theme_aurora
 import id.homebase.resources.profile_card_theme_blueprint
 import id.homebase.resources.profile_card_theme_broadsheet
-import id.homebase.resources.profile_card_theme_candy
-import id.homebase.resources.profile_card_theme_citrus
-import id.homebase.resources.profile_card_theme_forest
+import id.homebase.resources.profile_card_theme_clay
+import id.homebase.resources.profile_card_theme_cloud
+import id.homebase.resources.profile_card_theme_concrete
+import id.homebase.resources.profile_card_theme_court
+import id.homebase.resources.profile_card_theme_dusk
+import id.homebase.resources.profile_card_theme_jungle
 import id.homebase.resources.profile_card_theme_lantern
-import id.homebase.resources.profile_card_theme_linen
-import id.homebase.resources.profile_card_theme_noir
+import id.homebase.resources.profile_card_theme_neon
+import id.homebase.resources.profile_card_theme_orchard
+import id.homebase.resources.profile_card_theme_paper
+import id.homebase.resources.profile_card_theme_pastel
+import id.homebase.resources.profile_card_theme_pastry
+import id.homebase.resources.profile_card_theme_pitch
+import id.homebase.resources.profile_card_theme_poolside
+import id.homebase.resources.profile_card_theme_ridge
 import id.homebase.resources.profile_card_theme_scrapbook
-import id.homebase.resources.profile_card_theme_seaside
-import id.homebase.resources.profile_card_theme_spotlight
-import id.homebase.resources.profile_card_theme_sunset
-import id.homebase.resources.profile_card_theme_terminal
+import id.homebase.resources.profile_card_theme_track
 import id.homebase.resources.profile_card_theme_velvet
 import kotlin.random.Random
 import org.jetbrains.compose.resources.StringResource
@@ -57,37 +63,84 @@ private fun scheme(design: String, id: String, accent: String? = null): CardPale
 
 internal val CARD_THEMES: List<CardTheme> = listOf(
     theme(
-        "sunset", MR.string.profile_card_theme_sunset, CardDesign.LINKS,
-        palette("#C2185B", "#FFFFFF", "#FFE3EA", "#FFFFFF", "#6A1B9A", accent = "#FFE08A"), "montserrat-alt" to "montserrat",
-        CardBackgrounds.GRADIENT, CardBackdrop(from = "#6A1B9A", to = "#C2185B", direction = "diagonal"),
-        CardButtons("solid", "pill", "soft"), blockStyle = "label",
+        "orchard", MR.string.profile_card_theme_orchard, CardDesign.LINKS,
+        palette("#5F6B4B", "#FFFFFF", "#E6EADB", "#DCDBD1", "#1F2416", accent = "#F2D27A"), "montserrat" to "montserrat",
+        CardBackgrounds.NONE, null, CardButtons("solid", "pill", "none"), blockStyle = "label",
+    ),
+    theme(
+        "poolside", MR.string.profile_card_theme_poolside, CardDesign.LINKS,
+        null, "montserrat-alt" to "montserrat",
+        CardBackgrounds.PHOTO, CardBackdrop(source = CardBackgrounds.PHOTO, dim = "light"), CardButtons("glass", "pill", "soft"), blockStyle = "label",
+    ),
+    theme(
+        "clay", MR.string.profile_card_theme_clay, CardDesign.LINKS,
+        palette("#4A3D36", "#FFFFFF", "#E8DDD6", "#E9A983", "#3A1F12", accent = "#E9A983"), "montserrat-alt" to "montserrat",
+        CardBackgrounds.GRADIENT, CardBackdrop(from = "#6B5A50", to = "#2E2622", direction = "down"), CardButtons("solid", "square", "none"), blockStyle = "label",
+    ),
+    theme(
+        "track", MR.string.profile_card_theme_track, CardDesign.LINKS,
+        palette("#1A56B8", "#FFFFFF", "#DCE6FA", "#FFFFFF", "#0E2A5C", accent = "#FFFFFF"), "montserrat-alt" to "montserrat",
+        "lines", CardBackdrop(strength = "bold"), CardButtons("solid", "square", "none"), blockStyle = "label",
+    ),
+    theme(
+        "concrete", MR.string.profile_card_theme_concrete, CardDesign.LINKS,
+        null, "montserrat" to "montserrat",
+        CardBackgrounds.PHOTO, CardBackdrop(source = CardBackgrounds.PHOTO, dim = "medium"), CardButtons("glass", "rounded", "none"), blockStyle = "label",
+    ),
+    theme(
+        "pastry", MR.string.profile_card_theme_pastry, CardDesign.LINKS,
+        palette("#9A4A26", "#FFFFFF", "#FBE3D2", "#FBEBDD", "#B3261E", accent = "#FFD6A5"), "montserrat" to "montserrat",
+        CardBackgrounds.GRADIENT, CardBackdrop(from = "#A04E28", to = "#7A3418", direction = "diagonal"), CardButtons("solid", "slight", "soft"), blockStyle = "label",
+    ),
+    theme(
+        "paper", MR.string.profile_card_theme_paper, CardDesign.LINKS,
+        palette("#E9E8E4", "#111111", "#4A4A46", "#FFFFFF", "#111111", accent = "#111111"), "newsreader" to "newsreader",
+        CardBackgrounds.NONE, null, CardButtons("solid", "square", "soft"), blockStyle = "label",
+    ),
+    theme(
+        "dusk", MR.string.profile_card_theme_dusk, CardDesign.LINKS,
+        palette("#7A3A6A", "#FFFFFF", "#F3DDE8", "#FFFFFF", "#1F2E3A", accent = "#FFD6A5"), "montserrat-alt" to "montserrat",
+        CardBackgrounds.GRADIENT, CardBackdrop(from = "#9C3C63", to = "#1C5E6E", direction = "down"), CardButtons("solid", "pill", "none"), blockStyle = "label",
+    ),
+    theme(
+        "court", MR.string.profile_card_theme_court, CardDesign.LINKS,
+        palette("#1268AE", "#FFFFFF", "#DDEBF7", "#FFFFFF", "#0B3A5C", accent = "#FFD27A"), "montserrat-alt" to "montserrat",
+        "rings", CardBackdrop(strength = "subtle"), CardButtons("solid", "pill", "soft"), blockStyle = "label",
+    ),
+    theme(
+        "neon", MR.string.profile_card_theme_neon, CardDesign.LINKS,
+        palette("#2A0F4A", "#FFFFFF", "#E8D8F2", "#B84A28", "#FFFFFF", accent = "#FF9A6B"), "montserrat-alt" to "montserrat",
+        CardBackgrounds.GRADIENT, CardBackdrop(from = "#8E1B5C", to = "#2A0F4A", direction = "glow"), CardButtons("solid", "slight", "none"), blockStyle = "label",
+    ),
+    theme(
+        "jungle", MR.string.profile_card_theme_jungle, CardDesign.LINKS,
+        palette("#2B751C", "#FFFFFF", "#E6F3E0", "#FFFFFF", "#1B3A12", accent = "#D8F26B"), "newsreader" to "newsreader",
+        "blobs", CardBackdrop(strength = "medium"), CardButtons("solid", "square", "none"), blockStyle = "label",
+    ),
+    theme(
+        "cloud", MR.string.profile_card_theme_cloud, CardDesign.LINKS,
+        palette("#F5F7FD", "#2F3FB0", "#4A56A8", "#F5F7FD", "#2F3FB0", accent = "#2F3FB0"), "montserrat" to "montserrat",
+        "contours", CardBackdrop(strength = "subtle"), CardButtons("outline", "pill", "none"), blockStyle = "label",
+    ),
+    theme(
+        "pastel", MR.string.profile_card_theme_pastel, CardDesign.LINKS,
+        palette("#DCCFD8", "#141414", "#3A3A3A", "#FFFFFF", "#141414", accent = "#3A55A0"), "montserrat" to "montserrat",
+        CardBackgrounds.GRADIENT, CardBackdrop(from = "#C8D4E6", to = "#F0C4B8", direction = "down"), CardButtons("solid", "slight", "hard"), blockStyle = "label",
+    ),
+    theme(
+        "ridge", MR.string.profile_card_theme_ridge, CardDesign.LINKS,
+        null, "space-mono" to "space-mono",
+        CardBackgrounds.PHOTO, CardBackdrop(source = CardBackgrounds.PHOTO, dim = "strong"), CardButtons("glass", "pill", "none"), blockStyle = "label",
     ),
     theme(
         "aurora", MR.string.profile_card_theme_aurora, CardDesign.LINKS,
-        palette("#0E1A3A", "#FFFFFF", "#C8D2F0", "#FFFFFF", "#0E1A3A", accent = "#7FD4E8"), "montserrat" to "montserrat",
-        CardBackgrounds.GRADIENT, CardBackdrop(from = "#2A4FA8", to = "#05091A", direction = "glow"),
-        CardButtons("glass", "rounded", "none"), blockStyle = "label",
+        palette("#2A1F8A", "#FFFFFF", "#DCD4F2", "#FF8A1F", "#2A1050", accent = "#FF8A1F"), "space-mono" to "montserrat",
+        CardBackgrounds.GRADIENT, CardBackdrop(from = "#6A1FB0", to = "#14227A", direction = "diagonal"), CardButtons("solid", "pill", "none"), blockStyle = "label",
     ),
     theme(
-        "spotlight", MR.string.profile_card_theme_spotlight, CardDesign.LINKS,
-        null, "archivo-black" to "montserrat",
-        CardBackgrounds.PHOTO, CardBackdrop(source = CardBackgrounds.PHOTO, dim = "strong"),
-        CardButtons("glass", "pill", "none"), blockStyle = "label", header = CardHeaders.HERO,
-    ),
-    theme(
-        "citrus", MR.string.profile_card_theme_citrus, CardDesign.LINKS,
-        palette("#D8EE9A", "#111111", "#3A4220", "#FFFFFF", "#111111", accent = "#2E6B4A"), "archivo-black" to "space-mono",
-        "dots", CardBackdrop(strength = "medium"), CardButtons("solid", "square", "hard"), blockStyle = "label", portraitShape = "square",
-    ),
-    theme(
-        "linen", MR.string.profile_card_theme_linen, CardDesign.LINKS,
-        palette("#F4F1EA", "#1C1B19", "#5E5A52", "#F4F1EA", "#1C1B19", accent = "#B4553A"), "newsreader" to "newsreader",
-        CardBackgrounds.NONE, buttons = CardButtons("outline", "slight", "none"), blockStyle = "label",
-    ),
-    theme(
-        "forest", MR.string.profile_card_theme_forest, CardDesign.BOARD,
-        scheme(CardDesign.BOARD, "forest", accent = "#F2B84B"), "newsreader" to "montserrat",
-        "waves", CardBackdrop(strength = "subtle"), CardButtons("solid", "rounded", "soft"),
+        "pitch", MR.string.profile_card_theme_pitch, CardDesign.LINKS,
+        palette("#1E4A2C", "#FFFFFF", "#CFE0D4", "#EDEDED", "#111111", accent = "#9BE3B8"), "montserrat-alt" to "montserrat",
+        "rings", CardBackdrop(strength = "medium"), CardButtons("solid", "pill", "none"), blockStyle = "label",
     ),
     theme(
         "blueprint", MR.string.profile_card_theme_blueprint, CardDesign.BOARD,
@@ -95,40 +148,19 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
         "grid", CardBackdrop(strength = "medium"), CardButtons("outline", "square", "none"), portraitShape = "square", header = CardHeaders.BANNER,
     ),
     theme(
-        "candy", MR.string.profile_card_theme_candy, CardDesign.BOARD,
-        palette("#F7C6D6", "#4A1820", "#6E2F3A", "#FFFFFF", "#4A1820", accent = "#B02A47"), "caveat" to "montserrat",
-        CardBackgrounds.GRADIENT, CardBackdrop(from = "#FBD3C4", to = "#F6B6CF", direction = "down"),
-        CardButtons("solid", "pill", "soft"), blockStyle = "button",
-    ),
-    theme(
         "scrapbook", MR.string.profile_card_theme_scrapbook, CardDesign.COLLAGE,
         scheme(CardDesign.COLLAGE, "kraft", accent = "#6B2A14"), "caveat" to "montserrat",
         buttons = CardButtons("solid", "slight", "hard"),
     ),
     theme(
-        "seaside", MR.string.profile_card_theme_seaside, CardDesign.COLLAGE,
-        scheme(CardDesign.COLLAGE, "mist", accent = "#2E6FB5"), "newsreader" to "montserrat",
-        "waves", CardBackdrop(strength = "medium"), CardButtons("solid", "rounded", "soft"), portraitShape = "rounded",
-    ),
-    theme(
         "lantern", MR.string.profile_card_theme_lantern, CardDesign.COLLAGE,
-        scheme(CardDesign.COLLAGE, "night", accent = "#F2B84B"), "caveat" to "montserrat",
+        palette("#1F1C19", "#F0E8DC", "#B3A592", "#3A332C", "#F0E8DC", accent = "#F2B84B"), "caveat" to "montserrat",
         "confetti", CardBackdrop(strength = "subtle"), CardButtons("glass", "pill", "none"),
-    ),
-    theme(
-        "terminal", MR.string.profile_card_theme_terminal, CardDesign.DOSSIER,
-        scheme(CardDesign.DOSSIER, "moss", accent = "#6BCB77"), "space-mono" to "space-mono",
-        "grid", CardBackdrop(strength = "subtle"), CardButtons("outline", "square", "none"), blockStyle = "boxed",
     ),
     theme(
         "broadsheet", MR.string.profile_card_theme_broadsheet, CardDesign.DOSSIER,
         scheme(CardDesign.DOSSIER, "paper", accent = "#B4553A"), "newsreader" to "newsreader",
         "lines", CardBackdrop(strength = "subtle"), CardButtons("solid", "square", "hard"), blockStyle = "boxed",
-    ),
-    theme(
-        "noir", MR.string.profile_card_theme_noir, CardDesign.POSTER,
-        scheme(CardDesign.POSTER, "slate"), "archivo-black" to "montserrat",
-        buttons = CardButtons("outline", "pill", "none"), blockStyle = "button",
     ),
     theme("velvet", MR.string.profile_card_theme_velvet, CardDesign.POSTER, scheme(CardDesign.POSTER, "wine"), "newsreader" to "newsreader"),
 )
@@ -152,7 +184,9 @@ internal fun CardOverrides.isReadable(design: String): Boolean {
         contrastRatio(colours.ink!!, ground) >= READABLE_CONTRAST &&
             (muted == null || contrastRatio(muted, ground) >= READABLE_CONTRAST) &&
             (accent == null || contrastRatio(accent, ground) >= ACCENT_CONTRAST)
-    } && contrastRatio(colours.surfaceInk!!, colours.surface!!) >= READABLE_CONTRAST
+    } && contrastRatio(colours.surfaceInk!!, colours.surface!!) >= READABLE_CONTRAST &&
+        // Collage sets its big name across the photo's print, which is drawn in the surface colour.
+        (design != CardDesign.COLLAGE || contrastRatio(colours.ink!!, colours.surface!!) >= ACCENT_CONTRAST)
 }
 
 private val FONT_PAIRS = listOf(
