@@ -104,9 +104,8 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  *   iOS: the user's albums, leaving out iCloud shared albums (reduced copies, often of other people's photos).
  *   Each carries `itemCount`, the photos and videos in it that the scan would list. Android's folders never share an
  *   item; iOS albums can. A backed-up photo goes into the phone folder of the first album it comes with, and the camera
- *   roll's own photos come with none, so they stay on the timeline. On iOS the camera roll holds every album, and
- *   PhotoKit can't tell an app's album from one the owner made, so a camera-roll photo comes only with its messenger
- *   albums (WhatsApp, Telegram, ...); one in the owner's own "Family" album stays on the timeline.
+ *   roll's own photos come with none, so they stay on the timeline. On iOS a camera-roll photo comes only with its
+ *   messenger albums ([isMessengerAlbum]), so one in the owner's own "Family" album stays on the timeline.
  * - An asset another app is still writing is left out where the platform marks it (Android 10+'s pending rows).
  *   Android 9 has no such mark, so it lists the asset as soon as MediaStore does.
  * - [export] returns the original bytes, downloading from cloud storage if needed, with no
