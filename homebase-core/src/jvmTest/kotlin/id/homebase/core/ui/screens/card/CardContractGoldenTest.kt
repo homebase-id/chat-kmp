@@ -41,6 +41,7 @@ class CardContractGoldenTest {
         portraits = listOf(CardPortrait("photo", "square", ring = 2.0, shadow = "soft", tilt = 5.0, tape = true, mono = true)),
         blocks = listOf(CardBlock("posts", "row"), CardBlock("links", "button")),
         socials = "handles",
+        buttons = CardButtons(fill = "glass", corners = "pill", shadow = "hard"),
     )
 
     private suspend fun captured(block: suspend (CardWireHarness) -> Unit): JsonElement {

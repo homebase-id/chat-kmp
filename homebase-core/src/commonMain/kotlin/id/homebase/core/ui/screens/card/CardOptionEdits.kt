@@ -12,6 +12,9 @@ fun CardOverrides.valueOf(option: CardOption): String? = when (option) {
     CardOption.SOCIALS_STYLE -> socials
     CardOption.BLOCK_ORDER -> null
     CardOption.BLOCK_STYLE -> blocks?.map { it.presentation }?.distinct()?.singleOrNull()
+    CardOption.BUTTON_FILL -> buttons?.fill
+    CardOption.BUTTON_CORNERS -> buttons?.corners
+    CardOption.BUTTON_SHADOW -> buttons?.shadow
 }
 
 /** Orderable sections in effect; posts rides with moments. */
@@ -46,7 +49,13 @@ fun CardOverrides.with(
     CardOption.SOCIALS_STYLE -> copy(socials = value)
     CardOption.BLOCK_ORDER -> this
     CardOption.BLOCK_STYLE -> withBlockStyle(value, presetOrder)
+    CardOption.BUTTON_FILL -> withButtons { it.copy(fill = value) }
+    CardOption.BUTTON_CORNERS -> withButtons { it.copy(corners = value) }
+    CardOption.BUTTON_SHADOW -> withButtons { it.copy(shadow = value) }
 }
+
+private fun CardOverrides.withButtons(edit: (CardButtons) -> CardButtons): CardOverrides =
+    copy(buttons = edit(buttons ?: CardButtons()).takeUnless { it == CardButtons() })
 
 private fun CardOverrides.withPortrait(edit: (CardPortrait) -> CardPortrait): CardOverrides {
     val all = portraits.orEmpty()
