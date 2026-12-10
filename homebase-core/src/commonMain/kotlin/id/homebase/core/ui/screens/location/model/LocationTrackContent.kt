@@ -91,6 +91,7 @@ data class LocationTrackHour(
 
     /** The hour's battery readings, each also put on the point it was read at. */
     fun withBattery(first: Int?, last: Int?): LocationTrackHour {
+        if (first == null && last == null && battery == null && batteryLast == null) return this
         val pts = points.toMutableList()
         if (pts.isNotEmpty()) {
             first?.let { pts[0] = pts[0].copy(bat = it) }
@@ -101,7 +102,8 @@ data class LocationTrackHour(
 
     /**
      * This payload hour with [header]'s battery readings, each only where this hour's end point is
-     * the one the header read it at: the file can change between the header and payload fetches.
+     * the one the header read it at: the file can change between the header and payload fetches,
+     * and a point appended within the same second would match on time alone.
      */
     fun withBatteryOf(header: LocationTrackHour): LocationTrackHour {
         // A header point's t is its true time rounded down to a whole second after t0.
@@ -109,7 +111,9 @@ data class LocationTrackHour(
             p != null && h != null && p.t - h.t in 0 until 1000
         return withBattery(
             first = header.battery.takeIf { sameFix(points.firstOrNull(), header.points.firstOrNull()) },
-            last = header.batteryLast.takeIf { sameFix(points.lastOrNull(), header.points.lastOrNull()) },
+            last = header.batteryLast.takeIf {
+                header.fullCount == points.size && sameFix(points.lastOrNull(), header.points.lastOrNull())
+            },
         )
     }
 }

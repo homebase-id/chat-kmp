@@ -307,4 +307,11 @@ class LocationTrackContentTest {
         assertEquals(decoded.points[1].t, decoded.points[2].t)
         assertEquals(12, assertNotNull(decoded.lastPoint).bat)
     }
+
+    @Test
+    fun payloadUpgradeDropsBatLastWhenAPointWasAppendedWithinTheSameSecond() {
+        val appended = busyHour + point(busyHour.last().t - hourStart + 500, lat = 52.2)
+        val upgraded = payloadHour(appended.map { it.copy(bat = null) }).withBatteryOf(thinnedHour(busyHour))
+        assertNull(assertNotNull(upgraded.lastPoint).bat)
+    }
 }

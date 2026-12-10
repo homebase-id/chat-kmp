@@ -1494,7 +1494,7 @@
     <string name="location_device_unnamed">Enhed %1$s</string>
     <string name="location_find_title">Find enhed</string>
     <string name="location_find_last_seen">Sidst set %1$s</string>
-    <string name="location_find_battery">🔋 %1$d %</string>
+    <string name="location_find_battery">🔋 %1$d\u00a0%</string>
     <string name="location_find_no_location">Ingen kendt placering for denne enhed</string>
     <string name="location_find_freshness">Positionen er fra enhedens seneste upload og denne enheds seneste synkronisering.</string>
     <string name="location_find_refresh">Opdater</string>
