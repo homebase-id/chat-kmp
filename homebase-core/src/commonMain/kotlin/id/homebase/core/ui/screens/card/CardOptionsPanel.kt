@@ -677,7 +677,7 @@ private fun BackgroundSections(
             OptionTile(
                 label = stringResource(if (id == PATTERN_STYLE) MR.string.profile_card_background_pattern else backgroundLabel(id)),
                 selected = style == id,
-                enabled = enabled && (id != CardBackgrounds.GRADIENT || gradient != null),
+                enabled = enabled && (id != CardBackgrounds.GRADIENT || gradient != null || style == id),
                 onClick = {
                     if (style != id) when (id) {
                         CardBackgrounds.NONE -> pickPattern(id)
@@ -696,7 +696,7 @@ private fun BackgroundSections(
                 }
             }
         }
-        if (CardBackgrounds.GRADIENT in styles && gradient == null) {
+        if (CardBackgrounds.GRADIENT in styles && gradient == null && style != CardBackgrounds.GRADIENT) {
             Text(
                 text = stringResource(MR.string.profile_card_gradient_unreadable),
                 style = MaterialTheme.typography.bodyMedium,

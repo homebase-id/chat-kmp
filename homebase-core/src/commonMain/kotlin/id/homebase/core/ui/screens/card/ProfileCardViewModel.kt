@@ -378,8 +378,9 @@ class ProfileCardViewModel(
     }
 
     fun onShuffle() {
+        val before = _uiState.value.overrides
         editOverrides { it.shuffled(_uiState.value.design) }
-        _uiState.update { it.copy(startTheme = null) }
+        if (_uiState.value.overrides != before) _uiState.update { it.copy(startTheme = null) }
     }
 
     private fun switchDesign(design: String, overrides: CardOverrides?) {

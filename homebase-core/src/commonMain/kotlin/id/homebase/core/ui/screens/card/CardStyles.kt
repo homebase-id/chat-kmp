@@ -1,7 +1,7 @@
 package id.homebase.core.ui.screens.card
 
 /**
- * A preset: one of a design's schemes with its first accent. Presets set colours only; the layout fields are filled only on the custom tile.
+ * A preset: one of a design's schemes with its first accent. Presets set colours only.
  * The default one is the design's built-in look (odin-js presets.ts), ahead of the schemes; applying it clears the colours and accent.
  */
 internal data class ResolvedCardStyle(
@@ -45,7 +45,7 @@ internal fun ResolvedCardStyle.matches(overrides: CardOverrides): Boolean {
     return palette.scheme()?.ground.equals(ground, ignoreCase = true) && (accent == null || accent.equals(this.accent, ignoreCase = true))
 }
 
-/** The card's own colours as a tile, when a colour or accent is set but no style in [styles] matches them, so the row shows why none is chosen. */
+/** The card's own colours, when a colour or accent is set but no style in [styles] matches them, so Pick your own shows as chosen. */
 internal fun customStyle(styles: List<ResolvedCardStyle>, overrides: CardOverrides, design: String): ResolvedCardStyle? {
     if (overrides.valueOf(CardOption.COLOURS) == null && overrides.valueOf(CardOption.ACCENT) == null) return null
     if (styles.any { it.matches(overrides) }) return null

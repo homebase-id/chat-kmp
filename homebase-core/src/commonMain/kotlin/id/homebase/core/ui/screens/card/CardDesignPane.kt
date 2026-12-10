@@ -165,11 +165,13 @@ internal fun CardCategoryTabs(categories: List<CardCategory>, current: CardCateg
     val style = MaterialTheme.typography.labelMedium
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    // Whole pixels, so the shared-out widths never add up past the row and make it scroll.
     val natural = remember(labels, style, density) {
-        with(density) { labels.map { measurer.measure(it, style, maxLines = 1).size.width.toDp() + TAB_PADDING * 2 } }
+        val padding = with(density) { TAB_PADDING.roundToPx() } * 2
+        labels.map { measurer.measure(it, style, maxLines = 1).size.width + padding }
     }
     BoxWithConstraints(modifier) {
-        val spare = ((maxWidth - natural.fold(0.dp, Dp::plus)) / categories.size).coerceAtLeast(0.dp)
+        val spare = ((constraints.maxWidth - natural.sum()) / categories.size).coerceAtLeast(0)
         PrimaryScrollableTabRow(
             selectedTabIndex = categories.indexOf(current).coerceAtLeast(0),
             edgePadding = 0.dp,
@@ -185,7 +187,7 @@ internal fun CardCategoryTabs(categories: List<CardCategory>, current: CardCateg
                     onClick = { onPick(category) },
                     selectedContentColor = colors.primary,
                     unselectedContentColor = colors.onSurfaceVariant,
-                    modifier = Modifier.width(natural[index] + spare).handCursor().testTag(categoryTag(category)),
+                    modifier = Modifier.width(with(density) { (natural[index] + spare).toDp() }).handCursor().testTag(categoryTag(category)),
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,

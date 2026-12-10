@@ -1046,7 +1046,7 @@ private fun EditorPanel(
             onShuffle = onShuffle,
             hasPhoto = CardBackgrounds.PHOTO in backdropImages,
             coverAvailable = coverAvailable,
-            themeInUse = uiState.themeInUse,
+            themeInUse = remember(design, uiState.overrides) { uiState.themeInUse },
             startTheme = uiState.startTheme,
             hasLinks = items.any { it.type == ProfileAttributeTypes.LINK && it.shown },
             wide = split,
