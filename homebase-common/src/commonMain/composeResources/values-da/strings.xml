@@ -2440,6 +2440,9 @@
     <string name="profile_card_colours_swatch">Farve %1$s</string>
     <string name="profile_card_colours_hex">Hex-farve</string>
     <string name="profile_card_colours_hex_invalid">Seks hex-cifre, fx #1A66D6</string>
+    <string name="profile_card_colours_shade">Mætning og lysstyrke</string>
+    <string name="profile_card_colours_shade_state">Mætning %1$d procent, lysstyrke %2$d procent</string>
+    <string name="profile_card_colours_hue">Farvetone</string>
     <string name="profile_card_colours_low_ink">Teksten er svær at læse på denne baggrund (%1$s:1, skal være %2$s:1).</string>
     <string name="profile_card_colours_low_button">Knapteksten er svær at læse på knapperne (%1$s:1, skal være %2$s:1).</string>
     <string name="profile_card_colours_fix">Brug nærmeste læsbare nuance</string>

@@ -581,6 +581,15 @@ private fun OptionToolbar(
     }
 }
 
+// Quiet at rest and a tonal pill when picked, so the picked tool never outweighs the step's own action.
+@Composable
+internal fun quietToggleColors() = FilledTonalToggleButtonDefaults.colors(
+    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+    checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+)
+
 @Composable
 private fun ToolItem(
     icon: ImageVector,
@@ -597,13 +606,7 @@ private fun ToolItem(
             checked = selected,
             onCheckedChange = { onClick() },
             shapes = shapes,
-            // Quiet at rest and a tonal pill when picked, so the picked tool never outweighs the step's own action.
-            colors = FilledTonalToggleButtonDefaults.colors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            ),
+            colors = quietToggleColors(),
             contentPadding = PaddingValues(horizontal = padding),
             modifier = Modifier
                 .revealWhenSelected(selected)

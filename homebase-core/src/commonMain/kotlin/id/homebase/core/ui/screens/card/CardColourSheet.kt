@@ -1,8 +1,12 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package id.homebase.core.ui.screens.card
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -15,12 +19,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,10 +45,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import id.homebase.common.util.formatDecimal
 import id.homebase.core.ui.screens.profile.PanelHeader
 import id.homebase.core.widget.AdaptiveSheet
+import id.homebase.core.widget.connectedButtonShapes
 import id.homebase.resources.MR
 import id.homebase.resources.decimal_separator
 import id.homebase.resources.done
@@ -128,17 +138,19 @@ internal fun CardColourPicker(
             PanelHeader(icon = Icons.Outlined.Palette, title = stringResource(MR.string.profile_card_colours_custom_title), modifier = Modifier.weight(1f))
             if (onDone != null) TextButton(onClick = onDone) { Text(stringResource(MR.string.done)) }
         }
-        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // One row, so the shade square fits the half-open sheet on a phone.
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
             ColourTarget.entries.forEachIndexed { index, entry ->
-                TargetRow(
+                TargetButton(
                     label = stringResource(entry.label),
                     hex = colours.of(entry),
                     selected = entry == target,
-                    index = index,
+                    shapes = connectedButtonShapes(index, ColourTarget.entries.size),
                     onClick = { target = entry },
                 )
             }
         }
+        HsvColourPicker(value, enabled, onHex = { pick(colours.with(target, it)) })
         ScrollableChoiceRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             swatches.forEach { hex ->
                 Swatch(
@@ -164,27 +176,24 @@ internal fun CardColourPicker(
 }
 
 @Composable
-private fun TargetRow(label: String, hex: String, selected: Boolean, index: Int, onClick: () -> Unit) {
+private fun RowScope.TargetButton(label: String, hex: String, selected: Boolean, shapes: ToggleButtonShapes, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        selected = selected,
-        onClick = onClick,
-        color = if (selected) colors.secondaryContainer else colors.surfaceContainerHigh,
-        contentColor = if (selected) colors.onSecondaryContainer else colors.onSurface,
-        shape = groupedShape(index, ColourTarget.entries.size),
-        modifier = Modifier.fillMaxWidth().handCursor().semantics { role = Role.RadioButton },
+    ToggleButton(
+        checked = selected,
+        onCheckedChange = { onClick() },
+        shapes = shapes,
+        colors = quietToggleColors(),
+        contentPadding = PaddingValues(vertical = 8.dp),
+        modifier = Modifier.weight(1f).heightIn(min = 64.dp).handCursor().semantics { role = Role.RadioButton },
     ) {
-        Row(
-            modifier = Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            InkDot(Color(hexToArgb(hex)), 24.dp, edge = colors.outline)
-            Spacer(Modifier.width(16.dp))
-            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            Text(hex, style = MaterialTheme.typography.bodyMedium)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            InkDot(Color(hexToArgb(hex)), 20.dp, edge = colors.outline)
+            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2)
         }
     }
 }
+
+private val HEX_FIELD_WIDTH = 176.dp
 
 private fun hexOf(text: String) = "#" + text.removePrefix("#").uppercase()
 
@@ -206,7 +215,8 @@ private fun HexField(value: String, enabled: Boolean, onHex: (String) -> Unit) {
         singleLine = true,
         enabled = enabled,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done, autoCorrectEnabled = false),
-        modifier = Modifier.fillMaxWidth(),
+        textStyle = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.width(HEX_FIELD_WIDTH),
     )
 }
 
