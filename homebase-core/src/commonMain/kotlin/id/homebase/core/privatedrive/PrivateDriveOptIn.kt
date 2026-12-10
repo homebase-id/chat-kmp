@@ -79,7 +79,7 @@ class PrivateDriveOptIn(
 
     private val signedInIdentity get() = (youAuthFlowManager.authState.value as? YouAuthState.Authenticated)?.identity
 
-    /** A new token, asked with the same permissions as at login, brings every app's key; the current one keeps working. Null when signed out. */
+    /** Null when signed out. */
     suspend fun signInAgainUrl(onDone: (suspend (signedIn: Boolean) -> Unit)? = null): String? {
         val identity = signedInIdentity ?: return null
         return youAuthFlowManager.authorize(

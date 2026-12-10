@@ -583,14 +583,16 @@ private val filesyncDrive = TargetDriveAccessRequest(
 // Grant only: Filesync owns the drive, and installing Filesync is what creates it.
 val filesyncTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(filesyncDrive.copy(grantOnly = true))
 
+/** What sharing needs from Drive's own grant: the connections it picks people from. */
+val filesyncSharingPermissions = listOf(AppPermissionType.ReadConnections)
+
 val filesyncAppRegistration = AppRegistrationParams(
     appId = "03ae1a49cdae483f9da7fedc0e8f20b9",
     name = "Homebase Filesync",
     appSlug = FilesyncProtocol.AppSlug,
     drives = listOf(filesyncDrive),
-    // As the desktop asks, plus the connections sharing picks people from.
-    permissions = listOf(
-        AppPermissionType.ReadConnections,
+    // The transit keys as the desktop's own registration asks for them.
+    permissions = filesyncSharingPermissions + listOf(
         AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf,
         AppPermissionType.SendDataToOtherIdentitiesOnMyBehalf,
     ),

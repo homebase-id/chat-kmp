@@ -70,7 +70,7 @@ private data class AuthCodeFlowState(
     val password: SecureByteArray,
     val keyPair: EccKeyPair,
     val again: Boolean = false,
-    val done: (suspend (signedIn: Boolean) -> Unit)? = null,
+    val onDone: (suspend (signedIn: Boolean) -> Unit)? = null,
 )
 
 /**
@@ -226,6 +226,7 @@ class YouAuthFlowManager(
      *   (unloading the app) instead of opening a popup. See issue #853.
      * @param again Sign in again for the app's zero-knowledge key. A failure changes nothing; on success the replaced
      *   sign-in goes out on [replacedSignIns].
+     * @param onDone Hears whether the sign-in finished, every app's answer kept.
      */
     suspend fun authorize(
         identity: OdinId,
@@ -240,7 +241,6 @@ class YouAuthFlowManager(
         clientFriendlyName: String? = null,
         persistForRedirect: Boolean = false,
         again: Boolean = false,
-        // Hears whether the sign-in finished, every app's answer kept.
         onDone: (suspend (signedIn: Boolean) -> Unit)? = null,
     ): String {
         val signedIn = _authState.value is YouAuthState.Authenticated
@@ -259,7 +259,8 @@ class YouAuthFlowManager(
             val state = generateUuidString()
             val authCodeFlowState = AuthCodeFlowState(identity, password, keyPair, again, onDone)
 
-            // Register for callback
+            // One sign-in again at a time: one left in a browser would hold its callback until sign-out.
+            if (again) callbackRegistry.values.removeAll { it.again }
             callbackRegistry[state] = authCodeFlowState
 
             if (persistForRedirect) {
@@ -417,7 +418,7 @@ class YouAuthFlowManager(
             callbackRegistry.remove(state)
             SecureStorage.remove(YouAuthStorageKeys.PENDING_REDIRECT_FLOW)
             callbackReceived = false
-            authCodeFlowState.done?.invoke(signedIn)
+            authCodeFlowState.onDone?.invoke(signedIn)
         }
     }
 

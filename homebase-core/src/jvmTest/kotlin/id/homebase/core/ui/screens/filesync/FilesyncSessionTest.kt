@@ -16,7 +16,7 @@ class FilesyncSessionTest {
     @Test
     fun aSignInKeptTheOldWayIsDroppedForTheNextSignInToReplace() = runBlocking {
         val stored = keepFilesyncSignInInMemory()
-        FilesyncSession.forget()
+        FilesyncSession.oldChecked = false
         stored["filesync_session_identity"] = frodo.domainName
         stored["filesync_session_token"] = "filesync-token"
         stored["filesync_session_shared_secret"] = "c2VjcmV0"

@@ -5,14 +5,14 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.fileshare.FileShareDescriptor
-import id.homebase.api.youauth.AppPermissionType
 import id.homebase.api.youauth.PermissionCheckResult
 import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.PermissionExtensionManager
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.core.config.filesyncAppRegistration
-import id.homebase.core.privatedrive.PrivateDriveOptIn
+import id.homebase.core.config.filesyncSharingPermissions
 import id.homebase.core.config.returnUrl
+import id.homebase.core.privatedrive.PrivateDriveOptIn
 import io.ktor.client.HttpClient
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
@@ -47,7 +47,7 @@ class FilesyncSharingSetup(
     private val httpClient: HttpClient,
     private val appCredentials: CredentialsManager,
 ) : FilesyncSharingSteps {
-    suspend fun identity(): OdinId? = appCredentials.getActiveCredentials()?.domain
+    private suspend fun identity(): OdinId? = appCredentials.getActiveCredentials()?.domain
 
     override suspend fun restore(): Boolean = FilesyncSession.restoreFor(appCredentials)
 
@@ -67,8 +67,7 @@ class FilesyncSharingSetup(
             appName = filesyncAppRegistration.name,
             // The recipients circle can grant on the drive only what Filesync holds there.
             drives = filesyncAppRegistration.drives,
-            // What sharing needs; the install asks for the desktop's transit keys too.
-            permissions = listOf(AppPermissionType.ReadConnections),
+            permissions = filesyncSharingPermissions,
             returnUrl = ::returnUrl,
             requester = REQUESTER,
         )

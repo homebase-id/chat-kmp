@@ -12,7 +12,7 @@ object FilesyncSession {
     // Where an older version kept the sign-in: dropped, and the next sign-in brings a new one.
     private const val OLD_TOKEN = "filesync_session_token"
     private val old = listOf("filesync_session_identity", OLD_TOKEN, "filesync_session_shared_secret", "filesync_session_app_key")
-    private var oldChecked = false
+    internal var oldChecked = false
 
     /** [restore]s the identity [app] is signed in as; whether Filesync is signed in now. */
     suspend fun restoreFor(app: CredentialsManager): Boolean =
@@ -21,13 +21,10 @@ object FilesyncSession {
     suspend fun restore(identity: OdinId): Boolean {
         if (!oldChecked) {
             oldChecked = true
-            runCatching { if (session.store.get(OLD_TOKEN) != null) old.forEach(session.store::remove) }
+            if (session.store.get(OLD_TOKEN) != null) old.forEach(session.store::remove)
         }
         return session.restore(identity)
     }
 
-    suspend fun forget() {
-        oldChecked = false
-        session.forget()
-    }
+    suspend fun forget() = session.forget()
 }
