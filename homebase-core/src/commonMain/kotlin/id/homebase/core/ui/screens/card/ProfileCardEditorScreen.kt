@@ -532,6 +532,9 @@ internal fun ProfileCardEditorContent(
             val previewEdge by cardEdgeColor(uiState.cardBottomArgb, uiState.design)
             // Beside the preview the host rides in the panel's column: desktop's native card view paints over any Compose overlay.
             val hostInPanel = split && !previewing
+            val paneSnackbar: @Composable BoxScope.() -> Unit = {
+                EditorSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+            }
             val panel: @Composable (Modifier, Shape) -> Unit = { modifier, shape ->
                 EditorPanel(
                     uiState = uiState,
@@ -688,7 +691,7 @@ internal fun ProfileCardEditorContent(
                         if (!contentOpen) {
                             Box(Modifier.width(CATEGORY_RAIL_WIDTH + paneWidth).fillMaxHeight()) {
                                 panel(Modifier.fillMaxSize(), MaterialTheme.shapes.extraLargeIncreased)
-                                EditorSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+                                paneSnackbar()
                             }
                         }
                         Column(
@@ -725,7 +728,7 @@ internal fun ProfileCardEditorContent(
                         if (contentOpen) {
                             Box(Modifier.width(widePanelWidth).fillMaxHeight()) {
                                 panel(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), MaterialTheme.shapes.extraLargeIncreased)
-                                EditorSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+                                paneSnackbar()
                             }
                         }
                     }
