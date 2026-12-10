@@ -256,4 +256,51 @@ class CardOverridesTest {
             .with(CardOption.BLOCK_STYLE, null, listOf("links", "moments", "chat"))
         assertEquals(listOf("chat", "moments", "links"), reset.blockOrder())
     }
+
+    private fun parse(json: String) = CardOverrides.fromJson(cardJson.parseToJsonElement(json).jsonObject)
+
+    @Test
+    fun aBackdropRoundTripsAndOnlyValidFieldsAreRead() {
+        val gradient = CardOverrides(background = "gradient", backdrop = CardBackdrop(from = "#112233", to = "#445566", direction = "glow"))
+        val json = cardJson.encodeToString(CardOverrides.serializer(), gradient)
+        assertEquals("""{"background":"gradient","backdrop":{"from":"#112233","to":"#445566","direction":"glow"}}""", json)
+        assertEquals(gradient, parse(json))
+        assertEquals(
+            CardOverrides(background = "photo", backdrop = CardBackdrop(dim = "strong")),
+            parse("""{"background":"photo","backdrop":{"from":"red","source":"banner","dim":"strong"}}"""),
+        )
+        // A newer kind, or the object an even newer format might send, keeps the preset as today's apps do.
+        assertEquals(CardOverrides.EMPTY, parse("""{"background":"video","backdrop":"x"}"""))
+        assertEquals(CardOverrides.EMPTY, parse("""{"background":{"kind":"gradient"}}"""))
+    }
+
+    @Test
+    fun pruningKeepsOnlyTheActiveBackdropAndPosterTakesNone() {
+        val both = CardBackdrop(from = "#112233", to = "#445566", direction = "across", source = "header", dim = "light")
+        assertEquals(CardBackdrop(source = "header", dim = "light"), CardOverrides(background = "photo", backdrop = both).prunedFor("links").backdrop)
+        assertEquals(CardBackdrop(from = "#112233", to = "#445566", direction = "across"), CardOverrides(background = "gradient", backdrop = both).prunedFor("board").backdrop)
+        assertEquals(CardOverrides(background = "dots"), CardOverrides(background = "dots", backdrop = both).prunedFor("links"))
+        val bold = CardOverrides(background = "dots", backdrop = CardBackdrop(strength = "bold"))
+        assertEquals(bold, bold.prunedFor("links"))
+        assertEquals(CardOverrides(background = "none"), bold.copy(background = "none").prunedFor("links"))
+        assertEquals(CardOverrides.EMPTY, CardOverrides(background = "gradient", backdrop = CardBackdrop(from = "#112233")).prunedFor("links"))
+        assertEquals(CardOverrides.EMPTY, CardOverrides(background = "photo", backdrop = both).prunedFor(CardDesign.POSTER))
+        assertEquals(CardOverrides(background = "photo"), CardOverrides(background = "photo").prunedFor("dossier"))
+    }
+
+    @Test
+    fun theEditorOnlyOffersGradientsTheInkReadsOn() {
+        assertTrue(gradientsReadableWith(androidx.compose.ui.graphics.Color.White).isNotEmpty())
+        assertTrue(gradientsReadableWith(androidx.compose.ui.graphics.Color(0xFF1B1F24)).isNotEmpty())
+        assertTrue(gradientsReadableWith(androidx.compose.ui.graphics.Color(0xFF808080)).isEmpty())
+    }
+
+    @Test
+    fun choosingAPhotoSwapsAnAccentTooDarkForItsGround() {
+        val photo = CardBackdrop(source = "photo", dim = "medium")
+        val swapped = CardOverrides(palette = CardPalette(accent = "#1B1F24")).withBackdrop("photo", photo, CardDesign.LINKS).palette?.accent
+        assertTrue(swapped != null && swapped != "#1B1F24" && readsOnPhoto(swapped))
+        assertEquals("#F2B84B", CardOverrides(palette = CardPalette(accent = "#F2B84B")).withBackdrop("photo", photo, CardDesign.LINKS).palette?.accent)
+        assertNull(CardOverrides.EMPTY.withBackdrop("gradient", CardBackdrop(from = "#112233", to = "#445566"), CardDesign.LINKS).palette)
+    }
 }

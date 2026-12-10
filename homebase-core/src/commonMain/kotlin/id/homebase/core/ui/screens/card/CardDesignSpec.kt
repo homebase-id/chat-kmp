@@ -199,6 +199,9 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
     val scheme = CardDesignSpecs.schemeByGround(palette?.ground)?.takeIf { has(CardOption.COLOURS) && it in spec.schemes }
     val colours = scheme?.applyTo(null)
     val accent = palette?.accent?.takeIf { has(CardOption.ACCENT) }
+    // A gradient with no colours would draw the preset on the web, so it isn't kept as one.
+    val kept = background?.takeIf { has(CardOption.BACKGROUND) && it in CardBackgrounds.variantsFor(design) }
+        ?.takeUnless { it == CardBackgrounds.GRADIENT && backdrop?.forKind(it) == null }
     return CardOverrides(
         palette = (colours ?: CardPalette()).copy(accent = accent).takeUnless { it == CardPalette() },
         type = CardTypeface(
@@ -211,7 +214,8 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
             ?.map { if (has(CardOption.BLOCK_STYLE)) it else it.copy(presentation = null) },
         socials = socials?.takeIf { has(CardOption.SOCIALS_STYLE) },
         fields = fields,
-        background = background?.takeIf { has(CardOption.BACKGROUND) && it in CardBackgrounds.variantsFor(design) },
+        background = kept,
+        backdrop = kept?.let { backdrop?.forKind(it) },
     )
 }
 
