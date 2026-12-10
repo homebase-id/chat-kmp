@@ -13,8 +13,7 @@ import platform.darwin.dispatch_queue_create
  */
 actual object BadgeManager {
 
-    // Every UNUserNotificationCenter call waits for its connection's serial queue, which a
-    // remove*Notification* call anywhere in the app holds across a synchronous XPC reply.
+    // UN center calls wait behind any remove*Notification*'s synchronous XPC: keep them off main.
     private val queue = dispatch_queue_create("id.homebase.badge", null)
 
     // iOS has no non-deprecated read of the current badge, and the extension already
@@ -24,8 +23,7 @@ actual object BadgeManager {
     actual fun setCount(count: Int) {
         // setBadgeCount, not UIApplication.applicationIconBadgeNumber: the latter is
         // deprecated on iOS 17+ and main-thread-only.
-        val badge = count.coerceAtLeast(0).toLong()
-        dispatch_async(queue) { center().setBadgeCount(badge, null) }
+        dispatch_async(queue) { center().setBadgeCount(count.coerceAtLeast(0).toLong(), null) }
     }
 
     actual fun resetCount() {
