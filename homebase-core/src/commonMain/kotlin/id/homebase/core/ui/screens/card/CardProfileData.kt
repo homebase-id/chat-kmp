@@ -6,6 +6,7 @@ import id.homebase.api.client.drives.isVisibleTo
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.api.client.profile.ProfileVisibility
+import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.image.ImageFormat
 import id.homebase.api.image.ImageUtils
 import id.homebase.core.image.CachedImage
@@ -130,21 +131,23 @@ internal fun socialUsername(type: String, raw: String): String? {
 }
 
 /**
- * Long edge ≤ [maxEdge] JPEG as a `data:` URL; SVG passes through unchanged, since it
- * can't be re-encoded and `<img>` draws it at any size. Null (logged) if the bytes don't decode.
+ * Long edge ≤ [maxEdge] JPEG, or PNG when the image has transparency, as a `data:` URL; SVG
+ * passes through unchanged, since it can't be re-encoded and `<img>` draws it at any size.
+ * Null (logged) if the bytes don't decode.
  */
 @OptIn(ExperimentalEncodingApi::class)
 suspend fun cardImageSrc(bytes: ByteArray, maxEdge: Int = CARD_IMAGE_MAX_EDGE): String? = withContext(Dispatchers.Default) {
     if (isSvg(bytes)) return@withContext "data:image/svg+xml;base64," + Base64.encode(bytes)
     try {
-        val jpeg = ImageUtils.resizePreserveAspect(
+        val transparent = contentTypeFromBytes(bytes) != "image/jpeg" && ImageUtils.hasNonOpaquePixels(bytes)
+        val resized = ImageUtils.resizePreserveAspect(
             srcBytes = bytes,
             maxWidth = maxEdge,
             maxHeight = maxEdge,
-            outputFormat = ImageFormat.JPEG,
+            outputFormat = if (transparent) ImageFormat.PNG else ImageFormat.JPEG,
             quality = CARD_IMAGE_JPEG_QUALITY,
         )
-        "data:image/jpeg;base64," + Base64.encode(jpeg.bytes)
+        "data:${if (transparent) "image/png" else "image/jpeg"};base64," + Base64.encode(resized.bytes)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
