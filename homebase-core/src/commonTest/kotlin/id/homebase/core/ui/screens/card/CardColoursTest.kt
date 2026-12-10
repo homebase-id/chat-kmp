@@ -114,5 +114,9 @@ class CardColoursTest {
         val buttons = again.withCustomColours(again.pickedColours(CardDesign.POSTER).copy(surface = "#4A505E"), CardDesign.POSTER)
         val kept = buttons.withCustomColours(buttons.pickedColours(CardDesign.POSTER).copy(ground = "#2A0E14"), CardDesign.POSTER)
         assertEquals("#4A505E", kept.palette?.surface)
+
+        val wine = CardOverrides().withStyle(cardStylesFor(CardDesign.POSTER).first { it.id == "wine" }, CardDesign.POSTER)
+        val navyWine = wine.withCustomColours(wine.pickedColours(CardDesign.POSTER).copy(ground = "#10215C"), CardDesign.POSTER)
+        assertEquals(posterPresetSurface("#10215C"), navyWine.palette?.surface)
     }
 }

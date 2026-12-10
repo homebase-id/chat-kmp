@@ -267,7 +267,7 @@ internal fun CardOptionsPanel(
     }
     var picked by rememberSaveable(design) { mutableStateOf(tools.firstOrNull()?.key.orEmpty()) }
     var pickingColours by rememberSaveable(design) { mutableStateOf(false) }
-    if (pickingColours) CardColourSheet(design, overrides, onCustomColours, onDismiss = { pickingColours = false })
+    if (pickingColours) CardColourSheet(design, overrides, enabled, onCustomColours, onDismiss = { pickingColours = false })
     val current = tools.firstOrNull { it.key == picked } ?: tools.firstOrNull() ?: return
     val motion = MaterialTheme.motionScheme
     val chipHeight = CHIP_HEIGHT * LocalDensity.current.fontScale.coerceIn(1f, LARGE_TEXT_SCALE)

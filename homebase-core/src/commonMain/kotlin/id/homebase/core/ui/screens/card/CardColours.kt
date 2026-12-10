@@ -89,7 +89,9 @@ fun CardOverrides.withCustomColours(colours: CardPalette, design: String): CardO
     val ground = colours.ground?.let { if (poster) nearestShade(it, ::posterTakes) else it }
     // Until the buttons get a colour of their own, Poster's translucent preset surface follows the ground.
     val current = pickedColours(design)
-    val followsGround = poster && colours.surface == current.surface && current.surface.equals(posterPresetSurface(current.ground!!), ignoreCase = true)
+    val ownSurface = current.surface!!
+    val untouched = ownSurface.equals(posterPresetSurface(current.ground!!), ignoreCase = true) || ownSurface.equals(palette?.scheme()?.surface, ignoreCase = true)
+    val followsGround = poster && colours.surface == ownSurface && untouched
     val surface = if (followsGround && ground != null) posterPresetSurface(ground) else colours.surface
     return copy(palette = colours.copy(ground = ground, muted = null, surface = surface, accent = palette?.accent)).prunedFor(design)
 }

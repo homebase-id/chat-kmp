@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -84,6 +85,7 @@ private fun ratioText(ratio: Double): String = (floor(ratio * 10) / 10).toString
 internal fun CardColourSheet(
     design: String,
     overrides: CardOverrides,
+    enabled: Boolean,
     onColours: (CardPalette) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -120,13 +122,13 @@ internal fun CardColourSheet(
                     Swatch(
                         fill = Color(hexToArgb(hex)),
                         selected = hex.equals(value, ignoreCase = true),
-                        enabled = true,
+                        enabled = enabled,
                         description = stringResource(MR.string.profile_card_colours_swatch, hex),
                         onClick = { pick(colours.with(target, hex)) },
                     )
                 }
             }
-            HexField(value) { pick(colours.with(target, it)) }
+            key(target) { HexField(value, enabled) { pick(colours.with(target, it)) } }
             if (design == CardDesign.POSTER && target == ColourTarget.GROUND) {
                 Text(
                     text = stringResource(MR.string.profile_card_colours_poster_dark),
@@ -134,8 +136,8 @@ internal fun CardColourSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            ContrastWarning(colours.ink!!, colours.ground!!, MR.string.profile_card_colours_low_ink) { pick(colours.copy(ink = it)) }
-            ContrastWarning(colours.surfaceInk!!, colours.surface!!, MR.string.profile_card_colours_low_button) { pick(colours.copy(surfaceInk = it)) }
+            ContrastWarning(colours.ink!!, colours.ground!!, MR.string.profile_card_colours_low_ink, enabled) { pick(colours.copy(ink = it)) }
+            ContrastWarning(colours.surfaceInk!!, colours.surface!!, MR.string.profile_card_colours_low_button, enabled) { pick(colours.copy(surfaceInk = it)) }
         }
     }
 }
@@ -166,7 +168,7 @@ private fun TargetRow(label: String, hex: String, selected: Boolean, index: Int,
 private fun hexOf(text: String) = "#" + text.removePrefix("#").uppercase()
 
 @Composable
-private fun HexField(value: String, onHex: (String) -> Unit) {
+private fun HexField(value: String, enabled: Boolean, onHex: (String) -> Unit) {
     var text by remember { mutableStateOf(value) }
     // Rewriting what was just typed into its normal form would move the caret.
     LaunchedEffect(value) { if (hexOf(text) != value) text = value }
@@ -181,13 +183,14 @@ private fun HexField(value: String, onHex: (String) -> Unit) {
         supportingText = if (valid) null else ({ Text(stringResource(MR.string.profile_card_colours_hex_invalid)) }),
         isError = !valid,
         singleLine = true,
+        enabled = enabled,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done, autoCorrectEnabled = false),
         modifier = Modifier.fillMaxWidth(),
     )
 }
 
 @Composable
-private fun ContrastWarning(text: String, under: String, message: StringResource, onFix: (String) -> Unit) {
+private fun ContrastWarning(text: String, under: String, message: StringResource, enabled: Boolean, onFix: (String) -> Unit) {
     val ratio = contrastRatio(text, under)
     if (ratio >= READABLE_CONTRAST) return
     Surface(color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer, shape = MaterialTheme.shapes.large) {
@@ -199,6 +202,7 @@ private fun ContrastWarning(text: String, under: String, message: StringResource
             }
             TextButton(
                 onClick = { nearestShade(text) { contrastRatio(it, under) >= READABLE_CONTRAST }?.let(onFix) },
+                enabled = enabled,
                 modifier = Modifier.align(Alignment.End),
             ) { Text(stringResource(MR.string.profile_card_colours_fix)) }
         }
