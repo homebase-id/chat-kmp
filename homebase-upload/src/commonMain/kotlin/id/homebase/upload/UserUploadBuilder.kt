@@ -23,6 +23,8 @@ import id.homebase.api.video.VideoQuality
 import id.homebase.api.video.toVideoQuality
 import co.touchlab.kermit.Logger
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlin.uuid.Uuid
 
 
@@ -75,12 +77,7 @@ typealias PdfPageRenderer = suspend (path: String, width: Int) -> ByteArray?
  */
 object UserUploadBuilder {
 
-    private class Built(
-        val payload: PayloadFile,
-        val thumbs: ThumbnailResult?,
-        val playableCopy: PayloadFile? = null,
-        val sourceHash: Uuid? = null,
-    )
+    private class Built(val payload: PayloadFile, val thumbs: ThumbnailResult?, val playableCopy: PayloadFile? = null)
 
     /** An app's own data on a payload: the first of [tries] that fits; null when none does, and the receiver shows a plain link or pin. */
     fun appDescriptor(vararg tries: String, currentFormat: Boolean = DescriptorContentV1.WRITE): String? =
@@ -95,20 +92,41 @@ object UserUploadBuilder {
         pdfPageRenderer: PdfPageRenderer? = null,
         canReadVideo: (contentType: String) -> Boolean = VideoCompressionService::canRead,
         payloadKey: (index: Int) -> String,
-    ): PayloadBundle {
-        val built = sources.mapIndexed { index, source ->
-            buildOne(source, index, payloadKey(index), options, fileOps, pdfPageRenderer, canReadVideo)
+    ): PayloadBundle = coroutineScope {
+        val keys = sources.indices.map(payloadKey)
+        val contentTypes = sources.map { contentTypeOf(it, options, fileOps) }
+        val hashes = sources.indices.map { i ->
+            if (options.sourceHashes && takesSourceHash(sources[i], contentTypes[i], canReadVideo)) async { sourceHash(sources[i].path, fileOps) } else null
         }
-        return PayloadBundle(
+        val built = sources.mapIndexed { index, source ->
+            buildOne(source, contentTypes[index], index, keys[index], options, fileOps, pdfPageRenderer, canReadVideo)
+        }
+        PayloadBundle(
             payloads = built.flatMap { listOfNotNull(it.payload.copy(previewThumbnail = it.thumbs?.preview), it.playableCopy) },
             thumbnails = built.flatMap { it.thumbs?.thumbnails.orEmpty() },
             previewThumbs = built.mapNotNull { it.thumbs?.preview },
-            sourceHashes = built.mapNotNull { b -> b.sourceHash?.let { b.payload.key to it } }.toMap(),
+            sourceHashes = keys.zip(hashes).mapNotNull { (key, hash) -> hash?.await()?.let { key to it } }.toMap(),
         )
+    }
+
+    // The bytes decide an untyped file's type with the current format only; a library image's decode names its own.
+    private suspend fun contentTypeOf(source: UploadSource, options: UploadOptions, fileOps: FileOperationsProvider): String = when {
+        !options.currentFormat || !isUntyped(source.contentType) -> source.contentType
+        source.libraryKind == null -> contentTypeOfFile(source.path, fileOps)
+        source.libraryKind == LibraryKind.VIDEO -> videoContentTypeOfFile(source.path, fileOps)
+        else -> source.contentType
+    }
+
+    private fun takesSourceHash(source: UploadSource, contentType: String, canReadVideo: (contentType: String) -> Boolean): Boolean = when {
+        source.sticker -> false
+        contentType.startsWith("image/") || source.libraryKind == LibraryKind.IMAGE -> true
+        contentType.startsWith("audio/") || source.appContent != null -> false
+        else -> source.libraryKind == LibraryKind.VIDEO || canReadVideo(contentType)
     }
 
     private suspend fun buildOne(
         source: UploadSource,
+        contentType: String,
         index: Int,
         key: String,
         options: UploadOptions,
@@ -119,13 +137,6 @@ object UserUploadBuilder {
         val knownImage = source.sticker || source.libraryKind == LibraryKind.IMAGE
         require(source.appContent == null || !(source.contentType.startsWith("image/") || source.contentType.startsWith("audio/") || knownImage)) {
             "appContent is for files; an image or audio payload would drop it"
-        }
-        // The bytes decide an untyped file's type with the current format only; a library image's decode names its own.
-        val contentType = when {
-            !options.currentFormat || !isUntyped(source.contentType) -> source.contentType
-            source.libraryKind == null -> contentTypeOfFile(source.path, fileOps)
-            source.libraryKind == LibraryKind.VIDEO -> videoContentTypeOfFile(source.path, fileOps)
-            else -> source.contentType
         }
         val name = source.pickedName?.takeIf { it.isNotBlank() }?.let { safeFileName(it) }
         val oldName = source.pickedName?.let { safeFileName(it) }
@@ -195,7 +206,6 @@ object UserUploadBuilder {
                             stripMetadata = payload.stripMetadata || source.photoClip,
                         )
                     },
-                    sourceHash = if (options.sourceHashes && isVideo) sourceHash(source.path, fileOps) else null,
                 )
             }
         }
@@ -209,7 +219,6 @@ object UserUploadBuilder {
         options: UploadOptions,
         fileOps: FileOperationsProvider,
     ): Built {
-        val sourceHash = if (options.sourceHashes && !source.sticker) sourceHash(source.path, fileOps) else null
         val thumbs = UploadImages.generate(source.path, key, fileOps, options.quality, forceSticker = source.sticker)
         val finalPath = UploadImages.finalImagePath(thumbs, fileOps, keepMetadataFrom = source.path.takeIf { options.metadata == MetadataPolicy.KEEP })
         // A library image skipped the read up front: the decode names its type, and only a failed decode needs the header.
@@ -262,12 +271,10 @@ object UserUploadBuilder {
                 stripMetadata = options.metadata == MetadataPolicy.STRIP,
             ),
             thumbs,
-            sourceHash = sourceHash,
         )
     }
 
     // A Photos asset is read through its original resource: a whole-asset read can't fetch a video.
-    // Optional, like a message from an older app: one that can't be read is left out, never failing the send.
     private suspend fun sourceHash(path: String, fileOps: FileOperationsProvider): Uuid? =
         try {
             fileOps.withResolvedFile(path, resolve = fileOps.isPhotoLibraryAsset(path)) {

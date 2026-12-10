@@ -291,10 +291,10 @@ photo_live   the clip to play, SDR H.264            {"v":1,"k":"v","o":0,"w":...
 
 ### 3.8 Source hash
 
-A chat photo or video carries a **source hash**: an id for the picture the user picked, so two sends of the same picture can be told apart from two different pictures (Moments, #2833).
+A chat photo or video carries a **source hash**: an id for the picture the user picked, so two sends of the same picture can be told apart from two different pictures.
 
 - **What:** `PhotoUniqueId.fromContentDigests(listOf(blake3(pickedBytes)))`, a UUID, the same rule Photos uses for an asset's `uniqueId`. A single-file photo or video in the sender's Photos therefore has its Photos ID as its source hash, without asking the picker. A Live Photo's Photos ID covers both its parts, so a Live Photo picked in chat (its still only) won't match it.
-- **When:** the builder takes it from the picked file (an iOS Photos asset resolved to its original resource), streamed, before anything is compressed, re-encoded or stripped, so the same pick hashes the same at every quality and metadata policy.
+- **When:** the builder takes it from the picked file (an iOS Photos asset resolved to its original resource), streamed, before anything is compressed, re-encoded or stripped, so the same pick hashes the same at every quality and metadata policy. The hashes run alongside the rest of the build.
 - **Which:** images and videos (`k` `i` and `v`); not stickers, audio, files or app payloads. Only an app that asks (`UploadOptions.sourceHashes`) gets them: today chat's own sends. Photos has its own hashes and doesn't ask.
 - **Where:** in `PayloadBundle.sourceHashes`, payload name → hash. Chat writes it into the message's own content (`MessageAppData`, `"sh":{"chat_web0":"<uuid>"}`), left out when empty; not in descriptor content. Readers that don't know it ignore it, and a message without it parses as before. A forward or an edit keeps it with the rest of the content.
 - **Optional.** A hash that can't be read is left out and the send goes on, as for a message from an older app.

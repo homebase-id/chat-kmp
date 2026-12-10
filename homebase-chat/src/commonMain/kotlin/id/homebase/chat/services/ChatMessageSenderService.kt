@@ -104,8 +104,7 @@ class ChatMessageSenderService(
             replyId = null,
             replyPreview = null,
             message = JsonPrimitive(messageText),
-            deliveryStatus = ChatDeliveryStatus.Sent.value,
-            sourceHashes = payloadBundle.sourceHashesOrNull(),
+            deliveryStatus = ChatDeliveryStatus.Sent.value
         )
 
         val built = buildMessageContentAndBundle(
@@ -140,8 +139,7 @@ class ChatMessageSenderService(
         val messageData = MessageAppData(
             replyPreview = replyTo,
             message = JsonPrimitive(messageText),
-            deliveryStatus = ChatDeliveryStatus.Sent.value,
-            sourceHashes = payloadBundle.sourceHashesOrNull(),
+            deliveryStatus = ChatDeliveryStatus.Sent.value
         )
 
         val built = buildMessageContentAndBundle(
@@ -961,7 +959,8 @@ class ChatMessageSenderService(
     ): MessageBuildResult {
 
         val messageData = preVersionedMessageData.copy(
-            version = ChatProtocol.MessageVersionNumberOne
+            version = ChatProtocol.MessageVersionNumberOne,
+            sourceHashes = preVersionedMessageData.sourceHashes ?: payloadBundle?.sourceHashes?.ifEmpty { null },
         )
 
         val fullJson = OdinSystemSerializer.serialize(messageData)
@@ -1006,5 +1005,3 @@ class ChatMessageSenderService(
     }
 
 }
-
-private fun PayloadBundle?.sourceHashesOrNull() = this?.sourceHashes?.ifEmpty { null }
