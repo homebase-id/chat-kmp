@@ -319,7 +319,7 @@ class CardOverridesTest {
         // An id this app doesn't ship drops the backdrop, so the web keeps the preset.
         val unknown = parse("""{"background":"wallpaper","backdrop":{"id":"moon","dim":"strong"}}""")
         assertEquals(CardBackdrop(dim = "strong"), unknown.backdrop)
-        assertNull(unknown.prunedFor(CardDesign.LINKS).backdrop)
+        assertEquals(CardOverrides.EMPTY, unknown.prunedFor(CardDesign.LINKS))
         assertEquals(CardOverrides.EMPTY, pool.prunedFor(CardDesign.POSTER))
     }
 }
