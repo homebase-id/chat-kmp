@@ -752,6 +752,8 @@ internal fun ProfileCardEditorContent(
                     )
                 }
             }
+            // The full-screen preview has no pane to host it, so the card steps aside while it shows.
+            if (previewing && snackbarHostState.currentSnackbarData != null) ReportOverlay()
             if (!hostInPanel) {
                 EditorSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp))
             }
