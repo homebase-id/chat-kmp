@@ -5,11 +5,14 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.connections.AppCircleKeys
 import id.homebase.api.client.connections.MemberDriveKey
-import id.homebase.api.client.connections.memberDriveKey
+import id.homebase.api.client.connections.memberDriveKeys
+import id.homebase.api.client.connections.mySealedCircleKey
+import id.homebase.api.client.connections.newFileShareRow
+import id.homebase.api.client.connections.points
+import id.homebase.api.client.connections.shareRow
+import id.homebase.api.client.connections.unsupported
 import id.homebase.api.client.ForbiddenException
 import id.homebase.api.client.KeyHeader
-import id.homebase.api.client.NotFoundException
-import id.homebase.api.client.OdinApiException
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.RetryConfig
 import id.homebase.api.client.RetryResult
@@ -30,8 +33,6 @@ import id.homebase.api.client.connections.CreateAppCircleRequest
 import id.homebase.api.client.connections.DriveGrantRequest
 import id.homebase.api.client.connections.EnrollmentOutcomeKind
 import id.homebase.api.client.connections.PermissionedDrive
-import id.homebase.api.client.connections.SealedMemberShareKey
-import id.homebase.api.client.connections.SealedMemberShareKeys
 import id.homebase.api.client.drives.AccessControlList
 import id.homebase.api.client.drives.ExternalFileKey
 import id.homebase.api.client.drives.FileState
@@ -835,8 +836,7 @@ class FilesyncSharing(
         val self = requireNotNull(appCredentials.getActiveCredentials()).domain
         return folder.shares.filter { it.permissions.values.isNotEmpty() }.map { row ->
             val circleKey = memberCircleKey(owner, row.circleId, self)
-            val locked = ShareKeys.lockFileKeyByGlobalTransitId(circleKey, fileKey.aesKey.toByteArray(), FilesyncProtocol.DriveAlias, globalTransitId, row.circleId)
-            ShareRequest(Uuid.NIL, row.circleId, DrivePermission.combine(row.permissions.values), expiresAt = row.expiresAt, lockedFileKey = locked)
+            newFileShareRow(circleKey, fileKey, FilesyncProtocol.DriveAlias, globalTransitId, row.circleId, DrivePermission.combine(row.permissions.values), row.expiresAt)
         }
     }
 
@@ -885,39 +885,16 @@ class FilesyncSharing(
                 .filter { it.kind != EnrollmentOutcomeKind.Enrolled && it.kind != EnrollmentOutcomeKind.Deposited }.map { it.odinId }
         }
 
-    private suspend fun shareRequest(fileId: Uuid, keyHeader: KeyHeader, circleId: Uuid, permissions: Int, expiresAt: Long?): ShareRequest {
-        val locked = ShareKeys.lockFileKey(circleKeys.own(circleId).key, keyHeader.aesKey.toByteArray(), FilesyncProtocol.DriveAlias, fileId, circleId)
-        return ShareRequest(fileId, circleId, permissions, expiresAt = expiresAt, lockedFileKey = locked)
-    }
+    private suspend fun shareRequest(fileId: Uuid, keyHeader: KeyHeader, circleId: Uuid, permissions: Int, expiresAt: Long?): ShareRequest =
+        shareRow(circleKeys.own(circleId).key, keyHeader, FilesyncProtocol.DriveAlias, fileId, circleId, permissions, expiresAt)
 
     /** A share like [row], of another file. */
     private suspend fun shareRequest(fileId: Uuid, keyHeader: KeyHeader, row: ShareRow): ShareRequest =
         shareRequest(fileId, keyHeader, row.circleId, DrivePermission.combine(row.permissions.values), row.expiresAt)
 
-    private fun Map<OdinId, MemberDriveKey>.points(): Map<OdinId, ByteArray> =
-        mapNotNull { (id, key) -> (key as? MemberDriveKey.Ready)?.let { id to it.point } }.toMap()
-
-    private fun Map<OdinId, MemberDriveKey>.unsupported(): List<OdinId> = filterValues { it == MemberDriveKey.Unsupported }.keys.toList()
-
-    /** Each of [recipients]' drive key, from their own server, a few at a time; [lenient] takes an unreachable one as no drive yet. */
+    /** Each of [recipients]' Filesync drive key, from their own server, a few at a time; [lenient] takes an unreachable one as no drive yet. */
     private suspend fun keysOf(recipients: List<OdinId>, lenient: Boolean = false): Map<OdinId, MemberDriveKey> =
-        recipients.chunked(PARALLEL).flatMap { chunk ->
-            coroutineScope {
-                chunk.map { recipient ->
-                    async {
-                        recipient to try {
-                            peer.memberDriveKey(recipient, FilesyncProtocol.AppSlug, FilesyncProtocol.DriveSlug)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            if (!lenient) throw e
-                            Logger.w(e, TAG) { "$recipient's drive key not read" }
-                            MemberDriveKey.NoDrive
-                        }
-                    }
-                }.awaitAll()
-            }
-        }.toMap()
+        peer.memberDriveKeys(recipients, FilesyncProtocol.AppSlug, FilesyncProtocol.DriveSlug, lenient)
 
     private suspend fun unsealedMembersOrNone(circleId: Uuid): List<OdinId> =
         try {
@@ -931,9 +908,10 @@ class FilesyncSharing(
 
     private suspend fun memberCircleKey(owner: OdinId, circleId: Uuid, self: OdinId): ByteArray = keys.withLock {
         memberKeys[owner to circleId]?.let { return@withLock it }
-        val sealed = circleShareKeys.getMySealedKey(owner, circleId) ?: throw FilesyncSharingException.NotSealedYet(owner)
-        val writeOnlyKey = ZkKeyStore.writeOnlyPrivateKey(FilesyncProtocol.DriveAlias) ?: error("no write-only key for the Filesync drive")
-        ShareKeys.unsealCircleKey(sealed, writeOnlyKey, circleId, self).also { memberKeys[owner to circleId] = it }
+        val key = circleShareKeys.mySealedCircleKey(owner, circleId, self) {
+            ZkKeyStore.writeOnlyPrivateKey(FilesyncProtocol.DriveAlias) ?: error("no write-only key for the Filesync drive")
+        } ?: throw FilesyncSharingException.NotSealedYet(owner)
+        key.also { memberKeys[owner to circleId] = it }
     }
 
     // Widened in place to the declaration first; the server refuses while Filesync's own drive grant is narrower.

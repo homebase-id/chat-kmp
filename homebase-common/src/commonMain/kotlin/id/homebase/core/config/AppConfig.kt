@@ -562,6 +562,16 @@ const val LOCATION_APP_ID = "177d78f6408445f3b6d11f4735936fac"
 // An identity made before its definition declared it gets it from the owner, once.
 val locationAppPermissions = listOf(AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf)
 
+/** The Location app's own registration, as against [getLocationPermissionExtensionConfig], which is Chat's grant on its drive. */
+fun getLocationAppPermissionExtensionConfig(): PermissionExtensionConfig = PermissionExtensionConfig(
+    appId = LOCATION_APP_ID,
+    appName = "Location",
+    drives = emptyList(),
+    permissions = locationAppPermissions,
+    returnUrl = ::returnUrl,
+    requester = "location-app",
+)
+
 val webDropTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     TargetDriveAccessRequest(
         alias = webDropLabeledDrive.drive.alias.toString(),

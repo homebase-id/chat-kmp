@@ -5,13 +5,16 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.connections.AppCircleKeys
 import id.homebase.api.client.connections.CircleShareKeyProvider
 import id.homebase.api.client.connections.ConnectionNetworkProvider
-import id.homebase.api.client.connections.MemberDriveKey
-import id.homebase.api.client.connections.memberDriveKey
+import id.homebase.api.client.connections.memberDriveKeys
+import id.homebase.api.client.connections.mySealedCircleKey
+import id.homebase.api.client.connections.newFileShareRow
+import id.homebase.api.client.connections.points
+import id.homebase.api.client.connections.shareRow
 import id.homebase.api.client.connections.withDriveGrant
+import id.homebase.api.client.drives.query.forEachPage
 import id.homebase.api.client.drives.ExternalFileKey
 import id.homebase.api.client.drives.FileDecryptionException
 import id.homebase.api.client.drives.HomebaseFile
-import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.shares.DriveShareProvider
@@ -33,12 +36,13 @@ import id.homebase.core.ui.screens.location.model.LOCATION_DEVICE_FILE_TYPE
 import id.homebase.core.ui.screens.location.model.LOCATION_TRACK_FILE_TYPE
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -67,13 +71,11 @@ class LocationEmergencyShares(
     private val shares = DriveShareProvider(httpClient, session.credentials)
     private val peer = PeerDriveQueryProvider(httpClient, session.credentials)
 
-    // An owner's circle key sealed to this identity, opened once per sign-in.
-    private val ownersKeys = mutableMapOf<Pair<String, OdinId>, ByteArray>()
-    private val opening = Mutex()
-
     private val settingUp = Mutex()
-    // The sign-in the circle was last set up for: once per sign-in, not per file.
-    @Volatile private var setUpFor: String? = null
+    private val upkeeping = Mutex()
+    // The sign-in the circle was last set up for, once per sign-in rather than per file, and whether it has one.
+    private var setUpFor: String? = null
+    private var hasCircle = false
 
     /** For a new file whose key is [fileKey]; throws when it can't tell, so the file waits rather than goes unshared. */
     suspend fun forNewFile(fileKey: KeyHeader): LocationFileSharing {
@@ -83,40 +85,47 @@ class LocationEmergencyShares(
         location.driveKeys.openingKey(DRIVE) ?: throw FileDecryptionException.NoDriveKey(DRIVE)
         val circleKey = setUpCircle() ?: return LocationFileSharing(app = session.clientId)
         val globalTransitId = Uuid.random()
-        val locked = ShareKeys.lockFileKeyByGlobalTransitId(circleKey, fileKey.aesKey.toByteArray(), DRIVE, globalTransitId, CIRCLE)
-        return LocationFileSharing(session.clientId, globalTransitId, listOf(ShareRequest(Uuid.NIL, CIRCLE, READ, lockedFileKey = locked)))
+        return LocationFileSharing(session.clientId, globalTransitId, listOf(newFileShareRow(circleKey, fileKey, DRIVE, globalTransitId, CIRCLE, READ)))
     }
 
     /** The app whose token sends a change to a Location file (a change can't carry shares: the file keeps its rows). */
     suspend fun forChange(): String? = if (session.ready()) session.clientId else null
 
+    /** [upkeep] in [scope], its failure logged: [sealOnly] when the circle gains a member, whose files are the circle's already. */
+    fun upkeepIn(scope: CoroutineScope, sealOnly: Boolean = false) {
+        scope.launch {
+            try {
+                upkeep(sealOnly)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.e(e, TAG) { "Location sharing upkeep failed" }
+            }
+        }
+    }
+
     /**
      * Seals the circle's key to the members whose Location drive is zero knowledge now, and shares the files of the
      * last [WINDOW] that have no row yet. Nothing on a drive that isn't Private Share, or before the Location app signed in.
      */
-    suspend fun upkeep() {
-        if (!session.ready() || !location.driveKeys.isZeroKnowledgeDrive(DRIVE)) return
-        val circleKey = setUpCircle() ?: return
+    suspend fun upkeep(sealOnly: Boolean = false) = upkeeping.withLock {
+        if (!session.ready() || !location.driveKeys.isZeroKnowledgeDrive(DRIVE)) return@withLock
+        val circleKey = setUpCircle() ?: return@withLock
         sealPending()
-        shareRecent(circleKey)
+        if (!sealOnly) shareRecent(circleKey)
     }
 
     /**
      * Opens [owner]'s Location files shared with their Emergency circle, with the circle key they sealed to this
-     * identity's own Location drive; a file stays unopened (left out) until they have.
+     * identity's own Location drive, whose write-only key comes with the Location app's grant; a file stays unopened
+     * (left out) until they have.
      */
-    fun fileKeysOf(owner: OdinId) = ExternalFileKey { fileId, globalTransitId, _, lockedFileKey ->
-        val circleKey = ownersKey(owner) ?: return@ExternalFileKey null
-        SecureByteArray(ShareKeys.openFileKey(circleKey, lockedFileKey, DRIVE, fileId, globalTransitId, CIRCLE))
-    }
-
-    private suspend fun ownersKey(owner: OdinId): ByteArray? = opening.withLock {
-        val signIn = session.credentials.getActiveCredentials() ?: throw AppNotSignedIn(session.clientId)
-        ownersKeys[signIn.clientAccessToken to owner]?.let { return@withLock it }
-        val sealed = shareKeys.getMySealedKey(owner, CIRCLE) ?: return@withLock null
-        // Sealed to this identity's own zero-knowledge Location drive, whose write-only key comes with the Location app's grant.
-        val writeOnlyKey = location.driveKeys.sealedOpeningKey(DRIVE) ?: return@withLock null
-        ShareKeys.unsealCircleKey(sealed, writeOnlyKey, CIRCLE, signIn.domain).also { ownersKeys[signIn.clientAccessToken to owner] = it }
+    suspend fun fileKeysOf(owner: OdinId): ExternalFileKey {
+        val self = session.credentials.getActiveCredentials()?.domain ?: throw AppNotSignedIn(session.clientId)
+        val circleKey = shareKeys.mySealedCircleKey(owner, CIRCLE, self) { location.driveKeys.sealedOpeningKey(DRIVE) }
+        return ExternalFileKey { fileId, globalTransitId, _, lockedFileKey ->
+            circleKey?.let { SecureByteArray(ShareKeys.openFileKey(it, lockedFileKey, DRIVE, fileId, globalTransitId, CIRCLE)) }
+        }
     }
 
     // Before anything is shared with it: an older identity's circle still grants plain Read, which the time-boxed read replaces.
@@ -125,37 +134,31 @@ class LocationEmergencyShares(
         if (setUpFor != token) {
             // Another sign-in, perhaps another identity's: the circle keys held are the last one's.
             circleKeys.forget()
-            // A brand-new identity has no circle until its owner's first password login: nothing to share with yet.
-            val circle = connections.getCirclesWithMembers().firstOrNull { Uuid.parse(it.circle.id) == CIRCLE }?.circle ?: return@withLock null
-            circle.withDriveGrant(locationLabeledDrive.drive, listOf(DrivePermission.ConditionalTemporalRead))?.let {
-                Logger.i(tag = TAG) { "The Emergency circle reads the Location drive only through the time-boxed read from now" }
-                asLocation.updateCircle(it)
-            }
+            hasCircle = timeBoxCircle()
             setUpFor = token
         }
-        circleKeys.own(CIRCLE).key
+        if (hasCircle) circleKeys.own(CIRCLE).key else null
     }
 
+    // A brand-new identity has no circle until its owner's first password login: nothing to share with yet.
+    private suspend fun timeBoxCircle(): Boolean {
+        val circle = connections.getCirclesWithMembers().firstOrNull { Uuid.parse(it.circle.id) == CIRCLE }?.circle ?: return false
+        circle.withDriveGrant(locationLabeledDrive.drive, listOf(DrivePermission.ConditionalTemporalRead))?.let {
+            Logger.i(tag = TAG) { "The Emergency circle reads the Location drive only through the time-boxed read from now" }
+            asLocation.updateCircle(it)
+        }
+        return true
+    }
+
+    // Only to a member's own zero-knowledge Location drive: one its server or others hold the key of would share with them too.
     private suspend fun sealPending() {
         val unsealed = shareKeys.getUnsealedMembers(CIRCLE)
         if (unsealed.isEmpty()) return
-        val points = coroutineScope {
-            unsealed.map { member -> async { member to memberPoint(member) } }.awaitAll()
-        }.mapNotNull { (member, point) -> point?.let { member to it } }.toMap()
+        val points = peer.memberDriveKeys(unsealed, LOCATION_APP_SLUG, LOCATION_DRIVE_SLUG, lenient = true).points()
         circleKeys.seal(CIRCLE, points, unsealed)
         (unsealed - points.keys).takeIf { it.isNotEmpty() }?.let { waiting ->
             Logger.i(tag = TAG) { "Not sealed to ${waiting.size} emergency contact(s) whose Location drive isn't zero knowledge yet" }
         }
-    }
-
-    // Only a member's own zero-knowledge Location drive: one its server or others hold the key of would share with them too.
-    private suspend fun memberPoint(member: OdinId): ByteArray? = try {
-        (peer.memberDriveKey(member, LOCATION_APP_SLUG, LOCATION_DRIVE_SLUG) as? MemberDriveKey.Ready)?.point
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Logger.w(e, TAG) { "$member's Location drive key not read" }
-        null
     }
 
     // A share moves a file's modified date, which the time-boxed read goes by: only files from inside its window.
@@ -163,28 +166,21 @@ class LocationEmergencyShares(
         val since = now() - WINDOW.inWholeMilliseconds
         val hours = FileQueryParams(fileType = listOf(LOCATION_TRACK_FILE_TYPE), userDate = UnixTimeUtcRange(UnixTimeUtc(since), UnixTimeUtc(now() + 1.hours.inWholeMilliseconds)))
         val devices = FileQueryParams(fileType = listOf(LOCATION_DEVICE_FILE_TYPE))
-        val unshared = (files(hours) + files(devices)).filter { file -> file.shares.orEmpty().none { it.circleId == CIRCLE && it.permissions.values.isNotEmpty() } }
+        val unshared = coroutineScope { listOf(async { files(hours) }, async { files(devices) }).awaitAll().flatten() }
+            .filter { file -> file.shares.orEmpty().none { it.circleId == CIRCLE && it.permissions.values.isNotEmpty() } }
         if (unshared.isEmpty()) return
         unshared.chunked(DriveShareProvider.MAX_SHARES_PER_REQUEST).forEach { chunk ->
-            shares.share(DRIVE, chunk.map { file ->
-                val locked = ShareKeys.lockFileKey(circleKey, file.keyHeader.aesKey.toByteArray(), DRIVE, file.fileId, CIRCLE)
-                ShareRequest(file.fileId, CIRCLE, READ, lockedFileKey = locked)
-            })
+            shares.share(DRIVE, chunk.map { shareRow(circleKey, it.keyHeader, DRIVE, it.fileId, CIRCLE, READ) })
         }
         Logger.i(tag = TAG) { "Shared ${unshared.size} Location file(s) with the Emergency circle" }
     }
 
     private suspend fun files(params: FileQueryParams): List<HomebaseFile> {
         val found = mutableListOf<HomebaseFile>()
-        var cursor: String? = null
-        do {
-            val page = location.query.queryBatch(
-                DRIVE,
-                QueryBatchRequest(params, QueryBatchResultOptionsRequest(cursorState = cursor, maxRecords = PAGE, includeMetadataHeader = false, includeShares = true)),
-            )
+        location.query.forEachPage(DRIVE, params, QueryBatchResultOptionsRequest(maxRecords = PAGE, includeShares = true)) { page ->
             found += page.searchResults.filter { it.serverFileIsEncrypted }
-            cursor = page.cursorState
-        } while (page.hasMoreRows && cursor != null)
+            true
+        }
         return found
     }
 

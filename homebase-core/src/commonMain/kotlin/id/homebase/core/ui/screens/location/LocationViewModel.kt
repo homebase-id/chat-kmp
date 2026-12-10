@@ -571,14 +571,7 @@ class LocationViewModel(
         // Also on the way back from the owner page.
         viewModelScope.launch {
             val identity = credentialsManager.getActiveCredentials()?.domain ?: return@launch
-            val page = try {
-                appPermissions.ownerPage(identity)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.w(e, TAG) { "The Location app's permissions couldn't be checked" }
-                null
-            }
+            val page = appPermissions.ownerPage(identity)
             _uiState.update { it.copy(appPermissionPage = page) }
         }
         loadDashboard()

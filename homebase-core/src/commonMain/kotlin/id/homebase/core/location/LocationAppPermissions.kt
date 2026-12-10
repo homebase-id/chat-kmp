@@ -1,36 +1,26 @@
 package id.homebase.core.location
 
+import co.touchlab.kermit.Logger
 import id.homebase.api.common.OdinId
+import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.PermissionCheckResult
-import id.homebase.api.youauth.PermissionExtensionConfig
-import id.homebase.api.youauth.PermissionExtensionManager
-import id.homebase.api.youauth.SecurityContextProvider
-import id.homebase.core.config.LOCATION_APP_ID
-import id.homebase.core.config.locationAppPermissions
-import id.homebase.core.config.returnUrl
-import io.ktor.client.HttpClient
+import id.homebase.core.config.LOCATION_APP_SLUG
+import id.homebase.core.config.getLocationAppPermissionExtensionConfig
+import kotlinx.coroutines.CancellationException
 
 /** What the Location app's own registration lacks for emergency access, checked on its own token. */
-class LocationAppPermissions(httpClient: HttpClient) {
-    private val manager = SecurityContextProvider(httpClient, locationAppSession.credentials)
+class LocationAppPermissions(apps: AppClients) {
+    private val location = apps.of(LOCATION_APP_SLUG)
 
     /** The owner page that grants what's missing; null when nothing is, or when it can't tell (signed out, offline). */
-    suspend fun ownerPage(identity: OdinId): String? {
-        if (!locationAppSession.ready()) return null
-        val result = PermissionExtensionManager(manager, identity.domainName).getMissingPermissions(
-            PermissionExtensionConfig(
-                appId = LOCATION_APP_ID,
-                appName = "Location",
-                drives = emptyList(),
-                permissions = locationAppPermissions,
-                returnUrl = ::returnUrl,
-                requester = REQUESTER,
-            ),
-        )
-        return (result as? PermissionCheckResult.Missing)?.details?.buildExtendPermissionUrl?.invoke()
-    }
-
-    companion object {
-        const val REQUESTER = "location-app"
+    suspend fun ownerPage(identity: OdinId): String? = try {
+        if (!location.session.ready()) null
+        else (location.missingPermissions(identity, getLocationAppPermissionExtensionConfig()) as? PermissionCheckResult.Missing)
+            ?.details?.buildExtendPermissionUrl?.invoke()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.w(e, "LocationAppPermissions") { "The Location app's permissions couldn't be checked" }
+        null
     }
 }

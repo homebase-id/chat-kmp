@@ -51,7 +51,7 @@ class AppCircleRepairTest {
     @Test
     fun nothingIsNarrowedAndOtherDrivesStay() {
         val update = assertNotNull(circle(drive to "read,write", other to "read").widenedTo(declared))
-        assertEquals(readWrite, update.permissionsOn(drive))
+        assertEquals(DrivePermission.ReadWrite, update.permissionsOn(drive))
         assertEquals(listOf(DrivePermission.Read), update.permissionsOn(other))
     }
 
@@ -65,7 +65,7 @@ class AppCircleRepairTest {
     fun onePermissionIsGivenAndTakenLeavingTheRest() {
         val target = TargetDrive(Uuid.parse(drive), Uuid.parse(type))
         val given = assertNotNull(circle(drive to "read,react,comment", other to "read").withDrivePermission(target, DrivePermission.Write, granted = true))
-        assertEquals(readWrite, given.permissionsOn(drive))
+        assertEquals(DrivePermission.ReadWrite, given.permissionsOn(drive))
         assertEquals(listOf(DrivePermission.Read), given.permissionsOn(other))
 
         val taken = assertNotNull(circle(drive to "read,write,react,comment", other to "read").withDrivePermission(target, DrivePermission.Write, granted = false))
@@ -105,7 +105,7 @@ class AppCircleRepairTest {
     @Test
     fun twoGrantsOnOneDriveAreMergedNotDropped() {
         val update = assertNotNull(circle(drive to "read,write", drive to "read").widenedTo(declared))
-        assertEquals(readWrite, update.permissionsOn(drive))
+        assertEquals(DrivePermission.ReadWrite, update.permissionsOn(drive))
     }
 
     // The server sends no permission set for a circle without one: that's no keys, not an unreadable circle.
@@ -114,6 +114,4 @@ class AppCircleRepairTest {
         val update = assertNotNull(circle(drive to "read").copy(permissions = null).widenedTo(declared))
         assertEquals(emptyList(), update.permissions.keys)
     }
-
-    private val readWrite = listOf(DrivePermission.Read, DrivePermission.Write, DrivePermission.React, DrivePermission.Comment)
 }

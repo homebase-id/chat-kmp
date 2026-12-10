@@ -10,8 +10,7 @@ class DrivePermissionSetTest {
 
     @Test
     fun theServersCombinedNamesReadAsTheirBits() {
-        // The server's ReadWrite and All are these four; the time-boxed read is apart from them.
-        val all = setOf(DrivePermission.Read, DrivePermission.Write, DrivePermission.React, DrivePermission.Comment)
+        val all = DrivePermission.ReadWrite.toSet()
         assertEquals(all, parse("readWrite"))
         assertEquals(all, parse("all"))
         assertEquals(setOf(DrivePermission.React, DrivePermission.Comment), parse("writeReactionsAndComments"))

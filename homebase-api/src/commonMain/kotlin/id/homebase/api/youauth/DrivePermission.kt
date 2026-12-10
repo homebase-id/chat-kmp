@@ -33,11 +33,12 @@ enum class DrivePermission(val value: Int) {
                 combinedNames[name] ?: listOfNotNull(entries.find { it.name.lowercase() == name })
             }.distinct()
 
-        private val readWrite = listOf(Read, Write, React, Comment)
+        /** The server's ReadWrite, and its All: the time-boxed read is apart from them. */
+        val ReadWrite = listOf(Read, Write, React, Comment)
 
         private val combinedNames = mapOf(
-            "readwrite" to readWrite,
-            "all" to readWrite,
+            "readwrite" to ReadWrite,
+            "all" to ReadWrite,
             "writereactionsandcomments" to listOf(React, Comment),
             "reactandwrite" to listOf(Write, React),
         )

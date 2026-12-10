@@ -1,6 +1,9 @@
 package id.homebase.api.client.connections
 
+import co.touchlab.kermit.Logger
 import id.homebase.api.client.ClientException
+import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.shares.ShareRequest
 import id.homebase.api.client.ForbiddenException
 import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.OdinApiException
@@ -8,6 +11,10 @@ import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.ShareKeys
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
@@ -71,3 +78,48 @@ suspend fun PeerDriveQueryProvider.memberDriveKey(member: OdinId, appSlug: Strin
     if (!key.isZeroKnowledge || key.sharingModel == "collaborative") return MemberDriveKey.Unsupported
     return MemberDriveKey.Ready(ShareKeys.pointOfJwk(key.publicKeyJwk))
 }
+
+fun Map<OdinId, MemberDriveKey>.points(): Map<OdinId, ByteArray> =
+    mapNotNull { (id, key) -> (key as? MemberDriveKey.Ready)?.let { id to it.point } }.toMap()
+
+fun Map<OdinId, MemberDriveKey>.unsupported(): List<OdinId> = filterValues { it == MemberDriveKey.Unsupported }.keys.toList()
+
+/** Each of [members]' drive key, from their own server, a few at a time; [lenient] takes an unreachable one as no drive yet. */
+suspend fun PeerDriveQueryProvider.memberDriveKeys(members: List<OdinId>, appSlug: String, driveSlug: String, lenient: Boolean = false): Map<OdinId, MemberDriveKey> =
+    members.chunked(PARALLEL).flatMap { chunk ->
+        coroutineScope {
+            chunk.map { member ->
+                async {
+                    member to try {
+                        memberDriveKey(member, appSlug, driveSlug)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (!lenient) throw e
+                        Logger.w(e, TAG) { "$member's drive key not read" }
+                        MemberDriveKey.NoDrive
+                    }
+                }
+            }.awaitAll()
+        }
+    }.toMap()
+
+/**
+ * The copy of [owner]'s circle key sealed to [self]'s own drive, opened with its [writeOnlyKey], asked for only once
+ * there is a copy; null until [owner] seals one, or without the key.
+ */
+suspend fun CircleShareKeyProvider.mySealedCircleKey(owner: OdinId, circleId: Uuid, self: OdinId, writeOnlyKey: suspend () -> ByteArray?): ByteArray? {
+    val sealed = getMySealedKey(owner, circleId) ?: return null
+    return writeOnlyKey()?.let { ShareKeys.unsealCircleKey(sealed, it, circleId, self) }
+}
+
+/** [fileKey]'s share row for [circleId], locked with that circle's key and bound to the file. */
+suspend fun shareRow(circleKey: ByteArray, fileKey: KeyHeader, driveId: Uuid, fileId: Uuid, circleId: Uuid, permissions: Int, expiresAt: Long? = null) =
+    ShareRequest(fileId, circleId, permissions, expiresAt, ShareKeys.lockFileKey(circleKey, fileKey.aesKey.toByteArray(), driveId, fileId, circleId))
+
+/** A new file's share row: it has no id yet, so its key is bound to the [globalTransitId] it is uploaded with. */
+suspend fun newFileShareRow(circleKey: ByteArray, fileKey: KeyHeader, driveId: Uuid, globalTransitId: Uuid, circleId: Uuid, permissions: Int, expiresAt: Long? = null) =
+    ShareRequest(Uuid.NIL, circleId, permissions, expiresAt, ShareKeys.lockFileKeyByGlobalTransitId(circleKey, fileKey.aesKey.toByteArray(), driveId, globalTransitId, circleId))
+
+private const val TAG = "AppCircleKeys"
+private const val PARALLEL = 8

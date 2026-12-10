@@ -5,7 +5,6 @@ import id.homebase.api.common.OdinId
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.config.EMERGENCY_LOCATION_CIRCLE_ID
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -63,15 +62,7 @@ class EmergencyCircleNotifier(
             scope.launch { conversationService.sendEmergencyContactDesignation(OdinId(domain)) }
         }
         // A new member gets their copy of the circle's key, once their own Location drive is zero knowledge.
-        if (delta.granted.isNotEmpty()) scope.launch {
-            try {
-                emergencyShares.upkeep()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.e(e) { "EmergencyCircleNotifier: the circle's key wasn't sealed to the new member(s)" }
-            }
-        }
+        if (delta.granted.isNotEmpty()) emergencyShares.upkeepIn(scope, sealOnly = true)
         delta.revoked.forEach { domain ->
             Logger.i { "EmergencyCircleNotifier: revoked $domain — sending revocation" }
             scope.launch { conversationService.sendEmergencyContactRevocation(OdinId(domain)) }

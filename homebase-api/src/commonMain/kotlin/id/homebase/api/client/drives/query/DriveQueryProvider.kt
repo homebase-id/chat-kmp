@@ -1,5 +1,6 @@
 package id.homebase.api.client.drives.query
 
+import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.youauth.DriveKeys
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.client.OdinApiProviderBase
@@ -378,3 +379,25 @@ data class ClientDriveData(
     val name: String? = null,
     val attributes: Map<String, String>? = null,
 )
+
+/** Every page of [params] on [driveId] until [onPage] says stop; a cursor the server repeats ends it. */
+suspend fun DriveQueryProvider.forEachPage(
+    driveId: Uuid,
+    params: FileQueryParams,
+    options: QueryBatchResultOptionsRequest,
+    ownerOdinId: OdinId? = null,
+    externalFileKey: ExternalFileKey? = null,
+    onPage: suspend (QueryBatchResponse) -> Boolean,
+) {
+    var cursor: String? = null
+    do {
+        val page = queryBatch(
+            driveId,
+            QueryBatchRequest(queryParams = params, resultOptionsRequest = options.copy(cursorState = cursor)),
+            ownerOdinId = ownerOdinId,
+            externalFileKey = externalFileKey,
+        )
+        val more = onPage(page)
+        cursor = page.cursorState?.takeIf { more && page.hasMoreRows && it != cursor }
+    } while (cursor != null)
+}

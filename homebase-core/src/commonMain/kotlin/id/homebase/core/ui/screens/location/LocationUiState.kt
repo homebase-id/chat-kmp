@@ -164,7 +164,6 @@ sealed interface LocationUiEvent {
     /** An add/remove call against the emergency-location circle failed — snackbar. */
     data object EmergencyContactActionFailed : LocationUiEvent
 
-    /** The owner console's page that makes the history private. */
     data class OpenOwnerConsole(val url: String) : LocationUiEvent
 
     data class OpenSignIn(val url: String) : LocationUiEvent
