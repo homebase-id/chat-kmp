@@ -201,6 +201,7 @@ suspend fun mapToMessageData(
                 isAutoPinDismissed = isAutoPinDismissed,
                 isManuallyPinned = isManuallyPinned,
                 messageContent = if (isViewOnce) spentViewOnceContent(content) else null,
+                dataType = appData.dataType ?: 0,
                 hasMore = hasMore
             )
         }
@@ -352,6 +353,7 @@ suspend fun mapToMessageData(
             isAutoPinDismissed = isAutoPinDismissed,
             isManuallyPinned = isManuallyPinned,
             messageContent = messageContent,
+            dataType = appData.dataType ?: 0,
             hasMore = hasMore
         )
 

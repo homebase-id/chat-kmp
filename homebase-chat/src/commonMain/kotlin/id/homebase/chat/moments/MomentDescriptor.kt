@@ -42,7 +42,7 @@ data class MomentDescriptor(
         )
 
         fun marking(target: MessageUiModel, keys: List<String>?): MomentDescriptor {
-            val hashes = target.messageAppData.sourceHashes
+            val hashes = target.sourceHashes()
             return MomentDescriptor(
                 target = target.id,
                 keys = keys,

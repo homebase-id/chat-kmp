@@ -32,11 +32,16 @@ class MomentStreamTest {
         ),
     )
 
-    private suspend fun ChatMessageStreamTestFixture.mediaMessage(at: Long, author: String, hashes: Map<String, Uuid>): Uuid {
+    private suspend fun ChatMessageStreamTestFixture.mediaMessage(
+        at: Long,
+        author: String,
+        hashes: Map<String, Uuid>,
+        payloads: List<PayloadDescriptor> = media(*hashes.keys.toTypedArray()),
+    ): Uuid {
         val content = OdinSystemSerializer.serialize(
             MessageAppData(version = 1, sourceHashesJson = MessageAppData.sourceHashesJson(hashes)),
         )
-        val file = buildMessageFile(at, author = author).with(0, content, media(*hashes.keys.toTypedArray()))
+        val file = buildMessageFile(at, author = author).with(0, content, payloads)
         commit(file)
         return file.uniqueId()
     }
@@ -126,5 +131,36 @@ class MomentStreamTest {
         commit(buildMessageFile(2_000, author = ben))
 
         assertEquals(emptyList(), stream.momentsIn(ChatMessageStreamTestFixture.conversationId))
+    }
+
+    @Test
+    fun twoMarksOfAPhotoWithoutHash_showItOnce() = withStream { stream ->
+        val photos = mediaMessage(1_000, anna, emptyMap(), payloads = media("chat_web0"))
+        val first = moment(2_000, ben, marking(photos, keys = null))
+        moment(3_000, anna, marking(photos, keys = listOf("chat_web0")))
+
+        assertEquals(listOf(first), stream.momentsIn(ChatMessageStreamTestFixture.conversationId).map { it.momentMessageId })
+    }
+
+    @Test
+    fun aMarkOfASharedMoment_isTheSamePictureAsIt() = withStream { stream ->
+        val shared = moment(1_000, anna, MomentDescriptor.shared("", mapOf("chat_web0" to hashA)), media("chat_web0"))
+        val photos = mediaMessage(2_000, ben, mapOf("chat_web0" to hashA))
+        moment(3_000, ben, marking(photos, keys = null))
+        val markOfShared = moment(4_000, ben, marking(shared, keys = null))
+
+        val moments = stream.momentsIn(ChatMessageStreamTestFixture.conversationId)
+        assertEquals(listOf(shared), moments.map { it.momentMessageId }, "both later moments repeat hashA")
+        assertEquals(mapOf("chat_web0" to hashA), moments.single().sourceHashes)
+        assertFalse(markOfShared in moments.map { it.momentMessageId })
+    }
+
+    @Test
+    fun aStickerIsNeverMomentMedia() = withStream { stream ->
+        val sticker = PayloadDescriptor(key = "chat_web1", contentType = "image/png", descriptorContent = """{"isSticker":true}""")
+        val photos = mediaMessage(1_000, anna, emptyMap(), payloads = media("chat_web0") + sticker)
+        moment(2_000, ben, marking(photos, keys = null))
+
+        assertEquals(listOf("chat_web0"), stream.momentsIn(ChatMessageStreamTestFixture.conversationId).single().payloads.map { it.key })
     }
 }

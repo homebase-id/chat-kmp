@@ -9,6 +9,7 @@ import id.homebase.chat.data.ConversationUiModel.Companion.updateWithLatestMessa
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.agentui.AgentUiActionDescriptor
 import id.homebase.chat.moments.MomentDescriptor
+import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.core.avatars.ConversationAvatarModel
@@ -88,6 +89,8 @@ class StatusMessagePreviewParityTest {
         content: String,
         isStatusMessage: Boolean = false,
         messageContent: MessageContent? = null,
+        dataType: Int = 0,
+        isDeleted: Boolean = false,
     ) = MessageUiModel(
         id = Uuid.random(),
         globalTransitId = null,
@@ -102,7 +105,7 @@ class StatusMessagePreviewParityTest {
         displayName = author.domainName,
         localReadTimestamp = null as UnixTimeUtc?,
         isEdited = false,
-        isDeleted = false,
+        isDeleted = isDeleted,
         isPendingSend = false,
         isStatusMessage = isStatusMessage,
         versionTag = Uuid.NIL,
@@ -113,6 +116,7 @@ class StatusMessagePreviewParityTest {
         keyHeader = KeyHeader.empty(),
         hasMore = false,
         messageContent = messageContent,
+        dataType = dataType,
     )
 
     private val realMessage =
@@ -249,6 +253,7 @@ class StatusMessagePreviewParityTest {
             messageContent = MessageContent.AgentUiAction(
                 AgentUiActionDescriptor(target = Uuid.random(), rev = 0, actionId = "keep", label = "Keep"),
             ),
+            dataType = ChatProtocol.ChatAgentUiActionMessageDataType,
         )
         assertNull(bump(afterReal, press, statusMessageMs), "a card action reply must not change the conversation row")
         assertEquals("see you tomorrow", afterReal.single().lastMessage)
@@ -264,10 +269,39 @@ class StatusMessagePreviewParityTest {
             userDateMs = statusMessageMs,
             content = "Moment",
             messageContent = MessageContent.Moment(MomentDescriptor.shared("", emptyMap())),
+            dataType = ChatProtocol.ChatMomentMessageDataType,
         )
         assertNull(bump(afterReal, moment, statusMessageMs), "a moment must not change the conversation row")
         assertEquals(realMessageMs, afterReal.single().latestMessageTimestamp.toEpochMilliseconds())
         assertEquals(1, afterReal.single().unreadCount)
+    }
+
+    /** A deleted card action reply has lost its parsed content; its dataType still keeps it off the row. */
+    @Test
+    fun deletedCardActionReply_leavesTheRowAlone() {
+        val afterReal = assertNotNull(bump(listOf(basicRow()), realMessage, realMessageMs))
+        val deleted = message(
+            author = alice,
+            userDateMs = statusMessageMs,
+            content = "Deleted File",
+            dataType = ChatProtocol.ChatAgentUiActionMessageDataType,
+            isDeleted = true,
+        )
+        assertNull(bump(afterReal, deleted, statusMessageMs), "a deleted card action reply must not change the conversation row")
+    }
+
+    /** A deleted moment has lost its parsed content; its dataType still keeps it off the row, as the cold path does. */
+    @Test
+    fun deletedMoment_leavesTheRowAlone() {
+        val afterReal = assertNotNull(bump(listOf(basicRow()), realMessage, realMessageMs))
+        val deleted = message(
+            author = alice,
+            userDateMs = statusMessageMs,
+            content = "Deleted File",
+            dataType = ChatProtocol.ChatMomentMessageDataType,
+            isDeleted = true,
+        )
+        assertNull(bump(afterReal, deleted, statusMessageMs), "a deleted moment must not change the conversation row")
     }
 
     /**

@@ -6,7 +6,7 @@ import id.homebase.api.util.mentionsIdentity
 import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.MessageUiModel
-import id.homebase.chat.services.content.MessageContent
+import id.homebase.chat.services.ChatProtocol
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -84,7 +84,8 @@ import kotlin.uuid.Uuid
  */
 /** A status message, an agent-card action reply or a moment: none is the row's last message, bumps unread, nor unarchives. */
 internal val MessageUiModel.leavesConversationRow: Boolean
-    get() = isStatusMessage || messageContent is MessageContent.AgentUiAction || messageContent is MessageContent.Moment
+    get() = isStatusMessage ||
+        dataType == ChatProtocol.ChatAgentUiActionMessageDataType || dataType == ChatProtocol.ChatMomentMessageDataType
 
 internal fun applyIncomingMessageBump(
     items: List<ConversationUiModel>,

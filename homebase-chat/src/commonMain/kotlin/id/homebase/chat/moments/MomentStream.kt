@@ -55,7 +55,7 @@ class MomentStream(private val chatMessageStream: ChatMessageStream) {
 /**
  * [moments] resolved against [targets] (marked messages by id), newest first. A moment that's deleted, doesn't
  * parse, or marks a message that's missing, deleted or without the chosen media is left out. A source hash
- * appears once: a later moment loses the media an earlier one already holds, and is left out if nothing remains.
+ * appears once (a payload without one, once per message): a later moment loses the media an earlier one already holds, and is left out if nothing remains.
  */
 internal fun resolveMoments(moments: List<MessageUiModel>, targets: Map<Uuid, MessageUiModel>): List<ChatMoment> {
     val candidates = moments.sortedBy { it.userDate }.mapNotNull { moment ->
@@ -72,11 +72,11 @@ internal fun resolveMoments(moments: List<MessageUiModel>, targets: Map<Uuid, Me
             description = descriptor.description,
             source = source,
             payloads = payloads,
-            sourceHashes = source.messageAppData.sourceHashes + descriptor.sourceHashes,
+            sourceHashes = source.sourceHashes() + descriptor.sourceHashes,
         )
     }
     val kept = candidates.flatMap { moment -> moment.payloads.map { moment to it } }
-        .firstPerSourceHash { (moment, payload) -> moment.sourceHashes[payload.key] }
+        .distinctBy { (moment, payload) -> momentMediaKey(moment.sourceHashes[payload.key], moment.source.id, payload.key) }
         .groupBy({ it.first.momentMessageId }, { it.second })
     return candidates.mapNotNull { moment ->
         val payloads = kept[moment.momentMessageId] ?: return@mapNotNull null
@@ -87,11 +87,13 @@ internal fun resolveMoments(moments: List<MessageUiModel>, targets: Map<Uuid, Me
     }.reversed()
 }
 
-/** [this] in order with each source hash kept at its first item only; an item without a hash is always kept. */
-fun <T> List<T>.firstPerSourceHash(hashOf: (T) -> Uuid?): List<T> {
-    val seen = mutableSetOf<Uuid>()
-    return filter { item -> hashOf(item)?.let(seen::add) ?: true }
-}
+/** What makes two moments' items the same picture: its source hash, else the payload itself. */
+fun momentMediaKey(sourceHash: Uuid?, sourceMessageId: Uuid, payloadKey: String): Any =
+    sourceHash ?: (sourceMessageId to payloadKey)
 
 internal fun MessageUiModel.momentMedia(): List<PayloadDescriptor> =
-    replyQuoteConversationMediaPayloads().filter { it.isVisualMedia() }
+    replyQuoteConversationMediaPayloads().filter { it.isVisualMedia() && it.imageFile()?.isSticker != true }
+
+/** A moment message's own hashes ride in its descriptor. */
+internal fun MessageUiModel.sourceHashes(): Map<String, Uuid> =
+    (messageContent as? MessageContent.Moment)?.descriptor?.sourceHashes ?: messageAppData.sourceHashes

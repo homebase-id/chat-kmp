@@ -10,6 +10,7 @@ import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatMessageSenderServiceTestFixture
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
+import id.homebase.chat.services.content.MessageContent
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -59,6 +60,32 @@ class MomentSendTest {
         assertEquals(target.id, one.target)
         assertEquals(mapOf("chat_web1" to hash1), one.sourceHashes)
         assertEquals(mapOf("chat_web0" to hash0, "chat_web1" to hash1), MomentDescriptor.marking(target, null).sourceHashes)
+    }
+
+    @Test
+    fun descriptorMarking_ofAMomentMessage_copiesItsDescriptorHashes() {
+        val conversationId = Uuid.random()
+        val shared = target(conversationId).copy(
+            messageAppData = MessageAppData(),
+            messageContent = MessageContent.Moment(MomentDescriptor.shared("", mapOf("chat_web0" to hash0))),
+        )
+        assertEquals(mapOf("chat_web0" to hash0), MomentDescriptor.marking(shared, null).sourceHashes)
+    }
+
+    @Test
+    fun resolvingAMarkOfAMomentMessage_takesTheHashesFromItsDescriptor() {
+        val conversationId = Uuid.random()
+        val shared = target(conversationId).copy(
+            messageAppData = MessageAppData(),
+            messageContent = MessageContent.Moment(MomentDescriptor.shared("", mapOf("chat_web0" to hash0))),
+        )
+        val mark = target(conversationId).copy(
+            id = Uuid.random(),
+            payloads = null,
+            messageAppData = MessageAppData(),
+            messageContent = MessageContent.Moment(MomentDescriptor(target = shared.id, keys = listOf("chat_web0"))),
+        )
+        assertEquals(mapOf("chat_web0" to hash0), resolveMoments(listOf(mark), mapOf(shared.id to shared)).single().sourceHashes)
     }
 
     @Test
