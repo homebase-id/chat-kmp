@@ -51,7 +51,7 @@ import platform.Photos.PHObjectTypeAsset
 import platform.Photos.PHPersistentChangeFetchResult
 import platform.Photos.PHPersistentChangeToken
 import platform.Photos.PHPhotoLibrary
-import kotlin.time.measureTimedValue
+import kotlin.time.TimeSource
 
 /**
  * PHPersistentChangeToken, falling back to listing everything when the token is missing or expired.
@@ -154,17 +154,15 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
     }
 
     private fun albumsByAsset(): Map<String, List<String>> {
+        val started = TimeSource.Monotonic.markNow()
         val albums = userAlbums()
-        val (albumsOf, took) = measureTimedValue {
-            val albumsOf = HashMap<String, MutableList<String>>()
-            for (album in albums) {
-                for (id in PHAsset.fetchAssetsInAssetCollection(album, null).localIdentifiers()) {
-                    albumsOf.getOrPut(id) { mutableListOf() } += album.localIdentifier
-                }
+        val albumsOf = HashMap<String, MutableList<String>>()
+        for (album in albums) {
+            for (id in PHAsset.fetchAssetsInAssetCollection(album, null).localIdentifiers()) {
+                albumsOf.getOrPut(id) { mutableListOf() } += album.localIdentifier
             }
-            albumsOf
         }
-        Logger.i(tag = TAG) { "album members: ${albums.size} albums, ${albumsOf.values.sumOf { it.size }} members in ${took.inWholeMilliseconds} ms" }
+        Logger.i(tag = TAG) { "album members: ${albums.size} albums, ${albumsOf.values.sumOf { it.size }} members in ${started.elapsedNow().inWholeMilliseconds} ms" }
         return albumsOf
     }
 
