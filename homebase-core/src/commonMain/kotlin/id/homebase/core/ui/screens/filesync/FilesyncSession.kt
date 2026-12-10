@@ -3,7 +3,6 @@ package id.homebase.core.ui.screens.filesync
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
-import id.homebase.api.youauth.AppPermissionType
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.AuthResult
 import id.homebase.api.youauth.YouAuthFlowManager
@@ -87,5 +86,5 @@ object FilesyncSession {
             otherApp = { result -> onDone(result.mapCatching { save(it) }.isSuccess) },
         )
 
-    val sharingPermissions = listOf(AppPermissionType.ReadConnections)
+    val sharingPermissions = filesyncAppRegistration.permissions
 }
