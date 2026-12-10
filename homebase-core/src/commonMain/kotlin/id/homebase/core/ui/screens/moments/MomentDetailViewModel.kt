@@ -206,6 +206,7 @@ class MomentDetailViewModel(
             (match.senderOdinId == null || (self != null && match.senderOdinId == self))
         MomentDetailUiState(
             moment = match,
+            offers = momentsSource.offers,
             isLoading = match == null,
             pendingLocalPreviewModel = local.pendingLocalPreviewModel,
             fullScreenOverlay = overlay,
@@ -320,6 +321,14 @@ class MomentDetailViewModel(
         contacts: List<ContactUiModel>,
         self: OdinId?,
     ): SharedWithDisplay? {
+        moment.inChat?.let { chat ->
+            return SharedWithDisplay.InChat(
+                sharedBy = chat.sharedBy?.displayName(contacts),
+                sentBy = chat.sentBy?.displayName(contacts),
+                isMarked = chat.isMarked,
+                sharedAtMs = moment.createdMs,
+            )
+        }
         val source = moment.source
 
         // Chat-conversation source: one entry, conversation title (with a
@@ -489,8 +498,14 @@ class MomentDetailViewModel(
             is MomentDetailUiAction.ToggleReactionOnComment ->
                 toggleCommentReaction(action.commentId, action.emoji)
 
+            // A chat's Remove or Hide is one choice already, with no "for me" or "for everyone" to ask.
             MomentDetailUiAction.RequestDeleteMoment ->
-                _screenLocal.update { it.copy(showDeleteDialog = true) }
+                if (uiState.value.moment?.inChat != null) deleteMoment(forEveryone = true)
+                else _screenLocal.update { it.copy(showDeleteDialog = true) }
+
+            MomentDetailUiAction.ShowInChat -> uiState.value.moment?.inChat?.let { chat ->
+                _events.tryEmit(MomentDetailUiEvent.ShowInChat(chat.conversationId, chat.shownInChatAt))
+            }
 
             MomentDetailUiAction.DismissDeleteDialog ->
                 _screenLocal.update { it.copy(showDeleteDialog = false) }
@@ -522,7 +537,7 @@ class MomentDetailViewModel(
             MomentDetailUiAction.RequestAddRecipients -> {
                 // Author-only: widening the audience of a moment you received
                 // isn't a thing — only the original author can re-distribute.
-                if (!uiState.value.isMine) return
+                if (!uiState.value.isMine || !momentsSource.offers.audienceTools) return
                 _screenLocal.update { it.copy(showAddRecipientsSheet = true) }
             }
 
@@ -755,7 +770,7 @@ class MomentDetailViewModel(
         if (!expanded) return
 
         val current = uiState.value
-        if (!current.isMine) return
+        if (!current.isMine || !momentsSource.offers.audienceTools) return
         if (_screenLocal.value.transferHistoryLoaded) return
         if (_screenLocal.value.isTransferHistoryLoading) return
 

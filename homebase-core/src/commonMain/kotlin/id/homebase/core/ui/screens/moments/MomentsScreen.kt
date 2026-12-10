@@ -48,6 +48,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.PhotoAlbum
 import androidx.compose.material.icons.outlined.Slideshow
@@ -82,6 +83,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -148,6 +151,8 @@ import id.homebase.resources.moments_empty_action
 import id.homebase.resources.moments_empty_body
 import id.homebase.resources.moments_feed_indicator_private
 import id.homebase.resources.moments_label
+import id.homebase.resources.moments_chat_empty
+import id.homebase.resources.menu_back
 import id.homebase.resources.moments_post_open
 import id.homebase.resources.moments_view_album
 import id.homebase.resources.moments_view_menu
@@ -266,8 +271,11 @@ internal fun MomentsAdaptiveContent(
     momentsSource: MomentsSource,
     detailPane: @Composable (Uuid) -> Unit,
     onFeedPaneWidthChange: (Dp) -> Unit = {},
+    chatHeader: MomentsChatHeader? = null,
+    initialMomentId: Uuid? = null,
 ) {
     val listState = rememberLazyListState()
+    var initialMomentOpened by rememberSaveable { mutableStateOf(initialMomentId == null) }
     // Follows the stored width, and leads it during a drag so the store is written once per gesture.
     var feedPaneWidth by remember(uiState.feedPaneWidth) { mutableStateOf(uiState.feedPaneWidth) }
     var selectedMomentId by remember { mutableStateOf<Uuid?>(null) }
@@ -282,6 +290,16 @@ internal fun MomentsAdaptiveContent(
             momentIds.isNotEmpty() &&
             MomentsLayoutSpec.showsDetailPane(availableWidth)
         val wide = availableWidth >= MomentsLayoutSpec.FeedMaxWidth
+        LaunchedEffect(showPane, momentIds, uiState.isLoading) {
+            val id = initialMomentId
+            if (initialMomentOpened || id == null) return@LaunchedEffect
+            if (id in momentIds) {
+                if (showPane) selectedMomentId = id else onOpenMoment(id.toString(), null)
+                initialMomentOpened = true
+            } else if (!uiState.isLoading) {
+                initialMomentOpened = true
+            }
+        }
         // Pins the default so a newly synced moment cannot swap the pane mid-draft.
         LaunchedEffect(showPane, effectiveSelectedId) {
             if (showPane && effectiveSelectedId != null && selectedMomentId != effectiveSelectedId) {
@@ -318,6 +336,7 @@ internal fun MomentsAdaptiveContent(
                 commentsSheetOnTap = !showPane,
                 wide = wide,
                 createInTopBar = showPane,
+                chatHeader = chatHeader,
                 columnInset = if (showPane || viewMode == MomentsViewMode.Reels) {
                     0.dp
                 } else {
@@ -438,6 +457,7 @@ private fun CompactMomentsLayout(
     commentsSheetOnTap: Boolean,
     wide: Boolean,
     createInTopBar: Boolean,
+    chatHeader: MomentsChatHeader?,
     columnInset: Dp,
     modifier: Modifier = Modifier,
 ) {
@@ -445,7 +465,14 @@ private fun CompactMomentsLayout(
     Scaffold(
         modifier = modifier,
         topBar = {
-            MomentsTopAppBar(
+            if (chatHeader != null) {
+                ChatMomentsTopAppBar(
+                    header = chatHeader,
+                    viewMode = viewMode,
+                    onViewModeChange = onViewModeChange,
+                    modifier = Modifier.padding(horizontal = columnInset),
+                )
+            } else MomentsTopAppBar(
                 ownerSession = ownerSession,
                 connectionStatus = connectionStatus,
                 driveIsSyncing = driveIsSyncing,
@@ -460,7 +487,7 @@ private fun CompactMomentsLayout(
         },
         floatingActionButton = {
             // The empty state carries its own add button.
-            if (!createInTopBar && (!wide || moments.isNotEmpty() || isLoading)) {
+            if (chatHeader == null && !createInTopBar && (!wide || moments.isNotEmpty() || isLoading)) {
                 FloatingActionButton(
                     onClick = onCreateMoment,
                     // Lifted off the bottom edge a touch so it doesn't sit on top
@@ -482,6 +509,15 @@ private fun CompactMomentsLayout(
         if (moments.isEmpty()) {
             if (isLoading) {
                 Box(modifier = contentModifier, contentAlignment = Alignment.Center) { LoadingIndicator() }
+            } else if (chatHeader != null) {
+                Box(modifier = contentModifier.padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = stringResource(MR.string.moments_chat_empty),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             } else {
                 EmptyMomentsState(wide = wide, onCreateMoment = onCreateMoment, modifier = contentModifier)
             }
@@ -779,13 +815,18 @@ private fun MomentCommentsSheetHost(
             key = "moment-comments-sheet-$momentId",
         ) { parametersOf(momentId, null, momentsSource) }
         val uiState by detailVm.uiState.collectAsStateWithLifecycle()
+        val showInChat by rememberUpdatedState(LocalShowMomentInChat.current)
         // Deleting the moment from the sheet's description menu does an
         // optimistic local remove, so the feed card vanishes on its own. There's
         // no nav target to pop here (unlike the reels view), so just close the
         // sheet so it doesn't linger over the now-deleted moment.
         LaunchedEffect(detailVm) {
             detailVm.events.collect { event ->
-                if (event is MomentDetailUiEvent.MomentDeleted) onDismiss()
+                when (event) {
+                    is MomentDetailUiEvent.MomentDeleted -> onDismiss()
+                    is MomentDetailUiEvent.ShowInChat -> showInChat?.invoke(event.conversationId, event.messageId)
+                    else -> Unit
+                }
             }
         }
         MomentCommentsSheet(
@@ -1430,6 +1471,7 @@ private fun MomentTextTile(
  * either null or a match on [self] for "this is mine."
  */
 private fun MomentFeedItem.isPrivate(self: OdinId?): Boolean {
+    if (inChat != null) return false
     val isMine = senderOdinId == null || (self != null && senderOdinId == self)
     if (!isMine) return false
     val src = source
@@ -1601,6 +1643,71 @@ private fun MomentsTopAppBar(
                 }
             }
         },
+    )
+}
+
+/** The header of a chat's moments: back to the chat, and its name. */
+data class MomentsChatHeader(val title: String, val onNavigateBack: () -> Unit)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatMomentsTopAppBar(
+    header: MomentsChatHeader,
+    viewMode: MomentsViewMode,
+    onViewModeChange: (MomentsViewMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TopAppBar(
+        modifier = modifier,
+        navigationIcon = {
+            IconButton(onClick = header.onNavigateBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(MR.string.menu_back),
+                )
+            }
+        },
+        title = {
+            Text(
+                text = header.title,
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        actions = { MomentsViewModeMenu(selected = viewMode, onSelect = onViewModeChange) },
+    )
+}
+
+/** One chat's moments in the Moments viewer, from [ChatMomentsViewModel.source], opened at [initialMomentId]. */
+@Composable
+fun ChatMomentsScreen(
+    viewModel: ChatMomentsViewModel,
+    initialMomentId: Uuid?,
+    onNavigateBack: () -> Unit,
+    onOpenMoment: (momentId: String, payloadKey: String?) -> Unit,
+) {
+    val feedViewModel: MomentsFeedViewModel = koinViewModel { parametersOf(viewModel.source) }
+    val uiState by feedViewModel.uiState.collectAsStateWithLifecycle()
+    val chatName by viewModel.chatName.collectAsStateWithLifecycle()
+    val title = chatName ?: stringResource(MR.string.moments_label)
+    val viewMode = if (isDesktopOrWeb() && uiState.viewMode == MomentsViewMode.Reels) MomentsViewMode.Timeline else uiState.viewMode
+    MomentsAdaptiveContent(
+        uiState = uiState,
+        viewMode = viewMode,
+        onViewModeChange = feedViewModel::setViewMode,
+        onAlbumZoomChange = feedViewModel::setAlbumZoom,
+        onFeedPaneWidthChange = feedViewModel::setFeedPaneWidth,
+        onCreateMoment = {},
+        onProfileClick = {},
+        onOpenMoment = onOpenMoment,
+        onAddReaction = feedViewModel::addReaction,
+        onDeleteFailedMoment = {},
+        onDismissUpload = {},
+        momentsSource = viewModel.source,
+        detailPane = { momentId -> MomentDetailPaneHost(momentId, viewModel.source) },
+        chatHeader = MomentsChatHeader(title, onNavigateBack),
+        initialMomentId = initialMomentId,
     )
 }
 

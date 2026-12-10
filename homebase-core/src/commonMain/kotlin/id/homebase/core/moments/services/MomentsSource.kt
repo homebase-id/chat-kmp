@@ -29,6 +29,9 @@ import kotlin.uuid.Uuid
  * - The source decides what each action posts and to whom; the viewer adds nothing of its own.
  */
 interface MomentsSource {
+    /** What the viewer offers for this source beyond reading and reacting. */
+    val offers: MomentsSourceOffers get() = MomentsSourceOffers()
+
     val feed: StateFlow<List<MomentFeedItem>>
     val isLoaded: StateFlow<Boolean>
     val pendingLocalPreviews: StateFlow<ImmutableMap<Uuid, Any>>
@@ -52,6 +55,12 @@ interface MomentsSource {
     /** Records that the user has seen received moments up to [upTo]; monotonic, best-effort. */
     suspend fun markViewed(upTo: MomentFeedItem)
 }
+
+/**
+ * [audienceTools]: adding people to a moment and its delivery list, which reach the moments drive directly.
+ * [newComments]: a comment composer; without it comments are read-only.
+ */
+data class MomentsSourceOffers(val audienceTools: Boolean = true, val newComments: Boolean = true)
 
 /** The Moments tab: every moment on the moments drive. */
 class MomentsDriveSource(

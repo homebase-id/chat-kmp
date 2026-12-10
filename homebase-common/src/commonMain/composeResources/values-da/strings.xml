@@ -446,6 +446,12 @@
     <string name="moments_detail_shared_with_hide">Skjul modtagere</string>
     <string name="moments_detail_shared_with_private">Privat</string>
     <string name="moments_detail_shared_with_just_you">Kun dig</string>
+    <string name="moments_chat_shared_by">Delt af %1$s</string>
+    <string name="moments_chat_shared_by_you">Delt af dig</string>
+    <string name="moments_chat_sent_by">Sendt af %1$s</string>
+    <string name="moments_chat_sent_by_you">Sendt af dig</string>
+    <string name="moments_chat_show_in_chat">Vis i chat</string>
+    <string name="moments_chat_empty">Ingen moments i denne chat</string>
     <string name="moments_detail_reactions_see_who">Se hvem der reagerede</string>
     <string name="moments_detail_reactions_sheet_empty">Ingen reaktioner endnu</string>
     <string name="moments_detail_reactions_filter_all">Alle %1$d</string>

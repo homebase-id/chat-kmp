@@ -185,6 +185,9 @@ import id.homebase.core.ui.screens.moments.MomentsUiEvent
 import id.homebase.core.ui.screens.moments.MomentsViewModel
 import id.homebase.core.moments.MomentsPreferences
 import id.homebase.core.moments.services.MomentsDriveSource
+import id.homebase.core.ui.screens.moments.ChatMomentsScreen
+import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
+import id.homebase.core.ui.screens.moments.LocalShowMomentInChat
 import id.homebase.core.moments.services.MomentsFeedService
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.ui.screens.location.EmergencyContactPickerScreen
@@ -1694,6 +1697,11 @@ fun AppNavHost(
                                                     filesyncToDo = FilesyncUiAction.OpenFromChat(sharer, circleId)
                                                     openFilesync()
                                                 },
+                                                onOpenMoments = { conversationId, momentId ->
+                                                    navController.navigate(
+                                                        Route.ChatMoments(conversationId.toString(), momentId.toString())
+                                                    )
+                                                },
                                                 newConversationPane = { onDismiss, onConversationOpened ->
                                                     NewConversationPaneHost(
                                                         onDismiss = onDismiss,
@@ -2100,6 +2108,45 @@ fun AppNavHost(
                                         momentsSource = koinInject<MomentsDriveSource>(),
                                         onNavigateBack = { navController.popBackStack() },
                                     )
+                                }
+                            }
+
+                            composable<Route.ChatMoments> { backStackEntry ->
+                                if (isAuthenticated) {
+                                    val route = backStackEntry.toRoute<Route.ChatMoments>()
+                                    val chatMoments: ChatMomentsViewModel = koinViewModel {
+                                        parametersOf(Uuid.parse(route.conversationId))
+                                    }
+                                    CompositionLocalProvider(LocalShowMomentInChat provides remember(navController) { navController.showMomentInChat() }) {
+                                        ChatMomentsScreen(
+                                            viewModel = chatMoments,
+                                            initialMomentId = route.momentId?.let(Uuid::parseOrNull),
+                                            onNavigateBack = { navController.popBackStack() },
+                                            onOpenMoment = { id, payloadKey ->
+                                                navController.navigate(
+                                                    Route.ChatMomentDetail(route.conversationId, id, payloadKey)
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+
+                            composable<Route.ChatMomentDetail> { backStackEntry ->
+                                if (isAuthenticated) {
+                                    val route = backStackEntry.toRoute<Route.ChatMomentDetail>()
+                                    val chatMoments: ChatMomentsViewModel = koinViewModel {
+                                        parametersOf(Uuid.parse(route.conversationId))
+                                    }
+                                    CompositionLocalProvider(LocalShowMomentInChat provides remember(navController) { navController.showMomentInChat() }) {
+                                        MomentDetailPager(
+                                            initialMomentId = Uuid.parse(route.momentId),
+                                            initialPayloadKey = route.initialPayloadKey,
+                                            openCommentsInitially = route.openComments,
+                                            momentsSource = chatMoments.source,
+                                            onNavigateBack = { navController.popBackStack() },
+                                        )
+                                    }
                                 }
                             }
 
@@ -2815,6 +2862,11 @@ private fun NavHostController.selectConversationOnChatList(
     entry.savedStateHandle["pendingScrollToMessageId"] = messageId?.toString()
     entry.savedStateHandle["pendingFromShareIntent"] = fromShareIntent
     return true
+}
+
+// The conversation is still open under the viewer: back to it, at the message.
+private fun NavHostController.showMomentInChat(): (Uuid, Uuid) -> Unit = { conversationId, messageId ->
+    if (selectConversationOnChatList(conversationId, messageId = messageId)) popBackStack(Route.ChatList, inclusive = false)
 }
 
 // The name goes first: ChatList reads it when the path arrives.

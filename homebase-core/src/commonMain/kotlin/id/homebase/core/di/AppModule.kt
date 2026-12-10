@@ -295,6 +295,7 @@ import id.homebase.core.moments.services.MomentsDriveSource
 import id.homebase.core.moments.services.MomentsFeedService
 import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.ui.screens.moments.CreateMomentGroupViewModel
+import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
 import id.homebase.core.moments.services.MomentsPostSenderService
 import id.homebase.core.moments.services.MomentsRecipientLookupService
 import id.homebase.core.moments.services.MomentsVideoSession
@@ -1503,6 +1504,16 @@ val appModule = module {
         )
     }
     viewModelOf(::CreateMomentGroupViewModel)
+    viewModel { params ->
+        ChatMomentsViewModel(
+            conversationId = params.get(),
+            momentStream = get(),
+            actions = get(),
+            sender = get(),
+            credentialsManager = get(),
+            conversationStream = get(),
+        )
+    }
     viewModel { params ->
         MomentsFeedViewModel(
             momentsSource = params.getOrNull<MomentsSource>() ?: get<MomentsDriveSource>(),

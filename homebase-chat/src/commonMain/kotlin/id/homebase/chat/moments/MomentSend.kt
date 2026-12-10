@@ -263,6 +263,33 @@ private suspend fun allStandAlone(work: List<suspend () -> Boolean>): Boolean = 
     }.awaitAll().all { it }
 }
 
+/** Takes [moment] out of my stream as [viewerRemoval] decides; throws when it couldn't. */
+suspend fun ChatMessageSenderService.removeFromViewer(
+    moment: ChatMoment,
+    momentStream: MomentStream,
+    actions: ChatMessageActionService,
+    self: OdinId?,
+) {
+    val id = moment.momentMessageId
+    when (moment.viewerRemoval(self)) {
+        MomentViewerRemoval.RetractShare -> {
+            val message = momentStream.message(id) ?: error("The moment $id is gone")
+            val descriptor = message.momentDescriptor() ?: error("The moment $id has no descriptor")
+            updateMomentDescriptor(message, descriptor.copy(retracted = true))
+        }
+        MomentViewerRemoval.DeleteMark -> check(actions.deleteMessage(id, deleteForEveryone = true)) { "The mark $id wasn't deleted" }
+        MomentViewerRemoval.RetractMark -> sendMomentRetraction(MomentRetraction(id, null), moment.message.conversationId)
+        MomentViewerRemoval.Hide -> actions.hideMoment(id)
+    }
+}
+
+/** Edits my moment's description in place; [description] is trimmed and capped as a share's is. */
+suspend fun ChatMessageSenderService.describeMoment(momentId: Uuid, description: String, momentStream: MomentStream) {
+    val message = momentStream.message(momentId) ?: error("The moment $momentId is gone")
+    val descriptor = message.momentDescriptor() ?: error("The moment $momentId has no descriptor")
+    updateMomentDescriptor(message, descriptor.copy(description = description.toDescription()))
+}
+
 private suspend fun ChatMessageSenderService.narrowMark(change: MarkChange.Edit, momentStream: MomentStream): Boolean {
     val mark = momentStream.message(change.markId) ?: return false
     val descriptor = mark.momentDescriptor() ?: return false

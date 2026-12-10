@@ -366,6 +366,8 @@ data class MomentFeedItem(
      *    instead of adding it.
      */
     val ownReactions: List<String>,
+    /** Set when the moment is a chat's ([ChatMomentsSource]); null on the moments drive. */
+    val inChat: MomentInChat? = null,
 )
 
 internal fun HomebaseFile.toFeedItem(): MomentFeedItem? {

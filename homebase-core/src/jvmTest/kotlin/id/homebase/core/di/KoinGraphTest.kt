@@ -75,6 +75,7 @@ class KoinGraphTest {
                 definition<id.homebase.core.ui.screens.feed.PostDetailViewModel>(kotlin.uuid.Uuid::class),
                 definition<id.homebase.core.ui.screens.moments.MomentDetailViewModel>(kotlin.uuid.Uuid::class, id.homebase.core.moments.services.MomentsSource::class),
                 definition<id.homebase.core.ui.screens.moments.MomentsFeedViewModel>(id.homebase.core.moments.services.MomentsSource::class),
+                definition<id.homebase.core.ui.screens.moments.ChatMomentsViewModel>(kotlin.uuid.Uuid::class),
                 definition<id.homebase.core.ui.screens.contactbook.CreateCircleViewModel>(id.homebase.core.ui.screens.contactbook.CircleAccess::class),
                 definition<id.homebase.photobase.PhotobaseUninstallCleanup>(kotlin.Function1::class),
                 definition<id.homebase.photobase.ui.PhotoGalleryViewModel>(id.homebase.photobase.gallery.PhotoGallerySource::class),
