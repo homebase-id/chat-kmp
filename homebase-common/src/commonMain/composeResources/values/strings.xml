@@ -3678,6 +3678,7 @@
     <string name="photobase_phone_folders_title">Phone</string>
     <string name="photobase_phone_folder_empty_state">Photos backed up from this folder on your phones show here.</string>
     <string name="photobase_phone_folder_to_timeline">Move to library</string>
+    <string name="photobase_add_to_library">Add to library</string>
     <string name="photobase_album_failed">Couldn't save the album. Try again.</string>
     <string name="photobase_comments_title">Comments</string>
     <string name="photobase_comments_empty">No comments yet</string>

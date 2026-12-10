@@ -332,6 +332,7 @@ class PhotoMoverTest {
     }
 
     private val inFolder = PhotoShelf.Library.inPhoneFolder
+    private val fromApp = PhotoShelf.Library.fromApp
 
     private suspend fun keepsItsBandThroughTheArchiveAndTheBin(start: ArchivalStatus) {
         val photo = photo(start)
@@ -350,7 +351,7 @@ class PhotoMoverTest {
     fun aPhoneFolderPhotoKeepsItsFolderThroughTheArchiveAndTheBin() = runTest { keepsItsBandThroughTheArchiveAndTheBin(inFolder) }
 
     @Test
-    fun anAppsCopyKeepsItsOriginThroughTheArchiveAndTheBin() = runTest { keepsItsBandThroughTheArchiveAndTheBin(PhotoShelf.Library.fromApp) }
+    fun anAppsCopyKeepsItsOriginThroughTheArchiveAndTheBin() = runTest { keepsItsBandThroughTheArchiveAndTheBin(fromApp) }
 
     @Test
     fun restoringABinOfBothKindsSendsEachPhotoBackWhereItCameFrom() = runTest {
@@ -367,10 +368,63 @@ class PhotoMoverTest {
     fun aPhotoLeavesItsFolderForTheTimelineAndUndoPutsItBack() = runTest {
         val photo = photo(inFolder)
 
-        assertEquals(PhotoMoveResult(done = 1), mover.toTimeline(listOf(photo.fileId)).counts())
+        val moved = mover.toTimeline(listOf(photo.fileId))
+        assertEquals(PhotoMoveResult(done = 1), moved.counts())
         assertEquals(ArchivalStatus.None, statusOnServer(photo))
-        assertEquals(PhotoMoveResult(done = 1), mover.toTimeline(listOf(photo.fileId), back = true).counts())
+        assertEquals(PhotoMoveResult(done = 1), mover.putBack(moved.moved).counts())
         assertEquals(inFolder, statusOnServer(photo))
+    }
+
+    @Test
+    fun anAppsCopyIsAddedToTheLibraryAndUndoPutsEachPhotoBackInItsOwnBand() = runTest {
+        val copy = photo(fromApp)
+        val folder = photo(inFolder)
+
+        val moved = mover.toTimeline(listOf(copy.fileId, folder.fileId))
+        assertEquals(PhotoMoveResult(done = 2), moved.counts())
+        assertEquals(listOf(ArchivalStatus.None, ArchivalStatus.None), listOf(copy, folder).map(::statusOnServer))
+        assertEquals(mapOf(copy.fileId to StatusMove(fromApp, ArchivalStatus.None), folder.fileId to StatusMove(inFolder, ArchivalStatus.None)), moved.moved)
+
+        // The sync hasn't brought the move back: the device still holds both where they were.
+        assertEquals(PhotoMoveResult(done = 2), mover.putBack(moved.moved).counts())
+        assertEquals(listOf(fromApp, inFolder), listOf(copy, folder).map(::statusOnServer))
+    }
+
+    @Test
+    fun aMoveFromEitherShelfStartsEachPhotoFromItsOwnAndUndoPutsItBackThere() = runTest {
+        val copy = photo(fromApp)
+        val archived = photo(ArchivalStatus.Archived)
+        val archivedCopy = photo(ArchivalStatus(21))
+        val shelves = listOf(PhotoShelf.Library, PhotoShelf.Archive)
+
+        val binned = mover.move(listOf(copy, archived, archivedCopy).map { it.fileId }, shelves, PhotoShelf.Bin)
+        assertEquals(PhotoMoveResult(done = 3), binned.counts())
+        assertEquals(listOf(ArchivalStatus(22), ArchivalStatus.Removed, ArchivalStatus(22)), listOf(copy, archived, archivedCopy).map(::statusOnServer))
+
+        assertEquals(PhotoMoveResult(done = 3), mover.putBack(binned.moved).counts())
+        assertEquals(listOf(fromApp, ArchivalStatus.Archived, ArchivalStatus(21)), listOf(copy, archived, archivedCopy).map(::statusOnServer))
+    }
+
+    @Test
+    fun archivingFromEitherShelfLeavesAPhotoAlreadyArchivedWhereItIs() = runTest {
+        val copy = photo(fromApp)
+        val archived = photo(ArchivalStatus.Archived)
+
+        val result = mover.move(listOf(copy.fileId, archived.fileId), listOf(PhotoShelf.Library, PhotoShelf.Archive), PhotoShelf.Archive)
+
+        assertEquals(PhotoMoveResult(done = 2), result.counts())
+        assertEquals(setOf(copy.fileId), result.written)
+        assertEquals(listOf(ArchivalStatus(21), ArchivalStatus.Archived), listOf(copy, archived).map(::statusOnServer))
+    }
+
+    @Test
+    fun anUndoLeavesAPhotoAnotherDeviceMovedSince() = runTest {
+        val copy = photo(fromApp)
+        val moved = mover.toTimeline(listOf(copy.fileId))
+        server.files[copy.fileId] = server.files.getValue(copy.fileId).at(ArchivalStatus.Archived).newVersion()
+
+        assertEquals(PhotoMoveResult(done = 0, changedElsewhere = 1), mover.putBack(moved.moved).counts())
+        assertEquals(ArchivalStatus.Archived, statusOnServer(copy))
     }
 
     @Test
@@ -401,6 +455,6 @@ class PhotoMoverTest {
     }
 }
 
-private fun PhotoMoveResult.counts() = copy(written = emptySet())
+private fun PhotoMoveResult.counts() = copy(written = emptySet(), moved = emptyMap())
 
 

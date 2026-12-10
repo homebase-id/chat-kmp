@@ -30,12 +30,17 @@ data class PhotoGalleryItem(
     val changedAtMs: Long = 0,
     /** What all its payloads and their thumbnails take on the drive. */
     val storedBytes: Long? = null,
-    val archived: Boolean = false,
+    val archival: ArchivalStatus = ArchivalStatus.None,
     /** What its comments and reactions point at. */
     val uniqueId: Uuid? = null,
     val globalTransitId: Uuid? = null,
 ) {
     val favorite: Boolean get() = PhotobaseProtocol.FavoriteTag in tags
+
+    val archived: Boolean get() = PhotoShelf.of(archival) == PhotoShelf.Archive
+
+    /** A copy from an app, shown only in its albums until it's added to the library. */
+    val fromApp: Boolean get() = archival == PhotoShelf.Library.fromApp
 
     /** Where it was taken, from its header; parsed each call, so read it once. */
     fun photoContent(): PhotoContent? = parseRecord<PhotoContent>(content, "photo $fileId")
@@ -74,7 +79,7 @@ internal fun HomebaseFile.toGalleryItem(): PhotoGalleryItem? {
         backedUpAtMs = fileMetadata.created.milliseconds,
         changedAtMs = fileMetadata.updated.milliseconds,
         storedBytes = payloads.sumOf { it.storedBytes() }.takeIf { it > 0 },
-        archived = PhotoShelf.of(appData.archivalStatus ?: ArchivalStatus.None) == PhotoShelf.Archive,
+        archival = appData.archivalStatus ?: ArchivalStatus.None,
         uniqueId = appData.uniqueId,
         globalTransitId = fileMetadata.globalTransitId,
         // Parsed here, off Main, so a tile reading its video's length doesn't decode the copy's descriptor as it composes.

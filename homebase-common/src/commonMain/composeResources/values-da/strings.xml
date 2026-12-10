@@ -3660,6 +3660,7 @@
     <string name="photobase_phone_folders_title">Telefon</string>
     <string name="photobase_phone_folder_empty_state">Billeder, der er sikkerhedskopieret fra denne mappe på dine telefoner, vises her.</string>
     <string name="photobase_phone_folder_to_timeline">Flyt til biblioteket</string>
+    <string name="photobase_add_to_library">Føj til biblioteket</string>
     <string name="photobase_album_failed">Kunne ikke gemme albummet. Prøv igen.</string>
     <string name="photobase_archive_title">Arkiv</string>
     <string name="photobase_archive_empty_state">Billeder, du arkiverer, forlader dit bibliotek og venter her.</string>

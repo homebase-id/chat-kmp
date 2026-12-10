@@ -34,6 +34,7 @@ import id.homebase.core.haptics.Haptics
 import id.homebase.photobase.gallery.GalleryLayout
 import id.homebase.photobase.gallery.LibraryDays
 import id.homebase.photobase.gallery.PhotoGallery
+import id.homebase.photobase.gallery.PhotoShelf
 import id.homebase.photobase.gallery.PhotoMover
 import id.homebase.photobase.gallery.PhotoMoveServer
 import id.homebase.api.client.drives.HomebaseFile
@@ -149,13 +150,53 @@ class PhotoGallerySelectionTest {
     fun aPhoneFoldersToolbarMovesToTheLibraryInPlaceOfArchiving() = runComposeUiTest {
         val actions = mutableListOf<PhotoGalleryUiAction>()
         setContent {
-            SelectionToolbar(PhotoGallery.PhoneFolder(Uuid.random()), enabled = true, allFavorite = false, onAction = { actions += it }, onConfirm = { actions += it }, onAddToAlbum = {})
+            SelectionToolbar(PhotoGallery.PhoneFolder(Uuid.random()), enabled = true, picked = PickedPhotos(), onAction = { actions += it }, onConfirm = { actions += it }, onAddToAlbum = {})
         }
 
         for (action in listOf("Add to favorites", "Add to album", "Move to library", "Move to bin")) onNodeWithContentDescription(action).assertExists()
         onNodeWithContentDescription("Archive").assertDoesNotExist()
         onNodeWithContentDescription("Move to library").performClick()
-        assertEquals(listOf<PhotoGalleryUiAction>(PhotoGalleryUiAction.MoveSelectedToTimeline), actions)
+        assertEquals(listOf<PhotoGalleryUiAction>(PhotoGalleryUiAction.ToTimeline()), actions)
+    }
+
+    @Test
+    fun anAlbumsToolbarAddsCopiesFromAnAppToTheLibraryAndKeepsAPhotoInItsLastAlbum() = runComposeUiTest {
+        val actions = mutableListOf<PhotoGalleryUiAction>()
+        val picked = mutableStateOf(PickedPhotos())
+        setContent {
+            SelectionToolbar(PhotoGallery.Album(Uuid.random()), enabled = true, picked = picked.value, onAction = { actions += it }, onConfirm = { actions += it }, onAddToAlbum = {})
+        }
+
+        for (action in listOf("Add to favorites", "Add to album", "Archive", "Remove from album", "Move to bin")) onNodeWithContentDescription(action).assertExists()
+        onNodeWithContentDescription("Add to library").assertDoesNotExist()
+
+        picked.value = PickedPhotos(fromApp = true, removable = false)
+        onNodeWithContentDescription("Remove from album").assertDoesNotExist()
+        onNodeWithContentDescription("Add to library").performClick()
+        onNodeWithContentDescription("Archive").performClick()
+        onNodeWithContentDescription("Move to bin").performClick()
+        assertEquals(
+            listOf(PhotoGalleryUiAction.ToTimeline(), PhotoGalleryUiAction.MoveSelected(PhotoShelf.Archive), PhotoGalleryUiAction.MoveSelected(PhotoShelf.Bin)),
+            actions,
+        )
+
+        picked.value = PickedPhotos(archived = true)
+        onNodeWithContentDescription("Unarchive").assertExists()
+    }
+
+    @Test
+    fun theViewerOffersAddToLibraryOnlyOnACopyFromAnApp() = runComposeUiTest {
+        val labels = mutableMapOf<Boolean, List<String>>()
+        setContent {
+            for (fromApp in listOf(true, false)) {
+                val item = galleryItem().copy(archival = if (fromApp) PhotoShelf.Library.fromApp else ArchivalStatus.None)
+                labels[fromApp] = photoActions(item, enabled = true, sharing = null, onShare = null, saving = null, onSave = null, onAddToAlbum = {}, onMoveToBin = {}) {}.map { it.label }
+            }
+        }
+        waitForIdle()
+
+        assertEquals(listOf("Add to", "Add to library", "Bin"), labels[true])
+        assertEquals(listOf("Add to", "Bin"), labels[false])
     }
 
     @Test

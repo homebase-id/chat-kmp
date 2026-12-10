@@ -33,6 +33,7 @@ import id.homebase.photobase.gallery.PhotoShelf
 import id.homebase.resources.MR
 import id.homebase.resources.action_undo
 import id.homebase.resources.error_unknown
+import id.homebase.resources.photobase_add_to_library
 import id.homebase.resources.photobase_album_add
 import id.homebase.resources.photobase_album_failed
 import id.homebase.resources.photobase_comments_delete_failed
@@ -57,6 +58,8 @@ import id.homebase.resources.photobase_bin_moved
 import id.homebase.resources.photobase_bin_refused
 import id.homebase.resources.photobase_bin_restore
 import id.homebase.resources.photobase_bin_restored
+import id.homebase.resources.photobase_library_added
+import id.homebase.resources.photobase_library_taken_out
 import id.homebase.resources.photobase_phone_folder_moved_back
 import id.homebase.resources.photobase_phone_folder_moved_to_timeline
 import id.homebase.resources.photobase_phone_folder_to_timeline
@@ -84,7 +87,7 @@ import org.jetbrains.compose.resources.stringResource
 internal fun SelectionToolbar(
     gallery: PhotoGallery,
     enabled: Boolean,
-    allFavorite: Boolean,
+    picked: PickedPhotos,
     onAction: (PhotoGalleryUiAction) -> Unit,
     onConfirm: (PhotoGalleryUiAction) -> Unit,
     onAddToAlbum: () -> Unit,
@@ -92,7 +95,7 @@ internal fun SelectionToolbar(
 ) {
     HorizontalFloatingToolbar(expanded = true, modifier = modifier) {
         val moveTo = { to: PhotoShelf -> { onAction(PhotoGalleryUiAction.MoveSelected(to)) } }
-        val heart: @Composable () -> Unit = { FavoriteButton(allFavorite, enabled) { onAction(PhotoGalleryUiAction.SetFavorite(!allFavorite)) } }
+        val heart: @Composable () -> Unit = { FavoriteButton(picked.favorites, enabled) { onAction(PhotoGalleryUiAction.SetFavorite(!picked.favorites)) } }
         val toAlbum: @Composable () -> Unit = { AlbumButton(enabled, onAddToAlbum) }
         val toBin: @Composable () -> Unit = { ToolbarAction(Icons.Outlined.Delete, MR.string.photobase_bin_move, enabled) { onConfirm(PhotoGalleryUiAction.MoveSelected(PhotoShelf.Bin)) } }
         when (gallery.shelf) {
@@ -101,7 +104,7 @@ internal fun SelectionToolbar(
                 toAlbum()
                 // Four fit: a phone folder's photos leave it for the timeline rather than for the archive.
                 if (gallery is PhotoGallery.PhoneFolder) {
-                    ToolbarAction(Icons.Outlined.MoveUp, MR.string.photobase_phone_folder_to_timeline, enabled) { onAction(PhotoGalleryUiAction.MoveSelectedToTimeline) }
+                    ToolbarAction(Icons.Outlined.MoveUp, MR.string.photobase_phone_folder_to_timeline, enabled) { onAction(PhotoGalleryUiAction.ToTimeline()) }
                 } else {
                     ToolbarAction(Icons.Outlined.Archive, MR.string.photobase_archive_move, enabled, moveTo(PhotoShelf.Archive))
                 }
@@ -117,17 +120,24 @@ internal fun SelectionToolbar(
                 ToolbarAction(Icons.Outlined.RestoreFromTrash, MR.string.photobase_bin_restore, enabled, moveTo(PhotoShelf.Library))
                 ToolbarAction(Icons.Outlined.DeleteForever, MR.string.photobase_bin_delete_forever, enabled) { onConfirm(PhotoGalleryUiAction.DeleteForGood) }
             }
-            null -> when (gallery) {
-                PhotoGallery.Favorites -> {
+            null -> if (gallery is PhotoGallery.Tagged) {
+                if (gallery == PhotoGallery.Favorites) {
                     ToolbarAction(Icons.Outlined.HeartBroken, MR.string.photobase_favorites_remove, enabled) { onAction(PhotoGalleryUiAction.SetFavorite(false)) }
-                    toAlbum()
-                }
-                is PhotoGallery.Album -> {
+                } else {
                     heart()
-                    toAlbum()
+                }
+                toAlbum()
+                // Its albums are the only galleries a copy from an app shows in, so it's added to the library from there.
+                if (picked.fromApp) ToolbarAction(Icons.Outlined.MoveUp, MR.string.photobase_add_to_library, enabled) { onAction(PhotoGalleryUiAction.ToTimeline()) }
+                if (picked.archived) {
+                    ToolbarAction(Icons.Outlined.Unarchive, MR.string.photobase_archive_unarchive, enabled, moveTo(PhotoShelf.Library))
+                } else {
+                    ToolbarAction(Icons.Outlined.Archive, MR.string.photobase_archive_move, enabled, moveTo(PhotoShelf.Archive))
+                }
+                if (gallery is PhotoGallery.Album && picked.removable) {
                     ToolbarAction(Icons.Outlined.RemoveCircleOutline, MR.string.photobase_album_remove, enabled) { onAction(PhotoGalleryUiAction.RemoveSelectedFromAlbum) }
                 }
-                is PhotoGallery.OnShelf, PhotoGallery.RecentlyAdded, is PhotoGallery.PhoneFolder -> Unit
+                toBin()
             }
         }
     }
@@ -216,6 +226,8 @@ internal suspend fun SnackbarHostState.show(event: PhotoGalleryEvent, onAction: 
                     MoveAction.DeleteForGood, MoveAction.Empty -> MR.plurals.photobase_bin_deleted
                     MoveAction.ToTimeline -> MR.plurals.photobase_phone_folder_moved_to_timeline
                     MoveAction.BackToPhoneFolder -> MR.plurals.photobase_phone_folder_moved_back
+                    MoveAction.AddToLibrary -> MR.plurals.photobase_library_added
+                    MoveAction.OutOfLibrary -> MR.plurals.photobase_library_taken_out
                 }
                 add(getPluralString(done, result.done, result.done))
             }

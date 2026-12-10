@@ -265,9 +265,13 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
   | 20, 21, 22 | From an app, e.g. a moment copied from chat (`FromAppStatus`) | its albums, Archive, Bin |
 
   The timeline shows only 0. Albums show the library and archive statuses of every band, so a copy
-  from chat shows in its Moments album and never in the main grid. Nothing writes the app band yet;
-  "Add to library" will move 20 to 0, and archiving, binning and leaving an album must work from an
-  album for these copies, since no other gallery shows them.
+  from chat shows in its Moments album and never in the main grid. Nothing creates a copy at 20 yet
+  (#2843 will). From an album, the only gallery that shows a copy at 20, "Add to library" (the
+  selection toolbar when every pick is at 20, and the viewer) moves it to 0 with `PhotoMover.toTimeline`,
+  the same move that takes a phone folder's 10 to 0; Undo puts each photo back at the status it had.
+  An album or Favorites archives, unarchives and bins each photo from its own shelf, keeping its band.
+  "Remove from album" isn't offered for a selection holding a copy at 20 whose only album is this one,
+  since it would then show in no gallery. Deleting an album that holds such a copy isn't handled yet.
   `ArchivalStatus` keeps a number this app doesn't name, so an app that doesn't know a band still
   writes it back unchanged; one from before that change (2026-12-08) reads it as 0, so nothing writes
   a new band until a release that knows it has shipped.
