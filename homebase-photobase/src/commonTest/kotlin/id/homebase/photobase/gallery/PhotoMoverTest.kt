@@ -348,6 +348,28 @@ class PhotoMoverTest {
     }
 
     @Test
+    fun anAppsCopyKeepsItsOriginThroughTheArchiveAndTheBin() = runTest {
+        val photo = photo(PhotoShelf.Library.fromApp)
+
+        mover.move(listOf(photo.fileId), PhotoShelf.Library, PhotoShelf.Archive)
+        assertEquals(ArchivalStatus(21), statusOnServer(photo))
+        device[photo.fileId] = server.files.getValue(photo.fileId)
+        mover.move(listOf(photo.fileId), PhotoShelf.Archive, PhotoShelf.Bin)
+        assertEquals(ArchivalStatus(22), statusOnServer(photo))
+        device[photo.fileId] = server.files.getValue(photo.fileId)
+        assertEquals(PhotoMoveResult(done = 1), mover.move(listOf(photo.fileId), PhotoShelf.Bin, PhotoShelf.Library).counts())
+        assertEquals(PhotoShelf.Library.fromApp, statusOnServer(photo), "back out of the timeline")
+    }
+
+    @Test
+    fun emptyingTheBinDeletesAnAppsCopyToo() = runTest {
+        val photo = photo(ArchivalStatus(22))
+
+        assertEquals(PhotoMoveResult(done = 1), mover.deleteForGood(listOf(photo.fileId)).counts())
+        assertEquals(null, statusOnServer(photo))
+    }
+
+    @Test
     fun restoringABinOfBothKindsSendsEachPhotoBackWhereItCameFrom() = runTest {
         val library = photo(ArchivalStatus.Removed)
         val folder = photo(ArchivalStatus(12))
