@@ -70,7 +70,7 @@ private data class AuthCodeFlowState(
     val password: SecureByteArray,
     val keyPair: EccKeyPair,
     val again: Boolean = false,
-    val otherApp: (suspend (Result<AuthResult>) -> Unit)? = null,
+    val done: (suspend (signedIn: Boolean) -> Unit)? = null,
 )
 
 /**
@@ -240,17 +240,16 @@ class YouAuthFlowManager(
         clientFriendlyName: String? = null,
         persistForRedirect: Boolean = false,
         again: Boolean = false,
-        // Signs in to another installed app as well: its token goes here, and this app's session is left alone.
-        otherApp: (suspend (Result<AuthResult>) -> Unit)? = null,
+        // Hears whether the sign-in finished, every app's answer kept.
+        onDone: (suspend (signedIn: Boolean) -> Unit)? = null,
     ): String {
         val signedIn = _authState.value is YouAuthState.Authenticated
-        val mine = otherApp == null
-        if (mine && (_authState.value == YouAuthState.Authenticating || signedIn != again)) {
+        if (_authState.value == YouAuthState.Authenticating || signedIn != again) {
             Logger.e(tag = TAG) { "Can't start a sign-in (again=$again) in ${_authState.value::class.simpleName}" }
             throw AuthInProgressException()
         }
 
-        if (mine && !again) _authState.value = YouAuthState.Authenticating
+        if (!again) _authState.value = YouAuthState.Authenticating
         try {
             // Generate key pair for ECDH
             val password = SecureByteArray(generateUuidBytes())
@@ -258,7 +257,7 @@ class YouAuthFlowManager(
 
             // Generate unique state for CSRF protection and callback routing
             val state = generateUuidString()
-            val authCodeFlowState = AuthCodeFlowState(identity, password, keyPair, again, otherApp)
+            val authCodeFlowState = AuthCodeFlowState(identity, password, keyPair, again, onDone)
 
             // Register for callback
             callbackRegistry[state] = authCodeFlowState
@@ -308,7 +307,7 @@ class YouAuthFlowManager(
                     state = state,
                     redirectUri = redirectUri,
                     zkAppKey = true,
-                    alsoApps = if (mine) alsoApps.map { it.clientId } else emptyList(),
+                    alsoApps = alsoApps.map { it.clientId },
                 )
 
             val authorizeEndpoint = "https://$identity/api/v2/youauth/authorize"
@@ -322,7 +321,7 @@ class YouAuthFlowManager(
             return authorizeUrl
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "Error starting authorization" }
-            if (mine && !again) _authState.value = YouAuthState.Error(e.message ?: "Unknown error")
+            if (!again) _authState.value = YouAuthState.Error(e.message ?: "Unknown error")
             throw e
         }
     }
@@ -337,6 +336,7 @@ class YouAuthFlowManager(
             return
         }
 
+        var signedIn = false
         try {
             if (!url.contains("/authorization-code-callback")) {
                 throw Exception("Missing /authorization-code-callback")
@@ -347,7 +347,7 @@ class YouAuthFlowManager(
             } catch (_: Exception) {
                 throw Exception("Invalid query param: identity")
             }
-            if ((authCodeFlowState.again || authCodeFlowState.otherApp != null) && identity != authCodeFlowState.identity) {
+            if (authCodeFlowState.again && identity != authCodeFlowState.identity) {
                 throw Exception("Signed in again as $identity, not ${authCodeFlowState.identity}")
             }
 
@@ -374,11 +374,6 @@ class YouAuthFlowManager(
                     publicKey = publicKey,
                     salt = salt
                 )
-
-            authCodeFlowState.otherApp?.let {
-                it(Result.success(result))
-                return
-            }
 
             val replaced = if (authCodeFlowState.again) credentialsManager.getActiveCredentials() else null
             // Finished off any screen: a logout or another sign-in can also land during the exchange.
@@ -414,14 +409,15 @@ class YouAuthFlowManager(
             NotificationExtensionStore.publishCredentials(apiCredentials)
             Logger.i(tag = TAG) { "Authentication completed successfully for ${result.identity}" }
             replaced?.let { _replacedSignIns.tryEmit(it) }
+            signedIn = true
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "Error completing auth (again=${authCodeFlowState.again})" }
-            authCodeFlowState.otherApp?.invoke(Result.failure(e))
-            if (!authCodeFlowState.again && authCodeFlowState.otherApp == null) _authState.value = YouAuthState.Error(e.message ?: "Unknown error")
+            if (!authCodeFlowState.again) _authState.value = YouAuthState.Error(e.message ?: "Unknown error")
         } finally {
             callbackRegistry.remove(state)
             SecureStorage.remove(YouAuthStorageKeys.PENDING_REDIRECT_FLOW)
             callbackReceived = false
+            authCodeFlowState.done?.invoke(signedIn)
         }
     }
 

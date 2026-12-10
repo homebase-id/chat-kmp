@@ -5,12 +5,13 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.fileshare.FileShareDescriptor
+import id.homebase.api.youauth.AppPermissionType
 import id.homebase.api.youauth.PermissionCheckResult
 import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.PermissionExtensionManager
 import id.homebase.api.youauth.SecurityContextProvider
-import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.core.config.filesyncAppRegistration
+import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.config.returnUrl
 import io.ktor.client.HttpClient
 import kotlin.time.Clock
@@ -40,9 +41,9 @@ internal interface FilesyncSharingSteps {
  */
 class FilesyncSharingPermission(val ownerPage: (() -> String)?)
 
-/** Turning sharing on: signing in to Filesync too ([FilesyncSession]), and the permission its registration may lack. */
+/** Turning sharing on: the sign-in again that brings Filesync's own token ([FilesyncSession]), and the permission its registration may lack. */
 class FilesyncSharingSetup(
-    private val flow: YouAuthFlowManager,
+    private val optIn: PrivateDriveOptIn,
     private val httpClient: HttpClient,
     private val appCredentials: CredentialsManager,
 ) : FilesyncSharingSteps {
@@ -51,7 +52,7 @@ class FilesyncSharingSetup(
     override suspend fun restore(): Boolean = FilesyncSession.restoreFor(appCredentials)
 
     override suspend fun signInUrl(onDone: suspend (Boolean) -> Unit): String =
-        FilesyncSession.signInUrl(flow, checkNotNull(identity()) { "signed out" }, onDone)
+        checkNotNull(optIn.signInAgainUrl { signedIn -> onDone(signedIn && FilesyncSession.session.signedIn.value) }) { "signed out" }
 
     override suspend fun permission(): FilesyncSharingPermission? = when (val result = check()) {
         PermissionCheckResult.AllGranted -> FilesyncSharingPermission(ownerPage = null)
@@ -66,7 +67,8 @@ class FilesyncSharingSetup(
             appName = filesyncAppRegistration.name,
             // The recipients circle can grant on the drive only what Filesync holds there.
             drives = filesyncAppRegistration.drives,
-            permissions = filesyncAppRegistration.permissions,
+            // What sharing needs; the install asks for the desktop's transit keys too.
+            permissions = listOf(AppPermissionType.ReadConnections),
             returnUrl = ::returnUrl,
             requester = REQUESTER,
         )

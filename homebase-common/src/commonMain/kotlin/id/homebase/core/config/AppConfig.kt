@@ -588,8 +588,12 @@ val filesyncAppRegistration = AppRegistrationParams(
     name = "Homebase Filesync",
     appSlug = FilesyncProtocol.AppSlug,
     drives = listOf(filesyncDrive),
-    // Sharing picks people from the owner's connections.
-    permissions = listOf(AppPermissionType.ReadConnections),
+    // As the desktop asks, plus the connections sharing picks people from.
+    permissions = listOf(
+        AppPermissionType.ReadConnections,
+        AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf,
+        AppPermissionType.SendDataToOtherIdentitiesOnMyBehalf,
+    ),
     circles = listOf(
         AppCircleDeclaration(
             slug = FilesyncProtocol.CircleSlug,
