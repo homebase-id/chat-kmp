@@ -607,6 +607,8 @@ internal suspend fun keepAlsoApps(sessions: List<AppSession>, answers: List<AppA
     answers.forEach { answer ->
         val session = sessions.firstOrNull { it.clientId.equals(answer.clientId, ignoreCase = true) } ?: return@forEach
         val replaced = session.credentials.getActiveCredentials()
+        // A token another identity left behind is never kept, whatever this sign-in answered for the app.
+        replaced?.takeIf { answer.result != null && it.domain != answer.result.identity }?.let { session.forget() }
         stepOrLog("keep ${answer.clientId}'s sign-in") {
             val signIn = answer.result ?: return@stepOrLog session.refuse(answer.error ?: YouAuthAppError.SERVER_ERROR)
             session.save(signIn)

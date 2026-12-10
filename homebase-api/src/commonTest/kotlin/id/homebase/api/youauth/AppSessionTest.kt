@@ -52,6 +52,20 @@ class AppSessionTest {
         assertFalse(session.signedIn.value)
         assertNull(session.appKey)
         assertTrue(stored.isEmpty())
+
+        session.save(result)
+        session.refuse(YouAuthAppError.NOT_REGISTERED)
+        assertFalse(session.signedIn.value)
+        assertTrue(stored.isEmpty())
+    }
+
+    @Test
+    fun anotherIdentitysSignInHeldInMemoryIsForgotten() = runTest {
+        val session = session()
+        session.save(result)
+        assertFalse(session.restore(OdinId("sam.dotyou.cloud")))
+        assertFalse(session.signedIn.value)
+        assertTrue(stored.isEmpty())
     }
 
     @Test

@@ -39,12 +39,14 @@ object FilesyncSession {
     }
 
     private suspend fun moveLegacy(signingIn: OdinId) {
-        legacyMoved = true
         val store = session.store
-        val token = store.get(TOKEN) ?: return
+        val token = store.get(TOKEN)
         val identity = store.get(IDENTITY)
         val secret = store.get(SHARED_SECRET)
         val key = store.get(APP_KEY)
+        // Only once they could be read: a locked keychain leaves them for the next restore.
+        legacyMoved = true
+        if (token == null) return
         // A sign-in kept the new way is newer than the old entries.
         if (!session.isStored && identity.equals(signingIn.domainName, ignoreCase = true) && secret != null && key != null) {
             try {

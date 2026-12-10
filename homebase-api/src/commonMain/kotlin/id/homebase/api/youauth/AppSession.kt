@@ -36,7 +36,10 @@ class AppSession(val clientId: String) {
 
     /** Loads the stored sign-in when it is [identity]'s; one of another identity is forgotten. */
     suspend fun restore(identity: OdinId): Boolean {
-        if (_signedIn.value) return true
+        if (_signedIn.value) {
+            if (credentials.getActiveDomain() == identity) return true
+            forget()
+        }
         val raw = store.get(key) ?: return false
         val stored = runCatching { json.decodeFromString(Stored.serializer(), raw) }.getOrNull()
         val signIn = stored?.takeIf { it.identity.equals(identity.domainName, ignoreCase = true) }

@@ -197,6 +197,8 @@ class YouAuthProvider(
     private suspend fun openZkAppKey(sealed: ByteArray, keyPair: EccKeyPair, password: SecureByteArray): ByteArray? =
         try {
             ZkSeal.open(sealed, decryptPrivateKey(keyPair.privateKey, password))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "The zero-knowledge app key didn't open" }
             null
