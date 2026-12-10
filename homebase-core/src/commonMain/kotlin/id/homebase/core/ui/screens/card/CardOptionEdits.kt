@@ -48,6 +48,8 @@ fun CardOverrides.with(
     CardOption.BLOCK_STYLE -> withBlockStyle(value, presetOrder)
 }
 
+fun CardOverrides.withBackdrop(kind: String, backdrop: CardBackdrop): CardOverrides = copy(background = kind, backdrop = backdrop)
+
 private fun CardOverrides.withPortrait(edit: (CardPortrait) -> CardPortrait): CardOverrides {
     val all = portraits.orEmpty()
     val edited = listOf(edit(all.firstOrNull() ?: CardPortrait())) + all.drop(1)

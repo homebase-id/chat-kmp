@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.card
 
+import androidx.compose.ui.graphics.Color
 import id.homebase.api.util.compareStringUuId
 
 enum class CardOption {
@@ -201,7 +202,15 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
             ?: p.customColours()?.takeIf { design != CardDesign.POSTER || posterTakes(it.ground!!) }
                 ?.takeUnless { it.agreesWith(CardDesign.presetColours(design), withMuted = false) }
     }
+    val ink = Color(colours?.ink?.let { hexToArgb(it) } ?: CardDesign.inkArgb(design))
+    val chosen = background?.takeIf { has(CardOption.BACKGROUND) && it in CardBackgrounds.variantsFor(design) }
     val accent = palette?.accent?.takeIf { has(CardOption.ACCENT) }
+    val shownAccent = (accent ?: spec.accent.takeIf { it.isNotEmpty() })?.let { Color(hexToArgb(it)) }
+    // The web keeps ink and accent as set over a gradient, so whatever the last edit was, they're kept readable here.
+    val kept = chosen?.let { kind ->
+        val set = backdrop?.forKind(kind)
+        if (kind == CardBackgrounds.GRADIENT) set?.readableWith(ink, shownAccent)?.let { kind to it } else kind to set
+    }
     return CardOverrides(
         palette = (colours ?: CardPalette()).copy(accent = accent).takeUnless { it == CardPalette() },
         type = CardTypeface(
@@ -214,7 +223,8 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
             ?.map { if (has(CardOption.BLOCK_STYLE)) it else it.copy(presentation = null) },
         socials = socials?.takeIf { has(CardOption.SOCIALS_STYLE) },
         fields = fields,
-        background = background?.takeIf { has(CardOption.BACKGROUND) && it in CardBackgrounds.variantsFor(design) },
+        background = kept?.first,
+        backdrop = kept?.second,
     )
 }
 

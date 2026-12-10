@@ -487,6 +487,15 @@ class ProfileCardEditorShotsTest {
         }
     } + listOf(
         polishCustomise("p14-colours-saved-off-design", base.copy(previewOverrides = CardOverrides().with(CardOption.COLOURS, "#1E5B45"))),
+        polishCustomise("p36-background-row", base.copy(previewDesign = CardDesign.BOARD), tool("Background pattern")),
+        polishCustomise(
+            "p37-background-gradient",
+            base.copy(previewDesign = CardDesign.LINKS, previewOverrides = CardOverrides().withBackdrop(CardBackgrounds.GRADIENT, CardBackdrop(from = "#FBD3C4", to = "#F6B6CF", direction = "down"))),
+        ) { tool("Background pattern")(); onNodeWithContentDescription("Gradient").performClick(); mainClock.advanceTimeBy(SETTLE_MS) },
+        polishCustomise(
+            "p38-background-strength",
+            base.copy(previewDesign = CardDesign.BOARD, previewOverrides = CardOverrides(background = "dots", backdrop = CardBackdrop(strength = "bold"))),
+        ) { tool("Background pattern")(); onNodeWithContentDescription("Dots").performClick(); mainClock.advanceTimeBy(SETTLE_MS) },
     )
 
     @Test
