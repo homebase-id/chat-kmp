@@ -244,7 +244,6 @@ import id.homebase.resources.profile_card_header_source_cover
 import id.homebase.resources.profile_card_header_source_photo
 import id.homebase.resources.profile_card_option_header_layout
 import id.homebase.resources.profile_card_option_header_source
-import androidx.compose.ui.graphics.drawscope.Stroke
 import id.homebase.resources.profile_card_option_socials_style
 import id.homebase.resources.profile_card_option_text_font
 import id.homebase.resources.profile_card_shape_circle
