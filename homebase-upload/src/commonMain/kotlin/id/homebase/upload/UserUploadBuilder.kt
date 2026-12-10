@@ -23,7 +23,10 @@ import id.homebase.api.video.VideoQuality
 import id.homebase.api.video.toVideoQuality
 import co.touchlab.kermit.Logger
 import kotlin.coroutines.cancellation.CancellationException
+import id.homebase.api.coroutines.cpuDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.coroutineScope
 import kotlin.uuid.Uuid
 
@@ -95,8 +98,13 @@ object UserUploadBuilder {
     ): PayloadBundle = coroutineScope {
         val keys = sources.indices.map(payloadKey)
         val contentTypes = sources.map { contentTypeOf(it, options, fileOps) }
+        val cpu = cpuDispatcher()
+        // A pick of many long videos would otherwise export and hash them all at once.
+        val hashing = Semaphore(2)
         val hashes = sources.indices.map { i ->
-            if (options.sourceHashes && takesSourceHash(sources[i], contentTypes[i], canReadVideo)) async { sourceHash(sources[i].path, fileOps) } else null
+            if (options.sourceHashes && takesSourceHash(sources[i], contentTypes[i], canReadVideo)) {
+                async(cpu) { hashing.withPermit { sourceHash(sources[i].path, fileOps) } }
+            } else null
         }
         val built = sources.mapIndexed { index, source ->
             buildOne(source, contentTypes[index], index, keys[index], options, fileOps, pdfPageRenderer, canReadVideo)

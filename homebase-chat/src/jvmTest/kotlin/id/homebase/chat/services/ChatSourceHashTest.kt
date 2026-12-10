@@ -17,7 +17,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
@@ -27,7 +26,7 @@ class ChatSourceHashTest {
 
     @Test
     fun aMessageWithSourceHashesRoundTripsUnderAShortKey() {
-        val data = MessageAppData(message = JsonPrimitive("hi"), sourceHashes = mapOf("chat_web0" to photosId))
+        val data = MessageAppData(message = JsonPrimitive("hi"), sourceHashesJson = MessageAppData.sourceHashesJson(mapOf("chat_web0" to photosId)))
         val json = OdinSystemSerializer.serialize(data)
         assertTrue("\"sh\":{\"chat_web0\":\"$photosId\"}" in json, json)
         assertEquals(data, OdinSystemSerializer.deserialize<MessageAppData>(json))
@@ -38,7 +37,16 @@ class ChatSourceHashTest {
         assertFalse("sh" in OdinSystemSerializer.serialize(MessageAppData(message = JsonPrimitive("hi"))))
         val older = OdinSystemSerializer.deserialize<MessageAppData>("""{"message":"hi","deliveryStatus":20,"isEdited":false,"version":1}""")
         assertEquals("hi", older.getMessage())
-        assertNull(older.sourceHashes)
+        assertTrue(older.sourceHashes.isEmpty())
+    }
+
+    @Test
+    fun aHashAnotherClientWroteWrongDropsOnlyThatEntry() {
+        val data = OdinSystemSerializer.deserialize<MessageAppData>(
+            """{"message":"hi","version":1,"sh":{"chat_web0":"abc123","chat_web1":"$photosId","chat_web2":7}}""",
+        )
+        assertEquals("hi", data.getMessage())
+        assertEquals(mapOf("chat_web1" to photosId), data.sourceHashes)
     }
 
     @Test
@@ -48,7 +56,7 @@ class ChatSourceHashTest {
             val hashes = (0 until HomebaseProtocol.MaxPayloadsPerFile - 1).associate { "chat_web$it" to Uuid.random() }
             val tiny = EmbeddedThumb(20, 20, "image/webp", Base64Bytes(ByteArray(768)))
             val reply = ReplyPreview(Uuid.random(), "someone.with.a.long.identity.example.com", "\uD83D\uDE00".repeat(80), tiny)
-            val data = MessageAppData(replyPreview = reply, message = JsonPrimitive("\uD83D\uDE00".repeat(5000)), sourceHashes = hashes)
+            val data = MessageAppData(replyPreview = reply, message = JsonPrimitive("\uD83D\uDE00".repeat(5000)), sourceHashesJson = MessageAppData.sourceHashesJson(hashes))
 
             val built = service.buildMessageContentAndBundle(data, null, fileOps)
 

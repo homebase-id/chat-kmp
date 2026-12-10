@@ -960,7 +960,8 @@ class ChatMessageSenderService(
 
         val messageData = preVersionedMessageData.copy(
             version = ChatProtocol.MessageVersionNumberOne,
-            sourceHashes = preVersionedMessageData.sourceHashes ?: payloadBundle?.sourceHashes?.ifEmpty { null },
+            sourceHashesJson = preVersionedMessageData.sourceHashesJson
+                ?: MessageAppData.sourceHashesJson(payloadBundle?.sourceHashes.orEmpty()),
         )
 
         val fullJson = OdinSystemSerializer.serialize(messageData)
