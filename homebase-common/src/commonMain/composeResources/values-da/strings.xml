@@ -2961,6 +2961,7 @@
     <string name="profile_card_photo_dim_light">Let dæmpning</string>
     <string name="profile_card_photo_dim_medium">Middel dæmpning</string>
     <string name="profile_card_photo_dim_strong">Kraftig dæmpning</string>
+    <string name="profile_card_photo_dim_sample">Aa</string>
     <string name="profile_card_pattern_subtle">Diskret mønster</string>
     <string name="profile_card_pattern_medium">Tydeligt mønster</string>
     <string name="profile_card_pattern_bold">Kraftigt mønster</string>

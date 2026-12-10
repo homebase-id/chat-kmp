@@ -48,14 +48,7 @@ fun CardOverrides.with(
     CardOption.BLOCK_STYLE -> withBlockStyle(value, presetOrder)
 }
 
-// Photo ground is near-black (odin-js PHOTO_PALETTE); a dark accent is swapped here, not by the renderer.
-fun CardOverrides.withBackdrop(kind: String, backdrop: CardBackdrop, design: String? = null): CardOverrides {
-    val set = copy(background = kind, backdrop = backdrop)
-    val accent = palette?.accent ?: design?.let { CardDesignSpecs.of(it)?.accent }?.takeIf { it.isNotEmpty() }
-    if (kind != CardBackgrounds.PHOTO || accent == null || readsOnPhoto(accent)) return set
-    val light = CardDesignSpecs.accentsFor(design ?: return set, null).firstOrNull { readsOnPhoto(it) } ?: PHOTO_ACCENT
-    return set.with(CardOption.ACCENT, light)
-}
+fun CardOverrides.withBackdrop(kind: String, backdrop: CardBackdrop): CardOverrides = copy(background = kind, backdrop = backdrop)
 
 private fun CardOverrides.withPortrait(edit: (CardPortrait) -> CardPortrait): CardOverrides {
     val all = portraits.orEmpty()

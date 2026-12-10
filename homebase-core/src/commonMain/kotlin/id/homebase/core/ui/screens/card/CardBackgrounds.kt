@@ -243,8 +243,15 @@ private fun contrast(a: Color, b: Color): Float {
     return (light + 0.05f) / (dark + 0.05f)
 }
 
+internal fun CardBackdrop.readableWith(ink: Color): CardBackdrop? {
+    if (readsOn(ink, from!!, to!!)) return this
+    return gradientsReadableWith(ink).firstOrNull()?.let { (f, t) -> copy(from = f, to = t) }
+}
+
 internal fun gradientsReadableWith(ink: Color): List<Pair<String, String>> =
-    GRADIENTS.filter { (from, to) -> contrast(ink, Color(hexToArgb(from))) >= READABLE && contrast(ink, Color(hexToArgb(to))) >= READABLE }
+    GRADIENTS.filter { (from, to) -> readsOn(ink, from, to) }
+
+private fun readsOn(ink: Color, vararg stops: String) = stops.all { contrast(ink, Color(hexToArgb(it))) >= READABLE }
 
 /** Mirrors odin-js parts/Background.tsx: what the web draws for each direction. */
 internal fun DrawScope.drawGradient(from: Color, to: Color, direction: String) {

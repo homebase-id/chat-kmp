@@ -2716,6 +2716,7 @@
     <string name="profile_card_photo_dim_light">Light dimming</string>
     <string name="profile_card_photo_dim_medium">Medium dimming</string>
     <string name="profile_card_photo_dim_strong">Strong dimming</string>
+    <string name="profile_card_photo_dim_sample">Aa</string>
     <string name="profile_card_pattern_subtle">Subtle pattern</string>
     <string name="profile_card_pattern_medium">Medium pattern</string>
     <string name="profile_card_pattern_bold">Bold pattern</string>

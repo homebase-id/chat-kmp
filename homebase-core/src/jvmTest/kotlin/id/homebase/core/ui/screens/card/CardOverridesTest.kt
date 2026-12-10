@@ -296,11 +296,20 @@ class CardOverridesTest {
     }
 
     @Test
-    fun choosingAPhotoSwapsAnAccentTooDarkForItsGround() {
-        val photo = CardBackdrop(source = "photo", dim = "medium")
-        val swapped = CardOverrides(palette = CardPalette(accent = "#1B1F24")).withBackdrop("photo", photo, CardDesign.LINKS).palette?.accent
+    fun aPhotoKeepsAnAccentThatReadsOnItsGroundWhateverTheEditOrder() {
+        val photo = CardOverrides(background = "photo", backdrop = CardBackdrop(source = "photo", dim = "medium"))
+        val swapped = photo.with(CardOption.ACCENT, "#1B1F24").prunedFor(CardDesign.LINKS).palette?.accent
         assertTrue(swapped != null && swapped != "#1B1F24" && readsOnPhoto(swapped))
-        assertEquals("#F2B84B", CardOverrides(palette = CardPalette(accent = "#F2B84B")).withBackdrop("photo", photo, CardDesign.LINKS).palette?.accent)
-        assertNull(CardOverrides.EMPTY.withBackdrop("gradient", CardBackdrop(from = "#112233", to = "#445566"), CardDesign.LINKS).palette)
+        assertEquals("#F2B84B", photo.with(CardOption.ACCENT, "#F2B84B").prunedFor(CardDesign.LINKS).palette?.accent)
+        assertEquals("#1B1F24", photo.copy(background = "dots").with(CardOption.ACCENT, "#1B1F24").prunedFor(CardDesign.LINKS).palette?.accent)
+    }
+
+    @Test
+    fun aGradientTheInkNoLongerReadsOnIsSwappedForOneItDoes() {
+        val pale = CardOverrides(background = "gradient", backdrop = CardBackdrop(from = "#FBD3C4", to = "#F6B6CF", direction = "glow"))
+        assertEquals(pale.backdrop, pale.prunedFor(CardDesign.LINKS).backdrop)
+        val dark = CardDesignSpecs.of(CardDesign.LINKS)!!.schemes.first { readsOnPhoto(it.ink) }
+        val swapped = pale.with(CardOption.COLOURS, dark.ground).prunedFor(CardDesign.LINKS).backdrop!!
+        assertTrue(swapped.from != "#FBD3C4" && swapped.direction == "glow")
     }
 }

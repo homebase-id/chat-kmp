@@ -27,6 +27,7 @@ import id.homebase.resources.profile_card_pattern_bold
 import id.homebase.resources.profile_card_pattern_medium
 import id.homebase.resources.profile_card_pattern_subtle
 import id.homebase.resources.profile_card_photo_dim_medium
+import id.homebase.resources.profile_card_photo_dim_sample
 import id.homebase.resources.profile_card_photo_dim_strong
 import id.homebase.resources.profile_card_photo_source_header
 import id.homebase.resources.profile_card_photo_source_photo
@@ -257,7 +258,6 @@ private val PHOTO_ROWS_GAP = 16.dp
 private val SIZE_GLYPH_GAP = 6.dp
 private val BLOCK_TILE_SPACING = 6.dp
 private val BLOCK_TILE_CORNER = 12.dp
-private const val DIM_SAMPLE_TEXT = "Aa"
 
 @Composable
 internal fun CardOptionsPanel(
@@ -626,8 +626,9 @@ private fun BackgroundRow(
     val saved = overrides.backdrop ?: CardBackdrop()
     val gradient = saved.takeIf { it.from != null && it.to != null }
         ?: gradients.firstOrNull()?.let { (from, to) -> CardBackdrop(from = from, to = to, direction = CardBackgrounds.DEFAULT_DIRECTION) }
-    val photo = images.keys.firstOrNull()?.let { first ->
-        CardBackdrop(source = saved.source?.takeIf { it in images } ?: first, dim = saved.dim ?: CardBackgrounds.DEFAULT_DIM)
+    // A saved photo stays shown and selected even when this audience has no image to draw it with.
+    val photo = (images.keys.firstOrNull() ?: CardBackgrounds.PHOTO.takeIf { selected == CardBackgrounds.PHOTO })?.let { first ->
+        CardBackdrop(source = saved.source?.takeIf { it in images || images.isEmpty() } ?: first, dim = saved.dim ?: CardBackgrounds.DEFAULT_DIM)
     }
     val backdrops = mapOf(CardBackgrounds.GRADIENT to gradient, CardBackgrounds.PHOTO to photo)
     var editing by rememberSaveable(design) { mutableStateOf<String?>(null) }
@@ -791,7 +792,7 @@ private fun PhotoChoices(current: CardBackdrop, images: Map<String, HomebaseImag
             onClick = { onPick(current.copy(dim = dim)) },
         ) {
             BackdropPreview(CardBackgrounds.PHOTO, current.copy(dim = dim), images)
-            Text(DIM_SAMPLE_TEXT, color = Color.White, style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(MR.string.profile_card_photo_dim_sample), color = Color.White, style = MaterialTheme.typography.labelLarge)
         }
     }
 }

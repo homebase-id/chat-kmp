@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.card
 
+import androidx.compose.ui.graphics.Color
 import id.homebase.api.util.compareStringUuId
 
 enum class CardOption {
@@ -198,10 +199,18 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
     // Colours only travel as one of this design's schemes, so another design's ink can never land on a ground it wasn't checked against.
     val scheme = CardDesignSpecs.schemeByGround(palette?.ground)?.takeIf { has(CardOption.COLOURS) && it in spec.schemes }
     val colours = scheme?.applyTo(null)
-    val accent = palette?.accent?.takeIf { has(CardOption.ACCENT) }
-    // A gradient with no colours would draw the preset on the web, so it isn't kept as one.
-    val kept = background?.takeIf { has(CardOption.BACKGROUND) && it in CardBackgrounds.variantsFor(design) }
-        ?.takeUnless { it == CardBackgrounds.GRADIENT && backdrop?.forKind(it) == null }
+    val ink = Color(scheme?.let { hexToArgb(it.ink) } ?: CardDesign.inkArgb(design))
+    val chosen = background?.takeIf { has(CardOption.BACKGROUND) && it in CardBackgrounds.variantsFor(design) }
+    // The web keeps ink and accent as set over a backdrop, so whatever the last edit was, they're kept readable here.
+    val kept = chosen?.let { kind ->
+        val set = backdrop?.forKind(kind)
+        if (kind == CardBackgrounds.GRADIENT) set?.readableWith(ink)?.let { kind to it } else kind to set
+    }
+    val accent = palette?.accent?.takeIf { has(CardOption.ACCENT) }.let { saved ->
+        val shown = saved ?: spec.accent.takeIf { it.isNotEmpty() }
+        if (kept?.first != CardBackgrounds.PHOTO || shown == null || readsOnPhoto(shown)) saved
+        else CardDesignSpecs.accentsFor(design, palette?.ground).firstOrNull(::readsOnPhoto) ?: PHOTO_ACCENT
+    }
     return CardOverrides(
         palette = (colours ?: CardPalette()).copy(accent = accent).takeUnless { it == CardPalette() },
         type = CardTypeface(
@@ -214,8 +223,8 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
             ?.map { if (has(CardOption.BLOCK_STYLE)) it else it.copy(presentation = null) },
         socials = socials?.takeIf { has(CardOption.SOCIALS_STYLE) },
         fields = fields,
-        background = kept,
-        backdrop = kept?.let { backdrop?.forKind(it) },
+        background = kept?.first,
+        backdrop = kept?.second,
     )
 }
 
