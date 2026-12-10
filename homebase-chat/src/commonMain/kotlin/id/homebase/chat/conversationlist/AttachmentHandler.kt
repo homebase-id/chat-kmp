@@ -472,7 +472,7 @@ internal class AttachmentHandler(
 
     private fun AttachmentPendingFile.editedTo(tempPath: String) = AttachmentPendingFile.FileImage(
         id = attachmentId,
-        file = id.homebase.core.clipboard.platformFileFromPath(tempPath),
+        file = platformFileFromPath(tempPath),
         forceSticker = when (this) {
             is AttachmentPendingFile.FileImage -> forceSticker
             is AttachmentPendingFile.Gallery -> forceSticker
