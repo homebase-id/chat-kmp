@@ -45,7 +45,7 @@ import id.homebase.resources.chat_moment_share_sign_in
 import id.homebase.resources.chat_moment_share_no_access
 import id.homebase.resources.chat_moment_share_storage_full
 import id.homebase.resources.chat_moment_share_unreachable
-import id.homebase.resources.chat_moment_shared
+import id.homebase.resources.chat_moment_shared_in
 import id.homebase.resources.chat_moment_source_gone
 import id.homebase.resources.error_unknown
 import org.jetbrains.compose.resources.getString
@@ -89,7 +89,7 @@ fun MomentShareHost(viewModel: MomentShareViewModel, snackbar: SnackbarHostState
 }
 
 suspend fun MomentShareEvent.message(): String = when (this) {
-    is MomentShareEvent.Shared -> getString(MR.string.chat_moment_shared, recipient.label(getString(MR.string.you)))
+    is MomentShareEvent.Shared -> getString(MR.string.chat_moment_shared_in, recipient.label(getString(MR.string.you)))
     is MomentShareEvent.NotPhotoOrVideo -> getPluralString(MR.plurals.chat_moment_not_media, count, count)
     is MomentShareEvent.TooMany -> getString(MR.string.chat_moment_too_many, maxPhotos)
     MomentShareEvent.SourceGone -> getString(MR.string.chat_moment_source_gone)

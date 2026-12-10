@@ -3692,7 +3692,7 @@
     <string name="filesync_delete_check_failed">Kunne ikke tjekke, hvad der er i mappen, så intet blev slettet.</string>
     <string name="filesync_kept_within">%1$s (i %2$s)</string>
     <string name="photobase_share_as_moment">Del som moment</string>
-    <string name="chat_moment_shared">Delt som moment i %1$s.</string>
+    <string name="chat_moment_shared_in">Delt som moment i %1$s.</string>
     <string name="chat_moment_share_failed">Kunne ikke dele momentet: %1$s</string>
     <string name="chat_moment_share_unreachable">Kunne ikke nå din Homebase for at dele momentet. Tjek din forbindelse, og prøv igen.</string>
     <string name="chat_moment_share_busy">Din Homebase har travlt og kunne ikke dele momentet. Prøv igen om lidt.</string>
