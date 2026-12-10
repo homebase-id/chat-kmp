@@ -132,6 +132,27 @@ class IosVideoCompressorTest {
     }
 
     @Test
+    fun aVideoNamedWithoutAVideoExtensionIsReadByItsBytes() = runBlocking<Unit> {
+        for ((name, suffix) in listOf("landscape_1080p_gps.mp4" to ".bin", "iphone_hevc.mov" to ".bin", "landscape_1080p_gps.mp4" to ".mkv")) {
+            val unnamed = fileOps.createUploadTempPath("unnamed_", suffix)
+            NSFileManager.defaultManager.removeItemAtPath(unnamed, null)
+            assertTrue(NSFileManager.defaultManager.copyItemAtPath(clip(name), unnamed, null))
+            try {
+                assertTrue(IosVideoProber.getDurationMs(unnamed) > 0, "$name as $suffix: duration")
+                val out = IosVideoCompressor.compress(unnamed, null, null, null, VideoQuality.STANDARD, false)
+                try {
+                    outputSps(out, "$name as $suffix: compressed")
+                } finally {
+                    fileOps.deleteTempFile(out)
+                }
+                assertNotNull(sdrGenerator(unnamed), "$name as $suffix: frames")
+            } finally {
+                fileOps.deleteTempFile(unnamed)
+            }
+        }
+    }
+
+    @Test
     fun anAnamorphicVideoComesOutAtItsDisplayAspectWithEvenDimensions() = runBlocking<Unit> {
         withAnamorphicVideo { source ->
             val out = IosVideoCompressor.compress(source, null, null, null, VideoQuality.STANDARD, false)

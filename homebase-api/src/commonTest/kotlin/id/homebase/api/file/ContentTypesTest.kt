@@ -44,6 +44,8 @@ class ContentTypesTest {
         assertEquals("video/quicktime", videoContentTypeFromBytes(oldQuickTime), "a QuickTime file with no ftyp")
         assertEquals("application/octet-stream", videoContentTypeFromBytes("not a video at all".encodeToByteArray()))
         assertEquals("application/octet-stream", videoContentTypeFromBytes(ByteArray(4)))
+        val hugeBox = byteArrayOf(0, 0, 0, 8) + "wide".encodeToByteArray() + byteArrayOf(0x7F, -1, -1, -1) + "free".encodeToByteArray() + ByteArray(8)
+        assertEquals("application/octet-stream", videoContentTypeFromBytes(hugeBox), "a box size that would overflow the offset")
     }
 
     @Test
