@@ -7,6 +7,8 @@ import id.homebase.api.youauth.AuthResult
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.core.config.filesyncAppRegistration
 import id.homebase.core.filesync.FilesyncProtocol
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.io.encoding.Base64
 
 /** This device's sign-in to Filesync ([session]): only the app that owns its drive may write circles, their keys and shares on it. */
@@ -20,6 +22,7 @@ object FilesyncSession {
     private const val APP_KEY = "filesync_session_app_key"
     private val legacy = listOf(IDENTITY, TOKEN, SHARED_SECRET, APP_KEY)
     private var legacyMoved = false
+    private val moving = Mutex()
 
     /** [restore]s the identity [app] is signed in as; whether Filesync is signed in now. */
     suspend fun restoreFor(app: CredentialsManager): Boolean =
@@ -28,19 +31,19 @@ object FilesyncSession {
     // The sign-in's own restore skips the old entries: they move on the first restore here, which sharing does at its start.
     suspend fun restore(identity: OdinId): Boolean {
         if (session.signedIn.value) return true
-        if (!legacyMoved) moveLegacy()
+        moving.withLock { if (!legacyMoved) moveLegacy(identity) }
         return session.restore(identity)
     }
 
-    private suspend fun moveLegacy() {
+    private suspend fun moveLegacy(signingIn: OdinId) {
         legacyMoved = true
         val store = session.store
         val token = store.get(TOKEN) ?: return
         val identity = store.get(IDENTITY)
         val secret = store.get(SHARED_SECRET)
         val key = store.get(APP_KEY)
-        if (identity != null && secret != null && key != null) {
-            runCatching { session.save(AuthResult(token, secret, OdinId(identity), Base64.decode(key))) }
+        if (identity.equals(signingIn.domainName, ignoreCase = true) && secret != null && key != null) {
+            runCatching { session.save(AuthResult(token, secret, signingIn, Base64.decode(key))) }
         }
         legacy.forEach(store::remove)
     }

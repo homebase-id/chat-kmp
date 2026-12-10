@@ -200,7 +200,7 @@ class YouAuthFlowManager(
                     )
                 ShareAuthBridge.setAuthenticated(true, identity.domainName)
                 NotificationExtensionStore.publishCredentials(apiCredentials)
-                alsoApps.forEach { it.restore(identity) }
+                alsoApps.forEach { stepOrLog("restore ${it.clientId}") { it.restore(identity) } }
                 Logger.i(tag = TAG) { "Session restored for $identity" }
                 return
             }
@@ -399,6 +399,8 @@ class YouAuthFlowManager(
                 SecureByteArray(result.sharedSecret)
             )
             credentialsManager.setActiveCredentials(apiCredentials)
+            // Before Authenticated: what starts on it may already look for the other apps' sign-ins.
+            keepAlsoApps(alsoApps, result.apps, ::deleteClient)
 
             // Update state
             _authState.value =
@@ -410,7 +412,6 @@ class YouAuthFlowManager(
 
             ShareAuthBridge.setAuthenticated(true, result.identity.domainName)
             NotificationExtensionStore.publishCredentials(apiCredentials)
-            keepAlsoApps(alsoApps, result.apps)
             Logger.i(tag = TAG) { "Authentication completed successfully for ${result.identity}" }
             replaced?.let { _replacedSignIns.tryEmit(it) }
         } catch (e: Exception) {
@@ -507,7 +508,10 @@ class YouAuthFlowManager(
         stepOrLog("removeActiveCredentials") { credentialsManager.removeActiveCredentials() }
         stepOrLog("clearCredentials") { CredentialStorage.clearCredentials() }
         stepOrLog("clearZkKeys") { ZkKeyStore.clear() }
-        alsoApps.forEach { stepOrLog("forget ${it.clientId}") { it.forget() } }
+        alsoApps.forEach { app ->
+            if (!force) app.credentials.getActiveCredentials()?.let { stepOrLog("sign out of ${app.clientId}") { deleteClient(it) } }
+            stepOrLog("forget ${app.clientId}") { app.forget() }
+        }
         // A sign-in-again still open in a browser tab must not land on the next session.
         stepOrLog("clearPendingFlows") { callbackRegistry.clear() }
         stepOrLog("clearAuth") { ShareAuthBridge.clearAuth() }
@@ -524,6 +528,9 @@ class YouAuthFlowManager(
         Logger.i(tag = TAG) { "User logged out" }
     }
 
+
+    private suspend fun deleteClient(credentials: ApiCredentials) =
+        ClientRegistrationApi(httpClient, CredentialsManager().apply { setActiveCredentials(credentials) }).deleteThisClient()
 
     /** Check if authentication is in progress. */
     val isAuthenticating: Boolean
@@ -584,12 +591,15 @@ internal suspend fun stepOrLog(name: String, step: suspend () -> Unit) {
 }
 
 // Each app's answer is its own: one app's error leaves the sign-in and the other apps as they are.
-internal suspend fun keepAlsoApps(sessions: List<AppSession>, answers: List<AppAuthResult>) {
+// A token a new one replaces is deleted on the server, as the app's own replaced sign-in is.
+internal suspend fun keepAlsoApps(sessions: List<AppSession>, answers: List<AppAuthResult>, deleteClient: suspend (ApiCredentials) -> Unit) {
     answers.forEach { answer ->
         val session = sessions.firstOrNull { it.clientId.equals(answer.clientId, ignoreCase = true) } ?: return@forEach
+        val replaced = session.credentials.getActiveCredentials()
         stepOrLog("keep ${answer.clientId}'s sign-in") {
             answer.result?.let { session.save(it) } ?: session.refuse(answer.error ?: YouAuthAppError.SERVER_ERROR)
         }
+        if (replaced != null && answer.result != null) stepOrLog("delete ${answer.clientId}'s replaced sign-in") { deleteClient(replaced) }
     }
 }
 

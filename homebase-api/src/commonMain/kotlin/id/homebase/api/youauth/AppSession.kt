@@ -35,12 +35,15 @@ class AppSession(val clientId: String) {
     /** Loads the stored sign-in when it is [identity]'s; one of another identity is forgotten. */
     suspend fun restore(identity: OdinId): Boolean {
         if (_signedIn.value) return true
-        val stored = store.get(key)?.let { runCatching { json.decodeFromString(Stored.serializer(), it) }.getOrNull() } ?: return false
-        if (!stored.identity.equals(identity.domainName, ignoreCase = true)) {
+        val raw = store.get(key) ?: return false
+        val stored = runCatching { json.decodeFromString(Stored.serializer(), raw) }.getOrNull()
+        val signIn = stored?.takeIf { it.identity.equals(identity.domainName, ignoreCase = true) }
+            ?.let { runCatching { ApiCredentials.create(identity, it.token, SecureByteArray(it.sharedSecret)) to Base64.decode(it.appKey) }.getOrNull() }
+        if (signIn == null) {
             forget()
             return false
         }
-        use(ApiCredentials.create(identity, stored.token, SecureByteArray(stored.sharedSecret)), Base64.decode(stored.appKey))
+        use(signIn.first, signIn.second)
         return true
     }
 
@@ -51,10 +54,10 @@ class AppSession(val clientId: String) {
         use(ApiCredentials.create(result.identity, result.clientAuthToken, SecureByteArray(result.sharedSecret)), appKey)
     }
 
-    /** A sign-in brought no token for this app. A failure on the server keeps the token it had, which may still work. */
+    /** A sign-in brought no token for this app. Only a revoked or uninstalled app's token is dead; any other keeps working. */
     suspend fun refuse(error: String) {
         Logger.w(tag = TAG) { "$clientId: no token from the sign-in ($error)" }
-        if (error != YouAuthAppError.SERVER_ERROR) forget()
+        if (error == YouAuthAppError.REVOKED || error == YouAuthAppError.NOT_REGISTERED) forget()
     }
 
     suspend fun use(credentials: ApiCredentials, key: ByteArray) {
@@ -81,6 +84,7 @@ class AppSession(val clientId: String) {
 
 /** Why a sign-in brought no token for one of its `also_apps`. */
 object YouAuthAppError {
+    const val NOT_REGISTERED = "app-not-registered"
     const val REVOKED = "app-revoked"
     const val ZK_APP_KEY_MISSING = "zk-app-key-missing"
     const val SERVER_ERROR = "server-error"

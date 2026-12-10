@@ -41,10 +41,11 @@ class AppSessionTest {
     }
 
     @Test
-    fun aRevokedOrMissingAppIsForgottenButAServerFailureKeepsTheToken() = runTest {
+    fun onlyARevokedOrUninstalledAppLosesItsToken() = runTest {
         val session = session()
         session.save(result)
         session.refuse(YouAuthAppError.SERVER_ERROR)
+        session.refuse(YouAuthAppError.ZK_APP_KEY_MISSING)
         assertTrue(session.signedIn.value)
 
         session.refuse(YouAuthAppError.REVOKED)
@@ -58,6 +59,8 @@ class AppSessionTest {
         val location = session()
         val filesync = AppSession("filesync").also { it.store = memory }
         filesync.save(result.copy(clientAuthToken = "old"))
+        location.save(result.copy(clientAuthToken = "replaced"))
+        val deleted = mutableListOf<String>()
 
         keepAlsoApps(
             listOf(filesync, location),
@@ -66,11 +69,21 @@ class AppSessionTest {
                 AppAuthResult("filesync", error = YouAuthAppError.REVOKED),
                 AppAuthResult("not-asked", result = result),
             ),
-        )
+        ) { deleted += it.clientAccessToken }
 
         assertTrue(location.signedIn.value)
+        assertEquals(result.clientAuthToken, location.credentials.getActiveCredentials()?.clientAccessToken)
         assertFalse(filesync.signedIn.value)
         assertEquals(setOf("app_session_location"), stored.keys)
+        // The token the new one replaced goes; a revoked one is dead already.
+        assertEquals(listOf("replaced"), deleted)
+    }
+
+    @Test
+    fun anUnreadableSignInIsForgotten() = runTest {
+        stored["app_session_location"] = """{"identity":"frodo.dotyou.cloud","token":"t","sharedSecret":"not base64!","appKey":"x"}"""
+        assertFalse(session().restore(frodo))
+        assertTrue(stored.isEmpty())
     }
 
     @Test

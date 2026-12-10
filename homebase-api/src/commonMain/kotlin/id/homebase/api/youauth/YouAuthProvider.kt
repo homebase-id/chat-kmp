@@ -22,6 +22,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import kotlinx.coroutines.CancellationException
 import kotlin.io.encoding.Base64
 
 data class AuthResult(
@@ -184,6 +185,8 @@ class YouAuthProvider(
                     zkAppKey,
                 ),
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "${app.clientId}'s token didn't open" }
             AppAuthResult(app.clientId, error = YouAuthAppError.SERVER_ERROR)
