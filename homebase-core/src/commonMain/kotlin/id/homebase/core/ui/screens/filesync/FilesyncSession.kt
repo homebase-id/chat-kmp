@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.filesync
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
+import id.homebase.api.storage.SecureRead
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.AuthResult
 import id.homebase.api.youauth.YouAuthFlowManager
@@ -33,31 +34,34 @@ object FilesyncSession {
 
     // The sign-in's own restore skips the old entries: they move on the first restore here, which sharing does at its start.
     suspend fun restore(identity: OdinId): Boolean {
-        if (session.signedIn.value) return true
         moving.withLock { if (!legacyMoved) moveLegacy(identity) }
         return session.restore(identity)
     }
 
     private suspend fun moveLegacy(signingIn: OdinId) {
         val store = session.store
-        val token = store.get(TOKEN)
-        val identity = store.get(IDENTITY)
-        val secret = store.get(SHARED_SECRET)
-        val key = store.get(APP_KEY)
-        // Only once they could be read: a locked keychain leaves them for the next restore.
-        legacyMoved = true
-        if (token == null) return
+        val reads = legacy.associateWith(store::read)
+        val newer = session.stored
+        // A locked keychain answers nothing yet: the next restore tries again.
+        if (newer is SecureRead.Unavailable || reads.values.any { it is SecureRead.Unavailable }) return
+        val found = reads.mapValues { (it.value as? SecureRead.Found)?.value }
+        val token = found[TOKEN]
+        val secret = found[SHARED_SECRET]
+        val key = found[APP_KEY]
         // A sign-in kept the new way is newer than the old entries.
-        if (!session.isStored && identity.equals(signingIn.domainName, ignoreCase = true) && secret != null && key != null) {
+        if (token != null && newer is SecureRead.Missing && found[IDENTITY].equals(signingIn.domainName, ignoreCase = true) && secret != null && key != null) {
             try {
                 session.save(AuthResult(token, secret, signingIn, Base64.decode(key)))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // The old entries stay, for the next restore to move.
                 Logger.w(e, TAG) { "the old Filesync sign-in didn't move" }
+                return
             }
         }
-        legacy.forEach(store::remove)
+        legacyMoved = true
+        if (found.values.any { it != null }) legacy.forEach(store::remove)
     }
 
     suspend fun forget() {

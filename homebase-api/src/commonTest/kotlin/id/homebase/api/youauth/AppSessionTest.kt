@@ -77,6 +77,7 @@ class AppSessionTest {
         val deleted = mutableListOf<String>()
 
         keepAlsoApps(
+            frodo,
             listOf(filesync, location),
             listOf(
                 AppAuthResult("LOCATION", result = result),
@@ -91,6 +92,17 @@ class AppSessionTest {
         assertEquals(setOf("app_session_location"), stored.keys)
         // The token the new one replaced goes; a revoked one is dead already.
         assertEquals(listOf("replaced"), deleted)
+    }
+
+    @Test
+    fun anErrorAnswerStillDropsAnotherIdentitysToken() = runTest {
+        val filesync = AppSession("filesync").also { it.store = memory }
+        filesync.save(result.copy(identity = OdinId("sam.dotyou.cloud")))
+
+        keepAlsoApps(frodo, listOf(filesync), listOf(AppAuthResult("filesync", error = YouAuthAppError.SERVER_ERROR))) { }
+
+        assertFalse(filesync.signedIn.value)
+        assertTrue(stored.isEmpty())
     }
 
     @Test

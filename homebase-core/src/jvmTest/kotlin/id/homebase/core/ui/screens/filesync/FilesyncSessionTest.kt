@@ -1,6 +1,8 @@
 package id.homebase.core.ui.screens.filesync
 
 import id.homebase.api.common.OdinId
+import id.homebase.api.storage.KeyValueStore
+import id.homebase.api.storage.SecureRead
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.AuthResult
 import id.homebase.core.filesync.FilesyncProtocol
@@ -67,6 +69,35 @@ class FilesyncSessionTest {
         assertTrue(FilesyncSession.restore(frodo))
 
         assertEquals("new-token", FilesyncSession.session.credentials.getActiveCredentials()?.clientAccessToken)
+        assertEquals(setOf("app_session_filesync"), stored.keys)
+    }
+
+    @Test
+    fun theOldEntriesStayWhenTheyCantBeReadOrMovedYet() = runBlocking {
+        FilesyncSession.forget()
+        val old = mapOf(
+            "filesync_session_identity" to frodo.domainName,
+            "filesync_session_token" to "filesync-token",
+            "filesync_session_shared_secret" to Base64.encode(ByteArray(16) { 2 }),
+            "filesync_session_app_key" to Base64.encode(ByteArray(16) { 3 }),
+        )
+        var locked = true
+        var full = true
+        val stored = old.toMutableMap()
+        FilesyncSession.session.store = object : KeyValueStore {
+            override fun get(key: String) = stored[key]
+            override fun put(key: String, value: String) { if (full) error("disk full"); stored[key] = value }
+            override fun remove(key: String) { stored.remove(key) }
+            override fun read(key: String) = if (locked) SecureRead.Unavailable(IllegalStateException("locked")) else super.read(key)
+        }
+
+        assertFalse(FilesyncSession.restore(frodo))
+        locked = false
+        assertFalse(FilesyncSession.restore(frodo))
+        assertEquals(old, stored)
+
+        full = false
+        assertTrue(FilesyncSession.restore(frodo))
         assertEquals(setOf("app_session_filesync"), stored.keys)
     }
 }

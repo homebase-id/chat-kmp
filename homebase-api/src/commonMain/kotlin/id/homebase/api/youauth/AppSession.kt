@@ -6,6 +6,7 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.storage.KeyValueStore
+import id.homebase.api.storage.SecureRead
 import id.homebase.api.storage.SecureKeyValueStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,7 +33,7 @@ class AppSession(val clientId: String) {
     var appKey: ByteArray? = null
         private set
 
-    val isStored: Boolean get() = store.get(key) != null
+    val stored: SecureRead get() = store.read(key)
 
     /** Loads the stored sign-in when it is [identity]'s; one of another identity is forgotten. */
     suspend fun restore(identity: OdinId): Boolean {
@@ -71,11 +72,12 @@ class AppSession(val clientId: String) {
         _signedIn.value = true
     }
 
+    // Memory first: a store that fails to remove must still not leave the app signed in.
     suspend fun forget() {
-        store.remove(key)
         credentials.removeAllCredentials()
         appKey = null
         _signedIn.value = false
+        store.remove(key)
     }
 
     @Serializable
