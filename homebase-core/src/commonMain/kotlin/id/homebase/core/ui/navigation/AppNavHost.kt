@@ -184,6 +184,7 @@ import id.homebase.core.ui.screens.moments.MomentsScreen
 import id.homebase.core.ui.screens.moments.MomentsUiEvent
 import id.homebase.core.ui.screens.moments.MomentsViewModel
 import id.homebase.core.moments.MomentsPreferences
+import id.homebase.core.moments.services.MomentsDriveSource
 import id.homebase.core.moments.services.MomentsFeedService
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.ui.screens.location.EmergencyContactPickerScreen
@@ -2096,6 +2097,7 @@ fun AppNavHost(
                                         initialMomentId = momentId,
                                         initialPayloadKey = route.initialPayloadKey,
                                         openCommentsInitially = route.openComments,
+                                        momentsSource = koinInject<MomentsDriveSource>(),
                                         onNavigateBack = { navController.popBackStack() },
                                     )
                                 }
