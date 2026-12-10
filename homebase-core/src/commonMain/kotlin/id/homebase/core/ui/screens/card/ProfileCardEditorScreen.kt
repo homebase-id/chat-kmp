@@ -22,6 +22,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -529,6 +530,8 @@ internal fun ProfileCardEditorContent(
                 heroPulse.animateTo(1f, pulseOut)
             }
             val previewEdge by cardEdgeColor(uiState.cardBottomArgb, uiState.design)
+            // Beside the preview the host rides in the panel's column: desktop's native card view paints over any Compose overlay.
+            val hostInPanel = split && !previewing
             val panel: @Composable (Modifier, Shape) -> Unit = { modifier, shape ->
                 EditorPanel(
                     uiState = uiState,
@@ -682,7 +685,12 @@ internal fun ProfileCardEditorContent(
                         horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.Top,
                     ) {
-                        if (!contentOpen) panel(Modifier.width(CATEGORY_RAIL_WIDTH + paneWidth).fillMaxHeight(), MaterialTheme.shapes.extraLargeIncreased)
+                        if (!contentOpen) {
+                            Box(Modifier.width(CATEGORY_RAIL_WIDTH + paneWidth).fillMaxHeight()) {
+                                panel(Modifier.fillMaxSize(), MaterialTheme.shapes.extraLargeIncreased)
+                                EditorSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+                            }
+                        }
                         Column(
                             modifier = Modifier.weight(1f, fill = desktopPreview).fillMaxHeight(),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -714,7 +722,12 @@ internal fun ProfileCardEditorContent(
                                 modifier = Modifier.weight(1f).then(if (desktopPreview) Modifier.fillMaxWidth() else Modifier),
                             ) { preview(if (desktopPreview) DESKTOP_PREVIEW_WIDTH else cardWidth) }
                         }
-                        if (contentOpen) panel(Modifier.width(widePanelWidth).verticalScroll(rememberScrollState()), MaterialTheme.shapes.extraLargeIncreased)
+                        if (contentOpen) {
+                            Box(Modifier.width(widePanelWidth).fillMaxHeight()) {
+                                panel(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), MaterialTheme.shapes.extraLargeIncreased)
+                                EditorSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+                            }
+                        }
                     }
                 } else {
                     CardPreviewFrame(
@@ -736,14 +749,16 @@ internal fun ProfileCardEditorContent(
                     )
                 }
             }
-            // Over the panel, not the card: iOS and desktop draw the native card view above any Compose overlay.
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp),
-            )
+            if (!hostInPanel) {
+                EditorSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp))
+            }
         }
     }
 }
+
+@Composable
+private fun EditorSnackbarHost(state: SnackbarHostState, modifier: Modifier) =
+    SnackbarHost(hostState = state, modifier = modifier.testTag("editor_snackbar"))
 
 // The bar and card tabs above stay put; the panel and whatever sits over it scroll as one page, the panel filling what's left.
 @Composable
