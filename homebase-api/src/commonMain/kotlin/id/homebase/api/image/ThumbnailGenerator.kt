@@ -98,12 +98,15 @@ private suspend fun mediaImagesFrom(
     val format = contentTypeFromBytes(header)
     val gif = format == "image/gif"
     val animated = gif || ImageFormatDetector.isAnimated(header)
-    val shrinksSticker = sticker && !animated && source.displayedSize.let { max(it.pixelWidth, it.pixelHeight) } > STICKER_MAX_EDGE
-    val keepsItsFile = animated || (sticker && !shrinksSticker)
-    val gainmap = if (hdr && !sticker && setting.keepsHdr && !keepsItsFile) HdrGainmap.of(header, readRange) ?: HdrGainmap.auxiliaryOf(source) else null
+    val keepsItsFile = animated || sticker
+    val gainmap = if (hdr && setting.keepsHdr && !keepsItsFile) HdrGainmap.of(header, readRange) ?: HdrGainmap.auxiliaryOf(source) else null
     val media = gainmap.use {
         renderPlanned(source, payloadKey, displayedSize = null, gainmap) { size ->
-            val plan = if (shrinksSticker) planShrunkSticker(size, setting) else planMediaImages(size, setting, makesFinalImage = !keepsItsFile)
+            val plan = if (sticker && !animated && max(size.pixelWidth, size.pixelHeight) > STICKER_MAX_EDGE) {
+                planShrunkSticker(size, setting)
+            } else {
+                planMediaImages(size, setting, makesFinalImage = !keepsItsFile)
+            }
             if (gif) plan.copy(thumbnails = emptyList()) else plan
         }
     }

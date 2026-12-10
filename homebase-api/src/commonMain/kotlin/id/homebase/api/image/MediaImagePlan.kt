@@ -90,7 +90,6 @@ fun planMediaImages(source: ImageSize, setting: MediaQuality, makesFinalImage: B
     )
 }
 
-// An untouched file's bytes don't follow its pixels, so without a final image the largest thumbnail stays.
 /** A still sticker over [STICKER_MAX_EDGE]: a final image at that size, and thumbnails planned as if it were that size. */
 fun planShrunkSticker(source: ImageSize, setting: MediaQuality): MediaImagePlan {
     val final = sized(source, STICKER_MAX_EDGE, 0, STICKER_MAX_EDGE, STICKER_QUALITY, keepSourceWhenNear = false)
@@ -98,6 +97,7 @@ fun planShrunkSticker(source: ImageSize, setting: MediaQuality): MediaImagePlan 
         .copy(finalImage = final.copy(losslessIfTransparent = true))
 }
 
+// An untouched file's bytes don't follow its pixels, so without a final image the largest thumbnail stays.
 private fun withoutCloseSteps(smallestFirst: List<PlannedImage>, finalImage: PlannedImage?) =
     smallestFirst.foldRightIndexed(emptyList<PlannedImage>()) { index, image, kept ->
         val above = kept.firstOrNull() ?: finalImage
