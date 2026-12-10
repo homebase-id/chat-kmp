@@ -32,6 +32,8 @@ class AppSession(val clientId: String) {
     var appKey: ByteArray? = null
         private set
 
+    val isStored: Boolean get() = store.get(key) != null
+
     /** Loads the stored sign-in when it is [identity]'s; one of another identity is forgotten. */
     suspend fun restore(identity: OdinId): Boolean {
         if (_signedIn.value) return true

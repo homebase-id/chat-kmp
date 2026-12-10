@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import id.homebase.api.youauth.AppSession
@@ -7,9 +8,10 @@ import id.homebase.api.youauth.AuthResult
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.core.config.filesyncAppRegistration
 import id.homebase.core.filesync.FilesyncProtocol
+import kotlin.io.encoding.Base64
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlin.io.encoding.Base64
 
 /** This device's sign-in to Filesync ([session]): only the app that owns its drive may write circles, their keys and shares on it. */
 object FilesyncSession {
@@ -23,6 +25,7 @@ object FilesyncSession {
     private val legacy = listOf(IDENTITY, TOKEN, SHARED_SECRET, APP_KEY)
     private var legacyMoved = false
     private val moving = Mutex()
+    private const val TAG = "FilesyncSession"
 
     /** [restore]s the identity [app] is signed in as; whether Filesync is signed in now. */
     suspend fun restoreFor(app: CredentialsManager): Boolean =
@@ -42,8 +45,15 @@ object FilesyncSession {
         val identity = store.get(IDENTITY)
         val secret = store.get(SHARED_SECRET)
         val key = store.get(APP_KEY)
-        if (identity.equals(signingIn.domainName, ignoreCase = true) && secret != null && key != null) {
-            runCatching { session.save(AuthResult(token, secret, signingIn, Base64.decode(key))) }
+        // A sign-in kept the new way is newer than the old entries.
+        if (!session.isStored && identity.equals(signingIn.domainName, ignoreCase = true) && secret != null && key != null) {
+            try {
+                session.save(AuthResult(token, secret, signingIn, Base64.decode(key)))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e, TAG) { "the old Filesync sign-in didn't move" }
+            }
         }
         legacy.forEach(store::remove)
     }

@@ -188,6 +188,7 @@ class YouAuthFlowManager(
                     SecureByteArray(SecureStorage.get(YouAuthStorageKeys.SHARED_SECRET)!!)
                 )
                 credentialsManager.setActiveCredentials(apiCredentials)
+                alsoApps.forEach { stepOrLog("restore ${it.clientId}") { it.restore(identity) } }
 
                 // We don't have the raw tokens here, but we know we're authenticated
                 _authState.value =
@@ -200,7 +201,6 @@ class YouAuthFlowManager(
                     )
                 ShareAuthBridge.setAuthenticated(true, identity.domainName)
                 NotificationExtensionStore.publishCredentials(apiCredentials)
-                alsoApps.forEach { stepOrLog("restore ${it.clientId}") { it.restore(identity) } }
                 Logger.i(tag = TAG) { "Session restored for $identity" }
                 return
             }
@@ -400,7 +400,7 @@ class YouAuthFlowManager(
             )
             credentialsManager.setActiveCredentials(apiCredentials)
             // Before Authenticated: what starts on it may already look for the other apps' sign-ins.
-            keepAlsoApps(alsoApps, result.apps, ::deleteClient)
+            keepAlsoApps(alsoApps, result.apps, ::deleteClientLater)
 
             // Update state
             _authState.value =
@@ -470,6 +470,8 @@ class YouAuthFlowManager(
      * round-trip needs valid credentials, which is exactly what's broken in that state.
      */
     suspend fun logout(force: Boolean = false) {
+        // Read before the credentials go: the other apps' stored sign-ins are deleted on the server too.
+        val signedIn = credentialsManager.getActiveDomain()
         stepOrLog("beforeLogout") { beforeLogout(!force) }
 
         // Notify the backend first — this needs valid credentials.
@@ -509,7 +511,10 @@ class YouAuthFlowManager(
         stepOrLog("clearCredentials") { CredentialStorage.clearCredentials() }
         stepOrLog("clearZkKeys") { ZkKeyStore.clear() }
         alsoApps.forEach { app ->
-            if (!force) app.credentials.getActiveCredentials()?.let { stepOrLog("sign out of ${app.clientId}") { deleteClient(it) } }
+            if (!force) {
+                signedIn?.let { stepOrLog("load ${app.clientId}") { app.restore(it) } }
+                app.credentials.getActiveCredentials()?.let(::deleteClientLater)
+            }
             stepOrLog("forget ${app.clientId}") { app.forget() }
         }
         // A sign-in-again still open in a browser tab must not land on the next session.
@@ -529,8 +534,14 @@ class YouAuthFlowManager(
     }
 
 
-    private suspend fun deleteClient(credentials: ApiCredentials) =
-        ClientRegistrationApi(httpClient, CredentialsManager().apply { setActiveCredentials(credentials) }).deleteThisClient()
+    // Off the sign-in's and sign-out's path, as the app's own replaced sign-in is: a slow network mustn't hold them up.
+    private fun deleteClientLater(credentials: ApiCredentials) {
+        scope.launch {
+            stepOrLog("delete a sign-in of ${credentials.domain}") {
+                ClientRegistrationApi(httpClient, CredentialsManager().apply { setActiveCredentials(credentials) }).deleteThisClient()
+            }
+        }
+    }
 
     /** Check if authentication is in progress. */
     val isAuthenticating: Boolean
@@ -592,14 +603,15 @@ internal suspend fun stepOrLog(name: String, step: suspend () -> Unit) {
 
 // Each app's answer is its own: one app's error leaves the sign-in and the other apps as they are.
 // A token a new one replaces is deleted on the server, as the app's own replaced sign-in is.
-internal suspend fun keepAlsoApps(sessions: List<AppSession>, answers: List<AppAuthResult>, deleteClient: suspend (ApiCredentials) -> Unit) {
+internal suspend fun keepAlsoApps(sessions: List<AppSession>, answers: List<AppAuthResult>, deleteClient: (ApiCredentials) -> Unit) {
     answers.forEach { answer ->
         val session = sessions.firstOrNull { it.clientId.equals(answer.clientId, ignoreCase = true) } ?: return@forEach
         val replaced = session.credentials.getActiveCredentials()
         stepOrLog("keep ${answer.clientId}'s sign-in") {
-            answer.result?.let { session.save(it) } ?: session.refuse(answer.error ?: YouAuthAppError.SERVER_ERROR)
+            val signIn = answer.result ?: return@stepOrLog session.refuse(answer.error ?: YouAuthAppError.SERVER_ERROR)
+            session.save(signIn)
+            replaced?.let(deleteClient)
         }
-        if (replaced != null && answer.result != null) stepOrLog("delete ${answer.clientId}'s replaced sign-in") { deleteClient(replaced) }
     }
 }
 
