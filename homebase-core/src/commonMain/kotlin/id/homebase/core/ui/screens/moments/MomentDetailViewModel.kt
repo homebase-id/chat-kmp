@@ -637,12 +637,11 @@ class MomentDetailViewModel(
         }
     }
 
-    /** The moment's page is showing: someone else's moment counts as seen up to it. */
     fun markShown() {
-        val moment = uiState.value.moment?.takeUnless { uiState.value.isMine } ?: return
+        val moment = uiState.value.moment ?: return
         viewModelScope.launch {
             try {
-                momentsSource.markViewed(moment)
+                momentsSource.markShown(moment)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {

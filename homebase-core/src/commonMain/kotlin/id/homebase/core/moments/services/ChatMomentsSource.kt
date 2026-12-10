@@ -138,8 +138,11 @@ class ChatMomentsSource(
 
     override suspend fun discardFailedMoment(momentId: Uuid) = Unit
 
-    override suspend fun markViewed(upTo: MomentFeedItem) {
-        moments.value[upTo.id]?.let { markSeen(conversationId, it.message.created) }
+    override suspend fun markViewed(upTo: MomentFeedItem) = Unit
+
+    override suspend fun markShown(moment: MomentFeedItem) {
+        if (moment.senderOdinId == null) return
+        moments.value[moment.id]?.let { markSeen(conversationId, it.message.created) }
     }
 
     override fun removal(moment: MomentFeedItem): MomentRemoval =

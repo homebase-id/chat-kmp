@@ -812,18 +812,19 @@ header names it), with no app bottom bar; `offers.create` is false, so there is 
   back slides it up pixel for pixel through the list's nested scroll, like a Material 3 top app
   bar's, and reaching the end again brings it back. Messages don't move either way.
 - **Tap** opens the viewer (`OpenMoment`) at the oldest unseen moment, or the newest with none
-  unseen. **⋮ → Moments**, next to Search, opens the whole stream at the top. The design's "title
-  tap in activities" has no counterpart in the code (the only "Activity" is the Contact Book's
-  per-contact media tab, which has no moments title), so there is none.
+  unseen. **⋮ → Moments**, next to Search, opens the whole stream at the top.
+- **One read.** `MomentStream.conversationMomentsFlow` gives the chat's `ConversationMoments` and
+  its strip (`MomentsInChat`) from one read per change; the strip follows the seen-up-to
+  (`ConversationParticipantLookup.momentsSeenUpToFlow`) without a reread.
 - **Seen state** is a watermark per chat: `momentsSeenUpTo` in the conversation file's
   `localAppData.content` (`ConversationLocalAppDataJson`), the owner-private content that already
   carries `lastReadTime` and the draft. It syncs across my own devices that way and never reaches
   anyone else. A moment is seen once its detail page is shown (the settled pager page, the wide
-  pane, Reels): `MomentDetailViewModel.markShown` calls `MomentsSource.markViewed` for a moment
-  someone else posted, and `ChatMomentsSource` hands its `created` to
-  `ConversationService.markMomentsSeen`, which writes optimistically and queues the push like the
-  draft. It only moves forward (`advancedMomentsSeenUpTo`), and the conversation merges keep the
-  later of the two values. Being a watermark, opening a moment marks the older ones seen too, and
+  pane, Reels): `MomentDetailViewModel.markShown` calls `MomentsSource.markShown`, which only
+  `ChatMomentsSource` keeps (the Moments tab's badge is unchanged); for a moment someone else posted
+  it hands its `created` to `ConversationService.markMomentsSeen`, which does nothing unless that is
+  past the in-memory value, then writes optimistically and queues the push like the draft. It only
+  moves forward, and the conversation merges keep the later of the two values. Being a watermark, opening a moment marks the older ones seen too, and
   the wide pane and Reels, which start on the newest, mark everything. Like every field of that
   content, two devices writing it at once can lose one write: the last push wins the whole content.
   An older app on another of my devices doesn't know the field, so its next write of that content

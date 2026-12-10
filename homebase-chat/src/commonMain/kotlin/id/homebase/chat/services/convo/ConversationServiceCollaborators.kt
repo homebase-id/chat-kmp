@@ -8,6 +8,8 @@ import id.homebase.chat.data.ConversationUiModel
 import id.homebase.upload.PayloadBundle
 import id.homebase.chat.services.SendMessageResult
 import id.homebase.chat.services.StatusMessageData
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -99,6 +101,9 @@ interface GroupHealConversationOps {
  */
 interface ConversationParticipantLookup {
     fun getConversationById(conversationId: Uuid): id.homebase.chat.data.ConversationUiModel?
+
+    /** [conversationId]'s moments seen-up-to as it changes. */
+    fun momentsSeenUpToFlow(conversationId: Uuid): Flow<Instant?> = flowOf(getConversationById(conversationId)?.momentsSeenUpTo)
     suspend fun getRecipients(
         conversationId: Uuid,
         additionalRecipients: List<OdinId> = emptyList(),

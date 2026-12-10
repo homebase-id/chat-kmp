@@ -34,8 +34,4 @@ fun momentsStrip(moments: List<ChatMoment>, seenUpTo: Instant?, self: OdinId?): 
 fun ChatMoment.isUnseen(seenUpTo: Instant?, self: OdinId?): Boolean =
     !message.isPostedBy(self) && (seenUpTo == null || message.created > seenUpTo)
 
-/** The new seen-up-to once [opened] is seen, or null when it doesn't move [current] forward. */
-fun advancedMomentsSeenUpTo(current: Instant?, opened: Instant): Instant? = opened.takeIf { current == null || it > current }
-
-fun showsMomentsStrip(momentsInChat: Boolean, strip: MomentsStrip?, atEnd: Boolean, searching: Boolean): Boolean =
-    momentsInChat && strip != null && atEnd && !searching
+fun showsMomentsStrip(hasStrip: Boolean, atEnd: Boolean, searching: Boolean): Boolean = hasStrip && atEnd && !searching

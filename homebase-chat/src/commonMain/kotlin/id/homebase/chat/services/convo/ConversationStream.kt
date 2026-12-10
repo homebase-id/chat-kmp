@@ -1472,6 +1472,9 @@ class ConversationStream(
         return _conversations.value.items.firstOrNull { it.id == conversationId }
     }
 
+    override fun momentsSeenUpToFlow(conversationId: Uuid): Flow<Instant?> =
+        _conversations.map { data -> data.items.firstOrNull { it.id == conversationId }?.momentsSeenUpTo }.distinctUntilChanged()
+
     // region lastRead dirty tracking — the in-memory list is the source of
     // truth; the entity (ConversationUiModel) owns the transitions (dirty is
     // set by advancedLastRead, applied to the list by [advancedLastRead] above),

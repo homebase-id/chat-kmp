@@ -10,6 +10,7 @@ import id.homebase.chat.services.ChatMessagesData
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -25,6 +26,9 @@ import id.homebase.chat.services.convo.ConversationParticipantLookup
 import id.homebase.chat.widget.replyQuoteConversationMediaPayloads
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
+
+/** What the open chat knows of its moments: the facts its menus decide on, and its strip (null: no moments). */
+data class MomentsInChat(val moments: ConversationMoments, val strip: MomentsStrip?)
 
 /** One moment in a conversation's stream, resolved to the media it shows. */
 data class ChatMoment(
@@ -53,17 +57,29 @@ class MomentStream(
      */
     suspend fun momentsIn(conversationId: Uuid, self: OdinId? = null): List<ChatMoment> {
         val (all, targets) = load(conversationId)
+        return myStream(all, targets, self)
+    }
+
+    /**
+     * The chat-wide facts and the strip, from one read per change. Reread when the chat database changes for the
+     * conversation (a batch for it, a finished sync, an upload ending) and when a moment in its loaded window
+     * changes; a failed read is logged and skipped. The strip follows the chat's seen-up-to without a reread.
+     */
+    fun conversationMomentsFlow(conversationId: Uuid, self: OdinId?): Flow<MomentsInChat> {
+        val reads = reread(conversationId, momentChanges(conversationId)) {
+            val (all, targets) = load(conversationId)
+            conversationMoments(conversationId, all, targets, self) to myStream(all, targets, self)
+        }
+        return combine(reads, conversations.momentsSeenUpToFlow(conversationId)) { (moments, mine), seenUpTo ->
+            MomentsInChat(moments, momentsStrip(mine, seenUpTo, self))
+        }
+    }
+
+    private fun myStream(all: List<MessageUiModel>, targets: Map<Uuid, MessageUiModel>, self: OdinId?): List<ChatMoment> {
         val byId = all.associateBy { it.id }
         val retracted = honouredRetractions(all, { byId[it] ?: targets[it] }, self, countMyUnsent = true)
         return resolveMoments(all.filter { it.isOnServer }, targets, retracted, leaveOutHidden = true)
     }
-
-    /**
-     * Reread when the chat database changes for the conversation (a batch for it, a finished sync, an upload
-     * ending) and when a moment in its loaded window changes; a failed read is logged and skipped.
-     */
-    fun conversationMomentsFlow(conversationId: Uuid, self: OdinId?): Flow<ConversationMoments> =
-        reread(conversationId, momentChanges(conversationId)) { conversationMoments(conversationId, self) }
 
     /**
      * [momentsIn], reread as [conversationMomentsFlow] is (my own optimistic writes, a reaction or a hide, arrive as

@@ -62,7 +62,6 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import id.homebase.chat.moments.advancedMomentsSeenUpTo
 import kotlin.time.Instant
 import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
@@ -2728,15 +2727,13 @@ class ConversationService(
         readPersistedDraft(conversationId).also { lastPersistedDraft = conversationId to it }
     }
 
-    private suspend fun readPersistedDraft(conversationId: Uuid): String? = readLocalAppData(conversationId)?.draft
-
-    private suspend fun readLocalAppData(conversationId: Uuid): ConversationLocalAppDataJson? {
+    private suspend fun readPersistedDraft(conversationId: Uuid): String? {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
         val file = dbm.driveMainIndex.selectHomebaseFileByUnique(identityId, chatDrive, conversationId)
             ?: return null
         return file.fileMetadata.localAppData?.content?.let {
             try {
-                OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it)
+                OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it).draft
             } catch (_: Throwable) {
                 null
             }
@@ -2745,9 +2742,9 @@ class ConversationService(
 
     /** Moves [conversationId]'s moments seen-up-to forward to [upTo], synced to my own devices; never back. */
     suspend fun markMomentsSeen(conversationId: Uuid, upTo: Instant): Unit = momentsSeenMutex.withLock {
-        val current = readLocalAppData(conversationId)?.momentsSeenUpTo?.toInstant()
-        val next = advancedMomentsSeenUpTo(current, upTo) ?: return@withLock
-        val request = optimisticWriter.stampConversationMomentsSeenUpTo(chatDrive, conversationId, UnixTimeUtc(next))
+        val current = participantLookup.getConversationById(conversationId)?.momentsSeenUpTo
+        if (current != null && upTo <= current) return@withLock
+        val request = optimisticWriter.stampConversationMomentsSeenUpTo(chatDrive, conversationId, UnixTimeUtc(upTo))
             ?: return@withLock
         val result = outboxSync.enqueueLatest(request)
         if (result is EnqueueResult.Failed) {

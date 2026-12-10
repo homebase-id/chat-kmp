@@ -73,9 +73,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
-import id.homebase.chat.moments.showsMomentsStrip
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
@@ -105,6 +102,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -122,6 +121,7 @@ import id.homebase.chat.agentui.AgentUiTreeLoader
 import id.homebase.chat.agentui.LocalAgentUiConversation
 import id.homebase.chat.agentui.agentUiConversation
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.moments.showsMomentsStrip
 import id.homebase.core.widget.LocalSnackbarAboveInputHost
 import id.homebase.core.widget.keepSnackbarsAbove
 import kotlinx.collections.immutable.ImmutableList
@@ -366,9 +366,9 @@ fun ConversationContent(
         }.collect { showScrollToBottom = it }
     }
 
+    val hasMomentsStrip = uiState.momentsStrip != null
     val momentsStripShown = showsMomentsStrip(
-        momentsInChat = uiState.momentsInChat,
-        strip = uiState.momentsStrip,
+        hasStrip = hasMomentsStrip,
         atEnd = !uiState.hasNewerMessages && !showScrollToBottom,
         searching = uiState.isSearchActive,
     )
@@ -1171,7 +1171,7 @@ fun ConversationContent(
                                         Column(
                                             modifier = (if (animationsEnabled) Modifier.animateItem() else Modifier)
                                                 // Clear of the moments strip, which lies over the list.
-                                                .padding(top = if (uiState.momentsInChat && uiState.momentsStrip != null) with(LocalDensity.current) { momentsStripScroll.heightPx.toDp() } else 0.dp)
+                                                .padding(top = if (hasMomentsStrip) with(LocalDensity.current) { momentsStripScroll.heightPx.toDp() } else 0.dp)
                                         ) {
                                             AvatarNameDisplay(
                                                 modifier = Modifier.fillMaxWidth()
@@ -1381,15 +1381,13 @@ fun ConversationContent(
                             state = listState
                         )
 
-                        if (uiState.momentsInChat) {
-                            MomentsStripOverlay(
-                                strip = uiState.momentsStrip,
-                                scroll = momentsStripScroll,
-                                isGroup = conversation.conversation.isGroupConversation,
-                                onOpen = { strip -> onUiAction(ConversationListUiAction.OpenMoment(listOf(strip.openAt))) },
-                                modifier = Modifier.align(Alignment.TopCenter),
-                            )
-                        }
+                        MomentsStripOverlay(
+                            strip = uiState.momentsStrip,
+                            scroll = momentsStripScroll,
+                            isGroup = conversation.conversation.isGroupConversation,
+                            onOpen = { strip -> onUiAction(ConversationListUiAction.OpenMoment(listOf(strip.openAt))) },
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
 
                         Column(
                             modifier = Modifier.align(Alignment.TopCenter)

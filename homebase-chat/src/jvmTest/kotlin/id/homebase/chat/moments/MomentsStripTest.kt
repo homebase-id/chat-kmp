@@ -113,20 +113,10 @@ class MomentsStripTest {
     }
 
     @Test
-    fun seenUpToOnlyMovesForward() {
-        assertEquals(at(3), advancedMomentsSeenUpTo(null, at(3)))
-        assertEquals(at(4), advancedMomentsSeenUpTo(at(3), at(4)))
-        assertNull(advancedMomentsSeenUpTo(at(3), at(3)))
-        assertNull(advancedMomentsSeenUpTo(at(3), at(2)))
-    }
-
-    @Test
-    fun theStripShowsOnlyAtTheEndWithMomentsAndTheFlag() {
-        val strip = momentsStrip(listOf(moment(anna, 1)), seenUpTo = null, self = me)
-        assertTrue(showsMomentsStrip(momentsInChat = true, strip = strip, atEnd = true, searching = false))
-        assertFalse(showsMomentsStrip(momentsInChat = true, strip = strip, atEnd = false, searching = false))
-        assertFalse(showsMomentsStrip(momentsInChat = true, strip = null, atEnd = true, searching = false))
-        assertFalse(showsMomentsStrip(momentsInChat = false, strip = strip, atEnd = true, searching = false))
-        assertFalse(showsMomentsStrip(momentsInChat = true, strip = strip, atEnd = true, searching = true))
+    fun theStripShowsOnlyAtTheEndWithMomentsAndNotWhileSearching() {
+        assertTrue(showsMomentsStrip(hasStrip = true, atEnd = true, searching = false))
+        assertFalse(showsMomentsStrip(hasStrip = true, atEnd = false, searching = false))
+        assertFalse(showsMomentsStrip(hasStrip = false, atEnd = true, searching = false))
+        assertFalse(showsMomentsStrip(hasStrip = true, atEnd = true, searching = true))
     }
 }
