@@ -25,7 +25,7 @@ class CropFinalizerAlphaTest {
         val model = EditorModel.create()
         model.onImageReady(prep.naturalSize)
         model.setVisibleViewPort(RectF(0f, 0f, 1000f, 1000f))
-        return CropFinalizer.finalize(prep.originalBytes, model, transparent = prep.hasTransparency).bytes
+        return CropFinalizer.finalize(prep.originalBytes, model, transparent = prep.hasTransparency()).bytes
     }
 
     @Test
@@ -33,6 +33,17 @@ class CropFinalizerAlphaTest {
         val cropped = crop(png(BufferedImage.TYPE_INT_ARGB, background = 0))
 
         assertTrue(ImageUtils.hasNonOpaquePixels(cropped), "transparent corners came out opaque")
+    }
+
+    @Test
+    fun aSmallTransparentHoleInALargePngKeepsItsTransparency() = runTest {
+        val img = BufferedImage(2000, 2000, BufferedImage.TYPE_INT_ARGB)
+        for (x in 0 until 2000) for (y in 0 until 2000) {
+            img.setRGB(x, y, if (x in 1003 until 1013 && y in 517 until 527) 0 else 0xFFFFFFFF.toInt())
+        }
+        val png = ByteArrayOutputStream().also { ImageIO.write(img, "png", it) }.toByteArray()
+
+        assertEquals("image/png", contentTypeFromBytes(crop(png)))
     }
 
     @Test

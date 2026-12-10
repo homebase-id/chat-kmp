@@ -15,6 +15,7 @@ import id.homebase.imageeditor.core.RectF
 import id.homebase.imageeditor.core.Size
 import id.homebase.imageeditor.core.io.CropFinalizer
 import id.homebase.imageeditor.core.io.CropPreprocessor
+import id.homebase.imageeditor.core.io.CropPreprocessorResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,8 +55,7 @@ class CropEditorViewModel(
     var previewBitmap: ImageBitmap? by mutableStateOf(null)
         private set
 
-    private var originalBytes: ByteArray? = null
-    private var transparent: Boolean = false
+    private var prepared: CropPreprocessorResult? = null
     var model: EditorModel = EditorModel.create()
         private set
 
@@ -80,7 +80,6 @@ class CropEditorViewModel(
                 _uiState.update { it.copy(isLoading = false, errorMessageKey = "crop_error_load") }
                 return@launch
             }
-            originalBytes = bytes
 
             val prep = withContext(Dispatchers.Default) {
                 CropPreprocessor.prepare(bytes)
@@ -89,7 +88,7 @@ class CropEditorViewModel(
                 _uiState.update { it.copy(isLoading = false, errorMessageKey = "crop_error_load") }
                 return@launch
             }
-            transparent = prep.hasTransparency
+            prepared = prep
             previewBitmap = prep.previewBytes.toImageBitmap()
             model.onImageReady(prep.naturalSize)
             if (!visibleViewportPx.isEmpty()) {
@@ -234,15 +233,15 @@ class CropEditorViewModel(
     }
 
     private fun save() {
-        val bytes = originalBytes ?: return
+        val prep = prepared ?: return
         _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.Default) {
                     CropFinalizer.finalize(
-                        originalBytes = bytes,
+                        originalBytes = prep.originalBytes,
                         model = model,
-                        transparent = transparent,
+                        transparent = prep.hasTransparency(),
                     )
                 }
                 resultBus.postResult(requestId, result)

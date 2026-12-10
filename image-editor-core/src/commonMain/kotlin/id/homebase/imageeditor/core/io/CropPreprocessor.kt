@@ -13,14 +13,18 @@ import kotlin.coroutines.cancellation.CancellationException
  * - [previewBytes] is the EXIF-corrected, downsampled image bytes used by the
  *   UI while the user adjusts the crop. UI converts to `ImageBitmap`.
  * - [naturalSize] is the EXIF-corrected pixel size of the source image.
- * - [hasTransparency]: the crop must be PNG, as JPEG would put the transparent parts on black.
  */
 class CropPreprocessorResult(
     val originalBytes: ByteArray,
     val previewBytes: ByteArray,
     val naturalSize: Size,
-    val hasTransparency: Boolean,
-)
+) {
+    /** Whether the crop must be PNG, as JPEG would put the transparent parts on black. Every pixel of the
+     *  preview (at most 2048 px) is read, so a small hole counts and a large source isn't decoded again. */
+    fun hasTransparency(): Boolean =
+        contentTypeFromBytes(originalBytes) in setOf("image/png", "image/webp", "image/gif") &&
+            ImageUtils.decodeToArgb(previewBytes)?.pixels?.any { it ushr 24 != 0xFF } == true
+}
 
 /**
  * Decode source image bytes into an EXIF-corrected, downsampled
@@ -59,9 +63,6 @@ object CropPreprocessor {
             originalBytes = srcBytes,
             previewBytes = previewResult.bytes,
             naturalSize = Size(natural.pixelWidth, natural.pixelHeight),
-            // Probed on the preview, which is at most 2048 px, so a large source isn't decoded again.
-            hasTransparency = contentTypeFromBytes(srcBytes) in setOf("image/png", "image/webp", "image/gif") &&
-                ImageUtils.hasNonOpaquePixels(previewResult.bytes),
         )
     }
 }
