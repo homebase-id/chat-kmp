@@ -575,8 +575,8 @@ class ConversationListViewModel(
             }
                 .distinctUntilChanged()
                 .flatMapLatest { id ->
-                    flow {
-                        emit(ConversationMoments())
+                    flow<ConversationMoments?> {
+                        emit(null)
                         if (id != null) emitAll(momentStream.conversationMomentsFlow(id, credentialsManager.getActiveDomain()))
                     }
                 }

@@ -18,13 +18,11 @@ data class ConversationMoments(
     /** My sent marks by the message they mark; a shared moment carries its photos, so it is never here. */
     val mine: Map<Uuid, List<MyMark>> = emptyMap(),
 ) {
+    /** A mark still sending blocks a duplicate but isn't mine to remove yet. */
     fun withMark(target: MessageUiModel, mark: MyMark): ConversationMoments {
         val hashes = target.sourceHashes()
         val keys = target.momentMedia().map { it.key }.filter(mark::covers)
-        return copy(
-            mediaKeys = mediaKeys + keys.map { momentMediaKey(hashes[it], target.id, it) },
-            mine = mine + (target.id to mine[target.id].orEmpty() + mark),
-        )
+        return copy(mediaKeys = mediaKeys + keys.map { momentMediaKey(hashes[it], target.id, it) })
     }
 }
 
@@ -49,7 +47,7 @@ internal fun conversationMoments(
     )
     return marks(sending).fold(stream) { acc, (targetId, mark) ->
         val target = targets[targetId] ?: return@fold acc
-        acc.copy(mediaKeys = acc.withMark(target, mark).mediaKeys)
+        acc.withMark(target, mark)
     }
 }
 
@@ -58,15 +56,15 @@ sealed interface MomentMenuEntry {
     data object Remove : MomentMenuEntry
 }
 
-/** For the item long-pressed, else the whole set: Remove when my sent marks cover all of it. */
+/** For the item long-pressed, else the whole set: Remove when my sent marks cover all of it. Null [myMarks]: not read yet. */
 internal fun momentMenuEntry(
     message: MessageUiModel,
     momentsInChat: Boolean,
-    myMarks: List<MyMark>,
+    myMarks: List<MyMark>?,
     busy: Boolean,
     pressedKey: String?,
 ): MomentMenuEntry? {
-    if (!momentsInChat || busy || message.isDeleted || message.isPendingSend || message.isFailedSend) return null
+    if (!momentsInChat || myMarks == null || busy || message.isDeleted || message.isPendingSend || message.isFailedSend) return null
     if (message.dataType == ChatProtocol.ChatMomentMessageDataType) return null
     val media = message.momentMedia().map { it.key }
     if (media.isEmpty()) return null
@@ -74,9 +72,21 @@ internal fun momentMenuEntry(
     return if (keys.all { key -> myMarks.any { it.covers(key) } }) MomentMenuEntry.Remove else MomentMenuEntry.Mark
 }
 
-/** My marks a Remove takes back: those covering [payloadKeys]' item, or all of them for the whole set. */
-internal fun List<MyMark>.toRemove(payloadKeys: List<String>?): List<MyMark> =
-    if (payloadKeys == null) this else filter { mark -> payloadKeys.any(mark::covers) }
+/** Null [remark]: nothing to send again. */
+data class MomentUnmarkPlan(val delete: List<MyMark>, val remark: List<String>?)
+
+/**
+ * Taking [payloadKeys]' item (null: the whole set) of [target] out of my marks [myMarks]: the marks covering it go,
+ * and the other items they covered, not still covered by a mark that stays, are marked again.
+ */
+internal fun planMomentUnmark(target: MessageUiModel, myMarks: List<MyMark>, payloadKeys: List<String>?): MomentUnmarkPlan {
+    if (payloadKeys == null) return MomentUnmarkPlan(myMarks, null)
+    val (delete, keep) = myMarks.partition { mark -> payloadKeys.any(mark::covers) }
+    val remark = target.momentMedia().map { it.key }.filter { key ->
+        key !in payloadKeys && delete.any { it.covers(key) } && keep.none { it.covers(key) }
+    }
+    return MomentUnmarkPlan(delete, remark.ifEmpty { null })
+}
 
 /** The item long-pressed in a multi-item message, else null for the whole set. */
 internal fun MessageUiModel.momentKeysFor(pressedKey: String?): List<String>? {
@@ -85,13 +95,15 @@ internal fun MessageUiModel.momentKeysFor(pressedKey: String?): List<String>? {
 }
 
 sealed interface MomentMarkPlan {
+    data object NotLoaded : MomentMarkPlan
     data object AlreadyMoment : MomentMarkPlan
     /** Null keys: the whole set. */
     data class Send(val payloadKeys: List<String>?) : MomentMarkPlan
 }
 
-/** Marks [requested] (null: all) of [target]'s media, leaving out what's already in the stream. */
-internal fun planMomentMark(target: MessageUiModel, requested: List<String>?, mediaKeys: Set<Any>): MomentMarkPlan {
+/** Marks [requested] (null: all) of [target]'s media, leaving out what's already in the stream; null [mediaKeys]: not read yet. */
+internal fun planMomentMark(target: MessageUiModel, requested: List<String>?, mediaKeys: Set<Any>?): MomentMarkPlan {
+    if (mediaKeys == null) return MomentMarkPlan.NotLoaded
     val hashes = target.sourceHashes()
     val media = target.momentMedia().map { it.key }
     val fresh = (requested ?: media).filter { it in media && momentMediaKey(hashes[it], target.id, it) !in mediaKeys }

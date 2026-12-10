@@ -71,7 +71,7 @@ class MomentMarkTest {
 
     private fun entry(
         message: MessageUiModel,
-        myMarks: List<MyMark> = emptyList(),
+        myMarks: List<MyMark>? = emptyList(),
         flag: Boolean = true,
         busy: Boolean = false,
         pressed: String? = null,
@@ -183,20 +183,45 @@ class MomentMarkTest {
         val mark = only("chat_web0")
         val moments = ConversationMoments().withMark(target, mark)
 
-        assertEquals(mapOf(target.id to listOf(mark)), moments.mine)
+        assertEquals(emptyMap(), moments.mine, "a mark still sending isn't mine to remove")
         assertEquals(MomentMarkPlan.AlreadyMoment, planMomentMark(target, listOf("chat_web0"), moments.mediaKeys))
-        assertEquals(MomentMenuEntry.Remove, entry(target, moments.mine[target.id].orEmpty(), pressed = "chat_web0"))
+        assertEquals(MomentMenuEntry.Mark, entry(target, moments.mine[target.id].orEmpty(), pressed = "chat_web0"))
         assertEquals(setOf<Any>(hashA, hashB), ConversationMoments().withMark(target, all).mediaKeys)
     }
 
     @Test
-    fun remove_takesBackMyMarksCoveringThePressedItem_orAllForTheSet() {
+    fun unmarkingTheWholeSet_deletesAllMyMarks_andRemarksNothing() {
+        val marks = listOf(only("chat_web0"), all)
+        assertEquals(MomentUnmarkPlan(marks, null), planMomentUnmark(photos(), marks, null))
+    }
+
+    @Test
+    fun unmarkingOneItem_ofABroaderMark_remarksTheRest() {
+        val target = message(anna, listOf(photo("chat_web0"), photo("chat_web1"), photo("chat_web2")))
+        assertEquals(
+            MomentUnmarkPlan(listOf(all), listOf("chat_web0", "chat_web2")),
+            planMomentUnmark(target, listOf(all), listOf("chat_web1")),
+        )
+        val pair = MyMark(Uuid.random(), listOf("chat_web0", "chat_web1"))
+        assertEquals(MomentUnmarkPlan(listOf(pair), listOf("chat_web0")), planMomentUnmark(target, listOf(pair), listOf("chat_web1")))
+    }
+
+    @Test
+    fun unmarkingOneItem_remarksNothing_aKeptMarkStillCovers() {
+        val target = photos()
         val first = only("chat_web0")
         val second = only("chat_web1")
-        val marks = listOf(first, second, all)
+        assertEquals(MomentUnmarkPlan(listOf(first), null), planMomentUnmark(target, listOf(first, second), listOf("chat_web0")))
+        assertEquals(
+            MomentUnmarkPlan(listOf(first, all), null),
+            planMomentUnmark(target, listOf(first, all, second), listOf("chat_web0")),
+        )
+    }
 
-        assertEquals(listOf(first, all), marks.toRemove(listOf("chat_web0")))
-        assertEquals(marks, marks.toRemove(null))
+    @Test
+    fun beforeTheFirstRead_noEntry_andMarkingIsRefused() {
+        assertNull(entry(photos(), myMarks = null))
+        assertEquals(MomentMarkPlan.NotLoaded, planMomentMark(photos(), null, null))
     }
 
     @Test

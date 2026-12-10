@@ -41,12 +41,13 @@ internal class MomentMarkHandler(
 ) {
     fun mark(target: MessageUiModel, payloadKeys: List<String>?) =
         runOnce(target.id, MR.string.chat_error_moment_mark) {
-            when (val plan = planMomentMark(target, payloadKeys, messagesUiState.value.moments.mediaKeys)) {
+            when (val plan = planMomentMark(target, payloadKeys, messagesUiState.value.moments?.mediaKeys)) {
+                MomentMarkPlan.NotLoaded -> Logger.w(tag = TAG) { "Mark of ${target.id} before the moments were read" }
                 MomentMarkPlan.AlreadyMoment -> sendEvent(ShowInfoMessage(MR.string.chat_moment_already))
                 is MomentMarkPlan.Send -> {
                     val markId = Uuid.random()
                     chatMessageSenderService.markMoment(markId, target, plan.payloadKeys)
-                    messagesUiState.update { it.copy(moments = it.moments.withMark(target, MyMark(markId, plan.payloadKeys))) }
+                    messagesUiState.update { it.copy(moments = it.moments?.withMark(target, MyMark(markId, plan.payloadKeys))) }
                     sendEvent(ShowInfoMessage(MR.string.chat_moment_marked))
                 }
             }
@@ -54,7 +55,7 @@ internal class MomentMarkHandler(
 
     fun unmark(target: MessageUiModel, payloadKeys: List<String>?) =
         runOnce(target.id, MR.string.chat_error_moment_remove) {
-            val removed = chatMessageActionService.unmarkMoment(target, payloadKeys, momentStream, self())
+            val removed = chatMessageSenderService.unmarkMoment(target, payloadKeys, momentStream, chatMessageActionService, self())
             sendEvent(ShowInfoMessage(if (removed > 0) MR.string.chat_moment_removed else MR.string.chat_moment_nothing_to_remove))
         }
 

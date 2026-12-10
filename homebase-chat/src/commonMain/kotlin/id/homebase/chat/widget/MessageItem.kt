@@ -53,7 +53,7 @@ fun MessageItem(
     onCopyText: (String) -> Unit = {},
     savedStickerSourceIds: Set<Uuid> = emptySet(),
     momentsInChat: Boolean = false,
-    myMarks: List<MyMark> = emptyList(),
+    myMarks: List<MyMark>? = null,
     momentBusy: Boolean = false,
 ) {
     val odinId: OdinId? = try {

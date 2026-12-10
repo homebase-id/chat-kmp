@@ -174,7 +174,8 @@ data class MessageListUiState(
     /** Lowercased odinId -> display name, for the mention chips in message bodies. */
     val mentionNames: ImmutableMap<String, String> = persistentMapOf(),
     val momentsInChat: Boolean = false,
-    val moments: ConversationMoments = ConversationMoments(),
+    /** Null until the first read for the open conversation lands. */
+    val moments: ConversationMoments? = null,
     /** Messages whose mark or remove is running. */
     val momentsBusy: Set<Uuid> = emptySet(),
 )

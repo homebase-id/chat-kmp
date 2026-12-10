@@ -611,17 +611,20 @@ long-pressed in a multi-item message, else for the whole set:
 - **"Remove from moments"** instead, when my sent marks already cover that item (or, for the whole
   set, every item). It deletes for everyone, through the ordinary message delete, my marks covering
   that item (for the whole set, all my marks of the message); they are metadata only, and the
-  marked message stays. When none could be deleted (gone already, or still uploading), a snackbar
+  marked message stays. A deleted mark that also covered other items is sent again for those
+  (`planMomentUnmark`), minus any a mark that stays still covers, so only the pressed item leaves. When none could be deleted (gone already, or still uploading), a snackbar
   says there was nothing to remove. A shared moment gets no entry: deleting it would delete its
   photos. Unsharing it, removing someone else's mark, the owner's remove and hiding a moment for
   oneself are part of the delete rules, not this menu.
 - **Only sent marks are moments.** A mark still sending or failed shows as its own bubble with
   retry and delete, so it never turns the entry into Remove. A mark of mine still sending does
   count against a duplicate.
+- **Not before the first read.** Until the conversation's moments are read, the menu has no moment
+  entry and a mark is refused.
 - **No duplicates.** Items already in the chat's stream (same source hash, else same message and
   payload key, `momentMediaKey`) are left out of the mark. With none left, nothing is sent and a
-  snackbar says it's already a moment. A mark just sent joins the held state at once, so a quick
-  second tap finds it.
+  snackbar says it's already a moment. A mark just sent joins the held state's media keys at once,
+  so a quick second tap finds it.
 - **One at a time.** While a mark or remove of a message runs, its menu has no moment entry and a
   second start is ignored. Success says so in a snackbar, since the status line can be far from
   the message; a failure names the step and passes the server's reason on (UI_BEHAVIORS.md).

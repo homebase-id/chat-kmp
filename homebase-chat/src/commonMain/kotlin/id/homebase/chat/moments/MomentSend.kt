@@ -68,15 +68,22 @@ suspend fun ChatMessageSenderService.markMoment(
     )
 }
 
-/** Deletes for everyone [self]'s marks of [target] covering [payloadKeys] (null: all); the marked message stays. Returns how many went. */
-suspend fun ChatMessageActionService.unmarkMoment(
+/**
+ * Takes [payloadKeys]' item (null: the whole set) of [target] out of [self]'s marks, per [planMomentUnmark]; the
+ * marked message stays. Returns how many marks were deleted.
+ */
+suspend fun ChatMessageSenderService.unmarkMoment(
     target: MessageUiModel,
     payloadKeys: List<String>?,
     momentStream: MomentStream,
+    actions: ChatMessageActionService,
     self: OdinId?,
 ): Int {
-    val marks = momentStream.conversationMoments(target.conversationId, self).mine[target.id].orEmpty().toRemove(payloadKeys)
-    return coroutineScope {
-        marks.map { async { deleteMessage(it.id, deleteForEveryone = true) } }.awaitAll().count { it }
+    val myMarks = momentStream.conversationMoments(target.conversationId, self).mine[target.id].orEmpty()
+    val plan = planMomentUnmark(target, myMarks, payloadKeys)
+    val removed = coroutineScope {
+        plan.delete.map { async { actions.deleteMessage(it.id, deleteForEveryone = true) } }.awaitAll().count { it }
     }
+    if (removed > 0 && plan.remark != null) markMoment(Uuid.random(), target, plan.remark)
+    return removed
 }
