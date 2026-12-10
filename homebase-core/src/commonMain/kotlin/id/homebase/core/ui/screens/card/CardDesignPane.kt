@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -166,9 +165,10 @@ internal fun CardCategoryTabs(categories: List<CardCategory>, current: CardCateg
     val style = MaterialTheme.typography.labelMedium
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val natural = with(density) { labels.map { measurer.measure(it, style, maxLines = 1).size.width.toDp() + TAB_PADDING * 2 } }
+    val natural = remember(labels, style, density) {
+        with(density) { labels.map { measurer.measure(it, style, maxLines = 1).size.width.toDp() + TAB_PADDING * 2 } }
+    }
     BoxWithConstraints(modifier) {
-        // Tabs that fit share the spare width; only when they can't does the row scroll.
         val spare = ((maxWidth - natural.fold(0.dp, Dp::plus)) / categories.size).coerceAtLeast(0.dp)
         PrimaryScrollableTabRow(
             selectedTabIndex = categories.indexOf(current).coerceAtLeast(0),
@@ -251,7 +251,6 @@ internal fun OptionTile(
     description: String? = null,
     role: Role = Role.RadioButton,
     labelStyle: TextStyle = MaterialTheme.typography.labelMedium,
-    note: String? = null,
     preview: @Composable BoxScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -282,20 +281,6 @@ internal fun OptionTile(
                 .focusRing(focused, shape, colors.secondary),
         ) {
             preview()
-            if (note != null) {
-                Text(
-                    text = note,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSecondaryContainer,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .background(colors.secondaryContainer, CircleShape)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                )
-            }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)

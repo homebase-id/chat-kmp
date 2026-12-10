@@ -9,9 +9,6 @@ internal data class ResolvedCardStyle(
     val ground: String,
     val ink: String,
     val accent: String?,
-    val portrait: String? = null,
-    val socials: String? = null,
-    val blocks: String? = null,
     val preset: CardPalette? = null,
 ) {
     val isDefault: Boolean get() = id == DEFAULT_STYLE_ID
@@ -62,8 +59,5 @@ internal fun customTile(overrides: CardOverrides, design: String): ResolvedCardS
         ground = colours.ground!!,
         ink = colours.ink!!,
         accent = overrides.valueOf(CardOption.ACCENT),
-        portrait = overrides.valueOf(CardOption.PORTRAIT_SHAPE),
-        socials = overrides.valueOf(CardOption.SOCIALS_STYLE),
-        blocks = overrides.valueOf(CardOption.BLOCK_STYLE),
     )
 }

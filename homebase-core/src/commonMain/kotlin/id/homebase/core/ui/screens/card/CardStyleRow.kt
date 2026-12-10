@@ -32,6 +32,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.background
 import id.homebase.resources.MR
 import id.homebase.resources.profile_card_colours_custom_edit
 import id.homebase.resources.profile_card_style_espresso
@@ -47,8 +51,8 @@ import org.jetbrains.compose.resources.stringResource
 private val PALETTE_TILE = 64.dp
 private val THEME_TILE = 96.dp
 private const val PALETTE_ASPECT = 1.2f
+private val THEMES_BY_LAYOUT = CARD_THEMES.groupBy { it.design }
 
-// Colour swatches rather than little cards, so a palette never looks like a theme.
 @Composable
 internal fun CardStyleRow(styles: List<ResolvedCardStyle>, overrides: CardOverrides, design: String, enabled: Boolean, onStyle: (ResolvedCardStyle) -> Unit) {
     val selectedId = remember(styles, overrides) { styles.firstOrNull { it.matches(overrides) }?.id }
@@ -106,15 +110,14 @@ internal fun PickYourOwnColours(colours: CardPalette, picked: Boolean, enabled: 
 @Composable
 internal fun CardThemeRow(
     design: String,
-    overrides: CardOverrides,
     enabled: Boolean,
     designsEnabled: Boolean,
     hasPhoto: Boolean,
+    selected: String?,
     startTheme: String?,
     onTheme: (CardTheme) -> Unit,
     onShuffle: () -> Unit,
 ) {
-    val selected = remember(design, overrides) { CARD_THEMES.firstOrNull { overrides.isTheme(it, design) }?.id }
     val edited = startTheme.takeIf { selected == null }
     val labelStyle = MaterialTheme.typography.labelLarge
     val editedNote = stringResource(MR.string.profile_card_theme_edited)
@@ -124,7 +127,7 @@ internal fun CardThemeRow(
         Text(stringResource(MR.string.profile_card_theme_shuffle))
     }
     // Under the layout each one uses, so it's plain that picking a theme can change the layout.
-    for ((layout, themes) in CARD_THEMES.groupBy { it.design }) {
+    for ((layout, themes) in THEMES_BY_LAYOUT) {
         PaneSection(stringResource(designLabel(layout))) {
             TileGrid(themes.size, THEME_TILE) { i, modifier ->
                 val theme = themes[i]
@@ -137,11 +140,30 @@ internal fun CardThemeRow(
                     aspectRatio = CARD_THUMB_ASPECT,
                     // Each theme's name set in its own heading face, as the card sets the owner's name.
                     labelStyle = labelStyle.copy(fontFamily = cardFontFamily(theme.overrides.type?.display) ?: labelStyle.fontFamily),
-                    note = editedNote.takeIf { theme.id == edited },
-                ) { ThemePreview(theme) }
+                ) {
+                    ThemePreview(theme)
+                    if (theme.id == edited) EditedNote(editedNote)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun BoxScope.EditedNote(text: String) {
+    val colors = MaterialTheme.colorScheme
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = colors.onSecondaryContainer,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(6.dp)
+            .background(colors.secondaryContainer, CircleShape)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    )
 }
 
 private fun styleLabel(style: ResolvedCardStyle, design: String): StringResource = when (style.id) {

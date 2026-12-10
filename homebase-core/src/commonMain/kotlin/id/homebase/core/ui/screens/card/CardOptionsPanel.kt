@@ -239,7 +239,6 @@ private val SAMPLE_TILE = 96.dp
 private val GLYPH_TILE = 64.dp
 private val FONT_TILE = 80.dp
 private val SMALL_TILE = 56.dp
-// The style row's own id for "any pattern"; never sent.
 private const val PATTERN_STYLE = "pattern"
 private const val SAMPLE_ASPECT = 1.45f
 
@@ -267,6 +266,7 @@ internal fun CardOptionsPanel(
     images: Map<String, HomebaseImageData> = emptyMap(),
     onBackdrop: (String, CardBackdrop) -> Unit = { _, _ -> },
     coverAvailable: Boolean = false,
+    themeInUse: String? = null,
     startTheme: String? = null,
 ) {
     val spec = CardDesignSpecs.of(design)
@@ -317,7 +317,7 @@ internal fun CardOptionsPanel(
                         )
                     }
                     when (shown) {
-                        CardCategory.THEME -> CardThemeRow(design, overrides, enabled, designsEnabled, hasPhoto, startTheme, onTheme, onShuffle)
+                        CardCategory.THEME -> CardThemeRow(design, enabled, designsEnabled, hasPhoto, themeInUse, startTheme, onTheme, onShuffle)
                         CardCategory.LAYOUT -> {
                             PaneSection(null) { DesignGrid(design, enabled = designsEnabled && enabled, onSelect = onSelect) }
                             OptionSections(shown, options, design, overrides, enabled, orderable, coverAvailable, onOption, onBlockOrder)
@@ -660,21 +660,20 @@ private fun BackgroundSections(
         else -> CardBackgrounds.NONE
     }
     val wallpaper = wallpaperOf(saved.id).takeIf { style == CardBackgrounds.WALLPAPER }
-    val styles = listOf(CardBackgrounds.NONE, PATTERN_STYLE, CardBackgrounds.GRADIENT, CardBackgrounds.PHOTO, CardBackgrounds.WALLPAPER).filter {
-        when (it) {
-            PATTERN_STYLE -> patterns.isNotEmpty()
-            CardBackgrounds.PHOTO -> it in variants && photo != null
-            CardBackgrounds.NONE -> true
-            else -> it in variants
-        }
+    val styles = buildList {
+        add(CardBackgrounds.NONE)
+        if (patterns.isNotEmpty()) add(PATTERN_STYLE)
+        if (CardBackgrounds.GRADIENT in variants) add(CardBackgrounds.GRADIENT)
+        if (CardBackgrounds.PHOTO in variants && photo != null) add(CardBackgrounds.PHOTO)
+        if (CardBackgrounds.WALLPAPER in variants) add(CardBackgrounds.WALLPAPER)
     }
+    val stylePattern = selected.takeIf { style == PATTERN_STYLE } ?: patterns.firstOrNull()
+    val wallpaperBackdrop = { option: CardWallpaper -> CardBackdrop(dim = option.shownDim(saved.dim.takeIf { wallpaper != null }), id = option.id) }
+    val styleWallpaper = wallpaperBackdrop(wallpaper ?: CARD_WALLPAPERS.first())
     val pickPattern = { id: String -> onSelect(id.takeIf { it != preset }) }
     PaneSection(stringResource(MR.string.profile_card_option_background)) {
         TileGrid(styles.size, SAMPLE_TILE) { index, modifier ->
             val id = styles[index]
-            val pattern = selected.takeIf { style == PATTERN_STYLE } ?: patterns.firstOrNull()
-            val shownWallpaper = wallpaper ?: CARD_WALLPAPERS.first()
-            val wallpaperBackdrop = CardBackdrop(dim = shownWallpaper.shownDim(saved.dim.takeIf { wallpaper != null }), id = shownWallpaper.id)
             OptionTile(
                 label = stringResource(if (id == PATTERN_STYLE) MR.string.profile_card_background_pattern else backgroundLabel(id)),
                 selected = style == id,
@@ -682,8 +681,8 @@ private fun BackgroundSections(
                 onClick = {
                     if (style != id) when (id) {
                         CardBackgrounds.NONE -> pickPattern(id)
-                        PATTERN_STYLE -> pickPattern(pattern!!)
-                        CardBackgrounds.WALLPAPER -> onBackdrop(id, wallpaperBackdrop)
+                        PATTERN_STYLE -> pickPattern(stylePattern!!)
+                        CardBackgrounds.WALLPAPER -> onBackdrop(id, styleWallpaper)
                         else -> onBackdrop(id, backdrops.getValue(id)!!)
                     }
                 },
@@ -691,9 +690,8 @@ private fun BackgroundSections(
                 aspectRatio = SAMPLE_ASPECT,
             ) {
                 when (id) {
-                    CardBackgrounds.NONE -> Box(Modifier.fillMaxSize().background(ground))
-                    PATTERN_STYLE -> PatternPreview(pattern!!, ground, ink, saved.strength.takeIf { style == PATTERN_STYLE })
-                    CardBackgrounds.WALLPAPER -> BackdropPreview(id, wallpaperBackdrop, emptyMap())
+                    PATTERN_STYLE -> PatternPreview(stylePattern!!, ground, ink, saved.strength.takeIf { style == PATTERN_STYLE })
+                    CardBackgrounds.WALLPAPER -> BackdropPreview(id, styleWallpaper, emptyMap())
                     else -> backdrops[id]?.let { BackdropPreview(id, it, images) } ?: Box(Modifier.fillMaxSize().background(ground))
                 }
             }
@@ -735,7 +733,7 @@ private fun BackgroundSections(
         style == CardBackgrounds.WALLPAPER -> PaneSection(null) {
             TileGrid(CARD_WALLPAPERS.size, CARD_TILE) { index, modifier ->
                 val option = CARD_WALLPAPERS[index]
-                val backdrop = CardBackdrop(dim = option.shownDim(saved.dim.takeIf { wallpaper != null }), id = option.id)
+                val backdrop = wallpaperBackdrop(option)
                 OptionTile(stringResource(option.label), option == wallpaper, enabled, {
                     if (option != wallpaper) onBackdrop(CardBackgrounds.WALLPAPER, backdrop)
                 }, modifier, aspectRatio = CARD_THUMB_ASPECT) { BackdropPreview(CardBackgrounds.WALLPAPER, backdrop, emptyMap()) }

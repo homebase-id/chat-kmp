@@ -98,7 +98,7 @@ data class ProfileCardUiState(
     val contentFailures: Int = 0,
     val pendingPublic: ContentWrite? = null,
     val pendingNameless: ContentWrite? = null,
-    // The theme this session started from, so the editor can mark it "Edited" after a tweak; never saved.
+    // Never saved: only the editor marks it "Edited".
     val startTheme: String? = null,
 ) {
     internal val contentItems: List<CardContentItem> get() = cardContentItems(attributes, circles, selectedAudience, selectedCard?.overrides?.fields)
@@ -377,7 +377,10 @@ class ProfileCardViewModel(
         switchDesign(theme.design, state.overrides.withTheme(theme))
     }
 
-    fun onShuffle() = editOverrides(keepsTheme = false) { it.shuffled(_uiState.value.design) }
+    fun onShuffle() {
+        editOverrides { it.shuffled(_uiState.value.design) }
+        _uiState.update { it.copy(startTheme = null) }
+    }
 
     private fun switchDesign(design: String, overrides: CardOverrides?) {
         _uiState.update { it.copy(previewDesign = design, previewOverrides = overrides, startTheme = it.themeInUse ?: it.startTheme) }
@@ -398,13 +401,13 @@ class ProfileCardViewModel(
 
     fun onBlockOrderChanged(kinds: List<String>?) = editOverrides { it.withBlockOrder(kinds) }
 
-    private fun editOverrides(keepsTheme: Boolean = true, edit: (CardOverrides) -> CardOverrides) {
+    private fun editOverrides(edit: (CardOverrides) -> CardOverrides) {
         val state = _uiState.value
         if (state.isSavingDesign) return
         val spec = CardDesignSpecs.of(state.design) ?: return
         val edited = edit(state.overrides).prunedFor(state.design)
         if (edited == state.overrides || spec.options.isEmpty()) return
-        _uiState.update { it.copy(previewOverrides = edited, startTheme = (state.themeInUse ?: state.startTheme).takeIf { keepsTheme }) }
+        _uiState.update { it.copy(previewOverrides = edited, startTheme = state.themeInUse ?: state.startTheme) }
         renderOptionEdit()
     }
 
