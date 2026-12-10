@@ -269,7 +269,7 @@ internal fun CardOptionsPanel(
     }
     var picked by rememberSaveable(design) { mutableStateOf(tools.firstOrNull()?.key.orEmpty()) }
     var pickingColours by rememberSaveable(design) { mutableStateOf(false) }
-    // Wider than a phone, the picker takes the panel's place instead of a dialog that would cover the card it colours.
+    // Wider than a phone, a dialog would cover the card being coloured.
     val pickInPanel = adaptiveSheetIsWide()
     if (pickingColours && !pickInPanel) CardColourSheet(design, overrides, enabled, onCustomColours, onDismiss = { pickingColours = false })
     val current = tools.firstOrNull { it.key == picked } ?: tools.firstOrNull() ?: return
@@ -622,10 +622,13 @@ private fun SwatchRow(design: String, overrides: CardOverrides, enabled: Boolean
     val selected = overrides.valueOf(CardOption.ACCENT)
     val ground = Color(hexToArgb(colours.ground!!))
     val ink = Color(hexToArgb(colours.ink!!))
-    val curated = CardDesignSpecs.accentsFor(design, overrides.valueOf(CardOption.COLOURS))
-    // The curated accents suit their scheme's ground; on the owner's own one, each is offered at its nearest shade that reads.
-    val accents = if (overrides.palette?.customColours() == null) curated
-    else curated.map { accent -> nearestShade(accent) { contrastRatio(it, colours.ground) >= ACCENT_CONTRAST } ?: accent }.distinctBy { it.uppercase() }
+    val custom = overrides.palette?.customColours() != null
+    val accents = remember(design, overrides.valueOf(CardOption.COLOURS), colours.ground, custom) {
+        val curated = CardDesignSpecs.accentsFor(design, overrides.valueOf(CardOption.COLOURS))
+        // Curated for a scheme's ground, so on the owner's own one each is offered at a shade that reads.
+        if (!custom) curated
+        else curated.map { accent -> nearestShade(accent) { contrastRatio(it, colours.ground) >= ACCENT_CONTRAST } ?: accent }.distinctBy { it.uppercase() }
+    }
     val preset = CardDesignSpecs.of(design)?.accent?.takeIf { it.isNotEmpty() }
     val saved = selected?.takeIf { s -> accents.none { it.equals(s, ignoreCase = true) } && !s.equals(preset, ignoreCase = true) }
     val values = listOfNotNull(preset) + listOfNotNull(saved) + accents.filterNot { it.equals(preset, ignoreCase = true) }
