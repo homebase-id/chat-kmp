@@ -6,9 +6,13 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.sync.database.BufferedLocationPoint
 import id.homebase.core.ui.screens.location.model.LocationTrackHour
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -59,6 +63,12 @@ class EmergencyLocateStore(
     }
 
     operator fun get(peerDomain: String): EmergencyLocateResult? = _results.value[peerDomain]
+
+    /** [peerDomain]'s result each time it changes, starting after [seen], the one the caller already shows. */
+    fun updatesFor(peerDomain: String, seen: EmergencyLocateResult?): Flow<EmergencyLocateResult?> =
+        results.map { it[peerDomain] }
+            .distinctUntilChanged { a, b -> a === b }
+            .dropWhile { it === seen }
 
     /** Drop everything (logout / new identity). */
     fun reset() {

@@ -314,4 +314,13 @@ class LocationTrackContentTest {
         val upgraded = payloadHour(appended.map { it.copy(bat = null) }).withBatteryOf(thinnedHour(busyHour))
         assertNull(assertNotNull(upgraded.lastPoint).bat)
     }
+
+    @Test
+    fun payloadUpgradeDropsBatLastWhenTheSameCountEndsOnAnotherPoint() {
+        // Same count as the header's hour, but the last fix is a different one.
+        val rewritten = busyHour.dropLast(1) + point(busyHour.last().t - hourStart + 1_500, lat = 52.2)
+        val upgraded = payloadHour(rewritten.map { it.copy(bat = null) }).withBatteryOf(thinnedHour(busyHour))
+        assertEquals(busyHour.size, upgraded.points.size)
+        assertNull(assertNotNull(upgraded.lastPoint).bat)
+    }
 }

@@ -10,9 +10,6 @@ import id.homebase.core.ui.screens.location.devices.LocationDeviceDirectory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
@@ -32,7 +29,8 @@ class LocationHistoryViewModel(
 
     private val logger = Logger.withTag("LocationHistoryViewModel")
 
-    private val peerLastFix = peerDomain?.let { emergencyLocateStore[it]?.lastFix }
+    private val initialPeerResult = peerDomain?.let { emergencyLocateStore[it] }
+    private val peerLastFix = initialPeerResult?.lastFix
 
     private val _uiState = MutableStateFlow(
         LocationHistoryUiState(
@@ -49,10 +47,7 @@ class LocationHistoryViewModel(
     init {
         if (peerDomain != null) {
             viewModelScope.launch {
-                // drop(1): the first value is the one the initial state and loadDay below read.
-                emergencyLocateStore.results.map { it[peerDomain] }
-                    .distinctUntilChanged { a, b -> a === b }
-                    .drop(1)
+                emergencyLocateStore.updatesFor(peerDomain, seen = initialPeerResult)
                     .collect { result ->
                         _uiState.update { it.copy(peerLastFix = result?.lastFix) }
                         loadDay(_uiState.value.dayStartMs)
