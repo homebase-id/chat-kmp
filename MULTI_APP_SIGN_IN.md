@@ -1,6 +1,11 @@
 # Plan: one key per app, one sign-in for all of them
 
-**Status:** Possible plan, for discussion with Todd before odin-core work is cut. Decisions so far: Michael, 2026-12-03.
+**Status:**
+- **Built:** the sign-in (section 4): one trip gives every app its own client, token and key. odin-core #2305 (merged) and #2306 (open), odin-js #1117 (merged, the consent page), and chat-kmp's client on branch `multi-app-signin` (pull request to come). Tested end to end on a dev server on 2026-12-10.
+- **Next:** the cleanup (section 9): each app uses its own key, gets its own permissions, and Chat stops borrowing.
+- **Built when needed:** permission requests in the sign-in (section 4).
+
+**Decisions:** Michael, 2026-12-03 and 2026-12-10.
 **Spans:** odin-core (YouAuth, app registration, notifications), odin-js (the consent page), chat-kmp (the base app).
 **Sources:**
 - odin-core main 3d47dfc80;
@@ -57,6 +62,7 @@ Apart from Stickers, no app holds an app permission on another app's drive. Data
 - **A photo from the library sent to a chat:** read with the Photos key, sent as a copy with the chat key.
 - **People in a picker:** read with the Contacts key.
 - **Saving to the Vault from a chat, or sending from the Vault to WebDrop:** read with one key, written with the other.
+- **Not a server-side copy, for now.** Saving a chat photo to Photos re-uploads it with the Photos key and a fresh file key. A server-side copy could save the re-upload for big files: the sending app seals the file key to the target drive's public key (`lockKeyHeader(sealedTo=)`), which needs only Write without Read on that drive. Build it only if re-uploading hurts. It needs a new odin-core copy route, and the source drive must be zero knowledge first: the copy keeps the source's file key, so a Server Share source would let the server open the copy, and identical bytes link the two files.
 
 ### Cross-app needs that moving data doesn't solve
 
@@ -66,64 +72,34 @@ Apart from Stickers, no app holds an app permission on another app's drive. Data
 
 ## 4. Sign-in: one trip for every key
 
-### What's true today (odin-core main 3d47dfc80)
+### Built (odin-core #2306, odin-js #1117, chat-kmp `multi-app-signin`)
 
-- **One authorize means one app and one key.** Authorize, the consent page and the token exchange produce one new client per authorize.
-- **An app's sign-in is never silent.** Every authorize for an app shows the consent page (`NeedConsent`).
-- **Nothing ties an app's redirect.** For an app, `redirect_uri` is bound to nothing, so the consent page is the only guard against one page collecting another app's token.
-- **YouAuth never updates an existing app.** `AppNeedsRegistration` ignores the permission request once an app is registered.
-- **Revocation is per app and per client** (`RevokeClientAsync`, `RevokeAppAsync`).
+- **Request.** The authorize keeps its parameters for the app signing in (Chat) and adds `also_apps=<id or slug>,...`: a plain list, at most 10 apps. One `zk_app_key=1` covers every app.
+  - Refused with `invalid-request`: naming the app that signs in, or one app twice (by id and by slug alike). Repeating the parameter is a 400.
+- **Consent.** A sign-in that names other apps always shows the consent page, which lists every app under the Login and Cancel buttons. An app that isn't installed, is revoked, or whose key the browser can't give is marked "won't log in". The browser seals each app's zero-knowledge key and posts it in `also_apps_zk_app_keys`.
+- **Token.** One key pair and one exchange for the whole sign-in. The token response keeps its fields for the app signing in and adds `apps`, in the order asked: each app's own token and shared secret, locked with the exchange secret under their own IVs, and its own zero-knowledge key sealed to the sign-in's key pair. Or an error instead: `app-not-registered` (also uninstalled), `app-revoked`, `zk-app-key-missing` or `server-error`.
+- **Partial success.** The app signing in never fails because of another; each app's error is its own.
+- **One client per app,** listed under that app in the owner console and revoked on its own. Renewing one app later is a plain sign-in for it.
+- **Consent is bound to the sign-in's key pair and the apps it names** (odin-core #2305), so no other sign-in can ride on a consent.
+- **Compatibility.** A server without #2306 ignores `also_apps` and answers no `apps`; the client then treats every other app as unavailable (Drive falls back to its own sign-in). Released clients don't send it.
+
+**In chat-kmp:** an `AppSession` per app (token, shared secret, its zero-knowledge key) in one keychain entry, restored with the app's own session at every start, background ones included, and forgotten at sign-out. A refused app forgets its session; a server error keeps the old one. Every sign-in and sign-in-again names Drive (`filesync`) and Location. Chat's own sign-in and storage are unchanged.
+
+### Built when needed: permission requests in the sign-in
+
+An app named in `also_apps` gets exactly what its registration already grants. It can't ask for more, and the sign-in installs, grants and narrows nothing. The first plan had each app send its own permission request, and the server install a missing app, grant what's missing and narrow what's no longer declared, with each change shown on the consent page. That is still the way to one catch-up trip instead of a trip per app. Until it's built, an app that lacks a permission asks for it with its own extend-permissions trip, as Drive does for ReadConnections.
 
 ### Rules
 
 1. **The consent page names every app it hands a key to.** A request never gets a token for an app the owner didn't see there.
-2. **One key pair, one client and one token per app.** Nothing is merged.
-3. **App permissions change only on the owner's Allow on that page.** That covers installing, granting and narrowing.
-4. **Revocation and expiry stay per app.**
-
-### Protocol: one authorize for N apps
-
-- **Request.** The authorize keeps its parameters for the primary app (Chat) and adds:
-
-  ```
-  additional_apps = base64url(JSON [ { "client_id", "public_key" (P-384 JWK), "zk_app_key", "permission_request" }, ... ])
-  ```
-
-  - At most 8 extra apps.
-  - Each entry has its own fresh key pair and carries its declaration (section 3). The server stores no declaration, so the request is what it compares against.
-- **Compare.** For each app, the server compares the declaration with the registration:
-  - **install** a missing app;
-  - **grant** what is missing;
-  - **narrow** what is no longer declared, such as the chat app's access to Vault and Email;
-  - otherwise nothing.
-
-  A revoked app is left out. This is new server work: today nothing updates an existing registration on sign-in.
-- **Consent.** One page lists every app: its name, and under it what will be installed, granted or removed. It shows the device, with one Allow and one Deny, and states plainly which apps you're signing in to.
-  - On Allow, the changes run with the owner's master key, which `UpdateAppPermissionsAsync` needs.
-  - With nothing to change, the page is just the list of apps.
-- **Tokens.** One client per app, each sealed to that app's own `public_key`.
-- **Redirect.** The primary app's parameters stay, and the extra apps' results come back as:
-
-  ```
-  additional = base64url(JSON [ { "client_id", "public_key" (server ephemeral), "salt" }, ... ])
-  ```
-
-  Eight entries are about 2 KB.
-- **Exchange.** Unchanged: each app's digest is posted to `/token` on its own.
-- **Compatibility.**
-  - An old server ignores `additional_apps`, and the client falls back to one sign-in per app.
-  - An old client gets what it gets today.
-
-### When the trip happens
-
-- **A new identity** has its system apps, plus whatever pre-installed apps the provider configured. Its first sign-in returns every key with nothing to change.
-- **An existing identity** takes one catch-up trip: the same sign-in, with installs, grants and narrowing on its consent page.
-- **Later**, a trip comes back only when a newer base app declares more, and then it's one trip for everything.
+2. **One client and one token per app.** Nothing is merged. (One key pair serves the whole sign-in: every token goes to the same device in the same moment.)
+3. **App permissions change only on the owner's Allow.**
+4. **Revocation and expiry stay per app.** App tokens don't expire; a revoked or uninstalled app's token is refused with a 401.
 
 ## 5. Live updates and push
 
 - **Sockets.** A WebSocket closes if it asks for a drive its token can't read. Pending enrollments and send results go only to the owning app's sockets. With one key per app, the base app would need about **8 sockets instead of 1**.
-  - **Plan:** odin-core lets one socket authenticate with several app tokens and route each app's events. This is a new server feature.
+  - **Plan:** odin-core lets one socket authenticate with several app tokens and route each app's events. This is a new server feature. A possible shape: an "add app token" message on the open socket; each subscription and each event checked against the token that asked for it, and encrypted with that token's secret; every frame naming its app; one app's revocation dropping only its part. Never one context with several apps' permissions.
   - Until then, open sockets only for the apps the user has turned on.
 - **Events every socket gets:** connection requests, introductions, new followers and circle changes go to every socket. Handle them on one.
 - **Push on mobile:** register exactly one Firebase subscription, on the Chat key. It already receives every app's payloads, so more subscriptions would repeat each push.
@@ -134,7 +110,7 @@ Apart from Stickers, no app holds an app permission on another app's drive. Data
 ## 6. Traps
 
 - **Processing an inbox with the wrong key deletes it.** If an app processes the inbox of a drive it can't write, each item fails its security check and is marked `DeleteFromInbox` (`PeerInboxProcessor`, *confirmed in code, not tested*). Each app's `processAllInboxes` must name only its own drives.
-- **Zero-knowledge drives** (Vault, Email, Drive, Photos): today the chat app's ZK key unlocks Vault and Email. Does a grant on the consent page seal the drive key to the new app's ZK key? *(Open point 3.)*
+- **Zero-knowledge drives** (Vault, Email, Drive, Photos): today the chat app's ZK key unlocks Vault and Email. Every app now gets its own ZK key at sign-in, and each drive key comes under the key of the app whose grant reaches it. Moving a drive to its own app means that app's grant must carry it.
 - **Echo suppression** works per token. A write made with one app's key also comes back on that app's other sockets.
 
 ## 7. What the chat app loses
@@ -147,27 +123,19 @@ Apart from Stickers, no app holds an app permission on another app's drive. Data
 
 1. **Which apps are system apps and which are pre-installed.** Contacts is clearly system. Is Chat, given that the base app needs it? Feed, Location, Vault, Email and WebDrop are probably pre-installed: the provider's choice, from Odin config. This decides how odin-core #2136 cuts things: Filesync and Photobase as pre-installed through config, not as built-in code.
 2. **Narrowing Chat and Feed and the web apps.** The web Chat and Feed apps use the same app ids. Narrowing a registration narrows every client of that app, so the web apps must work within the same declarations, or narrowing waits until they do.
-3. **Zero-knowledge sealing** on the consent page (section 6).
+3. **Zero-knowledge sealing:** answered by the sign-in (section 6).
 4. **Server claims to re-check on main.** Live relay routing, the app-data slot, pending enrollments for an app that can't grant, the socket closing on an unreadable drive, inbox deletion, and whether `contacts/sync` and the temporal location reads need exactly UseTransitRead.
 5. **ManageContacts (160)** is missing from the client's permission enum. The server calls ReadCircleMembers (50) ReadCircleMembership; this plan uses the client's name.
 
 ## 9. Work, in order
 
-1. **odin-core:**
-   - pre-installed apps from Odin config, with Filesync and Photobase among them (#2136);
-   - `additional_apps` on authorize, with the install, grant and narrow comparison;
-   - N tokens;
-   - `additional` on the redirect;
-   - user-made circles move to Contacts;
-   - one socket for several app tokens;
-   - tests for: an app the owner didn't see gets nothing; nothing changes without Allow; revoking one app leaves the others working.
-2. **odin-js:** the consent page lists every app, with what each will be installed with, granted or lose.
-3. **chat-kmp:**
-   - an `AppSession` per app, generalising `FilesyncSession`;
-   - a drive-to-key router for queries, payloads, images and the cache;
-   - the sign-in asks for every app, with a fallback for old servers;
-   - one catch-up check instead of the per-feature trips;
-   - each app's traffic, sync, inbox and enrollments on its own key;
-   - the contact app-data migration;
-   - one push subscription;
-   - ManageContacts in the enum.
+1. **Built: the sign-in** (section 4): odin-core #2305 and #2306, odin-js #1117, chat-kmp `multi-app-signin`. Next for it: merge, release on bleeding edge, test there.
+2. **The cleanup: each app stops borrowing.** In this order, so that released app versions keep working and nobody has to sign in again unasked:
+   1. **Each app uses its own key** for its own drives, circles and shares, while Chat keeps its grants. In chat-kmp: a drive-to-key router for queries, payloads, images, the cache, sync and the upload queue; each app's inbox and enrollments on its own key (mind the inbox trap, section 6); scheduled push jobs moved to their own app.
+   2. **Each app gets its own permissions,** through its own extend-permissions trip, or through the sign-in once permission requests are built (section 4).
+   3. **Chat is narrowed** (section 7) only once released clients no longer read other apps' drives with Chat's key: a minimum app version or a forced update first. Narrowing also narrows the web Chat and Feed apps (open point 2). Existing identities need a data upgrade for it.
+3. **Built when needed:** permission requests in the sign-in (section 4).
+4. **odin-core:** one socket for several app tokens (section 5); user-made circles move to Contacts; pre-installed apps from Odin config (#2136).
+5. **chat-kmp:** the contact app-data migration; one push subscription; ManageContacts in the enum; Moments retired with no key.
+
+Live relay (calls, live location) stays on Chat's key (section 3), so it needs no ordering.
