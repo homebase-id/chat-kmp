@@ -34,6 +34,7 @@ import id.homebase.resources.profile_card_background_circles
 import id.homebase.resources.profile_card_background_dots
 import id.homebase.resources.profile_card_background_gradient
 import id.homebase.resources.profile_card_background_photo
+import id.homebase.resources.profile_card_background_wallpaper
 import id.homebase.resources.profile_card_background_lines
 import id.homebase.resources.profile_card_background_none
 import id.homebase.resources.profile_card_background_waves
@@ -52,7 +53,8 @@ object CardBackgrounds {
     const val NONE = "none"
     const val GRADIENT = "gradient"
     const val PHOTO = "photo"
-    val BACKDROPS = listOf(GRADIENT, PHOTO)
+    const val WALLPAPER = "wallpaper"
+    val BACKDROPS = listOf(GRADIENT, PHOTO, WALLPAPER)
     val DIRECTIONS = listOf("down", "diagonal", "across", "glow")
     const val HEADER = "header"
     val SOURCES = listOf(PHOTO, HEADER)
@@ -102,6 +104,7 @@ internal fun backgroundLabel(id: String): StringResource = when (id) {
     "speckle" -> MR.string.profile_card_background_speckle
     CardBackgrounds.GRADIENT -> MR.string.profile_card_background_gradient
     CardBackgrounds.PHOTO -> MR.string.profile_card_background_photo
+    CardBackgrounds.WALLPAPER -> MR.string.profile_card_background_wallpaper
     else -> MR.string.profile_card_background_none
 }
 
@@ -231,10 +234,10 @@ internal val GRADIENTS = listOf(
     "#1B1F24" to "#4A505E",
 )
 
-private const val READABLE = 4.5f
+internal const val READABLE = 4.5f
 private const val READABLE_GRAPHIC = 3f
 
-private fun contrast(a: Color, b: Color): Float {
+internal fun contrast(a: Color, b: Color): Float {
     val light = maxOf(a.luminance(), b.luminance())
     val dark = minOf(a.luminance(), b.luminance())
     return (light + 0.05f) / (dark + 0.05f)

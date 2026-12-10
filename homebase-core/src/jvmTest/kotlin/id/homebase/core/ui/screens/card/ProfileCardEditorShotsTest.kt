@@ -499,6 +499,10 @@ class ProfileCardEditorShotsTest {
             "p38-background-strength",
             base.copy(previewDesign = CardDesign.BOARD, previewOverrides = CardOverrides(background = "dots", backdrop = CardBackdrop(strength = "bold"))),
         ) { tool("Background pattern")(); onNodeWithContentDescription("Dots").performClick(); mainClock.advanceTimeBy(SETTLE_MS) },
+        polishCustomise(
+            "p39-background-wallpaper",
+            base.copy(previewDesign = CardDesign.LINKS, previewOverrides = CardOverrides().withBackdrop(CardBackgrounds.WALLPAPER, CardBackdrop(dim = "medium", id = "pool"))),
+        ) { tool("Background pattern")(); onNodeWithContentDescription("Wallpaper").performClick(); mainClock.advanceTimeBy(SETTLE_MS) },
     )
 
     @Test
