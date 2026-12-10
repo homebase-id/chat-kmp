@@ -84,7 +84,7 @@ class FilesyncSharingTurnOnTest {
 
     @AfterTest
     fun signOut() {
-        runBlocking { FilesyncSession.session.refused() }
+        runBlocking { FilesyncSession.session.show(null) }
         http.close()
     }
 
@@ -245,7 +245,7 @@ class FilesyncSharingTurnOnTest {
         val controller = controller()
         controller.signedInAndThePermissionPageBlocked()
 
-        FilesyncSession.session.refused()
+        FilesyncSession.session.show(null)
 
         assertNull(controller.turnOn())
         assertEquals(FilesyncUiEvent.OpenSharingPage(signInPage), opened())

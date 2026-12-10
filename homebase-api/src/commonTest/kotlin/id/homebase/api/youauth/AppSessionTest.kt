@@ -52,7 +52,7 @@ class AppSessionTest {
         assertTrue(session.signedIn)
         assertEquals("old-drive", session.credentials.getActiveCredentials()?.clientAccessToken)
 
-        session.refused()
+        session.refused(session.credentials.getActiveCredentials())
         assertFalse(session.signedIn)
         assertNull(session.credentials.getActiveCredentials())
     }

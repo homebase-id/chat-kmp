@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.client.auth.ApiCredentials
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.ForbiddenException
@@ -212,11 +213,12 @@ class FilesyncSharing(
      */
     suspend fun signOutIfRefused(e: Throwable?): Boolean {
         if (e !is UnauthorizedException || !FilesyncSession.session.signedIn) return false
+        val probed = FilesyncSession.session.credentials.getActiveCredentials()
         try {
             asFilesync.getCirclesWithMembers()
             return false
         } catch (refused: UnauthorizedException) {
-            signOut()
+            signOut(probed)
             return true
         } catch (c: CancellationException) {
             throw c
@@ -226,8 +228,8 @@ class FilesyncSharing(
     }
 
     /** Signs this device out of Filesync and drops every circle key that sign-in unlocked: at logout, or once refused. */
-    suspend fun signOut() {
-        FilesyncSession.session.refused()
+    suspend fun signOut(refused: ApiCredentials? = null) {
+        FilesyncSession.session.refused(refused ?: FilesyncSession.session.credentials.getActiveCredentials())
         keys.withLock {
             ownKeys.clear()
             memberKeys.clear()

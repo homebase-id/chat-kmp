@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.filesync
 import id.homebase.api.common.OdinId
 import id.homebase.api.storage.KeyValueStore
 import id.homebase.api.storage.SecureKeyValueStore
+import id.homebase.api.storage.SecureRead
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.AppSignIn
 import id.homebase.core.filesync.FilesyncProtocol
@@ -23,7 +24,12 @@ object FilesyncSession {
 
     /** The sign-in an older version kept, as the app's sign-ins hold it; empty when it was another identity's or partial, null when there was none. */
     fun readOld(identity: OdinId): Map<String, AppSignIn>? {
-        val token = oldStore.get(TOKEN) ?: return null
+        val token = when (val read = oldStore.read(TOKEN)) {
+            // Not now: the start doesn't settle on "none" and tries again.
+            is SecureRead.Unavailable -> throw read.cause
+            is SecureRead.Found -> read.value
+            SecureRead.Missing -> return null
+        }
         val secret = oldStore.get(SHARED_SECRET)
         val key = oldStore.get(APP_KEY)
         if (!oldStore.get(IDENTITY).equals(identity.domainName, ignoreCase = true) || secret == null || key == null) return emptyMap()

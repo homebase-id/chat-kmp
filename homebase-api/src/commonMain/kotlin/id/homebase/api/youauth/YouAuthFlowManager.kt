@@ -335,8 +335,12 @@ class YouAuthFlowManager(
                     .apply { query = authRequest.toQueryString() }
                     .toString()
 
-            // One sign-in again at a time: an older one left in a browser no longer lands.
-            if (again) callbackRegistry.entries.removeAll { (key, flow) -> flow.again && key != state }
+            // One sign-in again at a time: an older one left in a browser no longer lands, and hears so.
+            if (again) {
+                val dropped = callbackRegistry.filter { (key, flow) -> flow.again && key != state }.keys
+                callbackRegistry.keys.removeAll(dropped)
+                dropped.forEach { _signInAgainResults.tryEmit(SignInAgainResult(it, false)) }
+            }
             return authorizeUrl
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "Error starting authorization" }
@@ -426,7 +430,6 @@ class YouAuthFlowManager(
         appSignIns.replace(result.identity, result.apps)
         credentialsManager.setActiveCredentials(apiCredentials)
 
-        // Update state
         _authState.value =
             YouAuthState.Authenticated(
                 identity = result.identity,
@@ -548,7 +551,6 @@ class YouAuthFlowManager(
     }
 
 
-    // A start without any finds an older version's or none, and keeps that, so the next start reads one entry.
     // Off the sign-in's and sign-out's path, as the app's own replaced sign-in is: a slow network mustn't hold them up.
     private fun deleteClientLater(credentials: ApiCredentials) {
         scope.launch {

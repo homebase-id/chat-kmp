@@ -304,7 +304,7 @@ class FilesyncSharingTest {
     }
 
     @AfterTest
-    fun signOut() = runBlocking { FilesyncSession.session.refused() }
+    fun signOut() = runBlocking { FilesyncSession.session.show(null) }
 
     @Test
     fun sharingAFileGivesSamACircleOfHisOwnWhoseKeyHeAloneCanOpenAndWritesNothingOnHisDrive() = runTest {

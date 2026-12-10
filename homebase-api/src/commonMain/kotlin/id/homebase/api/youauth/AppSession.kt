@@ -49,7 +49,7 @@ class AppSession(val clientId: String) {
     val signedIn: Boolean get() = appKey != null
 
     // Set by the sign-in's keeper, which alone changes what's stored.
-    internal var dropStored: (suspend () -> Unit)? = null
+    internal var dropStored: (suspend (refusedToken: String) -> Unit)? = null
     internal var loadAgain: (suspend () -> Unit)? = null
 
     /** [signedIn], after loading again a sign-in the start couldn't read yet. */
@@ -70,9 +70,11 @@ class AppSession(val clientId: String) {
         appKey = Base64.decode(signIn.appKey)
     }
 
-    /** The server refused this app's token: gone until a sign-in brings a new one. */
-    suspend fun refused() {
-        dropStored?.invoke() ?: show(null)
+    /** The server refused [token]: gone until a sign-in brings a new one. */
+    suspend fun refused(token: ApiCredentials?) {
+        val refused = token?.clientAccessToken ?: return
+        if (credentials.getActiveCredentials()?.clientAccessToken != refused) return
+        dropStored?.invoke(refused) ?: show(null)
     }
 }
 

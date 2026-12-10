@@ -118,10 +118,48 @@ class AppSignInKeeperTest {
     fun aRefusedTokenLeavesTheSnapshotAndTheOtherAppsStay() = runTest {
         keep(AppSignIns(frodo, mapOf("filesync" to signIn("drive"), "location" to signIn("location"))))
         keeper.load(frodo)
-        drive.refused()
+        drive.refused(drive.credentials.getActiveCredentials())
         assertEquals(setOf("location"), stored()?.apps?.keys)
         assertFalse(drive.signedIn)
         assertTrue(location.signedIn)
+    }
+
+    @Test
+    fun aRefusalOfAnOlderTokenLeavesTheNewOne() = runTest {
+        keep(AppSignIns(frodo, mapOf("filesync" to signIn("old-drive"))))
+        keeper.load(frodo)
+        val probed = drive.credentials.getActiveCredentials()
+        keeper.replace(frodo, listOf(AppAuthResult("filesync", signIn("new-drive"))))
+        drive.refused(probed)
+        assertEquals("new-drive", stored()?.apps?.get("filesync")?.token)
+        assertTrue(drive.signedIn)
+    }
+
+    @Test
+    fun aSignInThatCantReachTheSnapshotDeletesItsTokensAndChangesNothing() = runTest {
+        keep(AppSignIns(frodo, mapOf("filesync" to signIn("old-drive"))))
+        keeper.load(frodo)
+        store.locked = true
+        keeper.replace(frodo, listOf(AppAuthResult("filesync", signIn("new-drive"))))
+        assertEquals(listOf("new-drive"), deleted)
+        assertEquals("old-drive", stored()?.apps?.get("filesync")?.token)
+        assertEquals("old-drive", drive.credentials.getActiveCredentials()?.clientAccessToken)
+    }
+
+    @Test
+    fun anOldSignInThatCantBeReadYetIsNotTakenForNone() = runTest {
+        var oldLocked = true
+        val keeper = AppSignInKeeper(
+            listOf(drive), store,
+            readOld = { if (oldLocked) error("locked") else mapOf("filesync" to signIn("old-drive")) },
+            removeOld = { oldRemoved = true },
+            deleteLater = {},
+        )
+        assertFailsWith<IllegalStateException> { keeper.load(frodo) }
+        assertNull(stored())
+        oldLocked = false
+        assertTrue(drive.ready())
+        assertTrue(oldRemoved)
     }
 
     @Test

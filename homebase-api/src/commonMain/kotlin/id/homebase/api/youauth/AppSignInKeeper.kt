@@ -4,6 +4,8 @@ import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.common.OdinId
 import id.homebase.api.storage.KeyValueStore
 import id.homebase.api.storage.SecureRead
+import co.touchlab.kermit.Logger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -26,8 +28,8 @@ class AppSignInKeeper(
 
     init {
         apps.forEach { app ->
-            app.dropStored = { drop(app) }
-            app.loadAgain = { loadAgain() }
+            app.dropStored = { refused -> stepOrLog("drop ${app.clientId}") { drop(app, refused) } }
+            app.loadAgain = { stepOrLog("load the other apps' sign-ins again") { loadAgain() } }
         }
     }
 
@@ -58,33 +60,50 @@ class AppSignInKeeper(
         loaded = true
     }
 
+    /** Never throws: when the snapshot can't be read or written, it stays as it was and the answers' tokens are deleted. */
     suspend fun replace(identity: OdinId, answers: List<AppAuthResult>) = lock.withLock {
-        val old = readNow()
-        val new = old.after(identity, answers)
-        if (new != old) save(new)
-        show(new)
-        this.identity = identity
-        loaded = true
-        goneSignIns(old, new).forEach(deleteLater)
+        try {
+            val old = readNow()
+            val new = old.after(identity, answers)
+            if (new != old) save(new)
+            show(new)
+            this.identity = identity
+            loaded = true
+            goneSignIns(old, new).forEach(deleteLater)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(throwable = e, tag = TAG) { "The other apps' sign-ins weren't kept" }
+            answers.mapNotNull { it.signIn }.forEach { deleteLater(it.credentials(identity)) }
+        }
     }
 
+    // What can't be read can't be deleted on the server; it's forgotten all the same.
     suspend fun clear(deleteOnServer: Boolean) = lock.withLock {
-        val old = readNow()
+        val old = runCatching { readNow() }.getOrNull()
         show(null)
-        store.remove(KEY)
         identity = null
         loaded = false
+        store.remove(KEY)
         if (deleteOnServer) goneSignIns(old, null).forEach(deleteLater)
     }
 
-    private suspend fun drop(app: AppSession) = lock.withLock {
-        val old = readNow() ?: return@withLock app.show(null)
-        val new = old.copy(apps = old.apps - app.clientId.lowercase())
+    // Only the token the server refused: a sign-in may have brought a new one since.
+    private suspend fun drop(app: AppSession, refused: String) = lock.withLock {
+        val old = readNow() ?: return@withLock
+        val name = app.clientId.lowercase()
+        if (old.apps[name]?.token != refused) return@withLock
+        val new = old.copy(apps = old.apps - name)
         save(new)
         app.show(new)
     }
 
-    private fun readNow(): AppSignIns? = (store.read(KEY) as? SecureRead.Found)?.let { decode(it.value) }
+    // Throws when it can't be read now, so nothing is written over it.
+    private fun readNow(): AppSignIns? = when (val read = store.read(KEY)) {
+        is SecureRead.Unavailable -> throw read.cause
+        is SecureRead.Found -> decode(read.value)
+        SecureRead.Missing -> null
+    }
 
     private fun decode(value: String): AppSignIns? = runCatching { json.decodeFromString(AppSignIns.serializer(), value) }.getOrNull()
 
@@ -95,6 +114,7 @@ class AppSignInKeeper(
     }
 
     private companion object {
+        const val TAG = "AppSignInKeeper"
         const val KEY = "app_sign_ins"
         val json = Json { ignoreUnknownKeys = true }
     }
