@@ -6,6 +6,7 @@ import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.auth.synthesizeOwnerSession
 import id.homebase.api.client.connections.RedactedIdentityConnectionRegistration
 import id.homebase.api.common.OdinId
+import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.services.convo.ConversationEnricher
 import id.homebase.chat.services.convo.ConversationStream
@@ -21,8 +22,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 
 enum class RecipientOrder {
     /** Note to self, the five most recent 1:1 chats, contacts, then groups by name. */
@@ -130,23 +134,38 @@ class ChatRecipients(
 ) {
     private val enricher = ConversationEnricher()
 
-    /** Null when there is no session to list them for. */
-    suspend fun groups(order: RecipientOrder): List<RecipientGroupModel>? = withContext(Dispatchers.Default) {
-        val session = synthesizeOwnerSession(ownerSessionRepository.user.value, credentialsManager.credentialsFlow.value)
-            ?: return@withContext null
+    /**
+     * Rebuilt as chats, contacts and connection status arrive, from the first ready chat list on; null when there
+     * is no session to list them for.
+     */
+    fun groups(order: RecipientOrder): Flow<List<RecipientGroupModel>?> = flow {
         contactService.start()
         conversationStream.start()
         connectionService.start()
         connectionRequestService.start()
-        conversationStream.conversations.first { it.dataReady }
-        val contacts = contactService.contacts.value
-        val byId = contacts.associateBy { it.odinId }
-        val requests = connectionRequestService
-        val status = connectionStatusOf(connectionService.connections.value, requests.incomingRequests.value, requests.outgoingRequests.value, requests.isLoaded.value)
-        val chats = conversationStream.conversations.value.items.sortedByDescending { it.latestMessageTimestamp }
-        recipientGroups(chats, contacts, order) { enricher.enrich(it, byId, session, status) }
+        emitAll(
+            combine(
+                conversationStream.conversations,
+                contactService.contacts,
+                connectionStatus(connectionService, connectionRequestService),
+                ownerSessionRepository.user,
+                credentialsManager.credentialsFlow,
+            ) { conversations, contacts, status, user, credentials ->
+                val session = synthesizeOwnerSession(user, credentials) ?: return@combine Listed(null)
+                if (!conversations.dataReady) return@combine null
+                val byId = contacts.associateBy { it.odinId }
+                Listed(recipientGroups(conversations.items.sendable(), contacts, order) { enricher.enrich(it, byId, session, status) })
+            }.filterNotNull().map { it.groups }.flowOn(Dispatchers.Default),
+        )
     }
+
+    private class Listed(val groups: List<RecipientGroupModel>?)
 }
+
+/** Chats a message can go to, newest first: not one the user has left or been removed from. */
+internal fun List<ConversationUiModel>.sendable(): List<ConversationUiModel> =
+    filter { it.conversationState == ConversationState.Active || it.conversationState == ConversationState.Archived }
+        .sortedByDescending { it.latestMessageTimestamp }
 
 private const val FORWARD_RECENTS = 5
 private const val RECENT_CHATS = 8

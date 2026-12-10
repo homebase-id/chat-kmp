@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.FailureKind
@@ -41,6 +42,8 @@ import id.homebase.chat.moments.MomentShareViewModel
 import id.homebase.resources.chat_moment_share_busy
 import id.homebase.resources.chat_moment_share_failed
 import id.homebase.resources.chat_moment_share_sign_in
+import id.homebase.resources.chat_moment_share_no_access
+import id.homebase.resources.chat_moment_share_storage_full
 import id.homebase.resources.chat_moment_share_unreachable
 import id.homebase.resources.chat_moment_shared
 import id.homebase.resources.chat_moment_source_gone
@@ -66,7 +69,7 @@ import id.homebase.resources.share
 import id.homebase.resources.you
 import org.jetbrains.compose.resources.stringResource
 
-/** [viewModel]'s sheet while it's open, and its outcome on [snackbar]; [onShared] once a moment has gone. */
+/** [viewModel]'s sheet while it's open, a failure in it, and a success or refusal on [snackbar]; [onShared] once a moment has gone. */
 @Composable
 fun MomentShareHost(viewModel: MomentShareViewModel, snackbar: SnackbarHostState, onShared: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -90,6 +93,8 @@ suspend fun MomentShareEvent.message(): String = when (this) {
         FailureKind.Network -> getString(MR.string.chat_moment_share_unreachable)
         FailureKind.Server -> getString(MR.string.chat_moment_share_busy)
         FailureKind.SessionExpired, FailureKind.NoDriveKey -> getString(MR.string.chat_moment_share_sign_in)
+        FailureKind.PermissionDenied -> getString(MR.string.chat_moment_share_no_access)
+        FailureKind.StorageFull -> getString(MR.string.chat_moment_share_storage_full)
         else -> getString(MR.string.chat_moment_share_failed, reason ?: getString(MR.string.error_unknown))
     }
 }
@@ -136,6 +141,15 @@ private fun MomentShareSheet(
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                state.failure?.let { failure ->
+                    val message by produceState("", failure) { value = failure.message() }
+                    Text(
+                        message,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(start = 12.dp, top = 8.dp).testTag("momentShareFailure"),
                     )
                 }
                 OutlinedTextField(

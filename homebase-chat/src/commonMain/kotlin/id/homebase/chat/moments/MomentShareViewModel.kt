@@ -6,6 +6,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.HomebaseProtocol
 import id.homebase.api.client.FailureKind
 import id.homebase.api.client.serverReason
+import id.homebase.api.file.SourceUnavailableException
 import id.homebase.api.video.VideoCompressionService
 import id.homebase.chat.conversationlist.RecipientGroupModel
 import id.homebase.chat.conversationlist.RecipientModel
@@ -13,6 +14,9 @@ import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.isPhotoOrVideo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +33,8 @@ data class MomentShareUiState(
     val signedOut: Boolean = false,
     val chosen: RecipientModel? = null,
     val sending: Boolean = false,
+    /** Why the last Share failed, shown in the sheet: the app's snackbar is behind it. */
+    val failure: MomentShareEvent? = null,
 )
 
 sealed interface MomentShareEvent {
@@ -57,7 +63,7 @@ object OutlivedMomentShares {
 class MomentShareViewModel(
     val enabled: StateFlow<Boolean>,
     /** Null when there is no session to list them for. */
-    private val recipients: suspend () -> List<RecipientGroupModel>?,
+    private val recipients: Flow<List<RecipientGroupModel>?>,
     private val send: suspend (RecipientModel, description: String, List<AttachmentInput>) -> Unit,
     /** The app's: a send the person started finishes even if they leave. */
     private val scope: CoroutineScope,
@@ -69,50 +75,62 @@ class MomentShareViewModel(
     val events: Flow<MomentShareEvent> = _events.receiveAsFlow()
 
     private var picks: MomentPicks? = null
+    private var listing: Job? = null
+    private var cleared = false
 
     fun open(picks: MomentPicks) {
         if (!enabled.value || _uiState.value != null) return
         refusal(picks.contentTypes)?.let { _events.trySend(it); return }
         this.picks = picks
         _uiState.value = MomentShareUiState()
-        viewModelScope.launch {
-            val groups = recipients()
-            _uiState.update { it?.copy(recipients = groups.orEmpty(), signedOut = groups == null) }
+        listing = viewModelScope.launch {
+            recipients.collect { groups -> _uiState.update { it?.copy(recipients = groups.orEmpty(), signedOut = groups == null) } }
         }
     }
 
-    fun choose(recipient: RecipientModel?) = _uiState.update { if (it == null || it.sending) it else it.copy(chosen = recipient) }
+    fun choose(recipient: RecipientModel?) =
+        _uiState.update { if (it == null || it.sending) it else it.copy(chosen = recipient, failure = null) }
 
-    fun dismiss() = _uiState.update { if (it?.sending == true) it else null }
+    fun dismiss() {
+        if (_uiState.value?.sending == true) return
+        close()
+    }
+
+    private fun close() {
+        listing?.cancel()
+        listing = null
+        _uiState.value = null
+    }
 
     fun share(description: String) {
         val state = _uiState.value ?: return
         val recipient = state.chosen ?: return
         val read = picks?.read ?: return
         if (state.sending) return
-        _uiState.value = state.copy(sending = true)
+        _uiState.value = state.copy(sending = true, failure = null)
         scope.launch {
-            val outcome = try {
+            val failure = try {
                 send(recipient, description, read())
-                _uiState.value = null
-                MomentShareEvent.Shared(recipient)
+                close()
+                // Cleared, the channel hands it to OutlivedMomentShares.
+                _events.send(MomentShareEvent.Shared(recipient))
+                return@launch
             } catch (e: CancellationException) {
-                throw e
+                if (!currentCoroutineContext().isActive) throw e
+                Logger.w(tag = TAG, throwable = e) { "moment not shared: cancelled under the send" }
+                MomentShareEvent.Failed(FailureKind.Other, reason = null)
             } catch (e: Exception) {
                 Logger.w(tag = TAG, throwable = e) { "moment not shared" }
+                failureOf(e)
+            } finally {
                 _uiState.update { it?.copy(sending = false) }
-                when (e) {
-                    is MomentSourceGone -> MomentShareEvent.SourceGone
-                    is MomentVideoNotConverted -> MomentShareEvent.VideoNotConverted
-                    else -> MomentShareEvent.Failed(FailureKind.of(e), e.serverReason() ?: e.message)
-                }
             }
-            // Cleared, the channel hands it to OutlivedMomentShares.
-            _events.send(outcome)
+            if (cleared) OutlivedMomentShares.offer(failure) else _uiState.update { it?.copy(failure = failure) }
         }
     }
 
     override fun onCleared() {
+        cleared = true
         _events.cancel()
     }
 
@@ -121,6 +139,12 @@ class MomentShareViewModel(
 
         // A segmented video's playlist rides as a payload of its own.
         fun payloadsOf(contentType: String) = if (VideoCompressionService.canRead(contentType)) 2 else 1
+
+        fun failureOf(e: Exception): MomentShareEvent = when (e) {
+            is MomentSourceGone, is SourceUnavailableException -> MomentShareEvent.SourceGone
+            is MomentVideoNotConverted -> MomentShareEvent.VideoNotConverted
+            else -> MomentShareEvent.Failed(FailureKind.of(e), e.serverReason())
+        }
 
         fun refusal(contentTypes: List<String>): MomentShareEvent? {
             val notMedia = contentTypes.count { !isPhotoOrVideo(it) }

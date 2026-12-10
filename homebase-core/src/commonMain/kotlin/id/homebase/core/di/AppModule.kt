@@ -1111,7 +1111,7 @@ val appModule = module {
     viewModel {
         MomentShareViewModel(
             enabled = get<DeveloperPreferences>().momentsInChatEnabled,
-            recipients = { get<ChatRecipients>().groups(RecipientOrder.RecentChats) },
+            recipients = get<ChatRecipients>().groups(RecipientOrder.RecentChats),
             send = get<MomentShareService>()::share,
             scope = get(),
         )

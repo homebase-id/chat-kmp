@@ -14,6 +14,12 @@ import id.homebase.core.contacts.ContactUiModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.CancellationException
+import id.homebase.api.client.FailureKind
+import id.homebase.api.file.SourceUnavailableException
+import id.homebase.chat.conversationlist.sendable
+import id.homebase.chat.data.ConversationState
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -48,7 +54,7 @@ class MomentShareViewModelTest {
         recipients: List<RecipientGroupModel>? = listOf(RecipientGroupModel(RecipientType.Contacts, listOf(anna))),
     ) = MomentShareViewModel(
         enabled = MutableStateFlow(enabled),
-        recipients = { recipients },
+        recipients = flowOf(recipients),
         send = { recipient, description, attachments ->
             fail?.let { throw it }
             sent += Sent(recipient, description, attachments)
@@ -83,16 +89,67 @@ class MomentShareViewModelTest {
     }
 
     @Test
-    fun aFailureKeepsTheSheetOpenToTryAgain() = runTest(UnconfinedTestDispatcher()) {
+    fun aFailureIsShownInTheSheetWhichStaysOpenToTryAgain() = runTest(UnconfinedTestDispatcher()) {
         val viewModel = viewModel(sent = mutableListOf(), fail = MomentSourceGone())
         viewModel.open(MomentPicks(listOf("image/jpeg")) { files })
         viewModel.choose(anna)
 
         viewModel.share("")
 
-        assertEquals(MomentShareEvent.SourceGone, viewModel.events.first())
-        assertEquals(anna, viewModel.uiState.value?.chosen)
+        val state = viewModel.uiState.value!!
+        assertEquals(MomentShareEvent.SourceGone, state.failure)
+        assertEquals(anna, state.chosen)
+        assertFalse(state.sending)
+        viewModel.choose(null)
+        assertNull(viewModel.uiState.value!!.failure)
+    }
+
+    @Test
+    fun aFailureNamesItsKindAndNeverTheExceptionsOwnText() = runTest(UnconfinedTestDispatcher()) {
+        fun failureOf(e: Exception): MomentShareEvent? {
+            val viewModel = viewModel(sent = mutableListOf(), fail = e)
+            viewModel.open(MomentPicks(listOf("image/jpeg")) { files })
+            viewModel.choose(anna)
+            viewModel.share("")
+            return viewModel.uiState.value!!.failure
+        }
+
+        assertEquals(MomentShareEvent.Failed(FailureKind.Other, null), failureOf(IllegalArgumentException("Failed requirement: payload key")))
+        assertEquals(MomentShareEvent.SourceGone, failureOf(SourceUnavailableException("/gone.jpg")))
+        assertEquals(MomentShareEvent.VideoNotConverted, failureOf(MomentVideoNotConverted()))
+    }
+
+    @Test
+    fun aCancellationUnderTheSendIsAFailureNotASilentStop() = runTest(UnconfinedTestDispatcher()) {
+        val viewModel = viewModel(sent = mutableListOf(), fail = CancellationException("a callee's job was cancelled"))
+        viewModel.open(MomentPicks(listOf("image/jpeg")) { files })
+        viewModel.choose(anna)
+
+        viewModel.share("")
+
+        assertEquals(MomentShareEvent.Failed(FailureKind.Other, null), viewModel.uiState.value!!.failure)
         assertFalse(viewModel.uiState.value!!.sending)
+    }
+
+    @Test
+    fun thePickerFollowsTheListAsItArrives() = runTest(UnconfinedTestDispatcher()) {
+        val listed = MutableStateFlow<List<RecipientGroupModel>?>(emptyList())
+        val viewModel = MomentShareViewModel(MutableStateFlow(true), listed, { _, _, _ -> }, backgroundScope)
+        viewModel.open(MomentPicks(listOf("image/jpeg")) { files })
+        assertEquals(emptyList(), viewModel.uiState.value!!.recipients)
+
+        listed.value = listOf(RecipientGroupModel(RecipientType.Contacts, listOf(anna)))
+
+        assertEquals(listOf(anna), viewModel.uiState.value!!.recipients!!.single().recipients)
+    }
+
+    @Test
+    fun chatsTheUserLeftOrWasRemovedFromArentOffered() {
+        fun chat(state: ConversationState, atMs: Long) =
+            testConversation(Uuid.random(), "me.test", listOf("a.test")).copy(conversationState = state, latestMessageTimestamp = Instant.fromEpochMilliseconds(atMs))
+        val chats = ConversationState.entries.mapIndexed { i, state -> chat(state, i.toLong()) }
+
+        assertEquals(listOf(ConversationState.Archived, ConversationState.Active), chats.sendable().map { it.conversationState })
     }
 
     @Test
@@ -133,7 +190,7 @@ class MomentShareViewModelTest {
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         val viewModel = MomentShareViewModel(
             enabled = MutableStateFlow(true),
-            recipients = { listOf(RecipientGroupModel(RecipientType.Contacts, listOf(anna))) },
+            recipients = flowOf(listOf(RecipientGroupModel(RecipientType.Contacts, listOf(anna)))),
             send = { _, _, _ -> gate.await(); throw MomentSourceGone() },
             scope = backgroundScope,
         )
