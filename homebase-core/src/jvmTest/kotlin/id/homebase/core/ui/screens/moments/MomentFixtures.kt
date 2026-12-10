@@ -5,8 +5,9 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.OdinId
 import id.homebase.core.moments.services.MomentCommentItem
 import id.homebase.core.moments.services.MomentFeedItem
-import id.homebase.core.moments.services.MomentsCapabilities
 import id.homebase.core.moments.services.MomentsSource
+import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.uuid.Uuid
@@ -39,12 +40,16 @@ internal fun testMoment(
 internal class FakeMomentsSource(moments: List<MomentFeedItem> = emptyList()) : MomentsSource {
     override val feed = MutableStateFlow(moments)
     override val isLoaded = MutableStateFlow(true)
-    override val capabilities = MomentsCapabilities(canCreate = false, canEditAudience = false, showsProfileHeader = false)
+    override val pendingLocalPreviews: StateFlow<ImmutableMap<Uuid, Any>> = MutableStateFlow(persistentMapOf())
     override fun commentsFor(momentId: Uuid): StateFlow<List<MomentCommentItem>> = MutableStateFlow(emptyList())
     override suspend fun getReactionsForMoment(momentId: Uuid) = emptyList<id.homebase.core.widget.EmojiReaction>()
     override suspend fun toggleReactionOnMoment(momentId: Uuid, emoji: String) = error("not used")
     override suspend fun toggleReactionOnComment(commentId: Uuid, emoji: String) = error("not used")
+    override suspend fun postComment(momentId: Uuid, body: String) = Unit
+    override suspend fun editComment(commentId: Uuid, versionTag: Uuid, body: String) = Unit
+    override suspend fun editDescription(moment: MomentFeedItem, versionTag: Uuid, description: String) = Unit
     override suspend fun deleteMoment(momentId: Uuid, deleteForEveryone: Boolean) = Unit
     override suspend fun deleteComment(commentId: Uuid, deleteForEveryone: Boolean) = Unit
-    override suspend fun markViewed(newestReceivedCreatedMs: Long) = Unit
+    override suspend fun discardFailedMoment(momentId: Uuid) = Unit
+    override suspend fun markViewed(upTo: MomentFeedItem) = Unit
 }

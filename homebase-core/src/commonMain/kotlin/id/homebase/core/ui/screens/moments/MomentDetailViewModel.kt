@@ -160,7 +160,7 @@ class MomentDetailViewModel(
         // payloads land — otherwise the empty-payloads branch shows only a
         // black backdrop (the timeline card already does this via the feed VM).
         viewModelScope.launch {
-            postSender.pendingLocalPreviews
+            momentsSource.pendingLocalPreviews
                 .map { it[momentId] }
                 .distinctUntilChanged()
                 .collect { model ->
@@ -839,11 +839,7 @@ class MomentDetailViewModel(
         _screenLocal.update { it.copy(isPostingComment = true) }
         viewModelScope.launch {
             try {
-                postSender.postComment(
-                    momentId = momentId,
-                    attachments = emptyList(),
-                    body = body,
-                )
+                momentsSource.postComment(momentId = momentId, body = body)
                 _screenLocal.update { it.copy(commentDraft = "", isPostingComment = false) }
             } catch (t: Throwable) {
                 Logger.e(throwable = t, tag = TAG) { "postComment failed: ${t.message}" }
@@ -875,11 +871,7 @@ class MomentDetailViewModel(
         _screenLocal.update { it.copy(isSavingCommentEdit = true) }
         viewModelScope.launch {
             try {
-                postSender.updateComment(
-                    commentUniqueId = commentId,
-                    versionTag = versionTag,
-                    body = body,
-                )
+                momentsSource.editComment(commentId = commentId, versionTag = versionTag, body = body)
                 _screenLocal.update {
                     it.copy(
                         editingCommentId = null,
@@ -921,12 +913,7 @@ class MomentDetailViewModel(
         _screenLocal.update { it.copy(isSavingDescription = true) }
         viewModelScope.launch {
             try {
-                postSender.updateMoment(
-                    momentUniqueId = momentId,
-                    versionTag = versionTag,
-                    description = description,
-                    recipients = moment.recipients,
-                )
+                momentsSource.editDescription(moment = moment, versionTag = versionTag, description = description)
                 _screenLocal.update {
                     it.copy(
                         isEditingDescription = false,

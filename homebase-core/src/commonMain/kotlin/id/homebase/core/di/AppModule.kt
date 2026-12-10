@@ -1505,8 +1505,6 @@ val appModule = module {
             ownerSessionRepository = get(),
             authConnectionCoordinator = get(),
             eventBus = get(),
-            postSender = get(),
-            optimisticWriter = get(),
             momentsPreferences = get(),
         )
     }
@@ -1552,7 +1550,7 @@ val appModule = module {
         MomentDetailViewModel(
             momentId = params.get(),
             initialPayloadKey = params.getOrNull(),
-            momentsSource = params.getOrNull<MomentsSource>() ?: get<MomentsDriveSource>(),
+            momentsSource = params.get(),
             postSender = get(),
             credentialsManager = get(),
             userPreferences = get(),

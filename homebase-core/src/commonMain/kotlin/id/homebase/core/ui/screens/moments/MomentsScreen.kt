@@ -47,7 +47,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.PhotoAlbum
@@ -156,7 +155,6 @@ import id.homebase.resources.moments_view_reels
 import id.homebase.resources.moments_view_timeline
 import id.homebase.resources.moments_welcome
 import id.homebase.resources.upload_failed_action_delete
-import id.homebase.resources.menu_back
 import id.homebase.resources.upload_failed_action_dismiss
 import id.homebase.resources.upload_failed_sheet_body
 import id.homebase.resources.upload_failed_sheet_title
@@ -190,8 +188,6 @@ fun MomentsScreen(
      * navigating.
      */
     onOpenMoment: (momentId: String, payloadKey: String?) -> Unit = { _, _ -> },
-    title: String? = null,
-    onNavigateBack: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -200,11 +196,11 @@ fun MomentsScreen(
     // the newest moment received from someone else. Re-runs when a newer one
     // arrives mid-view; cancels when the user leaves the tab (composition
     // exits), so it never clears the badge for moments seen on another screen.
-    val newestReceivedMs = remember(uiState.moments) {
-        uiState.moments.filter { it.senderOdinId != null }.maxOfOrNull { it.createdMs }
+    val newestReceived = remember(uiState.moments) {
+        uiState.moments.filter { it.senderOdinId != null }.maxByOrNull { it.createdMs }
     }
-    LaunchedEffect(newestReceivedMs) {
-        newestReceivedMs?.let { viewModel.markFeedViewed(it) }
+    LaunchedEffect(newestReceived?.createdMs) {
+        newestReceived?.let { viewModel.markFeedViewed(it) }
     }
 
     // Permission-drift detection: re-check on every screen entry. The
@@ -251,8 +247,6 @@ fun MomentsScreen(
         onDeleteFailedMoment = viewModel::deleteFailedMoment,
         onDismissUpload = viewModel::dismissUpload,
         momentsSource = viewModel.momentsSource,
-        title = title,
-        onNavigateBack = onNavigateBack,
         detailPane = { momentId -> MomentDetailPaneHost(momentId, viewModel.momentsSource) },
     )
 }
@@ -272,8 +266,6 @@ internal fun MomentsAdaptiveContent(
     momentsSource: MomentsSource,
     detailPane: @Composable (Uuid) -> Unit,
     onFeedPaneWidthChange: (Dp) -> Unit = {},
-    title: String? = null,
-    onNavigateBack: (() -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     // Follows the stored width, and leads it during a drag so the store is written once per gesture.
@@ -321,8 +313,6 @@ internal fun MomentsAdaptiveContent(
                 onDeleteFailedMoment = onDeleteFailedMoment,
                 onDismissUpload = onDismissUpload,
                 momentsSource = momentsSource,
-                title = title,
-                onNavigateBack = onNavigateBack,
                 listState = listState,
                 selectedMomentId = if (showPane) effectiveSelectedId else null,
                 commentsSheetOnTap = !showPane,
@@ -443,8 +433,6 @@ private fun CompactMomentsLayout(
     onDeleteFailedMoment: (Uuid) -> Unit,
     onDismissUpload: (Uuid) -> Unit,
     momentsSource: MomentsSource,
-    title: String?,
-    onNavigateBack: (() -> Unit)?,
     listState: LazyListState,
     selectedMomentId: Uuid?,
     commentsSheetOnTap: Boolean,
@@ -467,8 +455,6 @@ private fun CompactMomentsLayout(
                 onProfileClick = onProfileClick,
                 wide = wide,
                 onCreateMoment = if (createInTopBar) onCreateMoment else null,
-                title = title,
-                onNavigateBack = onNavigateBack,
                 modifier = Modifier.padding(horizontal = columnInset),
             )
         },
@@ -1554,22 +1540,10 @@ private fun MomentsTopAppBar(
     onProfileClick: () -> Unit,
     wide: Boolean,
     onCreateMoment: (() -> Unit)?,
-    title: String?,
-    onNavigateBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     TopAppBar(
         modifier = modifier,
-        navigationIcon = {
-            if (onNavigateBack != null) {
-                IconButton(onClick = onNavigateBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(MR.string.menu_back),
-                    )
-                }
-            }
-        },
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1601,7 +1575,7 @@ private fun MomentsTopAppBar(
                 }
                 if (!wide || ownerSession != null) Spacer(modifier = Modifier.width(16.dp))
                 Text(
-                    text = title ?: stringResource(MR.string.moments_label),
+                    text = stringResource(MR.string.moments_label),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,

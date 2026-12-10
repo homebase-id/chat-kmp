@@ -1,7 +1,10 @@
 package id.homebase.core.moments.services
 
 import id.homebase.api.client.drives.files.reactions.ToggleReactionResult
+import id.homebase.chat.services.outbox.OptimisticWriter
+import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.widget.EmojiReaction
+import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.uuid.Uuid
 
@@ -16,8 +19,10 @@ import kotlin.uuid.Uuid
  * - [isLoaded] turns true once the first full read of [feed] has finished, even if it is empty,
  *   and does not turn false again while the source lives.
  * - [commentsFor] returns a live list of one moment's comments, newest first.
- * - Reactions toggle: the current user's [emoji] is added, or removed if already there. The
- *   change shows in [feed] / [commentsFor] without a reload.
+ * - [pendingLocalPreviews] maps a moment still being prepared for upload to a local image model
+ *   to show until its payloads land; a source with no uploads of its own keeps it empty.
+ * - Reactions toggle: the current user's emoji is added, or removed if already there. The
+ *   change, like every write here, shows in [feed] / [commentsFor] without a reload.
  * - Ids passed to any method are ids of items this source emitted; an unknown id fails or is a
  *   no-op, never touches another source's data.
  * - The source decides what each action posts and to whom; the viewer adds nothing of its own.
@@ -25,7 +30,7 @@ import kotlin.uuid.Uuid
 interface MomentsSource {
     val feed: StateFlow<List<MomentFeedItem>>
     val isLoaded: StateFlow<Boolean>
-    val capabilities: MomentsCapabilities
+    val pendingLocalPreviews: StateFlow<ImmutableMap<Uuid, Any>>
 
     fun commentsFor(momentId: Uuid): StateFlow<List<MomentCommentItem>>
 
@@ -33,29 +38,31 @@ interface MomentsSource {
     suspend fun toggleReactionOnMoment(momentId: Uuid, emoji: String): ToggleReactionResult
     suspend fun toggleReactionOnComment(commentId: Uuid, emoji: String): ToggleReactionResult
 
+    suspend fun postComment(momentId: Uuid, body: String)
+    suspend fun editComment(commentId: Uuid, versionTag: Uuid, body: String)
+    suspend fun editDescription(moment: MomentFeedItem, versionTag: Uuid, description: String)
+
     suspend fun deleteMoment(momentId: Uuid, deleteForEveryone: Boolean)
     suspend fun deleteComment(commentId: Uuid, deleteForEveryone: Boolean)
 
-    /** Records that the user has seen received moments up to [newestReceivedCreatedMs]; monotonic, best-effort. */
-    suspend fun markViewed(newestReceivedCreatedMs: Long)
+    /** Drops a moment whose upload failed for good and never reached the server. */
+    suspend fun discardFailedMoment(momentId: Uuid)
+
+    /** Records that the user has seen received moments up to [upTo]; monotonic, best-effort. */
+    suspend fun markViewed(upTo: MomentFeedItem)
 }
 
-/** What the viewer offers on top of reading and reacting; the Moments tab offers all of it. */
-data class MomentsCapabilities(
-    val canCreate: Boolean,
-    val canEditAudience: Boolean,
-    val showsProfileHeader: Boolean,
-)
-
-/** The Moments tab: every moment on the moments drive, through today's services. */
+/** The Moments tab: every moment on the moments drive. */
 class MomentsDriveSource(
     private val feedService: MomentsFeedService,
     private val commentsService: MomentCommentsService,
     private val actionService: MomentActionService,
+    private val postSender: MomentsPostSenderService,
+    private val optimisticWriter: OptimisticWriter,
 ) : MomentsSource {
     override val feed: StateFlow<List<MomentFeedItem>> get() = feedService.feed
     override val isLoaded: StateFlow<Boolean> get() = feedService.isLoaded
-    override val capabilities = MomentsCapabilities(canCreate = true, canEditAudience = true, showsProfileHeader = true)
+    override val pendingLocalPreviews: StateFlow<ImmutableMap<Uuid, Any>> get() = postSender.pendingLocalPreviews
 
     override fun commentsFor(momentId: Uuid) = commentsService.commentsFor(momentId)
 
@@ -65,10 +72,31 @@ class MomentsDriveSource(
     override suspend fun toggleReactionOnComment(commentId: Uuid, emoji: String) =
         actionService.toggleReactionOnComment(commentId, emoji)
 
+    override suspend fun postComment(momentId: Uuid, body: String) {
+        postSender.postComment(momentId = momentId, attachments = emptyList(), body = body)
+    }
+
+    override suspend fun editComment(commentId: Uuid, versionTag: Uuid, body: String) {
+        postSender.updateComment(commentUniqueId = commentId, versionTag = versionTag, body = body)
+    }
+
+    override suspend fun editDescription(moment: MomentFeedItem, versionTag: Uuid, description: String) {
+        postSender.updateMoment(
+            momentUniqueId = moment.id,
+            versionTag = versionTag,
+            description = description,
+            recipients = moment.recipients,
+        )
+    }
+
     override suspend fun deleteMoment(momentId: Uuid, deleteForEveryone: Boolean) =
         actionService.deleteMoment(momentId, deleteForEveryone)
     override suspend fun deleteComment(commentId: Uuid, deleteForEveryone: Boolean) =
         actionService.deleteComment(commentId, deleteForEveryone)
 
-    override suspend fun markViewed(newestReceivedCreatedMs: Long) = feedService.markViewed(newestReceivedCreatedMs)
+    override suspend fun discardFailedMoment(momentId: Uuid) {
+        optimisticWriter.removeOptimisticFile(momentsLabeledDrive.drive.alias, momentId)
+    }
+
+    override suspend fun markViewed(upTo: MomentFeedItem) = feedService.markViewed(upTo.createdMs)
 }

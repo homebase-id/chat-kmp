@@ -132,7 +132,6 @@ import id.homebase.core.moments.MomentsPreferences
 import id.homebase.core.moments.MomentsViewMode
 import id.homebase.core.moments.services.MomentCommentItem
 import id.homebase.core.moments.services.MomentFeedItem
-import id.homebase.core.moments.services.MomentsDriveSource
 import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.moments.services.MomentsVideoSession
 import id.homebase.core.settings.rememberEnterSendsMessage
@@ -259,9 +258,8 @@ private const val MOMENT_DEEPLINK_SYNC_TIMEOUT_MS = 8_000L
  * comments, reactions, full-screen overlays, etc. all work per moment.
  *
  * Source list: [MomentsSource.feed], the same flow the feed list
- * subscribes to. No load-more here — the service keeps every moment for the
- * active drive in memory, so the pager surfaces exactly what's already
- * loaded.
+ * subscribes to. No load-more here — the source holds every moment in
+ * memory, so the pager surfaces exactly what's already loaded.
  *
  * VM lifetime: each page allocates a Koin-scoped VM keyed by `momentId`. The
  * VMs are tied to the nav back-stack entry, so they outlive page
@@ -283,7 +281,7 @@ fun MomentDetailPager(
     initialMomentId: Uuid,
     initialPayloadKey: String?,
     openCommentsInitially: Boolean = false,
-    momentsSource: MomentsSource = koinInject<MomentsDriveSource>(),
+    momentsSource: MomentsSource,
     onNavigateBack: () -> Unit,
 ) {
     val momentsPreferences = koinInject<MomentsPreferences>()

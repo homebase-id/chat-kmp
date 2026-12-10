@@ -8,15 +8,12 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
-import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.auth.toConnectionStatus
-import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.moments.MomentsAlbumZoom
 import id.homebase.core.moments.MomentsPreferences
 import id.homebase.core.moments.MomentsViewMode
 import id.homebase.core.moments.services.MomentFeedItem
-import id.homebase.core.moments.services.MomentsPostSenderService
 import id.homebase.core.moments.services.MomentsSource
 import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.coroutines.delay
@@ -32,9 +29,7 @@ import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
 /**
- * Thin wrapper over a [MomentsSource] for the feed screen. The tab's service is a
- * singleton started by `AppModule.onPostAuthenticated`, so the VM only
- * subscribes — no start() call here.
+ * Thin wrapper over a [MomentsSource] for the feed screen.
  *
  * Also surfaces the owner session and connection/sync status the screen needs
  * to render the chat-style header (avatar with status indicators).
@@ -44,8 +39,6 @@ class MomentsFeedViewModel(
     ownerSessionRepository: OwnerSessionRepository,
     authConnectionCoordinator: AuthConnectionCoordinator,
     eventBus: EventBus,
-    postSender: MomentsPostSenderService,
-    private val optimisticWriter: OptimisticWriter,
     private val momentsPreferences: MomentsPreferences,
 ) : ViewModel() {
 
@@ -59,8 +52,6 @@ class MomentsFeedViewModel(
         )
     )
     val uiState: StateFlow<MomentsFeedUiState> = _uiState.asStateFlow()
-
-    private val drive = momentsLabeledDrive.drive.alias
 
     companion object {
         private const val TAG = "MomentsFeedViewModel"
@@ -116,7 +107,7 @@ class MomentsFeedViewModel(
     fun deleteFailedMoment(momentId: Uuid) {
         viewModelScope.launch {
             try {
-                optimisticWriter.removeOptimisticFile(drive, momentId)
+                momentsSource.discardFailedMoment(momentId)
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) {
                     "deleteFailedMoment: rollback failed for moment=$momentId"
@@ -129,19 +120,19 @@ class MomentsFeedViewModel(
     }
 
     /**
-     * Mark the feed as viewed up to [newestReceivedCreatedMs] (the newest
+     * Mark the feed as viewed up to [upTo] (the newest
      * received moment the user has now seen), clearing the unseen-moments nav
      * badge. Fired from `MomentsScreen` on entry and whenever a newer received
      * moment arrives while the screen is open. Monotonic + best-effort — the
      * store no-ops when nothing newer has arrived.
      */
-    fun markFeedViewed(newestReceivedCreatedMs: Long) {
+    fun markFeedViewed(upTo: MomentFeedItem) {
         viewModelScope.launch {
             try {
-                momentsSource.markViewed(newestReceivedCreatedMs)
+                momentsSource.markViewed(upTo)
             } catch (t: Throwable) {
                 Logger.e(throwable = t, tag = TAG) {
-                    "markFeedViewed failed for watermark=$newestReceivedCreatedMs: ${t.message}"
+                    "markFeedViewed failed for watermark=${upTo.createdMs}: ${t.message}"
                 }
             }
         }
@@ -242,7 +233,7 @@ class MomentsFeedViewModel(
         // embedded thumbnail yet). The cache empties as soon as the real
         // optimistic update lands the embedded thumbnail on the row.
         viewModelScope.launch {
-            postSender.pendingLocalPreviews.collect { previews ->
+            momentsSource.pendingLocalPreviews.collect { previews ->
                 _uiState.update { it.copy(pendingLocalPreviews = previews) }
             }
         }
