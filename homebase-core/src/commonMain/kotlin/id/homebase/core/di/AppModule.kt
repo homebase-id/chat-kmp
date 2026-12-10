@@ -111,7 +111,6 @@ import id.homebase.chat.services.ChatMediaAutoSaveService
 import id.homebase.chat.moments.MomentPhotoCopyService
 import id.homebase.chat.moments.MomentPhotoLibrary
 import id.homebase.photobase.backup.MomentCopies
-import id.homebase.photobase.gallery.momentAlbumNames
 import id.homebase.chat.services.ChatMessageStream
 import id.homebase.chat.services.SurfacedListener
 import id.homebase.chat.services.ChatNotificationMessageResolver
@@ -1100,7 +1099,7 @@ val appModule = module {
     single<MessageLookup> { get<ChatMessageStream>() }
     singleOf(::MomentStream)
     singleOf(::ChatMediaAutoSaveService)
-    single { MomentPhotoCopyService(getOrNull(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { MomentPhotoCopyService(getOrNull(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     singleOf(::ShareSuggestionDonor)
     singleOf(::ChatMessageSenderService) bind StatusMessageSender::class
     singleOf(::HomebaseImageLoader)
@@ -1622,7 +1621,7 @@ val appModule = module {
                 get<PhotoGalleries>().forget()
                 get<PhotoAlbumSource>().forget()
                 get<PhotoAlbumList>(PhoneFoldersQualifier).forget()
-                get<PhotoAlbumList>(MomentAlbumsQualifier).forget()
+                get<PhotoAlbums>(MomentAlbumsQualifier).forget()
                 get<PhotoBackupEntry>().forgetDrive()
                 // Also when a 403 took the drive out of this session, or it would stay in the list every device mounts from.
                 val registry = get<DriveRegistry>()
@@ -1675,16 +1674,14 @@ val appModule = module {
     }
     single<PhotoAlbumSource> { photoAlbums(AlbumKind.Album) }
     single<PhotoAlbumList>(PhoneFoldersQualifier) { photoAlbums(AlbumKind.PhoneFolder) }
-    single<PhotoAlbumList>(MomentAlbumsQualifier) { photoAlbums(AlbumKind.Moments) }
+    single(MomentAlbumsQualifier) { photoAlbums(AlbumKind.Moments) }
     single<MomentPhotoLibrary> {
-        val albums = get<PhotoGalleryStore>()
         MomentCopies(
             fileOps = get(),
             setUp = get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive),
             ready = { photosMounted() && PhotosDrive.notReadyNow() == null },
             dedupe = ServerBackupDedupe(get()),
-            record = get(),
-            localAlbums = { albums.momentAlbumNames() },
+            albums = get(MomentAlbumsQualifier),
             outboxSync = get(),
             uploadService = get(),
             scope = supervisedScope("moment-copies", ioDispatcher),
@@ -1706,7 +1703,7 @@ val appModule = module {
     viewModel { params -> photoGalleryViewModel(params.getOrNull<PhotoGallery>() ?: PhotoGallery.Library) }
     viewModel {
         val galleries = get<PhotoGalleries>()
-        PhotoLibraryViewModel(PhotoGallery.away.map { it to galleries.of(it).days.days }, get(), get(PhoneFoldersQualifier), get(MomentAlbumsQualifier), writeScope = get())
+        PhotoLibraryViewModel(PhotoGallery.away.map { it to galleries.of(it).days.days }, get(), get(PhoneFoldersQualifier), get<PhotoAlbums>(MomentAlbumsQualifier), writeScope = get())
     }
     viewModel(FilesyncPermissionQualifier) {
         val drives = get<DriveQueryProvider>()
@@ -2018,7 +2015,7 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         moveScope = get(),
         albumSource = get(),
         phoneFolders = get(PhoneFoldersQualifier),
-        momentAlbums = get(MomentAlbumsQualifier),
+        momentAlbums = get<PhotoAlbums>(MomentAlbumsQualifier),
         comments = get(),
         actions = get(),
         photoInfo = get(),

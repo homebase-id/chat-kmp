@@ -16,9 +16,12 @@ interface MomentPhotoLibrary {
 
     /**
      * Puts [item] in its chat's album: tags the photo already on the Photos drive, by its source hash or by the bytes
-     * received, else uploads a copy. Throws when it should be tried again.
+     * received, else uploads a copy, queued until [send]. Throws when it should be tried again.
      */
     suspend fun copy(item: MomentCopyItem): MomentCopyOutcome
+
+    /** Sends what the copies queued. */
+    suspend fun send()
 
     /** The Moments albums on this device, by id, with their names. */
     suspend fun albumNames(): Map<Uuid, String>

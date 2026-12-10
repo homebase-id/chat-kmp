@@ -248,7 +248,6 @@ class DatabaseManager(
             "DriveTagIndex",
             "KeyValue",
             "LocationPoint",
-            "MomentPhotoCopy",
             "Outbox"
         )
 
@@ -347,10 +346,6 @@ class DatabaseManager(
     }
     val autoSavedMedia: AutoSavedMediaWrapper by lazy {
         AutoSavedMediaWrapper(driver, this)
-    }
-
-    val momentPhotoCopy: MomentPhotoCopyWrapper by lazy {
-        MomentPhotoCopyWrapper(driver, this)
     }
     val appNotifications: AppNotificationsWrapper by lazy {
         AppNotificationsWrapper(

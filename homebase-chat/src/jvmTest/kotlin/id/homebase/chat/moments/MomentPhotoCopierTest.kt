@@ -39,8 +39,13 @@ class MomentPhotoCopierTest {
         val copied = mutableListOf<MomentCopyItem>()
         val albums = mutableMapOf<Uuid, String>()
         val renamed = mutableListOf<Pair<Uuid, String>>()
+        var sends = 0
 
         override val setUp = flowOf(true)
+
+        override suspend fun send() {
+            sends++
+        }
 
         override suspend fun isReady() = ready
 
@@ -72,7 +77,7 @@ class MomentPhotoCopierTest {
             since = atMs
         }
 
-        override suspend fun isHandled(momentId: Uuid, payloadKey: String) = (momentId to payloadKey) in handled
+        override suspend fun handled(momentIds: List<Uuid>) = handled.filterTo(mutableSetOf()) { it.first in momentIds }
 
         override suspend fun markHandled(momentId: Uuid, payloadKey: String) {
             handled += momentId to payloadKey
@@ -101,24 +106,18 @@ class MomentPhotoCopierTest {
 
     private fun withCopier(block: suspend ChatMessageStreamTestFixture.(copier: MomentPhotoCopier, momentsNow: suspend () -> List<MessageUiModel>) -> Unit) = runTest {
         val f = ChatMessageStreamTestFixture.build(this)
-        val messages = object : MomentMessages {
-            override suspend fun recent() =
-                f.stream.fetchMessages(chat, datatypesAnyOf = listOf(ChatProtocol.ChatMomentMessageDataType)).records
-
-            override suspend fun of(conversationId: Uuid, ids: List<Uuid>) = f.stream.getMessages(ids, conversationId).records
-        }
         val copier = MomentPhotoCopier(
             library = library,
             enabled = { flagOn },
             ledger = ledger,
-            messages = messages,
+            messagesOf = { conversationId, ids -> f.stream.getMessages(ids, conversationId).records },
             conversationOf = { id -> conversation.takeIf { it.id == id } },
             albumNameOf = { it.name },
             writer = { _, _ -> { true } },
             now = { now },
         )
         try {
-            f.block(copier, messages::recent)
+            f.block(copier) { f.stream.fetchMessages(chat, datatypesAnyOf = listOf(ChatProtocol.ChatMomentMessageDataType)).records }
         } finally {
             f.close()
         }
@@ -134,6 +133,7 @@ class MomentPhotoCopierTest {
         copier.copy(moments())
 
         assertEquals(3, library.copied.size, "a second pass, a re-sync or a reaction copies nothing again")
+        assertEquals(1, library.sends, "one send for a run's copies, none for a run with nothing new")
         assertTrue(library.copied.all { it.albumId == chat && it.albumName == "Anna" }, "the album is the conversation's id")
         val byKey = library.copied.groupBy { it.sentAtMs }
         assertEquals(hashB, byKey.getValue(2_000).single().sourceHash)
@@ -243,3 +243,5 @@ class MomentPhotoCopierTest {
         assertEquals(listOf(chat to "Summer Holiday Japan 26"), library.renamed, "a chat with no album gets none")
     }
 }
+
+private suspend fun MomentPhotoCopier.copy(moments: List<MessageUiModel>) = copy { moments }

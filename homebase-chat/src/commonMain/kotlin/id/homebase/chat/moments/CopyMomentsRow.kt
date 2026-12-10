@@ -11,7 +11,6 @@ import id.homebase.resources.chat_copy_moments_to_photos
 import id.homebase.resources.chat_copy_moments_to_photos_desc
 import org.jetbrains.compose.resources.stringResource
 
-/** The chat's "Copy moments to Photos" setting. */
 @Composable
 fun CopyMomentsRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     SettingsRow(

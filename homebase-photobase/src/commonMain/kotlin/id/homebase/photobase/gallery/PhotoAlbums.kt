@@ -122,9 +122,20 @@ class PhotoAlbums(
 
     // One deleted elsewhere mustn't come back by a rename.
     override suspend fun rename(id: Uuid, name: String) {
-        check(kind == AlbumKind.Album) { "a phone folder is named by its phones, a Moments album by its chat" }
+        check(kind != AlbumKind.PhoneFolder) { "a phone folder is named by its phones" }
         write(id, name, create = false)
     }
+
+    /** The Moments album [id] named [name], made if it isn't there; a name it has already writes nothing. */
+    suspend fun name(id: Uuid, name: String) {
+        check(kind == AlbumKind.Moments) { "only a Moments album's id is given, its chat's" }
+        val existing = record.header(id)?.takeIf { it.fileState == FileState.Active }
+        if (existing?.album()?.name == albumName(name)) return
+        write(id, name, create = true)
+    }
+
+    /** The albums this device holds, by id, with their names. */
+    suspend fun names(): Map<Uuid, String> = store.albumRecords(kind).mapNotNull { it.album() }.associate { it.id to it.name }
 
     override suspend fun delete(id: Uuid) {
         check(kind == AlbumKind.Album) { "only the user's own albums are deleted" }
@@ -179,23 +190,6 @@ suspend fun PhotobaseRecord.ensurePhoneFolder(id: Uuid, name: String) {
     if (header(id)?.fileState == FileState.Active) return
     write(id, PhotobaseProtocol.PhoneFolderFileType) { albumContent(name) }
 }
-
-/**
- * The Moments album [id] named [name]; a name it has already writes nothing. Without [create], one that isn't there
- * stays gone.
- */
-suspend fun PhotobaseRecord.nameMomentsAlbum(id: Uuid, name: String, create: Boolean) {
-    val existing = header(id)?.takeIf { it.fileState == FileState.Active }
-    if (existing == null && !create) return
-    if (existing != null && parseRecord<AlbumContent>(existing.fileMetadata.appData.content, "album $id")?.name == albumName(name)) return
-    write(id, PhotobaseProtocol.MomentsAlbumFileType, create) { albumContent(name) }
-}
-
-/** The Moments albums the device holds, by id, with their names. */
-suspend fun PhotoGalleryStore.momentAlbumNames(): Map<Uuid, String> = albumRecords(AlbumKind.Moments).mapNotNull { file ->
-    val id = file.fileMetadata.appData.uniqueId ?: return@mapNotNull null
-    parseRecord<AlbumContent>(file.fileMetadata.appData.content, "album $id")?.let { id to it.name }
-}.toMap()
 
 private fun albumName(name: String) = name.trim().truncateToCodePoints(MAX_NAME)
 

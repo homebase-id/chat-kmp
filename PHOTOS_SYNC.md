@@ -283,8 +283,8 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
 A moment in a chat (ADDING_TYPED_MESSAGE_KIND.md, "Moment") is copied into the Photos library of each
 member who has Photos set up, so it stays theirs whatever happens to the chat.
 
-- **When.** `MomentPhotoCopyService` (homebase-chat) hears the chat drive: a batch that arrives, a sync
-  round that ends, an own send that completes, and the app's start. Each time it looks at the moment
+- **When.** `MomentPhotoCopyService` (homebase-chat) hears the chat drive: a batch that arrives, an own
+  moment's send that completes, and the app's start. Each time it looks at the moment
   messages, shared or marked, that it hasn't handled yet. It copies only while the Moments in chat
   developer flag is on and Photos is set up and unlocked on this device.
 - **No backfill.** When a device first finds Photos set up it notes the time; moments the server
@@ -293,7 +293,8 @@ member who has Photos set up, so it stays theirs whatever happens to the chat.
   on the conversation file (`ConversationMomentsNotCopiedTag`), so it follows the user to their other
   devices. A moment that arrives while it's off is handled without a copy and isn't copied when it's
   turned back on.
-- **Once per item.** A local table (`MomentPhotoCopy`) records each moment and payload handled, so a
+- **Once per item.** The chat media auto-save's local table (`AutoSavedMedia`) also records each moment and
+  payload handled, its payload key prefixed, so a
   re-sync, an edit or a reaction doesn't copy it again. An item that fails (offline, the drive locked) isn't
   recorded and is tried again on the next trigger. Two devices copying the same item land one copy: the
   server keeps one file per `uniqueId`.
@@ -317,8 +318,8 @@ member who has Photos set up, so it stays theirs whatever happens to the chat.
 | An older app sent it without a source hash | Only the received bytes are checked; the copy is still made |
 
 The source hash is kept beside the copy, in `PhotoContent.sourceHash`; a copy found by its received bytes
-keeps what it had. Tags go on through the Outbox (`TagFileOutboxRequest`, one row per photo and tag), after
-the copy's own upload, whatever else the photo's local data holds.
+keeps what it had. Tags go on through the Outbox (`TagUntouchedFileOutboxRequest` with `onlyIfUntouched` off, one row
+per photo and tag), after the copy's own upload, whatever else the photo's local data holds.
 
 **Albums.**
 

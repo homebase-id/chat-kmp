@@ -16,6 +16,8 @@ import id.homebase.chat.services.livelocation.LiveLocationReceiveStore
 import id.homebase.chat.services.livelocation.LiveLocationShareService
 import id.homebase.chat.services.livelocation.conversationLiveSharePinUntilMs
 import id.homebase.core.settings.DeveloperPreferences
+import id.homebase.chat.moments.followCopyMomentsShown
+import id.homebase.chat.moments.setCopyMoments
 import id.homebase.core.ui.navigation.Route
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -52,28 +54,15 @@ class ConversationSettingsViewModel(
         loadData()
         loadOverview()
         observeLiveShare()
-        viewModelScope.launch {
-            developerPreferences.momentsInChatEnabled.collect { shown -> _uiState.update { it.copy(showsMomentCopy = shown) } }
-        }
+        followCopyMomentsShown(developerPreferences) { shown -> _uiState.update { it.copy(showsMomentCopy = shown) } }
     }
 
 
     fun onUiAction(action: ConversationSettingsUiAction) {
         when (action) {
             is ConversationSettingsUiAction.BackClicked -> _uiState.update { it.copy(uiEvent = ConversationSettingsUiEvent.Back)}
-            is ConversationSettingsUiAction.SetCopyMoments -> setCopyMoments(action.on)
-        }
-    }
-
-    private fun setCopyMoments(on: Boolean) {
-        val conversation = _uiState.value.conversation ?: return
-        _uiState.update { it.copy(conversation = conversation.copy(copiesMomentsToPhotos = on)) }
-        viewModelScope.launch {
-            try {
-                conversationService.setCopiesMomentsToPhotos(conversation.id, on)
-            } catch (e: Exception) {
-                Logger.e("Failed to save the moment copy setting", e)
-                _uiState.update { it.copy(conversation = it.conversation?.copy(copiesMomentsToPhotos = !on)) }
+            is ConversationSettingsUiAction.SetCopyMoments -> setCopyMoments(conversationService, _uiState.value.conversation, action.on) { shown ->
+                _uiState.update { it.copy(conversation = it.conversation?.copy(copiesMomentsToPhotos = shown)) }
             }
         }
     }

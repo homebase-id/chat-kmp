@@ -10,8 +10,9 @@ import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.drives.files.DriveFileProvider
+import id.homebase.api.client.drives.files.FileVersionTag
 import id.homebase.api.client.drives.files.DriveOutboxUploader
-import id.homebase.api.client.drives.upload.TagFileOutboxRequest
+import id.homebase.api.client.drives.upload.TagUntouchedFileOutboxRequest
 import id.homebase.api.client.drives.upload.UploadFileMetadata
 import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.eventbus.EventBus
@@ -30,6 +31,11 @@ import id.homebase.chat.moments.MomentCopyItem
 import id.homebase.chat.moments.MomentCopyOutcome
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.photobase.PhotobaseRecord
+import id.homebase.photobase.gallery.AlbumKind
+import id.homebase.photobase.gallery.PhotoAlbums
+import id.homebase.photobase.gallery.PhotoGalleryStore
+import id.homebase.photobase.gallery.PhotoMoveServer
+import id.homebase.photobase.gallery.PhotoMover
 import id.homebase.photobase.gallery.galleryTestFile
 import id.homebase.upload.PayloadBundleEncryptionService
 import id.homebase.upload.PayloadCacheSeeder
@@ -44,10 +50,12 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -114,8 +122,16 @@ class MomentCopiesTest {
             setUp = flowOf(true),
             ready = { true },
             dedupe = { ids -> OnServer(ids.filterTo(mutableSetOf()) { it in photos }, ids.filterTo(mutableSetOf()) { it in deletedForGood }) },
-            record = record,
-            localAlbums = { emptyMap() },
+            albums = PhotoAlbums(
+                store = PhotoGalleryStore(db, { Uuid.random() }),
+                record = record,
+                mover = PhotoMover(NoMoves, filesOf = { emptyList() }, binned = { emptyList() }, sync = {}),
+                taggedOnServer = { emptyList() },
+                changes = emptyFlow(),
+                scope = this,
+                sync = {},
+                kind = AlbumKind.Moments,
+            ),
             outboxSync = outbox,
             uploadService = service,
             scope = this,
@@ -139,8 +155,10 @@ class MomentCopiesTest {
         db.outbox.selectUntriedByDriveAndType(PhotobaseProtocol.DriveAlias, DriveOutboxUploader.UploadNewFile).map { OutboxSerializer.decode<UploadFileRequest>(it) }
 
     private suspend fun tags(): Set<Pair<Uuid, Uuid>> =
-        db.outbox.selectUntriedByDriveAndType(PhotobaseProtocol.DriveAlias, DriveOutboxUploader.TagFile)
-            .map { OutboxSerializer.decode<TagFileOutboxRequest>(it) }.mapTo(mutableSetOf()) { it.uniqueId to it.tag }
+        db.outbox.selectUntriedByDriveAndType(PhotobaseProtocol.DriveAlias, DriveOutboxUploader.TagUntouchedFile)
+            .map { OutboxSerializer.decode<TagUntouchedFileOutboxRequest>(it) }
+            .onEach { assertFalse(it.onlyIfUntouched, "beside whatever the photo's local data holds") }
+            .mapTo(mutableSetOf()) { it.uniqueId to it.tags.single() }
 
     private suspend fun UploadFileRequest.photoContent(): PhotoContent =
         OdinSystemSerializer.deserialize<PhotoContent>(metadata.readable(keyHeader))
@@ -269,6 +287,16 @@ class MomentCopiesTest {
 
         assertEquals("Summer Holiday Japan 26", albumName(group))
         assertNull(records[gone])
+    }
+
+    private object NoMoves : PhotoMoveServer {
+        override suspend fun setArchivalStatus(status: ArchivalStatus, files: List<FileVersionTag>) = error("no moves")
+
+        override suspend fun softDelete(files: List<FileVersionTag>) = error("no deletes")
+
+        override suspend fun setLocalTag(tag: Uuid, on: Boolean, fileIds: List<Uuid>) = error("tags go through the Outbox")
+
+        override suspend fun header(fileId: Uuid): HomebaseFile? = null
     }
 
     private object NothingSent : OutboxUploader {

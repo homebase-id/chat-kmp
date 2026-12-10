@@ -18,7 +18,6 @@ import id.homebase.api.client.notifications.SchedulePushNotificationRequest
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
 import id.homebase.api.client.drives.upload.UpdateLocalAppdataContentOutboxRequest
 import id.homebase.api.client.drives.upload.UpdateLocalMetadataTagsOutboxRequest
-import id.homebase.api.client.drives.upload.TagFileOutboxRequest
 import id.homebase.api.client.drives.upload.TagUntouchedFileOutboxRequest
 import id.homebase.api.client.drives.upload.hlsScratchDir
 import id.homebase.api.client.drives.upload.UploadFileRequest
@@ -78,7 +77,6 @@ private fun uploadTypeName(t: Long): String = when (t) {
     DriveOutboxUploader.SetReactions -> "SetReactions"
     DriveOutboxUploader.TransformKeyHeaders -> "TransformKeyHeaders"
     DriveOutboxUploader.TagUntouchedFile -> "TagUntouchedFile"
-    DriveOutboxUploader.TagFile -> "TagFile"
     else -> "Unknown"
 }
 
@@ -784,7 +782,7 @@ class OutboxSync(
          *  Shown in Message Info as "Attempt N of MAX_ATTEMPTS". */
         public const val MAX_ATTEMPTS: Int = 20
 
-        private val SILENT_UPLOAD_TYPES = setOf(DriveOutboxUploader.TransformKeyHeaders, DriveOutboxUploader.TagUntouchedFile, DriveOutboxUploader.TagFile)
+        private val SILENT_UPLOAD_TYPES = setOf(DriveOutboxUploader.TransformKeyHeaders, DriveOutboxUploader.TagUntouchedFile)
 
         // When a 507 carries no Retry-After; the server sends an hour
         private const val STORAGE_FULL_RETRY_SECONDS = 3600L
@@ -802,15 +800,10 @@ class OutboxSync(
 
         private const val TAG_UNTOUCHED_FILE_MASK = 0x544147554E544348L
 
-        internal fun tagUntouchedFileKey(uniqueId: Uuid): Uuid = uniqueId.toLongs { msb, lsb ->
-            Uuid.fromLongs(msb, lsb xor TAG_UNTOUCHED_FILE_MASK)
-        }
-
-        private const val TAG_FILE_MASK = 0x54414746494C4521L
-
-        internal fun tagFileKey(uniqueId: Uuid, tag: Uuid): Uuid = uniqueId.toLongs { msb, lsb ->
-            tag.toLongs { tagMsb, tagLsb -> Uuid.fromLongs(msb xor tagMsb, lsb xor tagLsb xor TAG_FILE_MASK) }
-        }
+        internal fun tagUntouchedFileKey(uniqueId: Uuid, tags: List<Uuid>): Uuid =
+            tags.fold(uniqueId.toLongs { msb, lsb -> Uuid.fromLongs(msb, lsb xor TAG_UNTOUCHED_FILE_MASK) }) { key, tag ->
+                key.toLongs { msb, lsb -> tag.toLongs { tagMsb, tagLsb -> Uuid.fromLongs(msb xor tagMsb, lsb xor tagLsb) } }
+            }
     }
 
     // Checkout stamps of rows currently held by a LIVE upload worker in THIS
@@ -1088,24 +1081,11 @@ class OutboxSync(
         return kickIfEnqueued(result, sendNow)
     }
 
-    /** Waits on the file's own row; one per file and tag, so queued again it's AlreadyQueued. */
-    public suspend fun tryEnqueue(request: TagFileOutboxRequest, priority: Long, sendNow: Boolean): EnqueueResult = kickIfEnqueued(
-        tryEnqueue(
-            driveId = request.driveId,
-            uniqueId = tagFileKey(request.uniqueId, request.tag),
-            dependencyUniqueId = request.uniqueId,
-            priority = priority,
-            uploadType = DriveOutboxUploader.TagFile,
-            json = OutboxSerializer.serialize(request)
-        ),
-        sendNow,
-    )
-
-    /** Waits on the file's own row; one per file, so queued again it's AlreadyQueued. */
+    /** Waits on the file's own row; one per file and tags, so queued again it's AlreadyQueued. */
     public suspend fun tryEnqueue(request: TagUntouchedFileOutboxRequest, priority: Long, sendNow: Boolean): EnqueueResult = kickIfEnqueued(
         tryEnqueue(
             driveId = request.driveId,
-            uniqueId = tagUntouchedFileKey(request.uniqueId),
+            uniqueId = tagUntouchedFileKey(request.uniqueId, request.tags),
             dependencyUniqueId = request.uniqueId,
             priority = priority,
             uploadType = DriveOutboxUploader.TagUntouchedFile,

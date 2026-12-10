@@ -27,7 +27,6 @@ import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsSectionHeader
 import id.homebase.core.widget.SettingsTopBar
-import id.homebase.photobase.gallery.PhotoAlbum
 import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.resources.MR
 import id.homebase.resources.photobase_album_new
@@ -41,7 +40,6 @@ import id.homebase.resources.photobase_phone_folders_title
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
-import kotlin.uuid.Uuid
 
 /** One album per chat whose moments were copied into Photos. */
 @Composable
@@ -50,7 +48,7 @@ fun MomentAlbumsScreen(viewModel: PhotoLibraryViewModel, onOpen: (PhotoGallery) 
     Scaffold(topBar = { SettingsTopBar(stringResource(MR.string.photobase_moments_title), onBack) }) { innerPadding ->
         LazyVerticalGrid(columns = GridCells.Adaptive(160.dp), modifier = Modifier.padding(innerPadding)) {
             items(albums.orEmpty(), key = { it.id.toString() }) { album ->
-                AlbumCard(album, onOpen = { onOpen(PhotoGallery.MomentsAlbum(album.id)) }, modifier = Modifier.padding(8.dp))
+                AlbumCard(album.name, album.cover, photosCounted(album.photos), onOpen = { onOpen(PhotoGallery.MomentsAlbum(album.id)) }, modifier = Modifier.padding(8.dp))
             }
         }
     }
@@ -94,10 +92,11 @@ fun PhotoLibraryScreen(viewModel: PhotoLibraryViewModel, onOpen: (PhotoGallery) 
             momentAlbums?.takeIf { it.isNotEmpty() }?.let { chats ->
                 item(key = "moments") {
                     AlbumCard(
-                        PhotoAlbum(Uuid.NIL, stringResource(MR.string.photobase_moments_title), cover = chats.mapNotNull { it.cover }.maxByOrNull { it.capturedAtMs }),
+                        name = stringResource(MR.string.photobase_moments_title),
+                        cover = chats.mapNotNull { it.cover }.maxByOrNull { it.capturedAtMs },
+                        counted = pluralStringResource(MR.plurals.photobase_moments_chats, chats.size, chats.size),
                         onOpen = onOpenMoments,
                         modifier = Modifier.padding(8.dp),
-                        counted = pluralStringResource(MR.plurals.photobase_moments_chats, chats.size, chats.size),
                     )
                 }
             }
@@ -111,7 +110,7 @@ fun PhotoLibraryScreen(viewModel: PhotoLibraryViewModel, onOpen: (PhotoGallery) 
                 }
             }
             items(albums.orEmpty(), key = { it.id.toString() }) { album ->
-                AlbumCard(album, onOpen = { onOpen(PhotoGallery.Album(album.id)) }, modifier = Modifier.padding(8.dp))
+                AlbumCard(album.name, album.cover, photosCounted(album.photos), onOpen = { onOpen(PhotoGallery.Album(album.id)) }, modifier = Modifier.padding(8.dp))
             }
             if (!phoneFolders.isNullOrEmpty()) {
                 item(key = "phone", span = { GridItemSpan(maxLineSpan) }) {
@@ -120,7 +119,7 @@ fun PhotoLibraryScreen(viewModel: PhotoLibraryViewModel, onOpen: (PhotoGallery) 
             }
             items(phoneFolders.orEmpty(), key = { PhotoGallery.PhoneFolder(it.id).key }) { folder ->
                 val name = folder.name.ifBlank { stringResource(MR.string.photobase_phone_folders_title) }
-                AlbumCard(folder.copy(name = name), onOpen = { onOpen(PhotoGallery.PhoneFolder(folder.id)) }, modifier = Modifier.padding(8.dp))
+                AlbumCard(name, folder.cover, photosCounted(folder.photos), onOpen = { onOpen(PhotoGallery.PhoneFolder(folder.id)) }, modifier = Modifier.padding(8.dp))
             }
         }
     }

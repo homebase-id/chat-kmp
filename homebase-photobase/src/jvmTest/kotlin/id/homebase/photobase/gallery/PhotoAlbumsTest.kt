@@ -131,14 +131,16 @@ class PhotoAlbumsTest {
             mine,
         )
 
-        val shown = albums(AlbumKind.Moments).albums.filterNotNull().first()
+        val moments = albums(AlbumKind.Moments)
+        val shown = moments.albums.filterNotNull().first()
 
         assertEquals(listOf(PhotoAlbum(anna, "Anna", photos = 1, cover = mine.toGalleryItem()), PhotoAlbum(japan, "Summer Holiday Japan 26", photos = 2, cover = copy.toGalleryItem())), shown)
-        assertEquals(mapOf(japan to "Summer Holiday Japan 26", anna to "Anna"), store.momentAlbumNames())
+        assertEquals(mapOf(japan to "Summer Holiday Japan 26", anna to "Anna"), moments.names())
         assertTrue(PhotoGallery.MomentsAlbum(japan).holds(copy))
         assertTrue(!PhotoGallery.Library.holds(copy), "a copy from chat stays out of the timeline")
         assertEquals(PhotoGallery.MomentsAlbum(japan), PhotoGallery.ofKey(PhotoGallery.MomentsAlbum(japan).key))
-        assertFailsWith<IllegalStateException> { albums(AlbumKind.Moments).rename(japan, "Mine now") }
+        assertFailsWith<IllegalStateException>("its chat's id, not a new one") { moments.create("Mine") }
+        assertFailsWith<IllegalStateException>("its chat names it") { moments.delete(japan) }
     }
 
     @Test
