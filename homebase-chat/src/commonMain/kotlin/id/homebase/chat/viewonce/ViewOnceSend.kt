@@ -69,6 +69,7 @@ suspend fun ChatMessageSenderService.sendAttachmentsMessage(
         attachments = attachments,
         fileOperationsProvider = fileOperationsProvider,
         quality = quality,
+        sourceHashes = true,
         payloadKeyFactory = { index, _ -> "${ChatProtocol.PAYLOAD_KEY_MESSAGE_WEB}$index" },
     )
     if (replyTo != null) {

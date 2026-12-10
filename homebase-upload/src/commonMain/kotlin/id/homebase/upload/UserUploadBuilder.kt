@@ -9,7 +9,10 @@ import id.homebase.api.client.drives.files.DescriptorContent
 import id.homebase.api.client.drives.files.DescriptorContentSeal
 import id.homebase.api.client.drives.files.DescriptorContentV1
 import id.homebase.api.client.drives.files.PayloadFile
+import id.homebase.api.crypto.PhotoUniqueId
+import id.homebase.api.crypto.blake3Digest
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.file.withResolvedFile
 import id.homebase.api.image.ImageSize
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.util.codePointCount
@@ -18,6 +21,7 @@ import id.homebase.api.util.truncateToCodePoints
 import id.homebase.api.video.VideoCompressionService
 import id.homebase.api.video.VideoQuality
 import id.homebase.api.video.toVideoQuality
+import kotlin.uuid.Uuid
 
 
 enum class MetadataPolicy { KEEP, STRIP }
@@ -56,6 +60,8 @@ data class UploadOptions(
     val videoQuality: VideoQuality = quality.toVideoQuality(),
     /** A video goes untouched, with a [videoQuality] copy to play (UPLOADS.md section 3.6). Only Photos, at Original. */
     val originalVideo: Boolean = false,
+    /** Each image's and video's [PayloadBundle.sourceHashes] (UPLOADS.md section 3.8). */
+    val sourceHashes: Boolean = false,
 )
 
 /** Renders a PDF's first page, [width] px wide, for its thumbnails; the renderer lives above this module. */
@@ -67,7 +73,12 @@ typealias PdfPageRenderer = suspend (path: String, width: Int) -> ByteArray?
  */
 object UserUploadBuilder {
 
-    private class Built(val payload: PayloadFile, val thumbs: ThumbnailResult?, val playableCopy: PayloadFile? = null)
+    private class Built(
+        val payload: PayloadFile,
+        val thumbs: ThumbnailResult?,
+        val playableCopy: PayloadFile? = null,
+        val sourceHash: Uuid? = null,
+    )
 
     /** An app's own data on a payload: the first of [tries] that fits; null when none does, and the receiver shows a plain link or pin. */
     fun appDescriptor(vararg tries: String, currentFormat: Boolean = DescriptorContentV1.WRITE): String? =
@@ -90,6 +101,7 @@ object UserUploadBuilder {
             payloads = built.flatMap { listOfNotNull(it.payload.copy(previewThumbnail = it.thumbs?.preview), it.playableCopy) },
             thumbnails = built.flatMap { it.thumbs?.thumbnails.orEmpty() },
             previewThumbs = built.mapNotNull { it.thumbs?.preview },
+            sourceHashes = built.mapNotNull { b -> b.sourceHash?.let { b.payload.key to it } }.toMap(),
         )
     }
 
@@ -181,6 +193,7 @@ object UserUploadBuilder {
                             stripMetadata = payload.stripMetadata || source.photoClip,
                         )
                     },
+                    sourceHash = if (options.sourceHashes && isVideo) sourceHash(source.path, fileOps) else null,
                 )
             }
         }
@@ -194,6 +207,7 @@ object UserUploadBuilder {
         options: UploadOptions,
         fileOps: FileOperationsProvider,
     ): Built {
+        val sourceHash = if (options.sourceHashes && !source.sticker) sourceHash(source.path, fileOps) else null
         val thumbs = UploadImages.generate(source.path, key, fileOps, options.quality, forceSticker = source.sticker)
         val finalPath = UploadImages.finalImagePath(thumbs, fileOps, keepMetadataFrom = source.path.takeIf { options.metadata == MetadataPolicy.KEEP })
         // A library image skipped the read up front: the decode names its type, and only a failed decode needs the header.
@@ -246,8 +260,15 @@ object UserUploadBuilder {
                 stripMetadata = options.metadata == MetadataPolicy.STRIP,
             ),
             thumbs,
+            sourceHash = sourceHash,
         )
     }
+
+    // A Photos asset is read through its original resource: a whole-asset read can't fetch a video.
+    private suspend fun sourceHash(path: String, fileOps: FileOperationsProvider): Uuid =
+        fileOps.withResolvedFile(path, resolve = fileOps.isPhotoLibraryAsset(path)) {
+            PhotoUniqueId.fromContentDigests(listOf(fileOps.blake3Digest(it)))
+        }
 
     // A file's app content is plain text (a note's preview), so it is cut a character at a time until it fits once sealed.
     private fun DescriptorContentV1.withFittingAppContent(text: String?): DescriptorContentV1 {

@@ -104,7 +104,8 @@ class ChatMessageSenderService(
             replyId = null,
             replyPreview = null,
             message = JsonPrimitive(messageText),
-            deliveryStatus = ChatDeliveryStatus.Sent.value
+            deliveryStatus = ChatDeliveryStatus.Sent.value,
+            sourceHashes = payloadBundle.sourceHashesOrNull(),
         )
 
         val built = buildMessageContentAndBundle(
@@ -139,7 +140,8 @@ class ChatMessageSenderService(
         val messageData = MessageAppData(
             replyPreview = replyTo,
             message = JsonPrimitive(messageText),
-            deliveryStatus = ChatDeliveryStatus.Sent.value
+            deliveryStatus = ChatDeliveryStatus.Sent.value,
+            sourceHashes = payloadBundle.sourceHashesOrNull(),
         )
 
         val built = buildMessageContentAndBundle(
@@ -1005,3 +1007,4 @@ class ChatMessageSenderService(
 
 }
 
+private fun PayloadBundle?.sourceHashesOrNull() = this?.sourceHashes?.ifEmpty { null }

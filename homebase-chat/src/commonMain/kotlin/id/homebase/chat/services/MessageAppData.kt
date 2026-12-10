@@ -3,6 +3,7 @@ package id.homebase.chat.services
 import id.homebase.api.client.drives.files.RichText
 import id.homebase.api.client.drives.files.richTextToMarkdown
 import id.homebase.api.serialization.OdinSystemSerializer
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonArray
@@ -32,7 +33,10 @@ data class MessageAppData(
      *  from the older homebase apps (web and react-native)
      * When the version == 1, the message field's content is mark down
      */
-    val version: Int? = null
+    val version: Int? = null,
+
+    /** Payload key → source hash of each photo and video (UPLOADS.md section 3.8); null when there are none. */
+    @SerialName("sh") val sourceHashes: Map<String, Uuid>? = null,
 ) {
 
     fun getMessage(): String {
