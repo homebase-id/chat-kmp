@@ -99,7 +99,6 @@ import androidx.graphics.shapes.Morph
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.widget.MorphShape
-import id.homebase.core.widget.adaptiveSheetIsWide
 import id.homebase.core.widget.connectedButtonShapes
 import id.homebase.resources.MR
 import id.homebase.resources.profile_card_block_chat
@@ -220,9 +219,9 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableRow
 
-internal val CHIP_HEIGHT = 40.dp
-// Past this text scale, controls stop growing and labels get their own line.
-internal const val LARGE_TEXT_SCALE = 1.3f
+private val CHIP_HEIGHT = 40.dp
+// Past this text scale, chips stop growing.
+private const val LARGE_TEXT_SCALE = 1.3f
 private val SWATCH_SIZE = 40.dp
 private val SWATCH_TARGET = 52.dp
 private val INK_DOT_SIZE = 14.dp
@@ -273,8 +272,8 @@ internal fun CardOptionsPanel(
     var picked by rememberSaveable { mutableStateOf(categories.first().key) }
     val current = categories.firstOrNull { it.key == picked } ?: categories.first()
     var pickingColours by rememberSaveable(design) { mutableStateOf(false) }
-    // Wider than a phone, a dialog would cover the card being coloured.
-    val pickInPanel = adaptiveSheetIsWide()
+    // Beside the card, a dialog would cover the card being coloured.
+    val pickInPanel = wide
     if (pickingColours && !pickInPanel) CardColourSheet(design, overrides, enabled, onCustomColours, onDismiss = { pickingColours = false })
     val pick = { category: CardCategory ->
         picked = category.key
@@ -335,13 +334,8 @@ internal fun CardOptionsPanel(
                             }
                         }
                         CardCategory.BACKGROUND -> BackgroundSections(design, overrides, enabled, images, { onOption(CardOption.BACKGROUND, it) }, onBackdrop)
-                        CardCategory.BUTTONS -> for (option in shown.options.sortedBy { BUTTON_SECTIONS.indexOf(it) }) {
-                            if (option in options && (option == CardOption.BLOCK_STYLE || option == CardOption.SOCIALS_STYLE || showsButtons(design, overrides))) {
-                                OptionSection(option, design, overrides, enabled, orderable, onOption, onBlockOrder)
-                            }
-                        }
-                        else -> for (option in HEADER_SECTIONS + FONT_SECTIONS) {
-                            if (option in shown.options && option in options && overrides.showsRow(option, coverAvailable)) {
+                        else -> for (option in shown.options) {
+                            if (option in options && overrides.showsRow(design, option, coverAvailable)) {
                                 OptionSection(option, design, overrides, enabled, orderable, onOption, onBlockOrder)
                             }
                         }
@@ -366,11 +360,6 @@ internal fun CardOptionsPanel(
         }
     }
 }
-
-private val BUTTON_SECTIONS = listOf(CardOption.BLOCK_STYLE, CardOption.BUTTON_FILL, CardOption.BUTTON_CORNERS, CardOption.BUTTON_SHADOW, CardOption.SOCIALS_STYLE)
-// The header rows first, as the card draws them.
-private val HEADER_SECTIONS = listOf(CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE, CardOption.PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE)
-private val FONT_SECTIONS = listOf(CardOption.DISPLAY_FONT, CardOption.TEXT_FONT)
 
 @Composable
 private fun OptionSection(
@@ -422,7 +411,6 @@ private fun OptionControl(
     val ink = Color(hexToArgb(colours.ink!!))
     val accent = Color(cardAccentArgb(design, overrides))
     when (option) {
-        // Colours are the presets in the Colours pane; backgrounds and accents have panes of their own.
         CardOption.COLOURS, CardOption.BACKGROUND, CardOption.ACCENT -> Unit
         CardOption.BLOCK_ORDER -> BlockOrderRow(overrides.blockOrder().filter { it in orderable }, enabled, chipHeight) {
             onBlockOrder(overrides.withShownBlockOrder(orderable, it).blockOrder())
@@ -574,9 +562,6 @@ private fun DrawScope.drawHeaderLayout(layout: String, color: Color) {
     drawRoundRect(color, size = size, cornerRadius = corner, style = Stroke(1.5.dp.toPx()))
 }
 
-private fun showsButtons(design: String, overrides: CardOverrides): Boolean =
-    CardDesignSpecs.selectedValue(design, CardOption.BLOCK_STYLE, overrides.valueOf(CardOption.BLOCK_STYLE)) in CardDesignSpecs.BUTTON_PRESENTATIONS
-
 // Quiet at rest and a tonal pill when picked, so the picked tool never outweighs the step's own action.
 @Composable
 internal fun quietToggleColors() = FilledTonalToggleButtonDefaults.colors(
@@ -724,16 +709,17 @@ private fun BackgroundSections(
 @Composable
 private fun PatternPreview(id: String, ground: Color, ink: Color, strength: String?) {
     Canvas(Modifier.fillMaxSize()) {
-        drawRect(ground)
-        when (id) {
-            CardBackgrounds.NONE -> drawLine(ink.copy(alpha = 0.5f), Offset(size.width * 0.2f, size.height * 0.8f), Offset(size.width * 0.8f, size.height * 0.2f), strokeWidth = 2.dp.toPx())
-            else -> backgroundPattern(id, ink.copy(alpha = PATTERN_PREVIEW_ALPHA[strength] ?: 0.22f))
+        if (id == CardBackgrounds.NONE) {
+            drawRect(ground)
+            drawLine(ink.copy(alpha = 0.5f), Offset(size.width * 0.2f, size.height * 0.8f), Offset(size.width * 0.8f, size.height * 0.2f), strokeWidth = 2.dp.toPx())
+        } else {
+            drawPatternPreview(id, ground, ink, strength)
         }
     }
 }
 
 @Composable
-private fun BackdropPreview(kind: String, backdrop: CardBackdrop, images: Map<String, HomebaseImageData>) {
+internal fun BackdropPreview(kind: String, backdrop: CardBackdrop, images: Map<String, HomebaseImageData>) {
     val image = backdrop.source?.let { images[it] }
     val wallpaper = wallpaperOf(backdrop.id)
     if (kind == CardBackgrounds.WALLPAPER && wallpaper != null) {
@@ -1008,7 +994,6 @@ private fun Modifier.revealWhenSelected(selected: Boolean): Modifier {
 @Composable
 internal fun ScrollableChoiceRow(
     modifier: Modifier = Modifier,
-    contentPadding: Dp = 0.dp,
     horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
     verticalAlignment: Alignment.Vertical = Alignment.Top,
     content: @Composable RowScope.() -> Unit,
@@ -1019,7 +1004,6 @@ internal fun ScrollableChoiceRow(
             .fadingEdges(scroll)
             .wheelScrollsRow(scroll)
             .horizontalScroll(scroll)
-            .padding(horizontal = contentPadding)
             .selectableGroup(),
         horizontalArrangement = horizontalArrangement,
         verticalAlignment = verticalAlignment,
@@ -1059,10 +1043,12 @@ private fun List<String>.swap(a: Int, b: Int): List<String> {
     return moved
 }
 
-// A hero draws no portrait to size or shape.
-private fun CardOverrides.showsRow(option: CardOption, coverAvailable: Boolean): Boolean = when (option) {
+// A hero draws no portrait to size or shape, and only buttons have a fill, corners and shadow.
+private fun CardOverrides.showsRow(design: String, option: CardOption, coverAvailable: Boolean): Boolean = when (option) {
     CardOption.HEADER_SOURCE -> header != null && (coverAvailable || header.source == CardHeaders.COVER)
     CardOption.PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE -> header?.layout != CardHeaders.HERO
+    CardOption.BUTTON_FILL, CardOption.BUTTON_CORNERS, CardOption.BUTTON_SHADOW ->
+        CardDesignSpecs.selectedValue(design, CardOption.BLOCK_STYLE, valueOf(CardOption.BLOCK_STYLE)) in CardDesignSpecs.BUTTON_PRESENTATIONS
     else -> true
 }
 

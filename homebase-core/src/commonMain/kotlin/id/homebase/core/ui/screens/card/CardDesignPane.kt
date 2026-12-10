@@ -6,7 +6,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,7 +65,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -95,10 +93,10 @@ import id.homebase.resources.profile_card_tool_design
 import id.homebase.resources.profile_card_tool_themes
 import org.jetbrains.compose.resources.Font
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 internal val CATEGORY_RAIL_WIDTH = 96.dp
+private val PHOTO_GROUND = Color(0xFF141414)
 private val TILE_SPACING = 12.dp
 private val TILE_RING = 2.dp
 private val TILE_RING_GAP = 3.dp
@@ -108,7 +106,6 @@ private val TILE_BADGE = 22.dp
 private const val DISABLED_TILE_ALPHA = 0.38f
 private const val MAX_TILE_GROWTH = 1.6f
 
-/** The editor's sections, in the order the rail and the tabs list them; the key names each one's test tag. */
 internal enum class CardCategory(val key: String, val icon: ImageVector, val label: StringResource, val options: Set<CardOption>) {
     LAYOUT("design", Icons.Outlined.Dashboard, MR.string.profile_card_tool_design, setOf(CardOption.BLOCK_ORDER)),
     THEMES("themes", Icons.Outlined.AutoAwesome, MR.string.profile_card_tool_themes, emptySet()),
@@ -193,7 +190,6 @@ private fun CategoryLabel(text: String) {
     Text(text = text, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
 }
 
-/** A titled group of controls in the pane. */
 @Composable
 internal fun PaneSection(title: String?, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -209,7 +205,7 @@ internal fun PaneSection(title: String?, modifier: Modifier = Modifier, content:
     }
 }
 
-/** Equal tiles, as many to a row as fit at [minTileWidth]; a short last row keeps the tiles' width. Large text widens them, so no name is cut. */
+// Large text widens the tiles, so no name is cut.
 @Composable
 internal fun TileGrid(count: Int, minTileWidth: Dp, modifier: Modifier = Modifier, spacing: Dp = TILE_SPACING, tile: @Composable (index: Int, Modifier) -> Unit) {
     val floor = minTileWidth * LocalDensity.current.fontScale.coerceIn(1f, MAX_TILE_GROWTH)
@@ -314,33 +310,24 @@ internal fun cardFontFamily(font: String?): FontFamily? {
     return remember(loaded) { FontFamily(loaded) }
 }
 
-/** A theme as a small card: its ground, photo, name and three buttons in the theme's own fill, corners and shadow. */
+// The card's own ground under a sketch of the card: its photo, name and three buttons in the theme's fill, corners and shadow.
 @Composable
 internal fun BoxScope.ThemePreview(theme: CardTheme) {
     val overrides = theme.overrides
     val colours = overrides.pickedColours(theme.design)
-    val ground = Color(hexToArgb(colours.ground!!))
-    val ink = Color(hexToArgb(colours.ink!!))
-    val surface = Color(hexToArgb(colours.surface!!))
-    val surfaceInk = Color(hexToArgb(colours.surfaceInk!!))
-    val accent = Color(cardAccentArgb(theme.design, overrides))
+    // A photo backdrop draws under its own dark palette (odin-js overrides.ts PHOTO_PALETTE).
+    val photo = overrides.background == CardBackgrounds.PHOTO
+    val ground = if (photo) PHOTO_GROUND else Color(hexToArgb(colours.ground!!))
+    val ink = if (photo) Color.White else Color(hexToArgb(colours.ink!!))
     val backdrop = overrides.backdrop
     val wallpaper = wallpaperOf(backdrop?.id)?.takeIf { overrides.background == CardBackgrounds.WALLPAPER }
-    if (wallpaper != null) {
-        Image(painterResource(wallpaper.thumbnail), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Box(Modifier.fillMaxSize().background(wallpaper.veil.copy(alpha = PHOTO_DIM.getValue(wallpaper.shownDim(backdrop?.dim)))))
-    }
-    val shownInk = wallpaper?.ink ?: ink
+    if (wallpaper != null) BackdropPreview(CardBackgrounds.WALLPAPER, backdrop!!, emptyMap())
     val drawGround: DrawScope.() -> Unit = {
         when {
             wallpaper != null -> Unit
             overrides.background == CardBackgrounds.GRADIENT && backdrop?.from != null && backdrop.to != null ->
                 drawGradient(Color(hexToArgb(backdrop.from)), Color(hexToArgb(backdrop.to)), backdrop.direction ?: CardBackgrounds.DEFAULT_DIRECTION)
-            else -> {
-                drawRect(ground)
-                val pattern = overrides.background
-                if (CardBackgrounds.isPattern(pattern)) backgroundPattern(pattern!!, ink.copy(alpha = PATTERN_PREVIEW_ALPHA[backdrop?.strength] ?: 0.22f))
-            }
+            else -> drawPatternPreview(overrides.background, ground, ink, backdrop?.strength)
         }
     }
     if (theme.design != CardDesign.LINKS) {
@@ -357,6 +344,10 @@ internal fun BoxScope.ThemePreview(theme: CardTheme) {
         )
         return
     }
+    val surface = Color(hexToArgb(colours.surface!!))
+    val surfaceInk = Color(hexToArgb(colours.surfaceInk!!))
+    val accent = Color(cardAccentArgb(theme.design, overrides))
+    val shownInk = wallpaper?.ink ?: ink
     val buttons = overrides.buttons
     Canvas(Modifier.fillMaxSize()) {
         drawGround()

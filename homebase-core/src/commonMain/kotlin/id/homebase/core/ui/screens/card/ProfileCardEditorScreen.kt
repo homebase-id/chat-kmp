@@ -178,7 +178,7 @@ private val WIDE_PANEL_WIDTH = 440.dp
 private val ROOMY_PANEL_WIDTH = 488.dp
 private val ROOMY_LAYOUT_MIN_WIDTH = 1080.dp
 private val PREVIEW_MAX_WIDTH = 440.dp
-// From here the design editor's rail and pane sit beside the card, as a dialog would from the same width.
+// The design rail and pane sit beside the card from the width a dialog gets room.
 private val DESIGN_SPLIT_MIN_WIDTH = 600.dp
 private val PANE_WIDTH = 320.dp
 private val WIDE_PANE_WIDTH = 360.dp
@@ -663,7 +663,6 @@ internal fun ProfileCardEditorContent(
                     }
                 } else if (split) {
                     val desktopPreview = previewWidth == PreviewWidth.Desktop
-                    // The audience over its card, and the controls beside them: the content panel after the card, the design rail and pane before it.
                     Row(
                         modifier = Modifier
                             .weight(1f)
@@ -722,7 +721,7 @@ internal fun ProfileCardEditorContent(
                             },
                     ) { preview(cardWidth) }
                     panel(
-                        Modifier.widthIn(max = WIDE_SHEET_MAX_WIDTH).fillMaxWidth().then(if (uiState.isCircleReadOnly) Modifier.heightIn(max = panelHeight) else Modifier.height(panelHeight)),
+                        Modifier.widthIn(max = WIDE_SHEET_MAX_WIDTH).fillMaxWidth().heightIn(max = panelHeight),
                         cardSheetShape(),
                     )
                 }
@@ -1035,7 +1034,7 @@ private fun EditorPanel(
             onShuffle = onShuffle,
             hasPhoto = CardBackgrounds.PHOTO in backdropImages,
             coverAvailable = coverAvailable,
-            hasLinks = uiState.contentItems.any { it.type == ProfileAttributeTypes.LINK && it.shown },
+            hasLinks = items.any { it.type == ProfileAttributeTypes.LINK && it.shown },
             wide = split,
             modifier = Modifier.fillMaxSize(),
         )

@@ -262,3 +262,8 @@ internal val PHOTO_DIM = mapOf("light" to 0.25f, "medium" to 0.45f, "strong" to 
 
 // The tiles draw patterns in the ink, stronger than the card's accent wash, so the steps read at tile size.
 internal val PATTERN_PREVIEW_ALPHA = mapOf("subtle" to 0.22f, "medium" to 0.42f, "bold" to 0.7f)
+
+internal fun DrawScope.drawPatternPreview(id: String?, ground: Color, ink: Color, strength: String?) {
+    drawRect(ground)
+    if (CardBackgrounds.isPattern(id)) backgroundPattern(id!!, ink.copy(alpha = PATTERN_PREVIEW_ALPHA[strength] ?: PATTERN_PREVIEW_ALPHA.getValue("subtle")))
+}

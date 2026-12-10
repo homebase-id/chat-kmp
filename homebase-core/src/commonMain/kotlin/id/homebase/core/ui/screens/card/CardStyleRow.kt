@@ -38,7 +38,6 @@ private val STYLE_BADGE_INSET = 4.dp
 private val STYLE_BADGE_PADDING = 3.dp
 private val STYLE_BADGE_ICON = 14.dp
 
-/** The design's own colours, then its schemes, as small cards; the first tile opens the owner's own colours. */
 @Composable
 internal fun CardStyleRow(
     styles: List<ResolvedCardStyle>,
@@ -50,7 +49,7 @@ internal fun CardStyleRow(
     onCustom: () -> Unit = {},
 ) {
     val matched = remember(styles, overrides) { styles.firstOrNull { it.matches(overrides) } }
-    val tiles = listOf(custom ?: customTile(overrides, design)) + styles
+    val tiles = remember(custom, styles, overrides, design) { listOf(custom ?: customTile(overrides, design)) + styles }
     val selectedId = if (custom != null) CUSTOM_STYLE_ID else matched?.id
     TileGrid(tiles.size, STYLE_TILE) { i, modifier ->
         val style = tiles[i]
@@ -100,22 +99,6 @@ internal fun CardThemeRow(
             ) { ThemePreview(theme) }
         }
     }
-}
-
-// A photo backdrop draws under its own dark palette (odin-js overrides.ts PHOTO_PALETTE); a gradient shows its first stop.
-private fun CardTheme.tile(): ResolvedCardStyle {
-    val photo = overrides.background == CardBackgrounds.PHOTO
-    val colours = overrides.pickedColours(design)
-    val gradient = overrides.backdrop?.from?.takeIf { overrides.background == CardBackgrounds.GRADIENT }
-    return ResolvedCardStyle(
-        id = id,
-        ground = if (photo) "#141414" else gradient ?: colours.ground!!,
-        ink = if (photo) "#FFFFFF" else colours.ink!!,
-        accent = overrides.valueOf(CardOption.ACCENT),
-        portrait = overrides.valueOf(CardOption.PORTRAIT_SHAPE),
-        socials = overrides.valueOf(CardOption.SOCIALS_STYLE),
-        blocks = overrides.valueOf(CardOption.BLOCK_STYLE),
-    )
 }
 
 private fun styleLabel(style: ResolvedCardStyle, design: String): StringResource = when (style.id) {
