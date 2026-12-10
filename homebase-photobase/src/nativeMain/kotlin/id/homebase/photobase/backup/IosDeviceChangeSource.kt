@@ -56,7 +56,7 @@ import kotlin.time.TimeSource
 /**
  * PHPersistentChangeToken, falling back to listing everything when the token is missing or expired.
  * A selected-album scope always lists: change history doesn't say which albums an asset is in.
- * A pass that lists assets reads the albums' members once to fill [DeviceAsset.albumIds]: asking per asset would be a fetch per photo.
+ * A pass that lists assets reads the messenger albums' members once to fill [DeviceAsset.albumIds]: asking per asset would be a fetch per photo.
  */
 class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : DeviceChangeSource {
 
@@ -155,7 +155,7 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
 
     private fun albumsByAsset(): Map<String, List<String>> {
         val started = TimeSource.Monotonic.markNow()
-        val albums = userAlbums()
+        val albums = userAlbums().filter { isMessengerAlbum(it.localizedTitle.orEmpty()) }
         val albumsOf = HashMap<String, MutableList<String>>()
         for (album in albums) {
             for (id in PHAsset.fetchAssetsInAssetCollection(album, null).localIdentifiers()) {

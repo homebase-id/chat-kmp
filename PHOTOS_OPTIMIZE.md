@@ -258,8 +258,9 @@ local days they were added and newest added first, so a drop of old photos sits 
 ### 2026-12-08, iPhone backup: which albums each photo is in (IosDeviceChangeSource), simulator and iPhone 15
 
 Phone folders on iPhone need each asset's albums on every pass. PhotoKit has no asset-to-album index, so
-`albumsByAsset` reads each user album's members once per pass (`fetchAssetsInAssetCollection`, one `PHAsset`
-per member) and maps asset id to albums. It runs only when a pass lists assets (lazy: an empty change-token pass
+`albumsByAsset` reads each messenger album's members once per pass (`fetchAssetsInAssetCollection`, one `PHAsset`
+per member) and maps asset id to albums. The table below read every user album; only messenger albums (WhatsApp,
+Telegram, ...) are read now, so it is an upper bound. It runs only when a pass lists assets (lazy: an empty change-token pass
 skips it), not with albums chosen by id (those are tagged from the chosen albums already read). Each pass logs
 `album members: N albums, M members in T ms`.
 
