@@ -118,6 +118,8 @@ All sizes are WebP. In each column, the last filled row is that setting's **fina
 | High definition | 4096 | 2160 | 8192 | – | **q80, final** | – |
 | Original file | – | – | – | – | – | **Untouched, final** |
 
+**Stickers** are outside the table: their final image is at most **512 px** on the long edge, in every setting. A still sticker over 512 px is scaled to exactly 512 px (no 10% band), and its thumbnails are planned as if it were that size. A sticker of 512 px or less, and an animated one (GIF, animated WebP, APNG), keeps its file. 512 px is a sticker drawn at 180 dp on a 3× screen; the background remover's cut-outs already stop there.
+
 Words used in this document:
 
 | Word | Meaning |
@@ -154,7 +156,7 @@ Each row has a job. A change to a row should show that the row still does its jo
 **The rule.** For every caller and setting, a thumbnail is kept only if the next bigger image a viewer could load, meaning the next kept thumbnail or the final image, is at least **1.5× its long edge**. The planner walks down from the top and always keeps the smallest thumbnail. What the walk starts from is the only difference between callers:
 
 - **The pipeline makes the final image** (Standard and HD): the walk starts from the final image.
-- **The untouched file is the payload** (Original, so Photobase backup, Vault and chat at Original; stickers, animated images, SVGs, PDF and video posters): the largest thumbnail always stays, and the walk starts from it. Pixels don't predict an untouched file's bytes: a 1500 px PNG screenshot can be 2 MB against its 100 kB thumbnail, and viewers never step up to a large Original. So the largest thumbnail is the best image most views ever load.
+- **The untouched file is the payload** (Original, so Photobase backup, Vault and chat at Original; stickers of 512 px or less, animated images, SVGs, PDF and video posters): the largest thumbnail always stays, and the walk starts from it. Pixels don't predict an untouched file's bytes: a 1500 px PNG screenshot can be 2 MB against its 100 kB thumbnail, and viewers never step up to a large Original. So the largest thumbnail is the best image most views ever load.
 
 It's integer math on the planned sizes, so a skipped thumbnail is never resized, encoded, encrypted or uploaded.
 
@@ -269,7 +271,8 @@ Then put `long` and `short` back as width and height in the source's orientation
 | HEIC source on Standard or HD | Re-encode at source size, without scaling, if it fits | Browsers can't decode HEIC. |
 | Source can't be decoded | Send the file with no thumbnails | Better than failing the send. |
 | Very thin image | Never below 1 px on either edge | |
-| Sticker, GIF, SVG or animated image | The file stays as the final image | Re-encoding would break animation or vectors. See [GIFs and animated images](#gifs-and-animated-images). |
+| GIF, SVG or animated image, or a sticker of at most 512 px | The file stays as the final image | Re-encoding would break animation or vectors. See [GIFs and animated images](#gifs-and-animated-images). |
+| Still sticker over 512 px | Final image at 512 px on the long edge: PNG if it has a transparent pixel, otherwise WebP q80 | "Send as sticker" works on any photo, and a sticker never shows larger than 512 px. Lossless keeps a cut-out's edges. |
 | GIF | Tiny only, with no other thumbnails | Clients play the GIF file itself. See [GIFs and animated images](#gifs-and-animated-images). |
 | RAW photo (DNG, Apple ProRAW, camera formats) | See [RAW photos](#raw-photos) | |
 | SVG | Render the rows from the vector, ignoring the source-size limit, and keep the aspect ratio. If rendering fails, no thumbnails | A vector has no native size, so rendering it larger is free. |
@@ -509,7 +512,7 @@ HEIC keeps its metadata in HEIF items rather than JPEG segments. Read it from th
 ## Formats
 
 - **Thumbnails and the tiny are WebP.** It's the best size for the quality among the formats every client can decode.
-- **Re-encoded final images are WebP.** A kept source stays JPEG, PNG or WebP, as it was.
+- **Re-encoded final images are WebP,** except a shrunk sticker with a transparent pixel, which is PNG. A kept source stays JPEG, PNG or WebP, as it was.
 - **A crop or drawing is JPEG, or PNG when the source has transparency** (any source but a JPEG with a pixel less than opaque in its crop preview, `CropPreprocessorResult.hasTransparency`): JPEG has no alpha, so a transparent profile photo or sticker would come out on black. The edit's temp file takes its extension from the bytes (`fileSuffixFromBytes`), because the send path types it by name.
 - **HEIC is never uploaded as a final image on Standard or HD,** because browsers can't decode it. Original uploads the file as it is, from chat and Vault too: no JPEG conversion first. The upload's metadata strip overwrites the HEIF Exif and XMP items in place, so the image data and the `irot`/`imir` orientation stay byte-identical. On web, the full-screen viewer shows the largest thumbnail instead of a HEIC payload.
 
@@ -523,7 +526,7 @@ HEIC keeps its metadata in HEIF items rather than JPEG segments. Read it from th
 | Moments posts and comments | Moments' photo setting and video setting (default HD, HD) |
 | Feed posts and comments | Feed's photo setting and video setting (default HD, HD) |
 | Group avatars and other incidental images through `MessageAttachmentBuilder` | Standard |
-| Stickers | Chat's photo setting for thumbnails; the file stays the final image, and no quality is recorded |
+| Stickers | Chat's photo setting for thumbnails, planned from the sticker at 512 px at most; a still sticker over 512 px gets a 512 px final image, otherwise the file stays the final image. No quality is recorded |
 | PDF previews, audio, Vault, contacts, video posters, saved stickers | Original's rows, as thumbnails only (Vault videos are HD) |
 | Link and location previews | Tiny only, made with `createTinyPreview` |
 | Profile avatars | Their own sizes and budgets, plus the shared tiny rule |
