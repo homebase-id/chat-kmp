@@ -98,11 +98,11 @@ class ProfileCardOptionDefaultsTest {
 
     // The labels each open design's preset draws with, from odin-js cards/presets.ts.
     private val presetChips = mapOf(
-        CardDesign.BOARD to setOf("Ocean", "Medium", "Circle", "Boxed", "Solid", "Rounded corners", "Hard shadow", "Bar", "Alternates", "Montserrat"),
+        CardDesign.BOARD to setOf("Ocean", "Medium", "Circle", "Boxed", "Bar", "Alternates", "Montserrat"),
         CardDesign.DOSSIER to setOf("Onyx", "Medium", "Square", "Rows", "Handles", "Archivo Black", "Space Mono"),
-        CardDesign.COLLAGE to setOf("Linen", "Medium", "Square", "Boxed", "Solid", "Rounded corners", "Soft shadow", "Wordmarks", "Caveat", "Montserrat"),
+        CardDesign.COLLAGE to setOf("Linen", "Medium", "Square", "Boxed", "Wordmarks", "Caveat", "Montserrat"),
         CardDesign.POSTER to setOf("Espresso", "Plain", "Icons", "Newsreader"),
-        CardDesign.LINKS to setOf("Frost", "Medium", "Circle", "Boxed", "Solid", "Rounded corners", "Soft shadow", "Icons", "Montserrat"),
+        CardDesign.LINKS to setOf("Frost", "Medium", "Circle", "Boxed", "Icons", "Montserrat"),
     )
 
     @Test
@@ -249,14 +249,14 @@ class ProfileCardOptionDefaultsTest {
                     assertEquals(ToggleableState.On, states[3], "$design/$tab: the shape row's first chip is not selected")
                     continue
                 }
-                // Under a button style come fill (preset first), then the corner and shadow glyphs, kept in their order as scales.
+                // A button look the web draws per style has no chip, so the fill, corner and shadow rows start with none selected.
                 if (tab == "Content style" && states.size > CardDesignSpecs.PRESENTATIONS.size) {
                     val rowSizes = listOf(CardDesignSpecs.PRESENTATIONS.size, CardDesignSpecs.BUTTON_FILLS.size, CardDesignSpecs.BUTTON_CORNERS.size, CardDesignSpecs.BUTTON_SHADOWS.size)
                     var start = 0
                     rowSizes.forEachIndexed { row, size ->
                         val rowStates = states.subList(start, start + size)
-                        assertEquals(1, rowStates.count { it == ToggleableState.On }, "$design/$tab row $row: exactly one chip is selected")
-                        if (row < 2) assertEquals(ToggleableState.On, rowStates.first(), "$design/$tab row $row: first chip is not the selected one")
+                        assertEquals(if (row == 0) 1 else 0, rowStates.count { it == ToggleableState.On }, "$design/$tab row $row: selected chips")
+                        if (row == 0) assertEquals(ToggleableState.On, rowStates.first(), "$design/$tab: first chip is not the selected one")
                         start += size
                     }
                     continue

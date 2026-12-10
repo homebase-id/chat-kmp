@@ -281,5 +281,8 @@ class CardOverridesTest {
         for (design in CardDesign.all) assertEquals(styled.buttons, styled.prunedFor(design).buttons, design)
         assertTrue("label" in CardDesignSpecs.PRESENTATIONS)
         assertTrue(CardDesignSpecs.BUTTON_PRESENTATIONS.all { it in CardDesignSpecs.PRESENTATIONS })
+        // The panel draws the corner chips in the fill row, so a design offers all three parts or none.
+        val parts = setOf(CardOption.BUTTON_FILL, CardOption.BUTTON_CORNERS, CardOption.BUTTON_SHADOW)
+        for (design in CardDesign.all) assertTrue(parts.map { CardDesignSpecs.of(design)!!.options.contains(it) }.toSet().size == 1, design)
     }
 }
