@@ -49,10 +49,6 @@ internal class MemoryStore(val values: MutableMap<String, String> = mutableMapOf
     override fun remove(key: String) { values.remove(key) }
 }
 
-// Never the machine's real secure storage: a dev app's Filesync sign-in lives there.
-internal fun keepFilesyncSignInInMemory(): MutableMap<String, String> =
-    MemoryStore().also { FilesyncSession.session.store = it }.values
-
 internal object NoFiles : FileOperationsProvider {
     override fun getCacheDirectory() = ""
     override fun openFileInput(path: String): InputProvider = error("not used")

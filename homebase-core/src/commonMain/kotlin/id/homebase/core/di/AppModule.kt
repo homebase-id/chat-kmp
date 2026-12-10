@@ -737,6 +737,7 @@ val appModule = module {
             driveFileProviderCached = get(),
             contactInfo = get(),
             alsoApps = listOf(FilesyncSession.session, locationAppSession),
+            importOldSignIns = FilesyncSession::takeOld,
             beforeLogout = { hasSession ->
                 get<PhotoBackupEntry>().onBeforeLogout(hasSession)
                 // Not on sign-in: a cold start from the share sheet routes the share before sign-in finishes.
@@ -1223,7 +1224,7 @@ val appModule = module {
     single { FilesyncSharing(get(), get(), get(), get(), get(), get(), get()) }
     single { FilesyncShareMessages(get(), get()) }
     single { FilesyncShareUpkeep(get(), get(), get<AuthConnectionCoordinator>().isOnline, get(), get()) }
-    single { FilesyncSharingSetup(get(), get(), get()) }
+    single { FilesyncSharingSetup(get(), get(), get<kotlinx.coroutines.CoroutineScope>(), get(), get()) }
     single { FilesyncMemberWrites(get<FilesyncSharing>(), get(), get()) }
     single { FilesyncPeerSends(get(), get<FilesyncSharing>(), get()) }
     single { FilesyncUploadQueue(get(), get(), get(), get(), get<FilesyncSharing>()::inherit, get(), get()) }

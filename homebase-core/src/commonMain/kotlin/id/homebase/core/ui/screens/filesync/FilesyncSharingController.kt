@@ -9,6 +9,7 @@ import id.homebase.api.youauth.PermissionCheckResult
 import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.PermissionExtensionManager
 import id.homebase.api.youauth.SecurityContextProvider
+import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.core.config.filesyncAppRegistration
 import id.homebase.core.config.filesyncSharingPermissions
 import id.homebase.core.config.returnUrl
@@ -18,8 +19,10 @@ import kotlin.time.Clock
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -44,15 +47,32 @@ class FilesyncSharingPermission(val ownerPage: (() -> String)?)
 /** Turning sharing on: the sign-in again that brings Filesync's own token ([FilesyncSession]), and the permission its registration may lack. */
 class FilesyncSharingSetup(
     private val optIn: PrivateDriveOptIn,
+    private val flow: YouAuthFlowManager,
+    private val scope: CoroutineScope,
     private val httpClient: HttpClient,
     private val appCredentials: CredentialsManager,
 ) : FilesyncSharingSteps {
+    private var waiting: Job? = null
+
     private suspend fun identity(): OdinId? = appCredentials.getActiveCredentials()?.domain
 
-    override suspend fun restore(): Boolean = FilesyncSession.restoreFor(appCredentials)
+    override suspend fun restore(): Boolean = FilesyncSession.signedInAs(appCredentials)
 
-    override suspend fun signInUrl(onDone: suspend (Boolean) -> Unit): String =
-        checkNotNull(optIn.signInAgainUrl { signedIn -> onDone(signedIn && FilesyncSession.session.signedIn.value) }) { "signed out" }
+    // The sign-in again brings Filesync's token with every other app's; only the latest press waits for its end.
+    override suspend fun signInUrl(onDone: suspend (Boolean) -> Unit): String {
+        waiting?.cancel()
+        val waiter = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val finished = flow.signInAgainResults.first()
+            onDone(finished && FilesyncSession.session.signedIn.value)
+        }
+        waiting = waiter
+        return try {
+            checkNotNull(optIn.signInAgainUrl()) { "signed out" }
+        } catch (e: Throwable) {
+            waiter.cancel()
+            throw e
+        }
+    }
 
     override suspend fun permission(): FilesyncSharingPermission? = when (val result = check()) {
         PermissionCheckResult.AllGranted -> FilesyncSharingPermission(ownerPage = null)
@@ -97,7 +117,6 @@ internal class FilesyncSharingController(
 ) {
     private var awaitingOwner = false
     private var awaitingSignIn = false
-    private var signInAttempts = 0
     private var pageFollowsPress = false
     private var sentOwnerPage: (() -> String)? = null
     // A page that didn't open, kept until it answers: the next press opens it itself.
@@ -177,16 +196,8 @@ internal class FilesyncSharingController(
                 finishTurningOn()
                 return@launch
             }
-            // Before the sign-in starts: starting it drops the one before, whose answer then isn't the screen's.
-            val attempt = ++signInAttempts
-            val url = guarded(onFailure = {
-                // Not started, so the one before is still out.
-                if (signInAttempts == attempt) signInAttempts--
-                failed(FilesyncError.SharingFailed, it)
-            }) {
+            val url = guarded(onFailure = { failed(FilesyncError.SharingFailed, it) }) {
                 setup.signInUrl { ok ->
-                    // A press since started another sign-in: this one's answer is no longer the screen's.
-                    if (attempt != signInAttempts) return@signInUrl
                     awaitingSignIn = false
                     // Its answer is spent: a blocked one isn't opened again.
                     blockedSignIn = null

@@ -1,27 +1,63 @@
 package id.homebase.api.youauth
 
-import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.storage.KeyValueStore
-import id.homebase.api.storage.SecureKeyValueStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.io.encoding.Base64
 
-/** Another app this one acts for, named in a sign-in's `also_apps`: only the app owning a drive may write its circles' keys and shares. */
+/** The other apps' sign-ins the app's own sign-in brought, kept and replaced as one. Apps by their lowercase slug. */
+@Serializable
+data class AppSignIns(val identity: String, val apps: Map<String, AppSignIn> = emptyMap())
+
+@Serializable
+data class AppSignIn(val token: String, val sharedSecret: String, val appKey: String) {
+    fun credentials(identity: OdinId) = ApiCredentials.create(identity, token, SecureByteArray(sharedSecret))
+}
+
+/** What [answers] make of these sign-ins for [identity]: a new token replaces an app's; a revoked or uninstalled app's goes; any other error keeps it. */
+fun AppSignIns?.after(identity: OdinId, answers: List<AppAuthResult>): AppSignIns {
+    val apps = this?.takeIf { it.identity.equals(identity.domainName, ignoreCase = true) }?.apps.orEmpty().toMutableMap()
+    answers.forEach { answer ->
+        val app = answer.clientId.lowercase()
+        val signIn = answer.result
+        val appKey = signIn?.zkAppKey
+        when {
+            appKey != null -> apps[app] = AppSignIn(signIn.clientAuthToken, signIn.sharedSecret, Base64.encode(appKey))
+            answer.error == YouAuthAppError.REVOKED || answer.error == YouAuthAppError.NOT_REGISTERED -> apps.remove(app)
+        }
+    }
+    return AppSignIns(identity.domainName, apps)
+}
+
+/** The tokens [old] held that [new] doesn't: each to delete on the server. */
+fun goneSignIns(old: AppSignIns?, new: AppSignIns?): List<ApiCredentials> {
+    old ?: return emptyList()
+    val kept = new?.takeIf { it.identity.equals(old.identity, ignoreCase = true) }?.apps.orEmpty()
+    return old.apps.filter { (app, signIn) -> kept[app]?.token != signIn.token }.values.map { it.credentials(OdinId(old.identity)) }
+}
+
+internal class AppSignInStore(private val store: KeyValueStore) {
+    fun load(): AppSignIns? = store.get(KEY)?.let { runCatching { json.decodeFromString(AppSignIns.serializer(), it) }.getOrNull() }
+
+    fun save(signIns: AppSignIns) = store.put(KEY, json.encodeToString(AppSignIns.serializer(), signIns))
+
+    fun clear() = store.remove(KEY)
+
+    private companion object {
+        const val KEY = "app_sign_ins"
+        val json = Json { ignoreUnknownKeys = true }
+    }
+}
+
+/** Another app this one acts for, as the app's own sign-in last left it; only that sign-in sets it. Only the app owning a drive may write its circles' keys and shares. */
 class AppSession(val clientId: String) {
-    var store: KeyValueStore = SecureKeyValueStore
-
-    private val key = "app_session_$clientId"
-
     val credentials = CredentialsManager()
 
     private val _signedIn = MutableStateFlow(false)
@@ -31,70 +67,20 @@ class AppSession(val clientId: String) {
     var appKey: ByteArray? = null
         private set
 
-    // One at a time: a restore finishing after a sign-in must not put back the token that sign-in replaced.
-    private val lock = Mutex()
-
-    /** Loads the stored sign-in when it is [identity]'s; one of another identity is forgotten. */
-    suspend fun restore(identity: OdinId): Boolean = lock.withLock {
-        if (_signedIn.value) {
-            if (credentials.getActiveDomain() == identity) return@withLock true
-            forgetLocked()
-        }
-        val raw = store.get(key) ?: return@withLock false
-        val stored = runCatching { json.decodeFromString(Stored.serializer(), raw) }.getOrNull()
-        val signIn = stored?.takeIf { it.identity.equals(identity.domainName, ignoreCase = true) }
-            ?.let { runCatching { ApiCredentials.create(identity, it.token, SecureByteArray(it.sharedSecret)) to Base64.decode(it.appKey) }.getOrNull() }
-        if (signIn == null) {
-            forgetLocked()
-            return@withLock false
-        }
-        useLocked(signIn.first, signIn.second)
-        true
-    }
-
-    suspend fun save(result: AuthResult) = lock.withLock {
-        val appKey = checkNotNull(result.zkAppKey) { "$clientId's sign-in brought no app key" }
-        // One entry, so a token is never stored without its key.
-        store.put(key, json.encodeToString(Stored.serializer(), Stored(result.identity.domainName, result.clientAuthToken, result.sharedSecret, Base64.encode(appKey))))
-        useLocked(ApiCredentials.create(result.identity, result.clientAuthToken, SecureByteArray(result.sharedSecret)), appKey)
-    }
-
-    /** A sign-in brought no token for this app. Only a revoked or uninstalled app's token is dead; any other keeps working. */
-    suspend fun refuse(error: String) {
-        if (error == YouAuthAppError.NOT_REGISTERED) {
-            Logger.i(tag = TAG) { "$clientId isn't installed" }
-            forget()
+    suspend fun show(identity: OdinId?, signIn: AppSignIn?) {
+        if (identity == null || signIn == null) {
+            credentials.removeAllCredentials()
+            appKey = null
+            _signedIn.value = false
             return
         }
-        Logger.w(tag = TAG) { "$clientId: no token from the sign-in ($error)" }
-        if (error == YouAuthAppError.REVOKED) forget()
-    }
-
-    suspend fun use(credentials: ApiCredentials, key: ByteArray) = lock.withLock { useLocked(credentials, key) }
-
-    suspend fun forget() = lock.withLock { forgetLocked() }
-
-    private suspend fun useLocked(credentials: ApiCredentials, key: ByteArray) {
-        this.credentials.setActiveCredentials(credentials)
-        appKey = key
+        credentials.setActiveCredentials(signIn.credentials(identity))
+        appKey = Base64.decode(signIn.appKey)
         _signedIn.value = true
     }
 
-    // Memory first: a store that fails to remove must still not leave the app signed in.
-    private suspend fun forgetLocked() {
-        credentials.removeAllCredentials()
-        appKey = null
-        _signedIn.value = false
-        store.remove(key)
-    }
-
-    @Serializable
-    private data class Stored(val identity: String, val token: String, val sharedSecret: String, val appKey: String)
-
-    private companion object {
-        const val TAG = "AppSession"
-        val json = Json { ignoreUnknownKeys = true }
-    }
+    /** The server refused this app's token: signed out here until a sign-in brings a new one. */
+    suspend fun refused() = show(null, null)
 }
 
 /** Why a sign-in brought no token for one of its `also_apps`. */

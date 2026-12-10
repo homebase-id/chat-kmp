@@ -47,7 +47,7 @@ class FilesyncShareUpkeep(
         // A phone comes back online on every return to the foreground.
         if (lastRun?.let { it.elapsedNow() < MIN_INTERVAL } == true) return
         // Sharing was never turned on here.
-        if (step("restoring the Filesync sign-in") { FilesyncSession.restoreFor(credentials) } != true) return
+        if (step("reading the Filesync sign-in") { FilesyncSession.signedInAs(credentials) } != true) return
         lastRun = TimeSource.Monotonic.markNow()
         step("sealing keys") { sharing.sealPending() }
         step("bringing editors up to date") { sharing.syncEditors() }

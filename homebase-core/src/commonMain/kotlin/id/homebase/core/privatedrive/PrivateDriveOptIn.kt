@@ -80,7 +80,7 @@ class PrivateDriveOptIn(
     private val signedInIdentity get() = (youAuthFlowManager.authState.value as? YouAuthState.Authenticated)?.identity
 
     /** Null when signed out. */
-    suspend fun signInAgainUrl(onDone: (suspend (signedIn: Boolean) -> Unit)? = null): String? {
+    suspend fun signInAgainUrl(): String? {
         val identity = signedInIdentity ?: return null
         return youAuthFlowManager.authorize(
             identity = identity,
@@ -91,7 +91,6 @@ class PrivateDriveOptIn(
             permissions = appPermissions,
             circleDrives = circleDriveTargetRequest,
             again = true,
-            onDone = onDone,
         )
     }
 

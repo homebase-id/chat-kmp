@@ -42,6 +42,8 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import id.homebase.api.youauth.AppSignIn
+import kotlin.io.encoding.Base64
 
 /** Turning sharing on opens up to two pages in the browser, and a browser opens a window only from a press. */
 @OptIn(ExperimentalCoroutinesApi::class, ExperimentalTestApi::class)
@@ -82,12 +84,9 @@ class FilesyncSharingTurnOnTest {
     private val appCredentials = CredentialsManager()
     private val sharing = filesyncSharing(http, appCredentials)
 
-    @BeforeTest
-    fun keepTheSignInInMemory() { keepFilesyncSignInInMemory() }
-
     @AfterTest
     fun signOut() {
-        runBlocking { FilesyncSession.forget() }
+        runBlocking { FilesyncSession.session.refused() }
         http.close()
     }
 
@@ -105,7 +104,7 @@ class FilesyncSharingTurnOnTest {
     private fun opened() = events.tryReceive().getOrNull()
 
     private suspend fun signInToFilesync() =
-        FilesyncSession.session.use(ApiCredentials.create(frodo, "filesync-token", SecureByteArray(ByteArray(16) { 2 })), ByteArray(16) { 3 })
+        FilesyncSession.session.show(frodo, AppSignIn("filesync-token", Base64.encode(ByteArray(16) { 2 }), Base64.encode(ByteArray(16) { 3 })))
 
     private suspend fun theSignInWindowReturns() {
         signInToFilesync()
@@ -142,23 +141,6 @@ class FilesyncSharingTurnOnTest {
         assertTrue(state.on)
         assertFalse(state.turningOn)
         assertFalse(state.needsPermission)
-    }
-
-    @Test
-    fun aSignInAPressReplacedDoesNotFailTheOneThatReplacedIt() = runTest(UnconfinedTestDispatcher()) {
-        val controller = controller()
-        assertNull(controller.turnOn())
-        val first = steps.signedIn!!
-        events.tryReceive()
-        // Back without finishing, pressed again: a new sign-in starts, and the first is dropped.
-        controller.resumed()
-        assertNull(controller.turnOn())
-        events.tryReceive()
-
-        first(false)
-
-        assertNull(opened(), "no error for the sign-in the press replaced")
-        assertTrue(state.turningOn, "the new sign-in is still out")
     }
 
     @Test
@@ -265,7 +247,7 @@ class FilesyncSharingTurnOnTest {
         val controller = controller()
         controller.signedInAndThePermissionPageBlocked()
 
-        FilesyncSession.forget()
+        FilesyncSession.session.refused()
 
         assertNull(controller.turnOn())
         assertEquals(FilesyncUiEvent.OpenSharingPage(signInPage), opened())

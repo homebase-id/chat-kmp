@@ -78,6 +78,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import id.homebase.api.youauth.AppSignIn
 
 class FilesyncSharingTest {
 
@@ -296,16 +297,13 @@ class FilesyncSharingTest {
     private val sharing = filesyncSharing(http, appCredentials, upload)
 
     @BeforeTest
-    fun keepTheSignInInMemory() { keepFilesyncSignInInMemory() }
-
-    @BeforeTest
     fun signIn() = runBlocking {
         appCredentials.setActiveCredentials(ApiCredentials.create(frodo, "app-token", SecureByteArray(appSecret)))
-        FilesyncSession.session.use(ApiCredentials.create(frodo, "filesync-token", SecureByteArray(filesyncSecret)), filesyncAppKey)
+        FilesyncSession.session.show(frodo, AppSignIn("filesync-token", Base64.encode(filesyncSecret), Base64.encode(filesyncAppKey)))
     }
 
     @AfterTest
-    fun signOut() = runBlocking { FilesyncSession.forget() }
+    fun signOut() = runBlocking { FilesyncSession.session.refused() }
 
     @Test
     fun sharingAFileGivesSamACircleOfHisOwnWhoseKeyHeAloneCanOpenAndWritesNothingOnHisDrive() = runTest {

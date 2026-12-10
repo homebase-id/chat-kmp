@@ -13,12 +13,12 @@ import id.homebase.api.generateUuidBytes
 import id.homebase.api.generateUuidString
 import id.homebase.api.youauth.AppAuthorizationParams
 import id.homebase.api.youauth.AppSession
+import id.homebase.api.youauth.after
 import id.homebase.api.youauth.ClientType
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.api.youauth.YouAuthProvider
 import id.homebase.api.youauth.YouAuthorizationParams
 import id.homebase.core.filesync.FilesyncProtocol
-import id.homebase.core.ui.screens.filesync.MemoryStore
 import io.ktor.http.Url
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -86,8 +86,8 @@ class MultiAppSignInLiveTest {
             assertEquals(apps, result.apps.map { it.clientId }, "the server's answers")
             result.apps.forEach { answer ->
                 val signIn = answer.result ?: return@forEach println("${answer.clientId}: ${answer.error}")
-                val session = AppSession(answer.clientId).also { it.store = MemoryStore() }
-                session.save(signIn)
+                val session = AppSession(answer.clientId)
+                session.show(identity, null.after(identity, listOf(answer)).apps[answer.clientId.lowercase()])
                 val context = SecurityContextProvider(http, session.credentials).readSecurityContext()
                 val drives = context.permissionContext.permissionGroups.flatMap { it.driveGrants.orEmpty() }.map { it.permissionedDrive.drive.alias }
                 val keys = context.permissionContext.permissionGroups.flatMap { it.permissionSet?.keys.orEmpty() }

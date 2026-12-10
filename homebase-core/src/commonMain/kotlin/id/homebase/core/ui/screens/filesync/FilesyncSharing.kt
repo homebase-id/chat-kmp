@@ -227,7 +227,7 @@ class FilesyncSharing(
 
     /** Signs this device out of Filesync and drops every circle key that sign-in unlocked: at logout, or once refused. */
     suspend fun signOut() {
-        FilesyncSession.forget()
+        FilesyncSession.session.refused()
         keys.withLock {
             ownKeys.clear()
             memberKeys.clear()
@@ -483,7 +483,7 @@ class FilesyncSharing(
     suspend fun inherit(parentId: Uuid, nodeId: Uuid, keyHeader: KeyHeader): Boolean {
         if (parentId == FilesyncProtocol.RootNodeId) return false
         // An upload can come before the Filesync screen has ever opened in this run.
-        if (!FilesyncSession.restoreFor(appCredentials)) return false
+        if (!FilesyncSession.signedInAs(appCredentials)) return false
         val result = withRetryResult(RETRY, TAG) {
             val found = filesyncQuery.queryBatch(
                 FilesyncProtocol.DriveAlias,
