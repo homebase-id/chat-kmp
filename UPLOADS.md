@@ -336,6 +336,8 @@ A chat photo or video carries a **source hash**: an id for the picture the user 
 
 Each app that sends media people pick has its own photo setting and video setting, on its page in Settings → Apps. A photo setting is STANDARD, HD or ORIGINAL; a video setting outside Photos is STANDARD or HD, because ORIGINAL there is HD's 1080p (`THUMBNAILS.md`, "The three settings"). The share sheet and view-once send with Chat's settings. Each app starts at its default; the single setting every app shared before (`media_quality`) isn't read.
 
+**A moment copied into Photos** (PHOTOS_SYNC.md section 3.6) is a Photos upload like a dropped file: the payload as received, written to a file as a save writes it, then Photos' own path, at Original with metadata kept, `uniqueId` from the BLAKE3 of the received bytes. The moment's source hash (section 3.8) goes in its `PhotoContent`, never in its `uniqueId`.
+
 Filesync, WebDrop and the two photo APIs use the builder's rules but keep their transport:
 
 - **Names:** WebDrop cleans the names it sends with `safeFileName`; Filesync keeps its own rule (section 3.2); the photos have none.
