@@ -10,6 +10,7 @@ import id.homebase.chat.services.content.MessageContent
 import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
@@ -154,5 +155,28 @@ class MessageListRowsTest {
 
         val line = rows(listOf(photo, a1, gone, unloaded)).last() as MessageListContentModel.Moment
         assertEquals(listOf(a1.id, unloaded.id), line.messageIds)
+    }
+
+    @Test
+    fun anOwnMomentStillSendingOrFailed_staysABubble() {
+        val sent = moment(me)
+        val pending = moment(me).copy(isPendingSend = true)
+        val failed = moment(me).copy(isFailedSend = true)
+
+        val result = rows(listOf(sent, pending, failed))
+        assertEquals(listOf("Moment", "Message", "Message"), result.map { it::class.simpleName })
+        assertEquals(listOf(sent.id, pending.id), rows(listOf(sent, pending.copy(isPendingSend = false)))
+            .map { it as MessageListContentModel.Moment }.single().messageIds)
+    }
+
+    @Test
+    fun theLeftOutRule_isWhatAJumpChecks() {
+        val photo = message(ben, isDeleted = true)
+        val gone = message(anna, MessageContent.Moment(MomentDescriptor(target = photo.id)))
+        val loaded = mapOf(photo.id to photo)
+
+        assertTrue(gone.isLeftOutMoment(momentsInChat = true, loaded::get))
+        assertFalse(gone.isLeftOutMoment(momentsInChat = false, loaded::get))
+        assertFalse(moment(anna).isLeftOutMoment(momentsInChat = true, loaded::get))
     }
 }

@@ -298,7 +298,7 @@ class ConversationListViewModel(
     private val jumpCoordinator = MessageJumpCoordinator(
         messagesUiState = _messagesUiState,
         isMessageInWindow = chatMessageStream::isMessageInWindow,
-        isExcludedFromView = ::isMessageHiddenByExit,
+        isExcludedFromView = ::isExcludedFromView,
         loadAroundMessage = chatMessageStream::loadConversationAroundMessage,
         reportUnavailable = ::reportJumpTargetUnavailable,
         reportExcluded = ::reportJumpTargetExcluded,
@@ -2411,17 +2411,20 @@ class ConversationListViewModel(
         sendEvent(ShowInfoMessage(MR.string.conversation_jump_message_unavailable))
     }
 
-    /**
-     * The target is on disk and in the window but sits past the exit cutoff, so
-     * no window can ever satisfy the jump. Distinct copy from
-     * [reportJumpTargetUnavailable]: the message is not gone.
-     */
+    /** In the window but never rendered (past the exit cutoff, or a moment left out), so no window satisfies the jump. */
     private fun reportJumpTargetExcluded(conversationId: Uuid, messageId: Uuid) {
         Logger.w(tag = TAG) {
             "jump-to-message target excluded id=$conversationId message=$messageId — " +
-                "newer than exitedAt, not rendered in this conversation"
+                "past exitedAt or a moment left out of the list"
         }
-        sendEvent(ShowInfoMessage(MR.string.conversation_jump_message_after_exit))
+        val afterExit = chatMessageStream.messageInWindow(conversationId, messageId)
+            ?.isHiddenByExit(exitedAtFor(conversationId)) == true
+        sendEvent(
+            ShowInfoMessage(
+                if (afterExit) MR.string.conversation_jump_message_after_exit
+                else MR.string.conversation_jump_message_unavailable,
+            ),
+        )
     }
 
     private fun exitedAtFor(conversationId: Uuid): Instant? =
@@ -2429,10 +2432,12 @@ class ConversationListViewModel(
             .find { it.conversation.id == conversationId }
             ?.conversation?.exitedAt
 
-    private fun isMessageHiddenByExit(conversationId: Uuid, messageId: Uuid): Boolean {
-        val exitedAt = exitedAtFor(conversationId) ?: return false
-        return chatMessageStream.messageInWindow(conversationId, messageId)
-            ?.isHiddenByExit(exitedAt) == true
+    private fun isExcludedFromView(conversationId: Uuid, messageId: Uuid): Boolean {
+        val message = chatMessageStream.messageInWindow(conversationId, messageId) ?: return false
+        return message.isHiddenByExit(exitedAtFor(conversationId)) ||
+            message.isLeftOutMoment(developerPreferences.momentsInChatEnabled.value) {
+                chatMessageStream.messageInWindow(conversationId, it)
+            }
     }
 
     private fun logJumpTargetLookup(
