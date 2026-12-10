@@ -38,9 +38,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import id.homebase.common.util.formatDecimal
 import id.homebase.core.ui.screens.profile.PanelHeader
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.resources.MR
+import id.homebase.resources.decimal_separator
+import id.homebase.resources.done
 import id.homebase.resources.profile_card_colours_custom_title
 import id.homebase.resources.profile_card_colours_fix
 import id.homebase.resources.profile_card_colours_hex
@@ -78,9 +81,11 @@ private fun CardPalette.with(target: ColourTarget, hex: String): CardPalette = w
     ColourTarget.SURFACE_INK -> copy(surfaceInk = hex)
 }
 
-private fun ratioText(ratio: Double): String = (floor(ratio * 10) / 10).toString()
+// Floored, so a ratio just short of the bar never reads as reaching it.
+@Composable
+private fun ratioText(ratio: Double): String =
+    formatDecimal(floor(ratio * 10) / 10, 1).replace(".", stringResource(MR.string.decimal_separator))
 
-// Low contrast warns and offers a fix, but is allowed.
 @Composable
 internal fun CardColourSheet(
     design: String,
@@ -89,8 +94,27 @@ internal fun CardColourSheet(
     onColours: (CardPalette) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // Scrim-free on a phone, so the card above stays in view while its colours change.
+    AdaptiveSheet(onDismiss = onDismiss, scrimColor = Color.Transparent) {
+        CardColourPicker(
+            design, overrides, enabled, onColours,
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+        )
+    }
+}
+
+// Low contrast warns and offers a fix, but is allowed.
+@Composable
+internal fun CardColourPicker(
+    design: String,
+    overrides: CardOverrides,
+    enabled: Boolean,
+    onColours: (CardPalette) -> Unit,
+    modifier: Modifier = Modifier,
+    onDone: (() -> Unit)? = null,
+) {
     val colours = overrides.pickedColours(design)
-    // Fixed when the sheet opens, so a swatch doesn't move under the finger as the colours change.
+    // Fixed when the picker opens, so a swatch doesn't move under the finger as the colours change.
     val swatches = remember(design) {
         (listOf(colours.ground, colours.ink, colours.surface, colours.surfaceInk) +
             CardDesignSpecs.accentsFor(design, colours.ground) + listOf("#FFFFFF", "#000000"))
@@ -99,46 +123,43 @@ internal fun CardColourSheet(
     var target by rememberSaveable { mutableStateOf(ColourTarget.GROUND) }
     val value = colours.of(target)
     val pick = { edited: CardPalette -> if (edited != colours) onColours(edited) }
-    // Scrim-free on a phone, so the card above stays in view while its colours change.
-    AdaptiveSheet(onDismiss = onDismiss, scrimColor = Color.Transparent) {
-        Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            PanelHeader(icon = Icons.Outlined.Palette, title = stringResource(MR.string.profile_card_colours_custom_title))
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                ColourTarget.entries.forEachIndexed { index, entry ->
-                    TargetRow(
-                        label = stringResource(entry.label),
-                        hex = colours.of(entry),
-                        selected = entry == target,
-                        index = index,
-                        onClick = { target = entry },
-                    )
-                }
-            }
-            ScrollableChoiceRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                swatches.forEach { hex ->
-                    Swatch(
-                        fill = Color(hexToArgb(hex)),
-                        selected = hex.equals(value, ignoreCase = true),
-                        enabled = enabled,
-                        description = stringResource(MR.string.profile_card_colours_swatch, hex),
-                        onClick = { pick(colours.with(target, hex)) },
-                    )
-                }
-            }
-            key(target) { HexField(value, enabled) { pick(colours.with(target, it)) } }
-            if (design == CardDesign.POSTER && target == ColourTarget.GROUND) {
-                Text(
-                    text = stringResource(MR.string.profile_card_colours_poster_dark),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PanelHeader(icon = Icons.Outlined.Palette, title = stringResource(MR.string.profile_card_colours_custom_title), modifier = Modifier.weight(1f))
+            if (onDone != null) TextButton(onClick = onDone) { Text(stringResource(MR.string.done)) }
+        }
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            ColourTarget.entries.forEachIndexed { index, entry ->
+                TargetRow(
+                    label = stringResource(entry.label),
+                    hex = colours.of(entry),
+                    selected = entry == target,
+                    index = index,
+                    onClick = { target = entry },
                 )
             }
-            ContrastWarning(colours.ink!!, colours.ground!!, MR.string.profile_card_colours_low_ink, enabled) { pick(colours.copy(ink = it)) }
-            ContrastWarning(colours.surfaceInk!!, colours.surface!!, MR.string.profile_card_colours_low_button, enabled) { pick(colours.copy(surfaceInk = it)) }
         }
+        ScrollableChoiceRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            swatches.forEach { hex ->
+                Swatch(
+                    fill = Color(hexToArgb(hex)),
+                    selected = hex.equals(value, ignoreCase = true),
+                    enabled = enabled,
+                    description = stringResource(MR.string.profile_card_colours_swatch, hex),
+                    onClick = { pick(colours.with(target, hex)) },
+                )
+            }
+        }
+        key(target) { HexField(value, enabled) { pick(colours.with(target, it)) } }
+        if (design == CardDesign.POSTER && target == ColourTarget.GROUND) {
+            Text(
+                text = stringResource(MR.string.profile_card_colours_poster_dark),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        ContrastWarning(colours.ink!!, colours.ground!!, MR.string.profile_card_colours_low_ink, enabled) { pick(colours.copy(ink = it)) }
+        ContrastWarning(colours.surfaceInk!!, colours.surface!!, MR.string.profile_card_colours_low_button, enabled) { pick(colours.copy(surfaceInk = it)) }
     }
 }
 

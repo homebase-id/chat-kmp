@@ -8,6 +8,9 @@ import kotlin.math.roundToInt
 
 internal const val READABLE_CONTRAST = 4.5
 
+// WCAG's bar for graphics and large text, which an accent is.
+internal const val ACCENT_CONTRAST = 3.0
+
 // Poster sets its writing section on this paper in the ground mixed into it (odin-js PosterPage.tsx).
 private const val POSTER_PAPER = "#F3EFE8"
 private const val POSTER_PAPER_BODY = 0.72

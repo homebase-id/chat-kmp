@@ -2432,6 +2432,7 @@
     <string name="profile_card_colours_low_button">Knapteksten er svær at læse på knapperne (%1$s:1, skal være %2$s:1).</string>
     <string name="profile_card_colours_fix">Brug nærmeste læsbare nuance</string>
     <string name="profile_card_colours_poster_dark">Poster holder baggrunden mørk, så en lysere farve gøres mørkere.</string>
+    <string name="decimal_separator">,</string>
     <string name="profile_card_option_portrait_size">Fotostørrelse</string>
     <string name="profile_card_size_small">Lille</string>
     <string name="profile_card_size_medium">Mellem</string>

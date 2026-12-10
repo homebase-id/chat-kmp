@@ -153,6 +153,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import id.homebase.core.widget.MorphShape
+import id.homebase.core.widget.adaptiveSheetIsWide
 import id.homebase.core.widget.connectedButtonShapes
 import id.homebase.resources.MR
 import id.homebase.resources.card_font_archivo_black
@@ -252,6 +253,7 @@ internal fun CardOptionsPanel(
     onCustomColours: (CardPalette) -> Unit,
     onSelect: (String) -> Unit,
     designsEnabled: Boolean,
+    height: Dp,
     modifier: Modifier = Modifier,
 ) {
     val spec = CardDesignSpecs.of(design)
@@ -267,11 +269,17 @@ internal fun CardOptionsPanel(
     }
     var picked by rememberSaveable(design) { mutableStateOf(tools.firstOrNull()?.key.orEmpty()) }
     var pickingColours by rememberSaveable(design) { mutableStateOf(false) }
-    if (pickingColours) CardColourSheet(design, overrides, enabled, onCustomColours, onDismiss = { pickingColours = false })
+    // Wider than a phone, the picker takes the panel's place instead of a dialog that would cover the card it colours.
+    val pickInPanel = adaptiveSheetIsWide()
+    if (pickingColours && !pickInPanel) CardColourSheet(design, overrides, enabled, onCustomColours, onDismiss = { pickingColours = false })
     val current = tools.firstOrNull { it.key == picked } ?: tools.firstOrNull() ?: return
+    if (pickingColours && pickInPanel) {
+        CardColourPicker(design, overrides, enabled, onCustomColours, modifier.padding(horizontal = 24.dp), onDone = { pickingColours = false })
+        return
+    }
     val motion = MaterialTheme.motionScheme
     val chipHeight = CHIP_HEIGHT * LocalDensity.current.fontScale.coerceIn(1f, LARGE_TEXT_SCALE)
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
+    Column(modifier = modifier.height(height), verticalArrangement = Arrangement.spacedBy(gap)) {
         AnimatedContent(
             targetState = current.key,
             transitionSpec = {
@@ -614,7 +622,10 @@ private fun SwatchRow(design: String, overrides: CardOverrides, enabled: Boolean
     val selected = overrides.valueOf(CardOption.ACCENT)
     val ground = Color(hexToArgb(colours.ground!!))
     val ink = Color(hexToArgb(colours.ink!!))
-    val accents = CardDesignSpecs.accentsFor(design, overrides.valueOf(CardOption.COLOURS))
+    val curated = CardDesignSpecs.accentsFor(design, overrides.valueOf(CardOption.COLOURS))
+    // The curated accents suit their scheme's ground; on the owner's own one, each is offered at its nearest shade that reads.
+    val accents = if (overrides.palette?.customColours() == null) curated
+    else curated.map { accent -> nearestShade(accent) { contrastRatio(it, colours.ground) >= ACCENT_CONTRAST } ?: accent }.distinctBy { it.uppercase() }
     val preset = CardDesignSpecs.of(design)?.accent?.takeIf { it.isNotEmpty() }
     val saved = selected?.takeIf { s -> accents.none { it.equals(s, ignoreCase = true) } && !s.equals(preset, ignoreCase = true) }
     val values = listOfNotNull(preset) + listOfNotNull(saved) + accents.filterNot { it.equals(preset, ignoreCase = true) }

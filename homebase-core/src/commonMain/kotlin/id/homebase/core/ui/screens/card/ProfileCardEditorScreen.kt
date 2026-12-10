@@ -1036,7 +1036,8 @@ private fun EditorPanel(
                 designsEnabled = !uiState.loadFailed,
                 gap = metrics.gap,
                 hasLinks = uiState.contentItems.any { it.type == ProfileAttributeTypes.LINK && it.shown },
-                modifier = Modifier.fillMaxWidth().height(body),
+                height = body,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
