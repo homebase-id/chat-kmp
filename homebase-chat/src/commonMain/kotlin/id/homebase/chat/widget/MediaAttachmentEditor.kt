@@ -883,7 +883,7 @@ private fun MediaQualityChoice(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
-            contentPadding = if (labelShown) ButtonDefaults.ContentPadding else PaddingValues(0.dp),
+            contentPadding = if (labelShown) ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight) else PaddingValues(0.dp),
             modifier = (if (labelShown) Modifier.heightIn(min = SEND_OPTION_HEIGHT) else Modifier.size(SEND_OPTION_HEIGHT))
                 .testTag("mediaQualityChip"),
         ) {

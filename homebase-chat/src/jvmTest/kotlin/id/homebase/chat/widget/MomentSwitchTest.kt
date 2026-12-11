@@ -1,8 +1,11 @@
 package id.homebase.chat.widget
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -15,7 +18,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.mohamedrejeb.richeditor.model.rememberRichTextState
 import id.homebase.api.image.SendQuality
@@ -42,8 +48,8 @@ class MomentSwitchTest {
     private val sent = mutableListOf<String>()
     private var sharing by mutableStateOf(false)
 
-    private fun ComposeUiTest.editor(offersMoments: Boolean = true) = setContent {
-        KoinIsolatedContext(koin) {
+    private fun ComposeUiTest.editor(offersMoments: Boolean = true, fontScale: Float = 1f) = setContent {
+        CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) { KoinIsolatedContext(koin) {
             HomebaseTheme(darkTheme = false, followsSystemTheme = false, updatesSystemChrome = false) {
                 AttachmentEditorHost(
                     data = overlay,
@@ -62,7 +68,7 @@ class MomentSwitchTest {
                     momentSharing = sharing,
                 )
             }
-        }
+        } }
     }
 
     @Test
@@ -120,6 +126,16 @@ class MomentSwitchTest {
             val switch = onNodeWithTag(MOMENT_SWITCH_TAG).getBoundsInRoot()
             assertEquals(quality.top + quality.bottom, switch.top + switch.bottom, "width=$width on=$on")
             assertTrue(switch.right <= width.dp - 16.dp, "width=$width on=$on: $switch")
+        }
+    }
+
+    @Test
+    fun aLargeFontNeverSplitsAWordOfTheLabel() {
+        for (fontScale in listOf(1f, 1.3f, 1.6f, 2f)) runDesktopComposeUiTest(width = 360, height = 900) {
+            editor(fontScale = fontScale)
+            val layouts = mutableListOf<TextLayoutResult>()
+            onNodeWithText("Share as moment", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertEquals(2, layouts.single().lineCount, "fontScale=$fontScale")
         }
     }
 

@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mohamedrejeb.richeditor.model.RichTextState
 import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.chat.conversationlist.ConversationListUiAction
@@ -203,6 +204,7 @@ internal fun AttachmentEditorHost(
 
 @Composable
 private fun MomentSwitch(checked: Boolean, enabled: Boolean, narrow: Boolean, onToggle: () -> Unit) {
+    val narrowLabelWidth = with(LocalDensity.current) { MOMENT_LABEL_NARROW_WIDTH.toDp() }
     Row(
         modifier = Modifier
             .heightIn(min = SEND_OPTION_HEIGHT)
@@ -214,7 +216,7 @@ private fun MomentSwitch(checked: Boolean, enabled: Boolean, narrow: Boolean, on
     ) {
         Text(
             text = stringResource(MR.string.chat_moment_toggle),
-            modifier = if (narrow) Modifier.widthIn(max = MOMENT_LABEL_NARROW_WIDTH) else Modifier,
+            modifier = if (narrow) Modifier.widthIn(max = narrowLabelWidth) else Modifier,
             color = MaterialTheme.colorScheme.onSurface,
             style = if (narrow) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
         )
@@ -224,5 +226,5 @@ private fun MomentSwitch(checked: Boolean, enabled: Boolean, narrow: Boolean, on
 
 // Below this the tools, the quality's name and the switch don't fit on one line.
 private val WIDE_TOOL_ROW_WINDOW_WIDTH = 600.dp
-private val MOMENT_LABEL_NARROW_WIDTH = 60.dp
+private val MOMENT_LABEL_NARROW_WIDTH = 60.sp
 internal const val MOMENT_SWITCH_TAG = "momentToggle"
