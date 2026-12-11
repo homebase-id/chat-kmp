@@ -10,6 +10,9 @@ enum class CardOption {
     PORTRAIT_SIZE,
     SOCIALS_STYLE,
     BLOCK_STYLE,
+    BUTTON_FILL,
+    BUTTON_CORNERS,
+    BUTTON_SHADOW,
     // Entry order is the design panel's tab order.
     BLOCK_ORDER,
     DISPLAY_FONT,
@@ -57,7 +60,11 @@ object CardDesignSpecs {
     val PORTRAIT_SIZES = listOf("small", "medium", "large")
     const val DEFAULT_PORTRAIT_SIZE = "medium"
     val SOCIALS_STYLES = listOf("glyphs", "bar", "wordmark", "handles")
-    val PRESENTATIONS = listOf("bare", "boxed", "row", "button")
+    val PRESENTATIONS = listOf("bare", "boxed", "row", "button", "label")
+    val BUTTON_PRESENTATIONS = listOf("boxed", "button", "label")
+    val BUTTON_FILLS = listOf("solid", "glass", "outline")
+    val BUTTON_CORNERS = listOf("square", "slight", "rounded", "pill")
+    val BUTTON_SHADOWS = listOf("none", "soft", "strong", "hard")
 
     /** [all] with [design]'s preset value for [option] moved first; the row shows the preset as its first choice. */
     fun presetFirst(design: String, option: CardOption, all: List<String>): List<String> {
@@ -70,12 +77,13 @@ object CardDesignSpecs {
     // These renderers pin chat and socials outside the ordered list.
     private val PINNED_CHAT_KINDS = listOf("links", "moments")
     private val ALL_OPTIONS = CardOption.entries.toSet()
+    private val BUTTON_OPTIONS = setOf(CardOption.BUTTON_FILL, CardOption.BUTTON_CORNERS, CardOption.BUTTON_SHADOW)
 
     // Poster's ground tints a photo and its paper section is set in the ground colour, so it only takes dark grounds.
     private val specs = listOf(
         CardDesignSpec(
             CardDesign.POSTER,
-            setOf(CardOption.COLOURS, CardOption.BACKGROUND, CardOption.DISPLAY_FONT, CardOption.TEXT_FONT, CardOption.SOCIALS_STYLE, CardOption.BLOCK_ORDER, CardOption.BLOCK_STYLE),
+            setOf(CardOption.COLOURS, CardOption.BACKGROUND, CardOption.DISPLAY_FONT, CardOption.TEXT_FONT, CardOption.SOCIALS_STYLE, CardOption.BLOCK_ORDER, CardOption.BLOCK_STYLE) + BUTTON_OPTIONS,
             presetOrder = listOf("chat", "moments", "links"),
             defaults = mapOf(CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to "newsreader", CardOption.TEXT_FONT to "newsreader", CardOption.BLOCK_STYLE to "bare", CardOption.SOCIALS_STYLE to "glyphs"),
             accent = "#F4F0EA",
@@ -212,6 +220,11 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
         socials = socials?.takeIf { has(CardOption.SOCIALS_STYLE) },
         fields = fields,
         background = background?.takeIf { has(CardOption.BACKGROUND) && it in CardBackgrounds.variantsFor(design) },
+        buttons = CardButtons(
+            fill = buttons?.fill?.takeIf { has(CardOption.BUTTON_FILL) },
+            corners = buttons?.corners?.takeIf { has(CardOption.BUTTON_CORNERS) },
+            shadow = buttons?.shadow?.takeIf { has(CardOption.BUTTON_SHADOW) },
+        ).orNull(),
     )
 }
 
