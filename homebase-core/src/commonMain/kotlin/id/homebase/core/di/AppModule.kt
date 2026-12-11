@@ -608,8 +608,8 @@ val appModule = module {
             emergencyShares = get(),
         )
     }
-    single { LocationEmergencyShares(get(), get(), get()) }
-    single { LocationAppPermissions(get()) }
+    single { LocationEmergencyShares(get(), get(), get(), get()) }
+    single { LocationAppPermissions(get(), get()) }
     single {
         LocationTrackingCoordinator(
             preferences = get(),

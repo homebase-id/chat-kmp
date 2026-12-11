@@ -28,6 +28,7 @@ import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.common.time.UnixTimeUtcRange
 import id.homebase.api.crypto.ShareKeys
+import id.homebase.api.crypto.ZkOpenException
 import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.AppNotSignedIn
 import id.homebase.api.youauth.DrivePermission
@@ -46,6 +47,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -64,6 +66,7 @@ class LocationEmergencyShares(
     apps: AppClients,
     // Chat's: the Location app may change its circle but not read it.
     private val connections: ConnectionNetworkProvider,
+    private val scope: CoroutineScope,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val location = apps.of(LOCATION_APP_SLUG)
@@ -79,6 +82,8 @@ class LocationEmergencyShares(
     // The sign-in the circle was last set up for, once per sign-in rather than per file, and the one found without.
     private var setUpFor: String? = null
     private var noCircleFor: String? = null
+    // A file went without its row since the circle last could be set up: the next setup that works shares it.
+    @Volatile private var rowsOwed = false
 
     /**
      * For a new file whose key is [fileKey]. Throws only when the drive is private and this device has no key yet,
@@ -98,7 +103,12 @@ class LocationEmergencyShares(
             throw e
         } catch (e: Exception) {
             Logger.w(e, TAG) { "A Location file goes without its Emergency row for now" }
+            rowsOwed = true
             return withoutRow
+        }
+        if (rowsOwed) {
+            rowsOwed = false
+            upkeepIn(scope)
         }
         val globalTransitId = Uuid.random()
         return LocationFileSharing(session.clientId, globalTransitId, listOf(newFileShareRow(circleKey, fileKey, DRIVE, globalTransitId, CIRCLE, READ)))
@@ -165,20 +175,21 @@ class LocationEmergencyShares(
         override suspend fun open(fileId: Uuid, globalTransitId: Uuid?, shares: List<ShareRow>, lockedFileKey: ByteArray): SecureByteArray? {
             // Only a row for the Emergency circle is this reader's; a file it can't open is left out, not the whole read.
             if (shares.isNotEmpty() && shares.none { it.circleId == CIRCLE }) return null
-            val opened = try {
-                reading.withLock {
-                    if (!read) {
-                        circleKey = ownersKey(owner)
-                        read = true
-                    }
-                    circleKey
-                }?.let { SecureByteArray(ShareKeys.openFileKey(it, lockedFileKey, DRIVE, fileId, globalTransitId, CIRCLE)) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.w(e, TAG) { "A file $owner shared with the Emergency circle didn't open" }
-                reading.withLock { read = true }
-                null
+            // A failure to reach anyone fails the read; only a key that's missing or won't open leaves the file out.
+            val key = reading.withLock {
+                if (!read) {
+                    circleKey = ownersKey(owner)
+                    read = true
+                }
+                circleKey
+            }
+            val opened = key?.let {
+                try {
+                    SecureByteArray(ShareKeys.openFileKey(it, lockedFileKey, DRIVE, fileId, globalTransitId, CIRCLE))
+                } catch (e: ZkOpenException) {
+                    Logger.w(e, TAG) { "A file $owner shared with the Emergency circle didn't open" }
+                    null
+                }
             }
             if (opened == null) reading.withLock { unopened++ }
             return opened
@@ -193,7 +204,15 @@ class LocationEmergencyShares(
         if (e.status !in 400..499) throw e
         Logger.w(e, TAG) { "$owner's circle key copy not read" }
         null
+    } catch (e: ZkOpenException) {
+        // Sealed to a drive key this reader no longer has.
+        Logger.w(e, TAG) { "$owner's circle key copy didn't open" }
+        null
     }
+
+    /** Whether the Location app's own key for its private drive is missing on this device: its points wait for a sign-in. */
+    suspend fun waitsForDriveKey(): Boolean =
+        session.ready() && location.driveKeys.isZeroKnowledgeDrive(DRIVE) && location.driveKeys.openingKey(DRIVE) == null
 
     /** At sign-out: the circle keys this sign-in unlocked go with it. */
     suspend fun forget() = settingUp.withLock {

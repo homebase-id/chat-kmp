@@ -44,7 +44,7 @@ class EmergencyLocateService(
 
     sealed interface FetchResult {
         /** Data retrieved and stored (possibly zero hours — the peer had no data in the window). */
-        data class Success(val hourCount: Int, val pointCount: Int) : FetchResult
+        data class Success(val hourCount: Int, val pointCount: Int, val unopened: Int = 0) : FetchResult
         /** verify said no access (revoked between the list refresh and the tap). */
         data object NoAccess : FetchResult
         /** Their files are there, but their copy of the circle key hasn't reached this identity: nothing opened. */
@@ -87,7 +87,7 @@ class EmergencyLocateService(
             )
             val points = upgraded.values.sumOf { it.points.size }
             logger.i { "fetch: OK peer=${peer.domainName} hours=${upgraded.size} points=$points windowMs=$windowMs" }
-            FetchResult.Success(hourCount = upgraded.size, pointCount = points)
+            FetchResult.Success(hourCount = upgraded.size, pointCount = points, unopened = fileKeys.unopened)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

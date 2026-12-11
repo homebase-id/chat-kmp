@@ -13,7 +13,7 @@ data class LocationUiState(
     val privateDrive: PrivateDriveState = PrivateDriveState(),
     /** The owner page that gives the Location app what emergency access needs; null when it has it. */
     val appPermissionPage: String? = null,
-    /** The Location app isn't signed in on this device, which emergency access goes through. */
+    /** The Location app isn't signed in on this device, or has no key for its private drive yet: emergency access and uploads wait. */
     val appSignInNeeded: Boolean = false,
     val setupInitiated: Boolean = false,
     // Main-screen state
@@ -165,6 +165,9 @@ sealed interface LocationUiEvent {
 
     /** Their history is private and their key hasn't reached us yet: said, not shown as an empty history. */
     data class LocateNotSharedYet(val name: String) : LocationUiEvent
+
+    /** Some of their files opened, others haven't yet: the history shown may not be their latest. */
+    data class LocatePartlyShared(val name: String) : LocationUiEvent
 
     /** An add/remove call against the emergency-location circle failed — snackbar. */
     data object EmergencyContactActionFailed : LocationUiEvent

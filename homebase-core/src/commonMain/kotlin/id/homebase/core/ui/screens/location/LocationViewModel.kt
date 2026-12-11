@@ -482,8 +482,11 @@ class LocationViewModel(
                     windowMs = action.windowHours * 3_600_000L,
                 )
                 when (result) {
-                    is EmergencyLocateService.FetchResult.Success ->
+                    is EmergencyLocateService.FetchResult.Success -> {
                         _events.tryEmit(LocationUiEvent.OpenPeerHistory(action.odinId, action.name))
+                        // Some newer hours may be among them: what's shown isn't necessarily their latest.
+                        if (result.unopened > 0) _events.tryEmit(LocationUiEvent.LocatePartlyShared(action.name))
+                    }
                     EmergencyLocateService.FetchResult.NotSharedYet -> _events.tryEmit(LocationUiEvent.LocateNotSharedYet(action.name))
                     else -> _events.tryEmit(LocationUiEvent.LocateFetchFailed)
                 }
@@ -575,7 +578,7 @@ class LocationViewModel(
         // Also on the way back from the owner page.
         viewModelScope.launch {
             val identity = credentialsManager.getActiveCredentials()?.domain ?: return@launch
-            val signInNeeded = !appPermissions.signedIn()
+            val signInNeeded = appPermissions.needsSignIn()
             val page = appPermissions.ownerPage(identity)
             _uiState.update { it.copy(appPermissionPage = page, appSignInNeeded = signInNeeded) }
         }

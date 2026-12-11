@@ -40,6 +40,12 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -103,6 +109,7 @@ class LocationEmergencySharesTest {
     private var circleUpdateRefused = false
     private var grantDown = false
     private var ownersShareKeyRoute = true
+    private var ownersServerDown = false
 
     private val engine = MockEngine { request ->
         val call = Call(request, request.body.toByteArray()).also { calls += it }
@@ -113,6 +120,8 @@ class LocationEmergencySharesTest {
             path.endsWith("/connections/circles/with-members") && !circleListed -> "[]"
             path.endsWith("/connections/circles/definitions/update") && circleUpdateRefused ->
                 return@MockEngine respond("""{"title":"refused","errorCode":"argumentError"}""", HttpStatusCode.Forbidden, json)
+            "/peer/" in path && path.endsWith("/share-key") && ownersServerDown ->
+                return@MockEngine respond("""{"title":"down"}""", HttpStatusCode.ServiceUnavailable, json)
             "/peer/" in path && path.endsWith("/share-key") && !ownersShareKeyRoute ->
                 return@MockEngine respond("""{"title":"Not found"}""", HttpStatusCode.NotFound, json)
             path.endsWith("/connections/circles/with-members") ->
@@ -142,7 +151,7 @@ class LocationEmergencySharesTest {
     private val chat = CredentialsManager()
     private val http = HttpClient(engine)
     private val apps = AppClients(mapOf("location" to AppClient(locationAppSession, http, NoFiles, DriveFileProviderCached(http, chat, NoFiles))))
-    private val shares = LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), now = { now })
+    private val shares = LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), now = { now })
 
     private fun grant(): String {
         val copy = if (zeroKnowledge && hasCopy) runBlocking {
@@ -330,7 +339,7 @@ class LocationEmergencySharesTest {
         assertEquals(LocationFileSharing(app = "location"), shares.forNewFile(KeyHeader.newRandom16()))
 
         grantDown = true
-        assertEquals(LocationFileSharing(app = "location"), LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), now = { now }).forNewFile(KeyHeader.newRandom16()))
+        assertEquals(LocationFileSharing(app = "location"), LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), now = { now }).forNewFile(KeyHeader.newRandom16()))
     }
 
     @Test
@@ -346,6 +355,32 @@ class LocationEmergencySharesTest {
     }
 
     // A copy sealed to a drive key this reader no longer has leaves the shared files out, not the whole read.
+    // Not reaching the owner isn't "not shared yet": the read fails, and Locate says so.
+    @Test
+    fun anOwnerOutOfReachFailsTheReadRatherThanCountingAsUnshared() = runTest {
+        signIn(identity = sam)
+        ownersServerDown = true
+        val keys = shares.fileKeysOf(frodo)
+
+        assertFailsWith<Exception> { keys.open(Uuid.random(), Uuid.random(), emptyList(), ByteArray(45)) }
+        assertEquals(0, keys.unopened)
+    }
+
+    // A file sent without its row while the circle couldn't be set up is shared by the first setup that works.
+    @Test
+    fun aFileSentWithoutItsRowIsSharedOnceTheCircleCanBeSetUp() = runTest {
+        signIn()
+        circleUpdateRefused = true
+        val sentWithoutRow = Uuid.random()
+        hours = listOf(file(LOCATION_TRACK_FILE_TYPE, KeyHeader.newRandom16(), userDate = now - 1.hours.inWholeMilliseconds, fileId = sentWithoutRow))
+        assertNull(shares.forNewFile(KeyHeader.newRandom16()).shares)
+
+        circleUpdateRefused = false
+        assertEquals(circle, shares.forNewFile(KeyHeader.newRandom16()).shares!!.single().circleId)
+        withContext(Dispatchers.Default) { withTimeout(10_000) { while (calls.none { it.path.endsWith("/shares") }) delay(10) } }
+        assertEquals(listOf(sentWithoutRow), shareRows().map { Uuid.parse(it["fileId"]!!.jsonPrimitive.content) })
+    }
+
     @Test
     fun aKeyThatDoesntOpenLeavesTheFileOutNotTheRead() = runTest {
         signIn(identity = sam)

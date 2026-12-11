@@ -9,11 +9,20 @@ import id.homebase.core.config.getLocationAppPermissionExtensionConfig
 import kotlinx.coroutines.CancellationException
 
 /** What the Location app's own registration lacks for emergency access, checked on its own token. */
-class LocationAppPermissions(apps: AppClients) {
+class LocationAppPermissions(apps: AppClients, private val shares: LocationEmergencyShares) {
     private val location = apps.of(LOCATION_APP_SLUG)
 
-    /** Whether the Location app is signed in on this device: a sign-in from before it signed in on its own isn't. */
-    suspend fun signedIn(): Boolean = location.session.ready()
+    /**
+     * Whether the Location app needs a sign-in on this device: one from before it signed in on its own, or one
+     * from before its drive was made private, which brought no key for it. False when it can't tell.
+     */
+    suspend fun needsSignIn(): Boolean = try {
+        !location.session.ready() || shares.waitsForDriveKey()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
+    }
 
     /** The owner page that grants what's missing; null when nothing is, or when it can't tell (signed out, offline). */
     suspend fun ownerPage(identity: OdinId): String? = try {
