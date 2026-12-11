@@ -166,6 +166,9 @@ sealed interface LocationUiEvent {
     /** Their history is private and their key hasn't reached us yet: said, not shown as an empty history. */
     data class LocateNotSharedYet(val name: String) : LocationUiEvent
 
+    /** Emergency contacts who can't read your history yet: their own Location history isn't private. */
+    data class ContactsNeedUpdate(val names: List<String>) : LocationUiEvent
+
     /** Some of their files opened, others haven't yet: the history shown may not be their latest. */
     data class LocatePartlyShared(val name: String) : LocationUiEvent
 

@@ -42,6 +42,9 @@ import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
@@ -96,6 +99,11 @@ class LocationEmergencyShares(
     private val owing = Mutex()
     // One warning per run of failures, not one per file.
     @Volatile private var warned = false
+
+    private val waiting = MutableStateFlow<List<OdinId>>(emptyList())
+
+    /** The emergency contacts the circle's key can't be sealed to yet: their own Location drive isn't private. */
+    val waitingContacts: StateFlow<List<OdinId>> = waiting.asStateFlow()
 
     /**
      * For a new file whose key is [fileKey]. Throws only when the drive is private and this device has no key yet,
@@ -265,6 +273,7 @@ class LocationEmergencyShares(
         setUpFor = null
         notSetUpFor = null
         owing.withLock { owed.clear() }
+        waiting.value = emptyList()
     }
 
     // Before anything is shared with it: an older identity's circle still grants plain Read, which the time-boxed read replaces.
@@ -301,12 +310,10 @@ class LocationEmergencyShares(
     // Only to a member's own zero-knowledge Location drive: one its server or others hold the key of would share with them too.
     private suspend fun sealPending() {
         val unsealed = shareKeys.getUnsealedMembers(CIRCLE)
-        if (unsealed.isEmpty()) return
-        val points = peer.memberDriveKeys(unsealed, LOCATION_APP_SLUG, LOCATION_DRIVE_SLUG, lenient = true).points()
-        circleKeys.seal(CIRCLE, points, unsealed)
-        (unsealed - points.keys).takeIf { it.isNotEmpty() }?.let { waiting ->
-            Logger.i(tag = TAG) { "Not sealed to ${waiting.size} emergency contact(s) whose Location drive isn't zero knowledge yet" }
-        }
+        val points = if (unsealed.isEmpty()) emptyMap() else peer.memberDriveKeys(unsealed, LOCATION_APP_SLUG, LOCATION_DRIVE_SLUG, lenient = true).points()
+        if (points.isNotEmpty()) circleKeys.seal(CIRCLE, points, unsealed)
+        waiting.value = unsealed - points.keys
+        if (waiting.value.isNotEmpty()) Logger.i(tag = TAG) { "Not sealed to ${waiting.value.size} emergency contact(s) whose Location drive isn't private yet" }
     }
 
     // A share moves a file's modified date, which the time-boxed read goes by: only files from inside its window.

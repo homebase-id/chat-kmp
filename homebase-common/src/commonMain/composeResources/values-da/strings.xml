@@ -1485,6 +1485,7 @@
     <string name="location_locate_ambush_explainer">Hvis du tror, at personen kan blive holdt som gidsel, så markér dette felt for at forsinke notifikationen til personen i 24 timer.</string>
     <string name="location_locate_confirm">Anmod om placeringsdata</string>
     <string name="location_locate_not_shared_yet">%1$s har ikke delt sin placeringsnøgle med dig endnu. Den kommer, når din egen placeringshistorik er privat. Meddelelsen om anmodningen blev stadig sendt.</string>
+    <string name="location_contacts_need_update">Kan endnu ikke se din placering i en nødsituation: %1$s. Hjælp dem med at opdatere Homebase og gøre deres egen placeringshistorik privat.</string>
     <string name="location_locate_partly_shared">Nogle af %1$s' positioner kunne ikke åbnes endnu, så den viste historik kan være ufuldstændig.</string>
     <string name="location_locate_fetch_failed">Kunne ikke hente deres placeringsdata. Meddelelsen om anmodningen blev stadig sendt.</string>
     <string name="location_emergency_access_section">Hvem kan lokalisere dig</string>

@@ -316,6 +316,7 @@ import id.homebase.resources.location_label
 import id.homebase.resources.location_emergency_action_failed
 import id.homebase.resources.location_locate_not_shared_yet
 import id.homebase.resources.location_locate_partly_shared
+import id.homebase.resources.location_contacts_need_update
 import id.homebase.resources.sign_in_again_failed
 import id.homebase.resources.location_locate_fetch_failed
 import id.homebase.resources.vault_label
@@ -1035,6 +1036,11 @@ fun AppNavHost(
 
                 LocationUiEvent.EmergencyContactActionFailed -> snackbarHostState.showSnackbar(
                     message = emergencyContactActionFailedMsg,
+                    duration = SnackbarDuration.Long,
+                )
+
+                is LocationUiEvent.ContactsNeedUpdate -> snackbarHostState.showSnackbar(
+                    message = getString(MR.string.location_contacts_need_update, event.names.joinToString(", ")),
                     duration = SnackbarDuration.Long,
                 )
 

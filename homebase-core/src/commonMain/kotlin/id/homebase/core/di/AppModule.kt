@@ -1442,6 +1442,7 @@ val appModule = module {
             authConnectionCoordinator = get(),
             privateDriveOptIn = get(),
             appPermissions = get(),
+            emergencyShares = get(),
         )
     }
     viewModelOf(::EmergencyContactPickerViewModel)

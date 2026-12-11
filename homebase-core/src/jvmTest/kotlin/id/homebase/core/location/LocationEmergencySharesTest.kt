@@ -282,6 +282,7 @@ class LocationEmergencySharesTest {
         val circleKey = ShareKeys.openCircleKey(locationAppKey, Base64.decode(storedShareKey!!), circle)
         val sealed = decrypted(calls.single { it.path.endsWith("/share-key/members") }).jsonObject["members"]!!.jsonArray.map { it.jsonObject }
         assertEquals(listOf("sam.test"), sealed.map { it["odinId"]!!.jsonPrimitive.content }, "Merry's drive is the server's, Pippin has none yet")
+        assertEquals(listOf(OdinId("merry.test"), OdinId("pippin.test")), shares.waitingContacts.value, "the ones to help update")
         assertContentEquals(circleKey, ShareKeys.unsealCircleKey(Base64.decode(sealed.single()["sealedKey"]!!.jsonPrimitive.content), privateKey, circle, sam))
 
         val hourQuery = calls.filter { it.path.endsWith("/files/query-batch") }.map { decrypted(it) }.single { (it as? JsonObject)?.get("queryParams")?.jsonObject?.get("fileType")?.jsonArray?.map { t -> t.jsonPrimitive.int } == listOf(LOCATION_TRACK_FILE_TYPE) }
