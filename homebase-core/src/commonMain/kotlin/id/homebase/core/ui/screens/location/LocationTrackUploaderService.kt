@@ -125,7 +125,11 @@ class LocationTrackUploaderService(
             buffer.deleteOlderThan(nowMs() - RETENTION_MS)
             refreshPendingCount()
         }
-        scope.launch { if (optionalDriveActivation.isActivated(locationLabeledDrive)) emergencyShares.upkeepIn(scope) }
+        // Once the drive mounts, which on an iOS cold wake comes after this start.
+        scope.launch {
+            withTimeoutOrNull(MOUNT_WAIT_MS) { optionalDriveActivation.isActivatedFlow(locationLabeledDrive).first { it } } ?: return@launch
+            emergencyShares.upkeepIn(scope)
+        }
         if (observerStarted) return
         observerStarted = true
         scope.launch { observeOutbox() }
@@ -201,6 +205,11 @@ class LocationTrackUploaderService(
             if (credentialsManager.getActiveCredentials() == null) {
                 // Logged out / not yet logged in: points stay buffered.
                 logSkip(reason) { "Flush skipped: no active credentials — points stay buffered reason=${reason ?: "periodic"}" }
+                return
+            }
+            if (runCatching { emergencyShares.waitsForDriveKey() }.getOrDefault(false)) {
+                // The drive was made private since this device signed in: the Location screen asks for the sign-in.
+                logSkip(reason) { "Flush skipped: no key for the private Location drive yet — points stay buffered reason=${reason ?: "periodic"}" }
                 return
             }
             val hours = runCatching { buffer.selectPendingHours() }
@@ -548,6 +557,7 @@ class LocationTrackUploaderService(
                     // the complete hour (otherwise the file is truncated to the
                     // points captured since the last drain — the original bug).
                     logger.i { "Hour-file upload confirmed uid=$uid — draining rows if hour closed" }
+                    emergencyShares.fileSent()
                     runCatching { buffer.deleteFlushedIfHourClosed(uid, now) }
                         .onFailure { logger.e(it) { "deleteFlushedIfHourClosed failed" } }
                     _lastFlushTime.value = now

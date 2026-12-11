@@ -81,8 +81,9 @@ class LocationEmergencyShares(
     private val upkeeping = Mutex()
     // The sign-in the circle was last set up for, once per sign-in rather than per file, and the one found without.
     private var setUpFor: String? = null
-    private var noCircleFor: String? = null
-    // A file went without its row since the circle last could be set up: the next setup that works shares it.
+    // The sign-in the circle couldn't be set up for (none yet, or it failed): files skip it until upkeep tries again.
+    private var notSetUpFor: String? = null
+    // A file went out without its row on the private drive: shared by the upkeep its own upload sets off.
     @Volatile private var rowsOwed = false
 
     /**
@@ -96,19 +97,18 @@ class LocationEmergencyShares(
         val circleKey = try {
             if (!location.driveKeys.isZeroKnowledgeDrive(DRIVE)) return withoutRow
             location.driveKeys.openingKey(DRIVE) ?: throw FileDecryptionException.NoDriveKey(DRIVE)
-            setUpCircle() ?: return withoutRow
+            setUpCircle()
         } catch (e: CancellationException) {
             throw e
         } catch (e: FileDecryptionException.NoDriveKey) {
             throw e
         } catch (e: Exception) {
             Logger.w(e, TAG) { "A Location file goes without its Emergency row for now" }
+            null
+        }
+        if (circleKey == null) {
             rowsOwed = true
             return withoutRow
-        }
-        if (rowsOwed) {
-            rowsOwed = false
-            upkeepIn(scope)
         }
         val globalTransitId = Uuid.random()
         return LocationFileSharing(session.clientId, globalTransitId, listOf(newFileShareRow(circleKey, fileKey, DRIVE, globalTransitId, CIRCLE, READ)))
@@ -131,6 +131,11 @@ class LocationEmergencyShares(
         return session.clientId
     }
 
+    /** A Location file reached the server: one sent without its row is shared now, if the circle can be set up. */
+    fun fileSent() {
+        if (rowsOwed) upkeepIn(scope)
+    }
+
     /** [upkeep] in [scope], its failure logged: [sealOnly] when the circle gains a member, whose files are the circle's already. */
     fun upkeepIn(scope: CoroutineScope, sealOnly: Boolean = false) {
         scope.launch {
@@ -150,9 +155,13 @@ class LocationEmergencyShares(
      */
     suspend fun upkeep(sealOnly: Boolean = false) = upkeeping.withLock {
         if (!session.ready() || !location.driveKeys.isZeroKnowledgeDrive(DRIVE)) return@withLock
+        val owed = rowsOwed
         val circleKey = setUpCircle(lookAgain = true) ?: return@withLock
         sealPending()
-        if (!sealOnly) shareRecent(circleKey)
+        if (!sealOnly || owed) {
+            shareRecent(circleKey)
+            rowsOwed = false
+        }
     }
 
     /**
@@ -225,14 +234,13 @@ class LocationEmergencyShares(
     private suspend fun setUpCircle(lookAgain: Boolean = false): ByteArray? = settingUp.withLock {
         val token = session.credentials.getActiveCredentials()?.clientAccessToken ?: throw AppNotSignedIn(session.clientId)
         if (setUpFor != token) {
-            if (noCircleFor == token && !lookAgain) return@withLock null
+            if (notSetUpFor == token && !lookAgain) return@withLock null
             // Another sign-in, perhaps another identity's: the circle keys held are the last one's.
             circleKeys.forget()
-            if (!timeBoxCircle()) {
-                noCircleFor = token
-                return@withLock null
-            }
+            notSetUpFor = token
+            if (!timeBoxCircle()) return@withLock null
             setUpFor = token
+            notSetUpFor = null
         }
         circleKeys.own(CIRCLE).key
     }

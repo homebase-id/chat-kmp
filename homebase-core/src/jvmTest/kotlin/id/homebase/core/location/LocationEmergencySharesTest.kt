@@ -368,17 +368,20 @@ class LocationEmergencySharesTest {
 
     // A file sent without its row while the circle couldn't be set up is shared by the first setup that works.
     @Test
-    fun aFileSentWithoutItsRowIsSharedOnceTheCircleCanBeSetUp() = runTest {
+    fun aFileSentWithoutItsRowIsSharedWhenItLandsAndTheCircleCanBeSetUp() = runTest {
         signIn()
         circleUpdateRefused = true
         val sentWithoutRow = Uuid.random()
         hours = listOf(file(LOCATION_TRACK_FILE_TYPE, KeyHeader.newRandom16(), userDate = now - 1.hours.inWholeMilliseconds, fileId = sentWithoutRow))
         assertNull(shares.forNewFile(KeyHeader.newRandom16()).shares)
 
+        // Not set up again per file: the owed file's own upload sets off the upkeep that tries again.
         circleUpdateRefused = false
-        assertEquals(circle, shares.forNewFile(KeyHeader.newRandom16()).shares!!.single().circleId)
+        assertNull(shares.forNewFile(KeyHeader.newRandom16()).shares)
+        shares.fileSent()
         withContext(Dispatchers.Default) { withTimeout(10_000) { while (calls.none { it.path.endsWith("/shares") }) delay(10) } }
         assertEquals(listOf(sentWithoutRow), shareRows().map { Uuid.parse(it["fileId"]!!.jsonPrimitive.content) })
+        assertEquals(circle, shares.forNewFile(KeyHeader.newRandom16()).shares!!.single().circleId)
     }
 
     @Test
