@@ -731,7 +731,10 @@
     <string name="chat_moment_already">Det er allerede et øjeblik i denne chat</string>
     <string name="chat_error_moment_mark">Kunne ikke markere det som et øjeblik: %1$s</string>
     <string name="chat_error_moment_remove">Kunne ikke fjerne det fra øjeblikke: %1$s</string>
-    <string name="chat_moment_toggle">Øjeblik</string>
+    <string name="chat_moment_toggle">Del som øjeblik</string>
+    <string name="chat_moment_toggle_hint">Går til chattens øjeblikke i stedet for en besked</string>
+    <string name="chat_moment_destination">Øjeblik til %1$s</string>
+    <string name="chat_moment_caption_hint">Beskriv dette øjeblik</string>
     <string name="chat_moment_shared">Delt som et øjeblik</string>
     <string name="chat_error_moment_share">Kunne ikke dele det som et øjeblik: %1$s</string>
     <string name="chat_error_moment_share_partial">Billederne, der allerede er i denne chat, blev markeret som øjeblikke, men resten kunne ikke deles: %1$s</string>
