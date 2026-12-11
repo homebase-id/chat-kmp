@@ -2,13 +2,13 @@ package id.homebase.core.auth
 
 import androidx.compose.runtime.Immutable
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.peer.PeerWebSocketManager
-import id.homebase.api.client.websockets.AddedSocketApp
 import id.homebase.api.client.websockets.OdinWebSocketClient
 import id.homebase.api.client.websockets.isWebSocketUpgradeUnauthorized
 import id.homebase.api.common.OdinId
@@ -75,7 +75,7 @@ class AuthConnectionCoordinator(
      */
     private val backgroundSyncViaPush: Boolean = false,
     // Other apps' sign-ins the notify socket carries too, on a server that takes them.
-    private val addedSocketApps: suspend () -> List<AddedSocketApp> = { emptyList() },
+    private val addedSocketApps: suspend () -> List<ApiCredentials> = { emptyList() },
     /**
      * Initial value of [headless]. True only on platforms that can cold-wake the
      * process in the background (see [PlatformInfo.supportsBackgroundWake]); those
@@ -562,10 +562,7 @@ class AuthConnectionCoordinator(
                 eventBus = eventBus,
                 databaseManager = databaseManager,
                 drives = socketDrives,
-                addedApps = {
-                    // Only drives this socket hears anyway: their events are opened and synced as its own app's.
-                    addedSocketApps().map { app -> app.copy(drives = app.drives.filter { it in socketDrives }) }
-                },
+                addedApps = addedSocketApps,
                 // Fires asynchronously once the server handshake has completed.
                 // We mark the connection state and then run post-connect setup in a
                 // background coroutine:

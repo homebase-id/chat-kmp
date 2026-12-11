@@ -1,6 +1,5 @@
 package id.homebase.api.client.websockets
 
-import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.serialization.OdinSystemSerializer
 import kotlinx.coroutines.test.runTest
@@ -38,14 +37,13 @@ class SocketAppsTest {
 
     @Test
     fun addAppTokensGoesOutAsTheServerReadsIt() = runTest {
-        val drive = TargetDrive(Uuid.random(), Uuid.random())
-        val request = AddAppTokensRequest(listOf(AddedAppOptions(token, sharedSecretProof(Uuid.random(), ByteArray(16)), listOf(drive))))
+        val request = AddAppTokensRequest(listOf(AddedAppOptions(token, sharedSecretProof(Uuid.random(), ByteArray(16)))))
 
         val app = Json.parseToJsonElement(OdinSystemSerializer.serialize(request)).jsonObject["apps"]!!.jsonArray.single().jsonObject
 
         assertEquals(token, app["token"]!!.jsonPrimitive.content)
         assertEquals(setOf("iv", "data"), app["sharedSecretProof"]!!.jsonObject.keys)
-        assertEquals(drive.alias.toString(), app["drives"]!!.jsonArray.single().jsonObject["alias"]!!.jsonPrimitive.content)
+        assertFalse("drives" in app, "an added app names no drives: the server's default is none")
     }
 
     @Test

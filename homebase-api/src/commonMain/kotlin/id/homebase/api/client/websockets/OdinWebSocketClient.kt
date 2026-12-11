@@ -7,6 +7,7 @@ import id.homebase.api.client.SharedSecretEncryptedPayload
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.createPlatformHttpClient
 import id.homebase.api.client.CryptoHelper
+import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
@@ -50,8 +51,9 @@ class OdinWebSocketClient(
     private val eventBus: EventBus,
     private val databaseManager: DatabaseManager,
     private val drives: List<TargetDrive>,
-    // On a server that takes them, the other apps this socket carries, read at each handshake.
-    private val addedApps: suspend () -> List<AddedSocketApp> = { emptyList() },
+    // On a server that takes them, the other apps' sign-ins this socket carries, read at each handshake. With no
+    // drives: their events would only be the socket's own app's again, and one they can't read refuses the app.
+    private val addedApps: suspend () -> List<ApiCredentials> = { emptyList() },
     private val onConnected: () -> Unit = {},
     private val onDisconnected: () -> Unit = {},
     private val onConnectError: (Throwable) -> Unit = {},
@@ -744,10 +746,7 @@ class OdinWebSocketClient(
             Logger.w(e, tag = "WebSocket") { "WS[$instanceId] other apps' sign-ins not read: the socket carries its own app only" }
             return
         }
-        // Not a drive the server refused this socket, which the handshake left out too.
-        // Kept with no drives: it still completes its own circles' enrollments.
-        val apps = signedIn.map { app -> app.copy(drives = app.drives.filter { it.alias !in excludedDriveIds }) }
-        if (apps.isEmpty()) return
+        if (signedIn.isEmpty()) return
         val socketTokenId = try {
             clientAuthenticationTokenId(socketToken)
         } catch (e: Exception) {
@@ -755,14 +754,14 @@ class OdinWebSocketClient(
             return
         }
         // The server's cap, with the socket's own app making 16.
-        val options = apps.take(MAX_APPS_PER_ADD).map {
-            AddedAppOptions(it.credentials.clientAccessToken, sharedSecretProof(socketTokenId, it.credentials.sharedSecret.unsafeBytes), it.drives)
+        val options = signedIn.take(MAX_APPS_PER_ADD).map {
+            AddedAppOptions(it.clientAccessToken, sharedSecretProof(socketTokenId, it.sharedSecret.unsafeBytes))
         }
         if (forConnection != connection) return
         notify(command = "addAppTokens", payload = AddAppTokensRequest(options))
     }
 
-    // Their drives are the socket's own too, whose inbox it processes; their enrollments only they can.
+    // Their circles' enrollments only they can complete.
     private suspend fun appsAdded(results: List<AddedAppResult>) {
         results.filter { it.error != null }.forEach {
             Logger.w(tag = "WebSocket") { "WS[$instanceId] app ${it.appId} answered with an error: ${it.error}" }

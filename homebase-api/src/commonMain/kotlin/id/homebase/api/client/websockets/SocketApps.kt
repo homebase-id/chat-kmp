@@ -2,14 +2,10 @@ package id.homebase.api.client.websockets
 
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.SharedSecretEncryptedPayload
-import id.homebase.api.client.auth.ApiCredentials
-import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.crypto.uuidOfDotNetBytes
 import kotlinx.serialization.Serializable
 import kotlin.io.encoding.Base64
 import kotlin.uuid.Uuid
-
-data class AddedSocketApp(val credentials: ApiCredentials, val drives: List<TargetDrive>)
 
 @Serializable
 internal data class AddAppTokensRequest(val apps: List<AddedAppOptions>)
@@ -18,7 +14,6 @@ internal data class AddAppTokensRequest(val apps: List<AddedAppOptions>)
 internal data class AddedAppOptions(
     val token: String,
     val sharedSecretProof: SharedSecretEncryptedPayload,
-    val drives: List<TargetDrive>,
 )
 
 /** One per app asked for, in its order: [error] null when it was added; [appId] null when its token was refused outright. */
