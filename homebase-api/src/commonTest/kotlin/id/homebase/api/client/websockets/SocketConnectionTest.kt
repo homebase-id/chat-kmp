@@ -59,10 +59,10 @@ class SocketConnectionTest {
     }
 
     // On wasm the proof's AES runs in WebCrypto, which completes in real time, not on the test's clock.
-    private suspend fun TestScope.settleUntilSent(command: String) {
+    private suspend fun TestScope.settleUntilSent(command: String, times: Int = 1) {
         repeat(500) {
             settle()
-            if (sent.any { it.command == command }) return
+            if (sent.count { it.command == command } >= times) return
             withContext(Dispatchers.Default) { delay(10) }
         }
     }
@@ -224,7 +224,7 @@ class SocketConnectionTest {
     private suspend fun TestScope.withLocationAdded(locationId: Uuid): SocketConnection {
         val c = connection()
         c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
-        settle()
+        settleUntilSent("addAppTokens")
         c.receive(notification(ClientNotificationType.appTokensAdded, apps = listOf(AddedAppResult(locationId))))
         settle()
         return c
@@ -236,7 +236,7 @@ class SocketConnectionTest {
         signedIn = listOf(location, location)
         val c = connection()
         c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
-        settle()
+        settleUntilSent("addAppTokens")
         sent.clear()
         c.receive(notification(ClientNotificationType.appTokensAdded, apps = listOf(AddedAppResult(locationId), AddedAppResult(null, "the token was refused"))))
         settle()
@@ -274,9 +274,9 @@ class SocketConnectionTest {
     @Test
     fun aSignInThatChangesLaterIsAddedAgain() = runTest {
         connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
-        settle()
+        settleUntilSent("addAppTokens")
         signInChanges.emit(Unit)
-        settle()
+        settleUntilSent("addAppTokens", times = 2)
 
         assertEquals(2, sent.count { it.command == "addAppTokens" })
     }
