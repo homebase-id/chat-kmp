@@ -28,6 +28,7 @@ import id.homebase.api.youauth.DrivePermissionSet
 import id.homebase.api.client.drives.shares.ShareRow
 import id.homebase.core.config.EMERGENCY_LOCATION_CIRCLE_ID
 import id.homebase.core.config.locationLabeledDrive
+import id.homebase.core.ui.screens.filesync.MemoryStore
 import id.homebase.core.ui.screens.filesync.NoFiles
 import id.homebase.core.ui.screens.location.model.LOCATION_DEVICE_FILE_TYPE
 import id.homebase.core.ui.screens.location.model.LOCATION_TRACK_FILE_TYPE
@@ -95,6 +96,7 @@ class LocationEmergencySharesTest {
     }
 
     private val calls = CopyOnWriteArrayList<Call>()
+    private val keyStore = MemoryStore()
 
     // What the server holds and answers.
     private var zeroKnowledge = true
@@ -158,7 +160,7 @@ class LocationEmergencySharesTest {
     private val chat = CredentialsManager()
     private val http = HttpClient(engine)
     private val apps = AppClients(mapOf("location" to AppClient(locationAppSession, http, NoFiles, DriveFileProviderCached(http, chat, NoFiles))))
-    private val shares = LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), now = { now })
+    private val shares = LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), store = keyStore, now = { now })
 
     private fun grant(): String {
         val copy = if (zeroKnowledge && hasCopy) runBlocking {
@@ -334,7 +336,7 @@ class LocationEmergencySharesTest {
         signIn()
         hours = listOf(file(LOCATION_TRACK_FILE_TYPE, KeyHeader.newRandom16(), userDate = now - 2.hours.inWholeMilliseconds))
         val signedInAgain = MutableSharedFlow<Unit>()
-        LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), signedInAgain, now = { now })
+        LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), signedInAgain, store = keyStore, now = { now })
 
         withContext(Dispatchers.Default) {
             withTimeout(10_000) {
@@ -397,7 +399,7 @@ class LocationEmergencySharesTest {
         assertEquals(LocationFileSharing(app = "location"), shares.forNewFile(Uuid.random(), KeyHeader.newRandom16()))
 
         grantDown = true
-        assertEquals(LocationFileSharing(app = "location"), LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), now = { now }).forNewFile(Uuid.random(), KeyHeader.newRandom16()))
+        assertEquals(LocationFileSharing(app = "location"), LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), store = keyStore, now = { now }).forNewFile(Uuid.random(), KeyHeader.newRandom16()))
     }
 
     @Test
@@ -448,6 +450,23 @@ class LocationEmergencySharesTest {
         shares.fileSent(stillOnItsWay)
         withContext(Dispatchers.Default) { withTimeout(10_000) { while (shareRows().size < 2) delay(10) } }
         assertEquals(laterId, Uuid.parse(shareRows().last()["fileId"]!!.jsonPrimitive.content))
+    }
+
+    // An emergency-locate push wakes the phone in a fresh process: its files still get their row, from the key kept
+    // when the circle was set up in the foreground, without setting anything up on the way.
+    @Test
+    fun aProcessWokenInTheBackgroundStillSharesWithTheKeptCircleKey() = runTest {
+        signIn()
+        shares.upkeep()
+        val woken = LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), store = keyStore, now = { now })
+        calls.clear()
+
+        assertEquals(circle, woken.forNewFile(Uuid.random(), KeyHeader.newRandom16()).shares!!.single().circleId)
+        assertTrue(calls.none { it.path.endsWith("/with-members") || "/share-key" in it.path }, "no setup on a wake")
+
+        woken.forgetAll()
+        assertNull(LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), store = keyStore, now = { now })
+            .forNewFile(Uuid.random(), KeyHeader.newRandom16()).shares, "gone with the sign-out")
     }
 
     @Test

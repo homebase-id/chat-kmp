@@ -15,6 +15,8 @@ data class LocationUiState(
     val appPermissionPage: String? = null,
     /** The Location app isn't signed in on this device, or has no key for its private drive yet: emergency access and uploads wait. */
     val appSignInNeeded: Boolean = false,
+    /** The Location app's sign-in and permissions have been checked, and it has both: making the history private can share it. */
+    val appReady: Boolean = false,
     val setupInitiated: Boolean = false,
     // Main-screen state
     val activated: Boolean = false,

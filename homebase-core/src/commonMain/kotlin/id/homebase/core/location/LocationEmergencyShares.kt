@@ -30,6 +30,8 @@ import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.common.time.UnixTimeUtcRange
 import id.homebase.api.crypto.ShareKeys
 import id.homebase.api.crypto.ZkOpenException
+import id.homebase.api.storage.KeyValueStore
+import id.homebase.api.storage.SecureKeyValueStore
 import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.AppNotSignedIn
 import id.homebase.api.youauth.DrivePermission
@@ -54,6 +56,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.concurrent.Volatile
+import kotlin.io.encoding.Base64
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -75,6 +78,8 @@ class LocationEmergencyShares(
     private val scope: CoroutineScope,
     // A sign-in again may bring the key of a drive just made private: its contacts are sealed to and its days shared.
     signedInAgain: Flow<Unit> = emptyFlow(),
+    // The circle key per identity, so a flush in a process woken in the background (an emergency-locate push) has it.
+    private val store: KeyValueStore = SecureKeyValueStore,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val location = apps.of(LOCATION_APP_SLUG)
@@ -89,10 +94,8 @@ class LocationEmergencyShares(
     private val upkeeping = Mutex()
     // The sign-in the circle was last set up for: once per sign-in, not per file.
     private var setUpFor: String? = null
-    // That sign-in's circle key, read by a flush without waiting on a setup that is on the network.
-    @Volatile private var setUpKeyFor: Pair<String, ByteArray>? = null
-    // The sign-in the circle couldn't be set up for (none yet, or it failed): files skip it until upkeep tries again.
-    private var notSetUpFor: String? = null
+    // The identity's circle key as stored, read without the network or the setup lock.
+    @Volatile private var keptKey: Pair<String, ByteArray>? = null
     // The sign-in the last 7 days were shared for.
     private var sharedFor: String? = null
     // Files sent without their row on the private drive, by uniqueId and when: each is shared once it has landed.
@@ -190,7 +193,7 @@ class LocationEmergencyShares(
     suspend fun upkeep(sealOnly: Boolean = false) = upkeeping.withLock {
         // Private with no key on this device yet: the Location screen asks for the sign-in, nothing to log.
         if (!session.ready() || waitsForDriveKey() || location.driveKeys.lockingKey(DRIVE) == null) return@withLock
-        val circleKey = setUpCircle(lookAgain = true) ?: return@withLock
+        val circleKey = setUpCircle() ?: return@withLock
         // A member it can't seal to mustn't keep the files from being shared.
         try {
             sealPending()
@@ -282,38 +285,51 @@ class LocationEmergencyShares(
         }
     }
 
-    /** At sign-out: what the last sign-in set up goes with it, unless a newer one already set up its own. */
+    /** At sign-in, from the uploader's reset: the last sign-in's setup goes, unless this one already set up its own. */
     suspend fun forget() = settingUp.withLock {
         val current = session.credentials.getActiveCredentials()?.clientAccessToken
         if (current != null && current == setUpFor) return@withLock
+        forgetLocked()
+    }
+
+    /** At sign-out: everything the identity's sign-in set up or kept, the stored circle key included. */
+    suspend fun forgetAll() = settingUp.withLock {
+        forgetLocked()
+        store.remove(KEPT_KEY)
+        keptKey = null
+    }
+
+    private suspend fun forgetLocked() {
         circleKeys.forget()
         setUpFor = null
-        setUpKeyFor = null
-        notSetUpFor = null
         sharedFor = null
         owing.withLock { owed.clear() }
         waiting.value = emptyList()
     }
 
-    // The circle key, if this sign-in's circle is set up already; never waits on the network.
+    // The identity's circle key once its circle was set up, here or in an earlier process; never the network.
     private suspend fun setUpKey(): ByteArray? {
-        val token = session.credentials.getActiveCredentials()?.clientAccessToken ?: return null
-        return setUpKeyFor?.takeIf { it.first == token }?.second
+        val identity = session.credentials.getActiveCredentials()?.domain?.domainName ?: return null
+        val kept = keptKey ?: store.get(KEPT_KEY)?.split('|')?.takeIf { it.size == 2 }?.let { (who, key) -> who to Base64.decode(key) }?.also { keptKey = it }
+        return kept?.takeIf { it.first == identity }?.second
     }
 
-    // [lookAgain] (upkeep) asks again for a circle this sign-in hadn't: the owner's first password login makes it.
-    private suspend fun setUpCircle(lookAgain: Boolean = false): ByteArray? = settingUp.withLock {
-        val token = session.credentials.getActiveCredentials()?.clientAccessToken ?: throw AppNotSignedIn(session.clientId)
-        if (setUpFor != token) {
-            if (notSetUpFor == token && !lookAgain) return@withLock null
+    // Once per sign-in, in upkeep: a circle made since (the owner's first password login) is found by the next one.
+    private suspend fun setUpCircle(): ByteArray? = settingUp.withLock {
+        val signIn = session.credentials.getActiveCredentials() ?: throw AppNotSignedIn(session.clientId)
+        if (setUpFor != signIn.clientAccessToken) {
             // Another sign-in, perhaps another identity's: the circle keys held are the last one's.
             circleKeys.forget()
-            notSetUpFor = token
             if (!timeBoxCircle()) return@withLock null
-            setUpFor = token
-            notSetUpFor = null
+            setUpFor = signIn.clientAccessToken
         }
-        circleKeys.own(CIRCLE).key.also { setUpKeyFor = token to it }
+        circleKeys.own(CIRCLE).key.also { key ->
+            val identity = signIn.domain.domainName
+            if (keptKey?.first != identity || !(keptKey!!.second contentEquals key)) {
+                store.put(KEPT_KEY, identity + "|" + Base64.encode(key))
+                keptKey = identity to key
+            }
+        }
     }
 
     // Before anything is shared with it: an older identity's circle still grants plain Read, which the time-boxed read
@@ -377,6 +393,7 @@ class LocationEmergencyShares(
 
     private companion object {
         const val TAG = "LocationEmergencyShares"
+        const val KEPT_KEY = "location_emergency_circle_key"
         const val PAGE = 500
         val DRIVE: Uuid = locationLabeledDrive.drive.alias
         val CIRCLE: Uuid = Uuid.parseHex(EMERGENCY_LOCATION_CIRCLE_ID)

@@ -86,8 +86,8 @@ fun LocationScreen(
                         )
                     }
                     PrivateDriveBanners(
-                        // Converting before the Location app is signed in here would leave nothing to share with.
-                        state = uiState.privateDrive.let { if (uiState.appSignInNeeded) it.copy(offerMakePrivate = false) else it },
+                        // Converting before the Location app is signed in and permitted would leave contacts nothing to read.
+                        state = uiState.privateDrive.let { if (!uiState.appReady) it.copy(offerMakePrivate = false) else it },
                         makePrivateText = MR.string.location_make_private,
                         signInTitle = MR.string.location_sign_in_again_title,
                         signInBody = MR.string.location_sign_in_again_body,

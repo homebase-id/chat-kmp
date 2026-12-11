@@ -596,7 +596,7 @@ class LocationViewModel(
             val identity = credentialsManager.getActiveCredentials()?.domain ?: return@launch
             val signInNeeded = appPermissions.needsSignIn()
             val page = appPermissions.ownerPage(identity)
-            _uiState.update { it.copy(appPermissionPage = page, appSignInNeeded = signInNeeded) }
+            _uiState.update { it.copy(appPermissionPage = page, appSignInNeeded = signInNeeded, appReady = !signInNeeded && page == null) }
         }
         loadDashboard()
     }
