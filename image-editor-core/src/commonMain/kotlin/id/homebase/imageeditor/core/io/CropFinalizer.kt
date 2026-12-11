@@ -29,14 +29,14 @@ object CropFinalizer {
      * @param originalBytes encoded source bytes (use [CropPreprocessor.prepare]
      *                      to keep these around)
      * @param model the editor model holding the user's adjustments
+     * @param transparent [CropPreprocessorResult.hasTransparency]: PNG output instead of JPEG
      * @param maxEdge optional cap on the longest output edge in pixels.
      *                Pass [NO_MAX_EDGE] to use full natural-pixel resolution.
      */
     fun finalize(
         originalBytes: ByteArray,
         model: EditorModel,
-        outputFormat: ImageFormat = ImageFormat.JPEG,
-        quality: Int = 90,
+        transparent: Boolean = false,
         maxEdge: Int = NO_MAX_EDGE,
     ): ImageResult {
         val natural = model.getOutputSize()
@@ -58,8 +58,8 @@ object CropFinalizer {
             outputWidth = outW,
             outputHeight = outH,
             fillColorArgb = 0x00000000,
-            outputFormat = outputFormat,
-            quality = quality,
+            outputFormat = if (transparent) ImageFormat.PNG else ImageFormat.JPEG,
+            quality = 90,
         )
     }
 

@@ -116,7 +116,38 @@ class FinalImagePayloadTest {
 
         assertNull(send(gif, ImageTestGif))
         assertNull(send(svg, """<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>""".encodeToByteArray()))
-        assertNull(send(sticker, gradientPng(600, 400)))
+        assertNull(send(sticker, gradientPng(512, 340)))
+    }
+
+    @Test
+    fun anOpaqueStickerOver512pxBecomesA512pxWebpInEverySetting() = runTest {
+        for (quality in MediaQuality.entries) {
+            val result = assertNotNull(send(input("image/jpeg", forceSticker = true), fixture("5760_x_4320.jpg"), quality), "$quality")
+
+            val written = File(result).readBytes()
+            assertEquals("RIFF", written.copyOf(4).decodeToString(), "$quality")
+            assertEquals(ImageSize(512, 384), ImageUtils.getNaturalSize(written), "$quality")
+        }
+    }
+
+    @Test
+    fun aTransparentStickerOver512pxBecomesA512pxPngThatStaysTransparent() = runTest {
+        val pixels = IntArray(1600 * 1200) { if (it % 1600 < 800) 0 else 0xFF3366CC.toInt() }
+        val sticker = ImageUtils.encodeArgbToPng(ArgbImage(pixels, 1600, 1200))
+
+        val result = assertNotNull(send(input("image/png", forceSticker = true), sticker, MediaQuality.ORIGINAL))
+
+        val written = assertNotNull(ImageUtils.decodeToArgb(File(result).readBytes()))
+        assertEquals(512 to 384, written.width to written.height)
+        assertEquals(0, written.pixels[0] ushr 24)
+        assertEquals(0xFF, written.pixels[written.width - 1] ushr 24)
+    }
+
+    @Test
+    fun anAnimatedStickerOver512pxKeepsItsFile() = runTest {
+        val animated = java.util.Base64.getDecoder().decode(ANIMATED_WEBP_1700x100)
+
+        assertNull(send(input("image/webp", forceSticker = true), animated))
     }
 
     @Test

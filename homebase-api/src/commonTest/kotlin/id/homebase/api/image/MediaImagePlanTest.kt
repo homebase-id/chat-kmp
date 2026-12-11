@@ -25,6 +25,16 @@ class MediaImagePlanTest {
     }
 
     @Test
+    fun aShrunkStickerIs512pxAndKeepsItsLargestThumbnailInEverySetting() {
+        for (setting in MediaQuality.entries) {
+            val plan = planShrunkSticker(ImageSize(4000, 3000), setting)
+            assertEquals(PlannedImage(512, 384, 80, losslessIfTransparent = true), plan.finalImage, "$setting")
+            assertEquals(listOf("320x240", "512x384"), sizes(plan.thumbnails), "$setting")
+        }
+        assertEquals(PlannedImage(512, 1, 80, losslessIfTransparent = true), planShrunkSticker(ImageSize(513, 1), MediaQuality.STANDARD).finalImage)
+    }
+
+    @Test
     fun workedExample_4000x3000_withQualities() {
         val standard = planMediaImages(ImageSize(4000, 3000), MediaQuality.STANDARD)
         assertEquals(listOf("320x240", "640x480", "1080x810"), sizes(standard.thumbnails))

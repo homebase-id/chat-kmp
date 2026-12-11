@@ -35,8 +35,7 @@ object DrawFinalizer {
         originalBytes: ByteArray,
         naturalSize: Size,
         model: DrawingModel,
-        outputFormat: ImageFormat = ImageFormat.JPEG,
-        quality: Int = 90,
+        transparent: Boolean = false,
     ): ImageResult {
         val cmds = ArrayList<StrokeCommand>(model.strokes.size)
         val boundsToNatural = boundsToNaturalMatrix(naturalSize)
@@ -50,8 +49,8 @@ object DrawFinalizer {
         return ImageUtils.drawStrokes(
             srcBytes = originalBytes,
             strokes = cmds,
-            outputFormat = outputFormat,
-            quality = quality,
+            outputFormat = if (transparent) ImageFormat.PNG else ImageFormat.JPEG,
+            quality = 90,
         )
     }
 
