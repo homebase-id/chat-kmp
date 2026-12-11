@@ -967,7 +967,10 @@ private fun EditorPanel(
     // Grows with the text so a large font scale shortens the preview rather than clipping the controls.
     val styles = remember(design) { cardStylesFor(design) }
     val custom = remember(styles, uiState.overrides, design) { customStyle(styles, uiState.overrides, design) }
-    val control = if (styles.isEmpty()) CHIP_HEIGHT * grow else maxOf(CHIP_HEIGHT * grow, styleRowHeight(fontScale))
+    val coverAvailable = uiState.headerImage != null && uiState.selectedAudience == CardAudience.Public
+    val sourceRow = coverAvailable || uiState.overrides.header?.source == CardHeaders.COVER
+    val chips = remember(design, grow, sourceRow) { optionRowsHeight(design, CHIP_HEIGHT * grow, sourceRow) }
+    val control = if (styles.isEmpty()) chips else maxOf(chips, styleRowHeight(fontScale))
     val optionsNeeded = CAPTION_LINE * fontScale + control + 8.dp + metrics.gap * 2 + TOOLBAR_HEIGHT
     val designsNeeded = DESIGN_STRIP_HEIGHT * fontScale.coerceAtLeast(1f) + metrics.gap * 2 + TOOLBAR_HEIGHT
     val body = maxOf(metrics.body, optionsNeeded, designsNeeded)
@@ -1029,6 +1032,7 @@ private fun EditorPanel(
                 onStyle = onStyle,
                 onSelect = onSelect,
                 designsEnabled = !uiState.loadFailed,
+                coverAvailable = coverAvailable,
                 gap = metrics.gap,
                 hasLinks = uiState.contentItems.any { it.type == ProfileAttributeTypes.LINK && it.shown },
                 modifier = Modifier.fillMaxWidth().height(body),

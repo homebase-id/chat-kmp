@@ -34,6 +34,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
+import id.homebase.core.image.HomebaseImageData
+import id.homebase.api.client.drives.SystemDriveConstants
+import id.homebase.api.client.KeyHeader
 
 @OptIn(ExperimentalTestApi::class)
 class ProfileCardOptionDefaultsTest {
@@ -46,14 +49,14 @@ class ProfileCardOptionDefaultsTest {
         previewDesign = design,
     )
 
-    private fun panel(design: String, onOption: (CardOption, String?) -> Unit = { _, _ -> }, check: ComposeUiTest.() -> Unit) =
+    private fun panel(design: String, onOption: (CardOption, String?) -> Unit = { _, _ -> }, uiState: ProfileCardUiState = state(design), check: ComposeUiTest.() -> Unit) =
         runDesktopComposeUiTest(width = 780, height = 1688) {
             setContent {
                 CompositionLocalProvider(LocalDensity provides Density(2f, 1f)) {
                     HomebaseTheme(darkTheme = false, updatesSystemChrome = false) {
                         CardExpressiveTheme {
                             ProfileCardEditorContent(
-                                uiState = state(design),
+                                uiState = uiState,
                                 mode = EditorMode.Design,
                                 onBack = {},
                                 onSelect = {},
@@ -98,11 +101,11 @@ class ProfileCardOptionDefaultsTest {
 
     // The labels each open design's preset draws with, from odin-js cards/presets.ts.
     private val presetChips = mapOf(
-        CardDesign.BOARD to setOf("Ocean", "Medium", "Circle", "Boxed", "Bar", "Alternates", "Montserrat"),
+        CardDesign.BOARD to setOf("Ocean", "Medium", "Classic", "Circle", "Boxed", "Bar", "Alternates", "Montserrat"),
         CardDesign.DOSSIER to setOf("Onyx", "Medium", "Square", "Rows", "Handles", "Archivo Black", "Space Mono"),
         CardDesign.COLLAGE to setOf("Linen", "Medium", "Square", "Boxed", "Wordmarks", "Caveat", "Montserrat"),
         CardDesign.POSTER to setOf("Espresso", "Plain", "Icons", "Newsreader"),
-        CardDesign.LINKS to setOf("Frost", "Medium", "Circle", "Boxed", "Icons", "Montserrat"),
+        CardDesign.LINKS to setOf("Frost", "Medium", "Classic", "Circle", "Boxed", "Icons", "Montserrat"),
     )
 
     @Test
@@ -243,7 +246,11 @@ class ProfileCardOptionDefaultsTest {
                 val chips = onAllNodes(isToggle).fetchSemanticsNodes()
                 if (chips.isEmpty()) continue
                 rows++
-                val states = chips.map { it.config.getOrNull(SemanticsProperties.ToggleableState) }
+                var states = chips.map { it.config.getOrNull(SemanticsProperties.ToggleableState) }
+                if (tab == "Photo size" && CardOption.HEADER_LAYOUT in CardDesignSpecs.of(design)!!.options) {
+                    assertEquals(listOf(ToggleableState.On, ToggleableState.Off, ToggleableState.Off), states.take(3), "$design/$tab: classic is not the one selected layout")
+                    states = states.drop(3)
+                }
                 if (tab == "Photo size") {
                     assertEquals(listOf(ToggleableState.Off, ToggleableState.On, ToggleableState.Off), states.take(3), "$design/$tab: medium is not the one selected size")
                     assertEquals(ToggleableState.On, states[3], "$design/$tab: the shape row's first chip is not selected")
@@ -276,6 +283,29 @@ class ProfileCardOptionDefaultsTest {
             onNodeWithText("Large").performClick()
             onNodeWithText("Medium").performClick()
             assertEquals(listOf(CardOption.PORTRAIT_SIZE to "small", CardOption.PORTRAIT_SIZE to "large", CardOption.PORTRAIT_SIZE to null), calls)
+        }
+    }
+
+    @Test
+    fun aHeroOffersTheCoverAndDropsThePortraitRows() {
+        val calls = mutableListOf<Pair<CardOption, String?>>()
+        val cover = HomebaseImageData(driveId = SystemDriveConstants.homePageConfigDrive.alias, fileId = Uuid.random(), payloadKey = "hdr", isEncrypted = false, lastModified = null, keyHeader = KeyHeader.empty())
+        val hero = state(CardDesign.LINKS).copy(headerImage = cover, previewOverrides = CardOverrides(header = CardHeader(CardHeaders.HERO)))
+        panel(CardDesign.LINKS, onOption = { o, v -> calls += o to v }, uiState = hero) {
+            pickTab("Photo size")
+            assertTrue(onAllNodesWithText("Small").fetchSemanticsNodes().isEmpty())
+            assertTrue(onAllNodesWithContentDescription("Square").fetchSemanticsNodes().isEmpty())
+            onNodeWithText("Home page cover").performClick()
+            assertEquals(listOf<Pair<CardOption, String?>>(CardOption.HEADER_SOURCE to CardHeaders.COVER), calls)
+        }
+    }
+
+    @Test
+    fun noCoverMeansNoHeaderPhotoRow() {
+        val banner = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides(header = CardHeader("banner")))
+        panel(CardDesign.LINKS, uiState = banner) {
+            pickTab("Photo size")
+            assertTrue(onAllNodesWithText("Home page cover").fetchSemanticsNodes().isEmpty())
         }
     }
 

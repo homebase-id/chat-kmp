@@ -149,6 +149,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
@@ -195,6 +196,14 @@ import id.homebase.resources.profile_card_size_large
 import id.homebase.resources.profile_card_size_medium
 import id.homebase.resources.profile_card_size_small
 import id.homebase.resources.profile_card_tool_photo
+import id.homebase.resources.profile_card_header_banner
+import id.homebase.resources.profile_card_header_classic
+import id.homebase.resources.profile_card_header_hero
+import id.homebase.resources.profile_card_header_source_cover
+import id.homebase.resources.profile_card_header_source_photo
+import id.homebase.resources.profile_card_option_header_layout
+import id.homebase.resources.profile_card_option_header_source
+import androidx.compose.ui.graphics.drawscope.Stroke
 import id.homebase.resources.profile_card_option_socials_style
 import id.homebase.resources.profile_card_option_text_font
 import id.homebase.resources.profile_card_shape_circle
@@ -222,6 +231,7 @@ private val INK_DOT_SIZE = 14.dp
 private val ACCENT_DOT_SIZE = 24.dp
 private val SHAPE_SEGMENT_MIN_WIDTH = 56.dp
 private val GLYPH_SIZE = 20.dp
+private val HEADER_GLYPH_SIZE = DpSize(16.dp, 24.dp)
 private val TOOL_SIZE = 48.dp
 private val TOOL_MIN_PADDING = 4.dp
 private val TOOL_PADDING = 10.dp
@@ -252,6 +262,7 @@ internal fun CardOptionsPanel(
     onSelect: (String) -> Unit,
     designsEnabled: Boolean,
     modifier: Modifier = Modifier,
+    coverAvailable: Boolean = false,
 ) {
     val spec = CardDesignSpecs.of(design)
     val orderable = spec?.reorderable(hasLinks).orEmpty()
@@ -284,7 +295,9 @@ internal fun CardOptionsPanel(
                 if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, modifier = Modifier.fillMaxSize())
                 else if (group.isEmpty()) CardStyleRow(styles, overrides, design, enabled, onStyle, custom = custom)
                 else Column(verticalArrangement = Arrangement.spacedBy(PHOTO_ROWS_GAP)) {
-                    for (option in group) OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder)
+                    for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, coverAvailable) }) {
+                        OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder)
+                    }
                 }
             }
         }
@@ -346,6 +359,31 @@ private fun OptionControl(
                 }
                 SegmentLabel(stringResource(sizeLabel(size.orEmpty())))
             }
+        }
+        CardOption.HEADER_LAYOUT -> {
+            val glyphs = LocalDensity.current.fontScale <= LARGE_TEXT_SCALE
+            SegmentedChoices(
+                values = CardHeaders.LAYOUTS,
+                selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
+                enabled = enabled,
+                chipHeight = chipHeight,
+                onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
+            ) { layout ->
+                if (glyphs) {
+                    HeaderLayoutGlyph(layout.orEmpty())
+                    Spacer(Modifier.width(SIZE_GLYPH_GAP))
+                }
+                SegmentLabel(stringResource(headerLayoutLabel(layout.orEmpty())))
+            }
+        }
+        CardOption.HEADER_SOURCE -> SegmentedChoices(
+            values = CardHeaders.SOURCES,
+            selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
+            enabled = enabled,
+            chipHeight = chipHeight,
+            onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
+        ) { source ->
+            SegmentLabel(stringResource(headerSourceLabel(source.orEmpty())))
         }
         CardOption.BLOCK_STYLE -> SegmentedChoices(
             values = CardDesignSpecs.presetFirst(design, option, CardDesignSpecs.PRESENTATIONS),
@@ -693,6 +731,30 @@ private fun SizeGlyph(shape: String, size: String) {
     }
 }
 
+@Composable
+private fun HeaderLayoutGlyph(layout: String) {
+    val color = LocalContentColor.current
+    Canvas(modifier = Modifier.size(HEADER_GLYPH_SIZE)) {
+        val w = size.width
+        val h = size.height
+        val corner = CornerRadius(w * 0.2f)
+        val photo = color.copy(alpha = 0.45f)
+        when (layout) {
+            CardHeaders.CLASSIC -> drawCircle(color, radius = w * 0.2f, center = Offset(w / 2, h * 0.24f))
+            CardHeaders.HERO -> drawRoundRect(photo, size = Size(w, h * 0.58f), cornerRadius = corner)
+            CardHeaders.BANNER -> {
+                drawRoundRect(photo, size = Size(w, h * 0.3f), cornerRadius = corner)
+                drawCircle(color, radius = w * 0.2f, center = Offset(w / 2, h * 0.32f))
+            }
+        }
+        val text = color.copy(alpha = 0.8f)
+        val line = h * 0.08f
+        drawRoundRect(text, Offset(w * 0.15f, h * 0.66f), Size(w * 0.7f, line), CornerRadius(line / 2))
+        drawRoundRect(text, Offset(w * 0.25f, h * 0.82f), Size(w * 0.5f, line), CornerRadius(line / 2))
+        drawRoundRect(color, size = size, cornerRadius = corner, style = Stroke(1.dp.toPx()))
+    }
+}
+
 private fun DrawScope.drawPortraitShape(shape: String, color: Color) {
     when (shape) {
         "square" -> drawRect(color)
@@ -849,10 +911,35 @@ private val PALETTE_TOOL = PanelTool("presets", Icons.Outlined.Palette, MR.strin
 
 // After Palette: Photo (size, with the shape row under it), Background, Style, then the rest one tab each in their usual order.
 private val TAB_GROUPS = listOf(
-    listOf(CardOption.PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE),
+    listOf(CardOption.PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE, CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE),
     listOf(CardOption.BACKGROUND),
     listOf(CardOption.BLOCK_STYLE),
 )
+
+internal fun optionRowsHeight(design: String, chipHeight: Dp, sourceRow: Boolean): Dp {
+    val options = CardDesignSpecs.of(design)?.options.orEmpty().let { if (sourceRow) it else it - CardOption.HEADER_SOURCE }
+    val rows = TAB_GROUPS.maxOf { group -> group.count { it in options } }.coerceAtLeast(1)
+    return chipHeight * rows + PHOTO_ROWS_GAP * (rows - 1)
+}
+
+// The tab keeps the size row's name; the header rows still come first, as the card draws them.
+private val HEADER_ROWS = setOf(CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE)
+
+// A hero draws no portrait to size or shape.
+private fun CardOverrides.showsRow(option: CardOption, coverAvailable: Boolean): Boolean = when (option) {
+    CardOption.HEADER_SOURCE -> header != null && (coverAvailable || header.source == CardHeaders.COVER)
+    CardOption.PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE -> header?.layout != CardHeaders.HERO
+    else -> true
+}
+
+private fun headerLayoutLabel(layout: String): StringResource = when (layout) {
+    CardHeaders.HERO -> MR.string.profile_card_header_hero
+    CardHeaders.BANNER -> MR.string.profile_card_header_banner
+    else -> MR.string.profile_card_header_classic
+}
+
+private fun headerSourceLabel(source: String): StringResource =
+    if (source == CardHeaders.COVER) MR.string.profile_card_header_source_cover else MR.string.profile_card_header_source_photo
 
 private fun optionLabel(option: CardOption): StringResource = when (option) {
     CardOption.COLOURS -> MR.string.profile_card_option_colours
@@ -862,6 +949,8 @@ private fun optionLabel(option: CardOption): StringResource = when (option) {
     CardOption.TEXT_FONT -> MR.string.profile_card_option_text_font
     CardOption.PORTRAIT_SHAPE -> MR.string.profile_card_option_portrait_shape
     CardOption.PORTRAIT_SIZE -> MR.string.profile_card_option_portrait_size
+    CardOption.HEADER_LAYOUT -> MR.string.profile_card_option_header_layout
+    CardOption.HEADER_SOURCE -> MR.string.profile_card_option_header_source
     CardOption.SOCIALS_STYLE -> MR.string.profile_card_option_socials_style
     CardOption.BLOCK_ORDER -> MR.string.profile_card_option_block_order
     CardOption.BLOCK_STYLE -> MR.string.profile_card_option_block_style
@@ -874,7 +963,7 @@ private fun toolLabel(option: CardOption): StringResource = when (option) {
     CardOption.DISPLAY_FONT -> MR.string.profile_card_tool_heading
     CardOption.TEXT_FONT -> MR.string.profile_card_tool_body
     CardOption.PORTRAIT_SHAPE -> MR.string.profile_card_tool_portrait
-    CardOption.PORTRAIT_SIZE -> MR.string.profile_card_tool_photo
+    CardOption.PORTRAIT_SIZE, CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE -> MR.string.profile_card_tool_photo
     CardOption.SOCIALS_STYLE -> MR.string.profile_card_tool_socials
     CardOption.BLOCK_ORDER -> MR.string.profile_card_tool_order
     CardOption.BLOCK_STYLE -> MR.string.profile_card_tool_style
@@ -886,7 +975,7 @@ private fun optionIcon(option: CardOption): ImageVector = when (option) {
     CardOption.ACCENT -> Icons.Outlined.Colorize
     CardOption.DISPLAY_FONT -> Icons.Outlined.Title
     CardOption.TEXT_FONT -> Icons.Outlined.FormatSize
-    CardOption.PORTRAIT_SHAPE, CardOption.PORTRAIT_SIZE -> Icons.Outlined.AccountCircle
+    CardOption.PORTRAIT_SHAPE, CardOption.PORTRAIT_SIZE, CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE -> Icons.Outlined.AccountCircle
     CardOption.SOCIALS_STYLE -> Icons.Outlined.AlternateEmail
     CardOption.BLOCK_ORDER -> Icons.Outlined.ViewAgenda
     CardOption.BLOCK_STYLE -> Icons.Outlined.Style

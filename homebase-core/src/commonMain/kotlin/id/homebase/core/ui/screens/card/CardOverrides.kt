@@ -23,6 +23,7 @@ data class CardOverrides(
     val socials: String? = null,
     val fields: CardFields? = null,
     val background: String? = null,
+    val header: CardHeader? = null,
 ) {
     fun isEmpty(): Boolean = this == EMPTY
 
@@ -62,6 +63,7 @@ data class CardOverrides(
                 socials = json.strictString("socials"),
                 fields = json.field("fields") { o -> CardFields(order = o.texts("order"), hidden = o.texts("hidden"), hiddenSections = o.texts("hiddenSections")) },
                 background = CardBackgrounds.known(json.strictString("background")),
+                header = json.field("header") { o -> CardHeader.of(o.strictString("layout"), o.strictString("source")) },
             )
 
         // The web's colour(): anything but #RRGGBB is dropped, and the app's hexToArgb would throw on it.
@@ -120,6 +122,26 @@ data class CardPortrait(
 
 @Serializable
 data class CardBlock(val kind: String, val presentation: String? = null)
+
+// Classic is no header at all, so an older reader draws the same card.
+@Serializable
+data class CardHeader(val layout: String, val source: String = CardHeaders.PHOTO) {
+    companion object {
+        fun of(layout: String?, source: String?): CardHeader? =
+            layout?.takeIf { it in CardHeaders.LAYOUTS && it != CardHeaders.CLASSIC }
+                ?.let { CardHeader(it, source?.takeIf { s -> s in CardHeaders.SOURCES } ?: CardHeaders.PHOTO) }
+    }
+}
+
+object CardHeaders {
+    const val CLASSIC = "classic"
+    const val HERO = "hero"
+    const val BANNER = "banner"
+    const val PHOTO = "photo"
+    const val COVER = "header"
+    val LAYOUTS = listOf(CLASSIC, HERO, BANNER)
+    val SOURCES = listOf(PHOTO, COVER)
+}
 
 @Serializable
 data class CardFields(val order: List<String>? = null, val hidden: List<String>? = null, val hiddenSections: List<String>? = null)
