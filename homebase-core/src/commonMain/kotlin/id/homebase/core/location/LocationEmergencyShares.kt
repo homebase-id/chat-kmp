@@ -87,8 +87,10 @@ class LocationEmergencyShares(
 
     private val settingUp = Mutex()
     private val upkeeping = Mutex()
-    // The sign-in the circle was last set up for, once per sign-in rather than per file, and the one found without.
+    // The sign-in the circle was last set up for: once per sign-in, not per file.
     private var setUpFor: String? = null
+    // That sign-in's circle key, read by a flush without waiting on a setup that is on the network.
+    @Volatile private var setUpKeyFor: Pair<String, ByteArray>? = null
     // The sign-in the circle couldn't be set up for (none yet, or it failed): files skip it until upkeep tries again.
     private var notSetUpFor: String? = null
     // The sign-in the last 7 days were shared for.
@@ -128,7 +130,11 @@ class LocationEmergencyShares(
             null
         }
         if (circleKey == null) {
-            owing.withLock { owed[uniqueId] = now() }
+            // Older than the window, no upkeep could share it: kept no longer, however long setup keeps failing.
+            owing.withLock {
+                owed.keys.removeAll { owed.getValue(it) < now() - WINDOW.inWholeMilliseconds }
+                owed[uniqueId] = now()
+            }
             return withoutRow
         }
         warned = false
@@ -151,8 +157,8 @@ class LocationEmergencyShares(
         scope.launch {
             if (owing.withLock { uniqueId !in owed.keys }) return@launch
             try {
-                // No setup tried again here: one that failed is upkeep's to retry, not every upload's.
-                val circleKey = setUpCircle() ?: return@launch
+                // No setup here: it's upkeep's, in the foreground, not every upload's.
+                val circleKey = setUpKey() ?: return@launch
                 val file = location.files.getFileHeaderByUid(DRIVE, uniqueId) ?: return@launch
                 shares.share(DRIVE, listOf(shareRow(circleKey, file.keyHeader, DRIVE, file.fileId, CIRCLE, READ)))
                 owing.withLock { owed -= uniqueId }
@@ -221,7 +227,10 @@ class LocationEmergencyShares(
         // Read once, and only for a file that is shared: an owner whose drive isn't private needs none.
         override suspend fun open(fileId: Uuid, globalTransitId: Uuid?, shares: List<ShareRow>, lockedFileKey: ByteArray): SecureByteArray? {
             // Only a row for the Emergency circle is this reader's; a file it can't open is left out, not the whole read.
-            if (shares.isNotEmpty() && shares.none { it.circleId == CIRCLE }) return null
+            if (shares.isNotEmpty() && shares.none { it.circleId == CIRCLE }) {
+                reading.withLock { unopened++ }
+                return null
+            }
             // A failure to reach anyone fails the read; only a key that's missing or won't open leaves the file out.
             val key = reading.withLock {
                 if (!read) {
@@ -248,7 +257,8 @@ class LocationEmergencyShares(
         val self = session.credentials.getActiveCredentials()?.domain ?: throw AppNotSignedIn(session.clientId)
         shareKeys.mySealedCircleKey(owner, CIRCLE, self) { location.driveKeys.sealedOpeningKey(DRIVE) }
     } catch (e: OdinApiException) {
-        if (e.status !in 400..499) throw e
+        // None sealed (404), or an older server (400); a refusal of this app's own token is a failure, not "not shared".
+        if (e.status != 404 && e.status != 400) throw e
         Logger.w(e, TAG) { "$owner's circle key copy not read" }
         null
     } catch (e: ZkOpenException) {
@@ -278,17 +288,17 @@ class LocationEmergencyShares(
         if (current != null && current == setUpFor) return@withLock
         circleKeys.forget()
         setUpFor = null
+        setUpKeyFor = null
         notSetUpFor = null
         sharedFor = null
         owing.withLock { owed.clear() }
         waiting.value = emptyList()
     }
 
-    // Before anything is shared with it: an older identity's circle still grants plain Read, which the time-boxed read replaces.
-    // The circle key, if this sign-in's circle is set up already; never goes to the network.
-    private suspend fun setUpKey(): ByteArray? = settingUp.withLock {
-        val token = session.credentials.getActiveCredentials()?.clientAccessToken
-        if (token == null || setUpFor != token) null else circleKeys.own(CIRCLE).key
+    // The circle key, if this sign-in's circle is set up already; never waits on the network.
+    private suspend fun setUpKey(): ByteArray? {
+        val token = session.credentials.getActiveCredentials()?.clientAccessToken ?: return null
+        return setUpKeyFor?.takeIf { it.first == token }?.second
     }
 
     // [lookAgain] (upkeep) asks again for a circle this sign-in hadn't: the owner's first password login makes it.
@@ -303,10 +313,11 @@ class LocationEmergencyShares(
             setUpFor = token
             notSetUpFor = null
         }
-        circleKeys.own(CIRCLE).key
+        circleKeys.own(CIRCLE).key.also { setUpKeyFor = token to it }
     }
 
-    // A brand-new identity has no circle until its owner's first password login: nothing to share with yet.
+    // Before anything is shared with it: an older identity's circle still grants plain Read, which the time-boxed read
+    // replaces. A brand-new identity has no circle until its owner's first password login: nothing to share with yet.
     private suspend fun timeBoxCircle(): Boolean {
         val circle = connections.getCirclesWithMembers().firstOrNull { Uuid.parse(it.circle.id) == CIRCLE }?.circle ?: return false
         // A grant it can't read in full might be plain Read: nothing is shared until it reads as the time-boxed one.

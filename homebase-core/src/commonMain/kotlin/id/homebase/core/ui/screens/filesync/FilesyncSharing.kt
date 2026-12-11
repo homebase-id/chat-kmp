@@ -892,7 +892,7 @@ class FilesyncSharing(
     private suspend fun shareRequest(fileId: Uuid, keyHeader: KeyHeader, row: ShareRow): ShareRequest =
         shareRequest(fileId, keyHeader, row.circleId, DrivePermission.combine(row.permissions.values), row.expiresAt)
 
-    /** Each of [recipients]' Filesync drive key, from their own server, a few at a time; [lenient] takes an unreachable one as no drive yet. */
+    /** Each of [recipients]' Filesync drive key, from their own server, a few at a time; [lenient] takes an unreachable one as unknown. */
     private suspend fun keysOf(recipients: List<OdinId>, lenient: Boolean = false): Map<OdinId, MemberDriveKey> =
         peer.memberDriveKeys(recipients, FilesyncProtocol.AppSlug, FilesyncProtocol.DriveSlug, lenient)
 

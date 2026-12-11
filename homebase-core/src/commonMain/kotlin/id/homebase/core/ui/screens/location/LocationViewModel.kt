@@ -583,9 +583,13 @@ class LocationViewModel(
         // Once per change of the list, and only those still in the circle.
         val members = uiState.value.whoCanLocateMe.mapTo(HashSet()) { it.odinId }
         val waiting = emergencyShares.waitingContacts.value.filter { it in members }
-        if (waiting.isNotEmpty() && waiting != namedWaiting) viewModelScope.launch {
-            val names = waiting.map { contactService.resolveByOdinId(it).name }
-            if (_events.tryEmit(LocationUiEvent.ContactsNeedUpdate(names))) namedWaiting = waiting
+        if (waiting.isNotEmpty() && waiting != namedWaiting) {
+            namedWaiting = waiting
+            viewModelScope.launch {
+                val names = waiting.map { contactService.resolveByOdinId(it).name }
+                // Not handed over: the next opening tries again.
+                if (!_events.tryEmit(LocationUiEvent.ContactsNeedUpdate(names))) namedWaiting = emptyList()
+            }
         }
         // Also on the way back from the owner page.
         viewModelScope.launch {

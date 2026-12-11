@@ -1953,6 +1953,7 @@
     <string name="location_locate_ambush_explainer">If you believe the person might be held hostage, check this box to delay the notification to the person for 24 hours.</string>
     <string name="location_locate_confirm">Request location data</string>
     <string name="location_locate_not_shared_yet">%1$s hasn't shared their location key with you yet. It arrives once your own location history is private. The request notice was still sent.</string>
+    <string name="location_names_join">%1$s, %2$s</string>
     <string name="location_contacts_need_update">Can't read your location in an emergency yet: %1$s. Help them update Homebase and make their own location history private.</string>
     <string name="location_locate_partly_shared">Some of %1$s's positions couldn't be opened yet, so the history shown may be incomplete.</string>
     <string name="location_locate_fetch_failed">Couldn't retrieve their location data. The request notice was still sent.</string>
