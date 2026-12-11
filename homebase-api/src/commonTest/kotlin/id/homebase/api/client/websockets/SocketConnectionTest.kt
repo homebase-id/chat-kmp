@@ -9,6 +9,7 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -31,8 +32,19 @@ class SocketConnectionTest {
     private val appSecret = ByteArray(16) { (it + 1).toByte() }
     private val location = ApiCredentials.create(OdinId("frodo.test"), "bG9jYXRpb24tdG9rZW4=", SecureByteArray(appSecret))
     private var signedIn = listOf(location)
-    private val apps = SocketApps({ signedIn }, "WS[test]")
     private val drives = listOf(TargetDrive(Uuid.random(), Uuid.random()), TargetDrive(Uuid.random(), Uuid.random()))
+    private val chatId = Uuid.random()
+    private val ownAddressed = mutableListOf<ClientNotificationType>()
+    private val own = object : SocketApp() {
+        override val drives get() = this@SocketConnectionTest.drives
+
+        override suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload) {
+            ownAddressed += notification.notificationType
+            super.addressed(connection, notification)
+        }
+    }
+    private val signInChanges = MutableSharedFlow<Unit>()
+    private val apps = SocketApps(own, chatId, { signedIn }, signInChanges, "WS[test]")
     private val chain = DispatchChain()
 
     // How many commands had gone out when the client was told it's connected; null when it never was.
@@ -62,10 +74,10 @@ class SocketConnectionTest {
             dispatched += n.notificationType
             when (n.notificationType) {
                 ClientNotificationType.deviceHandshakeSuccess ->
-                    on.handshakeAnswered(n, drives, apps, socketToken, alive = { aliveAfter = sent.size }) { connectedAfter = sent.size }
+                    on.handshakeAnswered(n, apps, socketToken, alive = { aliveAfter = sent.size }) { connectedAfter = sent.size }
                 ClientNotificationType.error -> throw CancellationException("a handler's own")
                 ClientNotificationType.appTokensAdded -> apps.added(on, n.apps)
-                ClientNotificationType.pendingEnrollmentsAwaiting -> apps.enrollmentsAwaiting(on, n)
+                ClientNotificationType.liveRelay, ClientNotificationType.pendingEnrollmentsAwaiting -> apps.route(on, n)
                 ClientNotificationType.inboxItemReceived -> on.command("processInbox", "{}")
                 else -> Unit
             }
@@ -208,32 +220,65 @@ class SocketConnectionTest {
         assertEquals(listOf(ClientNotificationType.fileModified, ClientNotificationType.fileAdded), dispatched)
     }
 
-    @Test
-    fun eachAddedAppCompletesItsOwnEnrollments() = runTest {
-        val first = Uuid.random()
-        val second = Uuid.random()
+    // Adds Location on a fresh connection and answers it with [locationId]; returns that connection.
+    private suspend fun TestScope.withLocationAdded(locationId: Uuid): SocketConnection {
         val c = connection()
-        c.receive(
-            notification(
-                ClientNotificationType.appTokensAdded,
-                apps = listOf(AddedAppResult(first), AddedAppResult(null, "the token was refused"), AddedAppResult(second)),
-            ),
-        )
+        c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
         settle()
-
-        assertEquals(listOf("processEnrollments", "processEnrollments"), sent.map { it.command })
-        assertEquals(listOf(first, second), sent.map { it.appId })
+        c.receive(notification(ClientNotificationType.appTokensAdded, apps = listOf(AddedAppResult(locationId))))
+        settle()
+        return c
     }
 
     @Test
-    fun enrollmentsAwaitingRunAsTheAppsTheServerNamesOrAsTheSocketsOwn() = runTest {
-        val circleOwner = Uuid.random()
+    fun anAddedAppCatchesUpAsItselfAndARefusedOneDoesnt() = runTest {
+        val locationId = Uuid.random()
+        signedIn = listOf(location, location)
         val c = connection()
-        c.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting, appIds = listOf(circleOwner)))
-        c.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting))
+        c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
+        settle()
+        sent.clear()
+        c.receive(notification(ClientNotificationType.appTokensAdded, apps = listOf(AddedAppResult(locationId), AddedAppResult(null, "the token was refused"))))
         settle()
 
-        assertEquals(listOf(circleOwner, null), sent.map { it.appId })
+        assertEquals(listOf("processEnrollments"), sent.map { it.command })
+        assertEquals(listOf(locationId), sent.map { it.appId })
+    }
+
+    @Test
+    fun whatTheServerAddressesGoesToTheAppItNames() = runTest {
+        val locationId = Uuid.random()
+        val c = withLocationAdded(locationId)
+        sent.clear()
+        c.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting, appIds = listOf(locationId)))
+        c.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting, appIds = listOf(chatId)))
+        c.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting))
+        c.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting, appIds = listOf(Uuid.random())))
+        settle()
+
+        assertEquals(listOf(locationId, null, null), sent.map { it.appId }, "an app not on the socket gets nothing")
+    }
+
+    @Test
+    fun aRelayForAnAddedAppNeverReachesTheSocketsOwn() = runTest {
+        val locationId = Uuid.random()
+        val c = withLocationAdded(locationId)
+        c.receive(notification(ClientNotificationType.liveRelay, appIds = listOf(locationId)))
+        c.receive(notification(ClientNotificationType.liveRelay, appIds = listOf(chatId, locationId)))
+        c.receive(notification(ClientNotificationType.liveRelay))
+        settle()
+
+        assertEquals(2, ownAddressed.count { it == ClientNotificationType.liveRelay }, "Chat's own: named, or nobody named")
+    }
+
+    @Test
+    fun aSignInThatChangesLaterIsAddedAgain() = runTest {
+        connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
+        settle()
+        signInChanges.emit(Unit)
+        settle()
+
+        assertEquals(2, sent.count { it.command == "addAppTokens" })
     }
 
     @Test

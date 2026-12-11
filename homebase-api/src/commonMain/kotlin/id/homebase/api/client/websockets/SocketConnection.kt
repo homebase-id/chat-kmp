@@ -87,9 +87,11 @@ internal class SocketConnection(
         }
     }
 
-    suspend inline fun <reified T> send(command: String, payload: T) = command(command, OdinSystemSerializer.serialize(payload))
+    suspend inline fun <reified T> send(command: String, payload: T, appId: Uuid? = null) =
+        command(command, OdinSystemSerializer.serialize(payload), appId)
 
-    suspend fun processInbox(drive: TargetDrive) = send("processInbox", ProcessInboxPayload(targetDrive = drive, batchSize = 100))
+    suspend fun processInbox(drive: TargetDrive, appId: Uuid? = null) =
+        send("processInbox", ProcessInboxPayload(targetDrive = drive, batchSize = 100), appId)
 
     // Grants another app's client couldn't mint, for drives whose keys only [appId] (or this socket's own app) holds.
     suspend fun processEnrollments(appId: Uuid? = null) = command("processEnrollments", "", appId)
@@ -118,12 +120,11 @@ internal class DispatchChain {
 
 /**
  * The server's handshake answer on this connection: [alive] first, so a send stalling on a dying socket is still
- * caught; the catch-up, so the sync [connected] starts finds the backlog on the drives; then [connected] and the
- * other apps. Nothing once it's closed, even midway.
+ * caught; the socket's own app's catch-up, so the sync [connected] starts finds the backlog on the drives; then
+ * [connected] and the other apps. Nothing once it's closed, even midway.
  */
 internal suspend fun SocketConnection.handshakeAnswered(
     answer: ClientNotificationPayload,
-    drives: List<TargetDrive>,
     apps: SocketApps,
     socketToken: String,
     alive: () -> Unit,
@@ -131,12 +132,7 @@ internal suspend fun SocketConnection.handshakeAnswered(
 ) {
     if (!isOpen) return
     alive()
-    // The push path bypasses QueryBatch, so the server's auto-process on it never fires for an offline backlog.
-    for (drive in drives) {
-        if (!isOpen) return
-        processInbox(drive)
-    }
-    processEnrollments()
+    apps.own.catchUp(this)
     if (!isOpen) return
     connected()
     apps.handshaken(this, answer, socketToken)

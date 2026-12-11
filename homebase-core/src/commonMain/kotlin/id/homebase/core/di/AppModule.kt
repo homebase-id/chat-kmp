@@ -847,6 +847,7 @@ val appModule = module {
             backgroundSyncViaPush = get<PlatformInfo>().supportsBackgroundWake,
             // Location rides Chat's socket for what only it can do there, e.g. its circles' enrollments.
             addedSocketApps = { listOfNotNull(locationAppSession.takeIf { it.ready() }?.credentials?.getActiveCredentials()) },
+            addedSocketAppsChanged = locationAppSession.credentials.credentialsFlow.drop(1).map { },
             onPostAuthenticated = {
                 // First: a reset below that throws must not leave the server without this device's token.
                 get<NotificationService>().registerCurrentToken()

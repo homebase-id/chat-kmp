@@ -33,9 +33,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -52,6 +54,9 @@ class OdinWebSocketClient(
     private val databaseManager: DatabaseManager,
     private val drives: List<TargetDrive>,
     private val addedApps: suspend () -> List<ApiCredentials> = { emptyList() },
+    private val addedAppsChanged: Flow<Unit> = emptyFlow(),
+    // The socket's own app, which the server names in what it addresses to it; null treats every frame as its own.
+    private val ownAppId: Uuid? = null,
     private val onConnected: () -> Unit = {},
     private val onDisconnected: () -> Unit = {},
     private val onConnectError: (Throwable) -> Unit = {},
@@ -101,7 +106,20 @@ class OdinWebSocketClient(
     private var current: SocketConnection? = null
     private val dispatchChain = DispatchChain()
 
-    private val socketApps = SocketApps(addedApps, "WS[$instanceId]")
+    private val ownApp = object : SocketApp() {
+        override val drives get() = activeDrives
+
+        override suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload) {
+            when (notification.notificationType) {
+                ClientNotificationType.liveRelay -> handleLiveRelay(notification)
+                ClientNotificationType.peerSendResult ->
+                    eventBus.emit(BackendEvent.PeerSendResult(OdinSystemSerializer.deserialize<PeerSendResultNotification>(notification.data)))
+                else -> super.addressed(connection, notification)
+            }
+        }
+    }
+
+    private val socketApps = SocketApps(ownApp, ownAppId, addedApps, addedAppsChanged, "WS[$instanceId]")
 
 
     private val _connectionState = MutableStateFlow<WebSocketState>(WebSocketState.Disconnected)
@@ -398,7 +416,7 @@ class OdinWebSocketClient(
                 if (notification.stunUrls.isNotEmpty()) {
                     eventBus.emit(BackendEvent.StunUrlsReceived(notification.stunUrls))
                 }
-                connection.handshakeAnswered(notification, activeDrives, socketApps, socketToken, alive = ::startPinging) { onHandshakeSuccess() }
+                connection.handshakeAnswered(notification, socketApps, socketToken, alive = ::startPinging) { onHandshakeSuccess() }
             }
 
             ClientNotificationType.appTokensAdded -> {
@@ -413,21 +431,8 @@ class OdinWebSocketClient(
                 handleAuthError(notification)
             }
 
-            ClientNotificationType.inboxItemReceived -> {
-                // Re-enabled (was a no-op since the server-side "auto-process
-                // on QueryBatch" promise covered the previous use cases).
-                // Confirmed regression for the moments drive: a peer-posted
-                // comment/moment arrives at the receiver as
-                // `inboxItemReceived` but no `fileAdded` follows — the file
-                // stays in inbox limbo and the detail/feed UI never updates.
-                // The explicit per-item processInbox ack moves the inbox
-                // entry onto the drive, which then fires `fileAdded` →
-                // `BatchReceived` → service/VM/UI as normal.
-                //
-                // TODO: remove once the server reliably auto-processes the
-                // inbox on transit arrival without needing the client to ack.
-                handleProcessInbox(connection, notification)
-            }
+            // The server drains an inbox as items arrive; the connect catch-up covers what came while offline.
+            ClientNotificationType.inboxItemReceived -> Unit
 
             ClientNotificationType.fileAdded -> {
                 handleFileEvent(notification)
@@ -564,35 +569,11 @@ class OdinWebSocketClient(
                 eventBus.emit(BackendEvent.PublicProfileContentPublished(d.artifact))
             }
 
-            ClientNotificationType.liveRelay -> {
-                val d = OdinSystemSerializer.deserialize<LiveRelayReceivedNotification>(
-                    notification.data
-                )
-                Logger.i(tag = "LiveRelay") {
-                    "RECV from=${d.senderOdinId.domainName} ch=${d.channelKey} " +
-                        "bytes=${d.blob.length} receivedAt=${d.receivedAt}"
-                }
-                // #1109 background wake-cause attribution — only interesting while backgrounded (a
-                // foreground RECV isn't a background wake). Distinguishes WS-driven background
-                // activity from FCM / location / live-share-send.
-                if (!isInForeground) {
-                    BgTrace.log(BgTrace.wake("ws-recv", "from=${d.senderOdinId.domainName} ch=${d.channelKey}"))
-                }
-                eventBus.emit(
-                    BackendEvent.LiveRelayReceived(
-                        senderOdinId = d.senderOdinId,
-                        channelKey = d.channelKey,
-                        blob = d.blob,
-                        receivedAt = d.receivedAt,
-                    )
-                )
-            }
+            ClientNotificationType.liveRelay,
+            ClientNotificationType.peerSendResult,
+            ClientNotificationType.pendingEnrollmentsAwaiting -> socketApps.route(connection, notification)
 
             ClientNotificationType.appNotificationAdded -> {
-            }
-
-            ClientNotificationType.peerSendResult -> {
-                eventBus.emit(BackendEvent.PeerSendResult(OdinSystemSerializer.deserialize<PeerSendResultNotification>(notification.data)))
             }
 
 
@@ -608,10 +589,6 @@ class OdinWebSocketClient(
                 Logger.e(tag = "WebSocket") { "WS[$instanceId] server error for ${notification.appIds ?: "this app"}: ${notification.data.take(300)}" }
             }
 
-            ClientNotificationType.pendingEnrollmentsAwaiting -> {
-                handlePendingEnrollments(connection, notification)
-            }
-
             else -> {
                 // Named, not swallowed: an unknown type coerces to `unused` and used to vanish
                 // here, which is how pendingEnrollmentsAwaiting went unnoticed until someone
@@ -623,31 +600,31 @@ class OdinWebSocketClient(
         }
     }
 
-    /**
-     * An enrollment is waiting on this app. Claim the whole queue rather than the one entry the
-     * notification names — the command drains everything owed to us, and is a no-op when there
-     * is nothing, so there is no reason to be surgical.
-     */
-    private suspend fun handlePendingEnrollments(connection: SocketConnection, notification: ClientNotificationPayload) {
-        val n = runCatching {
-            OdinSystemSerializer.deserialize<PendingEnrollmentNotification>(notification.data)
-        }.getOrNull()
-        Logger.i(tag = "WebSocket") {
-            "Pending enrollment awaiting: odinId=${n?.odinId} circle=${n?.circleId}"
+    private suspend fun handleLiveRelay(notification: ClientNotificationPayload) {
+        val d = OdinSystemSerializer.deserialize<LiveRelayReceivedNotification>(
+            notification.data
+        )
+        Logger.i(tag = "LiveRelay") {
+            "RECV from=${d.senderOdinId.domainName} ch=${d.channelKey} " +
+                "bytes=${d.blob.length} receivedAt=${d.receivedAt}"
         }
-        socketApps.enrollmentsAwaiting(connection, notification)
-    }
-
-    // A drive no screen pages through (Moments) never gets the server's process-on-QueryBatch: the item is acked here.
-    private suspend fun handleProcessInbox(connection: SocketConnection, notification: ClientNotificationPayload) {
-        val n =
-            OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(
-                notification.data
+        // #1109 background wake-cause attribution — only interesting while backgrounded (a
+        // foreground RECV isn't a background wake). Distinguishes WS-driven background
+        // activity from FCM / location / live-share-send.
+        if (!isInForeground) {
+            BgTrace.log(BgTrace.wake("ws-recv", "from=${d.senderOdinId.domainName} ch=${d.channelKey}"))
+        }
+        eventBus.emit(
+            BackendEvent.LiveRelayReceived(
+                senderOdinId = d.senderOdinId,
+                channelKey = d.channelKey,
+                blob = d.blob,
+                receivedAt = d.receivedAt,
             )
-        connection.processInbox(n.targetDrive)
+        )
     }
 
-/**
+    /**
      * Reaction add/remove notification — no-op for every drive.
      *
      * The server fires a parallel `statisticsChanged` notification

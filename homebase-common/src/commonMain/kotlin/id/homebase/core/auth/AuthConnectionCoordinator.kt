@@ -21,6 +21,7 @@ import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
 import id.homebase.api.youauth.ZkKeyStore
+import id.homebase.core.config.AppConfig
 import id.homebase.core.config.LabeledDrive
 import id.homebase.core.config.mandatorySyncDrives
 import id.homebase.core.sync.DriveRegistry
@@ -31,11 +32,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -76,6 +79,7 @@ class AuthConnectionCoordinator(
     private val backgroundSyncViaPush: Boolean = false,
     // Other apps' sign-ins the notify socket carries too, on a server that takes them.
     private val addedSocketApps: suspend () -> List<ApiCredentials> = { emptyList() },
+    private val addedSocketAppsChanged: Flow<Unit> = emptyFlow(),
     /**
      * Initial value of [headless]. True only on platforms that can cold-wake the
      * process in the background (see [PlatformInfo.supportsBackgroundWake]); those
@@ -563,6 +567,8 @@ class AuthConnectionCoordinator(
                 drives = (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null })
                     .map { it.drive },
                 addedApps = addedSocketApps,
+                addedAppsChanged = addedSocketAppsChanged,
+                ownAppId = Uuid.parseHex(AppConfig.APP_ID),
                 // Fires asynchronously once the server handshake has completed.
                 // We mark the connection state and then run post-connect setup in a
                 // background coroutine:
