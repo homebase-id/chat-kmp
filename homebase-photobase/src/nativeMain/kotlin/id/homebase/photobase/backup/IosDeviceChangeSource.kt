@@ -1,5 +1,6 @@
 package id.homebase.photobase.backup
 
+import co.touchlab.kermit.Logger
 import id.homebase.api.coroutines.cpuDispatcher
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.PhotoLibraryResources
@@ -50,10 +51,12 @@ import platform.Photos.PHObjectTypeAsset
 import platform.Photos.PHPersistentChangeFetchResult
 import platform.Photos.PHPersistentChangeToken
 import platform.Photos.PHPhotoLibrary
+import kotlin.time.TimeSource
 
 /**
  * PHPersistentChangeToken, falling back to listing everything when the token is missing or expired.
  * A selected-album scope always lists: change history doesn't say which albums an asset is in.
+ * A pass that lists assets reads the messenger albums' members once to fill [DeviceAsset.albumIds]: asking per asset would be a fetch per photo.
  */
 class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : DeviceChangeSource {
 
@@ -66,13 +69,14 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
             val newToken = encode(library.currentChangeToken)
             val coversAll = AlbumScope.of(albumIds).coversAll(cameraCoversAllAlbums)
             val delta = if (coversAll) checkpoint[TOKEN_KEY]?.let(::decode)?.let(::deltaSince) else null
+            val albumsOf = lazy(::albumsByAsset)
             if (delta != null) {
                 DeviceChanges(
-                    assets((delta.inserted + delta.updated) - delta.deleted), delta.deleted.toList(), mapOf(TOKEN_KEY to newToken),
+                    assets((delta.inserted + delta.updated) - delta.deleted, albumsOf), delta.deleted.toList(), mapOf(TOKEN_KEY to newToken),
                     listing = if (wantListing) libraryIds().let { DeviceListing(it, it) } else null,
                 )
             } else {
-                val all = listAll(albumIds)
+                val all = listAll(albumIds, albumsOf)
                 DeviceChanges(all, emptyList(), mapOf(TOKEN_KEY to newToken), listing = listingOf(all, coversAll, wantListing))
             }
         }
@@ -137,15 +141,29 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
         val photosAndVideos = PHFetchOptions().apply {
             predicate = NSPredicate.predicateWithFormat("mediaType == $PHAssetMediaTypeImage OR mediaType == $PHAssetMediaTypeVideo")
         }
+        userAlbums().map { album ->
+            DeviceAlbum(album.localIdentifier, album.localizedTitle.orEmpty(), PHAsset.fetchAssetsInAssetCollection(album, photosAndVideos).count.toInt())
+        }
+    }
+
+    private fun userAlbums(): List<PHAssetCollection> {
         val albums = PHAssetCollection.fetchAssetCollectionsWithType(PHAssetCollectionTypeAlbum, PHAssetCollectionSubtypeAny, null)
-        buildList {
-            for (index in 0 until albums.count.toInt()) {
-                val album = albums.objectAtIndex(index.toULong()) as PHAssetCollection
-                if (album.assetCollectionSubtype == PHAssetCollectionSubtypeAlbumCloudShared) continue
-                val itemCount = PHAsset.fetchAssetsInAssetCollection(album, photosAndVideos).count.toInt()
-                add(DeviceAlbum(album.localIdentifier, album.localizedTitle.orEmpty(), itemCount))
+        return (0 until albums.count.toInt())
+            .map { albums.objectAtIndex(it.toULong()) as PHAssetCollection }
+            .filter { it.assetCollectionSubtype != PHAssetCollectionSubtypeAlbumCloudShared }
+    }
+
+    private fun albumsByAsset(): Map<String, List<String>> {
+        val started = TimeSource.Monotonic.markNow()
+        val albums = userAlbums().filter { isMessengerAlbum(it.localizedTitle.orEmpty()) }
+        val albumsOf = HashMap<String, MutableList<String>>()
+        for (album in albums) {
+            for (id in PHAsset.fetchAssetsInAssetCollection(album, null).localIdentifiers()) {
+                albumsOf.getOrPut(id) { mutableListOf() } += album.localIdentifier
             }
         }
+        Logger.i(tag = TAG) { "album members: ${albums.size} albums, ${albumsOf.values.sumOf { it.size }} members in ${started.elapsedNow().inWholeMilliseconds} ms" }
+        return albumsOf
     }
 
     private class Delta(val inserted: Set<String>, val updated: Set<String>, val deleted: Set<String>)
@@ -171,14 +189,14 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
         Delta(inserted, updated, deleted)
     }
 
-    private fun assets(ids: Set<String>): List<DeviceAsset> {
+    private fun assets(ids: Set<String>, albumsOf: Lazy<Map<String, List<String>>>): List<DeviceAsset> {
         if (ids.isEmpty()) return emptyList()
-        return PHAsset.fetchAssetsWithLocalIdentifiers(ids.toList(), null).toDeviceAssets()
+        return PHAsset.fetchAssetsWithLocalIdentifiers(ids.toList(), null).toDeviceAssets { albumsOf.value[it].orEmpty() }
     }
 
-    private fun listAll(albumIds: Set<String>): List<DeviceAsset> {
+    private fun listAll(albumIds: Set<String>, albumsOf: Lazy<Map<String, List<String>>>): List<DeviceAsset> {
         val scope = AlbumScope.of(albumIds)
-        if (scope.coversAll(cameraCoversAllAlbums)) return fetchLibrary(CHOOSABLE_SOURCES).toDeviceAssets()
+        if (scope.coversAll(cameraCoversAllAlbums)) return fetchLibrary(CHOOSABLE_SOURCES).toDeviceAssets { albumsOf.value[it].orEmpty() }
         val albums = PHAssetCollection.fetchAssetCollectionsWithLocalIdentifiers(scope.albumIds.toList(), null)
         val assets = linkedMapOf<String, DeviceAsset>()
         for (index in 0 until albums.count.toInt()) {
@@ -191,7 +209,7 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
         return assets.values.toList()
     }
 
-    private fun PHFetchResult.toDeviceAssets(): List<DeviceAsset> = buildList(count.toInt()) {
+    private fun PHFetchResult.toDeviceAssets(albumsOf: (String) -> List<String> = { emptyList() }): List<DeviceAsset> = buildList(count.toInt()) {
         for (index in 0 until count.toInt()) {
             val asset = objectAtIndex(index.toULong()) as PHAsset
             val mediaType = when {
@@ -209,6 +227,7 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
                     modifiedAtMs = if (asset.hasAdjustments) ((asset.modificationDate?.timeIntervalSince1970 ?: 0.0) * 1000).toLong() else UNEDITED,
                     // PhotoKit has no public size.
                     sizeBytes = null,
+                    albumIds = albumsOf(asset.localIdentifier),
                 ),
             )
         }
@@ -238,7 +257,9 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
             PHAssetMediaSubtypeVideoTimelapse to PhotoKinds.TIMELAPSE,
             PHAssetMediaSubtypeVideoCinematic to PhotoKinds.CINEMATIC,
         )
-        const val TOKEN_KEY = "ios.changeToken"
+        const val TAG = "IosDeviceChangeSource"
+        // A new key forces one full listing, which gives rows listed without their albums those albums.
+        const val TOKEN_KEY = "ios.changeToken.albums"
         const val UNEDITED = 0L
     }
 }

@@ -151,7 +151,8 @@ class EmergencyLocateService(
 
     /**
      * Best-effort fidelity pass: hours whose header trace was thinned carry a full-resolution
-     * `loc_points` payload — fetch and swap it in (bounded concurrency). A failed payload
+     * `loc_points` payload — fetch and swap it in (bounded concurrency), keeping the header's
+     * battery readings, which the payload doesn't carry. A failed payload
      * fetch keeps the header-resolution trace; never fails the overall retrieval.
      */
     private suspend fun upgradeThinnedHours(
@@ -169,7 +170,7 @@ class EmergencyLocateService(
                                 peer, driveId, fileId, LOCATION_POINTS_PAYLOAD_KEY, fetched.payloadKey,
                             ) ?: return@withPermit null
                             LocationTrackCodec.decodePayload(payload.bytes.decodeToString())
-                                ?.let { full -> fileId to full }
+                                ?.let { full -> fileId to full.withBatteryOf(fetched.hour) }
                         }.onFailure { e ->
                             logger.w(throwable = e) { "payload upgrade failed file=$fileId — keeping header trace" }
                         }.getOrNull()
