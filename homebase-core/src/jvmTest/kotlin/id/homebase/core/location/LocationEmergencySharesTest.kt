@@ -23,6 +23,9 @@ import id.homebase.api.youauth.AppClient
 import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.AppSignIn
 import id.homebase.api.youauth.AppSignIns
+import id.homebase.api.youauth.DrivePermission
+import id.homebase.api.youauth.DrivePermissionSet
+import id.homebase.api.client.drives.shares.ShareRow
 import id.homebase.core.config.EMERGENCY_LOCATION_CIRCLE_ID
 import id.homebase.core.config.locationLabeledDrive
 import id.homebase.core.ui.screens.filesync.NoFiles
@@ -304,14 +307,18 @@ class LocationEmergencySharesTest {
         assertTrue(calls.none { it.path.endsWith("/definitions/update") || it.path.endsWith("/share-key") })
     }
 
-    // The owner's first password login makes the circle, within the same sign-in: it's found then.
+    // The owner's first password login makes the circle, within the same sign-in: the next upkeep finds it, and
+    // until then a file doesn't ask for every circle again.
     @Test
-    fun aCircleMadeLaterInTheSignInIsSharedWithOnceItIsThere() = runTest {
+    fun aCircleMadeLaterInTheSignInIsSharedWithOnceUpkeepFindsIt() = runTest {
         signIn()
         circleListed = false
         assertNull(shares.forNewFile(KeyHeader.newRandom16()).shares)
+        assertNull(shares.forNewFile(KeyHeader.newRandom16()).shares)
+        assertEquals(1, calls.count { it.path.endsWith("/with-members") })
 
         circleListed = true
+        shares.upkeep()
         assertEquals(circle, shares.forNewFile(KeyHeader.newRandom16()).shares!!.single().circleId)
     }
 
@@ -338,10 +345,33 @@ class LocationEmergencySharesTest {
         assertEquals(1, calls.count { "/peer/" in it.path }, "read once per emergency read")
     }
 
+    // A copy sealed to a drive key this reader no longer has leaves the shared files out, not the whole read.
     @Test
-    fun aFileFromAnOwnerWhoHasntSealedToThisContactYetStaysUnopened() = runTest {
+    fun aKeyThatDoesntOpenLeavesTheFileOutNotTheRead() = runTest {
         signIn(identity = sam)
+        val otherPoint = ShareKeys.pointOfJwk("""{"kty":"EC","crv":"P-384","x":"${"A".repeat(64)}","y":"${"B".repeat(64)}"}""")
+        sealedForUs = runCatching { ShareKeys.sealCircleKey(ShareKeys.newCircleKey(), otherPoint, circle, sam) }.getOrNull() ?: ByteArray(97) { 2 }
 
         assertNull(shares.fileKeysOf(frodo).open(Uuid.random(), Uuid.random(), emptyList(), ByteArray(45)))
+    }
+
+    @Test
+    fun aRowForAnotherCircleIsntThisReaders() = runTest {
+        signIn(identity = sam)
+        val other = ShareRow(Uuid.random(), DrivePermissionSet(listOf(DrivePermission.Read)))
+
+        assertNull(shares.fileKeysOf(frodo).open(Uuid.random(), Uuid.random(), listOf(other), ByteArray(45)))
+        assertTrue(calls.none { "/peer/" in it.path })
+    }
+
+    // Counted, so Locate can say why it shows nothing rather than an empty history.
+    @Test
+    fun aFileFromAnOwnerWhoHasntSealedToThisContactYetStaysUnopenedAndIsCounted() = runTest {
+        signIn(identity = sam)
+        val keys = shares.fileKeysOf(frodo)
+
+        assertNull(keys.open(Uuid.random(), Uuid.random(), emptyList(), ByteArray(45)))
+        assertNull(keys.open(Uuid.random(), Uuid.random(), emptyList(), ByteArray(45)))
+        assertEquals(2, keys.unopened)
     }
 }

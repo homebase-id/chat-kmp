@@ -163,6 +163,9 @@ sealed interface LocationUiEvent {
     /** Emergency retrieval failed (the request notice was still sent) — snackbar. */
     data object LocateFetchFailed : LocationUiEvent
 
+    /** Their history is private and their key hasn't reached us yet: said, not shown as an empty history. */
+    data class LocateNotSharedYet(val name: String) : LocationUiEvent
+
     /** An add/remove call against the emergency-location circle failed — snackbar. */
     data object EmergencyContactActionFailed : LocationUiEvent
 

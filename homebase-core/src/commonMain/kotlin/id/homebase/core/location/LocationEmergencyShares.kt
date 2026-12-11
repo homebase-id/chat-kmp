@@ -21,6 +21,7 @@ import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.shares.DriveShareProvider
 import id.homebase.api.client.drives.shares.ShareRequest
+import id.homebase.api.client.drives.shares.ShareRow
 import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
@@ -75,8 +76,9 @@ class LocationEmergencyShares(
 
     private val settingUp = Mutex()
     private val upkeeping = Mutex()
-    // The sign-in the circle was last set up for: once per sign-in, not per file.
+    // The sign-in the circle was last set up for, once per sign-in rather than per file, and the one found without.
     private var setUpFor: String? = null
+    private var noCircleFor: String? = null
 
     /**
      * For a new file whose key is [fileKey]. Throws only when the drive is private and this device has no key yet,
@@ -102,8 +104,22 @@ class LocationEmergencyShares(
         return LocationFileSharing(session.clientId, globalTransitId, listOf(newFileShareRow(circleKey, fileKey, DRIVE, globalTransitId, CIRCLE, READ)))
     }
 
-    /** The app whose token sends a change to a Location file (a change can't carry shares: the file keeps its rows). */
-    suspend fun forChange(): String? = if (session.ready()) session.clientId else null
+    /**
+     * The app whose token sends a change to a Location file (a change can't carry shares: the file keeps its rows).
+     * Throws as [forNewFile] does, when the drive is private and this device has no key yet.
+     */
+    suspend fun forChange(): String? {
+        if (!session.ready()) return null
+        val waitsForKey = try {
+            location.driveKeys.isZeroKnowledgeDrive(DRIVE) && location.driveKeys.openingKey(DRIVE) == null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
+        if (waitsForKey) throw FileDecryptionException.NoDriveKey(DRIVE)
+        return session.clientId
+    }
 
     /** [upkeep] in [scope], its failure logged: [sealOnly] when the circle gains a member, whose files are the circle's already. */
     fun upkeepIn(scope: CoroutineScope, sealOnly: Boolean = false) {
@@ -124,7 +140,7 @@ class LocationEmergencyShares(
      */
     suspend fun upkeep(sealOnly: Boolean = false) = upkeeping.withLock {
         if (!session.ready() || !location.driveKeys.isZeroKnowledgeDrive(DRIVE)) return@withLock
-        val circleKey = setUpCircle() ?: return@withLock
+        val circleKey = setUpCircle(lookAgain = true) ?: return@withLock
         sealPending()
         if (!sealOnly) shareRecent(circleKey)
     }
@@ -134,20 +150,38 @@ class LocationEmergencyShares(
      * identity's own Location drive, whose write-only key comes with the Location app's grant; a file stays unopened
      * (left out) until they have.
      */
-    fun fileKeysOf(owner: OdinId): ExternalFileKey {
+    fun fileKeysOf(owner: OdinId) = OwnersFileKeys(owner)
+
+    /** [owner]'s shared files' keys for one read, and how many it couldn't open: their copy of the key hasn't come. */
+    inner class OwnersFileKeys(private val owner: OdinId) : ExternalFileKey {
+        private val reading = Mutex()
+        private var read = false
+        private var circleKey: ByteArray? = null
+
+        var unopened = 0
+            private set
+
         // Read once, and only for a file that is shared: an owner whose drive isn't private needs none.
-        val reading = Mutex()
-        var read = false
-        var circleKey: ByteArray? = null
-        return ExternalFileKey { fileId, globalTransitId, _, lockedFileKey ->
-            val key = reading.withLock {
-                if (!read) {
-                    circleKey = ownersKey(owner)
-                    read = true
-                }
-                circleKey
+        override suspend fun open(fileId: Uuid, globalTransitId: Uuid?, shares: List<ShareRow>, lockedFileKey: ByteArray): SecureByteArray? {
+            // Only a row for the Emergency circle is this reader's; a file it can't open is left out, not the whole read.
+            if (shares.isNotEmpty() && shares.none { it.circleId == CIRCLE }) return null
+            val opened = try {
+                reading.withLock {
+                    if (!read) {
+                        circleKey = ownersKey(owner)
+                        read = true
+                    }
+                    circleKey
+                }?.let { SecureByteArray(ShareKeys.openFileKey(it, lockedFileKey, DRIVE, fileId, globalTransitId, CIRCLE)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e, TAG) { "A file $owner shared with the Emergency circle didn't open" }
+                reading.withLock { read = true }
+                null
             }
-            key?.let { SecureByteArray(ShareKeys.openFileKey(it, lockedFileKey, DRIVE, fileId, globalTransitId, CIRCLE)) }
+            if (opened == null) reading.withLock { unopened++ }
+            return opened
         }
     }
 
@@ -168,13 +202,17 @@ class LocationEmergencyShares(
     }
 
     // Before anything is shared with it: an older identity's circle still grants plain Read, which the time-boxed read replaces.
-    private suspend fun setUpCircle(): ByteArray? = settingUp.withLock {
+    // [lookAgain] (upkeep) asks again for a circle this sign-in hadn't: the owner's first password login makes it.
+    private suspend fun setUpCircle(lookAgain: Boolean = false): ByteArray? = settingUp.withLock {
         val token = session.credentials.getActiveCredentials()?.clientAccessToken ?: throw AppNotSignedIn(session.clientId)
         if (setUpFor != token) {
+            if (noCircleFor == token && !lookAgain) return@withLock null
             // Another sign-in, perhaps another identity's: the circle keys held are the last one's.
             circleKeys.forget()
-            // Kept only once there is one: the owner's first password login makes it, within this sign-in.
-            if (!timeBoxCircle()) return@withLock null
+            if (!timeBoxCircle()) {
+                noCircleFor = token
+                return@withLock null
+            }
             setUpFor = token
         }
         circleKeys.own(CIRCLE).key

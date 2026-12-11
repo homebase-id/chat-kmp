@@ -314,12 +314,14 @@ import id.homebase.chat.services.calling.history.callsBadgeVisible
 import kotlinx.coroutines.flow.MutableStateFlow
 import id.homebase.resources.location_label
 import id.homebase.resources.location_emergency_action_failed
+import id.homebase.resources.location_locate_not_shared_yet
 import id.homebase.resources.sign_in_again_failed
 import id.homebase.resources.location_locate_fetch_failed
 import id.homebase.resources.vault_label
 import id.homebase.resources.filesync_label
 import id.homebase.resources.openedfile_open_failed
 import id.homebase.resources.feed_open_link_failed
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.core.share.SharePickerDialog
 import id.homebase.core.share.ShareRouter
@@ -1032,6 +1034,11 @@ fun AppNavHost(
 
                 LocationUiEvent.EmergencyContactActionFailed -> snackbarHostState.showSnackbar(
                     message = emergencyContactActionFailedMsg,
+                    duration = SnackbarDuration.Long,
+                )
+
+                is LocationUiEvent.LocateNotSharedYet -> snackbarHostState.showSnackbar(
+                    message = getString(MR.string.location_locate_not_shared_yet, event.name),
                     duration = SnackbarDuration.Long,
                 )
 

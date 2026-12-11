@@ -2,6 +2,7 @@ package id.homebase.core.location.emergency
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.ExternalFileKey
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.QueryBatchSortOrder
@@ -46,6 +47,8 @@ class EmergencyLocateService(
         data class Success(val hourCount: Int, val pointCount: Int) : FetchResult
         /** verify said no access (revoked between the list refresh and the tap). */
         data object NoAccess : FetchResult
+        /** Their files are there, but their copy of the circle key hasn't reached this identity: nothing opened. */
+        data object NotSharedYet : FetchResult
         data class Failed(val error: Exception) : FetchResult
     }
 
@@ -65,7 +68,12 @@ class EmergencyLocateService(
                 return FetchResult.NoAccess
             }
 
-            val hours = queryHours(peer, driveId, startMs = nowMs - windowMs, endMs = nowMs)
+            val fileKeys = emergencyShares.fileKeysOf(peer)
+            val hours = queryHours(peer, driveId, startMs = nowMs - windowMs, endMs = nowMs, fileKeys)
+            if (hours.isEmpty() && fileKeys.unopened > 0) {
+                logger.i { "fetch: ${fileKeys.unopened} file(s) from ${peer.domainName} not shared with us yet" }
+                return FetchResult.NotSharedYet
+            }
             val upgraded = upgradeThinnedHours(peer, driveId, hours)
 
             store.put(
@@ -98,9 +106,9 @@ class EmergencyLocateService(
         driveId: kotlin.uuid.Uuid,
         startMs: Long,
         endMs: Long,
+        fileKeys: ExternalFileKey,
     ): Map<kotlin.uuid.Uuid, FetchedHour> {
         val hours = LinkedHashMap<kotlin.uuid.Uuid, FetchedHour>()
-        val fileKeys = emergencyShares.fileKeysOf(peer)
         var cursorState: String? = null
         var fetched = 0
         while (true) {

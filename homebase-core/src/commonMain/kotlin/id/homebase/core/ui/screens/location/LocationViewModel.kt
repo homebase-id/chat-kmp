@@ -369,6 +369,9 @@ class LocationViewModel(
         staleReverifyJob = viewModelScope.launch { emergencyContacts.refreshAll(only = stale) }
     }
 
+    // One sign-in at a time, however often the banner is pressed.
+    private var signingIn: Job? = null
+
     fun onAction(action: LocationUiAction) {
         when (action) {
             LocationUiAction.MakePrivateClicked ->
@@ -376,7 +379,7 @@ class LocationViewModel(
                     ?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
             LocationUiAction.GrantAppPermissionsClicked ->
                 uiState.value.appPermissionPage?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
-            LocationUiAction.SignInAgainClicked -> viewModelScope.launch {
+            LocationUiAction.SignInAgainClicked -> if (signingIn?.isActive != true) signingIn = viewModelScope.launch {
                 privateDriveOptIn.signInAgain(
                     open = { _events.tryEmit(LocationUiEvent.OpenSignIn(it)) },
                     failed = { _events.tryEmit(LocationUiEvent.SignInAgainFailed) },
@@ -481,6 +484,7 @@ class LocationViewModel(
                 when (result) {
                     is EmergencyLocateService.FetchResult.Success ->
                         _events.tryEmit(LocationUiEvent.OpenPeerHistory(action.odinId, action.name))
+                    EmergencyLocateService.FetchResult.NotSharedYet -> _events.tryEmit(LocationUiEvent.LocateNotSharedYet(action.name))
                     else -> _events.tryEmit(LocationUiEvent.LocateFetchFailed)
                 }
             } finally {
