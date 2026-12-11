@@ -5,6 +5,7 @@ import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.SharedSecretEncryptedPayload
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.crypto.uuidOfDotNetBytes
+import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.youauth.AppSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.combine
@@ -50,13 +51,21 @@ internal open class SocketApp(val id: Uuid) {
         connection.processEnrollments(commandAppId)
     }
 
-    open suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload) {
-        if (notification.notificationType == ClientNotificationType.pendingEnrollmentsAwaiting) {
-            Logger.i(tag = "WebSocket") { "Pending enrollments for app $id: ${notification.data.take(200)}" }
-            connection.processEnrollments(commandAppId)
-        } else {
-            Logger.i(tag = "WebSocket") { "No consumer for ${notification.notificationType} addressed to app $id" }
+    /** What the server addressed to this app; false when it has no consumer for it. */
+    open suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload): Boolean {
+        when (notification.notificationType) {
+            ClientNotificationType.pendingEnrollmentsAwaiting -> {
+                Logger.i(tag = "WebSocket") { "Pending enrollments for app $id: ${notification.data.take(200)}" }
+                connection.processEnrollments(commandAppId)
+            }
+            // An older server doesn't drain an inbox as items arrive, and Moments has no screen paging it.
+            ClientNotificationType.inboxItemReceived ->
+                connection.processInbox(OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(notification.data).targetDrive, commandAppId)
+            ClientNotificationType.authenticationError ->
+                Logger.w(tag = "WebSocket") { "App $id lost access: ${notification.data.take(300)}" }
+            else -> return false
         }
+        return true
     }
 }
 
@@ -77,7 +86,7 @@ internal class SocketApps(val own: SocketApp, private val sessions: List<AppSess
 
     /** On the server's handshake answer, off the ordered dispatch, since reading the sign-ins may wait on storage. */
     fun handshaken(connection: SocketConnection, answer: ClientNotificationPayload, socketToken: String) {
-        if (!answer.addsAppTokens || sessions.isEmpty()) return
+        if (!answer.addsAppTokens || sessions.isEmpty() || current?.connection === connection) return
         val adds = Adds(connection).also { current = it }
         connection.launch {
             combine(sessions.map { it.credentials.credentialsFlow }) { }.collect { add(adds, socketToken) }
@@ -87,7 +96,7 @@ internal class SocketApps(val own: SocketApp, private val sessions: List<AppSess
     private suspend fun add(adds: Adds, socketToken: String) {
         val (tokens, options) = try {
             // The server's cap, with the socket's own app making 16.
-            val signedIn = sessions.filter { it.ready() }.mapNotNull { it.credentials.getActiveCredentials() }.take(MAX_APPS_PER_ADD)
+            val signedIn = sessions.mapNotNull { signedIn(it) }.take(MAX_APPS_PER_ADD)
             val tokens = signedIn.map { it.clientAccessToken }
             // Also the same sign-ins again, as when a start's locked keychain loads them during the first add.
             if (tokens.isEmpty() || tokens == adds.lastSent) {
@@ -117,20 +126,40 @@ internal class SocketApps(val own: SocketApp, private val sessions: List<AppSess
         added.forEach { SocketApp(it.appId!!).catchUp(connection) }
     }
 
+    // One session's failure leaves the others to be added.
+    private suspend fun signedIn(session: AppSession) = try {
+        if (session.ready()) session.credentials.getActiveCredentials() else null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.w(e, tag = "WebSocket") { "$label ${session.clientId}'s sign-in couldn't be read: not added" }
+        null
+    }
+
+    // A signed-out app stays on the socket until it reconnects: the server has no command to take one off.
     suspend fun route(connection: SocketConnection, notification: ClientNotificationPayload) {
         val ids = notification.appIds.orEmpty()
-        if (ids.isEmpty() || own.id in ids) handTo(own, connection, notification)
-        for (id in ids) if (id != own.id) handTo(SocketApp(id), connection, notification)
+        val apps = buildList {
+            if (ids.isEmpty() || own.id in ids) add(own)
+            ids.filter { it != own.id }.forEach { add(SocketApp(it)) }
+        }
+        var consumed = false
+        for (app in apps) {
+            consumed = handTo(app, connection, notification) || consumed
+            // One app's processInbox moves the drive's whole inbox.
+            if (consumed && notification.notificationType == ClientNotificationType.inboxItemReceived) break
+        }
+        if (!consumed) Logger.i(tag = "WebSocket") { "$label no consumer for ${notification.notificationType} addressed to ${ids.ifEmpty { listOf(own.id) }}" }
     }
 
     // One app's failure mustn't keep the frame from the others it names.
-    private suspend fun handTo(app: SocketApp, connection: SocketConnection, notification: ClientNotificationPayload) {
+    private suspend fun handTo(app: SocketApp, connection: SocketConnection, notification: ClientNotificationPayload): Boolean =
         try {
             app.addressed(connection, notification)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.e(e, tag = "WebSocket") { "$label app ${app.id} failed on ${notification.notificationType}" }
+            true
         }
-    }
 }

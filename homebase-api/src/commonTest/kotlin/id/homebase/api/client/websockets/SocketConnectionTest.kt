@@ -39,9 +39,10 @@ class SocketConnectionTest {
         override val commandAppId: Uuid? get() = null
         override val drives get() = this@SocketConnectionTest.drives
 
-        override suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload) {
+        // Chat consumes its drive events, as the client's own app does.
+        override suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload): Boolean {
             ownAddressed += notification.notificationType
-            super.addressed(connection, notification)
+            return notification.notificationType == ClientNotificationType.fileAdded || super.addressed(connection, notification)
         }
     }
     private val apps = SocketApps(own, listOf(locationSession), "WS[test]")
@@ -330,6 +331,35 @@ class SocketConnectionTest {
 
     private fun addedTokens() =
         sent.filter { it.command == "addAppTokens" }.map { OdinSystemSerializer.deserialize<AddAppTokensRequest>(it.data).apps.single().token }
+
+    private fun inboxArrival(vararg appIds: Uuid) = ClientNotificationPayload(
+        notificationType = ClientNotificationType.inboxItemReceived,
+        data = OdinSystemSerializer.serialize(InboxItemReceivedNotification(drives[0])),
+        appIds = appIds.toList(),
+    )
+
+    @Test
+    fun aDriveEventForAnAddedAppIsntHandledAsTheSocketsOwn() = runTest {
+        val locationId = Uuid.random()
+        val c = withAppsAdded(AddedAppResult(locationId))
+        sent.clear()
+        apps.route(c, notification(ClientNotificationType.fileAdded, appIds = listOf(locationId)))
+        apps.route(c, notification(ClientNotificationType.fileAdded, appIds = listOf(chatId, locationId)))
+        apps.route(c, inboxArrival(locationId))
+
+        assertEquals(listOf(ClientNotificationType.fileAdded), ownAddressed, "only the event that names Chat reaches Chat")
+        assertEquals(listOf("processInbox" to locationId), sent.map { it.command to it.appId }, "Location's inbox, processed as Location")
+    }
+
+    @Test
+    fun anInboxBothAppsHearIsProcessedOnce() = runTest {
+        val locationId = Uuid.random()
+        val c = withAppsAdded(AddedAppResult(locationId))
+        sent.clear()
+        apps.route(c, inboxArrival(chatId, locationId))
+
+        assertEquals(listOf("processInbox" to null), sent.map { it.command to it.appId }, "as Chat, once")
+    }
 
     @Test
     fun aSignInThatChangesLaterIsAddedAgain() = runTest {

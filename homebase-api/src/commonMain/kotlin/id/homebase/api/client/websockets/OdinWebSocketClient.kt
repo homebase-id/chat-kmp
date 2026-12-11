@@ -107,15 +107,8 @@ class OdinWebSocketClient(
         override val commandAppId: Uuid? get() = null
         override val drives get() = activeDrives
 
-        override suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload) {
-            when (notification.notificationType) {
-                ClientNotificationType.authenticationError -> handleAuthError(notification)
-                ClientNotificationType.liveRelay -> handleLiveRelay(notification)
-                ClientNotificationType.peerSendResult ->
-                    eventBus.emit(BackendEvent.PeerSendResult(OdinSystemSerializer.deserialize<PeerSendResultNotification>(notification.data)))
-                else -> super.addressed(connection, notification)
-            }
-        }
+        override suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload) =
+            ownAddressed(notification) || super.addressed(connection, notification)
     }
 
     private val socketApps = SocketApps(ownApp, appSessions, "WS[$instanceId]")
@@ -426,11 +419,25 @@ class OdinWebSocketClient(
                 pingSupervisor.notifyPongReceived()
             }
 
+            ClientNotificationType.deviceConnected -> {
+                // just means another device was connected
+            }
 
-            // An older server doesn't drain an inbox as items arrive, and Moments has no screen paging it.
-            ClientNotificationType.inboxItemReceived ->
-                connection.processInbox(OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(notification.data).targetDrive)
+            ClientNotificationType.deviceDisconnected -> {
+                // just means another device was disconnected
+            }
 
+            ClientNotificationType.error -> {
+                Logger.e(tag = "WebSocket") { "WS[$instanceId] server error for ${notification.appIds ?: "this app"}: ${notification.data.take(300)}" }
+            }
+
+            else -> socketApps.route(connection, notification)
+        }
+    }
+
+    // What the server addresses to Chat, or to no app: false for what Chat has no consumer for.
+    private suspend fun ownAddressed(notification: ClientNotificationPayload): Boolean {
+        when (notification.notificationType) {
             ClientNotificationType.fileAdded -> {
                 handleFileEvent(notification)
             }
@@ -566,36 +573,19 @@ class OdinWebSocketClient(
                 eventBus.emit(BackendEvent.PublicProfileContentPublished(d.artifact))
             }
 
-            ClientNotificationType.authenticationError,
-            ClientNotificationType.liveRelay,
-            ClientNotificationType.peerSendResult,
-            ClientNotificationType.pendingEnrollmentsAwaiting -> socketApps.route(connection, notification)
+            ClientNotificationType.authenticationError -> handleAuthError(notification)
+
+            ClientNotificationType.liveRelay -> handleLiveRelay(notification)
+
+            ClientNotificationType.peerSendResult ->
+                eventBus.emit(BackendEvent.PeerSendResult(OdinSystemSerializer.deserialize<PeerSendResultNotification>(notification.data)))
 
             ClientNotificationType.appNotificationAdded -> {
             }
 
-
-            ClientNotificationType.deviceConnected -> {
-                // just means another device was connected
-            }
-
-            ClientNotificationType.deviceDisconnected -> {
-                // just means another device was disconnected
-            }
-
-            ClientNotificationType.error -> {
-                Logger.e(tag = "WebSocket") { "WS[$instanceId] server error for ${notification.appIds ?: "this app"}: ${notification.data.take(300)}" }
-            }
-
-            else -> {
-                // Named, not swallowed: an unknown type coerces to `unused` and used to vanish
-                // here, which is how pendingEnrollmentsAwaiting went unnoticed until someone
-                // read the server spec.
-                Logger.d(tag = "WebSocket") {
-                    "Unhandled notification type=${notification.notificationType}"
-                }
-            }
+            else -> return false
         }
+        return true
     }
 
     private suspend fun handleLiveRelay(notification: ClientNotificationPayload) {
