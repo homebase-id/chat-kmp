@@ -49,6 +49,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.job
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -116,6 +119,7 @@ class LocationEmergencySharesTest {
     private var landed: String? = null
     private var sealRefused = false
     private var refusedHere = emptySet<String>()
+    private var unanswered = emptyMap<String, String>()
 
     private val engine = MockEngine { request ->
         val call = Call(request, request.body.toByteArray()).also { calls += it }
@@ -142,7 +146,8 @@ class LocationEmergencySharesTest {
             path.endsWith("/apps/location/drives/location/public-key") -> {
                 val member = path.substringAfter("/peer/").substringBefore("/")
                 if (member in refusedHere) return@MockEngine respond("""{"title":"Forbidden"}""", HttpStatusCode.Forbidden, json)
-                memberDrives[member] ?: return@MockEngine respond("""{"title":"no such app","errorCode":"invalidRequest"}""", HttpStatusCode.BadRequest, json)
+                unanswered[member]?.let { return@MockEngine respond(it, HttpStatusCode.BadRequest, json) }
+                memberDrives[member] ?: return@MockEngine respond("""{"title":"no drive there","errorCode":"invalidDrive"}""", HttpStatusCode.BadRequest, json)
             }
             "/by-uid/" in path && request.method == HttpMethod.Get -> landed ?: return@MockEngine respond("""{"title":"Not found"}""", HttpStatusCode.NotFound, json)
             path.endsWith("/files/query-batch") -> {
@@ -314,6 +319,40 @@ class LocationEmergencySharesTest {
         shares.upkeep()
 
         assertEquals(listOf(OdinId("merry.test")), shares.waitingContacts.value)
+    }
+
+    // The Location screen asks on first composition and again on resume: one round of peer calls, not two.
+    @Test
+    fun anUpkeepAskedForWhileOneIsPendingIsntRunTwice() = runTest {
+        signIn()
+        unsealed = listOf("sam.test")
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        suspend fun upkeepsDone() = scope.coroutineContext.job.children.toList().joinAll()
+        val unsealedReads = { calls.count { it.path.endsWith("/share-key/unsealed-members") } }
+
+        shares.upkeepIn(scope)
+        shares.upkeepIn(scope)
+        upkeepsDone()
+        assertEquals(1, unsealedReads())
+
+        shares.upkeepIn(scope)
+        upkeepsDone()
+        assertEquals(2, unsealedReads(), "once it's done, the next one runs")
+    }
+
+    // Our server answers 400 for a contact's server it can't reach, and for an answer it didn't expect: only InvalidDrive is "no drive".
+    @Test
+    fun aContactWhoseServerDidntAnswerIsntNamedAsNeedingToUpdate() = runTest {
+        signIn()
+        unsealed = listOf("sam.test", "merry.test", "pippin.test")
+        unanswered = mapOf(
+            "sam.test" to """{"title":"Failed while calling remote identity (sam.test)"}""",
+            "merry.test" to """{"title":"Unhandled peer error response from [merry.test]: BadRequest","errorCode":"unhandledScenario"}""",
+        )
+
+        shares.upkeep()
+
+        assertEquals(listOf(OdinId("pippin.test")), shares.waitingContacts.value)
     }
 
     @Test

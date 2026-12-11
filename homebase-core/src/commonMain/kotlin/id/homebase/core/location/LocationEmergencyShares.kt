@@ -42,6 +42,7 @@ import id.homebase.core.config.locationLabeledDrive
 import id.homebase.core.ui.screens.location.model.LOCATION_DEVICE_FILE_TYPE
 import id.homebase.core.ui.screens.location.model.LOCATION_TRACK_FILE_TYPE
 import io.ktor.client.HttpClient
+import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -92,6 +93,8 @@ class LocationEmergencyShares(
 
     private val settingUp = Mutex()
     private val upkeeping = Mutex()
+    // A full upkeep asked for while one is waiting or running would only repeat its peer calls.
+    private val fullUpkeepPending = atomic(false)
     // The sign-in the circle was last set up for: once per sign-in, not per file.
     private var setUpFor: String? = null
     // The identity's circle key as stored, read without the network or the setup lock.
@@ -175,7 +178,8 @@ class LocationEmergencyShares(
 
     /** [upkeep] in [scope], its failure logged: [sealOnly] when the circle gains a member, whose files are the circle's already. */
     fun upkeepIn(scope: CoroutineScope, sealOnly: Boolean = false) {
-        scope.launch {
+        if (!sealOnly && !fullUpkeepPending.compareAndSet(expect = false, update = true)) return
+        val job = scope.launch {
             try {
                 upkeep(sealOnly)
             } catch (e: CancellationException) {
@@ -184,6 +188,8 @@ class LocationEmergencyShares(
                 Logger.e(e, TAG) { "Location sharing upkeep failed" }
             }
         }
+        // Also when the scope was cancelled before the upkeep started.
+        if (!sealOnly) job.invokeOnCompletion { fullUpkeepPending.value = false }
     }
 
     /**
@@ -351,8 +357,11 @@ class LocationEmergencyShares(
     // Only to a member's own zero-knowledge Location drive: one its server or others hold the key of would share with them too.
     private suspend fun sealPending() {
         val unsealed = shareKeys.getUnsealedMembers(CIRCLE)
-        // A 403 may be this app's own missing permission, not their drive: not counted as theirs.
-        val keys = peer.memberDriveKeys(unsealed, LOCATION_APP_SLUG, LOCATION_DRIVE_SLUG, lenient = true, forbidden = MemberDriveKey.Unknown)
+        // A 403 may be this app's own missing permission, and most 400s an unreachable server: neither counted as theirs.
+        val keys = peer.memberDriveKeys(
+            unsealed, LOCATION_APP_SLUG, LOCATION_DRIVE_SLUG, lenient = true,
+            forbidden = MemberDriveKey.Unknown, otherBadRequest = MemberDriveKey.Unknown,
+        )
         circleKeys.seal(CIRCLE, keys.points(), unsealed)
         val notPrivate = keys.filterValues { it == MemberDriveKey.NoDrive || it == MemberDriveKey.Unsupported }.keys.toList()
         waiting.value = notPrivate

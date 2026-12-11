@@ -69,15 +69,24 @@ sealed interface MemberDriveKey {
     data object Unknown : MemberDriveKey
 }
 
-/** [forbidden] is what a 403 means: no drive there, from an older server, unless this app may lack the permission itself. */
-suspend fun PeerDriveQueryProvider.memberDriveKey(member: OdinId, appSlug: String, driveSlug: String, forbidden: MemberDriveKey = MemberDriveKey.NoDrive): MemberDriveKey {
+/**
+ * [forbidden] is what a 403 means: no drive there, from an older server, unless this app may lack the permission itself.
+ * [otherBadRequest] is what a 400 other than InvalidDrive means: also their server out of reach, or an answer ours didn't expect.
+ */
+suspend fun PeerDriveQueryProvider.memberDriveKey(
+    member: OdinId,
+    appSlug: String,
+    driveSlug: String,
+    forbidden: MemberDriveKey = MemberDriveKey.NoDrive,
+    otherBadRequest: MemberDriveKey = MemberDriveKey.NoDrive,
+): MemberDriveKey {
     val key = try {
         drivePublicKey(member, appSlug, driveSlug)
     } catch (e: OdinApiException) {
         if (e is ForbiddenException) return forbidden
-        // No such drive there (404, or 400 from an older server).
-        if (e !is NotFoundException && e !is ClientException) throw e
-        return MemberDriveKey.NoDrive
+        if (e is NotFoundException || e is ClientException && e.errorCode == OdinClientErrorCode.InvalidDrive) return MemberDriveKey.NoDrive
+        if (e is ClientException) return otherBadRequest
+        throw e
     }
     // Its server and members hold a collaborative drive's key: sealing to it would share with them too.
     if (!key.isZeroKnowledge || key.sharingModel == "collaborative") return MemberDriveKey.Unsupported
@@ -96,13 +105,14 @@ suspend fun PeerDriveQueryProvider.memberDriveKeys(
     driveSlug: String,
     lenient: Boolean = false,
     forbidden: MemberDriveKey = MemberDriveKey.NoDrive,
+    otherBadRequest: MemberDriveKey = MemberDriveKey.NoDrive,
 ): Map<OdinId, MemberDriveKey> =
     members.chunked(PARALLEL).flatMap { chunk ->
         coroutineScope {
             chunk.map { member ->
                 async {
                     member to try {
-                        memberDriveKey(member, appSlug, driveSlug, forbidden)
+                        memberDriveKey(member, appSlug, driveSlug, forbidden, otherBadRequest)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
