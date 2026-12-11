@@ -549,10 +549,7 @@ class AuthConnectionCoordinator(
         // Filter to drives this app token can read — covers reconnects (extraDrives == null →
         // loadDrives()) and the login/promote paths, so an ungranted drive is never put on the
         // WebSocket subscription where it would make the server close the socket.
-        val registeredDrives = extraDrives ?: driveRegistry.loadDrives()
-        val optionalDrives = registeredDrives.retainGrantedDrives()
-        // An added app hears its drive once it's mounted, granted to this app's token or not.
-        val mountedDrives = registeredDrives.filter { it.ownerOdinId == null }.mapTo(HashSet()) { it.drive }
+        val optionalDrives = (extraDrives ?: driveRegistry.loadDrives()).retainGrantedDrives()
         // Own-host WebSocket subscribes to own drives only. Peer (owner-hosted) drives get
         // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
         val socketDrives = (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null }).map { it.drive }
@@ -566,7 +563,8 @@ class AuthConnectionCoordinator(
                 databaseManager = databaseManager,
                 drives = socketDrives,
                 addedApps = {
-                    addedSocketApps().map { app -> app.copy(drives = app.drives.filter { it in mountedDrives }) }.filter { it.drives.isNotEmpty() }
+                    // Only drives this socket hears anyway: their events are opened and synced as its own app's.
+                    addedSocketApps().map { app -> app.copy(drives = app.drives.filter { it in socketDrives }) }.filter { it.drives.isNotEmpty() }
                 },
                 // Fires asynchronously once the server handshake has completed.
                 // We mark the connection state and then run post-connect setup in a

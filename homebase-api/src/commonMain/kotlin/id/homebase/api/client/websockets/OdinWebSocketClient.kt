@@ -96,7 +96,9 @@ class OdinWebSocketClient(
     private val wsUpsertWorkersMutex = Mutex()
 
     private lateinit var sharedSecret: ByteArray
-    private lateinit var socketTokenId: Uuid
+    private lateinit var socketToken: String
+    // One per connection: a reconnect mustn't get the previous one's AddAppTokens.
+    private var addAppsJob: Job? = null
 
 
     private val _connectionState = MutableStateFlow<WebSocketState>(WebSocketState.Disconnected)
@@ -248,7 +250,8 @@ class OdinWebSocketClient(
 
         val identity = creds.domain
         sharedSecret = creds.sharedSecret.unsafeBytes
-        socketTokenId = clientAuthenticationTokenId(creds.clientAccessToken)
+        socketToken = creds.clientAccessToken
+        addAppsJob?.cancel()
 
         // Per-drive WS upsert workers materialise lazily in
         // [getOrCreateWorker] when a file event for that drive
@@ -382,9 +385,10 @@ class OdinWebSocketClient(
         try {
             val text = frame.readText()
 
-            val decryptedJson = decryptData(text)
+            val envelope = OdinSystemSerializer.deserialize<WebSocketClientNotificationPayload>(text)
             val notification: ClientNotificationPayload? = OdinSystemSerializer
-                .deserialize<ClientNotificationPayload>(decryptedJson)
+                .deserialize<ClientNotificationPayload>(decryptData(envelope))
+                ?.copy(appIds = envelope.appIds)
 
             if (notification == null) {
                 Logger.e { "Received null WebSocket notification payload, ignoring" }
@@ -442,7 +446,7 @@ class OdinWebSocketClient(
                 }
                 onHandshakeSuccess()
                 // Off the ordered dispatch: reading the other sign-ins may wait on storage.
-                if (notification.addsAppTokens) scope.launch { addApps() }
+                if (notification.addsAppTokens) addAppsJob = scope.launch { addApps() }
             }
 
             ClientNotificationType.appTokensAdded -> {
@@ -649,7 +653,7 @@ class OdinWebSocketClient(
             }
 
             ClientNotificationType.error -> {
-                Logger.e("Notification of type error was sent.")
+                Logger.e(tag = "WebSocket") { "WS[$instanceId] server error for ${notification.appIds ?: "this app"}: ${notification.data.take(300)}" }
             }
 
             ClientNotificationType.pendingEnrollmentsAwaiting -> {
@@ -694,7 +698,8 @@ class OdinWebSocketClient(
         Logger.i(tag = "WebSocket") {
             "Pending enrollment awaiting: odinId=${n?.odinId} circle=${n?.circleId}"
         }
-        processEnrollments()
+        // Only the app owning the circle can complete it, and the server names it.
+        notification.appIds?.takeIf { it.isNotEmpty() }?.forEach { processEnrollments(it) } ?: processEnrollments()
     }
 
     /**
@@ -705,8 +710,8 @@ class OdinWebSocketClient(
      * when empty, idempotent when repeated, and a silent no-op without the permission. Missing
      * one costs latency, never the work; the queue is durable.
      */
-    suspend fun processEnrollments() {
-        send(command = "processEnrollments", data = "")
+    suspend fun processEnrollments(appId: Uuid? = null) {
+        send(command = "processEnrollments", data = "", appId = appId)
     }
 
     private suspend fun handleProcessInbox(notification: ClientNotificationPayload) {
@@ -730,6 +735,12 @@ class OdinWebSocketClient(
             return
         }
         if (apps.isEmpty()) return
+        val socketTokenId = try {
+            clientAuthenticationTokenId(socketToken)
+        } catch (e: Exception) {
+            Logger.w(e, tag = "WebSocket") { "WS[$instanceId] the socket's token id not read: the socket carries its own app only" }
+            return
+        }
         // The server's cap, with the socket's own app making 16.
         val options = apps.take(MAX_APPS_PER_ADD).map {
             AddedAppOptions(it.credentials.clientAccessToken, sharedSecretProof(socketTokenId, it.credentials.sharedSecret.unsafeBytes), it.drives)
@@ -737,11 +748,14 @@ class OdinWebSocketClient(
         notify(command = "addAppTokens", payload = AddAppTokensRequest(options))
     }
 
-    // No processInbox as them: Location's drive is zero knowledge, where a peer's writes land at once.
-    private fun appsAdded(results: List<AddedAppResult>) {
-        val (added, refused) = results.partition { it.error == null && it.appId != null }
-        refused.forEach { Logger.w(tag = "WebSocket") { "WS[$instanceId] app ${it.appId} not added to the socket: ${it.error}" } }
+    // Their drives are the socket's own too, whose inbox it processes; their enrollments only they can.
+    private suspend fun appsAdded(results: List<AddedAppResult>) {
+        results.filter { it.error != null }.forEach {
+            Logger.w(tag = "WebSocket") { "WS[$instanceId] app ${it.appId} answered with an error: ${it.error}" }
+        }
+        val added = results.filter { it.error == null }.mapNotNull { it.appId }
         Logger.i(tag = "WebSocket") { "WS[$instanceId] added ${added.size} of ${results.size} app(s) to the socket" }
+        added.forEach { processEnrollments(it) }
     }
 
 /**
@@ -912,6 +926,7 @@ class OdinWebSocketClient(
      * Disconnect from the WebSocket
      */
     fun disconnect() {
+        addAppsJob?.cancel()
         closed = true
         pingSupervisor.stop()
         session = null
@@ -936,12 +951,7 @@ class OdinWebSocketClient(
     private suspend fun encryptData(message: WebsocketCommand): SharedSecretEncryptedPayload =
         CryptoHelper.encryptData(OdinSystemSerializer.serialize(message), sharedSecret)
 
-    private suspend fun decryptData(
-        text: String
-    ): String {
-
-        val envelope =
-            OdinSystemSerializer.deserialize<WebSocketClientNotificationPayload>(text)
+    private suspend fun decryptData(envelope: WebSocketClientNotificationPayload): String {
         if (!envelope.isEncrypted) {
             return envelope.payload
         }
@@ -976,7 +986,7 @@ class OdinWebSocketClient(
     private suspend inline fun <reified T> notify(
         command: String,
         payload: T
-    ) = send(command, OdinSystemSerializer.serialize(payload))
+    ) = send(command, OdinSystemSerializer.serialize(payload), appId = null)
 
     /**
      * Send [command] with [data] verbatim.
@@ -984,7 +994,7 @@ class OdinWebSocketClient(
      * [notify] always serializes a payload, which cannot express a command that carries none —
      * `""` would go out as `"\"\""`, a quoted empty string, not an empty one.
      */
-    private suspend fun send(command: String, data: String) {
+    private suspend fun send(command: String, data: String, appId: Uuid?) {
         val currentSession = session
         if (currentSession == null) {
             Logger.w { "Cannot send $command: WebSocket not connected" }
@@ -992,7 +1002,7 @@ class OdinWebSocketClient(
         }
 
         try {
-            val message = WebsocketCommand(command = command, data = data)
+            val message = WebsocketCommand(command = command, data = data, appId = appId)
 
             val encryptedMessage = encryptData(message)
             val jsonMessage = OdinSystemSerializer.serialize(encryptedMessage)

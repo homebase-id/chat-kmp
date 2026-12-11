@@ -49,6 +49,26 @@ class SocketAppsTest {
     }
 
     @Test
+    fun aCommandNamesItsAppOnlyWhenItHasOne() {
+        val appId = Uuid.random()
+        val own = Json.parseToJsonElement(OdinSystemSerializer.serialize(WebsocketCommand("processEnrollments", ""))).jsonObject
+        val added = Json.parseToJsonElement(OdinSystemSerializer.serialize(WebsocketCommand("processEnrollments", "", appId))).jsonObject
+
+        assertFalse("appId" in own)
+        assertEquals(appId.toString(), added["appId"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun aFrameNamesTheAppsItIsFor() {
+        val appId = Uuid.random()
+        val named = OdinSystemSerializer.deserialize<WebSocketClientNotificationPayload>("""{"isEncrypted":true,"payload":"x","appIds":["$appId"]}""")
+        val unnamed = OdinSystemSerializer.deserialize<WebSocketClientNotificationPayload>("""{"isEncrypted":true,"payload":"x"}""")
+
+        assertEquals(listOf(appId), named.appIds)
+        assertNull(unnamed.appIds)
+    }
+
+    @Test
     fun theHandshakeSaysWhetherTheServerAddsAppTokens() {
         val newer = OdinSystemSerializer.deserialize<ClientNotificationPayload>(
             """{"notificationType":"deviceHandshakeSuccess","stunUrls":[],"addsAppTokens":true}""",
