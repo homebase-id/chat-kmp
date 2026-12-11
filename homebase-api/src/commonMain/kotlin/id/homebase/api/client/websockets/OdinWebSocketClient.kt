@@ -429,7 +429,7 @@ class OdinWebSocketClient(
                 handleAuthError(notification)
             }
 
-            // A server before #2313 doesn't drain an inbox as items arrive, and Moments has no screen paging it.
+            // An older server doesn't drain an inbox as items arrive, and Moments has no screen paging it.
             ClientNotificationType.inboxItemReceived ->
                 connection.processInbox(OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(notification.data).targetDrive)
 

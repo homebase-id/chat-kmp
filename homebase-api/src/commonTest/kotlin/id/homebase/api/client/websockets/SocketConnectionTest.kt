@@ -252,11 +252,10 @@ class SocketConnectionTest {
     @Test
     fun aNewConnectionCarriesNoAddedAppUntilItsAddIsAnswered() = runTest {
         val locationId = Uuid.random()
-        withAppsAdded(AddedAppResult(locationId))
-        locationSession.show(null)
+        withAppsAdded(AddedAppResult(locationId)).close()
         val next = connection()
         next.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
-        settle()
+        settleUntilSent("addAppTokens")
         sent.clear()
         next.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting, appIds = listOf(locationId)))
         settle()
@@ -288,6 +287,39 @@ class SocketConnectionTest {
         settle()
 
         assertEquals(2, ownAddressed.count { it == ClientNotificationType.liveRelay }, "Chat's own: named, or nobody named")
+    }
+
+    @Test
+    fun anAddsAnswerAfterASignOutDoesntPutTheAppBack() = runTest {
+        val locationId = Uuid.random()
+        signInLocation()
+        val c = connection()
+        c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
+        settleUntilSent("addAppTokens")
+        locationSession.show(null)
+        settle()
+        sent.clear()
+        c.receive(notification(ClientNotificationType.appTokensAdded, apps = listOf(AddedAppResult(locationId))))
+        c.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting, appIds = listOf(locationId)))
+        settle()
+
+        assertTrue(sent.isEmpty(), "Location signed out while its add was unanswered")
+    }
+
+    // A start's locked keychain loads the sign-in during the first add: the credentials emit again, the token is the same.
+    @Test
+    fun theSameTokenAgainIsntAddedTwice() = runTest {
+        signInLocation()
+        connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
+        settleUntilSent("addAppTokens")
+        locationSession.show(
+            AppSignIns(OdinId("frodo.test"), mapOf("location" to AppSignIn(locationToken, Base64.encode(ByteArray(16) { 7 }), Base64.encode(ByteArray(32))))),
+        )
+        settle()
+        withContext(Dispatchers.Default) { delay(200) }
+        settle()
+
+        assertEquals(1, sent.count { it.command == "addAppTokens" })
     }
 
     @Test
