@@ -1,5 +1,6 @@
 package id.homebase.chat.moments
 
+import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.image.SendQuality
@@ -50,12 +51,128 @@ suspend fun ChatMessageSenderService.shareMoment(
     )
 }
 
+sealed interface MomentShareOutcome {
+    data object Shared : MomentShareOutcome
+    /** Nothing was sent: every item already was a moment here. */
+    data object AlreadyMoment : MomentShareOutcome
+    /** Some of it went; [failed] didn't, [unsent] are the picks that went nowhere, and [captionSent] the caption went with a mark. */
+    data class Partial(
+        val failed: MomentSharePart,
+        val error: Throwable,
+        val unsent: List<Int>,
+        val captionSent: Boolean,
+    ) : MomentShareOutcome
+    data class Failed(val error: Throwable) : MomentShareOutcome
+}
+
+enum class MomentSharePart { Share, Marks }
+
+enum class MomentMarkResult { Sent, AlreadyMoment, Busy, NotLoaded }
+
+/** A mark that couldn't be sent: its message was busy, or the moments it is checked against weren't read. */
+class MomentMarkNotSent(val result: MomentMarkResult) : IllegalStateException("The mark wasn't sent: $result")
+
+/**
+ * Shares [attachments] as one moment, except those already in the chat from someone else, which [mark] points at
+ * instead ([planMomentShare]). The shared part goes first; [description] goes with it, else with the first mark
+ * sent. Each part stands alone; a mark that is busy or can't be checked fails. Hashes that can't be read leave every
+ * item shared.
+ */
+suspend fun ChatMessageSenderService.shareOrMarkMoment(
+    conversationId: Uuid,
+    description: String,
+    attachments: List<AttachmentInput>,
+    picks: List<MomentPick>,
+    loaded: List<MessageUiModel>,
+    moments: ConversationMoments?,
+    self: OdinId?,
+    fileOperationsProvider: FileOperationsProvider,
+    quality: SendQuality,
+    mark: suspend (pointer: MomentPointer, description: String?) -> MomentMarkResult,
+    samePicture: suspend (pickIndex: Int, payload: PayloadDescriptor) -> Boolean,
+    onShared: (sourceHashes: Set<Uuid>) -> Unit = {},
+    sentAt: UnixTimeUtc = UnixTimeUtc.now(),
+): MomentShareOutcome {
+    require(picks.size == attachments.size) { "one pick per attachment" }
+    val hashes = readSourceHashes(attachments, fileOperationsProvider)
+    val plan = planMomentShare(picks.mapIndexed { i, pick -> pick.copy(hash = hashes[i]) }, conversationId, loaded, moments, self, samePicture)
+    var captioned = false
+    var shareError: Throwable? = null
+    if (plan.share.isNotEmpty()) {
+        shareError = attempt("share") {
+            shareMoment(
+                messageId = Uuid.random(),
+                conversationId = conversationId,
+                description = description,
+                attachments = plan.share.map { attachments[it].copy(sourceHash = hashes[it]) },
+                sentAt = sentAt,
+                fileOperationsProvider = fileOperationsProvider,
+                quality = quality,
+            )
+            captioned = true
+            onShared(plan.share.mapNotNullTo(HashSet()) { hashes[it] })
+        }
+    }
+    val unsent = if (shareError != null) plan.share.toMutableList() else mutableListOf()
+    val anyShared = captioned
+    var marked = false
+    var markError: Throwable? = null
+    plan.marks.forEach { pointer ->
+        val error = attempt("mark of ${pointer.target.id}") {
+            when (val result = mark(pointer, description.takeUnless { captioned })) {
+                MomentMarkResult.Sent -> {
+                    captioned = true
+                    marked = true
+                }
+                MomentMarkResult.AlreadyMoment -> Unit
+                MomentMarkResult.Busy, MomentMarkResult.NotLoaded -> throw MomentMarkNotSent(result)
+            }
+        }
+        if (error != null) unsent += pointer.pickIndices
+        markError = markError ?: error
+    }
+    val error = shareError ?: markError
+    return when {
+        error == null -> if (anyShared || marked) MomentShareOutcome.Shared else MomentShareOutcome.AlreadyMoment
+        !anyShared && !marked -> MomentShareOutcome.Failed(error)
+        else -> MomentShareOutcome.Partial(
+            failed = if (shareError != null) MomentSharePart.Share else MomentSharePart.Marks,
+            error = error,
+            unsent = unsent.sorted(),
+            captionSent = captioned,
+        )
+    }
+}
+
+// Throwable: an Error in a platform's code (out of memory, a missing implementation) mustn't stop the other parts.
+private suspend fun attempt(what: String, block: suspend () -> Unit): Throwable? =
+    try {
+        block()
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        Logger.w(tag = "MomentSend", throwable = e) { "Moment share: the $what failed" }
+        e
+    }
+
+private suspend fun readSourceHashes(attachments: List<AttachmentInput>, fileOperationsProvider: FileOperationsProvider): List<Uuid?> =
+    try {
+        MessageAttachmentBuilder.sourceHashes(attachments, fileOperationsProvider)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        Logger.w(tag = "MomentSend", throwable = e) { "No source hashes for a moment share; sharing every item" }
+        attachments.map { null }
+    }
+
 /** Marks [target]'s photos and videos named by [payloadKeys] (null: all of them) as a moment. */
 suspend fun ChatMessageSenderService.markMoment(
     messageId: Uuid,
     target: MessageUiModel,
     payloadKeys: List<String>? = null,
     sentAt: UnixTimeUtc = UnixTimeUtc.now(),
+    description: String? = null,
 ): SendMessageResult {
     val media = target.momentMedia().map { it.key }
     require(media.isNotEmpty()) { "the target has no photos or videos" }
@@ -65,7 +182,7 @@ suspend fun ChatMessageSenderService.markMoment(
     return sendNewTypedMessage(
         messageUniqueId = messageId,
         conversationId = target.conversationId,
-        content = MessageContent.Moment(MomentDescriptor.marking(target, payloadKeys)),
+        content = MessageContent.Moment(MomentDescriptor.marking(target, payloadKeys, description)),
         previousMessageUniqueId = null,
         userDate = sentAt,
     )

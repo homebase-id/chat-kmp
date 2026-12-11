@@ -2,6 +2,7 @@ package id.homebase.chat.conversationlist
 
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.api.image.SendQuality
+import id.homebase.core.settings.SendQualityApp
 import id.homebase.chat.widget.preview.FilePreviewKind
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Immutable
@@ -25,6 +26,10 @@ import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.util.ScrollPosition
 import id.homebase.core.widget.ReactionDisplayItem
 import io.github.vinceglb.filekit.PlatformFile
+import io.github.vinceglb.filekit.mimeType
+import io.github.vinceglb.filekit.name
+import id.homebase.api.file.contentType
+import id.homebase.api.file.resolveContentType
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentListOf
@@ -96,6 +101,8 @@ data class MessageListUiState(
     val replyToMessage: MessageUiModel? = null,
     val replyToPayloadKey: String? = null,
     val sendQuality: SendQuality = SendQuality.Standard,
+    /** The Moments app's send quality, where the editor's Moment toggle starts. */
+    val momentSendQuality: SendQuality = SendQualityApp.Moments.default,
     val battleTargetMessage: MessageUiModel? = null,
     val isSearchActive: Boolean = false,
     val searchQuery: String = "",
@@ -178,6 +185,8 @@ data class MessageListUiState(
     val moments: ConversationMoments? = null,
     /** Messages whose mark or remove is running. */
     val momentsBusy: Set<Uuid> = emptySet(),
+    /** The conversations whose editor is sharing a moment; a second share in one is ignored until it ends. */
+    val sharingMomentIn: Set<Uuid> = emptySet(),
 )
 
 /**
@@ -556,6 +565,24 @@ sealed class AttachmentPendingFile(val attachmentId: Uuid) {
     data class Audio(val id: Uuid, val audioFile: PlatformFile, val waveformFile: PlatformFile?, val lengthSeconds: Int) : AttachmentPendingFile(id)
 }
 
+
+/** The content type the send gives this item. */
+internal fun AttachmentPendingFile.sendContentType(): String = when (this) {
+    is AttachmentPendingFile.File -> sourceContentType ?: file.contentType()
+    is AttachmentPendingFile.FileImage -> sourceContentType ?: file.contentType()
+    is AttachmentPendingFile.FileVideo -> sourceContentType ?: resolveContentType(
+        fileName = sourceFileName ?: file.name,
+        platformMimeType = file.mimeType()?.toString(),
+    )
+    is AttachmentPendingFile.Gallery -> resolveContentType(
+        fileName = image.fileName,
+        platformMimeType = image.file.mimeType()?.toString(),
+    )
+    is AttachmentPendingFile.Audio -> audioFile.contentType()
+}
+
+internal val AttachmentPendingFile.sendsAsSticker: Boolean
+    get() = (this as? AttachmentPendingFile.FileImage)?.forceSticker ?: (this as? AttachmentPendingFile.Gallery)?.forceSticker ?: false
 
 @Immutable
 data class RecordingData(
