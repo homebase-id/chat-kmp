@@ -390,6 +390,7 @@ import id.homebase.core.config.getWebDropPermissionExtensionConfig
 import id.homebase.core.config.getFilesyncPermissionExtensionConfig
 import id.homebase.core.location.EmergencyCircleNotifier
 import id.homebase.core.location.locationAppSession
+import id.homebase.api.client.websockets.AddedSocketApp
 import id.homebase.api.youauth.AppClients
 import id.homebase.core.ui.screens.filesync.FilesyncSession
 import id.homebase.core.location.GpsRequestReason
@@ -845,6 +846,13 @@ val appModule = module {
             // background-worker HTTP fallback (Android/iOS). Desktop/Web (false) keep the WS, as they
             // have no push path. Same capability that governs headless cold-wake.
             backgroundSyncViaPush = get<PlatformInfo>().supportsBackgroundWake,
+            // Location hears its own drive on Chat's socket, as itself.
+            addedSocketApps = {
+                listOfNotNull(
+                    locationAppSession.takeIf { it.ready() }?.credentials?.getActiveCredentials()
+                        ?.let { AddedSocketApp(it, listOf(locationLabeledDrive.drive)) },
+                )
+            },
             onPostAuthenticated = {
                 // First: a reset below that throws must not leave the server without this device's token.
                 get<NotificationService>().registerCurrentToken()

@@ -8,6 +8,7 @@ import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.peer.PeerWebSocketManager
+import id.homebase.api.client.websockets.AddedSocketApp
 import id.homebase.api.client.websockets.OdinWebSocketClient
 import id.homebase.api.client.websockets.isWebSocketUpgradeUnauthorized
 import id.homebase.api.common.OdinId
@@ -73,6 +74,8 @@ class AuthConnectionCoordinator(
      * the WS (fail safe for a platform that forgets to wire this).
      */
     private val backgroundSyncViaPush: Boolean = false,
+    // Other apps' sign-ins the notify socket carries too, on a server that takes them; each hears only mounted drives.
+    private val addedSocketApps: suspend () -> List<AddedSocketApp> = { emptyList() },
     /**
      * Initial value of [headless]. True only on platforms that can cold-wake the
      * process in the background (see [PlatformInfo.supportsBackgroundWake]); those
@@ -547,6 +550,9 @@ class AuthConnectionCoordinator(
         // loadDrives()) and the login/promote paths, so an ungranted drive is never put on the
         // WebSocket subscription where it would make the server close the socket.
         val optionalDrives = (extraDrives ?: driveRegistry.loadDrives()).retainGrantedDrives()
+        // Own-host WebSocket subscribes to own drives only. Peer (owner-hosted) drives get
+        // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
+        val socketDrives = (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null }).map { it.drive }
         _connectionState.update { it.copy(isConnecting = true) }
         wsClient =
             OdinWebSocketClient(
@@ -555,10 +561,10 @@ class AuthConnectionCoordinator(
                 scope = scope,
                 eventBus = eventBus,
                 databaseManager = databaseManager,
-                // Own-host WebSocket subscribes to own drives only. Peer (owner-hosted) drives get
-                // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
-                drives = (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null })
-                    .map { it.drive },
+                drives = socketDrives,
+                addedApps = {
+                    addedSocketApps().map { app -> app.copy(drives = app.drives.filter { it in socketDrives }) }.filter { it.drives.isNotEmpty() }
+                },
                 // Fires asynchronously once the server handshake has completed.
                 // We mark the connection state and then run post-connect setup in a
                 // background coroutine:
