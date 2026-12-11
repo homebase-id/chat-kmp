@@ -392,13 +392,15 @@ class OdinWebSocketClient(
     private suspend fun dispatchNotification(connection: SocketConnection, notification: ClientNotificationPayload, socketToken: String) {
         when (notification.notificationType) {
             ClientNotificationType.deviceHandshakeSuccess -> {
+                // A closed connection's: it would mark the client connected with no socket.
+                if (!connection.isOpen) return
                 if (notification.stunUrls.isNotEmpty()) {
                     eventBus.emit(BackendEvent.StunUrlsReceived(notification.stunUrls))
                 }
-                onHandshakeSuccess()
-                // On this connection, before the coordinator's syncAll: backlog that arrived while no socket was open.
+                // Before onHandshakeSuccess starts the coordinator's syncAll, so it finds the backlog on the drives.
                 processAllInboxes(connection)
                 connection.processEnrollments()
+                onHandshakeSuccess()
                 socketApps.handshaken(connection, notification, socketToken)
             }
 
@@ -758,8 +760,6 @@ class OdinWebSocketClient(
                     val file = header.asHomebaseFile(SecureByteArray(sharedSecret))
                     worker.submit(file)
                     return
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (e: Exception) {
                     Logger.w(e) {
                         "WSPush: pure-push path failed for drive=$driveId " +
@@ -778,8 +778,6 @@ class OdinWebSocketClient(
         }
         try {
             driveSyncManager.syncDrive(driveId)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
             Logger.e("handleFileEvent() probably used invalid driveId $driveId Exception:$e")
         }

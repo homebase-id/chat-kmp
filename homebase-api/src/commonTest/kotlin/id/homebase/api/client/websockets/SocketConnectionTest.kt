@@ -65,15 +65,16 @@ class SocketConnectionTest {
         assertEquals(listOf(ClientNotificationType.fileAdded, ClientNotificationType.fileModified), dispatched)
     }
 
+    // An auth error, a call's signalling or a send's result happens once: what was read is still handled.
     @Test
-    fun closingDropsWhatIsStillBatched() = runTest {
+    fun aClosedConnectionStillHandlesWhatItReadButAnswersNothing() = runTest {
         val c = connection()
         c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
         c.receive(notification(ClientNotificationType.inboxItemReceived))
         c.close()
         settle()
 
-        assertTrue(dispatched.isEmpty())
+        assertEquals(listOf(ClientNotificationType.deviceHandshakeSuccess, ClientNotificationType.inboxItemReceived), dispatched)
         assertTrue(sent.isEmpty(), "a closed connection's handshake neither adds apps nor answers")
     }
 
@@ -85,19 +86,20 @@ class SocketConnectionTest {
         c.close()
         settle()
 
-        assertTrue(sent.isEmpty())
+        assertEquals(listOf(ClientNotificationType.inboxItemReceived), dispatched, "the item under way still finishes")
+        assertTrue(sent.isEmpty(), "but its answer isn't sent")
         c.command("processInbox", "{}")
         assertTrue(sent.isEmpty(), "and nothing is sent on it later")
     }
 
     @Test
-    fun aNotificationAfterCloseIsIgnored() = runTest {
+    fun aNotificationReadAfterCloseIsHandledButAnswersNothing() = runTest {
         val c = connection()
         c.close()
         c.receive(notification(ClientNotificationType.inboxItemReceived))
         settle()
 
-        assertTrue(dispatched.isEmpty())
+        assertEquals(listOf(ClientNotificationType.inboxItemReceived), dispatched)
         assertTrue(sent.isEmpty())
     }
 

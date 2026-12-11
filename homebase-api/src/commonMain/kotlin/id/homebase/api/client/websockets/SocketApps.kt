@@ -33,7 +33,7 @@ internal suspend fun sharedSecretProof(socketTokenId: Uuid, appSecret: ByteArray
     CryptoHelper.encryptData(socketTokenId.toString(), appSecret)
 
 /**
- * The other apps a socket carries besides the one it opened with (odin-core #2313): added after the handshake by
+ * The other apps a socket carries besides the one it opened with: added after the handshake by
  * their sign-ins alone, and each completing its own circles' enrollments, which only the app owning a circle can.
  */
 internal class SocketApps(private val signedIn: suspend () -> List<ApiCredentials>, private val label: String) {

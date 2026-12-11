@@ -16,9 +16,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.concurrent.Volatile
 import kotlin.uuid.Uuid
 
-/** One per connection, so a notification still batched when it closes can't act on, or answer on, the next one. */
+/**
+ * One per connection. What it read is still handled after it closes (an auth error, a call's signalling, a send's
+ * result happen once), but its answers and its own work end with it, so none reaches the next connection.
+ */
 internal class SocketConnection(
-    parent: CoroutineScope,
+    private val parent: CoroutineScope,
     private val sendCommand: suspend (WebsocketCommand) -> Unit,
     private val dispatch: suspend (SocketConnection, ClientNotificationPayload) -> Unit,
 ) {
@@ -35,31 +38,28 @@ internal class SocketConnection(
     var handshaken = false
         private set
 
-    private val isOpen: Boolean get() = scope.isActive
+    val isOpen: Boolean get() = scope.isActive
 
     /** Called from the connection's one reader, in the order its frames arrive. */
     suspend fun receive(notification: ClientNotificationPayload) {
-        if (!isOpen) return
         if (notification.notificationType == ClientNotificationType.deviceHandshakeSuccess) handshaken = true
         bufferLock.withLock { buffer += notification }
         flushJob?.cancel()
-        flushJob = scope.launch {
+        flushJob = parent.launch {
             delay(NOTIFICATION_BURST_MS)
             bufferLock.withLock {
                 val batch = buffer.toList()
                 buffer.clear()
                 if (batch.isEmpty()) return@launch
                 val previous = dispatchJob
-                dispatchJob = scope.launch {
+                dispatchJob = parent.launch {
                     previous?.join()
                     for (n in batch) {
-                        // Closing stops the batch between items, not only where an item happens to suspend.
-                        ensureActive()
                         try {
                             dispatch(this@SocketConnection, n)
-                        } catch (e: CancellationException) {
-                            throw e
                         } catch (e: Exception) {
+                            // A handler's own cancellation mustn't drop the rest of the batch; the client's must.
+                            if (e is CancellationException) ensureActive()
                             Logger.e(e) { "Failed to dispatch notification type=${n.notificationType}, data=${n.data.take(200)}" }
                         }
                     }
@@ -68,7 +68,7 @@ internal class SocketConnection(
         }
     }
 
-    /** Work of this connection's, cancelled with it. */
+    /** Work of this connection's, cancelled with it; nothing once it's closed. */
     fun launch(block: suspend CoroutineScope.() -> Unit): Job = scope.launch(block = block)
 
     suspend fun command(command: String, data: String, appId: Uuid? = null) {
