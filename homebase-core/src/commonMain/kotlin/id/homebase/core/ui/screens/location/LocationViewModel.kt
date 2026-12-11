@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.location
 
+import id.homebase.core.location.LocationAppGrant
 import id.homebase.core.location.LocationAppPermissions
 import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.privatedrive.LocationPrivateDrive
@@ -587,16 +588,24 @@ class LocationViewModel(
             namedWaiting = waiting
             viewModelScope.launch {
                 val names = waiting.map { contactService.resolveByOdinId(it).name }
-                // Not handed over: the next opening tries again.
-                if (!_events.tryEmit(LocationUiEvent.ContactsNeedUpdate(names))) namedWaiting = emptyList()
+                // Nobody to show it to (a replay-less flow drops it): the next opening tries again.
+                if (_events.subscriptionCount.value == 0 || !_events.tryEmit(LocationUiEvent.ContactsNeedUpdate(names))) namedWaiting = emptyList()
             }
         }
         // Also on the way back from the owner page.
         viewModelScope.launch {
             val identity = credentialsManager.getActiveCredentials()?.domain ?: return@launch
             val signInNeeded = appPermissions.needsSignIn()
-            val page = appPermissions.ownerPage(identity)
-            _uiState.update { it.copy(appPermissionPage = page, appSignInNeeded = signInNeeded, appReady = !signInNeeded && page == null) }
+            val grant = appPermissions.check(identity)
+            _uiState.update {
+                it.copy(
+                    appPermissionPage = (grant as? LocationAppGrant.Missing)?.ownerPage,
+                    appSignInNeeded = signInNeeded,
+                    appReady = !signInNeeded && grant == LocationAppGrant.Granted,
+                )
+            }
+            // A process that started on a background wake runs its upkeep once Location is open in the foreground.
+            if (!signInNeeded) emergencyShares.upkeepIn(viewModelScope)
         }
         loadDashboard()
     }

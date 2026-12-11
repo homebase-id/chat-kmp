@@ -359,7 +359,8 @@ class LocationEmergencyShares(
         if (notPrivate.isNotEmpty()) Logger.i(tag = TAG) { "Not sealed to ${notPrivate.size} emergency contact(s) whose Location drive isn't private yet" }
     }
 
-    // A share moves a file's modified date, which the time-boxed read goes by: only files from inside its window.
+    // A share moves a file's modified date, which the time-boxed read goes by: only hours from inside its window, and
+    // every device profile, which a reader needs to name the devices.
     private suspend fun shareRecent(circleKey: ByteArray) {
         val since = now() - WINDOW.inWholeMilliseconds
         val hours = FileQueryParams(fileType = listOf(LOCATION_TRACK_FILE_TYPE), userDate = UnixTimeUtcRange(UnixTimeUtc(since), UnixTimeUtc(now() + 1.hours.inWholeMilliseconds)))

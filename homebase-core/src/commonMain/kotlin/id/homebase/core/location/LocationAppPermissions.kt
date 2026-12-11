@@ -24,15 +24,25 @@ class LocationAppPermissions(apps: AppClients, private val shares: LocationEmerg
         false
     }
 
-    /** The owner page that grants what's missing; null when nothing is, or when it can't tell (signed out, offline). */
-    suspend fun ownerPage(identity: OdinId): String? = try {
-        if (!location.session.ready()) null
-        else (location.missingPermissions(identity, getLocationAppPermissionExtensionConfig()) as? PermissionCheckResult.Missing)
-            ?.details?.buildExtendPermissionUrl?.invoke()
+    /** Whether the Location app has what emergency access needs: granted, missing (with the owner page), or unknown. */
+    suspend fun check(identity: OdinId): LocationAppGrant = try {
+        if (!location.session.ready()) LocationAppGrant.Unknown
+        else when (val result = location.missingPermissions(identity, getLocationAppPermissionExtensionConfig())) {
+            PermissionCheckResult.AllGranted -> LocationAppGrant.Granted
+            is PermissionCheckResult.Missing -> LocationAppGrant.Missing(result.details.buildExtendPermissionUrl())
+            PermissionCheckResult.Unknown -> LocationAppGrant.Unknown
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Logger.w(e, "LocationAppPermissions") { "The Location app's permissions couldn't be checked" }
-        null
+        LocationAppGrant.Unknown
     }
+}
+
+sealed interface LocationAppGrant {
+    data object Granted : LocationAppGrant
+    data class Missing(val ownerPage: String) : LocationAppGrant
+    /** Signed out, offline, or the check failed: neither offered nor assumed. */
+    data object Unknown : LocationAppGrant
 }
