@@ -39,6 +39,7 @@ data class LabeledDrive(
  */
 object AppConfig {
     const val APP_ID = "2d78140138044b57b4aad8e4e2ef39f4"
+    val APP_UUID: Uuid = Uuid.parseHex(APP_ID)
 
     const val APP_NAME = "Homebase - Chat"
 

@@ -2,7 +2,6 @@ package id.homebase.core.auth
 
 import androidx.compose.runtime.Immutable
 import co.touchlab.kermit.Logger
-import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.drives.TargetDrive
@@ -21,6 +20,7 @@ import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
 import id.homebase.api.youauth.ZkKeyStore
+import id.homebase.api.youauth.AppSession
 import id.homebase.core.config.AppConfig
 import id.homebase.core.config.LabeledDrive
 import id.homebase.core.config.mandatorySyncDrives
@@ -32,13 +32,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -77,9 +75,8 @@ class AuthConnectionCoordinator(
      * the WS (fail safe for a platform that forgets to wire this).
      */
     private val backgroundSyncViaPush: Boolean = false,
-    // Other apps' sign-ins the notify socket carries too, on a server that takes them.
-    private val addedSocketApps: suspend () -> List<ApiCredentials> = { emptyList() },
-    private val addedSocketAppsChanged: Flow<Unit> = emptyFlow(),
+    // Other apps the notify socket carries too, on a server that takes them.
+    private val socketAppSessions: List<AppSession> = emptyList(),
     /**
      * Initial value of [headless]. True only on platforms that can cold-wake the
      * process in the background (see [PlatformInfo.supportsBackgroundWake]); those
@@ -566,9 +563,8 @@ class AuthConnectionCoordinator(
                 // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
                 drives = (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null })
                     .map { it.drive },
-                addedApps = addedSocketApps,
-                addedAppsChanged = addedSocketAppsChanged,
-                ownAppId = Uuid.parseHex(AppConfig.APP_ID),
+                ownAppId = AppConfig.APP_UUID,
+                appSessions = socketAppSessions,
                 // Fires asynchronously once the server handshake has completed.
                 // We mark the connection state and then run post-connect setup in a
                 // background coroutine:

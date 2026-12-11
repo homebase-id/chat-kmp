@@ -32,14 +32,13 @@ internal const val CIRCLE_NAME_MAX = 40
 internal const val CIRCLE_DESCRIPTION_MAX = 140
 internal const val CIRCLE_EMOJI_MAX_CHARS = 16
 
-private val chatAppUuid = Uuid.parseHex(AppConfig.APP_ID)
 
 /** `c-` plus 12 hex characters: within the server's 14-character slug limit. */
 fun newCircleSlug(): String = USER_CIRCLE_SLUG_PREFIX + Uuid.random().toHexString().take(12)
 
 /** Made in this app, which is what the `c-` prefix on the slug says; the only circles it may delete. */
 fun RedactedCircleDefinition.isUserMadeCircle(): Boolean =
-    grantOn == CircleGrantOn.None && appId == chatAppUuid && slug?.startsWith(USER_CIRCLE_SLUG_PREFIX) == true
+    grantOn == CircleGrantOn.None && appId == AppConfig.APP_UUID && slug?.startsWith(USER_CIRCLE_SLUG_PREFIX) == true
 
 data class CircleDraft(
     val slug: String,

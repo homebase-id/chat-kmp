@@ -1,15 +1,15 @@
 package id.homebase.api.client.websockets
 
-import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.common.OdinId
-import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.youauth.AppSession
+import id.homebase.api.youauth.AppSignIn
+import id.homebase.api.youauth.AppSignIns
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -30,12 +30,13 @@ class SocketConnectionTest {
     // 01020304-0506-0708-090a-0b0c0d0e0f10 as .NET writes it, then the half key and the type byte.
     private val socketToken = Base64.encode(byteArrayOf(4, 3, 2, 1, 6, 5, 8, 7, 9, 10, 11, 12, 13, 14, 15, 16) + ByteArray(17))
     private val appSecret = ByteArray(16) { (it + 1).toByte() }
-    private val location = ApiCredentials.create(OdinId("frodo.test"), "bG9jYXRpb24tdG9rZW4=", SecureByteArray(appSecret))
-    private var signedIn = listOf(location)
+    private val locationToken = "bG9jYXRpb24tdG9rZW4="
+    private val locationSession = AppSession("location")
     private val drives = listOf(TargetDrive(Uuid.random(), Uuid.random()), TargetDrive(Uuid.random(), Uuid.random()))
     private val chatId = Uuid.random()
     private val ownAddressed = mutableListOf<ClientNotificationType>()
-    private val own = object : SocketApp() {
+    private val own = object : SocketApp(chatId) {
+        override val commandAppId: Uuid? get() = null
         override val drives get() = this@SocketConnectionTest.drives
 
         override suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload) {
@@ -43,8 +44,11 @@ class SocketConnectionTest {
             super.addressed(connection, notification)
         }
     }
-    private val signInChanges = MutableSharedFlow<Unit>()
-    private val apps = SocketApps(own, chatId, { signedIn }, signInChanges, "WS[test]")
+    private val apps = SocketApps(own, listOf(locationSession), "WS[test]")
+
+    private suspend fun signInLocation(token: String = locationToken) = locationSession.show(
+        AppSignIns(OdinId("frodo.test"), mapOf("location" to AppSignIn(token, Base64.encode(appSecret), Base64.encode(ByteArray(32))))),
+    )
     private val chain = DispatchChain()
 
     // How many commands had gone out when the client was told it's connected; null when it never was.
@@ -154,6 +158,7 @@ class SocketConnectionTest {
 
     @Test
     fun aHandshakeThatTakesAppTokensAddsEachSignedInApp() = runTest {
+        signInLocation()
         val c = connection()
         c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
         settleUntilSent("addAppTokens")
@@ -161,17 +166,18 @@ class SocketConnectionTest {
         val add = sent.single { it.command == "addAppTokens" }
         assertEquals("addAppTokens", add.command)
         val app = OdinSystemSerializer.deserialize<AddAppTokensRequest>(add.data).apps.single()
-        assertEquals(location.clientAccessToken, app.token)
+        assertEquals(locationToken, app.token)
         assertEquals(clientAuthenticationTokenId(socketToken).toString(), AesCbc.decrypt(app.sharedSecretProof.data.bytes, appSecret, app.sharedSecretProof.iv.bytes).decodeToString())
     }
 
     @Test
     fun noAppsAreAddedToAnOlderServerOrWhenNoneIsSignedIn() = runTest {
+        signInLocation()
         connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = false))
         settle()
         assertTrue(sent.none { it.command == "addAppTokens" }, "an older server, with Location signed in")
 
-        signedIn = emptyList()
+        locationSession.show(null)
         connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
         settle()
         assertTrue(sent.none { it.command == "addAppTokens" }, "nobody else signed in")
@@ -179,6 +185,7 @@ class SocketConnectionTest {
 
     @Test
     fun aHandshakeCatchesUpThenConnectsThenAddsTheApps() = runTest {
+        signInLocation()
         connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
         settleUntilSent("addAppTokens")
 
@@ -220,12 +227,14 @@ class SocketConnectionTest {
         assertEquals(listOf(ClientNotificationType.fileModified, ClientNotificationType.fileAdded), dispatched)
     }
 
-    // Adds Location on a fresh connection and answers it with [locationId]; returns that connection.
-    private suspend fun TestScope.withLocationAdded(locationId: Uuid): SocketConnection {
+    // Adds Location on a fresh connection and answers with [results]; returns the connection, with what was sent before cleared.
+    private suspend fun TestScope.withAppsAdded(vararg results: AddedAppResult): SocketConnection {
+        signInLocation()
         val c = connection()
         c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
         settleUntilSent("addAppTokens")
-        c.receive(notification(ClientNotificationType.appTokensAdded, apps = listOf(AddedAppResult(locationId))))
+        sent.clear()
+        c.receive(notification(ClientNotificationType.appTokensAdded, apps = results.toList()))
         settle()
         return c
     }
@@ -233,13 +242,7 @@ class SocketConnectionTest {
     @Test
     fun anAddedAppCatchesUpAsItselfAndARefusedOneDoesnt() = runTest {
         val locationId = Uuid.random()
-        signedIn = listOf(location, location)
-        val c = connection()
-        c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
-        settleUntilSent("addAppTokens")
-        sent.clear()
-        c.receive(notification(ClientNotificationType.appTokensAdded, apps = listOf(AddedAppResult(locationId), AddedAppResult(null, "the token was refused"))))
-        settle()
+        withAppsAdded(AddedAppResult(locationId), AddedAppResult(null, "the token was refused"))
 
         assertEquals(listOf("processEnrollments"), sent.map { it.command })
         assertEquals(listOf(locationId), sent.map { it.appId })
@@ -248,7 +251,7 @@ class SocketConnectionTest {
     @Test
     fun whatTheServerAddressesGoesToTheAppItNames() = runTest {
         val locationId = Uuid.random()
-        val c = withLocationAdded(locationId)
+        val c = withAppsAdded(AddedAppResult(locationId))
         sent.clear()
         c.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting, appIds = listOf(locationId)))
         c.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting, appIds = listOf(chatId)))
@@ -262,7 +265,7 @@ class SocketConnectionTest {
     @Test
     fun aRelayForAnAddedAppNeverReachesTheSocketsOwn() = runTest {
         val locationId = Uuid.random()
-        val c = withLocationAdded(locationId)
+        val c = withAppsAdded(AddedAppResult(locationId))
         c.receive(notification(ClientNotificationType.liveRelay, appIds = listOf(locationId)))
         c.receive(notification(ClientNotificationType.liveRelay, appIds = listOf(chatId, locationId)))
         c.receive(notification(ClientNotificationType.liveRelay))
@@ -273,12 +276,14 @@ class SocketConnectionTest {
 
     @Test
     fun aSignInThatChangesLaterIsAddedAgain() = runTest {
+        signInLocation()
         connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
         settleUntilSent("addAppTokens")
-        signInChanges.emit(Unit)
+        signInLocation(token = "bmV3LWxvY2F0aW9uLXRva2Vu")
         settleUntilSent("addAppTokens", times = 2)
 
-        assertEquals(2, sent.count { it.command == "addAppTokens" })
+        val adds = sent.filter { it.command == "addAppTokens" }.map { OdinSystemSerializer.deserialize<AddAppTokensRequest>(it.data).apps.single().token }
+        assertEquals(listOf(locationToken, "bmV3LWxvY2F0aW9uLXRva2Vu"), adds)
     }
 
     @Test

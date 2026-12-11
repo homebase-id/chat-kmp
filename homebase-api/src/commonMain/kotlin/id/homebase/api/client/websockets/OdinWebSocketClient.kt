@@ -7,7 +7,6 @@ import id.homebase.api.client.SharedSecretEncryptedPayload
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.createPlatformHttpClient
 import id.homebase.api.client.CryptoHelper
-import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
@@ -20,6 +19,7 @@ import id.homebase.api.sync.DriveWebSocketUpsertWorker
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.MainIndexMetaHelpers
 import id.homebase.api.toBase64
+import id.homebase.api.youauth.AppSession
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
@@ -33,11 +33,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -53,10 +51,9 @@ class OdinWebSocketClient(
     private val eventBus: EventBus,
     private val databaseManager: DatabaseManager,
     private val drives: List<TargetDrive>,
-    private val addedApps: suspend () -> List<ApiCredentials> = { emptyList() },
-    private val addedAppsChanged: Flow<Unit> = emptyFlow(),
-    // The socket's own app, which the server names in what it addresses to it; null treats every frame as its own.
-    private val ownAppId: Uuid? = null,
+    private val ownAppId: Uuid,
+    // Other apps the socket carries too, on a server that takes them.
+    private val appSessions: List<AppSession> = emptyList(),
     private val onConnected: () -> Unit = {},
     private val onDisconnected: () -> Unit = {},
     private val onConnectError: (Throwable) -> Unit = {},
@@ -106,7 +103,8 @@ class OdinWebSocketClient(
     private var current: SocketConnection? = null
     private val dispatchChain = DispatchChain()
 
-    private val ownApp = object : SocketApp() {
+    private val ownApp = object : SocketApp(ownAppId) {
+        override val commandAppId: Uuid? get() = null
         override val drives get() = activeDrives
 
         override suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload) {
@@ -119,7 +117,7 @@ class OdinWebSocketClient(
         }
     }
 
-    private val socketApps = SocketApps(ownApp, ownAppId, addedApps, addedAppsChanged, "WS[$instanceId]")
+    private val socketApps = SocketApps(ownApp, appSessions, "WS[$instanceId]")
 
 
     private val _connectionState = MutableStateFlow<WebSocketState>(WebSocketState.Disconnected)
@@ -608,9 +606,7 @@ class OdinWebSocketClient(
             "RECV from=${d.senderOdinId.domainName} ch=${d.channelKey} " +
                 "bytes=${d.blob.length} receivedAt=${d.receivedAt}"
         }
-        // #1109 background wake-cause attribution — only interesting while backgrounded (a
-        // foreground RECV isn't a background wake). Distinguishes WS-driven background
-        // activity from FCM / location / live-share-send.
+        // Which background wakes the socket caused, as against FCM, location or a live-share send.
         if (!isInForeground) {
             BgTrace.log(BgTrace.wake("ws-recv", "from=${d.senderOdinId.domainName} ch=${d.channelKey}"))
         }

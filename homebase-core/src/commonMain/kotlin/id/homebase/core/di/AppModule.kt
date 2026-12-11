@@ -845,9 +845,9 @@ val appModule = module {
             // background-worker HTTP fallback (Android/iOS). Desktop/Web (false) keep the WS, as they
             // have no push path. Same capability that governs headless cold-wake.
             backgroundSyncViaPush = get<PlatformInfo>().supportsBackgroundWake,
-            // Location rides Chat's socket for what only it can do there, e.g. its circles' enrollments.
-            addedSocketApps = { listOfNotNull(locationAppSession.takeIf { it.ready() }?.credentials?.getActiveCredentials()) },
-            addedSocketAppsChanged = locationAppSession.credentials.credentialsFlow.drop(1).map { },
+            // Location rides Chat's socket for what only it can do there, e.g. its circles' enrollments. Not Drive yet: on
+            // the socket its sign-in would change Drive's flow.
+            socketAppSessions = listOf(locationAppSession),
             onPostAuthenticated = {
                 // First: a reset below that throws must not leave the server without this device's token.
                 get<NotificationService>().registerCurrentToken()
