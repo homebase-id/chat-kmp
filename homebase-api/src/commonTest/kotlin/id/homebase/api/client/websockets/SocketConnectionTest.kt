@@ -63,10 +63,13 @@ class SocketConnectionTest {
     }
 
     // On wasm the proof's AES runs in WebCrypto, which completes in real time, not on the test's clock.
-    private suspend fun TestScope.settleUntilSent(command: String, times: Int = 1) {
+    private suspend fun TestScope.settleUntilSent(command: String, times: Int = 1) =
+        settleUntil { sent.count { it.command == command } >= times }
+
+    private suspend fun TestScope.settleUntil(done: () -> Boolean) {
         repeat(500) {
             settle()
-            if (sent.count { it.command == command } >= times) return
+            if (done()) return
             withContext(Dispatchers.Default) { delay(10) }
         }
     }
@@ -255,7 +258,7 @@ class SocketConnectionTest {
         connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
         settleUntilSent("addAppTokens")
 
-        assertEquals(1, sent.count { it.command == "addAppTokens" }, "the new socket carries nothing it wasn't asked for")
+        assertEquals(1, sent.count { it.command == "addAppTokens" }, "the same sign-in is added again on a new connection")
     }
 
     @Test
@@ -284,6 +287,20 @@ class SocketConnectionTest {
     }
 
     @Test
+    fun aClosedConnectionsAddDoesntStopTheNextOnesAdd() = runTest {
+        signInLocation()
+        val first = connection()
+        first.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
+        val next = connection()
+        next.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
+        // The first connection's add finishes after the next one's handshake, then the first closes.
+        settleUntilSent("addAppTokens", times = 2)
+        first.close()
+
+        assertEquals(2, sent.count { it.command == "addAppTokens" }, "each connection adds the sign-in")
+    }
+
+    @Test
     fun aRefusedAppIsTriedAgainWithTheSameSignIn() = runTest {
         withAppsAdded(AddedAppResult(Uuid.random(), "the token was refused"))
         // The same token, stored again: the credentials emit.
@@ -304,11 +321,15 @@ class SocketConnectionTest {
             AppSignIns(OdinId("frodo.test"), mapOf("location" to AppSignIn(locationToken, Base64.encode(ByteArray(16) { 7 }), Base64.encode(ByteArray(32))))),
         )
         settle()
-        withContext(Dispatchers.Default) { delay(200) }
-        settle()
+        // A new token after it: once that's out, the same token's turn has passed.
+        signInLocation(token = "bmV3LWxvY2F0aW9uLXRva2Vu")
+        settleUntil { addedTokens().lastOrNull() == "bmV3LWxvY2F0aW9uLXRva2Vu" }
 
-        assertEquals(1, sent.count { it.command == "addAppTokens" })
+        assertEquals(listOf(locationToken, "bmV3LWxvY2F0aW9uLXRva2Vu"), addedTokens())
     }
+
+    private fun addedTokens() =
+        sent.filter { it.command == "addAppTokens" }.map { OdinSystemSerializer.deserialize<AddAppTokensRequest>(it.data).apps.single().token }
 
     @Test
     fun aSignInThatChangesLaterIsAddedAgain() = runTest {
@@ -318,8 +339,7 @@ class SocketConnectionTest {
         signInLocation(token = "bmV3LWxvY2F0aW9uLXRva2Vu")
         settleUntilSent("addAppTokens", times = 2)
 
-        val adds = sent.filter { it.command == "addAppTokens" }.map { OdinSystemSerializer.deserialize<AddAppTokensRequest>(it.data).apps.single().token }
-        assertEquals(listOf(locationToken, "bmV3LWxvY2F0aW9uLXRva2Vu"), adds)
+        assertEquals(listOf(locationToken, "bmV3LWxvY2F0aW9uLXRva2Vu"), addedTokens())
     }
 
     @Test

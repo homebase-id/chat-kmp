@@ -66,27 +66,32 @@ internal open class SocketApp(val id: Uuid) {
  * an app's notifications only to a socket that carries it, so any app one names is on this socket.
  */
 internal class SocketApps(val own: SocketApp, private val sessions: List<AppSession>, private val label: String) {
-    // The tokens of the last add, not sent again until a sign-in changes, a new connection, or a refusal.
+    // One connection's adds: the tokens of its last, not sent again until a sign-in changes or the server refuses one.
+    private class Adds(val connection: SocketConnection) {
+        @Volatile
+        var lastSent: List<String>? = null
+    }
+
     @Volatile
-    private var lastSent: List<String>? = null
+    private var current: Adds? = null
 
     /** On the server's handshake answer, off the ordered dispatch, since reading the sign-ins may wait on storage. */
     fun handshaken(connection: SocketConnection, answer: ClientNotificationPayload, socketToken: String) {
         if (!answer.addsAppTokens || sessions.isEmpty()) return
-        lastSent = null
+        val adds = Adds(connection).also { current = it }
         connection.launch {
-            combine(sessions.map { it.credentials.credentialsFlow }) { }.collect { add(connection, socketToken) }
+            combine(sessions.map { it.credentials.credentialsFlow }) { }.collect { add(adds, socketToken) }
         }
     }
 
-    private suspend fun add(connection: SocketConnection, socketToken: String) {
+    private suspend fun add(adds: Adds, socketToken: String) {
         val (tokens, options) = try {
             // The server's cap, with the socket's own app making 16.
             val signedIn = sessions.filter { it.ready() }.mapNotNull { it.credentials.getActiveCredentials() }.take(MAX_APPS_PER_ADD)
             val tokens = signedIn.map { it.clientAccessToken }
             // Also the same sign-ins again, as when a start's locked keychain loads them during the first add.
-            if (tokens.isEmpty() || tokens == lastSent) {
-                if (tokens.isEmpty()) lastSent = null
+            if (tokens.isEmpty() || tokens == adds.lastSent) {
+                if (tokens.isEmpty()) adds.lastSent = null
                 return
             }
             val socketTokenId = clientAuthenticationTokenId(socketToken)
@@ -97,17 +102,17 @@ internal class SocketApps(val own: SocketApp, private val sessions: List<AppSess
             Logger.w(e, tag = "WebSocket") { "$label the other apps not added: the socket carries its own app only" }
             return
         }
-        lastSent = tokens
-        connection.send("addAppTokens", AddAppTokensRequest(options))
+        adds.lastSent = tokens
+        adds.connection.send("addAppTokens", AddAppTokensRequest(options))
     }
 
     // Catching up is processing an app's enrollments, harmless to repeat, so an answer a later add replaced costs nothing.
     suspend fun added(connection: SocketConnection, results: List<AddedAppResult>) {
         if (!connection.isOpen) return
         val (added, refused) = results.partition { it.error == null && it.appId != null }
-        refused.forEach { Logger.w(tag = "WebSocket") { "$label app ${it.appId} answered with an error: ${it.error}" } }
+        refused.forEach { Logger.w(tag = "WebSocket") { "$label app ${it.appId} not added: ${it.error ?: "no id in the answer"}" } }
         // A refused app is tried again with its next sign-in, even the same one.
-        if (refused.isNotEmpty()) lastSent = null
+        if (refused.isNotEmpty()) current?.takeIf { it.connection === connection }?.lastSent = null
         Logger.i(tag = "WebSocket") { "$label added ${added.size} of ${results.size} app(s) to the socket" }
         added.forEach { SocketApp(it.appId!!).catchUp(connection) }
     }

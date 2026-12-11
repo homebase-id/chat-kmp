@@ -109,6 +109,7 @@ class OdinWebSocketClient(
 
         override suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload) {
             when (notification.notificationType) {
+                ClientNotificationType.authenticationError -> handleAuthError(notification)
                 ClientNotificationType.liveRelay -> handleLiveRelay(notification)
                 ClientNotificationType.peerSendResult ->
                     eventBus.emit(BackendEvent.PeerSendResult(OdinSystemSerializer.deserialize<PeerSendResultNotification>(notification.data)))
@@ -425,9 +426,6 @@ class OdinWebSocketClient(
                 pingSupervisor.notifyPongReceived()
             }
 
-            ClientNotificationType.authenticationError -> {
-                handleAuthError(notification)
-            }
 
             // An older server doesn't drain an inbox as items arrive, and Moments has no screen paging it.
             ClientNotificationType.inboxItemReceived ->
@@ -568,6 +566,7 @@ class OdinWebSocketClient(
                 eventBus.emit(BackendEvent.PublicProfileContentPublished(d.artifact))
             }
 
+            ClientNotificationType.authenticationError,
             ClientNotificationType.liveRelay,
             ClientNotificationType.peerSendResult,
             ClientNotificationType.pendingEnrollmentsAwaiting -> socketApps.route(connection, notification)
