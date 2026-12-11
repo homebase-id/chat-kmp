@@ -378,6 +378,17 @@ class LocationViewModel(
 
     private var namedWaiting: List<OdinId> = emptyList()
 
+    // Once per change of the list, and only those still in the circle.
+    private suspend fun nameWaitingContacts() {
+        val members = uiState.value.whoCanLocateMe.mapTo(HashSet()) { it.odinId }
+        val waiting = emergencyShares.waitingContacts.value.filter { it in members }
+        if (waiting.isEmpty() || waiting == namedWaiting) return
+        namedWaiting = waiting
+        val names = waiting.map { contactService.resolveByOdinId(it).name }
+        // Nobody to show it to (a replay-less flow drops it): the next opening tries again.
+        if (_events.subscriptionCount.value == 0 || !_events.tryEmit(LocationUiEvent.ContactsNeedUpdate(names))) namedWaiting = emptyList()
+    }
+
     fun onAction(action: LocationUiAction) {
         when (action) {
             LocationUiAction.MakePrivateClicked ->
@@ -581,17 +592,6 @@ class LocationViewModel(
             pointStore.refresh()
             refreshCounts()
         }
-        // Once per change of the list, and only those still in the circle.
-        val members = uiState.value.whoCanLocateMe.mapTo(HashSet()) { it.odinId }
-        val waiting = emergencyShares.waitingContacts.value.filter { it in members }
-        if (waiting.isNotEmpty() && waiting != namedWaiting) {
-            namedWaiting = waiting
-            viewModelScope.launch {
-                val names = waiting.map { contactService.resolveByOdinId(it).name }
-                // Nobody to show it to (a replay-less flow drops it): the next opening tries again.
-                if (_events.subscriptionCount.value == 0 || !_events.tryEmit(LocationUiEvent.ContactsNeedUpdate(names))) namedWaiting = emptyList()
-            }
-        }
         // Also on the way back from the owner page.
         viewModelScope.launch {
             val identity = credentialsManager.getActiveCredentials()?.domain ?: return@launch
@@ -605,7 +605,10 @@ class LocationViewModel(
                 )
             }
             // A process that started on a background wake runs its upkeep once Location is open in the foreground.
-            if (!signInNeeded) emergencyShares.upkeepIn(viewModelScope)
+            if (signInNeeded) return@launch
+            // The list the upkeep finds, not the one before it.
+            emergencyShares.upkeepIn(viewModelScope).join()
+            nameWaitingContacts()
         }
         loadDashboard()
     }

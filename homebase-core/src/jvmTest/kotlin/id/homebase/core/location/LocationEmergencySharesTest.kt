@@ -49,8 +49,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.joinAll
-import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -66,6 +64,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -321,22 +320,22 @@ class LocationEmergencySharesTest {
         assertEquals(listOf(OdinId("merry.test")), shares.waitingContacts.value)
     }
 
-    // The Location screen asks on first composition and again on resume: one round of peer calls, not two.
+    // The Location screen asks on first composition and again on resume: one round of peer calls, not two, and
+    // what it names once that round is done is what the round found.
     @Test
     fun anUpkeepAskedForWhileOneIsPendingIsntRunTwice() = runTest {
         signIn()
         unsealed = listOf("sam.test")
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
-        suspend fun upkeepsDone() = scope.coroutineContext.job.children.toList().joinAll()
         val unsealedReads = { calls.count { it.path.endsWith("/share-key/unsealed-members") } }
 
-        shares.upkeepIn(scope)
-        shares.upkeepIn(scope)
-        upkeepsDone()
+        val first = shares.upkeepIn(scope)
+        assertSame(first, shares.upkeepIn(scope))
+        first.join()
         assertEquals(1, unsealedReads())
+        assertEquals(listOf(OdinId("sam.test")), shares.waitingContacts.value)
 
-        shares.upkeepIn(scope)
-        upkeepsDone()
+        shares.upkeepIn(scope).join()
         assertEquals(2, unsealedReads(), "once it's done, the next one runs")
     }
 

@@ -45,6 +45,8 @@ import io.ktor.client.HttpClient
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -93,8 +95,8 @@ class LocationEmergencyShares(
 
     private val settingUp = Mutex()
     private val upkeeping = Mutex()
-    // A full upkeep asked for while one is waiting or running would only repeat its peer calls.
-    private val fullUpkeepPending = atomic(false)
+    // A full upkeep asked for while one is waiting or running would only repeat its peer calls: it's given that one.
+    private val fullUpkeep = atomic<Job?>(null)
     // The sign-in the circle was last set up for: once per sign-in, not per file.
     private var setUpFor: String? = null
     // The identity's circle key as stored, read without the network or the setup lock.
@@ -177,19 +179,25 @@ class LocationEmergencyShares(
     }
 
     /** [upkeep] in [scope], its failure logged: [sealOnly] when the circle gains a member, whose files are the circle's already. */
-    fun upkeepIn(scope: CoroutineScope, sealOnly: Boolean = false) {
-        if (!sealOnly && !fullUpkeepPending.compareAndSet(expect = false, update = true)) return
-        val job = scope.launch {
-            try {
-                upkeep(sealOnly)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.e(e, TAG) { "Location sharing upkeep failed" }
-            }
+    fun upkeepIn(scope: CoroutineScope, sealOnly: Boolean = false): Job {
+        if (sealOnly) return scope.launch { loggedUpkeep(sealOnly = true) }
+        while (true) {
+            val pending = fullUpkeep.value
+            if (pending != null && !pending.isCompleted) return pending
+            val job = scope.launch(start = CoroutineStart.LAZY) { loggedUpkeep(sealOnly = false) }
+            if (fullUpkeep.compareAndSet(pending, job)) return job.also { it.start() }
+            job.cancel()
         }
-        // Also when the scope was cancelled before the upkeep started.
-        if (!sealOnly) job.invokeOnCompletion { fullUpkeepPending.value = false }
+    }
+
+    private suspend fun loggedUpkeep(sealOnly: Boolean) {
+        try {
+            upkeep(sealOnly)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(e, TAG) { "Location sharing upkeep failed" }
+        }
     }
 
     /**
