@@ -321,6 +321,21 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aThemeOnAnotherDesignSwitchesTheDesignAndRendersItsLookOnce() = runTest(dispatcher) {
+        val host = FakeHost()
+        val vm = viewModel(host, FakeSource(profile))
+        val broadsheet = CARD_THEMES.first { it.id == "broadsheet" }
+
+        vm.onThemeSelected(broadsheet)
+        advanceUntilIdle()
+
+        assertEquals(CardDesign.DOSSIER, vm.uiState.value.design)
+        assertTrue(vm.uiState.value.overrides.isTheme(broadsheet, CardDesign.DOSSIER))
+        assertEquals(listOf(CardDesign.LINKS, CardDesign.DOSSIER), host.rendered.map { it.design })
+        assertEquals(broadsheet.overrides.palette, host.rendered.last().overrides?.palette)
+    }
+
+    @Test
     fun aDesignPickedBeforeTheSiteDefaultsArriveIsKept() = runTest(dispatcher) {
         val host = FakeHost()
         val defaults = CompletableDeferred<CardSiteDefaults>()

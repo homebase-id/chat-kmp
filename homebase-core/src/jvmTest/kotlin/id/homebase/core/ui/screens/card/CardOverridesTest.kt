@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.card
 
+import androidx.compose.ui.graphics.luminance
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -117,9 +118,14 @@ class CardOverridesTest {
         CardOption.TEXT_FONT -> "type.text"
         CardOption.PORTRAIT_SHAPE -> "portraits[].shape"
         CardOption.PORTRAIT_SIZE -> "portraits[].size"
+        CardOption.HEADER_LAYOUT -> "header.layout"
+        CardOption.HEADER_SOURCE -> "header.source"
         CardOption.SOCIALS_STYLE -> "socials"
         CardOption.BLOCK_ORDER -> "blocks[].kind"
         CardOption.BLOCK_STYLE -> "blocks[].presentation"
+        CardOption.BUTTON_FILL -> "buttons.fill"
+        CardOption.BUTTON_CORNERS -> "buttons.corners"
+        CardOption.BUTTON_SHADOW -> "buttons.shadow"
     }
 
     private fun resolves(descriptor: SerialDescriptor, path: String): Boolean {
@@ -255,5 +261,128 @@ class CardOverridesTest {
         val reset = custom.with(CardOption.BLOCK_STYLE, "row", listOf("links", "moments", "chat"))
             .with(CardOption.BLOCK_STYLE, null, listOf("links", "moments", "chat"))
         assertEquals(listOf("chat", "moments", "links"), reset.blockOrder())
+    }
+
+    private fun parse(json: String) = CardOverrides.fromJson(cardJson.parseToJsonElement(json).jsonObject)
+
+    @Test
+    fun aBackdropRoundTripsAndOnlyValidFieldsAreRead() {
+        val gradient = CardOverrides(background = "gradient", backdrop = CardBackdrop(from = "#112233", to = "#445566", direction = "glow"))
+        val json = cardJson.encodeToString(CardOverrides.serializer(), gradient)
+        assertEquals("""{"background":"gradient","backdrop":{"from":"#112233","to":"#445566","direction":"glow"}}""", json)
+        assertEquals(gradient, parse(json))
+        assertEquals(
+            CardOverrides(background = "photo", backdrop = CardBackdrop(dim = "strong")),
+            parse("""{"background":"photo","backdrop":{"from":"red","source":"banner","dim":"strong"}}"""),
+        )
+        // A newer kind, or the object an even newer format might send, keeps the preset as today's apps do.
+        assertEquals(CardOverrides.EMPTY, parse("""{"background":"video","backdrop":"x"}"""))
+        assertEquals(CardOverrides.EMPTY, parse("""{"background":{"kind":"gradient"}}"""))
+    }
+
+    @Test
+    fun pruningKeepsOnlyTheActiveBackdropAndPosterTakesNone() {
+        val both = CardBackdrop(from = "#112233", to = "#445566", direction = "across", source = "header", dim = "light")
+        assertEquals(CardBackdrop(source = "header", dim = "light"), CardOverrides(background = "photo", backdrop = both).prunedFor("links").backdrop)
+        assertEquals(CardBackdrop(from = "#112233", to = "#445566", direction = "across"), CardOverrides(background = "gradient", backdrop = both).prunedFor("board").backdrop)
+        assertEquals(CardOverrides(background = "dots"), CardOverrides(background = "dots", backdrop = both).prunedFor("links"))
+        val bold = CardOverrides(background = "dots", backdrop = CardBackdrop(strength = "bold"))
+        assertEquals(bold, bold.prunedFor("links"))
+        assertEquals(CardOverrides(background = "none"), bold.copy(background = "none").prunedFor("links"))
+        assertEquals(CardOverrides.EMPTY, CardOverrides(background = "gradient", backdrop = CardBackdrop(from = "#112233")).prunedFor("links"))
+        assertEquals(CardOverrides.EMPTY, CardOverrides(background = "photo", backdrop = both).prunedFor(CardDesign.POSTER))
+        assertEquals(CardOverrides(background = "photo"), CardOverrides(background = "photo").prunedFor("dossier"))
+    }
+
+    @Test
+    fun theEditorOnlyOffersGradientsTheInkReadsOn() {
+        assertTrue(gradientsReadableWith(androidx.compose.ui.graphics.Color.White).isNotEmpty())
+        assertTrue(gradientsReadableWith(androidx.compose.ui.graphics.Color(0xFF1B1F24)).isNotEmpty())
+        assertTrue(gradientsReadableWith(androidx.compose.ui.graphics.Color(0xFF808080)).isEmpty())
+    }
+
+    @Test
+    fun aGradientTheInkNoLongerReadsOnIsSwappedForOneItDoes() {
+        val pale = CardOverrides(background = "gradient", backdrop = CardBackdrop(from = "#FBD3C4", to = "#F6B6CF", direction = "glow"))
+        assertEquals(pale.backdrop, pale.prunedFor(CardDesign.LINKS).backdrop)
+        val (dark, accent) = CardDesignSpecs.of(CardDesign.LINKS)!!.schemes.flatMap { s -> s.accents.map { s to it } }.first { (s, a) ->
+            val ink = androidx.compose.ui.graphics.Color(hexToArgb(s.ink))
+            ink.luminance() > 0.5f && gradientsReadableWith(ink, androidx.compose.ui.graphics.Color(hexToArgb(a))).isNotEmpty()
+        }
+        val swapped = pale.with(CardOption.COLOURS, dark.ground).with(CardOption.ACCENT, accent).prunedFor(CardDesign.LINKS).backdrop!!
+        assertTrue(swapped.from != "#FBD3C4" && swapped.direction == "glow")
+        assertTrue(gradientsReadableWith(androidx.compose.ui.graphics.Color.White, androidx.compose.ui.graphics.Color(0xFF2E6FB5)).isEmpty())
+    }
+
+    @Test
+    fun buttonsAreValidatedPerPartAndEditedOnePartAtATime() {
+        fun read(json: String) = CardOverrides.fromJson(Json.parseToJsonElement(json).jsonObject).buttons
+        assertEquals(CardButtons("glass", "pill", "hard"), read("""{"buttons":{"fill":"glass","corners":"pill","shadow":"hard"}}"""))
+        assertEquals(CardButtons(corners = "square"), read("""{"buttons":{"fill":"neon","corners":"square","shadow":3}}"""))
+        assertNull(read("""{"buttons":{"fill":"neon"}}"""))
+        assertNull(read("""{"buttons":"pill"}"""))
+
+        val pill = CardOverrides.EMPTY.with(CardOption.BUTTON_CORNERS, "pill")
+        assertEquals(CardButtons(corners = "pill"), pill.buttons)
+        assertEquals("pill", pill.valueOf(CardOption.BUTTON_CORNERS))
+        assertEquals(CardButtons(fill = "outline", corners = "pill"), pill.with(CardOption.BUTTON_FILL, "outline").buttons)
+        assertNull(pill.with(CardOption.BUTTON_CORNERS, null).buttons)
+    }
+
+    @Test
+    fun everyDesignKeepsItsButtonsAndTheLabelPresentation() {
+        val styled = CardOverrides(buttons = CardButtons("outline", "slight", "soft"))
+        for (design in CardDesign.all) assertEquals(styled.buttons, styled.prunedFor(design).buttons, design)
+        assertTrue("label" in CardDesignSpecs.PRESENTATIONS)
+        assertTrue(CardDesignSpecs.BUTTON_PRESENTATIONS.all { it in CardDesignSpecs.PRESENTATIONS })
+        // The panel draws the corner chips in the fill row, so a design offers all three parts or none.
+        val parts = setOf(CardOption.BUTTON_FILL, CardOption.BUTTON_CORNERS, CardOption.BUTTON_SHADOW)
+        for (design in CardDesign.all) assertTrue(parts.map { CardDesignSpecs.of(design)!!.options.contains(it) }.toSet().size == 1, design)
+    }
+
+    @Test
+    fun aHeaderIsWrittenWithItsSourceAndClassicIsNoHeaderAtAll() {
+        val hero = CardOverrides.EMPTY.with(CardOption.HEADER_LAYOUT, "hero")
+        assertEquals("""{"header":{"layout":"hero","source":"photo"}}""", cardJson.encodeToString(CardOverrides.serializer(), hero))
+        val cover = hero.with(CardOption.HEADER_SOURCE, CardHeaders.COVER)
+        assertEquals(CardHeader("banner", CardHeaders.COVER), cover.with(CardOption.HEADER_LAYOUT, "banner").header)
+        assertEquals(CardHeader("hero"), cover.with(CardOption.HEADER_SOURCE, null).header)
+        assertNull(cover.with(CardOption.HEADER_LAYOUT, CardHeaders.CLASSIC).header)
+        assertNull(cover.with(CardOption.HEADER_LAYOUT, null).header)
+        assertNull(CardOverrides.EMPTY.with(CardOption.HEADER_SOURCE, CardHeaders.COVER).header)
+    }
+
+    @Test
+    fun aHeaderTheWebWouldNotDrawIsReadAsClassic() {
+        fun read(json: String) = CardOverrides.fromJson(cardJson.parseToJsonElement(json).jsonObject).header
+        assertEquals(CardHeader("banner", CardHeaders.COVER), read("""{"header":{"layout":"banner","source":"header"}}"""))
+        assertEquals(CardHeader("hero"), read("""{"header":{"layout":"hero","source":"video"}}"""))
+        for (header in listOf(""""hero"""", """{"layout":"classic"}""", """{"layout":"split"}""", """{"source":"header"}""", """["hero"]""")) {
+            assertNull(read("""{"header":$header,"socials":"bar"}"""), header)
+        }
+    }
+
+    @Test
+    fun onlyLinksAndBoardKeepAHeader() {
+        val banner = CardOverrides(header = CardHeader("banner", CardHeaders.COVER))
+        for (design in CardDesign.all) {
+            val kept = design == CardDesign.LINKS || design == CardDesign.BOARD
+            assertEquals(banner.header.takeIf { kept }, banner.prunedFor(design).header, design)
+            assertEquals(banner.header.takeIf { kept }, banner.switchedTo(design).header, design)
+        }
+    }
+
+    @Test
+    fun aWallpaperKeepsAKnownIdAndDropsAnUnknownOne() {
+        val pool = CardOverrides(background = "wallpaper", backdrop = CardBackdrop(dim = "strong", id = "pool"))
+        val json = cardJson.encodeToString(CardOverrides.serializer(), pool)
+        assertEquals("""{"background":"wallpaper","backdrop":{"dim":"strong","id":"pool"}}""", json)
+        assertEquals(pool, parse(json))
+        assertEquals(pool, pool.prunedFor(CardDesign.LINKS))
+        // An id this app doesn't ship drops the backdrop, so the web keeps the preset.
+        val unknown = parse("""{"background":"wallpaper","backdrop":{"id":"moon","dim":"strong"}}""")
+        assertEquals(CardBackdrop(dim = "strong"), unknown.backdrop)
+        assertEquals(CardOverrides.EMPTY, unknown.prunedFor(CardDesign.LINKS))
+        assertEquals(CardOverrides.EMPTY, pool.prunedFor(CardDesign.POSTER))
     }
 }

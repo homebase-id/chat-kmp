@@ -1,0 +1,111 @@
+package id.homebase.core.ui.screens.card
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+internal const val READABLE_CONTRAST = 4.5
+
+// WCAG's bar for graphics and large text, which an accent is.
+internal const val ACCENT_CONTRAST = 3.0
+
+// Poster sets its writing section on this paper in the ground mixed into it (odin-js PosterPage.tsx).
+private const val POSTER_PAPER = "#F3EFE8"
+private const val POSTER_PAPER_BODY = 0.72
+
+internal fun contrastRatio(a: String, b: String): Double {
+    val (light, dark) = listOf(luminance(a), luminance(b)).sortedDescending()
+    return (light + 0.05) / (dark + 0.05)
+}
+
+private fun luminance(hex: String): Double {
+    val (r, g, b) = channels(hex).map { (it / 255.0).let { s -> if (s <= 0.03928) s / 12.92 else ((s + 0.055) / 1.055).pow(2.4) } }
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+private fun channels(hex: String): List<Int> = hexToArgb(hex).let { argb -> listOf(16, 8, 0).map { argb shr it and 0xFF } }
+
+// CSS color-mix(in srgb), not Compose's lerp, which blends in Oklab.
+private fun mix(a: String, b: String, weight: Double): String {
+    val mixed = channels(a).zip(channels(b)) { x, y -> (x * weight + y * (1 - weight)).roundToInt() }
+    return argbToHex((mixed[0] shl 16) or (mixed[1] shl 8) or mixed[2])
+}
+
+// Poster's preset surface is its ink at 28% over the ground (odin-js presets.ts).
+internal fun posterPresetSurface(ground: String): String = mix(argbToHex(CardDesign.inkArgb(CardDesign.POSTER)), ground, 0.28)
+
+internal fun mutedFor(ink: String, ground: String): String =
+    (14..20).map { mix(ink, ground, it / 20.0) }.firstOrNull { contrastRatio(it, ground) >= READABLE_CONTRAST } ?: ink
+
+internal fun posterTakes(ground: String): Boolean =
+    contrastRatio(mix(ground, POSTER_PAPER, POSTER_PAPER_BODY), POSTER_PAPER) >= READABLE_CONTRAST
+
+// Black and white bound the search, so a text colour always finds a readable shade.
+internal fun nearestShade(colour: String, passes: (String) -> Boolean): String? {
+    if (passes(colour)) return colour
+    val (h, s, l) = toHsl(colour)
+    for (step in 1..200) {
+        val delta = step / 200.0
+        for (lightness in listOf(l - delta, l + delta)) {
+            if (lightness !in 0.0..1.0) continue
+            val shade = argbToHex(Color.hsl(h.toFloat(), s.toFloat(), lightness.toFloat()).toArgb())
+            if (passes(shade)) return shade
+        }
+    }
+    return null
+}
+
+private fun toHsl(hex: String): Triple<Double, Double, Double> {
+    val (r, g, b) = channels(hex).map { it / 255.0 }
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val l = (max + min) / 2
+    val d = max - min
+    if (d == 0.0) return Triple(0.0, 0.0, l)
+    val s = d / (1 - abs(2 * l - 1))
+    val h = when (max) {
+        r -> ((g - b) / d).mod(6.0)
+        g -> (b - r) / d + 2
+        else -> (r - g) / d + 4
+    } * 60
+    return Triple(h, s, l)
+}
+
+internal fun CardPalette.agreesWith(other: CardPalette, withMuted: Boolean = true): Boolean =
+    listOfNotNull(ground to other.ground, ink to other.ink, (muted to other.muted).takeIf { withMuted }, surface to other.surface, surfaceInk to other.surfaceInk)
+        .all { (own, its) -> own == null || own.equals(its, ignoreCase = true) }
+
+internal fun CardPalette.scheme(): CardColourScheme? =
+    CardDesignSpecs.schemeByGround(ground)?.takeIf { agreesWith(it.applyTo(null)) }
+
+// Muted is never picked: a stored one is kept, a missing one derived.
+internal fun CardPalette.customColours(): CardPalette? {
+    if (scheme() != null) return null
+    return CardPalette(ground ?: return null, ink ?: return null, muted ?: mutedFor(ink, ground), surface = surface ?: return null, surfaceInk = surfaceInk ?: return null)
+}
+
+fun CardOverrides.withCustomColours(colours: CardPalette, design: String): CardOverrides {
+    val poster = design == CardDesign.POSTER
+    val ground = colours.ground?.let { if (poster) nearestShade(it, ::posterTakes) else it }
+    // Until the buttons get a colour of their own, Poster's translucent preset surface follows the ground.
+    val current = pickedColours(design)
+    val ownSurface = current.surface!!
+    val untouched = ownSurface.equals(posterPresetSurface(current.ground!!), ignoreCase = true) || ownSurface.equals(palette?.scheme()?.surface, ignoreCase = true)
+    val groundKept = ground.equals(current.ground, ignoreCase = true)
+    val followsGround = poster && !groundKept && colours.surface == ownSurface && untouched
+    val surface = if (followsGround && ground != null) posterPresetSurface(ground) else colours.surface
+    val muted = palette?.muted?.takeIf { groundKept && colours.ink.equals(current.ink, ignoreCase = true) }
+    return copy(palette = colours.copy(ground = ground, muted = muted, surface = surface, accent = palette?.accent)).prunedFor(design)
+}
+
+internal fun CardOverrides.pickedColours(design: String): CardPalette {
+    val base = palette?.scheme()?.applyTo(null) ?: CardDesign.presetColours(design)
+    return CardPalette(
+        ground = palette?.ground ?: base.ground,
+        ink = palette?.ink ?: base.ink,
+        surface = palette?.surface ?: base.surface,
+        surfaceInk = palette?.surfaceInk ?: base.surfaceInk,
+    )
+}

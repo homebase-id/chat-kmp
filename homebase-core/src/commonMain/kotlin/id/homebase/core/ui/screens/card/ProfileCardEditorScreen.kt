@@ -132,6 +132,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.SnackbarResult
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditAction
+import id.homebase.core.ui.screens.profile.photoImageData
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditEvent
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditViewModel
 import io.github.vinceglb.filekit.dialogs.FileKitType
@@ -376,8 +377,12 @@ private fun ProfileCardEditor(
             onBack = requestBack,
             onSelect = viewModel::onDesignSelected,
             onOption = viewModel::onOptionSelected,
+            onBackdrop = viewModel::onBackdropSelected,
             onBlockOrder = viewModel::onBlockOrderChanged,
             onStyle = viewModel::onStyleSelected,
+            onCustomColours = viewModel::onCustomColours,
+            onTheme = viewModel::onThemeSelected,
+            onShuffle = viewModel::onShuffle,
             onSave = viewModel::onSaveDesign,
             photo = photoUi,
             showCard = cardsEnabled,
@@ -474,8 +479,12 @@ internal fun ProfileCardEditorContent(
     onOption: (CardOption, String?) -> Unit,
     onBlockOrder: (List<String>) -> Unit,
     onSave: () -> Unit,
+    onBackdrop: (String, CardBackdrop) -> Unit = { _, _ -> },
     snackbarHostState: SnackbarHostState,
     onStyle: (ResolvedCardStyle) -> Unit = {},
+    onCustomColours: (CardPalette) -> Unit = {},
+    onTheme: (CardTheme) -> Unit = {},
+    onShuffle: () -> Unit = {},
     mode: EditorMode = EditorMode.Design,
     photo: CardPhotoUi = CardPhotoUi(photo = null, own = false, canChange = false, busy = false),
     showCard: Boolean = true,
@@ -533,8 +542,12 @@ internal fun ProfileCardEditorContent(
                     uiState = uiState,
                     onSelect = onSelect,
                     onOption = onOption,
+                    onBackdrop = onBackdrop,
                     onBlockOrder = onBlockOrder,
                     onStyle = onStyle,
+                    onCustomColours = onCustomColours,
+                    onTheme = onTheme,
+                    onShuffle = onShuffle,
                     showCardsButton = showCard,
                     onContentAudience = onContentAudience,
                     onFieldShown = onFieldShown,
@@ -941,8 +954,12 @@ private fun EditorPanel(
     uiState: ProfileCardUiState,
     onSelect: (String) -> Unit,
     onOption: (CardOption, String?) -> Unit,
+    onBackdrop: (String, CardBackdrop) -> Unit,
     onBlockOrder: (List<String>) -> Unit,
     onStyle: (ResolvedCardStyle) -> Unit,
+    onCustomColours: (CardPalette) -> Unit,
+    onTheme: (CardTheme) -> Unit,
+    onShuffle: () -> Unit,
     showCardsButton: Boolean,
     onContentAudience: (Uuid, ProfileAudience) -> Unit,
     onFieldShown: (Uuid, Boolean) -> Unit,
@@ -967,11 +984,20 @@ private fun EditorPanel(
     // Grows with the text so a large font scale shortens the preview rather than clipping the controls.
     val styles = remember(design) { cardStylesFor(design) }
     val custom = remember(styles, uiState.overrides, design) { customStyle(styles, uiState.overrides, design) }
-    val control = if (styles.isEmpty()) CHIP_HEIGHT * grow else maxOf(CHIP_HEIGHT * grow, styleRowHeight(fontScale))
+    val coverAvailable = uiState.headerImage != null && uiState.selectedAudience == CardAudience.Public
+    val sourceRow = coverAvailable || uiState.overrides.header?.source == CardHeaders.COVER
+    val chips = remember(design, grow, sourceRow) { optionRowsHeight(design, CHIP_HEIGHT * grow, sourceRow) }
+    val control = if (styles.isEmpty()) chips else maxOf(chips, styleRowHeight(fontScale))
     val optionsNeeded = CAPTION_LINE * fontScale + control + 8.dp + metrics.gap * 2 + TOOLBAR_HEIGHT
     val designsNeeded = DESIGN_STRIP_HEIGHT * fontScale.coerceAtLeast(1f) + metrics.gap * 2 + TOOLBAR_HEIGHT
     val body = maxOf(metrics.body, optionsNeeded, designsNeeded)
     val items = remember(uiState.attributes, uiState.circles, uiState.selectedAudience, uiState.cards) { uiState.contentItems }
+    val backdropImages = remember(uiState.attributes, uiState.selectedAudience, uiState.headerImage) {
+        listOfNotNull(
+            uiState.attributes.photoFor(uiState.selectedAudience)?.photoImageData()?.let { CardBackgrounds.PHOTO to it },
+            uiState.headerImage?.let { CardBackgrounds.HEADER to it },
+        ).toMap()
+    }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = shape,
@@ -1024,14 +1050,21 @@ private fun EditorPanel(
                 enabled = !isSaving,
                 onOption = onOption,
                 onBlockOrder = onBlockOrder,
+                images = backdropImages,
+                onBackdrop = onBackdrop,
                 styles = styles,
                 custom = custom,
                 onStyle = onStyle,
+                onCustomColours = onCustomColours,
                 onSelect = onSelect,
                 designsEnabled = !uiState.loadFailed,
+                onTheme = onTheme,
+                onShuffle = onShuffle,
+                coverAvailable = coverAvailable,
                 gap = metrics.gap,
                 hasLinks = uiState.contentItems.any { it.type == ProfileAttributeTypes.LINK && it.shown },
-                modifier = Modifier.fillMaxWidth().height(body),
+                height = body,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

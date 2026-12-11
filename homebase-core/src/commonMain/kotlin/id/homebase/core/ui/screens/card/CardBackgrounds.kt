@@ -3,6 +3,9 @@ package id.homebase.core.ui.screens.card
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,10 +16,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -26,6 +32,9 @@ import id.homebase.resources.MR
 import id.homebase.resources.profile_card_background_blobs
 import id.homebase.resources.profile_card_background_circles
 import id.homebase.resources.profile_card_background_dots
+import id.homebase.resources.profile_card_background_gradient
+import id.homebase.resources.profile_card_background_photo
+import id.homebase.resources.profile_card_background_wallpaper
 import id.homebase.resources.profile_card_background_lines
 import id.homebase.resources.profile_card_background_none
 import id.homebase.resources.profile_card_background_waves
@@ -42,6 +51,20 @@ import org.jetbrains.compose.resources.StringResource
 
 object CardBackgrounds {
     const val NONE = "none"
+    const val GRADIENT = "gradient"
+    const val PHOTO = "photo"
+    const val WALLPAPER = "wallpaper"
+    val BACKDROPS = listOf(GRADIENT, PHOTO, WALLPAPER)
+    val DIRECTIONS = listOf("down", "diagonal", "across", "glow")
+    const val HEADER = "header"
+    val SOURCES = listOf(PHOTO, HEADER)
+    val DIMS get() = PHOTO_DIM.keys.toList()
+    const val DEFAULT_DIRECTION = "down"
+    const val DEFAULT_DIM = "medium"
+    val STRENGTHS get() = PATTERN_PREVIEW_ALPHA.keys.toList()
+    const val DEFAULT_STRENGTH = "subtle"
+
+    fun isPattern(id: String?): Boolean = id != null && id != NONE && id !in BACKDROPS
     private val SHARED = listOf("dots", "waves", "lines", "rings", "grid", "checker", "zigzag", "confetti", "contours", "halftone", "sparkles")
     private val EXTRA = mapOf(
         CardDesign.BOARD to "circles",
@@ -56,12 +79,12 @@ object CardBackgrounds {
     /** What the web preset draws with no override (odin-js cards/presets.ts ground.art). */
     fun presetFor(design: String): String = PRESET[design] ?: NONE
 
-    /** The patterns a design offers, the preset's own first. */
+    /** What a design offers, the preset's own first; Poster's ground is already a photo, so it takes no backdrop. */
     fun variantsFor(design: String): List<String> =
-        (listOf(presetFor(design)) + listOfNotNull(EXTRA[design]) + SHARED + NONE).distinct()
+        (listOf(presetFor(design)) + BACKDROPS.takeIf { design != CardDesign.POSTER }.orEmpty() + listOfNotNull(EXTRA[design]) + SHARED + NONE).distinct()
 
     /** An unknown value falls back to the preset's pattern. */
-    internal fun known(value: String?): String? = value?.takeIf { v -> v == NONE || v in SHARED || v in EXTRA.values }
+    internal fun known(value: String?): String? = value?.takeIf { v -> v == NONE || v in SHARED || v in EXTRA.values || v in BACKDROPS }
 }
 
 internal fun backgroundLabel(id: String): StringResource = when (id) {
@@ -79,6 +102,9 @@ internal fun backgroundLabel(id: String): StringResource = when (id) {
     "halftone" -> MR.string.profile_card_background_halftone
     "sparkles" -> MR.string.profile_card_background_sparkles
     "speckle" -> MR.string.profile_card_background_speckle
+    CardBackgrounds.GRADIENT -> MR.string.profile_card_background_gradient
+    CardBackgrounds.PHOTO -> MR.string.profile_card_background_photo
+    CardBackgrounds.WALLPAPER -> MR.string.profile_card_background_wallpaper
     else -> MR.string.profile_card_background_none
 }
 
@@ -193,6 +219,90 @@ private val SPARKLES = listOf(
 private fun DrawScope.contour(color: Color, center: Offset, radii: Size) =
     drawOval(color, Offset(center.x - radii.width, center.y - radii.height), Size(radii.width * 2, radii.height * 2), style = Stroke(size.width * 0.02f))
 
+// Light pairs carry dark ink, dark pairs light ink; the editor offers the ones the card's ink reads on.
+internal val GRADIENTS = listOf(
+    "#FBD3C4" to "#F6B6CF",
+    "#FDE7B0" to "#F8C6A0",
+    "#CDEBDF" to "#BFD9F6",
+    "#E3DAF7" to "#F7D7E8",
+    "#EDE6DA" to "#D9E4EC",
+    "#FF8A65" to "#C2185B",
+    "#2E6FB5" to "#1F7A70",
+    "#14213D" to "#5A3FB5",
+    "#1F4E3D" to "#0E1E16",
+    "#3A1708" to "#9A3B26",
+    "#1B1F24" to "#4A505E",
+)
+
+internal const val READABLE = 4.5f
+private const val READABLE_GRAPHIC = 3f
+
+internal fun contrast(a: Color, b: Color): Float {
+    val light = maxOf(a.luminance(), b.luminance())
+    val dark = minOf(a.luminance(), b.luminance())
+    return (light + 0.05f) / (dark + 0.05f)
+}
+
+internal fun CardBackdrop.readableWith(ink: Color, accent: Color?): CardBackdrop? {
+    if (readsOn(ink, accent, from!!, to!!)) return this
+    return gradientsReadableWith(ink, accent).firstOrNull()?.let { (f, t) -> copy(from = f, to = t) }
+}
+
+internal fun gradientsReadableWith(ink: Color, accent: Color? = null): List<Pair<String, String>> =
+    GRADIENTS.filter { (from, to) -> readsOn(ink, accent, from, to) }
+
+private fun readsOn(ink: Color, accent: Color?, vararg stops: String) = stops.map { Color(hexToArgb(it)) }.all {
+    contrast(ink, it) >= READABLE && (accent == null || contrast(accent, it) >= READABLE_GRAPHIC)
+}
+
+/** Mirrors odin-js parts/Background.tsx: what the web draws for each direction. */
+internal fun DrawScope.drawGradient(from: Color, to: Color, direction: String) {
+    val w = size.width
+    val h = size.height
+    val brush = when (direction) {
+        "glow" -> {
+            // CSS radial-gradient(130% 90% at 50% 0%) is an ellipse: a circle of the x radius squashed on y.
+            val rx = w * 1.3f
+            val ry = h * 0.9f
+            scale(1f, ry / rx, pivot = Offset(w / 2f, 0f)) {
+                drawRect(Brush.radialGradient(listOf(from, to), center = Offset(w / 2f, 0f), radius = rx), size = Size(w, h * rx / ry))
+            }
+            return
+        }
+        "diagonal" -> Brush.linearGradient(listOf(from, to), start = Offset.Zero, end = Offset(w, h))
+        "across" -> Brush.horizontalGradient(listOf(from, to))
+        else -> Brush.verticalGradient(listOf(from, to))
+    }
+    drawRect(brush)
+}
+
+internal val PHOTO_DIM = mapOf("light" to 0.25f, "medium" to 0.45f, "strong" to 0.65f)
+
+// The tiles draw patterns in the ink, stronger than the card's accent wash, so the steps read at tile size.
+internal val PATTERN_PREVIEW_ALPHA = mapOf("subtle" to 0.22f, "medium" to 0.42f, "bold" to 0.7f)
+
+@Composable
+internal fun BackgroundTileFrame(
+    selected: Boolean,
+    enabled: Boolean,
+    description: String,
+    onClick: () -> Unit,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    val ring = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    val interactions = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .size(width = 56.dp, height = 72.dp)
+            .clip(shape)
+            .border(if (selected) 2.5.dp else 1.dp, ring, shape)
+            .selectable(selected, interactions, LocalIndication.current, enabled, Role.RadioButton, onClick)
+            .semantics { contentDescription = description },
+        content = content,
+    )
+}
+
 @Composable
 internal fun BackgroundTile(
     id: String,
@@ -201,23 +311,16 @@ internal fun BackgroundTile(
     ground: Color,
     ink: Color,
     description: String,
+    strength: String? = null,
+    badge: @Composable BoxScope.() -> Unit = {},
     onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(12.dp)
-    val ring = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-    val interactions = remember { MutableInteractionSource() }
-    Canvas(
-        modifier = Modifier
-            .size(width = 56.dp, height = 72.dp)
-            .clip(shape)
-            .border(if (selected) 2.5.dp else 1.dp, ring, shape)
-            .selectable(selected, interactions, LocalIndication.current, enabled, Role.RadioButton, onClick)
-            .semantics { contentDescription = description },
-    ) {
+) = BackgroundTileFrame(selected, enabled, description, onClick) {
+    Canvas(Modifier.fillMaxSize()) {
         drawRect(ground)
         when (id) {
             CardBackgrounds.NONE -> drawLine(ink.copy(alpha = 0.5f), Offset(size.width * 0.2f, size.height * 0.8f), Offset(size.width * 0.8f, size.height * 0.2f), strokeWidth = 3f)
-            else -> backgroundPattern(id, ink.copy(alpha = 0.22f))
+            else -> backgroundPattern(id, ink.copy(alpha = PATTERN_PREVIEW_ALPHA[strength] ?: 0.22f))
         }
     }
+    badge()
 }

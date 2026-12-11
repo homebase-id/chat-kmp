@@ -72,6 +72,9 @@ Follow the table when fixing it.
 **Other rules:**
 - Text and forms don't stretch across a wide pane. Cap reading width and centre it, as the feed
   (`FeedContentMaxWidth`) and the post composer (`ComposerMaxWidth`) do.
+- A picker whose point is watching something else change (the card's own colours) never covers it. On a
+  phone it is a scrim-free sheet; wider, it takes the place of the options panel, which may shrink the
+  preview above it but never hides it.
 - A dialog's branch animates in too (#1730). A sheet that's still working can't be dismissed: use
   `AdaptiveSheet`'s `dismissible`.
 

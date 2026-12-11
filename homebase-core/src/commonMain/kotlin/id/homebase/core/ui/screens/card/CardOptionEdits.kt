@@ -9,9 +9,14 @@ fun CardOverrides.valueOf(option: CardOption): String? = when (option) {
     CardOption.TEXT_FONT -> type?.text
     CardOption.PORTRAIT_SHAPE -> portraits?.firstOrNull()?.shape
     CardOption.PORTRAIT_SIZE -> portraits?.firstOrNull()?.size
+    CardOption.HEADER_LAYOUT -> header?.layout
+    CardOption.HEADER_SOURCE -> header?.source
     CardOption.SOCIALS_STYLE -> socials
     CardOption.BLOCK_ORDER -> null
     CardOption.BLOCK_STYLE -> blocks?.map { it.presentation }?.distinct()?.singleOrNull()
+    CardOption.BUTTON_FILL -> buttons?.fill
+    CardOption.BUTTON_CORNERS -> buttons?.corners
+    CardOption.BUTTON_SHADOW -> buttons?.shadow
 }
 
 /** Orderable sections in effect; posts rides with moments. */
@@ -43,10 +48,20 @@ fun CardOverrides.with(
     CardOption.TEXT_FONT -> copy(type = (type ?: CardTypeface()).copy(text = value).takeUnless { it == CardTypeface() })
     CardOption.PORTRAIT_SHAPE -> withPortrait { it.copy(shape = value) }
     CardOption.PORTRAIT_SIZE -> withPortrait { it.copy(size = value?.takeUnless { v -> v == CardDesignSpecs.DEFAULT_PORTRAIT_SIZE }) }
+    CardOption.HEADER_LAYOUT -> copy(header = CardHeader.of(value, header?.source))
+    CardOption.HEADER_SOURCE -> copy(header = header?.let { CardHeader.of(it.layout, value) })
     CardOption.SOCIALS_STYLE -> copy(socials = value)
     CardOption.BLOCK_ORDER -> this
     CardOption.BLOCK_STYLE -> withBlockStyle(value, presetOrder)
+    CardOption.BUTTON_FILL -> withButtons { it.copy(fill = value) }
+    CardOption.BUTTON_CORNERS -> withButtons { it.copy(corners = value) }
+    CardOption.BUTTON_SHADOW -> withButtons { it.copy(shadow = value) }
 }
+
+fun CardOverrides.withBackdrop(kind: String, backdrop: CardBackdrop): CardOverrides = copy(background = kind, backdrop = backdrop)
+
+private fun CardOverrides.withButtons(edit: (CardButtons) -> CardButtons): CardOverrides =
+    copy(buttons = edit(buttons ?: CardButtons()).orNull())
 
 private fun CardOverrides.withPortrait(edit: (CardPortrait) -> CardPortrait): CardOverrides {
     val all = portraits.orEmpty()

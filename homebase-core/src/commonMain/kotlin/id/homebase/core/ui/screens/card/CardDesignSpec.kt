@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.card
 
+import androidx.compose.ui.graphics.Color
 import id.homebase.api.util.compareStringUuId
 
 enum class CardOption {
@@ -8,8 +9,13 @@ enum class CardOption {
     ACCENT,
     PORTRAIT_SHAPE,
     PORTRAIT_SIZE,
+    HEADER_LAYOUT,
+    HEADER_SOURCE,
     SOCIALS_STYLE,
     BLOCK_STYLE,
+    BUTTON_FILL,
+    BUTTON_CORNERS,
+    BUTTON_SHADOW,
     // Entry order is the design panel's tab order.
     BLOCK_ORDER,
     DISPLAY_FONT,
@@ -57,7 +63,11 @@ object CardDesignSpecs {
     val PORTRAIT_SIZES = listOf("small", "medium", "large")
     const val DEFAULT_PORTRAIT_SIZE = "medium"
     val SOCIALS_STYLES = listOf("glyphs", "bar", "wordmark", "handles")
-    val PRESENTATIONS = listOf("bare", "boxed", "row", "button")
+    val PRESENTATIONS = listOf("bare", "boxed", "row", "button", "label")
+    val BUTTON_PRESENTATIONS = listOf("boxed", "button", "label")
+    val BUTTON_FILLS = listOf("solid", "glass", "outline")
+    val BUTTON_CORNERS = listOf("square", "slight", "rounded", "pill")
+    val BUTTON_SHADOWS = listOf("none", "soft", "strong", "hard")
 
     /** [all] with [design]'s preset value for [option] moved first; the row shows the preset as its first choice. */
     fun presetFirst(design: String, option: CardOption, all: List<String>): List<String> {
@@ -70,12 +80,15 @@ object CardDesignSpecs {
     // These renderers pin chat and socials outside the ordered list.
     private val PINNED_CHAT_KINDS = listOf("links", "moments")
     private val ALL_OPTIONS = CardOption.entries.toSet()
+    private val BUTTON_OPTIONS = setOf(CardOption.BUTTON_FILL, CardOption.BUTTON_CORNERS, CardOption.BUTTON_SHADOW)
+    // Mirrors odin-js HEADER_DESIGNS: only links and board draw a hero or a banner.
+    private val OWN_HEADER_OPTIONS = ALL_OPTIONS - CardOption.HEADER_LAYOUT - CardOption.HEADER_SOURCE
 
-    // Poster's ground tints a photo and its paper section is set in the ground colour, so it only takes dark grounds.
+    // Poster's ground tints a photo and its paper section is set in the ground colour, so it only takes dark grounds (posterTakes).
     private val specs = listOf(
         CardDesignSpec(
             CardDesign.POSTER,
-            setOf(CardOption.COLOURS, CardOption.BACKGROUND, CardOption.DISPLAY_FONT, CardOption.TEXT_FONT, CardOption.SOCIALS_STYLE, CardOption.BLOCK_ORDER, CardOption.BLOCK_STYLE),
+            setOf(CardOption.COLOURS, CardOption.BACKGROUND, CardOption.DISPLAY_FONT, CardOption.TEXT_FONT, CardOption.SOCIALS_STYLE, CardOption.BLOCK_ORDER, CardOption.BLOCK_STYLE) + BUTTON_OPTIONS,
             presetOrder = listOf("chat", "moments", "links"),
             defaults = mapOf(CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to "newsreader", CardOption.TEXT_FONT to "newsreader", CardOption.BLOCK_STYLE to "bare", CardOption.SOCIALS_STYLE to "glyphs"),
             accent = "#F4F0EA",
@@ -94,7 +107,7 @@ object CardDesignSpecs {
             ALL_OPTIONS,
             portraitSlots = 1,
             presetOrder = listOf("links", "moments", "chat"),
-            defaults = mapOf(CardOption.BACKGROUND to "circles", CardOption.DISPLAY_FONT to "montserrat-alt", CardOption.TEXT_FONT to "montserrat", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "circle", CardOption.BLOCK_STYLE to "boxed", CardOption.SOCIALS_STYLE to "bar"),
+            defaults = mapOf(CardOption.HEADER_LAYOUT to CardHeaders.CLASSIC, CardOption.HEADER_SOURCE to CardHeaders.PHOTO, CardOption.BACKGROUND to "circles", CardOption.DISPLAY_FONT to "montserrat-alt", CardOption.TEXT_FONT to "montserrat", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "circle", CardOption.BLOCK_STYLE to "boxed", CardOption.SOCIALS_STYLE to "bar"),
             accent = "#4FD1C5",
             schemes = listOf(
                 CardColourScheme("forest", "#1E5B45", "#FFFFFF", "#BFD6CC", "#FFFFFF", "#173B2E", listOf("#F2B84B", "#9BE3B8", "#7FD4E8", "#F5C6A5")),
@@ -109,7 +122,7 @@ object CardDesignSpecs {
         ),
         CardDesignSpec(
             CardDesign.COLLAGE,
-            ALL_OPTIONS,
+            OWN_HEADER_OPTIONS,
             orderedKinds = PINNED_CHAT_KINDS,
             portraitSlots = 2,
             presetOrder = listOf("chat", "links", "moments"),
@@ -130,7 +143,7 @@ object CardDesignSpecs {
         ),
         CardDesignSpec(
             CardDesign.DOSSIER,
-            ALL_OPTIONS,
+            OWN_HEADER_OPTIONS,
             orderedKinds = PINNED_CHAT_KINDS,
             portraitSlots = 1,
             presetOrder = listOf("chat", "moments", "links"),
@@ -153,7 +166,7 @@ object CardDesignSpecs {
             ALL_OPTIONS,
             portraitSlots = 1,
             presetOrder = listOf("links", "moments", "chat"),
-            defaults = mapOf(CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to "montserrat", CardOption.TEXT_FONT to "montserrat", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "circle", CardOption.SOCIALS_STYLE to "glyphs", CardOption.BLOCK_STYLE to "boxed"),
+            defaults = mapOf(CardOption.HEADER_LAYOUT to CardHeaders.CLASSIC, CardOption.HEADER_SOURCE to CardHeaders.PHOTO, CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to "montserrat", CardOption.TEXT_FONT to "montserrat", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "circle", CardOption.SOCIALS_STYLE to "glyphs", CardOption.BLOCK_STYLE to "boxed"),
             accent = "#1A66D6",
             presetAccents = listOf("#2E6FB5", "#5A4FB5", "#1F7A70", "#C23B2A"),
             schemes = listOf(
@@ -177,7 +190,7 @@ object CardDesignSpecs {
         override ?: of(design)?.defaults?.get(option)
 
     /** [design]'s own scheme on [ground], or null for the preset's colours or a ground the design doesn't offer. */
-    fun schemeFor(design: String, ground: String?): CardColourScheme? =
+    private fun schemeFor(design: String, ground: String?): CardColourScheme? =
         of(design)?.schemes?.firstOrNull { it.ground.equals(ground, ignoreCase = true) }
 
     /** The accents on offer under [ground]; with no scheme picked, the preset's own accents, else the design's first scheme's. */
@@ -195,10 +208,26 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
     fun has(option: CardOption) = option in spec.options
     val shape = portraits?.firstOrNull()?.shape?.takeIf { has(CardOption.PORTRAIT_SHAPE) }
     val size = portraits?.firstOrNull()?.size?.takeIf { has(CardOption.PORTRAIT_SIZE) }
-    // Colours only travel as one of this design's schemes, so another design's ink can never land on a ground it wasn't checked against.
-    val scheme = CardDesignSpecs.schemeByGround(palette?.ground)?.takeIf { has(CardOption.COLOURS) && it in spec.schemes }
-    val colours = scheme?.applyTo(null)
+    // A scheme only travels as one of this design's, so another design's ink never lands on a ground it wasn't checked against.
+    val colours = palette?.takeIf { has(CardOption.COLOURS) }?.let { p ->
+        p.scheme()?.takeIf { it in spec.schemes }?.applyTo(null)
+            ?: p.customColours()?.takeIf { design != CardDesign.POSTER || posterTakes(it.ground!!) }
+                ?.takeUnless { it.agreesWith(CardDesign.presetColours(design), withMuted = false) }
+    }
+    val ink = Color(colours?.ink?.let { hexToArgb(it) } ?: CardDesign.inkArgb(design))
+    val chosen = background?.takeIf { has(CardOption.BACKGROUND) && it in CardBackgrounds.variantsFor(design) }
     val accent = palette?.accent?.takeIf { has(CardOption.ACCENT) }
+    val shownAccent = (accent ?: spec.accent.takeIf { it.isNotEmpty() })?.let { Color(hexToArgb(it)) }
+    // The web keeps ink and accent as set over a gradient, so whatever the last edit was, they're kept readable here.
+    val kept = chosen?.let { kind ->
+        val set = backdrop?.forKind(kind)
+        when (kind) {
+            CardBackgrounds.GRADIENT -> set?.readableWith(ink, shownAccent)?.let { kind to it }
+            // Without a wallpaper this app ships, the web draws the preset, so the editor shows it too.
+            CardBackgrounds.WALLPAPER -> set?.let { kind to it }
+            else -> kind to set
+        }
+    }
     return CardOverrides(
         palette = (colours ?: CardPalette()).copy(accent = accent).takeUnless { it == CardPalette() },
         type = CardTypeface(
@@ -211,7 +240,14 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
             ?.map { if (has(CardOption.BLOCK_STYLE)) it else it.copy(presentation = null) },
         socials = socials?.takeIf { has(CardOption.SOCIALS_STYLE) },
         fields = fields,
-        background = background?.takeIf { has(CardOption.BACKGROUND) && it in CardBackgrounds.variantsFor(design) },
+        background = kept?.first,
+        backdrop = kept?.second,
+        buttons = CardButtons(
+            fill = buttons?.fill?.takeIf { has(CardOption.BUTTON_FILL) },
+            corners = buttons?.corners?.takeIf { has(CardOption.BUTTON_CORNERS) },
+            shadow = buttons?.shadow?.takeIf { has(CardOption.BUTTON_SHADOW) },
+        ).orNull(),
+        header = header?.takeIf { has(CardOption.HEADER_LAYOUT) },
     )
 }
 

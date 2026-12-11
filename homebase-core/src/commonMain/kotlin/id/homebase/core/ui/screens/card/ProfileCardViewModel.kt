@@ -90,6 +90,7 @@ data class ProfileCardUiState(
     val hasLocalPublicDesign: Boolean = false,
     val isCardBusy: Boolean = false,
     val attributes: List<ProfileAttribute> = emptyList(),
+    val headerImage: HomebaseImageData? = null,
     val circles: List<CardCircle> = emptyList(),
     val isContentBusy: Boolean = false,
     val isDeletingCircle: Boolean = false,
@@ -361,14 +362,22 @@ class ProfileCardViewModel(
     }
 
     fun onDesignSelected(design: String) {
-        if (design == _uiState.value.design) return
-        _uiState.update {
-            val edited = it.overrides
-            it.copy(
-                previewDesign = design,
-                previewOverrides = if (edited.isEmpty() && it.previewOverrides == null) null else edited.switchedTo(design),
-            )
-        }
+        val state = _uiState.value
+        if (design == state.design) return
+        switchDesign(design, if (state.overrides.isEmpty() && state.previewOverrides == null) null else state.overrides.switchedTo(design))
+    }
+
+    internal fun onThemeSelected(theme: CardTheme) {
+        val state = _uiState.value
+        if (theme.design == state.design) return editOverrides { it.withTheme(theme) }
+        if (state.isSavingDesign) return
+        switchDesign(theme.design, state.overrides.withTheme(theme))
+    }
+
+    fun onShuffle() = editOverrides { it.shuffled(_uiState.value.design) }
+
+    private fun switchDesign(design: String, overrides: CardOverrides?) {
+        _uiState.update { it.copy(previewDesign = design, previewOverrides = overrides) }
         designSwitchJob?.cancel()
         designSwitchJob = viewModelScope.launch {
             coverOutgoingDesign()
@@ -378,7 +387,11 @@ class ProfileCardViewModel(
 
     fun onOptionSelected(option: CardOption, value: String?) = editOverrides { it.with(option, value, CardDesignSpecs.of(_uiState.value.design)?.presetOrder ?: CardDesignSpecs.ORDERED_KINDS, _uiState.value.design) }
 
+    fun onBackdropSelected(kind: String, backdrop: CardBackdrop) = editOverrides { it.withBackdrop(kind, backdrop) }
+
     internal fun onStyleSelected(style: ResolvedCardStyle) = editOverrides { it.withStyle(style, _uiState.value.design) }
+
+    fun onCustomColours(colours: CardPalette) = editOverrides { it.withCustomColours(colours, _uiState.value.design) }
 
     fun onBlockOrderChanged(kinds: List<String>?) = editOverrides { it.withBlockOrder(kinds) }
 
@@ -1043,6 +1056,7 @@ class ProfileCardViewModel(
                 savedDesign = saved,
                 hasLocalPublicDesign = storedDesign != null || pending != null,
                 attributes = attributes,
+                headerImage = defaults.header,
                 circles = circles,
                 cards = cards,
                 selectedAudience = selected ?: CardAudience.Public,
