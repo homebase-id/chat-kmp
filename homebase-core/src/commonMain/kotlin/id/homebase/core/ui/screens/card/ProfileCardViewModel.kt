@@ -380,6 +380,8 @@ class ProfileCardViewModel(
 
     internal fun onStyleSelected(style: ResolvedCardStyle) = editOverrides { it.withStyle(style, _uiState.value.design) }
 
+    fun onCustomColours(colours: CardPalette) = editOverrides { it.withCustomColours(colours, _uiState.value.design) }
+
     fun onBlockOrderChanged(kinds: List<String>?) = editOverrides { it.withBlockOrder(kinds) }
 
     private fun editOverrides(edit: (CardOverrides) -> CardOverrides) {

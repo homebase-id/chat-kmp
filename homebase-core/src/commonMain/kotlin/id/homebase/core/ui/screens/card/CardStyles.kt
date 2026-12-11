@@ -12,6 +12,7 @@ internal data class ResolvedCardStyle(
     val portrait: String? = null,
     val socials: String? = null,
     val blocks: String? = null,
+    val preset: CardPalette? = null,
 ) {
     val isDefault: Boolean get() = id == DEFAULT_STYLE_ID
 }
@@ -24,7 +25,8 @@ internal fun cardStylesFor(design: String): List<ResolvedCardStyle> =
 
 internal fun cardStylesFor(spec: CardDesignSpec): List<ResolvedCardStyle> {
     if (CardOption.COLOURS !in spec.options) return emptyList()
-    val default = ResolvedCardStyle(DEFAULT_STYLE_ID, argbToHex(CardDesign.baseArgb(spec.design)), argbToHex(CardDesign.inkArgb(spec.design)), accent = null)
+    val preset = CardDesign.presetColours(spec.design)
+    val default = ResolvedCardStyle(DEFAULT_STYLE_ID, preset.ground!!, preset.ink!!, accent = null, preset = preset)
     return listOf(default) + spec.schemes.map { scheme ->
         ResolvedCardStyle(scheme.id, scheme.ground, scheme.ink, scheme.accents.firstOrNull()?.takeIf { CardOption.ACCENT in spec.options })
     }
@@ -39,20 +41,26 @@ internal fun CardOverrides.withStyle(style: ResolvedCardStyle, design: String): 
 // A scheme with no accent picked is still that preset: audience templates and cards saved from them carry none.
 internal fun ResolvedCardStyle.matches(overrides: CardOverrides): Boolean {
     val accent = overrides.valueOf(CardOption.ACCENT)
-    if (isDefault) return accent == null && overrides.valueOf(CardOption.COLOURS).let { it == null || it.equals(ground, ignoreCase = true) }
-    return overrides.valueOf(CardOption.COLOURS).equals(ground, ignoreCase = true) &&
-        (accent == null || accent.equals(this.accent, ignoreCase = true))
+    val palette = overrides.palette ?: CardPalette()
+    if (preset != null) {
+        return accent == null && palette.agreesWith(preset, withMuted = false)
+    }
+    return palette.scheme()?.ground.equals(ground, ignoreCase = true) && (accent == null || accent.equals(this.accent, ignoreCase = true))
 }
 
 /** The card's own colours as a tile, when a colour or accent is set but no style in [styles] matches them, so the row shows why none is chosen. */
 internal fun customStyle(styles: List<ResolvedCardStyle>, overrides: CardOverrides, design: String): ResolvedCardStyle? {
-    val ground = overrides.valueOf(CardOption.COLOURS)
-    if (ground == null && overrides.valueOf(CardOption.ACCENT) == null) return null
+    if (overrides.valueOf(CardOption.COLOURS) == null && overrides.valueOf(CardOption.ACCENT) == null) return null
     if (styles.any { it.matches(overrides) }) return null
+    return customTile(overrides, design)
+}
+
+internal fun customTile(overrides: CardOverrides, design: String): ResolvedCardStyle {
+    val colours = overrides.pickedColours(design)
     return ResolvedCardStyle(
         id = CUSTOM_STYLE_ID,
-        ground = ground ?: argbToHex(CardDesign.baseArgb(design)),
-        ink = overrides.palette?.ink ?: argbToHex(CardDesign.inkArgb(design)),
+        ground = colours.ground!!,
+        ink = colours.ink!!,
         accent = overrides.valueOf(CardOption.ACCENT),
         portrait = overrides.valueOf(CardOption.PORTRAIT_SHAPE),
         socials = overrides.valueOf(CardOption.SOCIALS_STYLE),

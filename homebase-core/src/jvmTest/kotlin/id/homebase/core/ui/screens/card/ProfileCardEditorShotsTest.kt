@@ -133,6 +133,17 @@ class ProfileCardEditorShotsTest {
         previewOverrides = CardOverrides().with(CardOption.COLOURS, "#F4F1EA"),
     )
 
+    private val ownColours = base.copy(
+        previewDesign = CardDesign.BOARD,
+        previewOverrides = CardOverrides(palette = CardPalette(ground = "#F5E6C8", ink = "#B8A07A", surface = "#3A2E1F", surfaceInk = "#F5E6C8")),
+    )
+
+    private val pickingColours: ComposeUiTest.() -> Unit = {
+        tool("Ready-made styles")(this)
+        onNodeWithContentDescription("Pick your own colours").performSemanticsAction(SemanticsActions.OnClick)
+        mainClock.advanceTimeBy(SETTLE_MS)
+    }
+
     private fun tool(description: String): ComposeUiTest.() -> Unit = {
         // The semantic click reaches a tool scrolled out of view and leaves no hover highlight behind.
         onNodeWithContentDescription(description).performSemanticsAction(SemanticsActions.OnClick)
@@ -179,6 +190,10 @@ class ProfileCardEditorShotsTest {
         Shot("40-redmi-collage-colours", collageSchemed, widthDp = REDMI_W, heightDp = REDMI_H),
         Shot("41-redmi-dossier-colours", dossierSchemed, widthDp = REDMI_W, heightDp = REDMI_H),
         Shot("42-redmi-poster-colours", base.copy(previewDesign = CardDesign.POSTER), widthDp = REDMI_W, heightDp = REDMI_H),
+        Shot("43-desktop-own-colours", ownColours, widthDp = 1280, heightDp = 820, act = pickingColours),
+        Shot("44-tablet-own-colours", ownColours, widthDp = 820, heightDp = 1180, act = pickingColours),
+        Shot("45-desktop-own-colours-closed", ownColours, widthDp = 1280, heightDp = 820, act = tool("Ready-made styles")),
+        Shot("46-redmi-own-colours", ownColours, widthDp = REDMI_W, heightDp = REDMI_H, act = pickingColours),
     )
 
     private class ViewerShot(
@@ -643,8 +658,8 @@ class ProfileCardEditorShotsTest {
         }
     }
 
-    private fun editorPanel(state: ProfileCardUiState, mode: EditorMode, onStyle: (ResolvedCardStyle) -> Unit = {}, check: ComposeUiTest.() -> Unit) {
-        runDesktopComposeUiTest(width = (PHONE_W * SCALE).toInt(), height = (PHONE_H * SCALE).toInt()) {
+    private fun editorPanel(state: ProfileCardUiState, mode: EditorMode, onStyle: (ResolvedCardStyle) -> Unit = {}, widthDp: Int = PHONE_W, heightDp: Int = PHONE_H, check: ComposeUiTest.() -> Unit) {
+        runDesktopComposeUiTest(width = (widthDp * SCALE).toInt(), height = (heightDp * SCALE).toInt()) {
             setContent {
                 CompositionLocalProvider(LocalDensity provides Density(SCALE, 1f)) {
                     HomebaseTheme(darkTheme = false, updatesSystemChrome = false) {
@@ -700,6 +715,21 @@ class ProfileCardEditorShotsTest {
             onNodeWithContentDescription("Ready-made styles").performClick()
             waitForIdle()
             onAllNodesWithText("Board").assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun onAWideWindowYourColoursOpenInThePanelBesideTheCard() {
+        editorPanel(ownColours, EditorMode.Design, widthDp = 1280, heightDp = 820) {
+            onNodeWithContentDescription("Ready-made styles").performClick()
+            onNodeWithContentDescription("Pick your own colours").performClick()
+            waitForIdle()
+            onNodeWithText("Your colours").assertExists()
+            onNodeWithText("Ocean").assertDoesNotExist()
+            onNodeWithText("Done").performClick()
+            waitForIdle()
+            onNodeWithText("Your colours").assertDoesNotExist()
+            onNodeWithText("Ocean").assertExists()
         }
     }
 

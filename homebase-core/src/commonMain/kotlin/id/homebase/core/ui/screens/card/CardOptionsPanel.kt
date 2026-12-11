@@ -152,7 +152,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.backhandler.BackHandler
 import id.homebase.core.widget.MorphShape
+import id.homebase.core.widget.adaptiveSheetIsWide
 import id.homebase.core.widget.connectedButtonShapes
 import id.homebase.resources.MR
 import id.homebase.resources.card_font_archivo_black
@@ -249,8 +252,10 @@ internal fun CardOptionsPanel(
     styles: List<ResolvedCardStyle>,
     custom: ResolvedCardStyle?,
     onStyle: (ResolvedCardStyle) -> Unit,
+    onCustomColours: (CardPalette) -> Unit,
     onSelect: (String) -> Unit,
     designsEnabled: Boolean,
+    height: Dp,
     modifier: Modifier = Modifier,
 ) {
     val spec = CardDesignSpecs.of(design)
@@ -265,10 +270,19 @@ internal fun CardOptionsPanel(
         listOf(DESIGN_TOOL) + listOfNotNull(PALETTE_TOOL.takeIf { palette }) + groups.map { group -> group.first().let { PanelTool(it.name, optionIcon(it), toolLabel(it), optionLabel(it), group) } }
     }
     var picked by rememberSaveable(design) { mutableStateOf(tools.firstOrNull()?.key.orEmpty()) }
+    var pickingColours by rememberSaveable(design) { mutableStateOf(false) }
+    // Wider than a phone, a dialog would cover the card being coloured.
+    val pickInPanel = adaptiveSheetIsWide()
+    if (pickingColours && !pickInPanel) CardColourSheet(design, overrides, enabled, onCustomColours, onDismiss = { pickingColours = false })
     val current = tools.firstOrNull { it.key == picked } ?: tools.firstOrNull() ?: return
+    if (pickingColours && pickInPanel) {
+        @OptIn(ExperimentalComposeUiApi::class) @Suppress("DEPRECATION") BackHandler { pickingColours = false }
+        CardColourPicker(design, overrides, enabled, onCustomColours, modifier.padding(horizontal = 24.dp), onDone = { pickingColours = false })
+        return
+    }
     val motion = MaterialTheme.motionScheme
     val chipHeight = CHIP_HEIGHT * LocalDensity.current.fontScale.coerceIn(1f, LARGE_TEXT_SCALE)
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
+    Column(modifier = modifier.height(height), verticalArrangement = Arrangement.spacedBy(gap)) {
         AnimatedContent(
             targetState = current.key,
             transitionSpec = {
@@ -282,7 +296,7 @@ internal fun CardOptionsPanel(
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
                 if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, modifier = Modifier.fillMaxSize())
-                else if (group.isEmpty()) CardStyleRow(styles, overrides, design, enabled, onStyle, custom = custom)
+                else if (group.isEmpty()) CardStyleRow(styles, overrides, design, enabled, onStyle, custom = custom, onCustom = { pickingColours = true })
                 else Column(verticalArrangement = Arrangement.spacedBy(PHOTO_ROWS_GAP)) {
                     for (option in group) OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder)
                 }
@@ -313,7 +327,7 @@ private fun OptionControl(
         // Colours are the Palette tab; a design without COLOURS has no such tool.
         CardOption.COLOURS -> Unit
         CardOption.BACKGROUND -> BackgroundRow(design, overrides, enabled) { onOption(option, it) }
-        CardOption.ACCENT -> SwatchRow(design, overrides.valueOf(CardOption.COLOURS), overrides.valueOf(option), enabled) { onOption(option, it) }
+        CardOption.ACCENT -> SwatchRow(design, overrides, enabled) { onOption(option, it) }
         CardOption.BLOCK_ORDER -> BlockOrderRow(overrides.blockOrder().filter { it in orderable }, enabled, chipHeight) {
             onBlockOrder(overrides.withShownBlockOrder(orderable, it).blockOrder())
         }
@@ -438,6 +452,15 @@ private fun OptionToolbar(
     }
 }
 
+// Quiet at rest and a tonal pill when picked, so the picked tool never outweighs the step's own action.
+@Composable
+internal fun quietToggleColors() = FilledTonalToggleButtonDefaults.colors(
+    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+    checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+)
+
 @Composable
 private fun ToolItem(
     icon: ImageVector,
@@ -454,13 +477,7 @@ private fun ToolItem(
             checked = selected,
             onCheckedChange = { onClick() },
             shapes = shapes,
-            // Quiet at rest and a tonal pill when picked, so the picked tool never outweighs the step's own action.
-            colors = FilledTonalToggleButtonDefaults.colors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            ),
+            colors = quietToggleColors(),
             contentPadding = PaddingValues(horizontal = padding),
             modifier = Modifier
                 .revealWhenSelected(selected)
@@ -578,15 +595,15 @@ private fun fontPreviewStyle(font: String?): TextStyle {
 }
 
 @Composable
-private fun InkDot(ink: Color, size: Dp = INK_DOT_SIZE, edge: Color = Color.Transparent) {
+internal fun InkDot(ink: Color, size: Dp = INK_DOT_SIZE, edge: Color = Color.Transparent) {
     Box(Modifier.size(size).background(ink, CircleShape).border(1.dp, edge, CircleShape))
 }
 
 @Composable
 private fun BackgroundRow(design: String, overrides: CardOverrides, enabled: Boolean, onSelect: (String?) -> Unit) {
-    val scheme = CardDesignSpecs.schemeFor(design, overrides.palette?.ground)
-    val ground = Color(scheme?.let { hexToArgb(it.ground) } ?: CardDesign.baseArgb(design))
-    val ink = Color(scheme?.let { hexToArgb(it.ink) } ?: CardDesign.inkArgb(design))
+    val colours = overrides.pickedColours(design)
+    val ground = Color(hexToArgb(colours.ground!!))
+    val ink = Color(hexToArgb(colours.ink!!))
     val selected = CardDesignSpecs.selectedValue(design, CardOption.BACKGROUND, overrides.background)
     val preset = CardBackgrounds.presetFor(design)
     ScrollableChoiceRow(modifier = Modifier.fillMaxWidth(), contentPadding = SWATCH_ROW_INSET, horizontalArrangement = Arrangement.Center) {
@@ -606,11 +623,18 @@ private fun BackgroundRow(design: String, overrides: CardOverrides, enabled: Boo
 
 // Accents are curated per ground and vanish on the app's own surface, so each is shown on the scheme it is meant for.
 @Composable
-private fun SwatchRow(design: String, colours: String?, selected: String?, enabled: Boolean, onSelect: (String?) -> Unit) {
-    val scheme = CardDesignSpecs.schemeFor(design, colours)
-    val ground = Color(scheme?.let { hexToArgb(it.ground) } ?: CardDesign.baseArgb(design))
-    val ink = Color(scheme?.let { hexToArgb(it.ink) } ?: CardDesign.inkArgb(design))
-    val accents = CardDesignSpecs.accentsFor(design, colours)
+private fun SwatchRow(design: String, overrides: CardOverrides, enabled: Boolean, onSelect: (String?) -> Unit) {
+    val colours = overrides.pickedColours(design)
+    val selected = overrides.valueOf(CardOption.ACCENT)
+    val ground = Color(hexToArgb(colours.ground!!))
+    val ink = Color(hexToArgb(colours.ink!!))
+    val custom = overrides.palette?.customColours() != null
+    val accents = remember(design, overrides.valueOf(CardOption.COLOURS), colours.ground, custom) {
+        val curated = CardDesignSpecs.accentsFor(design, overrides.valueOf(CardOption.COLOURS))
+        // Curated for a scheme's ground, so on the owner's own one each is offered at a shade that reads.
+        if (!custom) curated
+        else curated.map { accent -> nearestShade(accent) { contrastRatio(it, colours.ground) >= ACCENT_CONTRAST } ?: accent }.distinctBy { it.uppercase() }
+    }
     val preset = CardDesignSpecs.of(design)?.accent?.takeIf { it.isNotEmpty() }
     val saved = selected?.takeIf { s -> accents.none { it.equals(s, ignoreCase = true) } && !s.equals(preset, ignoreCase = true) }
     val values = listOfNotNull(preset) + listOfNotNull(saved) + accents.filterNot { it.equals(preset, ignoreCase = true) }
@@ -630,7 +654,7 @@ private fun SwatchRow(design: String, colours: String?, selected: String?, enabl
 }
 
 @Composable
-private fun Swatch(
+internal fun Swatch(
     fill: Color,
     selected: Boolean,
     enabled: Boolean,

@@ -71,7 +71,7 @@ object CardDesignSpecs {
     private val PINNED_CHAT_KINDS = listOf("links", "moments")
     private val ALL_OPTIONS = CardOption.entries.toSet()
 
-    // Poster's ground tints a photo and its paper section is set in the ground colour, so it only takes dark grounds.
+    // Poster's ground tints a photo and its paper section is set in the ground colour, so it only takes dark grounds (posterTakes).
     private val specs = listOf(
         CardDesignSpec(
             CardDesign.POSTER,
@@ -177,7 +177,7 @@ object CardDesignSpecs {
         override ?: of(design)?.defaults?.get(option)
 
     /** [design]'s own scheme on [ground], or null for the preset's colours or a ground the design doesn't offer. */
-    fun schemeFor(design: String, ground: String?): CardColourScheme? =
+    private fun schemeFor(design: String, ground: String?): CardColourScheme? =
         of(design)?.schemes?.firstOrNull { it.ground.equals(ground, ignoreCase = true) }
 
     /** The accents on offer under [ground]; with no scheme picked, the preset's own accents, else the design's first scheme's. */
@@ -195,9 +195,12 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
     fun has(option: CardOption) = option in spec.options
     val shape = portraits?.firstOrNull()?.shape?.takeIf { has(CardOption.PORTRAIT_SHAPE) }
     val size = portraits?.firstOrNull()?.size?.takeIf { has(CardOption.PORTRAIT_SIZE) }
-    // Colours only travel as one of this design's schemes, so another design's ink can never land on a ground it wasn't checked against.
-    val scheme = CardDesignSpecs.schemeByGround(palette?.ground)?.takeIf { has(CardOption.COLOURS) && it in spec.schemes }
-    val colours = scheme?.applyTo(null)
+    // A scheme only travels as one of this design's, so another design's ink never lands on a ground it wasn't checked against.
+    val colours = palette?.takeIf { has(CardOption.COLOURS) }?.let { p ->
+        p.scheme()?.takeIf { it in spec.schemes }?.applyTo(null)
+            ?: p.customColours()?.takeIf { design != CardDesign.POSTER || posterTakes(it.ground!!) }
+                ?.takeUnless { it.agreesWith(CardDesign.presetColours(design), withMuted = false) }
+    }
     val accent = palette?.accent?.takeIf { has(CardOption.ACCENT) }
     return CardOverrides(
         palette = (colours ?: CardPalette()).copy(accent = accent).takeUnless { it == CardPalette() },
