@@ -96,7 +96,6 @@ class OdinWebSocketClient(
     private val wsUpsertWorkersMutex = Mutex()
 
     private lateinit var sharedSecret: ByteArray
-    // The connection now open; each owns its notifications and answers, so a closed one's can't act on the next.
     @Volatile
     private var current: SocketConnection? = null
 
@@ -321,17 +320,18 @@ class OdinWebSocketClient(
                     return@webSocket
                 }
 
+                val socketToken = creds.clientAccessToken
                 val connection = SocketConnection(scope, sendCommand = { sendOn(this, it) }) { on, notification ->
-                    dispatchNotification(on, notification, creds.clientAccessToken)
+                    dispatchNotification(on, notification, socketToken)
                 }
                 current = connection
                 establishConnectionRequest(connection)
 
-                val handshakeTimeoutJob = scope.launch {
+                connection.launch {
                     delay(10_000L)
                     if (!connection.handshaken) {
                         Logger.w { "Handshake timeout — closing session to force reconnect" }
-                        session?.close()
+                        this@webSocket.close()
                     }
                 }
 
@@ -351,7 +351,6 @@ class OdinWebSocketClient(
                         }
                     }
                 } finally {
-                    handshakeTimeoutJob.cancel()
                     connection.close()
                     if (current === connection) current = null
                     session = null // Clear session reference
@@ -397,6 +396,9 @@ class OdinWebSocketClient(
                     eventBus.emit(BackendEvent.StunUrlsReceived(notification.stunUrls))
                 }
                 onHandshakeSuccess()
+                // On this connection, before the coordinator's syncAll: backlog that arrived while no socket was open.
+                processAllInboxes(connection)
+                connection.processEnrollments()
                 socketApps.handshaken(connection, notification, socketToken)
             }
 
@@ -652,11 +654,6 @@ class OdinWebSocketClient(
         socketApps.enrollmentsAwaiting(connection, notification)
     }
 
-    /** The socket's own app's circle enrollments, on the connection now open (see [SocketApps.processEnrollments]). */
-    suspend fun processEnrollments() {
-        current?.let { SocketApps.processEnrollments(it, null) }
-    }
-
     private suspend fun handleProcessInbox(connection: SocketConnection, notification: ClientNotificationPayload) {
         val n =
             OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(
@@ -666,7 +663,7 @@ class OdinWebSocketClient(
     }
 
     private suspend fun processInbox(connection: SocketConnection, drive: TargetDrive) =
-        connection.command("processInbox", OdinSystemSerializer.serialize(ProcessInboxPayload(targetDrive = drive, batchSize = 100)))
+        connection.send("processInbox", ProcessInboxPayload(targetDrive = drive, batchSize = 100))
 
 /**
      * Reaction add/remove notification — no-op for every drive.
@@ -761,6 +758,8 @@ class OdinWebSocketClient(
                     val file = header.asHomebaseFile(SecureByteArray(sharedSecret))
                     worker.submit(file)
                     return
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Logger.w(e) {
                         "WSPush: pure-push path failed for drive=$driveId " +
@@ -779,6 +778,8 @@ class OdinWebSocketClient(
         }
         try {
             driveSyncManager.syncDrive(driveId)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.e("handleFileEvent() probably used invalid driveId $driveId Exception:$e")
         }
@@ -835,7 +836,6 @@ class OdinWebSocketClient(
      * Disconnect from the WebSocket
      */
     fun disconnect() {
-        // What's still batched is the closed session's: it mustn't mark this client connected.
         current?.close()
         current = null
         closed = true
@@ -877,13 +877,16 @@ class OdinWebSocketClient(
         return decryptedBytes.decodeToString()
     }
 
+    // Not the drives the server refused this socket: a command for one makes the server hang up.
+    private val activeDrives get() = drives.filter { it.alias !in excludedDriveIds }
+
     private suspend fun establishConnectionRequest(connection: SocketConnection) {
-        val activeDrives = drives.filter { it.alias !in excludedDriveIds }
+        val activeDrives = activeDrives
         if (activeDrives.isEmpty()) {
             Logger.e("No authorized drives for WebSocket subscription")
             return
         }
-        connection.command("establishConnectionRequest", OdinSystemSerializer.serialize(EstablishConnectionRequest(drives = activeDrives)))
+        connection.send("establishConnectionRequest", EstablishConnectionRequest(drives = activeDrives))
     }
 
     private suspend fun sendOn(session: DefaultClientWebSocketSession, command: WebsocketCommand) {
@@ -897,18 +900,9 @@ class OdinWebSocketClient(
         }
     }
 
-    /**
-     * Send processInbox for every subscribed drive so the server moves any
-     * queued inbox items to the drive before the next QueryBatch sync.
-     * Call this right after a successful handshake / reconnect.
-     */
-    suspend fun processAllInboxes() {
-        // Reverts block #2 of commit 18483c4e — see AuthConnectionCoordinator
-        // for the rationale. Called on every (re)connect to flush any inbox
-        // backlog accumulated while we were offline, before syncAll() runs.
-        val connection = current ?: return
-        // As establishConnectionRequest: a drive the server refused this socket would make it hang up.
-        for (drive in drives.filter { it.alias !in excludedDriveIds }) processInbox(connection, drive)
+    // The push path bypasses QueryBatch, so the server's auto-process on it never fires for an offline backlog.
+    private suspend fun processAllInboxes(connection: SocketConnection) {
+        for (drive in activeDrives) processInbox(connection, drive)
     }
 
     /**

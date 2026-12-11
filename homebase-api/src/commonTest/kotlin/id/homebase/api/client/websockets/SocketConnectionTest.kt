@@ -5,7 +5,6 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.serialization.OdinSystemSerializer
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -30,7 +29,6 @@ class SocketConnectionTest {
     private var signedIn = listOf(location)
     private val apps = SocketApps({ signedIn }, "WS[test]")
 
-    private fun TestScope.connection(slowFirst: Long = 0) = connection(backgroundScope, slowFirst)
 
     // advanceUntilIdle leaves backgroundScope's work, where the connections live, alone.
     private fun TestScope.settle() {
@@ -38,7 +36,7 @@ class SocketConnectionTest {
         runCurrent()
     }
 
-    private fun connection(scope: CoroutineScope, slowFirst: Long) = SocketConnection(scope, sendCommand = { sent += it }) { on, n ->
+    private fun TestScope.connection(slowFirst: Long = 0) = SocketConnection(backgroundScope, sendCommand = { sent += it }) { on, n ->
         if (dispatched.isEmpty() && slowFirst > 0) delay(slowFirst)
         dispatched += n.notificationType
         when (n.notificationType) {
@@ -116,7 +114,7 @@ class SocketConnectionTest {
     }
 
     @Test
-    fun aHandshakeThatTakesAppTokensAddsEachSignedInAppWithItsProof() = runTest {
+    fun aHandshakeThatTakesAppTokensAddsEachSignedInApp() = runTest {
         val c = connection()
         c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
         settle()
@@ -125,8 +123,7 @@ class SocketConnectionTest {
         assertEquals("addAppTokens", add.command)
         val app = OdinSystemSerializer.deserialize<AddAppTokensRequest>(add.data).apps.single()
         assertEquals(location.clientAccessToken, app.token)
-        val proof = AesCbc.decrypt(app.sharedSecretProof.data.bytes, appSecret, app.sharedSecretProof.iv.bytes).decodeToString()
-        assertEquals("01020304-0506-0708-090a-0b0c0d0e0f10", proof)
+        assertEquals(clientAuthenticationTokenId(socketToken).toString(), AesCbc.decrypt(app.sharedSecretProof.data.bytes, appSecret, app.sharedSecretProof.iv.bytes).decodeToString())
     }
 
     @Test

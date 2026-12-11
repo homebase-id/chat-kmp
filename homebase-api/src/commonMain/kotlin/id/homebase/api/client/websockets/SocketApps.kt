@@ -5,7 +5,6 @@ import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.SharedSecretEncryptedPayload
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.crypto.uuidOfDotNetBytes
-import id.homebase.api.serialization.OdinSystemSerializer
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlin.io.encoding.Base64
@@ -58,7 +57,7 @@ internal class SocketApps(private val signedIn: suspend () -> List<ApiCredential
             Logger.w(e, tag = "WebSocket") { "$label the other apps not added: the socket carries its own app only" }
             return
         }
-        connection.command("addAppTokens", OdinSystemSerializer.serialize(AddAppTokensRequest(options)))
+        connection.send("addAppTokens", AddAppTokensRequest(options))
     }
 
     suspend fun added(connection: SocketConnection, results: List<AddedAppResult>) {
@@ -67,22 +66,12 @@ internal class SocketApps(private val signedIn: suspend () -> List<ApiCredential
         }
         val added = results.filter { it.error == null }.mapNotNull { it.appId }
         Logger.i(tag = "WebSocket") { "$label added ${added.size} of ${results.size} app(s) to the socket" }
-        added.forEach { processEnrollments(connection, it) }
+        added.forEach { connection.processEnrollments(it) }
     }
 
     /** As the apps the server names, or as the socket's own app when it names none. */
     suspend fun enrollmentsAwaiting(connection: SocketConnection, notification: ClientNotificationPayload) {
-        notification.appIds?.takeIf { it.isNotEmpty() }?.forEach { processEnrollments(connection, it) }
-            ?: processEnrollments(connection, null)
-    }
-
-    companion object {
-        /**
-         * Finish any circle enrollments queued for [appId], or for the socket's own app without one: another app's client
-         * recorded the owner's choice but could not mint grants for drives whose keys only that app holds. A no-op when
-         * empty, idempotent when repeated, and a silent no-op without the permission; the queue is durable.
-         */
-        suspend fun processEnrollments(connection: SocketConnection, appId: Uuid?) =
-            connection.command("processEnrollments", "", appId)
+        notification.appIds?.takeIf { it.isNotEmpty() }?.forEach { connection.processEnrollments(it) }
+            ?: connection.processEnrollments()
     }
 }

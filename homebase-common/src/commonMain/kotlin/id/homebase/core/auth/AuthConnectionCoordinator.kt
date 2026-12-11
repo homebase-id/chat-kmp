@@ -590,20 +590,6 @@ class AuthConnectionCoordinator(
                             // would silently skip if isRunning is still false.
                             driveSyncManager.start()
 
-                            // Reverts block #2 of commit 18483c4e. The WS push path is
-                            // engineered to bypass QueryBatch in steady state, so the
-                            // server's "auto-process inbox on QueryBatch" doesn't fire
-                            // for backlog accumulated while we were offline. Poke each
-                            // subscribed drive explicitly so syncAll() below sees the
-                            // freshly-processed items. Remove once the server-side
-                            // auto-process behaviour is fixed.
-                            wsClient?.processAllInboxes()
-
-                            // Claim any circle enrollments queued for this app while we were
-                            // away. Sent blind: the queue isn't visible from here, and the
-                            // command is a no-op when there's nothing owed.
-                            wsClient?.processEnrollments()
-
                             driveSyncManager.syncAll()
                             Logger.i(tag = "AuthLifecycle") { "AuthCC: onConnected post-sync done" }
                         } catch (e: Exception) {
