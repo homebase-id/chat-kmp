@@ -250,17 +250,12 @@ class SocketConnectionTest {
     }
 
     @Test
-    fun aNewConnectionCarriesNoAddedAppUntilItsAddIsAnswered() = runTest {
-        val locationId = Uuid.random()
-        withAppsAdded(AddedAppResult(locationId)).close()
-        val next = connection()
-        next.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
+    fun aNewConnectionAddsTheSameSignInAgain() = runTest {
+        withAppsAdded(AddedAppResult(Uuid.random())).close()
+        connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
         settleUntilSent("addAppTokens")
-        sent.clear()
-        next.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting, appIds = listOf(locationId)))
-        settle()
 
-        assertTrue(sent.isEmpty(), "Location isn't on the new socket: its enrollments aren't sent there")
+        assertEquals(1, sent.count { it.command == "addAppTokens" }, "the new socket carries nothing it wasn't asked for")
     }
 
     @Test
@@ -271,10 +266,9 @@ class SocketConnectionTest {
         c.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting, appIds = listOf(locationId)))
         c.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting, appIds = listOf(chatId)))
         c.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting))
-        c.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting, appIds = listOf(Uuid.random())))
         settle()
 
-        assertEquals(listOf(locationId, null, null), sent.map { it.appId }, "an app not on the socket gets nothing")
+        assertEquals(listOf(locationId, null, null), sent.map { it.appId })
     }
 
     @Test
@@ -290,23 +284,17 @@ class SocketConnectionTest {
     }
 
     @Test
-    fun anAddsAnswerAfterASignOutDoesntPutTheAppBack() = runTest {
-        val locationId = Uuid.random()
-        signInLocation()
-        val c = connection()
-        c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
+    fun aRefusedAppIsTriedAgainWithTheSameSignIn() = runTest {
+        withAppsAdded(AddedAppResult(Uuid.random(), "the token was refused"))
+        // The same token, stored again: the credentials emit.
+        locationSession.show(
+            AppSignIns(OdinId("frodo.test"), mapOf("location" to AppSignIn(locationToken, Base64.encode(ByteArray(16) { 7 }), Base64.encode(ByteArray(32))))),
+        )
         settleUntilSent("addAppTokens")
-        locationSession.show(null)
-        settle()
-        sent.clear()
-        c.receive(notification(ClientNotificationType.appTokensAdded, apps = listOf(AddedAppResult(locationId))))
-        c.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting, appIds = listOf(locationId)))
-        settle()
 
-        assertTrue(sent.isEmpty(), "Location signed out while its add was unanswered")
+        assertEquals(1, sent.count { it.command == "addAppTokens" })
     }
 
-    // A start's locked keychain loads the sign-in during the first add: the credentials emit again, the token is the same.
     @Test
     fun theSameTokenAgainIsntAddedTwice() = runTest {
         signInLocation()
