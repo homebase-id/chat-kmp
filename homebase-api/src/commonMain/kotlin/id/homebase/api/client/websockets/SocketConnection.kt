@@ -73,7 +73,8 @@ internal class SocketConnection(
 
     suspend fun command(command: String, data: String, appId: Uuid? = null) {
         if (!isOpen) {
-            Logger.w { "Cannot send $command: its connection is closed" }
+            // Expected on every reconnect: a closed connection's leftovers have nobody to answer.
+            Logger.d { "Cannot send $command: its connection is closed" }
             return
         }
         try {
@@ -131,7 +132,10 @@ internal suspend fun SocketConnection.handshakeAnswered(
     if (!isOpen) return
     alive()
     // The push path bypasses QueryBatch, so the server's auto-process on it never fires for an offline backlog.
-    for (drive in drives) processInbox(drive)
+    for (drive in drives) {
+        if (!isOpen) return
+        processInbox(drive)
+    }
     processEnrollments()
     if (!isOpen) return
     connected()

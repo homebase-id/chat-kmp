@@ -61,6 +61,7 @@ internal class SocketApps(private val signedIn: suspend () -> List<ApiCredential
     }
 
     suspend fun added(connection: SocketConnection, results: List<AddedAppResult>) {
+        if (!connection.isOpen) return
         results.filter { it.error != null }.forEach {
             Logger.w(tag = "WebSocket") { "$label app ${it.appId} answered with an error: ${it.error}" }
         }
@@ -69,7 +70,6 @@ internal class SocketApps(private val signedIn: suspend () -> List<ApiCredential
         added.forEach { connection.processEnrollments(it) }
     }
 
-    /** As the apps the server names, or as the socket's own app when it names none. */
     suspend fun enrollmentsAwaiting(connection: SocketConnection, notification: ClientNotificationPayload) {
         notification.appIds?.takeIf { it.isNotEmpty() }?.forEach { connection.processEnrollments(it) }
             ?: connection.processEnrollments()
