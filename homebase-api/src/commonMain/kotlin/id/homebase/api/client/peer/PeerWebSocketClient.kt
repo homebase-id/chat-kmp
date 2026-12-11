@@ -1,8 +1,7 @@
 package id.homebase.api.client.peer
 
-import id.homebase.api.client.CryptoHelper
-
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.SharedSecretEncryptedPayload
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.createPlatformHttpClient

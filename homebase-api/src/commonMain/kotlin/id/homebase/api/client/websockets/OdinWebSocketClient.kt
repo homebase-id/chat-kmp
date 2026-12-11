@@ -51,8 +51,7 @@ class OdinWebSocketClient(
     private val eventBus: EventBus,
     private val databaseManager: DatabaseManager,
     private val drives: List<TargetDrive>,
-    // On a server that takes them, the other apps' sign-ins this socket carries, read at each handshake. With no
-    // drives: their events would only be the socket's own app's again, and one they can't read refuses the app.
+    // Without drives: one the app's token can't read would refuse the whole app.
     private val addedApps: suspend () -> List<ApiCredentials> = { emptyList() },
     private val onConnected: () -> Unit = {},
     private val onDisconnected: () -> Unit = {},
@@ -98,12 +97,12 @@ class OdinWebSocketClient(
     private val wsUpsertWorkersMutex = Mutex()
 
     private lateinit var sharedSecret: ByteArray
-    private lateinit var socketToken: String
+    @Volatile
+    private var socketToken = ""
     // One per connection: a reconnect mustn't get the previous one's AddAppTokens.
     @Volatile
     private var addAppsJob: Job? = null
-    // Frames are dispatched after a 200 ms batch: one from an earlier connection mustn't answer on this one.
-    // Advanced by connect and disconnect, from different threads.
+    // Frames wait in a 200 ms batch: one from a closed connection mustn't act on the next.
     private val connection = atomic(0L)
 
 
@@ -257,7 +256,7 @@ class OdinWebSocketClient(
         val identity = creds.domain
         sharedSecret = creds.sharedSecret.unsafeBytes
         socketToken = creds.clientAccessToken
-        connection.incrementAndGet()
+        val thisConnection = connection.incrementAndGet()
         addAppsJob?.cancel()
 
         // Per-drive WS upsert workers materialise lazily in
@@ -361,7 +360,7 @@ class OdinWebSocketClient(
                 try {
                     for (frame in incoming) {
                         when (frame) {
-                            is Frame.Text -> handleTextFrame(frame)
+                            is Frame.Text -> handleTextFrame(frame, thisConnection)
                             is Frame.Close -> {
                                 Logger.i { "WebSocket closed by server" }
                                 break
@@ -388,14 +387,14 @@ class OdinWebSocketClient(
         return true
     }
 
-    private suspend fun handleTextFrame(frame: Frame.Text) {
+    private suspend fun handleTextFrame(frame: Frame.Text, readOn: Long) {
         try {
             val text = frame.readText()
 
             val envelope = OdinSystemSerializer.deserialize<WebSocketClientNotificationPayload>(text)
             val notification: ClientNotificationPayload? = OdinSystemSerializer
                 .deserialize<ClientNotificationPayload>(decryptData(envelope))
-                ?.copy(appIds = envelope.appIds, connection = connection.value)
+                ?.copy(appIds = envelope.appIds, connection = readOn)
 
             if (notification == null) {
                 Logger.e { "Received null WebSocket notification payload, ignoring" }
@@ -404,6 +403,8 @@ class OdinWebSocketClient(
 
             handleNotification(notification)
 
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.e(e) { "Error handling WebSocket message" }
         }
