@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.card
 
+import androidx.compose.ui.graphics.luminance
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -255,5 +256,56 @@ class CardOverridesTest {
         val reset = custom.with(CardOption.BLOCK_STYLE, "row", listOf("links", "moments", "chat"))
             .with(CardOption.BLOCK_STYLE, null, listOf("links", "moments", "chat"))
         assertEquals(listOf("chat", "moments", "links"), reset.blockOrder())
+    }
+
+    private fun parse(json: String) = CardOverrides.fromJson(cardJson.parseToJsonElement(json).jsonObject)
+
+    @Test
+    fun aBackdropRoundTripsAndOnlyValidFieldsAreRead() {
+        val gradient = CardOverrides(background = "gradient", backdrop = CardBackdrop(from = "#112233", to = "#445566", direction = "glow"))
+        val json = cardJson.encodeToString(CardOverrides.serializer(), gradient)
+        assertEquals("""{"background":"gradient","backdrop":{"from":"#112233","to":"#445566","direction":"glow"}}""", json)
+        assertEquals(gradient, parse(json))
+        assertEquals(
+            CardOverrides(background = "photo", backdrop = CardBackdrop(dim = "strong")),
+            parse("""{"background":"photo","backdrop":{"from":"red","source":"banner","dim":"strong"}}"""),
+        )
+        // A newer kind, or the object an even newer format might send, keeps the preset as today's apps do.
+        assertEquals(CardOverrides.EMPTY, parse("""{"background":"video","backdrop":"x"}"""))
+        assertEquals(CardOverrides.EMPTY, parse("""{"background":{"kind":"gradient"}}"""))
+    }
+
+    @Test
+    fun pruningKeepsOnlyTheActiveBackdropAndPosterTakesNone() {
+        val both = CardBackdrop(from = "#112233", to = "#445566", direction = "across", source = "header", dim = "light")
+        assertEquals(CardBackdrop(source = "header", dim = "light"), CardOverrides(background = "photo", backdrop = both).prunedFor("links").backdrop)
+        assertEquals(CardBackdrop(from = "#112233", to = "#445566", direction = "across"), CardOverrides(background = "gradient", backdrop = both).prunedFor("board").backdrop)
+        assertEquals(CardOverrides(background = "dots"), CardOverrides(background = "dots", backdrop = both).prunedFor("links"))
+        val bold = CardOverrides(background = "dots", backdrop = CardBackdrop(strength = "bold"))
+        assertEquals(bold, bold.prunedFor("links"))
+        assertEquals(CardOverrides(background = "none"), bold.copy(background = "none").prunedFor("links"))
+        assertEquals(CardOverrides.EMPTY, CardOverrides(background = "gradient", backdrop = CardBackdrop(from = "#112233")).prunedFor("links"))
+        assertEquals(CardOverrides.EMPTY, CardOverrides(background = "photo", backdrop = both).prunedFor(CardDesign.POSTER))
+        assertEquals(CardOverrides(background = "photo"), CardOverrides(background = "photo").prunedFor("dossier"))
+    }
+
+    @Test
+    fun theEditorOnlyOffersGradientsTheInkReadsOn() {
+        assertTrue(gradientsReadableWith(androidx.compose.ui.graphics.Color.White).isNotEmpty())
+        assertTrue(gradientsReadableWith(androidx.compose.ui.graphics.Color(0xFF1B1F24)).isNotEmpty())
+        assertTrue(gradientsReadableWith(androidx.compose.ui.graphics.Color(0xFF808080)).isEmpty())
+    }
+
+    @Test
+    fun aGradientTheInkNoLongerReadsOnIsSwappedForOneItDoes() {
+        val pale = CardOverrides(background = "gradient", backdrop = CardBackdrop(from = "#FBD3C4", to = "#F6B6CF", direction = "glow"))
+        assertEquals(pale.backdrop, pale.prunedFor(CardDesign.LINKS).backdrop)
+        val (dark, accent) = CardDesignSpecs.of(CardDesign.LINKS)!!.schemes.flatMap { s -> s.accents.map { s to it } }.first { (s, a) ->
+            val ink = androidx.compose.ui.graphics.Color(hexToArgb(s.ink))
+            ink.luminance() > 0.5f && gradientsReadableWith(ink, androidx.compose.ui.graphics.Color(hexToArgb(a))).isNotEmpty()
+        }
+        val swapped = pale.with(CardOption.COLOURS, dark.ground).with(CardOption.ACCENT, accent).prunedFor(CardDesign.LINKS).backdrop!!
+        assertTrue(swapped.from != "#FBD3C4" && swapped.direction == "glow")
+        assertTrue(gradientsReadableWith(androidx.compose.ui.graphics.Color.White, androidx.compose.ui.graphics.Color(0xFF2E6FB5)).isEmpty())
     }
 }

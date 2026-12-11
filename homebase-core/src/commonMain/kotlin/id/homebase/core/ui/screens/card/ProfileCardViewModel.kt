@@ -90,6 +90,7 @@ data class ProfileCardUiState(
     val hasLocalPublicDesign: Boolean = false,
     val isCardBusy: Boolean = false,
     val attributes: List<ProfileAttribute> = emptyList(),
+    val headerImage: HomebaseImageData? = null,
     val circles: List<CardCircle> = emptyList(),
     val isContentBusy: Boolean = false,
     val isDeletingCircle: Boolean = false,
@@ -377,6 +378,8 @@ class ProfileCardViewModel(
     }
 
     fun onOptionSelected(option: CardOption, value: String?) = editOverrides { it.with(option, value, CardDesignSpecs.of(_uiState.value.design)?.presetOrder ?: CardDesignSpecs.ORDERED_KINDS, _uiState.value.design) }
+
+    fun onBackdropSelected(kind: String, backdrop: CardBackdrop) = editOverrides { it.withBackdrop(kind, backdrop) }
 
     internal fun onStyleSelected(style: ResolvedCardStyle) = editOverrides { it.withStyle(style, _uiState.value.design) }
 
@@ -1043,6 +1046,7 @@ class ProfileCardViewModel(
                 savedDesign = saved,
                 hasLocalPublicDesign = storedDesign != null || pending != null,
                 attributes = attributes,
+                headerImage = defaults.header,
                 circles = circles,
                 cards = cards,
                 selectedAudience = selected ?: CardAudience.Public,

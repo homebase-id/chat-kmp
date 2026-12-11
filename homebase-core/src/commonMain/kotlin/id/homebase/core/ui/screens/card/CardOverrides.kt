@@ -23,6 +23,7 @@ data class CardOverrides(
     val socials: String? = null,
     val fields: CardFields? = null,
     val background: String? = null,
+    val backdrop: CardBackdrop? = null,
 ) {
     fun isEmpty(): Boolean = this == EMPTY
 
@@ -62,6 +63,15 @@ data class CardOverrides(
                 socials = json.strictString("socials"),
                 fields = json.field("fields") { o -> CardFields(order = o.texts("order"), hidden = o.texts("hidden"), hiddenSections = o.texts("hiddenSections")) },
                 background = CardBackgrounds.known(json.strictString("background")),
+                backdrop = json.field("backdrop") { o ->
+                    CardBackdrop(
+                        strength = o.strictString("strength")?.takeIf { it in CardBackgrounds.STRENGTHS },
+                        from = o.colour("from"), to = o.colour("to"),
+                        direction = o.strictString("direction")?.takeIf { it in CardBackgrounds.DIRECTIONS },
+                        source = o.strictString("source")?.takeIf { it in CardBackgrounds.SOURCES },
+                        dim = o.strictString("dim")?.takeIf { it in CardBackgrounds.DIMS },
+                    )
+                }?.takeUnless { it == CardBackdrop() },
             )
 
         // The web's colour(): anything but #RRGGBB is dropped, and the app's hexToArgb would throw on it.
@@ -123,3 +133,22 @@ data class CardBlock(val kind: String, val presentation: String? = null)
 
 @Serializable
 data class CardFields(val order: List<String>? = null, val hidden: List<String>? = null, val hiddenSections: List<String>? = null)
+
+/** How a pattern, "gradient" or "photo" [CardOverrides.background] is drawn; see odin-js `cards/overrides.ts` for the format. */
+@Serializable
+data class CardBackdrop(
+    val strength: String? = null,
+    val from: String? = null,
+    val to: String? = null,
+    val direction: String? = null,
+    val source: String? = null,
+    val dim: String? = null,
+) {
+    /** Only the fields [kind] reads, so the wire never carries another kind's leftovers. */
+    fun forKind(kind: String): CardBackdrop? = when (kind) {
+        CardBackgrounds.GRADIENT -> CardBackdrop(from = from, to = to, direction = direction).takeIf { from != null && to != null }
+        CardBackgrounds.PHOTO -> CardBackdrop(source = source, dim = dim).takeUnless { it == CardBackdrop() }
+        CardBackgrounds.NONE -> null
+        else -> CardBackdrop(strength = strength).takeUnless { it == CardBackdrop() }
+    }
+}
