@@ -50,8 +50,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Download
@@ -67,8 +65,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.graphics.vector.ImageVector
 import org.jetbrains.compose.resources.StringResource
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -116,7 +112,6 @@ import id.homebase.api.image.SendQuality
 import id.homebase.core.settings.label
 import id.homebase.resources.MR
 import id.homebase.resources.cd_media_quality_choice
-import id.homebase.resources.chat_moment_toggle
 import id.homebase.resources.cd_file_attachment
 import id.homebase.resources.cd_gallery_thumbnail
 import id.homebase.resources.cd_image_attachment
@@ -220,9 +215,6 @@ fun MediaAttachmentEditor(
      */
     sendQuality: SendQuality = SendQuality.Standard,
     onSetSendQuality: ((SendQuality) -> Unit)? = null,
-    // Null hides the Moment chip.
-    momentChecked: Boolean? = null,
-    onMomentToggle: () -> Unit = {},
     // False while a send runs: the set, its quality and its options can't change under it.
     editingEnabled: Boolean = true,
     onDismiss: (() -> Unit)? = null,
@@ -831,7 +823,6 @@ fun MediaAttachmentEditor(
                     )
                 }
             }
-            if (momentChecked != null) MomentChip(checked = momentChecked, enabled = editingEnabled, onToggle = onMomentToggle)
         }
         }
         } // end AnimatedVisibility (tool row)
@@ -909,26 +900,6 @@ private fun MediaQualityChoice(
             }
         }
     }
-}
-
-@Composable
-private fun MomentChip(checked: Boolean, enabled: Boolean, onToggle: () -> Unit) {
-    FilterChip(
-        selected = checked,
-        onClick = onToggle,
-        enabled = enabled,
-        label = { Text(stringResource(MR.string.chat_moment_toggle)) },
-        leadingIcon = {
-            Icon(
-                imageVector = if (checked) Icons.Filled.AutoAwesome else Icons.Outlined.AutoAwesome,
-                contentDescription = null,
-                modifier = Modifier.size(FilterChipDefaults.IconSize),
-            )
-        },
-        modifier = Modifier
-            .heightIn(min = SEND_OPTION_HEIGHT)
-            .testTag("momentToggle"),
-    )
 }
 
 internal val MediaQuality.icon: ImageVector

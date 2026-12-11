@@ -772,7 +772,10 @@
     <string name="chat_moment_already">That's already a moment in this chat</string>
     <string name="chat_error_moment_mark">Couldn't mark this as a moment: %1$s</string>
     <string name="chat_error_moment_remove">Couldn't remove this from moments: %1$s</string>
-    <string name="chat_moment_toggle">Moment</string>
+    <string name="chat_moment_toggle">Share as moment</string>
+    <string name="chat_moment_toggle_hint">Goes to this chat's Moments instead of a message</string>
+    <string name="chat_moment_destination">Moment for %1$s</string>
+    <string name="chat_moment_caption_hint">Describe this moment</string>
     <string name="chat_moment_shared">Shared as a moment</string>
     <string name="chat_error_moment_share">Couldn't share this as a moment: %1$s</string>
     <string name="chat_error_moment_share_partial">The photos already in this chat were marked as moments, but the rest couldn't be shared: %1$s</string>
