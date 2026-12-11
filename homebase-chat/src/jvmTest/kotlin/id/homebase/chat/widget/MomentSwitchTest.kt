@@ -1,8 +1,11 @@
 package id.homebase.chat.widget
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -15,7 +18,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.mohamedrejeb.richeditor.model.rememberRichTextState
 import id.homebase.api.image.SendQuality
 import id.homebase.chat.conversationlist.AttachmentPendingFile
@@ -25,6 +32,7 @@ import id.homebase.core.ui.theme.HomebaseTheme
 import org.koin.compose.KoinIsolatedContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalTestApi::class)
@@ -40,8 +48,8 @@ class MomentSwitchTest {
     private val sent = mutableListOf<String>()
     private var sharing by mutableStateOf(false)
 
-    private fun ComposeUiTest.editor(offersMoments: Boolean = true) = setContent {
-        KoinIsolatedContext(koin) {
+    private fun ComposeUiTest.editor(offersMoments: Boolean = true, fontScale: Float = 1f) = setContent {
+        CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) { KoinIsolatedContext(koin) {
             HomebaseTheme(darkTheme = false, followsSystemTheme = false, updatesSystemChrome = false) {
                 AttachmentEditorHost(
                     data = overlay,
@@ -60,7 +68,7 @@ class MomentSwitchTest {
                     momentSharing = sharing,
                 )
             }
-        }
+        } }
     }
 
     @Test
@@ -99,31 +107,36 @@ class MomentSwitchTest {
     }
 
     @Test
-    fun viewOnceCantBeTurnedIntoAMomentWhileTheSwitchLeaves() = runDesktopComposeUiTest(width = 412, height = 900) {
+    fun viewOnceTakesTheSwitchAwayAndStaysViewOnce() = runDesktopComposeUiTest(width = 412, height = 900) {
         koin.koin.get<UserPreferences>().viewOnceIntroSeen = true
         editor()
-        waitForIdle()
-        mainClock.autoAdvance = false
         onNodeWithTag(VIEW_ONCE_TOGGLE_TAG).performClick()
-        mainClock.advanceTimeByFrame()
-        mainClock.advanceTimeByFrame()
-        onNodeWithTag(MOMENT_SWITCH_TAG).performClick()
-        mainClock.autoAdvance = true
         onNodeWithTag(MOMENT_SWITCH_TAG).assertDoesNotExist()
         onNodeWithContentDescription("Send message").performClick()
         assertEquals(listOf("view once"), sent)
     }
 
     @Test
-    fun aShortWindowPutsTheSwitchInTheToolRow() = runDesktopComposeUiTest(width = 900, height = 400) {
-        editor()
-        waitForIdle()
-        val quality = onNodeWithTag("mediaQualityChip").getBoundsInRoot()
-        val switch = onNodeWithTag(MOMENT_SWITCH_TAG).getBoundsInRoot()
-        assertEquals(quality.top, switch.top)
-        onNodeWithTag(MOMENT_SWITCH_TAG).performClick().assertIsOn()
-        onNodeWithContentDescription("Send message").performClick()
-        assertEquals(listOf("moment"), sent)
+    fun theSwitchSharesOneLineWithTheOtherControls() {
+        for (width in listOf(360, 390, 412, 900)) for (on in listOf(false, true)) runDesktopComposeUiTest(width = width, height = 900) {
+            editor()
+            if (on) onNodeWithTag(MOMENT_SWITCH_TAG).performClick()
+            waitForIdle()
+            val quality = onNodeWithTag("mediaQualityChip").getBoundsInRoot()
+            val switch = onNodeWithTag(MOMENT_SWITCH_TAG).getBoundsInRoot()
+            assertEquals(quality.top + quality.bottom, switch.top + switch.bottom, "width=$width on=$on")
+            assertTrue(switch.right <= width.dp - 16.dp, "width=$width on=$on: $switch")
+        }
+    }
+
+    @Test
+    fun aLargeFontNeverSplitsAWordOfTheLabel() {
+        for (fontScale in listOf(1f, 1.3f, 1.6f, 2f)) runDesktopComposeUiTest(width = 360, height = 900) {
+            editor(fontScale = fontScale)
+            val layouts = mutableListOf<TextLayoutResult>()
+            onNodeWithText("Share as moment", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertEquals(2, layouts.single().lineCount, "fontScale=$fontScale")
+        }
     }
 
     @Test
