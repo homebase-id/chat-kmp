@@ -1,6 +1,7 @@
 package id.homebase.api.client.peer
 
-import id.homebase.api.serialization.Base64Bytes
+import id.homebase.api.client.CryptoHelper
+
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.SharedSecretEncryptedPayload
 import id.homebase.api.client.auth.CredentialsManager
@@ -22,7 +23,6 @@ import id.homebase.api.client.websockets.withWebSocketUpgradeDeadline
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.AesCbc
-import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.DriveWebSocketUpsertWorker
 import id.homebase.api.sync.database.DatabaseManager
@@ -302,12 +302,8 @@ class PeerWebSocketClient(
     private suspend fun encryptCommand(command: WebsocketCommand): SharedSecretEncryptedPayload =
         encryptCommand(command, peerSharedSecret ?: ByteArray(0))
 
-    private suspend fun encryptCommand(command: WebsocketCommand, ss: ByteArray): SharedSecretEncryptedPayload {
-        val iv = ByteArrayUtil.getRndByteArray(16)
-        val json = OdinSystemSerializer.serialize(command)
-        val encrypted = AesCbc.encrypt(json.encodeToByteArray(), ss, iv)
-        return SharedSecretEncryptedPayload(iv = Base64Bytes(iv), data = Base64Bytes(encrypted))
-    }
+    private suspend fun encryptCommand(command: WebsocketCommand, ss: ByteArray): SharedSecretEncryptedPayload =
+        CryptoHelper.encryptData(OdinSystemSerializer.serialize(command), ss)
 
     private suspend fun decryptData(text: String, ss: ByteArray): String {
         val envelope = OdinSystemSerializer.deserialize<WebSocketClientNotificationPayload>(text)

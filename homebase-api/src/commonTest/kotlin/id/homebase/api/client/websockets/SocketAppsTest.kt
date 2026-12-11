@@ -46,17 +46,6 @@ class SocketAppsTest {
         assertEquals(token, app["token"]!!.jsonPrimitive.content)
         assertEquals(setOf("iv", "data"), app["sharedSecretProof"]!!.jsonObject.keys)
         assertEquals(drive.alias.toString(), app["drives"]!!.jsonArray.single().jsonObject["alias"]!!.jsonPrimitive.content)
-        assertEquals("false", app["excludeOwnWrites"]!!.jsonPrimitive.content)
-    }
-
-    @Test
-    fun aCommandNamesItsAppOnlyWhenItHasOne() {
-        val appId = Uuid.random()
-        val own = Json.parseToJsonElement(OdinSystemSerializer.serialize(WebsocketCommand("processInbox", "{}"))).jsonObject
-        val added = Json.parseToJsonElement(OdinSystemSerializer.serialize(WebsocketCommand("processInbox", "{}", appId))).jsonObject
-
-        assertFalse("appId" in own)
-        assertEquals(appId.toString(), added["appId"]!!.jsonPrimitive.content)
     }
 
     @Test

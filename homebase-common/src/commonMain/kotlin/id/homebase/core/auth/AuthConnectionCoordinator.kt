@@ -74,7 +74,7 @@ class AuthConnectionCoordinator(
      * the WS (fail safe for a platform that forgets to wire this).
      */
     private val backgroundSyncViaPush: Boolean = false,
-    // Other apps' sign-ins the notify socket carries too, on a server that takes them; each hears only mounted drives.
+    // Other apps' sign-ins the notify socket carries too, on a server that takes them.
     private val addedSocketApps: suspend () -> List<AddedSocketApp> = { emptyList() },
     /**
      * Initial value of [headless]. True only on platforms that can cold-wake the
@@ -549,7 +549,10 @@ class AuthConnectionCoordinator(
         // Filter to drives this app token can read — covers reconnects (extraDrives == null →
         // loadDrives()) and the login/promote paths, so an ungranted drive is never put on the
         // WebSocket subscription where it would make the server close the socket.
-        val optionalDrives = (extraDrives ?: driveRegistry.loadDrives()).retainGrantedDrives()
+        val registeredDrives = extraDrives ?: driveRegistry.loadDrives()
+        val optionalDrives = registeredDrives.retainGrantedDrives()
+        // An added app hears its drive once it's mounted, granted to this app's token or not.
+        val mountedDrives = registeredDrives.filter { it.ownerOdinId == null }.mapTo(HashSet()) { it.drive }
         // Own-host WebSocket subscribes to own drives only. Peer (owner-hosted) drives get
         // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
         val socketDrives = (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null }).map { it.drive }
@@ -563,7 +566,7 @@ class AuthConnectionCoordinator(
                 databaseManager = databaseManager,
                 drives = socketDrives,
                 addedApps = {
-                    addedSocketApps().map { app -> app.copy(drives = app.drives.filter { it in socketDrives }) }.filter { it.drives.isNotEmpty() }
+                    addedSocketApps().map { app -> app.copy(drives = app.drives.filter { it in mountedDrives }) }.filter { it.drives.isNotEmpty() }
                 },
                 // Fires asynchronously once the server handshake has completed.
                 // We mark the connection state and then run post-connect setup in a
