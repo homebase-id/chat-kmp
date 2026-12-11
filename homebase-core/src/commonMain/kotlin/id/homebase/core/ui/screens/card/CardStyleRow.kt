@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -150,9 +151,14 @@ internal fun CardThemeRow(
 }
 
 private val THEME_TILES = CARD_THEMES.map { theme ->
-    val tile = customTile(theme.overrides, theme.design)
-    val gradient = theme.overrides.backdrop?.from?.takeIf { theme.overrides.background == CardBackgrounds.GRADIENT }
-    tile.copy(id = theme.id, ground = gradient ?: tile.ground)
+    val overrides = theme.overrides
+    val tile = customTile(overrides, theme.design).copy(id = theme.id)
+    val wallpaper = overrides.backdrop?.id?.let(::wallpaperOf)?.takeIf { overrides.background == CardBackgrounds.WALLPAPER }
+    when {
+        wallpaper != null -> tile.copy(ground = argbToHex(wallpaper.ground(overrides.backdrop?.dim).toArgb()), ink = argbToHex(wallpaper.ink.toArgb()))
+        overrides.background == CardBackgrounds.GRADIENT -> tile.copy(ground = overrides.backdrop?.from ?: tile.ground)
+        else -> tile
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

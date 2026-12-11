@@ -167,7 +167,10 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
 )
 
 internal fun CardOverrides.withTheme(theme: CardTheme): CardOverrides =
-    theme.overrides.copy(fields = fields, socials = socials).let { if (blocks == null) it else it.withBlockOrder(blockOrder()) }.prunedFor(theme.design)
+    theme.overrides.copy(fields = fields, socials = socials)
+        .with(CardOption.PORTRAIT_SIZE, valueOf(CardOption.PORTRAIT_SIZE))
+        .with(CardOption.HEADER_SOURCE, header?.source)
+        .let { if (blocks == null) it else it.withBlockOrder(blockOrder()) }.prunedFor(theme.design)
 
 internal fun CardOverrides.isTheme(theme: CardTheme, design: String): Boolean = design == theme.design && withTheme(theme) == this
 
@@ -176,7 +179,11 @@ internal fun CardOverrides.isReadable(design: String): Boolean {
     val spec = CardDesignSpecs.of(design) ?: return false
     if (background == CardBackgrounds.PHOTO) return true
     val colours = pickedColours(design)
-    if (background == CardBackgrounds.WALLPAPER) return contrastRatio(colours.surfaceInk!!, colours.surface!!) >= READABLE_CONTRAST
+    if (background == CardBackgrounds.WALLPAPER) {
+        val ink = backdrop?.id?.let(::wallpaperOf)?.ink
+        return contrastRatio(colours.surfaceInk!!, colours.surface!!) >= READABLE_CONTRAST &&
+            (design != CardDesign.COLLAGE || ink == null || contrast(ink, Color(hexToArgb(colours.surface!!))) >= ACCENT_CONTRAST)
+    }
     val grounds = if (background == CardBackgrounds.GRADIENT) listOfNotNull(backdrop?.from, backdrop?.to) else listOf(colours.ground!!)
     val accent = (palette?.accent ?: spec.accent).takeIf { CardOption.ACCENT in spec.options && it.isNotEmpty() }
     val muted = palette?.muted
@@ -229,7 +236,7 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random): Ca
                     else next.withBackdrop(kind, CardBackdrop(from = gradient.first, to = gradient.second, direction = CardBackgrounds.DIRECTIONS.random(random)))
                 }
                 kind == CardBackgrounds.WALLPAPER -> next.withBackdrop(kind, CARD_WALLPAPERS.random(random).backdrop(null))
-                CardBackgrounds.isPattern(kind) -> next.withBackdrop(kind, CardBackdrop(strength = SHUFFLE_STRENGTHS.random(random)))
+                CardBackgrounds.isPattern(kind) && kind != CardBackgrounds.presetFor(design) -> next.withBackdrop(kind, CardBackdrop(strength = SHUFFLE_STRENGTHS.random(random)))
                 else -> next.with(CardOption.BACKGROUND, kind)
             }
         }

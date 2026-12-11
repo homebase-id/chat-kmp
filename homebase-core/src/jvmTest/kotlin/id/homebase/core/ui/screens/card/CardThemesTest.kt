@@ -33,6 +33,13 @@ class CardThemesTest {
     }
 
     @Test
+    fun collagesNameOverAWallpaperMustReadOnThePrint() {
+        val sage = CardDesignSpecs.of(CardDesign.COLLAGE)!!.schemes.first { it.id == "sage" }.ground
+        val card = CardOverrides.EMPTY.with(CardOption.COLOURS, sage, design = CardDesign.COLLAGE).prunedFor(CardDesign.COLLAGE)
+        assertFalse(card.withBackdrop(CardBackgrounds.WALLPAPER, wallpaperOf("pool")!!.backdrop(null)).isReadable(CardDesign.COLLAGE))
+    }
+
+    @Test
     fun themesAreUniqueAndCoverEveryDesign() {
         assertEquals(CARD_THEMES.size, CARD_THEMES.map { it.id }.toSet().size)
         assertEquals(CARD_THEMES.size, CARD_THEMES.map { it.overrides }.toSet().size)
@@ -41,14 +48,17 @@ class CardThemesTest {
 
     @Test
     fun applyingAThemeKeepsFieldsAndSectionOrderAndIsThatTheme() {
-        val card = CardOverrides(fields = CardFields(hidden = listOf("bio")))
+        val card = CardOverrides(fields = CardFields(hidden = listOf("bio")), header = CardHeader(CardHeaders.BANNER, CardHeaders.COVER))
             .withBlockOrder(listOf("moments", "chat", "links"))
             .with(CardOption.SOCIALS_STYLE, "bar")
+            .with(CardOption.PORTRAIT_SIZE, "large")
         for (theme in CARD_THEMES) {
             val themed = card.withTheme(theme)
             assertEquals(card.fields, themed.fields, theme.id)
             assertEquals(card.socials, themed.socials, theme.id)
             assertEquals(card.prunedFor(theme.design).blockOrder(), themed.blockOrder(), theme.id)
+            assertEquals(card.prunedFor(theme.design).valueOf(CardOption.PORTRAIT_SIZE), themed.valueOf(CardOption.PORTRAIT_SIZE), theme.id)
+            themed.header?.let { assertEquals(CardHeaders.COVER, it.source, theme.id) }
             assertTrue(themed.isTheme(theme, theme.design), theme.id)
             assertTrue(CARD_THEMES.none { it != theme && themed.isTheme(it, theme.design) }, theme.id)
         }

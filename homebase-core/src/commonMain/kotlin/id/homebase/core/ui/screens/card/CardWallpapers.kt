@@ -84,6 +84,8 @@ internal data class CardWallpaper(
 
     fun backdrop(dim: String?) = CardBackdrop(dim = shownDim(dim), id = id)
 
+    fun ground(dim: String?): Color = veiled(shownDim(dim), average)
+
     companion object {
         const val DARK = "dark"
         const val LIGHT = "light"
