@@ -92,7 +92,7 @@ class LocationDeviceDirectory(
             ).records.forEach { file ->
                 val hour = file.fileMetadata.appData.content
                     ?.let { LocationTrackCodec.decodeHeader(it) } ?: return@forEach
-                val last = hour.points.maxByOrNull { it.t } ?: return@forEach
+                val last = hour.lastPoint ?: return@forEach
                 val current = lastFixByDevice[hour.deviceId]
                 if (current == null || last.t > current.t) lastFixByDevice[hour.deviceId] = last
             }

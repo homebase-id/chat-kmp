@@ -54,6 +54,9 @@ internal fun phoneFolderName(album: String): String {
     return MESSENGERS.firstOrNull { app -> MEDIA_KINDS.any { kind -> name.equals("$app$kind", ignoreCase = true) } } ?: name
 }
 
+/** iOS can't tell an app's album from one the owner made, so only these send a camera-roll photo to a phone folder. */
+internal fun isMessengerAlbum(album: String): Boolean = phoneFolderName(album) in MESSENGERS
+
 /** The same id from every phone for a folder of that name. */
 internal fun phoneFolderId(name: String): Uuid = Md5.toGuidId("photobase-phone-folder:${name.lowercase()}")
 

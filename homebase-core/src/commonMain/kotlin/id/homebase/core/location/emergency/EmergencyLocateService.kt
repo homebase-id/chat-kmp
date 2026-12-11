@@ -136,7 +136,8 @@ class EmergencyLocateService(
 
     /**
      * Best-effort fidelity pass: hours whose header trace was thinned carry a full-resolution
-     * `loc_points` payload — fetch and swap it in (bounded concurrency). A failed payload
+     * `loc_points` payload — fetch and swap it in (bounded concurrency), keeping the header's
+     * battery readings, which the payload doesn't carry. A failed payload
      * fetch keeps the header-resolution trace; never fails the overall retrieval.
      */
     private suspend fun upgradeThinnedHours(
@@ -146,7 +147,7 @@ class EmergencyLocateService(
     ): Map<kotlin.uuid.Uuid, LocationTrackHour> {
         val semaphore = Semaphore(PAYLOAD_CONCURRENCY)
         val fullHours: List<Pair<kotlin.uuid.Uuid, LocationTrackHour>> = coroutineScope {
-            hours.filterValues { it.hasOverflowPayload }.map { (fileId, _) ->
+            hours.filterValues { it.hasOverflowPayload }.map { (fileId, header) ->
                 async {
                     semaphore.withPermit {
                         runCatching {
@@ -154,7 +155,7 @@ class EmergencyLocateService(
                                 peer, driveId, fileId, LOCATION_POINTS_PAYLOAD_KEY,
                             ) ?: return@withPermit null
                             LocationTrackCodec.decodePayload(payload.bytes.decodeToString())
-                                ?.let { full -> fileId to full }
+                                ?.let { full -> fileId to full.withBatteryOf(header) }
                         }.onFailure { e ->
                             logger.w(throwable = e) { "payload upgrade failed file=$fileId — keeping header trace" }
                         }.getOrNull()

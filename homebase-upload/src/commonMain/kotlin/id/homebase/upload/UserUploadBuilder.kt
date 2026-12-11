@@ -292,7 +292,7 @@ object UserUploadBuilder {
             source.sticker -> DescriptorContent.descriptorContentFromImage(
                 isSticker = true,
                 // Read directly: a sticker that can't be read fails its build, as it always has.
-                format = thumbs.sourceFormat ?: contentTypeFromBytes(fileOps.readFileHeaderBytes(source.path)),
+                format = sentFinalImage?.format?.contentType ?: thumbs.sourceFormat ?: contentTypeFromBytes(fileOps.readFileHeaderBytes(source.path)),
             )
             recordedQuality != null || finalSize != null -> DescriptorContent.descriptorContentFromImage(
                 isSticker = false,
