@@ -564,7 +564,7 @@ class AuthConnectionCoordinator(
                 drives = socketDrives,
                 addedApps = {
                     // Only drives this socket hears anyway: their events are opened and synced as its own app's.
-                    addedSocketApps().map { app -> app.copy(drives = app.drives.filter { it in socketDrives }) }.filter { it.drives.isNotEmpty() }
+                    addedSocketApps().map { app -> app.copy(drives = app.drives.filter { it in socketDrives }) }
                 },
                 // Fires asynchronously once the server handshake has completed.
                 // We mark the connection state and then run post-connect setup in a

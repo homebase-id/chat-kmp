@@ -446,12 +446,14 @@ class OdinWebSocketClient(
     private suspend fun dispatchNotification(notification: ClientNotificationPayload) {
         when (notification.notificationType) {
             ClientNotificationType.deviceHandshakeSuccess -> {
+                // A dropped connection's: it would mark the new one connected before its own handshake.
+                if (!notification.isCurrent()) return
                 if (notification.stunUrls.isNotEmpty()) {
                     eventBus.emit(BackendEvent.StunUrlsReceived(notification.stunUrls))
                 }
                 onHandshakeSuccess()
                 // Off the ordered dispatch: reading the other sign-ins may wait on storage.
-                if (notification.addsAppTokens && notification.isCurrent()) addAppsJob = scope.launch { addApps() }
+                if (notification.addsAppTokens) addAppsJob = scope.launch { addApps(notification.connection) }
             }
 
             ClientNotificationType.appTokensAdded -> {
@@ -733,7 +735,7 @@ class OdinWebSocketClient(
     private suspend fun processInbox(drive: TargetDrive) =
         notify(command = "processInbox", payload = ProcessInboxPayload(targetDrive = drive, batchSize = 100))
 
-    private suspend fun addApps() {
+    private suspend fun addApps(forConnection: Long) {
         val signedIn = try {
             addedApps()
         } catch (e: CancellationException) {
@@ -743,7 +745,8 @@ class OdinWebSocketClient(
             return
         }
         // Not a drive the server refused this socket, which the handshake left out too.
-        val apps = signedIn.map { app -> app.copy(drives = app.drives.filter { it.alias !in excludedDriveIds }) }.filter { it.drives.isNotEmpty() }
+        // Kept with no drives: it still completes its own circles' enrollments.
+        val apps = signedIn.map { app -> app.copy(drives = app.drives.filter { it.alias !in excludedDriveIds }) }
         if (apps.isEmpty()) return
         val socketTokenId = try {
             clientAuthenticationTokenId(socketToken)
@@ -755,6 +758,7 @@ class OdinWebSocketClient(
         val options = apps.take(MAX_APPS_PER_ADD).map {
             AddedAppOptions(it.credentials.clientAccessToken, sharedSecretProof(socketTokenId, it.credentials.sharedSecret.unsafeBytes), it.drives)
         }
+        if (forConnection != connection) return
         notify(command = "addAppTokens", payload = AddAppTokensRequest(options))
     }
 
