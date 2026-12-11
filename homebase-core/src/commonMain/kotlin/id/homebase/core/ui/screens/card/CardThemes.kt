@@ -212,6 +212,10 @@ private const val SHUFFLE_TRIES = 50
 // A bold pattern runs through the writing, so only a theme picks it.
 private val SHUFFLE_STRENGTHS = CardBackgrounds.STRENGTHS - "bold"
 
+// The preset is stored as no background, as the Background row stores it.
+private fun CardOverrides.withBackground(kind: String, design: String) =
+    with(CardOption.BACKGROUND, kind.takeIf { it != CardBackgrounds.presetFor(design) })
+
 internal fun CardOverrides.shuffled(design: String, random: Random = Random): CardOverrides {
     val spec = CardDesignSpecs.of(design) ?: return this
     fun has(option: CardOption) = option in spec.options
@@ -232,12 +236,12 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random): Ca
                     val colours = next.pickedColours(design)
                     val accent = (next.palette?.accent ?: spec.accent).takeIf { it.isNotEmpty() }?.let { Color(hexToArgb(it)) }
                     val gradient = gradientsReadableWith(Color(hexToArgb(colours.ink!!)), accent).randomOrNull(random)
-                    if (gradient == null) next.with(CardOption.BACKGROUND, CardBackgrounds.NONE)
+                    if (gradient == null) next.withBackground(CardBackgrounds.NONE, design)
                     else next.withBackdrop(kind, CardBackdrop(from = gradient.first, to = gradient.second, direction = CardBackgrounds.DIRECTIONS.random(random)))
                 }
                 kind == CardBackgrounds.WALLPAPER -> next.withBackdrop(kind, CARD_WALLPAPERS.random(random).backdrop(null))
                 CardBackgrounds.isPattern(kind) && kind != CardBackgrounds.presetFor(design) -> next.withBackdrop(kind, CardBackdrop(strength = SHUFFLE_STRENGTHS.random(random)))
-                else -> next.with(CardOption.BACKGROUND, kind)
+                else -> next.withBackground(kind, design)
             }
         }
         val (display, text) = FONT_PAIRS.random(random)

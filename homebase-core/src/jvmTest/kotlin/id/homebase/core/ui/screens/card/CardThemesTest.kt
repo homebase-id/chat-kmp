@@ -83,6 +83,7 @@ class CardThemesTest {
                 assertEquals(shuffled, shuffled.prunedFor(design), design)
                 assertEquals(shuffled, CardOverrides.fromJson(shuffled.toJson()), design)
                 assertTrue(shuffled.header?.layout != CardHeaders.HERO, design)
+                assertTrue(shuffled.background != CardBackgrounds.presetFor(design), design)
                 assertEquals(card.fields, shuffled.fields)
                 assertEquals(card.prunedFor(design).valueOf(CardOption.PORTRAIT_SIZE), shuffled.valueOf(CardOption.PORTRAIT_SIZE), design)
                 shuffled.header?.let { assertEquals(CardHeaders.COVER, it.source, design) }
