@@ -6,6 +6,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.serialization.OdinSystemSerializer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -34,6 +35,7 @@ class SocketConnectionTest {
 
     // How many commands had gone out when the client was told it's connected; null when it never was.
     private var connectedAfter: Int? = null
+    private var aliveAfter: Int? = null
     private var onSend: (SocketConnection?) -> Unit = {}
 
     // advanceUntilIdle leaves backgroundScope's work, where the connections live, alone.
@@ -48,7 +50,9 @@ class SocketConnectionTest {
             if (dispatched.isEmpty() && slowFirst > 0) delay(slowFirst)
             dispatched += n.notificationType
             when (n.notificationType) {
-                ClientNotificationType.deviceHandshakeSuccess -> on.handshakeAnswered(n, drives, apps, socketToken) { connectedAfter = sent.size }
+                ClientNotificationType.deviceHandshakeSuccess ->
+                    on.handshakeAnswered(n, drives, apps, socketToken, alive = { aliveAfter = sent.size }) { connectedAfter = sent.size }
+                ClientNotificationType.error -> throw CancellationException("a handler's own")
                 ClientNotificationType.appTokensAdded -> apps.added(on, n.apps)
                 ClientNotificationType.pendingEnrollmentsAwaiting -> apps.enrollmentsAwaiting(on, n)
                 ClientNotificationType.inboxItemReceived -> on.command("processInbox", "{}")
@@ -158,6 +162,7 @@ class SocketConnectionTest {
         assertEquals(listOf("processInbox", "processInbox", "processEnrollments", "addAppTokens"), sent.map { it.command })
         assertEquals(drives, sent.take(2).map { OdinSystemSerializer.deserialize<ProcessInboxPayload>(it.data).targetDrive })
         assertEquals(3, connectedAfter, "connected once the catch-up is out, so the sync it starts finds the backlog")
+        assertEquals(0, aliveAfter, "pinging from before the catch-up, so a send stalling on a dying socket is caught")
     }
 
     @Test
@@ -168,6 +173,16 @@ class SocketConnectionTest {
 
         assertEquals(listOf("processInbox"), sent.map { it.command })
         assertEquals(null, connectedAfter)
+    }
+
+    @Test
+    fun aHandlersOwnCancellationDoesntDropTheRestOfItsBatch() = runTest {
+        val c = connection()
+        c.receive(notification(ClientNotificationType.error))
+        c.receive(notification(ClientNotificationType.fileAdded))
+        settle()
+
+        assertEquals(listOf(ClientNotificationType.error, ClientNotificationType.fileAdded), dispatched)
     }
 
     @Test

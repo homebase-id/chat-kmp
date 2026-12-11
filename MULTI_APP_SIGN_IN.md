@@ -109,7 +109,7 @@ An app named in `also_apps` gets exactly what its registration already grants. I
 
 ## 6. Traps
 
-- **Processing an inbox with the wrong key deletes it.** If an app processes the inbox of a drive it can't write, each item fails its security check and is marked `DeleteFromInbox` (`PeerInboxProcessor`, *confirmed in code, not tested*). Each app's `processAllInboxes` must name only its own drives.
+- **Processing an inbox with the wrong key deletes it.** If an app processes the inbox of a drive it can't write, each item fails its security check and is marked `DeleteFromInbox` (`PeerInboxProcessor`, *confirmed in code, not tested*). Each app's inbox catch-up on connect (`handshakeAnswered`) must name only its own drives.
 - **Zero-knowledge drives** (Vault, Email, Drive, Photos): today the chat app's ZK key unlocks Vault and Email. Every app now gets its own ZK key at sign-in, and each drive key comes under the key of the app whose grant reaches it. Moving a drive to its own app means that app's grant must carry it.
 - **Echo suppression** works per token. A write made with one app's key also comes back on that app's other sockets.
 

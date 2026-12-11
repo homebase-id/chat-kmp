@@ -322,7 +322,7 @@ class OdinWebSocketClient(
                 }
 
                 val socketToken = creds.clientAccessToken
-                val connection = SocketConnection(scope, sendCommand = { sendOn(this, it) }, chain = dispatchChain) { on, notification ->
+                val connection = SocketConnection(scope, sendCommand = { sendOn(this, it) }, dispatchChain) { on, notification ->
                     dispatchNotification(on, notification, socketToken)
                 }
                 current = connection
@@ -397,7 +397,7 @@ class OdinWebSocketClient(
                 if (notification.stunUrls.isNotEmpty()) {
                     eventBus.emit(BackendEvent.StunUrlsReceived(notification.stunUrls))
                 }
-                connection.handshakeAnswered(notification, activeDrives, socketApps, socketToken) { onHandshakeSuccess() }
+                connection.handshakeAnswered(notification, activeDrives, socketApps, socketToken, alive = ::startPinging) { onHandshakeSuccess() }
             }
 
             ClientNotificationType.appTokensAdded -> {
@@ -623,21 +623,6 @@ class OdinWebSocketClient(
     }
 
     /**
-     * Per-item inbox ack — tells the server to process the just-arrived
-     * inbox entry for [notification]'s `targetDrive` and write it onto the
-     * drive. The server then fires `fileAdded` (or `fileModified` for an
-     * upsert), which lands at [handleFileEvent] and propagates as a normal
-     * `BatchReceived` event.
-     *
-     * Originally added for the same reason as the handshake's catch-up (cold
-     * reconnect backlog), then disabled in favor of relying on the server's
-     * "auto-process on QueryBatch" path. That path covers the chat drive
-     * because the conversation screen does its own paging QueryBatches, but
-     * for the moments drive (no ongoing polling once cold-load completes)
-     * the inbox-arrived item never gets processed. Re-enabling closes that
-     * gap. TODO: remove once the server auto-processes inbox arrivals.
-     */
-    /**
      * An enrollment is waiting on this app. Claim the whole queue rather than the one entry the
      * notification names — the command drains everything owed to us, and is a no-op when there
      * is nothing, so there is no reason to be surgical.
@@ -652,6 +637,7 @@ class OdinWebSocketClient(
         socketApps.enrollmentsAwaiting(connection, notification)
     }
 
+    // A drive no screen pages through (Moments) never gets the server's process-on-QueryBatch: the item is acked here.
     private suspend fun handleProcessInbox(connection: SocketConnection, notification: ClientNotificationPayload) {
         val n =
             OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(
@@ -807,10 +793,13 @@ class OdinWebSocketClient(
         eventBus.emit(BackendEvent.DriveAuthorizationFailed(message))
     }
 
-    private suspend fun onHandshakeSuccess() {
-        Logger.i(tag = "WebSocket") { "WS[$instanceId] handshake successful" }
+    private fun startPinging() {
         pingSupervisor.notifySessionReconnected()
         pingSupervisor.start()
+    }
+
+    private suspend fun onHandshakeSuccess() {
+        Logger.i(tag = "WebSocket") { "WS[$instanceId] handshake successful" }
         onConnected()
         eventBus.emit(BackendEvent.ConnectionOnline)
     }

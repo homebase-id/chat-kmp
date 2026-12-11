@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
@@ -24,7 +25,7 @@ import kotlin.uuid.Uuid
 internal class SocketConnection(
     private val parent: CoroutineScope,
     private val sendCommand: suspend (WebsocketCommand) -> Unit,
-    private val chain: DispatchChain = DispatchChain(),
+    private val chain: DispatchChain,
     private val dispatch: suspend (SocketConnection, ClientNotificationPayload) -> Unit,
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
@@ -56,7 +57,7 @@ internal class SocketConnection(
                             dispatch(this@SocketConnection, n)
                         } catch (e: Exception) {
                             // A handler's own cancellation mustn't drop the rest of the batch; the client's must.
-                            if (e is CancellationException) ensureActive()
+                            if (e is CancellationException) currentCoroutineContext().ensureActive()
                             Logger.e(e) { "Failed to dispatch notification type=${n.notificationType}, data=${n.data.take(200)}" }
                         }
                     }
@@ -80,11 +81,7 @@ internal class SocketConnection(
 
     suspend fun processInbox(drive: TargetDrive) = send("processInbox", ProcessInboxPayload(targetDrive = drive, batchSize = 100))
 
-    /**
-     * Finish any circle enrollments queued for [appId], or for the socket's own app without one: another app's client
-     * recorded the owner's choice but could not mint grants for drives whose keys only that app holds. A no-op when
-     * empty, idempotent when repeated, and a silent no-op without the permission; the queue is durable.
-     */
+    // Grants another app's client couldn't mint, for drives whose keys only [appId] (or this socket's own app) holds.
     suspend fun processEnrollments(appId: Uuid? = null) = command("processEnrollments", "", appId)
 
     fun close() = scope.cancel()
@@ -105,17 +102,20 @@ internal class DispatchChain {
 }
 
 /**
- * The server's handshake answer on this connection: the catch-up first, so the sync [connected] starts finds the
- * backlog on the drives, then [connected], then the other apps. Nothing once it's closed, even midway.
+ * The server's handshake answer on this connection: [alive] first, so a send stalling on a dying socket is still
+ * caught; the catch-up, so the sync [connected] starts finds the backlog on the drives; then [connected] and the
+ * other apps. Nothing once it's closed, even midway.
  */
 internal suspend fun SocketConnection.handshakeAnswered(
     answer: ClientNotificationPayload,
     drives: List<TargetDrive>,
     apps: SocketApps,
     socketToken: String,
+    alive: () -> Unit,
     connected: suspend () -> Unit,
 ) {
     if (!isOpen) return
+    alive()
     // The push path bypasses QueryBatch, so the server's auto-process on it never fires for an offline backlog.
     for (drive in drives) processInbox(drive)
     processEnrollments()
