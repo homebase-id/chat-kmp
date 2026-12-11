@@ -73,6 +73,8 @@ internal class SocketApps(val own: SocketApp, private val sessions: List<AppSess
 
     /** On the server's handshake answer, off the ordered dispatch, since reading the sign-ins may wait on storage. */
     fun handshaken(connection: SocketConnection, answer: ClientNotificationPayload, socketToken: String) {
+        // A new connection carries none of them until the server answers its add.
+        added = emptyList()
         if (!answer.addsAppTokens || sessions.isEmpty()) return
         connection.launch {
             combine(sessions.map { it.credentials.credentialsFlow }) { }.collect { add(connection, socketToken) }
@@ -83,7 +85,10 @@ internal class SocketApps(val own: SocketApp, private val sessions: List<AppSess
         val options = try {
             // The server's cap, with the socket's own app making 16.
             val signedIn = sessions.filter { it.ready() }.mapNotNull { it.credentials.getActiveCredentials() }.take(MAX_APPS_PER_ADD)
-            if (signedIn.isEmpty()) return
+            if (signedIn.isEmpty()) {
+                added = emptyList()
+                return
+            }
             val socketTokenId = clientAuthenticationTokenId(socketToken)
             signedIn.map { AddedAppOptions(it.clientAccessToken, sharedSecretProof(socketTokenId, it.sharedSecret.unsafeBytes)) }
         } catch (e: CancellationException) {
@@ -109,11 +114,22 @@ internal class SocketApps(val own: SocketApp, private val sessions: List<AppSess
     /** To the socket's own app when it names none or names it; to an added app by its id; to nobody for an id not known yet. */
     suspend fun route(connection: SocketConnection, notification: ClientNotificationPayload) {
         val ids = notification.appIds.orEmpty()
-        if (ids.isEmpty() || own.id in ids) own.addressed(connection, notification)
+        if (ids.isEmpty() || own.id in ids) handTo(own, connection, notification)
         for (id in ids) {
             if (id == own.id) continue
-            added.firstOrNull { it.id == id }?.addressed(connection, notification)
+            added.firstOrNull { it.id == id }?.let { handTo(it, connection, notification) }
                 ?: Logger.i(tag = "WebSocket") { "$label ${notification.notificationType} for app $id, not on this socket" }
+        }
+    }
+
+    // One app's failure mustn't keep the frame from the others it names.
+    private suspend fun handTo(app: SocketApp, connection: SocketConnection, notification: ClientNotificationPayload) {
+        try {
+            app.addressed(connection, notification)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(e, tag = "WebSocket") { "$label app ${app.id} failed on ${notification.notificationType}" }
         }
     }
 }

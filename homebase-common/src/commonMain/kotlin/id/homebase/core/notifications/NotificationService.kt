@@ -749,7 +749,7 @@ class NotificationService(
     /** Extracts conversation ID for chat notifications. */
     private fun resolveConversationId(notification: PushNotification): String? {
         val appId = notification.options.appId
-        if (appId != Uuid.parse(AppConfig.APP_ID).toString()) return null
+        if (appId != AppConfig.APP_UUID.toString()) return null
         // Moments posts/comments ride on the chat appId (this is the chat app) but
         // are not conversations. Excluding them keeps moment pushes from being
         // suppressed while the user is on the chat list, counted into a chat
@@ -782,7 +782,7 @@ class NotificationService(
             Logger.i(tag = "NotificationService") {
                 "tap payload: appId=$appId typeId=$typeId tagId=$tagId sender=${notification.senderId}"
             }
-            val momentsTap = if (appId == Uuid.parse(AppConfig.APP_ID).toString()) {
+            val momentsTap = if (appId == AppConfig.APP_UUID.toString()) {
                 resolveMomentsTap(typeId, tagId)
             } else null
             val connectionRequestTap =
@@ -807,7 +807,7 @@ class NotificationService(
                     )
                 }
 
-                appId == Uuid.parse(AppConfig.APP_ID).toString() -> {
+                appId == AppConfig.APP_UUID.toString() -> {
                     // Only set the pending tap when BOTH conversationId and
                     // messageId are present — a messageId-less payload is
                     // ambient "new activity" and should not auto-navigate

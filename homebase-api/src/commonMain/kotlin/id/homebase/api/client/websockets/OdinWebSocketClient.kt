@@ -429,8 +429,9 @@ class OdinWebSocketClient(
                 handleAuthError(notification)
             }
 
-            // The server drains an inbox as items arrive; the connect catch-up covers what came while offline.
-            ClientNotificationType.inboxItemReceived -> Unit
+            // A server before #2313 doesn't drain an inbox as items arrive, and Moments has no screen paging it.
+            ClientNotificationType.inboxItemReceived ->
+                connection.processInbox(OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(notification.data).targetDrive)
 
             ClientNotificationType.fileAdded -> {
                 handleFileEvent(notification)

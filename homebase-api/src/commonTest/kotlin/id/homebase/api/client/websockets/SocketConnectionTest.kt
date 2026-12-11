@@ -240,12 +240,28 @@ class SocketConnectionTest {
     }
 
     @Test
-    fun anAddedAppCatchesUpAsItselfAndARefusedOneDoesnt() = runTest {
+    fun eachAddedAppCatchesUpAsItselfAndARefusedOneDoesnt() = runTest {
         val locationId = Uuid.random()
-        withAppsAdded(AddedAppResult(locationId), AddedAppResult(null, "the token was refused"))
+        val driveId = Uuid.random()
+        withAppsAdded(AddedAppResult(locationId), AddedAppResult(null, "the token was refused"), AddedAppResult(driveId))
 
-        assertEquals(listOf("processEnrollments"), sent.map { it.command })
-        assertEquals(listOf(locationId), sent.map { it.appId })
+        assertEquals(listOf("processEnrollments", "processEnrollments"), sent.map { it.command })
+        assertEquals(listOf(locationId, driveId), sent.map { it.appId })
+    }
+
+    @Test
+    fun aNewConnectionCarriesNoAddedAppUntilItsAddIsAnswered() = runTest {
+        val locationId = Uuid.random()
+        withAppsAdded(AddedAppResult(locationId))
+        locationSession.show(null)
+        val next = connection()
+        next.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
+        settle()
+        sent.clear()
+        next.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting, appIds = listOf(locationId)))
+        settle()
+
+        assertTrue(sent.isEmpty(), "Location isn't on the new socket: its enrollments aren't sent there")
     }
 
     @Test
