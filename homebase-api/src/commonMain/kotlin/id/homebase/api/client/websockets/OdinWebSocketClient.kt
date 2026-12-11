@@ -71,6 +71,7 @@ class OdinWebSocketClient(
     private var reconnectDelayMs = 1_000L
     private val MAX_RECONNECT_DELAY_MS = 5_000L
     private val MAX_RECONNECT_DELAY_BACKGROUND_MS = 30_000L
+    @Volatile
     private var closed = false
 
     private val client = createPlatformHttpClient {
@@ -718,6 +719,8 @@ class OdinWebSocketClient(
      * payload is missing headers somewhere we didn't expect.
      */
     private suspend fun handleFileEvent(notification: ClientNotificationPayload) {
+        // A closed client's last batch: the next client's connect syncs it, not this one.
+        if (closed) return
         val fileNotification =
             OdinSystemSerializer.deserialize<ClientDriveNotification>(notification.data)
         val driveId = fileNotification.targetDrive!!.alias
@@ -775,6 +778,7 @@ class OdinWebSocketClient(
     // We emit DriveAuthorizationFailed so the UI can offer the user a chance to
     // extend permissions via the owner console.
     private suspend fun handleAuthError(notification: ClientNotificationPayload) {
+        if (closed) return
         val message = notification.data
         Logger.w("WebSocket auth error (non-fatal): [$message]")
 

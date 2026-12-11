@@ -3,8 +3,10 @@ package id.homebase.api.client.websockets
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.serialization.OdinSystemSerializer
+import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -74,7 +76,14 @@ internal class SocketConnection(
             Logger.w { "Cannot send $command: its connection is closed" }
             return
         }
-        sendCommand(WebsocketCommand(command = command, data = data, appId = appId))
+        try {
+            sendCommand(WebsocketCommand(command = command, data = data, appId = appId))
+        } catch (e: CancellationException) {
+            // The session going down under the send is a reconnect, not an error; the caller's own cancellation isn't.
+            currentCoroutineContext().ensureActive()
+            if (isOpen) throw e
+            Logger.d { "Cannot send $command: its connection closed during the send" }
+        }
     }
 
     suspend inline fun <reified T> send(command: String, payload: T) = command(command, OdinSystemSerializer.serialize(payload))
@@ -87,17 +96,22 @@ internal class SocketConnection(
     fun close() = scope.cancel()
 }
 
-/** One order for every connection's batches: an old connection's is never handled after a newer one's. */
+/**
+ * One order for every connection's batches: an old connection's is never handled after a newer one's. Taking a
+ * batch doesn't suspend, so a flush cancelled once its buffer is emptied can't lose it.
+ */
 internal class DispatchChain {
-    private val lock = Mutex()
-    private var last: Job? = null
+    private val last = atomic<Job?>(null)
 
-    suspend fun then(scope: CoroutineScope, batch: suspend () -> Unit): Job = lock.withLock {
-        val previous = last
-        scope.launch {
+    fun then(scope: CoroutineScope, batch: suspend () -> Unit): Job {
+        var previous: Job? = null
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             previous?.join()
             batch()
-        }.also { last = it }
+        }
+        previous = last.getAndSet(job)
+        job.start()
+        return job
     }
 }
 
