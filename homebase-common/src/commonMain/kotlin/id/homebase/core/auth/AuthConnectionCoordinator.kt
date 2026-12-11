@@ -550,9 +550,6 @@ class AuthConnectionCoordinator(
         // loadDrives()) and the login/promote paths, so an ungranted drive is never put on the
         // WebSocket subscription where it would make the server close the socket.
         val optionalDrives = (extraDrives ?: driveRegistry.loadDrives()).retainGrantedDrives()
-        // Own-host WebSocket subscribes to own drives only. Peer (owner-hosted) drives get
-        // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
-        val socketDrives = (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null }).map { it.drive }
         _connectionState.update { it.copy(isConnecting = true) }
         wsClient =
             OdinWebSocketClient(
@@ -561,7 +558,10 @@ class AuthConnectionCoordinator(
                 scope = scope,
                 eventBus = eventBus,
                 databaseManager = databaseManager,
-                drives = socketDrives,
+                // Own-host WebSocket subscribes to own drives only. Peer (owner-hosted) drives get
+                // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
+                drives = (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null })
+                    .map { it.drive },
                 addedApps = addedSocketApps,
                 // Fires asynchronously once the server handshake has completed.
                 // We mark the connection state and then run post-connect setup in a

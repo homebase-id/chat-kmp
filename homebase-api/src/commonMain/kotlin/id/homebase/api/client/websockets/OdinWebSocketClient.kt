@@ -103,8 +103,8 @@ class OdinWebSocketClient(
     @Volatile
     private var addAppsJob: Job? = null
     // Frames are dispatched after a 200 ms batch: one from an earlier connection mustn't answer on this one.
-    @Volatile
-    private var connection = 0L
+    // Advanced by connect and disconnect, from different threads.
+    private val connection = atomic(0L)
 
 
     private val _connectionState = MutableStateFlow<WebSocketState>(WebSocketState.Disconnected)
@@ -257,7 +257,7 @@ class OdinWebSocketClient(
         val identity = creds.domain
         sharedSecret = creds.sharedSecret.unsafeBytes
         socketToken = creds.clientAccessToken
-        connection++
+        connection.incrementAndGet()
         addAppsJob?.cancel()
 
         // Per-drive WS upsert workers materialise lazily in
@@ -395,7 +395,7 @@ class OdinWebSocketClient(
             val envelope = OdinSystemSerializer.deserialize<WebSocketClientNotificationPayload>(text)
             val notification: ClientNotificationPayload? = OdinSystemSerializer
                 .deserialize<ClientNotificationPayload>(decryptData(envelope))
-                ?.copy(appIds = envelope.appIds, connection = connection)
+                ?.copy(appIds = envelope.appIds, connection = connection.value)
 
             if (notification == null) {
                 Logger.e { "Received null WebSocket notification payload, ignoring" }
@@ -732,7 +732,7 @@ class OdinWebSocketClient(
         processInbox(n.targetDrive)
     }
 
-    private fun ClientNotificationPayload.isCurrent() = connection == this@OdinWebSocketClient.connection
+    private fun ClientNotificationPayload.isCurrent() = connection == this@OdinWebSocketClient.connection.value
 
     private suspend fun processInbox(drive: TargetDrive) =
         notify(command = "processInbox", payload = ProcessInboxPayload(targetDrive = drive, batchSize = 100))
@@ -757,7 +757,7 @@ class OdinWebSocketClient(
         val options = signedIn.take(MAX_APPS_PER_ADD).map {
             AddedAppOptions(it.clientAccessToken, sharedSecretProof(socketTokenId, it.sharedSecret.unsafeBytes))
         }
-        if (forConnection != connection) return
+        if (forConnection != connection.value) return
         notify(command = "addAppTokens", payload = AddAppTokensRequest(options))
     }
 
@@ -939,6 +939,8 @@ class OdinWebSocketClient(
      * Disconnect from the WebSocket
      */
     fun disconnect() {
+        // A frame still in the batch is the closed session's: it mustn't mark this client connected.
+        connection.incrementAndGet()
         addAppsJob?.cancel()
         closed = true
         pingSupervisor.stop()
