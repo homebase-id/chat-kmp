@@ -2,7 +2,7 @@ package id.homebase.api.client.peer.temporal
 
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.ExternalFileKey
-import id.homebase.api.client.drives.files.payloadEncrypted
+import id.homebase.api.client.drives.files.decryptPayload
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.PayloadSizePolicy
@@ -172,11 +172,8 @@ class TemporalDriveReadProvider(
         }
         throwForFailure(response)
 
-        val decrypted = when {
-            payloadKeyHeader == null -> driveFileProvider.decryptBytes(response.headers, response.bytes)
-            response.headers.payloadEncrypted -> payloadKeyHeader.decrypt(response.bytes)
-            else -> response.bytes
-        }
+        val decrypted = payloadKeyHeader?.decryptPayload(response.headers, response.bytes)
+            ?: driveFileProvider.decryptBytes(response.headers, response.bytes)
         Logger.i(tag = TAG) {
             "temporalGetPayload: OK file=$fileId key=$payloadKey → ${decrypted.size} bytes (${response.contentType})"
         }

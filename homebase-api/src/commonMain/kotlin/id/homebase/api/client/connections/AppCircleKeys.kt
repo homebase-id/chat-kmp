@@ -64,14 +64,19 @@ sealed interface MemberDriveKey {
 
     /** A drive whose key others hold too: never sealed to. */
     data object Unsupported : MemberDriveKey
+
+    /** Couldn't tell: their server out of reach, or a refusal that may be this identity's own. */
+    data object Unknown : MemberDriveKey
 }
 
-suspend fun PeerDriveQueryProvider.memberDriveKey(member: OdinId, appSlug: String, driveSlug: String): MemberDriveKey {
+/** [forbidden] is what a 403 means: no drive there, from an older server, unless this app may lack the permission itself. */
+suspend fun PeerDriveQueryProvider.memberDriveKey(member: OdinId, appSlug: String, driveSlug: String, forbidden: MemberDriveKey = MemberDriveKey.NoDrive): MemberDriveKey {
     val key = try {
         drivePublicKey(member, appSlug, driveSlug)
     } catch (e: OdinApiException) {
-        // No such drive there (404; 400 or 403 from an older server).
-        if (e !is NotFoundException && e !is ClientException && e !is ForbiddenException) throw e
+        if (e is ForbiddenException) return forbidden
+        // No such drive there (404, or 400 from an older server).
+        if (e !is NotFoundException && e !is ClientException) throw e
         return MemberDriveKey.NoDrive
     }
     // Its server and members hold a collaborative drive's key: sealing to it would share with them too.
@@ -84,20 +89,26 @@ fun Map<OdinId, MemberDriveKey>.points(): Map<OdinId, ByteArray> =
 
 fun Map<OdinId, MemberDriveKey>.unsupported(): List<OdinId> = filterValues { it == MemberDriveKey.Unsupported }.keys.toList()
 
-/** Each of [members]' drive key, from their own server, a few at a time; [lenient] takes an unreachable one as no drive yet. */
-suspend fun PeerDriveQueryProvider.memberDriveKeys(members: List<OdinId>, appSlug: String, driveSlug: String, lenient: Boolean = false): Map<OdinId, MemberDriveKey> =
+/** Each of [members]' drive key, from their own server, a few at a time; [lenient] takes an unreachable one as [MemberDriveKey.Unknown]. */
+suspend fun PeerDriveQueryProvider.memberDriveKeys(
+    members: List<OdinId>,
+    appSlug: String,
+    driveSlug: String,
+    lenient: Boolean = false,
+    forbidden: MemberDriveKey = MemberDriveKey.NoDrive,
+): Map<OdinId, MemberDriveKey> =
     members.chunked(PARALLEL).flatMap { chunk ->
         coroutineScope {
             chunk.map { member ->
                 async {
                     member to try {
-                        memberDriveKey(member, appSlug, driveSlug)
+                        memberDriveKey(member, appSlug, driveSlug, forbidden)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         if (!lenient) throw e
                         Logger.w(e, TAG) { "$member's drive key not read" }
-                        MemberDriveKey.NoDrive
+                        MemberDriveKey.Unknown
                     }
                 }
             }.awaitAll()

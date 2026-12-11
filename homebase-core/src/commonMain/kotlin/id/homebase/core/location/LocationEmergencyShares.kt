@@ -6,6 +6,7 @@ import id.homebase.api.client.OdinApiException
 import id.homebase.api.client.connections.AppCircleKeys
 import id.homebase.api.client.connections.CircleShareKeyProvider
 import id.homebase.api.client.connections.ConnectionNetworkProvider
+import id.homebase.api.client.connections.MemberDriveKey
 import id.homebase.api.client.connections.memberDriveKeys
 import id.homebase.api.client.connections.mySealedCircleKey
 import id.homebase.api.client.connections.newFileShareRow
@@ -90,6 +91,8 @@ class LocationEmergencyShares(
     private var setUpFor: String? = null
     // The sign-in the circle couldn't be set up for (none yet, or it failed): files skip it until upkeep tries again.
     private var notSetUpFor: String? = null
+    // The sign-in the last 7 days were shared for.
+    private var sharedFor: String? = null
     // Files sent without their row on the private drive, by uniqueId and when: each is shared once it has landed.
     private val owed = mutableMapOf<Uuid, Long>()
     private val owing = Mutex()
@@ -113,7 +116,8 @@ class LocationEmergencyShares(
             // Held answer first, so an ordinary drive costs no grant read per file; a private one is read within the minute.
             if (!location.driveKeys.isZeroKnowledgeDrive(DRIVE)) return withoutRow
             location.driveKeys.lockingKey(DRIVE) ?: return withoutRow
-            setUpCircle()
+            // Only a circle already set up: setup goes to the network, which a flush on a background wake can't wait for.
+            setUpKey()
         } catch (e: CancellationException) {
             throw e
         } catch (e: FileDecryptionException.NoDriveKey) {
@@ -128,7 +132,6 @@ class LocationEmergencyShares(
             return withoutRow
         }
         warned = false
-        owing.withLock { owed -= uniqueId }
         val globalTransitId = Uuid.random()
         return LocationFileSharing(session.clientId, globalTransitId, listOf(newFileShareRow(circleKey, fileKey, DRIVE, globalTransitId, CIRCLE, READ)))
     }
@@ -190,7 +193,13 @@ class LocationEmergencyShares(
         } catch (e: Exception) {
             Logger.w(e, TAG) { "The Emergency circle's key wasn't sealed to its new members" }
         }
-        if (!sealOnly || owing.withLock { owed.isNotEmpty() }) shareRecent(circleKey)
+        val owes = owing.withLock { owed.isNotEmpty() }
+        val token = session.credentials.getActiveCredentials()?.clientAccessToken
+        // Once per sign-in, or when something is owed: rows come with each new file otherwise.
+        if (owes || (!sealOnly && sharedFor != token)) {
+            shareRecent(circleKey)
+            sharedFor = token
+        }
     }
 
     /**
@@ -270,11 +279,18 @@ class LocationEmergencyShares(
         circleKeys.forget()
         setUpFor = null
         notSetUpFor = null
+        sharedFor = null
         owing.withLock { owed.clear() }
         waiting.value = emptyList()
     }
 
     // Before anything is shared with it: an older identity's circle still grants plain Read, which the time-boxed read replaces.
+    // The circle key, if this sign-in's circle is set up already; never goes to the network.
+    private suspend fun setUpKey(): ByteArray? = settingUp.withLock {
+        val token = session.credentials.getActiveCredentials()?.clientAccessToken
+        if (token == null || setUpFor != token) null else circleKeys.own(CIRCLE).key
+    }
+
     // [lookAgain] (upkeep) asks again for a circle this sign-in hadn't: the owner's first password login makes it.
     private suspend fun setUpCircle(lookAgain: Boolean = false): ByteArray? = settingUp.withLock {
         val token = session.credentials.getActiveCredentials()?.clientAccessToken ?: throw AppNotSignedIn(session.clientId)
@@ -308,11 +324,12 @@ class LocationEmergencyShares(
     // Only to a member's own zero-knowledge Location drive: one its server or others hold the key of would share with them too.
     private suspend fun sealPending() {
         val unsealed = shareKeys.getUnsealedMembers(CIRCLE)
-        val points = peer.memberDriveKeys(unsealed, LOCATION_APP_SLUG, LOCATION_DRIVE_SLUG, lenient = true).points()
-        circleKeys.seal(CIRCLE, points, unsealed)
-        val notSealed = unsealed - points.keys
-        waiting.value = notSealed
-        if (notSealed.isNotEmpty()) Logger.i(tag = TAG) { "Not sealed to ${notSealed.size} emergency contact(s) whose Location drive isn't private yet" }
+        // A 403 may be this app's own missing permission, not their drive: not counted as theirs.
+        val keys = peer.memberDriveKeys(unsealed, LOCATION_APP_SLUG, LOCATION_DRIVE_SLUG, lenient = true, forbidden = MemberDriveKey.Unknown)
+        circleKeys.seal(CIRCLE, keys.points(), unsealed)
+        val notPrivate = keys.filterValues { it == MemberDriveKey.NoDrive || it == MemberDriveKey.Unsupported }.keys.toList()
+        waiting.value = notPrivate
+        if (notPrivate.isNotEmpty()) Logger.i(tag = TAG) { "Not sealed to ${notPrivate.size} emergency contact(s) whose Location drive isn't private yet" }
     }
 
     // A share moves a file's modified date, which the time-boxed read goes by: only files from inside its window.

@@ -113,6 +113,7 @@ class LocationEmergencySharesTest {
     private var ownersServerDown = false
     private var landed: String? = null
     private var sealRefused = false
+    private var refusedHere = emptySet<String>()
 
     private val engine = MockEngine { request ->
         val call = Call(request, request.body.toByteArray()).also { calls += it }
@@ -138,6 +139,7 @@ class LocationEmergencySharesTest {
             path.endsWith("/share-key") -> "{}".also { storedShareKey = decrypted(call).jsonObject["appKeyLockedShareKey"]!!.jsonPrimitive.content }
             path.endsWith("/apps/location/drives/location/public-key") -> {
                 val member = path.substringAfter("/peer/").substringBefore("/")
+                if (member in refusedHere) return@MockEngine respond("""{"title":"Forbidden"}""", HttpStatusCode.Forbidden, json)
                 memberDrives[member] ?: return@MockEngine respond("""{"title":"no such app","errorCode":"invalidRequest"}""", HttpStatusCode.BadRequest, json)
             }
             "/by-uid/" in path && request.method == HttpMethod.Get -> landed ?: return@MockEngine respond("""{"title":"Not found"}""", HttpStatusCode.NotFound, json)
@@ -204,6 +206,7 @@ class LocationEmergencySharesTest {
     fun aNewFileOnThePrivateDriveGoesWithLocationsTokenAndARowItsEmergencyCircleOpens() = runTest {
         signIn()
         val fileKey = KeyHeader.newRandom16()
+        shares.upkeep()
 
         val sharing = shares.forNewFile(Uuid.random(), fileKey)
 
@@ -218,6 +221,7 @@ class LocationEmergencySharesTest {
         )
 
         // Before the first share, once per sign-in: the older circle's Read becomes the time-boxed read, on Location's token
+        shares.upkeep()
         shares.forNewFile(Uuid.random(), KeyHeader.newRandom16())
         val update = calls.single { it.path.endsWith("/definitions/update") }
         assertTrue(update.asLocation)
@@ -231,7 +235,7 @@ class LocationEmergencySharesTest {
         signIn()
         circleGrant = "conditionalTemporalRead"
 
-        shares.forNewFile(Uuid.random(), KeyHeader.newRandom16())
+        shares.upkeep()
 
         assertTrue(calls.none { it.path.endsWith("/definitions/update") })
     }
@@ -297,6 +301,19 @@ class LocationEmergencySharesTest {
         }
     }
 
+    // A refusal may be this app's own missing permission, not their drive: they aren't told to update for it.
+    @Test
+    fun aContactWhoseKeyIsRefusedHereIsntNamedAsNeedingToUpdate() = runTest {
+        signIn()
+        unsealed = listOf("sam.test", "merry.test")
+        refusedHere = setOf("sam.test")
+        memberDrives["merry.test"] = """{"publicKeyJwk":${Json.encodeToString(jwk)},"publicKeyCrc32":0,"isZeroKnowledge":false,"sharingModel":"collaborative"}"""
+
+        shares.upkeep()
+
+        assertEquals(listOf(OdinId("merry.test")), shares.waitingContacts.value)
+    }
+
     @Test
     fun aMemberItCantSealToDoesntKeepTheFilesFromBeingShared() = runTest {
         signIn()
@@ -350,6 +367,7 @@ class LocationEmergencySharesTest {
         signIn()
         circleGrant = "read,someFutureFlag"
 
+        shares.upkeep()
         assertEquals(LocationFileSharing(app = "location"), shares.forNewFile(Uuid.random(), KeyHeader.newRandom16()))
         assertTrue(calls.none { it.path.endsWith("/definitions/update") || it.path.endsWith("/share-key") })
     }
@@ -360,9 +378,10 @@ class LocationEmergencySharesTest {
     fun aCircleMadeLaterInTheSignInIsSharedWithOnceUpkeepFindsIt() = runTest {
         signIn()
         circleListed = false
+        shares.upkeep()
         assertNull(shares.forNewFile(Uuid.random(), KeyHeader.newRandom16()).shares)
         assertNull(shares.forNewFile(Uuid.random(), KeyHeader.newRandom16()).shares)
-        assertEquals(1, calls.count { it.path.endsWith("/with-members") })
+        assertEquals(1, calls.count { it.path.endsWith("/with-members") }, "a file never asks for the circles itself")
 
         circleListed = true
         shares.upkeep()
@@ -374,6 +393,7 @@ class LocationEmergencySharesTest {
     fun aFailedSetupSendsTheFileWithoutItsRow() = runTest {
         signIn()
         circleUpdateRefused = true
+        assertFailsWith<Exception> { shares.upkeep() }
         assertEquals(LocationFileSharing(app = "location"), shares.forNewFile(Uuid.random(), KeyHeader.newRandom16()))
 
         grantDown = true
