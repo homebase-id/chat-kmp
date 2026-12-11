@@ -98,6 +98,7 @@ class OdinWebSocketClient(
     private lateinit var sharedSecret: ByteArray
     @Volatile
     private var current: SocketConnection? = null
+    private val dispatchChain = DispatchChain()
 
     private val socketApps = SocketApps(addedApps, "WS[$instanceId]")
 
@@ -321,21 +322,20 @@ class OdinWebSocketClient(
                 }
 
                 val socketToken = creds.clientAccessToken
-                val connection = SocketConnection(scope, sendCommand = { sendOn(this, it) }) { on, notification ->
+                val connection = SocketConnection(scope, sendCommand = { sendOn(this, it) }, chain = dispatchChain) { on, notification ->
                     dispatchNotification(on, notification, socketToken)
                 }
                 current = connection
-                establishConnectionRequest(connection)
-
-                connection.launch {
-                    delay(10_000L)
-                    if (!connection.handshaken) {
-                        Logger.w { "Handshake timeout — closing session to force reconnect" }
-                        this@webSocket.close()
-                    }
-                }
-
                 try {
+                    establishConnectionRequest(connection)
+                    connection.launch {
+                        delay(10_000L)
+                        if (!connection.handshaken) {
+                            Logger.w { "Handshake timeout — closing session to force reconnect" }
+                            this@webSocket.close()
+                        }
+                    }
+
                     for (frame in incoming) {
                         when (frame) {
                             is Frame.Text -> handleTextFrame(frame, connection)
@@ -397,11 +397,7 @@ class OdinWebSocketClient(
                 if (notification.stunUrls.isNotEmpty()) {
                     eventBus.emit(BackendEvent.StunUrlsReceived(notification.stunUrls))
                 }
-                // Before onHandshakeSuccess starts the coordinator's syncAll, so it finds the backlog on the drives.
-                processAllInboxes(connection)
-                connection.processEnrollments()
-                onHandshakeSuccess()
-                socketApps.handshaken(connection, notification, socketToken)
+                connection.handshakeAnswered(notification, activeDrives, socketApps, socketToken) { onHandshakeSuccess() }
             }
 
             ClientNotificationType.appTokensAdded -> {
@@ -633,7 +629,7 @@ class OdinWebSocketClient(
      * upsert), which lands at [handleFileEvent] and propagates as a normal
      * `BatchReceived` event.
      *
-     * Originally added for the same reason as [processAllInboxes] (cold
+     * Originally added for the same reason as the handshake's catch-up (cold
      * reconnect backlog), then disabled in favor of relying on the server's
      * "auto-process on QueryBatch" path. That path covers the chat drive
      * because the conversation screen does its own paging QueryBatches, but
@@ -661,11 +657,8 @@ class OdinWebSocketClient(
             OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(
                 notification.data
             )
-        processInbox(connection, n.targetDrive)
+        connection.processInbox(n.targetDrive)
     }
-
-    private suspend fun processInbox(connection: SocketConnection, drive: TargetDrive) =
-        connection.send("processInbox", ProcessInboxPayload(targetDrive = drive, batchSize = 100))
 
 /**
      * Reaction add/remove notification — no-op for every drive.
@@ -820,13 +813,6 @@ class OdinWebSocketClient(
         pingSupervisor.start()
         onConnected()
         eventBus.emit(BackendEvent.ConnectionOnline)
-
-        // Catch-up after a (re)connect is handled by
-        // [AuthConnectionCoordinator]'s `onConnected` callback, which
-        // fires `driveSyncManager.syncAll()` on every handshake — see
-        // `AuthConnectionCoordinator.kt:179-202`. That covers all
-        // mounted drives, which is what we need now that per-event
-        // file notifications take the pure-push path for every drive.
     }
 
     /**
@@ -896,11 +882,6 @@ class OdinWebSocketClient(
         } catch (e: Exception) {
             Logger.e(e) { "Failed to send WebSocket command: ${command.command}" }
         }
-    }
-
-    // The push path bypasses QueryBatch, so the server's auto-process on it never fires for an offline backlog.
-    private suspend fun processAllInboxes(connection: SocketConnection) {
-        for (drive in activeDrives) processInbox(connection, drive)
     }
 
     /**

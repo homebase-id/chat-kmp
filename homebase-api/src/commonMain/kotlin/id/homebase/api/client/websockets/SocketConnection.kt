@@ -1,6 +1,7 @@
 package id.homebase.api.client.websockets
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.serialization.OdinSystemSerializer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -23,15 +24,13 @@ import kotlin.uuid.Uuid
 internal class SocketConnection(
     private val parent: CoroutineScope,
     private val sendCommand: suspend (WebsocketCommand) -> Unit,
+    private val chain: DispatchChain = DispatchChain(),
     private val dispatch: suspend (SocketConnection, ClientNotificationPayload) -> Unit,
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     private val buffer = mutableListOf<ClientNotificationPayload>()
     private val bufferLock = Mutex()
     private var flushJob: Job? = null
-
-    // Kept apart from flushJob, whose reset must cancel only the burst's wait, never a dispatch under way.
-    private var dispatchJob: Job? = null
 
     /** Whether the server answered the handshake: set when the answer is read, not when its batch gets to it. */
     @Volatile
@@ -51,9 +50,7 @@ internal class SocketConnection(
                 val batch = buffer.toList()
                 buffer.clear()
                 if (batch.isEmpty()) return@launch
-                val previous = dispatchJob
-                dispatchJob = parent.launch {
-                    previous?.join()
+                chain.then(parent) {
                     for (n in batch) {
                         try {
                             dispatch(this@SocketConnection, n)
@@ -81,6 +78,8 @@ internal class SocketConnection(
 
     suspend inline fun <reified T> send(command: String, payload: T) = command(command, OdinSystemSerializer.serialize(payload))
 
+    suspend fun processInbox(drive: TargetDrive) = send("processInbox", ProcessInboxPayload(targetDrive = drive, batchSize = 100))
+
     /**
      * Finish any circle enrollments queued for [appId], or for the socket's own app without one: another app's client
      * recorded the owner's choice but could not mint grants for drives whose keys only that app holds. A no-op when
@@ -89,6 +88,40 @@ internal class SocketConnection(
     suspend fun processEnrollments(appId: Uuid? = null) = command("processEnrollments", "", appId)
 
     fun close() = scope.cancel()
+}
+
+/** One order for every connection's batches: an old connection's is never handled after a newer one's. */
+internal class DispatchChain {
+    private val lock = Mutex()
+    private var last: Job? = null
+
+    suspend fun then(scope: CoroutineScope, batch: suspend () -> Unit): Job = lock.withLock {
+        val previous = last
+        scope.launch {
+            previous?.join()
+            batch()
+        }.also { last = it }
+    }
+}
+
+/**
+ * The server's handshake answer on this connection: the catch-up first, so the sync [connected] starts finds the
+ * backlog on the drives, then [connected], then the other apps. Nothing once it's closed, even midway.
+ */
+internal suspend fun SocketConnection.handshakeAnswered(
+    answer: ClientNotificationPayload,
+    drives: List<TargetDrive>,
+    apps: SocketApps,
+    socketToken: String,
+    connected: suspend () -> Unit,
+) {
+    if (!isOpen) return
+    // The push path bypasses QueryBatch, so the server's auto-process on it never fires for an offline backlog.
+    for (drive in drives) processInbox(drive)
+    processEnrollments()
+    if (!isOpen) return
+    connected()
+    apps.handshaken(this, answer, socketToken)
 }
 
 private const val NOTIFICATION_BURST_MS = 200L

@@ -1,6 +1,7 @@
 package id.homebase.api.client.websockets
 
 import id.homebase.api.client.auth.ApiCredentials
+import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.AesCbc
@@ -28,7 +29,12 @@ class SocketConnectionTest {
     private val location = ApiCredentials.create(OdinId("frodo.test"), "bG9jYXRpb24tdG9rZW4=", SecureByteArray(appSecret))
     private var signedIn = listOf(location)
     private val apps = SocketApps({ signedIn }, "WS[test]")
+    private val drives = listOf(TargetDrive(Uuid.random(), Uuid.random()), TargetDrive(Uuid.random(), Uuid.random()))
+    private val chain = DispatchChain()
 
+    // How many commands had gone out when the client was told it's connected; null when it never was.
+    private var connectedAfter: Int? = null
+    private var onSend: (SocketConnection?) -> Unit = {}
 
     // advanceUntilIdle leaves backgroundScope's work, where the connections live, alone.
     private fun TestScope.settle() {
@@ -36,16 +42,19 @@ class SocketConnectionTest {
         runCurrent()
     }
 
-    private fun TestScope.connection(slowFirst: Long = 0) = SocketConnection(backgroundScope, sendCommand = { sent += it }) { on, n ->
-        if (dispatched.isEmpty() && slowFirst > 0) delay(slowFirst)
-        dispatched += n.notificationType
-        when (n.notificationType) {
-            ClientNotificationType.deviceHandshakeSuccess -> apps.handshaken(on, n, socketToken)
-            ClientNotificationType.appTokensAdded -> apps.added(on, n.apps)
-            ClientNotificationType.pendingEnrollmentsAwaiting -> apps.enrollmentsAwaiting(on, n)
-            ClientNotificationType.inboxItemReceived -> on.command("processInbox", "{}")
-            else -> Unit
-        }
+    private fun TestScope.connection(slowFirst: Long = 0): SocketConnection {
+        var self: SocketConnection? = null
+        return SocketConnection(backgroundScope, sendCommand = { sent += it; onSend(self) }, chain = chain) { on, n ->
+            if (dispatched.isEmpty() && slowFirst > 0) delay(slowFirst)
+            dispatched += n.notificationType
+            when (n.notificationType) {
+                ClientNotificationType.deviceHandshakeSuccess -> on.handshakeAnswered(n, drives, apps, socketToken) { connectedAfter = sent.size }
+                ClientNotificationType.appTokensAdded -> apps.added(on, n.apps)
+                ClientNotificationType.pendingEnrollmentsAwaiting -> apps.enrollmentsAwaiting(on, n)
+                ClientNotificationType.inboxItemReceived -> on.command("processInbox", "{}")
+                else -> Unit
+            }
+        }.also { self = it }
     }
 
     private fun notification(type: ClientNotificationType, addsAppTokens: Boolean = false, apps: List<AddedAppResult> = emptyList(), appIds: List<Uuid>? = null) =
@@ -76,6 +85,7 @@ class SocketConnectionTest {
 
         assertEquals(listOf(ClientNotificationType.deviceHandshakeSuccess, ClientNotificationType.inboxItemReceived), dispatched)
         assertTrue(sent.isEmpty(), "a closed connection's handshake neither adds apps nor answers")
+        assertEquals(null, connectedAfter, "nor marks the client connected")
     }
 
     @Test
@@ -121,7 +131,7 @@ class SocketConnectionTest {
         c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
         settle()
 
-        val add = sent.single()
+        val add = sent.single { it.command == "addAppTokens" }
         assertEquals("addAppTokens", add.command)
         val app = OdinSystemSerializer.deserialize<AddAppTokensRequest>(add.data).apps.single()
         assertEquals(location.clientAccessToken, app.token)
@@ -131,11 +141,45 @@ class SocketConnectionTest {
     @Test
     fun noAppsAreAddedToAnOlderServerOrWhenNoneIsSignedIn() = runTest {
         connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = false))
+        settle()
+        assertTrue(sent.none { it.command == "addAppTokens" }, "an older server, with Location signed in")
+
         signedIn = emptyList()
         connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
         settle()
+        assertTrue(sent.none { it.command == "addAppTokens" }, "nobody else signed in")
+    }
 
-        assertTrue(sent.isEmpty())
+    @Test
+    fun aHandshakeCatchesUpThenConnectsThenAddsTheApps() = runTest {
+        connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
+        settle()
+
+        assertEquals(listOf("processInbox", "processInbox", "processEnrollments", "addAppTokens"), sent.map { it.command })
+        assertEquals(drives, sent.take(2).map { OdinSystemSerializer.deserialize<ProcessInboxPayload>(it.data).targetDrive })
+        assertEquals(3, connectedAfter, "connected once the catch-up is out, so the sync it starts finds the backlog")
+    }
+
+    @Test
+    fun aConnectionThatDropsDuringTheCatchUpIsNeverMarkedConnected() = runTest {
+        onSend = { it?.close() }
+        connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
+        settle()
+
+        assertEquals(listOf("processInbox"), sent.map { it.command })
+        assertEquals(null, connectedAfter)
+    }
+
+    @Test
+    fun anOldConnectionsBatchIsHandledBeforeANewOnes() = runTest {
+        val old = connection(slowFirst = 5_000)
+        old.receive(notification(ClientNotificationType.fileModified))
+        advanceTimeBy(1_000)
+        old.close()
+        connection().receive(notification(ClientNotificationType.fileAdded))
+        settle()
+
+        assertEquals(listOf(ClientNotificationType.fileModified, ClientNotificationType.fileAdded), dispatched)
     }
 
     @Test
