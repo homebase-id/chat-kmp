@@ -1465,7 +1465,7 @@ fun MessageTextFieldForAttachment(
     // Non-null: the caller tracks its send; while true, Send shows a spinner described by inFlightDescription and the caption is locked.
     inFlight: Boolean? = null,
     inFlightDescription: String? = null,
-    placeholder: String = stringResource(MR.string.chat_new_message_placeholder),
+    placeholder: String? = null,
 ) {
     val enterSendsMessage = rememberEnterSendsMessage()
     val linkDialog = remember { LinkDialogState() }
@@ -1553,7 +1553,7 @@ fun MessageTextFieldForAttachment(
                             onPasteImage = onPasteImage,
                             clipboardImage = clipboardImage,
                         ),
-                    placeholder = { Text(placeholder) },
+                    placeholder = { Text(placeholder ?: stringResource(MR.string.chat_new_message_placeholder)) },
                     trailingIcon = viewOnceToggle?.let { toggle -> { ViewOnceCaptionToggle(toggle) } },
                     leadingIcon = if (nextInsteadOfSend) null else {
                         {

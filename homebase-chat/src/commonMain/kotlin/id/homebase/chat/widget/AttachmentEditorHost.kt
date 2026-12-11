@@ -3,7 +3,6 @@ package id.homebase.chat.widget
 import id.homebase.api.image.SendQuality
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,7 +53,6 @@ import id.homebase.resources.chat_moment_destination
 import id.homebase.resources.chat_moment_sharing
 import id.homebase.resources.chat_moment_toggle
 import id.homebase.resources.chat_moment_toggle_hint
-import id.homebase.resources.chat_new_message_placeholder
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -162,52 +160,48 @@ internal fun AttachmentEditorHost(
         fadeInChrome = data.isChatListCapture,
         bottomBar = {
             val keyboardUp by keyboardAsState()
-            Column {
-                // Send waits behind the keyboard, so the switch is back on screen before anything goes out.
-                AnimatedVisibility(
-                    visible = momentOffered && !captionEmojiPickerOpen && !keyboardUp,
-                    enter = secondaryChromeEnter(),
-                    exit = secondaryChromeExit(),
-                ) {
-                    SettingsRow(
-                        icon = Icons.Outlined.AutoAwesome,
-                        title = stringResource(MR.string.chat_moment_toggle),
-                        supportingText = stringResource(MR.string.chat_moment_toggle_hint),
-                        action = SettingsRowAction.Toggle(checked = moment, enabled = !momentSharing) {
-                            momentToggle = momentToggle.toggled(momentSendQuality)
-                        },
-                        modifier = Modifier.widthIn(max = MOMENT_SWITCH_MAX_WIDTH).testTag(MOMENT_SWITCH_TAG),
-                    )
-                }
-                MessageTextFieldForAttachment(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    state = textFieldState,
-                    onSendMessage = {
-                        val caption = textFieldState.toMessageMarkdown()
-                        if (moment) onShareMoment?.invoke(caption, momentToggle.qualityFor(sendQuality))
-                        else onSend(caption, viewOnce)
+            // Leaves the photo its room while typing; the destination label still says where the set goes.
+            AnimatedVisibility(
+                visible = momentOffered && !captionEmojiPickerOpen && !keyboardUp,
+                enter = secondaryChromeEnter(),
+                exit = secondaryChromeExit(),
+            ) {
+                SettingsRow(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = stringResource(MR.string.chat_moment_toggle),
+                    supportingText = stringResource(MR.string.chat_moment_toggle_hint),
+                    action = SettingsRowAction.Toggle(checked = moment, enabled = !momentSharing) {
+                        momentToggle = momentToggle.toggled(momentSendQuality)
                     },
-                    viewOnceToggle = remember(data.attachments, viewOnce, viewOnceState, viewOnceIsVideo, viewOnceEligible, moment) {
-                        if (moment) null else viewOnceToggleFor(data.attachments, viewOnce) {
-                            viewOnceState.toggle(viewOnceIsVideo, viewOnceEligible)
-                        }
-                    },
-                    nextInsteadOfSend = data.isChatListCapture,
-                    inFlight = if (moment) momentSharing else null,
-                    inFlightDescription = stringResource(MR.string.chat_moment_sharing),
-                    placeholder = stringResource(
-                        if (moment) MR.string.chat_moment_caption_hint else MR.string.chat_new_message_placeholder
-                    ),
-                    onEmojiPickerVisibilityChanged = { captionEmojiPickerOpen = it },
-                    onPasteImage = { imageBytes ->
-                        onUiAction(
-                            ConversationListUiAction.AttachClipboardImage(
-                                data.conversationId, imageBytes,
-                            )
-                        )
-                    },
+                    modifier = Modifier.widthIn(max = MOMENT_SWITCH_MAX_WIDTH).testTag(MOMENT_SWITCH_TAG),
                 )
             }
+            MessageTextFieldForAttachment(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                state = textFieldState,
+                onSendMessage = {
+                    val caption = textFieldState.toMessageMarkdown()
+                    if (moment) onShareMoment?.invoke(caption, momentToggle.qualityFor(sendQuality))
+                    else onSend(caption, viewOnce)
+                },
+                viewOnceToggle = remember(data.attachments, viewOnce, viewOnceState, viewOnceIsVideo, viewOnceEligible, moment) {
+                    if (moment) null else viewOnceToggleFor(data.attachments, viewOnce) {
+                        viewOnceState.toggle(viewOnceIsVideo, viewOnceEligible)
+                    }
+                },
+                nextInsteadOfSend = data.isChatListCapture,
+                inFlight = if (moment) momentSharing else null,
+                inFlightDescription = stringResource(MR.string.chat_moment_sharing),
+                placeholder = if (moment) stringResource(MR.string.chat_moment_caption_hint) else null,
+                onEmojiPickerVisibilityChanged = { captionEmojiPickerOpen = it },
+                onPasteImage = { imageBytes ->
+                    onUiAction(
+                        ConversationListUiAction.AttachClipboardImage(
+                            data.conversationId, imageBytes,
+                        )
+                    )
+                },
+            )
         },
     )
     if (viewOnceState.showIntro) {

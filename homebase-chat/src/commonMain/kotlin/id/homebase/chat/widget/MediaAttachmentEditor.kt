@@ -828,7 +828,7 @@ fun MediaAttachmentEditor(
         } // end AnimatedVisibility (tool row)
 
         // max, not sum: the ime inset already spans the nav bar, so stacking them double-counts.
-        Box(
+        Column(
             modifier = Modifier.windowInsetsPadding(
                 WindowInsets.ime.union(WindowInsets.navigationBars)
             ).then(chromeFade)

@@ -638,14 +638,16 @@ long-pressed in a multi-item message, else for the whole set:
   the message; a failure names the step and passes the server's reason on (UI_BEHAVIORS.md).
 
 **Sharing from the attachment editor.** With the flag on, the full-screen attachment editor of a
-conversation shows a "Moment" chip in its tool row, after the quality chip, off by default:
+conversation shows a "Share as moment" switch above the caption, off by default. While it's on, the
+destination label reads "Moment for <chat>" and the caption hint "Describe this moment". The switch is
+hidden while the keyboard or the emoji panel is up, where the destination label still says it.
 
-- **Only photos and videos.** The chip is offered by `canShareAsMoment`, the rule `shareMoment`
+- **Only photos and videos.** The switch is offered by `canShareAsMoment`, the rule `shareMoment`
   enforces (`isPhotoOrVideo` on the content type the send gives each item, never a sticker), so it
   never offers a set the send refuses. It is hidden while view-once is on; view-once is hidden
-  while the chip is on. Adding an item that doesn't qualify hides the chip and turns it off. The
-  chat-list camera, which picks its recipient later, has no chip.
-- **Send shares one moment.** With the chip on, Send shares the set as one moment (`shareMoment`)
+  while the switch is on. Adding an item that doesn't qualify hides the switch and turns it off. The
+  chat-list camera, which picks its recipient later, has no switch.
+- **Send shares one moment.** With the switch on, Send shares the set as one moment (`shareMoment`)
   instead of a message, and the caption is its description. A reply being written stays in the
   composer.
 - **The Moments quality for this send.** Turning it on starts this send at the Moments app's send
@@ -683,7 +685,7 @@ conversation shows a "Moment" chip in its tool row, after the quality chip, off 
 - **Work in progress.** While a share runs (`MessageListUiState.sharingMomentIn`, the conversation,
   set before the work and cleared in a `finally`), that conversation's editor stays open: Send shows
   a spinner described as "Sharing…" and is disabled for as long as the share runs, and the caption,
-  quality chip, Moment chip, add-more, item removal, crop, draw, trim and the sticker toggle are
+  quality chip, moment switch, add-more, item removal, crop, draw, trim and the sticker toggle are
   disabled, and anything that would change the set there (a drop, a paste, an edit) is ignored
   (`changesEditorSetOf`). A second share in that conversation is ignored. My shared moment counts
   as mine while it is still sending, and the moments held take its hashes as soon as it is queued
