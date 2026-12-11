@@ -265,5 +265,5 @@ internal val PATTERN_PREVIEW_ALPHA = mapOf("subtle" to 0.22f, "medium" to 0.42f,
 
 internal fun DrawScope.drawPatternPreview(id: String?, ground: Color, ink: Color, strength: String?) {
     drawRect(ground)
-    if (CardBackgrounds.isPattern(id)) backgroundPattern(id!!, ink.copy(alpha = PATTERN_PREVIEW_ALPHA[strength] ?: PATTERN_PREVIEW_ALPHA.getValue("subtle")))
+    if (id != null && CardBackgrounds.isPattern(id)) backgroundPattern(id, ink.copy(alpha = PATTERN_PREVIEW_ALPHA[strength] ?: PATTERN_PREVIEW_ALPHA.getValue(CardBackgrounds.DEFAULT_STRENGTH)))
 }

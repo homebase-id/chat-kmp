@@ -191,6 +191,7 @@ private val WIDE_PANE_WIDTH = 360.dp
 private val ROOMY_PANE_WIDTH = 400.dp
 // Past the site's 768 CSS px breakpoint, where it lays the card out as its wide page.
 private val DESKTOP_PREVIEW_WIDTH = 1024.dp
+private val SPLIT_GUTTER = 24.dp
 private val PREVIEW_SIDE_INSET = 16.dp
 private val PREVIEW_FADE_HEIGHT = 40.dp
 // The card keeps the rest of the height, so the controls never shrink it out of being the hero.
@@ -508,7 +509,7 @@ internal fun ProfileCardEditorContent(
             val paneWidth = when {
                 maxWidth >= ROOMY_LAYOUT_MIN_WIDTH -> ROOMY_PANE_WIDTH
                 wide -> WIDE_PANE_WIDTH
-                else -> minOf(PANE_WIDTH, maxWidth - CATEGORY_RAIL_WIDTH - 48.dp - PREVIEW_MIN_WIDTH)
+                else -> minOf(PANE_WIDTH, maxWidth - CATEGORY_RAIL_WIDTH - SPLIT_GUTTER * 2 - PREVIEW_MIN_WIDTH)
             }
             // Above the layout branches, so rotating or resizing across them keeps the open category.
             var designCategory by rememberSaveable { mutableStateOf<String?>(null) }
@@ -684,8 +685,8 @@ internal fun ProfileCardEditorContent(
                             .fillMaxWidth()
                             .navigationBarsPadding()
                             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
-                            .padding(start = if (contentOpen) 24.dp else 0.dp, end = 24.dp, bottom = 24.dp, top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
+                            .padding(start = if (contentOpen) SPLIT_GUTTER else 0.dp, end = SPLIT_GUTTER, bottom = SPLIT_GUTTER, top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(SPLIT_GUTTER, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.Top,
                     ) {
                         if (!contentOpen) {

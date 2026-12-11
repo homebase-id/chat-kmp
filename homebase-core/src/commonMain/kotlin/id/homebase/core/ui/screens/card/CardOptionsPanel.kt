@@ -241,6 +241,7 @@ private val FONT_TILE = 80.dp
 private val SMALL_TILE = 56.dp
 private const val PATTERN_STYLE = "pattern"
 private const val SAMPLE_ASPECT = 1.45f
+private const val TALL_ASPECT = 0.8f
 
 @Composable
 internal fun CardOptionsPanel(
@@ -276,15 +277,14 @@ internal fun CardOptionsPanel(
     val current = categories.firstOrNull { it.key == category } ?: categories.first()
     var pickingColours by rememberSaveable(design) { mutableStateOf(false) }
     // Beside the card, a dialog would cover the card being coloured.
-    val pickInPanel = wide
-    if (pickingColours && !pickInPanel) CardColourSheet(design, overrides, enabled, onCustomColours, onDismiss = { pickingColours = false })
+    if (pickingColours && !wide) CardColourSheet(design, overrides, enabled, onCustomColours, onDismiss = { pickingColours = false })
     val pick = { category: CardCategory ->
         onCategory(category.key)
         pickingColours = false
     }
     val motion = MaterialTheme.motionScheme
     val body: @Composable (Modifier) -> Unit = { bodyModifier ->
-        if (pickingColours && pickInPanel && current == CardCategory.COLOURS) {
+        if (pickingColours && wide && current == CardCategory.COLOURS) {
             @OptIn(ExperimentalComposeUiApi::class) @Suppress("DEPRECATION") BackHandler { pickingColours = false }
             CardColourPicker(
                 design, overrides, enabled, onCustomColours,
@@ -434,7 +434,7 @@ private fun OptionControl(
                 inset(this.size.minDimension * (1 - scale) / 2) { drawPortraitShape(shape, color) }
             }
         }
-        CardOption.HEADER_LAYOUT -> GlyphTiles(CardHeaders.LAYOUTS, selected, enabled, { headerLayoutLabel(it) }, pickPreset, aspectRatio = 0.8f) { layout, color ->
+        CardOption.HEADER_LAYOUT -> GlyphTiles(CardHeaders.LAYOUTS, selected, enabled, { headerLayoutLabel(it) }, pickPreset, aspectRatio = TALL_ASPECT) { layout, color ->
             inset(size.width * 0.2f, size.height * 0.14f) { drawHeaderLayout(layout, color) }
         }
         CardOption.HEADER_SOURCE -> SegmentedChoices(
@@ -710,7 +710,7 @@ private fun BackgroundSections(
             TileGrid(patterns.size, BACKGROUND_TILE) { index, modifier ->
                 val id = patterns[index]
                 val picked = selected == id
-                OptionTile(stringResource(backgroundLabel(id)), picked, enabled, { pickPattern(id) }, modifier, aspectRatio = 0.8f) {
+                OptionTile(stringResource(backgroundLabel(id)), picked, enabled, { pickPattern(id) }, modifier, aspectRatio = TALL_ASPECT) {
                     PatternPreview(id, ground, ink, strength = saved.strength.takeIf { picked })
                 }
             }
@@ -720,7 +720,7 @@ private fun BackgroundSections(
                     val option = CardBackgrounds.STRENGTHS[index]
                     OptionTile(stringResource(strengthLabel(option)), option == strength, enabled, {
                         onBackdrop(selected!!, CardBackdrop(strength = option.takeIf { it != CardBackgrounds.DEFAULT_STRENGTH }))
-                    }, modifier, aspectRatio = 0.8f) { PatternPreview(selected!!, ground, ink, option) }
+                    }, modifier, aspectRatio = TALL_ASPECT) { PatternPreview(selected!!, ground, ink, option) }
                 }
             }
         }
@@ -785,7 +785,7 @@ private fun GradientChoices(current: CardBackdrop, gradients: List<Pair<String, 
     val directions = CardBackgrounds.DIRECTIONS
     TileGrid(directions.size, BACKGROUND_TILE) { index, modifier ->
         val option = directions[index]
-        OptionTile(stringResource(directionLabel(option)), option == direction, enabled, { onPick(current.copy(direction = option)) }, modifier, aspectRatio = 0.8f) {
+        OptionTile(stringResource(directionLabel(option)), option == direction, enabled, { onPick(current.copy(direction = option)) }, modifier, aspectRatio = TALL_ASPECT) {
             BackdropPreview(CardBackgrounds.GRADIENT, current.copy(direction = option), emptyMap())
         }
     }
@@ -814,7 +814,7 @@ private fun PhotoChoices(current: CardBackdrop, images: Map<String, HomebaseImag
                 enabled = enabled,
                 onClick = { onPick(current.copy(source = source)) },
                 modifier = modifier,
-                aspectRatio = 0.8f,
+                aspectRatio = TALL_ASPECT,
             ) { BackdropPreview(CardBackgrounds.PHOTO, current.copy(source = source), images) }
         }
     }
