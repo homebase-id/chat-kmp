@@ -1485,7 +1485,7 @@
     <string name="location_locate_ambush_explainer">Hvis du tror, at personen kan blive holdt som gidsel, så markér dette felt for at forsinke notifikationen til personen i 24 timer.</string>
     <string name="location_locate_confirm">Anmod om placeringsdata</string>
     <string name="location_locate_not_shared_yet">%1$s har ikke delt sin placeringsnøgle med dig endnu. Den kommer, når din egen placeringshistorik er privat. Meddelelsen om anmodningen blev stadig sendt.</string>
-    <string name="location_locate_partly_shared">Nogle af %1$s' nyere positioner kunne ikke åbnes endnu: den sidst viste er måske ikke den nyeste.</string>
+    <string name="location_locate_partly_shared">Nogle af %1$s' positioner kunne ikke åbnes endnu, så den viste historik kan være ufuldstændig.</string>
     <string name="location_locate_fetch_failed">Kunne ikke hente deres placeringsdata. Meddelelsen om anmodningen blev stadig sendt.</string>
     <string name="location_emergency_access_section">Hvem kan lokalisere dig</string>
     <string name="location_emergency_access_manage">Tilføj nødkontakter</string>
@@ -2371,7 +2371,7 @@
     <string name="filesync_make_private">Klik for at ændre dit Filesync-drev til ægte zero knowledge-kryptering</string>
     <string name="location_make_private">Gør din placeringshistorik privat, så kun du og dine nødkontakter kan læse den</string>
     <string name="location_app_sign_in_title">Log ind igen for at bruge nødadgang</string>
-    <string name="location_app_sign_in_body">Placering logger nu ind for sig selv. Endnu et log ind lader den læse dine nødkontakters historik og dele din med dem. Intet på denne enhed slettes.</string>
+    <string name="location_app_sign_in_body">Placering skal logge ind én gang til på denne enhed for at dele din historik med dine nødkontakter og læse deres. Intet på denne enhed slettes.</string>
     <string name="location_app_permissions_title">Lad Placering nå dine nødkontakter</string>
     <string name="location_app_permissions_body">Placering skal have dit OK én gang for at udveksle nøgler med dine nødkontakter og læse deres historik, når de har brug for hjælp.</string>
     <string name="location_app_permissions_action">Tillad</string>

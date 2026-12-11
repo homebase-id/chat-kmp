@@ -608,7 +608,7 @@ val appModule = module {
             emergencyShares = get(),
         )
     }
-    single { LocationEmergencyShares(get(), get(), get(), get()) }
+    single { LocationEmergencyShares(get(), get(), get(), get(), get<PrivateDriveOptIn>().signedInAgain) }
     single { LocationAppPermissions(get(), get()) }
     single {
         LocationTrackingCoordinator(

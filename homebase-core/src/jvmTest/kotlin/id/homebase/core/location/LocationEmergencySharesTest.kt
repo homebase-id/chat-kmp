@@ -43,6 +43,7 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.SupervisorJob
@@ -111,6 +112,7 @@ class LocationEmergencySharesTest {
     private var ownersShareKeyRoute = true
     private var ownersServerDown = false
     private var landed: String? = null
+    private var sealRefused = false
 
     private val engine = MockEngine { request ->
         val call = Call(request, request.body.toByteArray()).also { calls += it }
@@ -129,7 +131,8 @@ class LocationEmergencySharesTest {
                 """[{"circle":{"id":"$circle","name":"Emergency Location Access","driveGrants":[{"permissionedDrive":{"drive":{"alias":"${drive.alias}","type":"${drive.type}"},"permission":"$circleGrant"}}]},"members":["sam.test"]}]"""
             path.endsWith("/connections/circles/definitions/update") -> "{}"
             path.endsWith("/share-key/unsealed-members") -> unsealed.joinToString(prefix = "[", postfix = "]") { "\"$it\"" }
-            path.endsWith("/share-key/members") -> "{}"
+            path.endsWith("/share-key/members") ->
+                if (sealRefused) return@MockEngine respond("""{"title":"bad point","errorCode":"argumentError"}""", HttpStatusCode.BadRequest, json) else "{}"
             "/peer/" in path && path.endsWith("/share-key") -> """{"sealedKey":${sealedForUs?.let { "\"${Base64.encode(it)}\"" } ?: "null"}}"""
             path.endsWith("/share-key") && request.method == HttpMethod.Get -> """{"appKeyLockedShareKey":${storedShareKey?.let { "\"$it\"" } ?: "null"}}"""
             path.endsWith("/share-key") -> "{}".also { storedShareKey = decrypted(call).jsonObject["appKeyLockedShareKey"]!!.jsonPrimitive.content }
@@ -291,6 +294,38 @@ class LocationEmergencySharesTest {
             val locked = Base64.decode(rows.getValue(id)["lockedFileKey"]!!.jsonPrimitive.content)
             assertContentEquals(key.aesKey.toByteArray(), ShareKeys.openFileKey(circleKey, locked, drive.alias, id, null, circle))
         }
+    }
+
+    @Test
+    fun aMemberItCantSealToDoesntKeepTheFilesFromBeingShared() = runTest {
+        signIn()
+        unsealed = listOf("sam.test")
+        memberDrives["sam.test"] = """{"publicKeyJwk":${Json.encodeToString(jwk)},"publicKeyCrc32":0,"isZeroKnowledge":true,"sharingModel":"selectiveShare"}"""
+        sealRefused = true
+        val recentId = Uuid.random()
+        hours = listOf(file(LOCATION_TRACK_FILE_TYPE, KeyHeader.newRandom16(), userDate = now - 2.hours.inWholeMilliseconds, fileId = recentId))
+
+        shares.upkeep()
+
+        assertEquals(listOf(recentId), shareRows().map { Uuid.parse(it["fileId"]!!.jsonPrimitive.content) })
+    }
+
+    // Right after "Make private" and the sign-in again it asks for: contacts are sealed to and the days shared.
+    @Test
+    fun aSignInAgainSetsOffTheUpkeep() = runTest {
+        signIn()
+        hours = listOf(file(LOCATION_TRACK_FILE_TYPE, KeyHeader.newRandom16(), userDate = now - 2.hours.inWholeMilliseconds))
+        val signedInAgain = MutableSharedFlow<Unit>()
+        LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), signedInAgain, now = { now })
+
+        withContext(Dispatchers.Default) {
+            withTimeout(10_000) {
+                while (signedInAgain.subscriptionCount.value == 0) delay(10)
+                signedInAgain.emit(Unit)
+                while (calls.none { it.path.endsWith("/shares") }) delay(10)
+            }
+        }
+        assertEquals(1, shareRows().size)
     }
 
     @Test

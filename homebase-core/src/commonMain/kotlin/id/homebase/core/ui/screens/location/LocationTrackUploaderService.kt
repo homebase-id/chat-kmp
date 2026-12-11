@@ -547,6 +547,8 @@ class LocationTrackUploaderService(
 
     private suspend fun observeOutbox() {
         eventBus.events.collect { event ->
+            // At sign-out, not at the next sign-in: the circle key that sign-in unlocked goes with it.
+            if (event is BackendEvent.SessionEnded) emergencyShares.forget()
             if (event !is BackendEvent.OutboxEvent) return@collect
             when (bufferActionFor(event, driveId)) {
                 BufferAction.DrainFlushed -> {

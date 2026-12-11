@@ -127,6 +127,7 @@ class EmergencyLocateService(
                         maxRecords = PAGE_SIZE,
                         includeMetadataHeader = true,
                         ordering = QueryBatchSortOrder.NewestFirst,
+                        includeShares = true,
                     ),
                 ),
                 externalFileKey = fileKeys,

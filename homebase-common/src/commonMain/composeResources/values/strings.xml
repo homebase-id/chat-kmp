@@ -1953,7 +1953,7 @@
     <string name="location_locate_ambush_explainer">If you believe the person might be held hostage, check this box to delay the notification to the person for 24 hours.</string>
     <string name="location_locate_confirm">Request location data</string>
     <string name="location_locate_not_shared_yet">%1$s hasn't shared their location key with you yet. It arrives once your own location history is private. The request notice was still sent.</string>
-    <string name="location_locate_partly_shared">Some of %1$s's newer positions couldn't be opened yet: the last one shown may not be their latest.</string>
+    <string name="location_locate_partly_shared">Some of %1$s's positions couldn't be opened yet, so the history shown may be incomplete.</string>
     <string name="location_locate_fetch_failed">Couldn't retrieve their location data. The request notice was still sent.</string>
     <string name="location_emergency_access_section">Who can locate you</string>
     <string name="location_emergency_access_manage">Add emergency contacts</string>
@@ -3462,7 +3462,7 @@
     <string name="vault_make_private">Click to change your Vault Drive to true zero knowledge encryption</string>
     <string name="location_make_private">Make your location history private, so that only you and your emergency contacts can read it</string>
     <string name="location_app_sign_in_title">Sign in again to use emergency access</string>
-    <string name="location_app_sign_in_body">Location now signs in on its own. One more sign-in lets it read your emergency contacts' history and share yours with them. Nothing on this device is deleted.</string>
+    <string name="location_app_sign_in_body">Location needs one more sign-in on this device to share your history with your emergency contacts and read theirs. Nothing on this device is deleted.</string>
     <string name="location_app_permissions_title">Let Location reach your emergency contacts</string>
     <string name="location_app_permissions_body">Location needs your OK, once, to exchange keys with your emergency contacts and to read their history when they need help.</string>
     <string name="location_app_permissions_action">Allow</string>
