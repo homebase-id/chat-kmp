@@ -102,7 +102,7 @@ class LocationEmergencyShares(
 
     private val waiting = MutableStateFlow<List<OdinId>>(emptyList())
 
-    /** The emergency contacts the circle's key can't be sealed to yet: their own Location drive isn't private. */
+    /** The emergency contacts [sealPending] couldn't seal to. */
     val waitingContacts: StateFlow<List<OdinId>> = waiting.asStateFlow()
 
     /**
@@ -310,10 +310,11 @@ class LocationEmergencyShares(
     // Only to a member's own zero-knowledge Location drive: one its server or others hold the key of would share with them too.
     private suspend fun sealPending() {
         val unsealed = shareKeys.getUnsealedMembers(CIRCLE)
-        val points = if (unsealed.isEmpty()) emptyMap() else peer.memberDriveKeys(unsealed, LOCATION_APP_SLUG, LOCATION_DRIVE_SLUG, lenient = true).points()
-        if (points.isNotEmpty()) circleKeys.seal(CIRCLE, points, unsealed)
-        waiting.value = unsealed - points.keys
-        if (waiting.value.isNotEmpty()) Logger.i(tag = TAG) { "Not sealed to ${waiting.value.size} emergency contact(s) whose Location drive isn't private yet" }
+        val points = peer.memberDriveKeys(unsealed, LOCATION_APP_SLUG, LOCATION_DRIVE_SLUG, lenient = true).points()
+        circleKeys.seal(CIRCLE, points, unsealed)
+        val notSealed = unsealed - points.keys
+        waiting.value = notSealed
+        if (notSealed.isNotEmpty()) Logger.i(tag = TAG) { "Not sealed to ${notSealed.size} emergency contact(s) whose Location drive isn't private yet" }
     }
 
     // A share moves a file's modified date, which the time-boxed read goes by: only files from inside its window.

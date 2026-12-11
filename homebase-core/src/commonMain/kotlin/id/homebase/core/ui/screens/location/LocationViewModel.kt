@@ -578,14 +578,14 @@ class LocationViewModel(
             pointStore.refresh()
             refreshCounts()
         }
+        emergencyShares.waitingContacts.value.takeIf { it.isNotEmpty() }?.let { waiting ->
+            viewModelScope.launch {
+                _events.tryEmit(LocationUiEvent.ContactsNeedUpdate(waiting.map { contactService.resolveByOdinId(it).name }))
+            }
+        }
         // Also on the way back from the owner page.
         viewModelScope.launch {
             val identity = credentialsManager.getActiveCredentials()?.domain ?: return@launch
-            // Each time Location opens, while any are waiting: they need help to update before they can read.
-            emergencyShares.waitingContacts.value.takeIf { it.isNotEmpty() }?.let { waiting ->
-                val names = uiState.value.whoCanLocateMe.associate { it.odinId to it.name }
-                _events.tryEmit(LocationUiEvent.ContactsNeedUpdate(waiting.map { names[it] ?: it.domainName }))
-            }
             val signInNeeded = appPermissions.needsSignIn()
             val page = appPermissions.ownerPage(identity)
             _uiState.update { it.copy(appPermissionPage = page, appSignInNeeded = signInNeeded) }
