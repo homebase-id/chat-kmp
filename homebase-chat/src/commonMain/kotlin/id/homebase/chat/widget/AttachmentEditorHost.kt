@@ -3,12 +3,15 @@ package id.homebase.chat.widget
 import id.homebase.api.image.SendQuality
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -16,6 +19,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,7 +30,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mohamedrejeb.richeditor.model.RichTextState
@@ -82,7 +89,11 @@ internal fun AttachmentEditorHost(
     val momentMedia = remember(data.attachments) { canShareAsMoment(data.attachments) }
     val momentOffered = onShareMoment != null && !viewOnce && momentMedia
     var momentToggle by remember(momentOffered) { mutableStateOf(MomentToggle()) }
-    val moment = momentToggle.on
+    val moment = momentOffered && momentToggle.on
+    val momentSwitch = SettingsRowAction.Toggle(checked = moment, enabled = momentOffered && !momentSharing) {
+        momentToggle = momentToggle.toggled(momentSendQuality)
+    }
+    val shortWindow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < MOMENT_ROW_MIN_WINDOW_HEIGHT
     val viewOnceIsVideo = data.attachments.singleOrNull() is AttachmentPendingFile.FileVideo
     MediaAttachmentEditor(
         attachments = data.attachments,
@@ -157,12 +168,13 @@ internal fun AttachmentEditorHost(
             }
         },
         collapseSecondaryChrome = captionEmojiPickerOpen,
+        toolRowEndSlot = { if (momentOffered && shortWindow) CompactMomentSwitch(momentSwitch) },
         fadeInChrome = data.isChatListCapture,
         bottomBar = {
             val keyboardUp by keyboardAsState()
             // Leaves the photo its room while typing; the destination label still says where the set goes.
             AnimatedVisibility(
-                visible = momentOffered && !captionEmojiPickerOpen && !keyboardUp,
+                visible = momentOffered && !shortWindow && !captionEmojiPickerOpen && !keyboardUp,
                 enter = secondaryChromeEnter(),
                 exit = secondaryChromeExit(),
             ) {
@@ -170,9 +182,7 @@ internal fun AttachmentEditorHost(
                     icon = Icons.Outlined.AutoAwesome,
                     title = stringResource(MR.string.chat_moment_toggle),
                     supportingText = stringResource(MR.string.chat_moment_toggle_hint),
-                    action = SettingsRowAction.Toggle(checked = moment, enabled = !momentSharing) {
-                        momentToggle = momentToggle.toggled(momentSendQuality)
-                    },
+                    action = momentSwitch,
                     modifier = Modifier.widthIn(max = MOMENT_SWITCH_MAX_WIDTH).testTag(MOMENT_SWITCH_TAG),
                 )
             }
@@ -209,5 +219,27 @@ internal fun AttachmentEditorHost(
     }
 }
 
+@Composable
+private fun CompactMomentSwitch(toggle: SettingsRowAction.Toggle) {
+    Row(
+        modifier = Modifier
+            .heightIn(min = SEND_OPTION_HEIGHT)
+            .toggleable(toggle.checked, enabled = toggle.enabled, role = Role.Switch, onValueChange = toggle.onCheckedChange)
+            .testTag(MOMENT_SWITCH_TAG),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+        Text(
+            text = stringResource(MR.string.chat_moment_toggle),
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.labelLarge,
+        )
+        Switch(checked = toggle.checked, onCheckedChange = null, enabled = toggle.enabled)
+    }
+}
+
+// Below this the switch's own row would leave the photo no room.
+private val MOMENT_ROW_MIN_WINDOW_HEIGHT = 600.dp
 private val MOMENT_SWITCH_MAX_WIDTH = 480.dp
 internal const val MOMENT_SWITCH_TAG = "momentToggle"

@@ -640,7 +640,8 @@ long-pressed in a multi-item message, else for the whole set:
 **Sharing from the attachment editor.** With the flag on, the full-screen attachment editor of a
 conversation shows a "Share as moment" switch above the caption, off by default. While it's on, the
 destination label reads "Moment for <chat>" and the caption hint "Describe this moment". The switch is
-hidden while the keyboard or the emoji panel is up, where the destination label still says it.
+hidden while the keyboard or the emoji panel is up, where the destination label still says it. In a
+window under 600dp tall it sits in the tool row instead, or its own row would leave the photo no room.
 
 - **Only photos and videos.** The switch is offered by `canShareAsMoment`, the rule `shareMoment`
   enforces (`isPhotoOrVideo` on the content type the send gives each item, never a sticker), so it

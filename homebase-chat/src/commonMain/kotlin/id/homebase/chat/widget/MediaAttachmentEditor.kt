@@ -227,6 +227,7 @@ fun MediaAttachmentEditor(
     pagerTopEndSlot: @Composable BoxScope.() -> Unit = {},
     // Floats over the media just above the attachment strip and takes no room, so the media never moves.
     aboveStripOverlay: @Composable BoxScope.() -> Unit = {},
+    toolRowEndSlot: @Composable () -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
     addMoreEnabled: Boolean = true,
     // The tools, strip and caption fade in once the media is drawn, as Signal's media editor controls do.
@@ -823,6 +824,7 @@ fun MediaAttachmentEditor(
                     )
                 }
             }
+            toolRowEndSlot()
         }
         }
         } // end AnimatedVisibility (tool row)
@@ -909,7 +911,7 @@ internal val MediaQuality.icon: ImageVector
         MediaQuality.ORIGINAL -> HomebaseIcons.Og
     }
 
-private val SEND_OPTION_HEIGHT = 48.dp
+internal val SEND_OPTION_HEIGHT = 48.dp
 private val CLOSE_BAND = 72.dp
 
 private fun onlyTool(tools: EditorToolset): Boolean =

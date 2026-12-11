@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -19,6 +20,7 @@ import com.mohamedrejeb.richeditor.model.rememberRichTextState
 import id.homebase.api.image.SendQuality
 import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.core.settings.UserPreferences
 import id.homebase.core.ui.theme.HomebaseTheme
 import org.koin.compose.KoinIsolatedContext
 import kotlin.test.Test
@@ -53,7 +55,7 @@ class MomentSwitchTest {
                     onCameraClick = {},
                     onContentShown = {},
                     onUiAction = {},
-                    onSend = { _, _ -> sent += "message" },
+                    onSend = { _, viewOnce -> sent += if (viewOnce) "view once" else "message" },
                     onShareMoment = if (offersMoments) { _, _ -> sent += "moment" } else null,
                     momentSharing = sharing,
                 )
@@ -94,6 +96,34 @@ class MomentSwitchTest {
         onNodeWithTag(MOMENT_SWITCH_TAG).performClick().assertIsEnabled()
         sharing = true
         onNodeWithTag(MOMENT_SWITCH_TAG).assertIsOn().assertIsNotEnabled()
+    }
+
+    @Test
+    fun viewOnceCantBeTurnedIntoAMomentWhileTheSwitchLeaves() = runDesktopComposeUiTest(width = 412, height = 900) {
+        koin.koin.get<UserPreferences>().viewOnceIntroSeen = true
+        editor()
+        waitForIdle()
+        mainClock.autoAdvance = false
+        onNodeWithTag(VIEW_ONCE_TOGGLE_TAG).performClick()
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeByFrame()
+        onNodeWithTag(MOMENT_SWITCH_TAG).performClick()
+        mainClock.autoAdvance = true
+        onNodeWithTag(MOMENT_SWITCH_TAG).assertDoesNotExist()
+        onNodeWithContentDescription("Send message").performClick()
+        assertEquals(listOf("view once"), sent)
+    }
+
+    @Test
+    fun aShortWindowPutsTheSwitchInTheToolRow() = runDesktopComposeUiTest(width = 900, height = 400) {
+        editor()
+        waitForIdle()
+        val quality = onNodeWithTag("mediaQualityChip").getBoundsInRoot()
+        val switch = onNodeWithTag(MOMENT_SWITCH_TAG).getBoundsInRoot()
+        assertEquals(quality.top, switch.top)
+        onNodeWithTag(MOMENT_SWITCH_TAG).performClick().assertIsOn()
+        onNodeWithContentDescription("Send message").performClick()
+        assertEquals(listOf("moment"), sent)
     }
 
     @Test
