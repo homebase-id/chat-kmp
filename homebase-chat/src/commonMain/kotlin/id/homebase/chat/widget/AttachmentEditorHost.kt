@@ -1,7 +1,6 @@
 package id.homebase.chat.widget
 
 import id.homebase.api.image.SendQuality
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -49,17 +48,13 @@ import id.homebase.chat.moments.canShareAsMoment
 import id.homebase.chat.viewonce.ViewOnceIntroSheet
 import id.homebase.chat.viewonce.ViewOnceToast
 import id.homebase.chat.viewonce.rememberViewOnceComposerState
-import id.homebase.core.util.keyboardAsState
 import id.homebase.core.util.toMessageMarkdown
-import id.homebase.core.widget.SettingsRow
-import id.homebase.core.widget.SettingsRowAction
 import id.homebase.resources.MR
 import id.homebase.resources.cd_send_to
 import id.homebase.resources.chat_moment_caption_hint
 import id.homebase.resources.chat_moment_destination
 import id.homebase.resources.chat_moment_sharing
 import id.homebase.resources.chat_moment_toggle
-import id.homebase.resources.chat_moment_toggle_hint
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -90,10 +85,7 @@ internal fun AttachmentEditorHost(
     val momentOffered = onShareMoment != null && !viewOnce && momentMedia
     var momentToggle by remember(momentOffered) { mutableStateOf(MomentToggle()) }
     val moment = momentOffered && momentToggle.on
-    val momentSwitch = SettingsRowAction.Toggle(checked = moment, enabled = momentOffered && !momentSharing) {
-        momentToggle = momentToggle.toggled(momentSendQuality)
-    }
-    val shortWindow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < MOMENT_ROW_MIN_WINDOW_HEIGHT
+    val narrowWindow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } < WIDE_TOOL_ROW_WINDOW_WIDTH
     val viewOnceIsVideo = data.attachments.singleOrNull() is AttachmentPendingFile.FileVideo
     MediaAttachmentEditor(
         attachments = data.attachments,
@@ -168,24 +160,14 @@ internal fun AttachmentEditorHost(
             }
         },
         collapseSecondaryChrome = captionEmojiPickerOpen,
-        toolRowEndSlot = { if (momentOffered && shortWindow) CompactMomentSwitch(momentSwitch) },
+        qualityLabelShown = !(momentOffered && narrowWindow),
+        toolRowEndSlot = {
+            if (momentOffered) MomentSwitch(checked = moment, enabled = !momentSharing, narrow = narrowWindow) {
+                momentToggle = momentToggle.toggled(momentSendQuality)
+            }
+        },
         fadeInChrome = data.isChatListCapture,
         bottomBar = {
-            val keyboardUp by keyboardAsState()
-            // Leaves the photo its room while typing; the destination label still says where the set goes.
-            AnimatedVisibility(
-                visible = momentOffered && !shortWindow && !captionEmojiPickerOpen && !keyboardUp,
-                enter = secondaryChromeEnter(),
-                exit = secondaryChromeExit(),
-            ) {
-                SettingsRow(
-                    icon = Icons.Outlined.AutoAwesome,
-                    title = stringResource(MR.string.chat_moment_toggle),
-                    supportingText = stringResource(MR.string.chat_moment_toggle_hint),
-                    action = momentSwitch,
-                    modifier = Modifier.widthIn(max = MOMENT_SWITCH_MAX_WIDTH).testTag(MOMENT_SWITCH_TAG),
-                )
-            }
             MessageTextFieldForAttachment(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                 state = textFieldState,
@@ -220,26 +202,27 @@ internal fun AttachmentEditorHost(
 }
 
 @Composable
-private fun CompactMomentSwitch(toggle: SettingsRowAction.Toggle) {
+private fun MomentSwitch(checked: Boolean, enabled: Boolean, narrow: Boolean, onToggle: () -> Unit) {
     Row(
         modifier = Modifier
             .heightIn(min = SEND_OPTION_HEIGHT)
-            .toggleable(toggle.checked, enabled = toggle.enabled, role = Role.Switch, onValueChange = toggle.onCheckedChange)
+            .clip(MaterialTheme.shapes.small)
+            .toggleable(checked, enabled = enabled, role = Role.Switch) { onToggle() }
             .testTag(MOMENT_SWITCH_TAG),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else 8.dp),
     ) {
-        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
         Text(
             text = stringResource(MR.string.chat_moment_toggle),
+            modifier = if (narrow) Modifier.widthIn(max = MOMENT_LABEL_NARROW_WIDTH) else Modifier,
             color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.labelLarge,
+            style = if (narrow) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
         )
-        Switch(checked = toggle.checked, onCheckedChange = null, enabled = toggle.enabled)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
-// Below this the switch's own row would leave the photo no room.
-private val MOMENT_ROW_MIN_WINDOW_HEIGHT = 600.dp
-private val MOMENT_SWITCH_MAX_WIDTH = 480.dp
+// Below this the tools, the quality's name and the switch don't fit on one line.
+private val WIDE_TOOL_ROW_WINDOW_WIDTH = 600.dp
+private val MOMENT_LABEL_NARROW_WIDTH = 60.dp
 internal const val MOMENT_SWITCH_TAG = "momentToggle"

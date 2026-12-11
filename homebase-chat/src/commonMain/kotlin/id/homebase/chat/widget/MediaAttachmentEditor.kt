@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -228,6 +229,7 @@ fun MediaAttachmentEditor(
     // Floats over the media just above the attachment strip and takes no room, so the media never moves.
     aboveStripOverlay: @Composable BoxScope.() -> Unit = {},
     toolRowEndSlot: @Composable () -> Unit = {},
+    qualityLabelShown: Boolean = true,
     bottomBar: @Composable () -> Unit = {},
     addMoreEnabled: Boolean = true,
     // The tools, strip and caption fade in once the media is drawn, as Signal's media editor controls do.
@@ -821,6 +823,7 @@ fun MediaAttachmentEditor(
                         },
                         shapes = connectedButtonShapes(groupSize - 1, groupSize),
                         enabled = editingEnabled,
+                        labelShown = qualityLabelShown,
                     )
                 }
             }
@@ -830,7 +833,7 @@ fun MediaAttachmentEditor(
         } // end AnimatedVisibility (tool row)
 
         // max, not sum: the ime inset already spans the nav bar, so stacking them double-counts.
-        Column(
+        Box(
             modifier = Modifier.windowInsetsPadding(
                 WindowInsets.ime.union(WindowInsets.navigationBars)
             ).then(chromeFade)
@@ -867,6 +870,7 @@ private fun MediaQualityChoice(
     onSelected: (MediaQuality) -> Unit,
     shapes: ToggleButtonShapes,
     enabled: Boolean,
+    labelShown: Boolean,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedLabel = stringResource(selected.label)
@@ -879,15 +883,19 @@ private fun MediaQualityChoice(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
-            modifier = Modifier.heightIn(min = SEND_OPTION_HEIGHT).testTag("mediaQualityChip"),
+            contentPadding = if (labelShown) ButtonDefaults.ContentPadding else PaddingValues(0.dp),
+            modifier = (if (labelShown) Modifier.heightIn(min = SEND_OPTION_HEIGHT) else Modifier.size(SEND_OPTION_HEIGHT))
+                .testTag("mediaQualityChip"),
         ) {
             Icon(
                 imageVector = selected.icon,
                 contentDescription = stringResource(MR.string.cd_media_quality_choice, selectedLabel),
                 modifier = Modifier.size(ButtonDefaults.IconSize),
             )
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(selectedLabel)
+            if (labelShown) {
+                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                Text(selectedLabel)
+            }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             choices.forEach { quality ->

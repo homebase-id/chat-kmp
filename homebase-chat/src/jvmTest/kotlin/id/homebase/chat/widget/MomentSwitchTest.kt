@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.dp
 import com.mohamedrejeb.richeditor.model.rememberRichTextState
 import id.homebase.api.image.SendQuality
 import id.homebase.chat.conversationlist.AttachmentPendingFile
@@ -25,6 +26,7 @@ import id.homebase.core.ui.theme.HomebaseTheme
 import org.koin.compose.KoinIsolatedContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalTestApi::class)
@@ -99,31 +101,26 @@ class MomentSwitchTest {
     }
 
     @Test
-    fun viewOnceCantBeTurnedIntoAMomentWhileTheSwitchLeaves() = runDesktopComposeUiTest(width = 412, height = 900) {
+    fun viewOnceTakesTheSwitchAwayAndStaysViewOnce() = runDesktopComposeUiTest(width = 412, height = 900) {
         koin.koin.get<UserPreferences>().viewOnceIntroSeen = true
         editor()
-        waitForIdle()
-        mainClock.autoAdvance = false
         onNodeWithTag(VIEW_ONCE_TOGGLE_TAG).performClick()
-        mainClock.advanceTimeByFrame()
-        mainClock.advanceTimeByFrame()
-        onNodeWithTag(MOMENT_SWITCH_TAG).performClick()
-        mainClock.autoAdvance = true
         onNodeWithTag(MOMENT_SWITCH_TAG).assertDoesNotExist()
         onNodeWithContentDescription("Send message").performClick()
         assertEquals(listOf("view once"), sent)
     }
 
     @Test
-    fun aShortWindowPutsTheSwitchInTheToolRow() = runDesktopComposeUiTest(width = 900, height = 400) {
-        editor()
-        waitForIdle()
-        val quality = onNodeWithTag("mediaQualityChip").getBoundsInRoot()
-        val switch = onNodeWithTag(MOMENT_SWITCH_TAG).getBoundsInRoot()
-        assertEquals(quality.top, switch.top)
-        onNodeWithTag(MOMENT_SWITCH_TAG).performClick().assertIsOn()
-        onNodeWithContentDescription("Send message").performClick()
-        assertEquals(listOf("moment"), sent)
+    fun theSwitchSharesOneLineWithTheOtherControls() {
+        for (width in listOf(360, 390, 412, 900)) for (on in listOf(false, true)) runDesktopComposeUiTest(width = width, height = 900) {
+            editor()
+            if (on) onNodeWithTag(MOMENT_SWITCH_TAG).performClick()
+            waitForIdle()
+            val quality = onNodeWithTag("mediaQualityChip").getBoundsInRoot()
+            val switch = onNodeWithTag(MOMENT_SWITCH_TAG).getBoundsInRoot()
+            assertEquals(quality.top + quality.bottom, switch.top + switch.bottom, "width=$width on=$on")
+            assertTrue(switch.right <= width.dp - 16.dp, "width=$width on=$on: $switch")
+        }
     }
 
     @Test

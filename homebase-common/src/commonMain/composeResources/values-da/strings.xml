@@ -724,7 +724,6 @@
     <string name="chat_error_moment_mark">Kunne ikke markere det som et øjeblik: %1$s</string>
     <string name="chat_error_moment_remove">Kunne ikke fjerne det fra øjeblikke: %1$s</string>
     <string name="chat_moment_toggle">Del som øjeblik</string>
-    <string name="chat_moment_toggle_hint">Går til chattens øjeblikke i stedet for en besked</string>
     <string name="chat_moment_destination">Øjeblik til %1$s</string>
     <string name="chat_moment_caption_hint">Beskriv dette øjeblik</string>
     <string name="chat_moment_shared">Delt som et øjeblik</string>
