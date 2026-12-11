@@ -35,6 +35,7 @@ class SocketConnectionTest {
     private val drives = listOf(TargetDrive(Uuid.random(), Uuid.random()), TargetDrive(Uuid.random(), Uuid.random()))
     private val chatId = Uuid.random()
     private val ownAddressed = mutableListOf<ClientNotificationType>()
+    private var ownCancels = false
     private val own = object : SocketApp(chatId) {
         override val commandAppId: Uuid? get() = null
         override val drives get() = this@SocketConnectionTest.drives
@@ -42,6 +43,7 @@ class SocketConnectionTest {
         // Chat consumes its drive events, as the client's own app does.
         override suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload): Boolean {
             ownAddressed += notification.notificationType
+            if (ownCancels) throw CancellationException("Chat's send, cancelled")
             return notification.notificationType == ClientNotificationType.fileAdded || super.addressed(connection, notification)
         }
     }
@@ -349,6 +351,17 @@ class SocketConnectionTest {
 
         assertEquals(listOf(ClientNotificationType.fileAdded), ownAddressed, "only the event that names Chat reaches Chat")
         assertEquals(listOf("processInbox" to locationId), sent.map { it.command to it.appId }, "Location's inbox, processed as Location")
+    }
+
+    @Test
+    fun oneAppsOwnCancellationDoesntKeepAFrameFromTheNext() = runTest {
+        val locationId = Uuid.random()
+        val c = withAppsAdded(AddedAppResult(locationId))
+        sent.clear()
+        ownCancels = true
+        apps.route(c, notification(ClientNotificationType.pendingEnrollmentsAwaiting, appIds = listOf(chatId, locationId)))
+
+        assertEquals(listOf(locationId), sent.map { it.appId })
     }
 
     @Test

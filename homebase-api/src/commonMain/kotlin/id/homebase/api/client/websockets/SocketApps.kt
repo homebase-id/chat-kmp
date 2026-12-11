@@ -8,6 +8,8 @@ import id.homebase.api.crypto.uuidOfDotNetBytes
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.youauth.AppSession
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
 import kotlinx.serialization.Serializable
 import kotlin.concurrent.Volatile
@@ -40,6 +42,7 @@ internal suspend fun sharedSecretProof(socketTokenId: Uuid, appSecret: ByteArray
 internal open class SocketApp(val id: Uuid) {
     // None for the socket's own app, which the server runs its commands as.
     open val commandAppId: Uuid? get() = id
+    // An added app's: none to poke, since only servers that drain an inbox as items arrive add apps.
     open val drives: List<TargetDrive> get() = emptyList()
 
     /** The one inbox poke per connection, for what arrived while no socket was open, and its circles' enrollments. */
@@ -156,9 +159,9 @@ internal class SocketApps(val own: SocketApp, private val sessions: List<AppSess
     private suspend fun handTo(app: SocketApp, connection: SocketConnection, notification: ClientNotificationPayload): Boolean =
         try {
             app.addressed(connection, notification)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            // Only the dispatch's own cancellation stops the others; a handler's, as a send cancelled, doesn't.
+            if (e is CancellationException) currentCoroutineContext().ensureActive()
             Logger.e(e, tag = "WebSocket") { "$label app ${app.id} failed on ${notification.notificationType}" }
             true
         }
