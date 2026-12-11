@@ -76,7 +76,6 @@ class ProfileCardStylesTest {
                 assertEquals(scheme.ink, style.ink)
                 val accent = if (CardOption.ACCENT !in spec.options) null else scheme.accents.first()
                 assertEquals(accent, style.accent, "$design ${style.id}")
-                assertTrue(listOf(style.portrait, style.socials, style.blocks).all { it == null }, "$design ${style.id}")
             }
         }
     }
@@ -248,11 +247,10 @@ class ProfileCardStylesTest {
     }
 
     @Test
-    fun aCustomTileCarriesTheCardsLayout() {
+    fun aCustomTileCarriesTheCardsColours() {
         val styles = cardStylesFor(CardDesign.BOARD)
         val edited = CardOverrides().withStyle(styles[1], CardDesign.BOARD).with(CardOption.ACCENT, "#123456").with(CardOption.PORTRAIT_SHAPE, "ellipse")
         val custom = customStyle(styles, edited, CardDesign.BOARD)!!
-        assertEquals("ellipse", custom.portrait)
         assertEquals("#123456", custom.accent)
         assertEquals(styles[1].ground, custom.ground)
         assertFalse(custom.isDefault)

@@ -5,8 +5,6 @@ package id.homebase.core.ui.screens.card
 import id.homebase.resources.storage_full_upload_failed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.toShape
 import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.core.ui.screens.profile.PhotoRemovalConfirmDialog
 import id.homebase.core.ui.screens.contactbook.rememberNewCircleAction
@@ -18,24 +16,21 @@ import id.homebase.resources.profile_card_read_only_title
 import id.homebase.resources.profile_card_not_saved
 import id.homebase.resources.profile_card_design_locked_title
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,10 +45,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -81,8 +72,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -90,7 +79,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -132,6 +120,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.SnackbarResult
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditAction
+import id.homebase.core.ui.screens.profile.photoImageData
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditEvent
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditViewModel
 import io.github.vinceglb.filekit.dialogs.FileKitType
@@ -140,7 +129,7 @@ import id.homebase.core.util.getUriHandler
 import id.homebase.resources.MR
 import id.homebase.resources.menu_back
 import id.homebase.resources.close
-import id.homebase.resources.profile_card_design_action
+import id.homebase.resources.profile_card_edit_design
 import id.homebase.resources.profile_card_preview
 import id.homebase.resources.profile_card_preview_desktop
 import id.homebase.resources.profile_card_preview_mobile
@@ -191,26 +180,24 @@ private val WIDE_PANEL_WIDTH = 440.dp
 private val ROOMY_PANEL_WIDTH = 488.dp
 private val ROOMY_LAYOUT_MIN_WIDTH = 1080.dp
 private val PREVIEW_MAX_WIDTH = 440.dp
+// The design rail and pane sit beside the card from the width a dialog gets room.
+private val DESIGN_SPLIT_MIN_WIDTH = 600.dp
+// A landscape phone is wide but short, so it keeps the sheet under the card.
+private val DESIGN_SPLIT_MIN_HEIGHT = 480.dp
+// Under this the pane narrows, so the card beside it stays readable.
+private val PREVIEW_MIN_WIDTH = 200.dp
+private val PANE_WIDTH = 320.dp
+private val WIDE_PANE_WIDTH = 360.dp
+private val ROOMY_PANE_WIDTH = 400.dp
 // Past the site's 768 CSS px breakpoint, where it lays the card out as its wide page.
 private val DESKTOP_PREVIEW_WIDTH = 1024.dp
+private val SPLIT_GUTTER = 24.dp
 private val PREVIEW_SIDE_INSET = 16.dp
 private val PREVIEW_FADE_HEIGHT = 40.dp
-private val DESIGN_LABEL_HEIGHT = 24.dp
-private val DESIGN_STRIP_HEIGHT = 136.dp
-private val DESIGN_TILE_MIN_WIDTH = 80.dp
-private val DESIGN_TILE_MAX_WIDTH = 128.dp
-private val DESIGN_TILE_SPACING = 12.dp
-private val DESIGN_STRIP_INSET = 20.dp
-private val CAPTION_LINE = 20.dp
-// The card keeps at least the rest of the height, so the controls never shrink it out of being the hero.
-private const val PANEL_MAX_SHARE = 0.55f
+// The card keeps the rest of the height, so the controls never shrink it out of being the hero.
+private const val PANEL_SHARE = 0.52f
 private const val HERO_PULSE_SCALE = 0.97f
 private val WIDE_CHIP_GAP = 12.dp
-private const val DISABLED_TILE_ALPHA = 0.38f
-private const val UNSELECTED_TILE_SCALE = 0.92f
-private const val LARGE_TILE_GROWTH = 1.25f
-// Tiles kept in view before the selected one, so the strip opens on its first design whenever the choice allows.
-private const val PEEK_LEAD = 2
 
 @Composable
 fun ProfileCardEditorScreen(
@@ -376,8 +363,12 @@ private fun ProfileCardEditor(
             onBack = requestBack,
             onSelect = viewModel::onDesignSelected,
             onOption = viewModel::onOptionSelected,
+            onBackdrop = viewModel::onBackdropSelected,
             onBlockOrder = viewModel::onBlockOrderChanged,
             onStyle = viewModel::onStyleSelected,
+            onCustomColours = viewModel::onCustomColours,
+            onTheme = viewModel::onThemeSelected,
+            onShuffle = viewModel::onShuffle,
             onSave = viewModel::onSaveDesign,
             photo = photoUi,
             showCard = cardsEnabled,
@@ -474,8 +465,12 @@ internal fun ProfileCardEditorContent(
     onOption: (CardOption, String?) -> Unit,
     onBlockOrder: (List<String>) -> Unit,
     onSave: () -> Unit,
+    onBackdrop: (String, CardBackdrop) -> Unit = { _, _ -> },
     snackbarHostState: SnackbarHostState,
     onStyle: (ResolvedCardStyle) -> Unit = {},
+    onCustomColours: (CardPalette) -> Unit = {},
+    onTheme: (CardTheme) -> Unit = {},
+    onShuffle: () -> Unit = {},
     mode: EditorMode = EditorMode.Design,
     photo: CardPhotoUi = CardPhotoUi(photo = null, own = false, canChange = false, busy = false),
     showCard: Boolean = true,
@@ -510,13 +505,21 @@ internal fun ProfileCardEditorContent(
             // The viewer's sheet width: the preview lays the card out there and scales it down, so it wraps like the saved card.
             val cardWidth = minOf(maxWidth, WIDE_SHEET_MAX_WIDTH)
             val contentOpen = mode == EditorMode.Content
+            val split = if (contentOpen) wide else maxWidth >= DESIGN_SPLIT_MIN_WIDTH && maxHeight >= DESIGN_SPLIT_MIN_HEIGHT
+            val paneWidth = when {
+                maxWidth >= ROOMY_LAYOUT_MIN_WIDTH -> ROOMY_PANE_WIDTH
+                wide -> WIDE_PANE_WIDTH
+                else -> minOf(PANE_WIDTH, maxWidth - CATEGORY_RAIL_WIDTH - SPLIT_GUTTER * 2 - PREVIEW_MIN_WIDTH)
+            }
+            // Above the layout branches, so rotating or resizing across them keeps the open category.
+            var designCategory by rememberSaveable { mutableStateOf<String?>(null) }
             var previewOpen by rememberSaveable { mutableStateOf(false) }
             var previewWidth by rememberSaveable { mutableStateOf(PreviewWidth.Desktop) }
             val previewing = previewOpen && contentOpen && showCard
             @Suppress("DEPRECATION") BackHandler(enabled = previewing) { previewOpen = false }
             val density = LocalDensity.current
             var wideCard by remember { mutableStateOf(IntSize.Zero) }
-            val panelMaxHeight = maxHeight * PANEL_MAX_SHARE
+            val panelHeight = maxHeight * PANEL_SHARE
             // A content change lands on the card, so the card answers it with a brief pulse.
             val heroPulse = remember { Animatable(1f) }
             val pulseIn = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
@@ -528,13 +531,22 @@ internal fun ProfileCardEditorContent(
                 heroPulse.animateTo(1f, pulseOut)
             }
             val previewEdge by cardEdgeColor(uiState.cardBottomArgb, uiState.design)
+            // Beside the preview the host rides in the panel's column: desktop's native card view paints over any Compose overlay.
+            val hostInPanel = split && !previewing
+            val paneSnackbar: @Composable BoxScope.() -> Unit = {
+                EditorSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+            }
             val panel: @Composable (Modifier, Shape) -> Unit = { modifier, shape ->
                 EditorPanel(
                     uiState = uiState,
                     onSelect = onSelect,
                     onOption = onOption,
+                    onBackdrop = onBackdrop,
                     onBlockOrder = onBlockOrder,
                     onStyle = onStyle,
+                    onCustomColours = onCustomColours,
+                    onTheme = onTheme,
+                    onShuffle = onShuffle,
                     showCardsButton = showCard,
                     onContentAudience = onContentAudience,
                     onFieldShown = onFieldShown,
@@ -549,6 +561,9 @@ internal fun ProfileCardEditorContent(
                     onChangePhoto = onChangePhoto,
                     onRemovePhoto = onRemovePhoto,
                     metrics = metrics,
+                    split = split,
+                    category = designCategory,
+                    onCategory = { designCategory = it },
                     shape = shape,
                     modifier = modifier,
                 )
@@ -591,7 +606,7 @@ internal fun ProfileCardEditorContent(
             ) {
                 EditorTopBar(
                     audience = uiState.selectedAudience,
-                    showsChip = !wide,
+                    showsChip = !split,
                     readOnly = uiState.isCircleReadOnly,
                     unsaved = uiState.isUnsavedCard,
                     onBack = onBack,
@@ -662,18 +677,24 @@ internal fun ProfileCardEditorContent(
                             panel(it.widthIn(max = WIDE_SHEET_MAX_WIDTH).fillMaxWidth(), cardSheetShape())
                         }
                     }
-                } else if (wide) {
+                } else if (split) {
                     val desktopPreview = previewWidth == PreviewWidth.Desktop
-                    // Two columns that start and end on the same lines: the audience over its card, and the panel beside them.
                     Row(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .padding(start = 24.dp, end = 24.dp, bottom = 24.dp, top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
+                            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
+                            .padding(start = if (contentOpen) SPLIT_GUTTER else 0.dp, end = SPLIT_GUTTER, bottom = SPLIT_GUTTER, top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(SPLIT_GUTTER, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.Top,
                     ) {
+                        if (!contentOpen) {
+                            Box(Modifier.width(CATEGORY_RAIL_WIDTH + paneWidth).fillMaxHeight()) {
+                                panel(Modifier.fillMaxSize(), MaterialTheme.shapes.extraLargeIncreased)
+                                paneSnackbar()
+                            }
+                        }
                         Column(
                             modifier = Modifier.weight(1f, fill = desktopPreview).fillMaxHeight(),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -705,10 +726,12 @@ internal fun ProfileCardEditorContent(
                                 modifier = Modifier.weight(1f).then(if (desktopPreview) Modifier.fillMaxWidth() else Modifier),
                             ) { preview(if (desktopPreview) DESKTOP_PREVIEW_WIDTH else cardWidth) }
                         }
-                        panel(
-                            Modifier.width(widePanelWidth).then(if (contentOpen) Modifier.verticalScroll(rememberScrollState()) else Modifier),
-                            MaterialTheme.shapes.extraLargeIncreased,
-                        )
+                        if (contentOpen) {
+                            Box(Modifier.width(widePanelWidth).fillMaxHeight()) {
+                                panel(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), MaterialTheme.shapes.extraLargeIncreased)
+                                paneSnackbar()
+                            }
+                        }
                     }
                 } else {
                     CardPreviewFrame(
@@ -725,19 +748,23 @@ internal fun ProfileCardEditorContent(
                             },
                     ) { preview(cardWidth) }
                     panel(
-                        Modifier.widthIn(max = WIDE_SHEET_MAX_WIDTH).fillMaxWidth().heightIn(max = panelMaxHeight),
+                        Modifier.widthIn(max = WIDE_SHEET_MAX_WIDTH).fillMaxWidth().heightIn(max = panelHeight),
                         cardSheetShape(),
                     )
                 }
             }
-            // Over the panel, not the card: iOS and desktop draw the native card view above any Compose overlay.
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp),
-            )
+            // The full-screen preview has no pane to host it, so the card steps aside while it shows.
+            if (previewing && snackbarHostState.currentSnackbarData != null) ReportOverlay()
+            if (!hostInPanel) {
+                EditorSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp))
+            }
         }
     }
 }
+
+@Composable
+private fun EditorSnackbarHost(state: SnackbarHostState, modifier: Modifier) =
+    SnackbarHost(hostState = state, modifier = modifier.testTag("editor_snackbar"))
 
 // The bar and card tabs above stay put; the panel and whatever sits over it scroll as one page, the panel filling what's left.
 @Composable
@@ -759,11 +786,11 @@ private fun ContentPage(
     }
 }
 
-private class PanelMetrics(val body: Dp, val gap: Dp, val edge: Dp) {
+private class PanelMetrics(val gap: Dp, val edge: Dp) {
     companion object {
-        val Regular = PanelMetrics(body = 144.dp, gap = 8.dp, edge = 16.dp)
-        val Compact = PanelMetrics(body = 144.dp, gap = 8.dp, edge = 8.dp)
-        val Wide = PanelMetrics(body = 236.dp, gap = 12.dp, edge = 24.dp)
+        val Regular = PanelMetrics(gap = 8.dp, edge = 16.dp)
+        val Compact = PanelMetrics(gap = 8.dp, edge = 8.dp)
+        val Wide = PanelMetrics(gap = 12.dp, edge = 24.dp)
     }
 }
 
@@ -852,7 +879,7 @@ private fun PreviewWidthToggle(selected: PreviewWidth, onSelect: (PreviewWidth) 
 @Composable
 private fun DesignButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     IconButton(onClick = onClick, shapes = IconButtonDefaults.shapes(), modifier = modifier) {
-        Icon(Icons.Outlined.Palette, contentDescription = stringResource(MR.string.profile_card_design_action))
+        Icon(Icons.Outlined.Palette, contentDescription = stringResource(MR.string.profile_card_edit_design))
     }
 }
 
@@ -941,8 +968,12 @@ private fun EditorPanel(
     uiState: ProfileCardUiState,
     onSelect: (String) -> Unit,
     onOption: (CardOption, String?) -> Unit,
+    onBackdrop: (String, CardBackdrop) -> Unit,
     onBlockOrder: (List<String>) -> Unit,
     onStyle: (ResolvedCardStyle) -> Unit,
+    onCustomColours: (CardPalette) -> Unit,
+    onTheme: (CardTheme) -> Unit,
+    onShuffle: () -> Unit,
     showCardsButton: Boolean,
     onContentAudience: (Uuid, ProfileAudience) -> Unit,
     onFieldShown: (Uuid, Boolean) -> Unit,
@@ -957,23 +988,28 @@ private fun EditorPanel(
     onChangePhoto: () -> Unit,
     onRemovePhoto: () -> Unit,
     metrics: PanelMetrics,
+    split: Boolean,
+    category: String?,
+    onCategory: (String) -> Unit,
     shape: Shape,
     modifier: Modifier = Modifier,
 ) {
-    val fontScale = LocalDensity.current.fontScale
     val design = uiState.design
     val isSaving = uiState.isSavingDesign
-    val grow = fontScale.coerceIn(1f, LARGE_TEXT_SCALE)
-    // Grows with the text so a large font scale shortens the preview rather than clipping the controls.
     val styles = remember(design) { cardStylesFor(design) }
     val custom = remember(styles, uiState.overrides, design) { customStyle(styles, uiState.overrides, design) }
-    val control = if (styles.isEmpty()) CHIP_HEIGHT * grow else maxOf(CHIP_HEIGHT * grow, styleRowHeight(fontScale))
-    val optionsNeeded = CAPTION_LINE * fontScale + control + 8.dp + metrics.gap * 2 + TOOLBAR_HEIGHT
-    val designsNeeded = DESIGN_STRIP_HEIGHT * fontScale.coerceAtLeast(1f) + metrics.gap * 2 + TOOLBAR_HEIGHT
-    val body = maxOf(metrics.body, optionsNeeded, designsNeeded)
+    val coverAvailable = uiState.headerImage != null && uiState.selectedAudience == CardAudience.Public
+    val designPane = split && mode == EditorMode.Design && !uiState.isCircleReadOnly
     val items = remember(uiState.attributes, uiState.circles, uiState.selectedAudience, uiState.cards) { uiState.contentItems }
+    val backdropImages = remember(uiState.attributes, uiState.selectedAudience, uiState.headerImage) {
+        listOfNotNull(
+            uiState.attributes.photoFor(uiState.selectedAudience)?.photoImageData()?.let { CardBackgrounds.PHOTO to it },
+            uiState.headerImage?.let { CardBackgrounds.HEADER to it },
+        ).toMap()
+    }
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        // Beside the card the rail sits on the page and the pane brings its own surface.
+        color = if (designPane) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
         shape = shape,
         modifier = modifier,
     ) {
@@ -1007,33 +1043,38 @@ private fun EditorPanel(
             )
             return@Surface
         }
-        Column(
-            modifier = Modifier
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(top = metrics.edge, bottom = metrics.edge),
-            verticalArrangement = Arrangement.spacedBy(metrics.gap),
-        ) {
-            if (uiState.isCircleReadOnly) {
+        if (uiState.isCircleReadOnly) {
+            Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(vertical = metrics.edge)) {
                 ReadOnlyCard(designName = stringResource(designLabel(design)), modifier = Modifier.padding(horizontal = 16.dp))
-                return@Column
             }
-            CardOptionsPanel(
-                design = design,
-                overrides = uiState.overrides,
-                enabled = !isSaving,
-                onOption = onOption,
-                onBlockOrder = onBlockOrder,
-                styles = styles,
-                custom = custom,
-                onStyle = onStyle,
-                onSelect = onSelect,
-                designsEnabled = !uiState.loadFailed,
-                gap = metrics.gap,
-                hasLinks = uiState.contentItems.any { it.type == ProfileAttributeTypes.LINK && it.shown },
-                modifier = Modifier.fillMaxWidth().height(body),
-            )
+            return@Surface
         }
+        CardOptionsPanel(
+            design = design,
+            overrides = uiState.overrides,
+            enabled = !isSaving,
+            onOption = onOption,
+            onBlockOrder = onBlockOrder,
+            images = backdropImages,
+            onBackdrop = onBackdrop,
+            styles = styles,
+            custom = custom,
+            onStyle = onStyle,
+            onCustomColours = onCustomColours,
+            onSelect = onSelect,
+            designsEnabled = !uiState.loadFailed,
+            onTheme = onTheme,
+            onShuffle = onShuffle,
+            hasPhoto = CardBackgrounds.PHOTO in backdropImages,
+            coverAvailable = coverAvailable,
+            themeInUse = remember(design, uiState.overrides) { uiState.themeInUse },
+            startTheme = uiState.startTheme,
+            hasLinks = items.any { it.type == ProfileAttributeTypes.LINK && it.shown },
+            wide = split,
+            category = category,
+            onCategory = onCategory,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 
@@ -1096,149 +1137,6 @@ private fun SaveGlyph(isSaving: Boolean, size: Dp) {
             LoadingIndicator(modifier = Modifier.size(size), color = LocalContentColor.current)
         } else {
             Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(size))
-        }
-    }
-}
-
-@Composable
-internal fun DesignStrip(
-    selected: String,
-    enabled: Boolean,
-    dimmed: Boolean,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val designs = CardDesign.all
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = (designs.indexOf(selected) - PEEK_LEAD).coerceAtLeast(0))
-    val scope = rememberCoroutineScope()
-    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val labelHeight = DESIGN_LABEL_HEIGHT * fontScale
-    // Large text widens the tiles rather than cutting their names; the strip then scrolls with a peek.
-    val minTile = DESIGN_TILE_MIN_WIDTH * fontScale.coerceAtMost(LARGE_TILE_GROWTH)
-    BoxWithConstraints(modifier = modifier) {
-        val byHeight = (maxHeight - labelHeight) * CARD_THUMB_ASPECT
-        val count = designs.size
-        val fitAll = (maxWidth - DESIGN_STRIP_INSET * 2 - DESIGN_TILE_SPACING * (count - 1)) / count
-        // Every design in view when they fit; otherwise the next one shows half, so the strip reads as "keep going".
-        val byWidth = if (fitAll >= minTile) {
-            fitAll
-        } else {
-            val shown = ((maxWidth - DESIGN_STRIP_INSET) / (minTile + DESIGN_TILE_SPACING)).toInt().coerceAtLeast(1)
-            (maxWidth - DESIGN_STRIP_INSET - DESIGN_TILE_SPACING * shown) / (shown + 0.5f)
-        }
-        val itemWidth = minOf(byHeight, byWidth, DESIGN_TILE_MAX_WIDTH)
-        val itemHeight = itemWidth / CARD_THUMB_ASPECT + labelHeight
-        val tile: @Composable (Int, Modifier) -> Unit = { index, tileModifier ->
-            val design = designs[index]
-            DesignTile(
-                design = design,
-                selected = design == selected,
-                enabled = enabled,
-                dimmed = dimmed,
-                labelHeight = labelHeight,
-                onClick = {
-                    onSelect(design)
-                    scope.launch { state.animateScrollToItem((index - PEEK_LEAD).coerceAtLeast(0)) }
-                },
-                modifier = tileModifier,
-            )
-        }
-        if (fitAll >= minTile) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(DESIGN_TILE_SPACING, Alignment.CenterHorizontally),
-                modifier = Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = DESIGN_STRIP_INSET).selectableGroup(),
-            ) {
-                designs.indices.forEach { tile(it, Modifier.size(itemWidth, itemHeight)) }
-            }
-        } else {
-            LazyRow(
-                state = state,
-                horizontalArrangement = Arrangement.spacedBy(DESIGN_TILE_SPACING),
-                contentPadding = PaddingValues(horizontal = DESIGN_STRIP_INSET),
-                modifier = Modifier.align(Alignment.Center).fillMaxWidth().height(itemHeight).wheelScrollsRow(state).selectableGroup(),
-            ) {
-                items(designs.size, key = { designs[it] }) { index -> tile(index, Modifier.size(itemWidth, itemHeight)) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DesignTile(
-    design: String,
-    selected: Boolean,
-    enabled: Boolean,
-    dimmed: Boolean,
-    labelHeight: Dp,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val motion = MaterialTheme.motionScheme
-    val colors = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    val corner by animateDpAsState(if (selected) 32.dp else 12.dp, motion.fastSpatialSpec())
-    val scale by animateFloatAsState(if (selected) 1f else UNSELECTED_TILE_SCALE, motion.defaultSpatialSpec())
-    val ring by animateDpAsState(if (selected) 3.dp else 1.dp, motion.fastSpatialSpec())
-    val badge by animateFloatAsState(if (selected) 1f else 0f, motion.fastSpatialSpec())
-    // A blocked picker dims as a whole, the choice included, so nothing in it looks live.
-    val dim = if (dimmed) DISABLED_TILE_ALPHA else 1f
-    val shape = RoundedCornerShape(corner)
-    val label = stringResource(designLabel(design))
-    val labelStyle = if (selected) typography.labelLargeEmphasized else typography.labelLarge
-    val interactions = remember { MutableInteractionSource() }
-    val focused by interactions.collectIsFocusedAsState()
-    Column(
-        modifier = modifier
-            .selectable(selected, interactions, LocalIndication.current, enabled, Role.RadioButton, onClick)
-            .handCursor(enabled)
-            .semantics { contentDescription = label },
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(CARD_THUMB_ASPECT)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    alpha = dim
-                }
-                .clip(shape)
-                .border(BorderStroke(ring, if (selected) colors.primary else colors.outlineVariant), shape)
-                .focusRing(focused, shape, colors.secondary),
-        ) {
-            CardDesignThumbnail(design = design, modifier = Modifier.fillMaxSize())
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .graphicsLayer {
-                        alpha = badge
-                        scaleX = badge
-                        scaleY = badge
-                        rotationZ = (1f - badge) * -90f
-                    }
-                    .padding(8.dp)
-                    .size(26.dp)
-                    .background(colors.primary, MaterialShapes.Cookie4Sided.toShape()),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Check,
-                    contentDescription = null,
-                    tint = colors.onPrimary,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
-        }
-        Box(modifier = Modifier.fillMaxWidth().height(labelHeight).padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                style = labelStyle,
-                color = (if (selected) colors.primary else colors.onSurfaceVariant).copy(alpha = dim),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                autoSize = TextAutoSize.StepBased(minFontSize = typography.labelSmall.fontSize, maxFontSize = labelStyle.fontSize),
-            )
         }
     }
 }

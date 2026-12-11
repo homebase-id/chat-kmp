@@ -10,6 +10,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import id.homebase.api.client.profile.ProfileAttributeTypes
 import kotlinx.serialization.json.JsonObject
@@ -83,9 +85,11 @@ class ProfileCardScreenFlowTest {
             }
             waitUntil(timeoutMillis = 10_000) { viewModel.uiState.value.cards.any { it.audience == friends } }
             viewModel.onCardOpened(friends)
-            waitUntil(timeoutMillis = 10_000) { onAllNodesWithContentDescription("Choose a design").fetchSemanticsNodes().isNotEmpty() }
+            waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("card_category_layout").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag("card_category_layout").performClick()
+            waitForIdle()
 
-            onNodeWithContentDescription("Poster").performClick()
+            onNodeWithText("Poster").performClick()
             waitForIdle()
             assertTrue(wire.putBodies.none { it.jsonObject["data"]?.jsonObject?.get("design") == JsonPrimitive(CardDesign.POSTER) })
             onNodeWithContentDescription("Save").performClick()

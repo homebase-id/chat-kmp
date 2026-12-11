@@ -36,12 +36,13 @@ internal fun CardDesignThumbnail(
     portrait: String? = null,
     blocks: String? = null,
     socials: String? = null,
+    drawGround: (DrawScope.() -> Unit)? = null,
 ) {
     val base = groundOverride ?: Color(CardDesign.baseArgb(design))
     val ink = inkOverride ?: Color(CardDesign.inkArgb(design))
     val accent = accentOverride ?: Color(thumbnailAccentArgb(design))
     Canvas(modifier = modifier) {
-        drawRect(base)
+        if (drawGround != null) drawGround() else drawRect(base)
         when (design) {
             CardDesign.POSTER -> poster(ink, accent, blocks, socials)
             CardDesign.COLLAGE -> collage(ink, accent, portrait, socials)
@@ -73,7 +74,7 @@ private fun DrawScope.portraitMark(shape: String, cx: Float, cy: Float, w: Float
     }
 }
 
-private fun DrawScope.blockRow(style: String, x: Float, y: Float, w: Float, h: Float, ink: Color, accent: Color) {
+internal fun DrawScope.blockRow(style: String, x: Float, y: Float, w: Float, h: Float, ink: Color, accent: Color) {
     when (style) {
         "bare" -> bar(x, y + h * 0.35f, w * 0.7f, h * 0.3f, ink.copy(alpha = 0.45f))
         "row" -> {

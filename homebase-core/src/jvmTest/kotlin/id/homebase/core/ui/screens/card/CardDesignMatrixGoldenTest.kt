@@ -37,6 +37,7 @@ class CardDesignMatrixGoldenTest {
         portraits = listOf(CardPortrait("photo", "rounded", ring = 2.0, shadow = "soft", tilt = 5.0, tape = true, mono = true, size = "large")),
         blocks = listOf(CardBlock("posts", "row"), CardBlock("links", "button"), CardBlock("chat", "boxed")),
         socials = "handles",
+        buttons = CardButtons(fill = "glass", corners = "pill", shadow = "hard"),
     )
 
     private val designs = CardDesign.all
@@ -140,6 +141,10 @@ class CardDesignMatrixGoldenTest {
             put("portraitSizes", buildJsonArray { CardDesignSpecs.PORTRAIT_SIZES.forEach { add(JsonPrimitive(it)) } })
             put("socialsStyles", buildJsonArray { CardDesignSpecs.SOCIALS_STYLES.forEach { add(JsonPrimitive(it)) } })
             put("blockKinds", buildJsonArray { CardDesignSpecs.BLOCK_KINDS.forEach { add(JsonPrimitive(it)) } })
+            put("presentations", buildJsonArray { CardDesignSpecs.PRESENTATIONS.forEach { add(JsonPrimitive(it)) } })
+            put("buttonFills", buildJsonArray { CardDesignSpecs.BUTTON_FILLS.forEach { add(JsonPrimitive(it)) } })
+            put("buttonCorners", buildJsonArray { CardDesignSpecs.BUTTON_CORNERS.forEach { add(JsonPrimitive(it)) } })
+            put("buttonShadows", buildJsonArray { CardDesignSpecs.BUTTON_SHADOWS.forEach { add(JsonPrimitive(it)) } })
             put("audienceTemplates", buildJsonObject {
                 fun template(audience: CardAudience) = cardTemplateFor(audience)!!.let {
                     buildJsonObject {
@@ -162,5 +167,52 @@ class CardDesignMatrixGoldenTest {
             })
         }
         golden("design-specs.json", json)
+    }
+
+    @Test
+    fun backgrounds() {
+        val samples = CardBackgrounds.DIRECTIONS.mapIndexed { i, direction ->
+            val (from, to) = GRADIENTS[i]
+            CardOverrides(background = CardBackgrounds.GRADIENT, backdrop = CardBackdrop(from = from, to = to, direction = direction))
+        } + CardBackgrounds.DIMS.mapIndexed { i, dim ->
+            CardOverrides(background = CardBackgrounds.PHOTO, backdrop = CardBackdrop(source = CardBackgrounds.SOURCES[i % 2], dim = dim))
+        } + CardBackgrounds.STRENGTHS.drop(1).map { CardOverrides(background = "dots", backdrop = CardBackdrop(strength = it)) } +
+            CardBackgrounds.DIMS.map { CardOverrides(background = CardBackgrounds.WALLPAPER, backdrop = CardBackdrop(dim = it, id = CARD_WALLPAPERS.first().id)) } +
+            CardOverrides(background = CardBackgrounds.NONE)
+        val json = buildJsonObject {
+            put("variants", buildJsonObject {
+                for (design in designs) put(design, buildJsonArray { CardBackgrounds.variantsFor(design).forEach { add(JsonPrimitive(it)) } })
+            })
+            put("samples", buildJsonArray { samples.forEach { add(it.prunedFor(CardDesign.LINKS).toJson()) } })
+            put("wallpapers", buildJsonArray {
+                CARD_WALLPAPERS.forEach { w ->
+                    add(buildJsonObject {
+                        put("id", JsonPrimitive(w.id))
+                        put("tone", JsonPrimitive(w.tone))
+                        put("average", JsonPrimitive(w.average))
+                        put("extreme", JsonPrimitive(w.extreme))
+                        put("dims", buildJsonArray { w.readableDims.forEach { add(JsonPrimitive(it)) } })
+                    })
+                }
+            })
+        }
+        golden("backgrounds.json", json)
+    }
+
+    @Test
+    fun headers() {
+        val samples = listOf("hero", "banner").flatMap { layout ->
+            CardHeaders.SOURCES.map { source -> CardOverrides().with(CardOption.HEADER_LAYOUT, layout).with(CardOption.HEADER_SOURCE, source) }
+        }
+        val json = buildJsonObject {
+            put("layouts", buildJsonObject {
+                for (design in designs) {
+                    val offered = CardDesignSpecs.of(design)?.options.orEmpty().contains(CardOption.HEADER_LAYOUT)
+                    put(design, buildJsonArray { (if (offered) CardHeaders.LAYOUTS else listOf(CardHeaders.CLASSIC)).forEach { add(JsonPrimitive(it)) } })
+                }
+            })
+            put("samples", buildJsonArray { samples.forEach { add(it.prunedFor(CardDesign.LINKS).toJson()) } })
+        }
+        golden("headers.json", json)
     }
 }
