@@ -13,4 +13,6 @@ data class ClientNotificationPayload(
     val apps: List<AddedAppResult> = emptyList(),
     // From the frame around it, not the payload.
     @Transient val appIds: List<Uuid>? = null,
+    // Which of the client's connections it came on.
+    @Transient val connection: Long = 0,
 )

@@ -98,7 +98,11 @@ class OdinWebSocketClient(
     private lateinit var sharedSecret: ByteArray
     private lateinit var socketToken: String
     // One per connection: a reconnect mustn't get the previous one's AddAppTokens.
+    @Volatile
     private var addAppsJob: Job? = null
+    // Frames are dispatched after a 200 ms batch: one from an earlier connection mustn't answer on this one.
+    @Volatile
+    private var connection = 0L
 
 
     private val _connectionState = MutableStateFlow<WebSocketState>(WebSocketState.Disconnected)
@@ -251,6 +255,7 @@ class OdinWebSocketClient(
         val identity = creds.domain
         sharedSecret = creds.sharedSecret.unsafeBytes
         socketToken = creds.clientAccessToken
+        connection++
         addAppsJob?.cancel()
 
         // Per-drive WS upsert workers materialise lazily in
@@ -388,7 +393,7 @@ class OdinWebSocketClient(
             val envelope = OdinSystemSerializer.deserialize<WebSocketClientNotificationPayload>(text)
             val notification: ClientNotificationPayload? = OdinSystemSerializer
                 .deserialize<ClientNotificationPayload>(decryptData(envelope))
-                ?.copy(appIds = envelope.appIds)
+                ?.copy(appIds = envelope.appIds, connection = connection)
 
             if (notification == null) {
                 Logger.e { "Received null WebSocket notification payload, ignoring" }
@@ -446,11 +451,11 @@ class OdinWebSocketClient(
                 }
                 onHandshakeSuccess()
                 // Off the ordered dispatch: reading the other sign-ins may wait on storage.
-                if (notification.addsAppTokens) addAppsJob = scope.launch { addApps() }
+                if (notification.addsAppTokens && notification.isCurrent()) addAppsJob = scope.launch { addApps() }
             }
 
             ClientNotificationType.appTokensAdded -> {
-                appsAdded(notification.apps)
+                if (notification.isCurrent()) appsAdded(notification.apps)
             }
 
             ClientNotificationType.pong -> {
@@ -698,23 +703,24 @@ class OdinWebSocketClient(
         Logger.i(tag = "WebSocket") {
             "Pending enrollment awaiting: odinId=${n?.odinId} circle=${n?.circleId}"
         }
+        if (!notification.isCurrent()) return
         // Only the app owning the circle can complete it, and the server names it.
         notification.appIds?.takeIf { it.isNotEmpty() }?.forEach { processEnrollments(it) } ?: processEnrollments()
     }
 
     /**
-     * Finish any circle enrollments queued for this app: another app's client recorded the
-     * owner's choice but could not mint grants for drives whose keys only we hold.
+     * Finish any circle enrollments queued for [appId], or for the socket's own app without one: another app's client
+     * recorded the owner's choice but could not mint grants for drives whose keys only that app holds.
      *
-     * Sent blind on every connect — the queue is not visible from here, the command is a no-op
-     * when empty, idempotent when repeated, and a silent no-op without the permission. Missing
-     * one costs latency, never the work; the queue is durable.
+     * Sent blind on connect and when an app is added: the queue is not visible from here, the command is a no-op when
+     * empty, idempotent when repeated, and a silent no-op without the permission. The queue is durable.
      */
     suspend fun processEnrollments(appId: Uuid? = null) {
         send(command = "processEnrollments", data = "", appId = appId)
     }
 
     private suspend fun handleProcessInbox(notification: ClientNotificationPayload) {
+        if (!notification.isCurrent()) return
         val n =
             OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(
                 notification.data
@@ -722,11 +728,13 @@ class OdinWebSocketClient(
         processInbox(n.targetDrive)
     }
 
+    private fun ClientNotificationPayload.isCurrent() = connection == this@OdinWebSocketClient.connection
+
     private suspend fun processInbox(drive: TargetDrive) =
         notify(command = "processInbox", payload = ProcessInboxPayload(targetDrive = drive, batchSize = 100))
 
     private suspend fun addApps() {
-        val apps = try {
+        val signedIn = try {
             addedApps()
         } catch (e: CancellationException) {
             throw e
@@ -734,6 +742,8 @@ class OdinWebSocketClient(
             Logger.w(e, tag = "WebSocket") { "WS[$instanceId] other apps' sign-ins not read: the socket carries its own app only" }
             return
         }
+        // Not a drive the server refused this socket, which the handshake left out too.
+        val apps = signedIn.map { app -> app.copy(drives = app.drives.filter { it.alias !in excludedDriveIds }) }.filter { it.drives.isNotEmpty() }
         if (apps.isEmpty()) return
         val socketTokenId = try {
             clientAuthenticationTokenId(socketToken)
