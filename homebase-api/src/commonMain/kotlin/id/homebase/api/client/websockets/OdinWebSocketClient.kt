@@ -51,7 +51,6 @@ class OdinWebSocketClient(
     private val eventBus: EventBus,
     private val databaseManager: DatabaseManager,
     private val drives: List<TargetDrive>,
-    // Without drives: one the app's token can't read would refuse the whole app.
     private val addedApps: suspend () -> List<ApiCredentials> = { emptyList() },
     private val onConnected: () -> Unit = {},
     private val onDisconnected: () -> Unit = {},
@@ -748,15 +747,17 @@ class OdinWebSocketClient(
             return
         }
         if (signedIn.isEmpty()) return
-        val socketTokenId = try {
-            clientAuthenticationTokenId(socketToken)
+        val options = try {
+            val socketTokenId = clientAuthenticationTokenId(socketToken)
+            // The server's cap, with the socket's own app making 16.
+            signedIn.take(MAX_APPS_PER_ADD).map {
+                AddedAppOptions(it.clientAccessToken, sharedSecretProof(socketTokenId, it.sharedSecret.unsafeBytes))
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Logger.w(e, tag = "WebSocket") { "WS[$instanceId] the socket's token id not read: the socket carries its own app only" }
+            Logger.w(e, tag = "WebSocket") { "WS[$instanceId] the apps' proofs not made: the socket carries its own app only" }
             return
-        }
-        // The server's cap, with the socket's own app making 16.
-        val options = signedIn.take(MAX_APPS_PER_ADD).map {
-            AddedAppOptions(it.clientAccessToken, sharedSecretProof(socketTokenId, it.sharedSecret.unsafeBytes))
         }
         if (forConnection != connection.value) return
         notify(command = "addAppTokens", payload = AddAppTokensRequest(options))
