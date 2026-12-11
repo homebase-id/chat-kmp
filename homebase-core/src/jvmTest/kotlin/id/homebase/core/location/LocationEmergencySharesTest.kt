@@ -110,6 +110,7 @@ class LocationEmergencySharesTest {
     private var grantDown = false
     private var ownersShareKeyRoute = true
     private var ownersServerDown = false
+    private var landed: String? = null
 
     private val engine = MockEngine { request ->
         val call = Call(request, request.body.toByteArray()).also { calls += it }
@@ -136,6 +137,7 @@ class LocationEmergencySharesTest {
                 val member = path.substringAfter("/peer/").substringBefore("/")
                 memberDrives[member] ?: return@MockEngine respond("""{"title":"no such app","errorCode":"invalidRequest"}""", HttpStatusCode.BadRequest, json)
             }
+            "/by-uid/" in path && request.method == HttpMethod.Get -> landed ?: return@MockEngine respond("""{"title":"Not found"}""", HttpStatusCode.NotFound, json)
             path.endsWith("/files/query-batch") -> {
                 val types = decrypted(call).jsonObject["queryParams"]!!.jsonObject["fileType"]!!.jsonArray.map { it.jsonPrimitive.int }
                 val files = if (LOCATION_TRACK_FILE_TYPE in types) hours else devices
@@ -175,7 +177,7 @@ class LocationEmergencySharesTest {
     private suspend fun decrypted(call: Call): JsonElement =
         Json.parseToJsonElement(CryptoHelper.decryptContentAsString(call.body.decodeToString(), if (call.asLocation) locationSecret else chatSecret))
 
-    private fun file(fileType: Int, key: KeyHeader, userDate: Long? = null, sharedWithCircle: Boolean = false, fileId: Uuid = Uuid.random()): String {
+    private fun file(fileType: Int, key: KeyHeader, userDate: Long? = null, sharedWithCircle: Boolean = false, fileId: Uuid = Uuid.random(), uniqueId: Uuid? = null): String {
         val server = ServerFile(
             fileId = fileId,
             driveId = drive.alias,
@@ -184,7 +186,7 @@ class LocationEmergencySharesTest {
             sharedSecretEncryptedKeyHeader = runBlocking { EncryptedKeyHeader.encryptKeyHeaderAes(key, ByteArray(16) { 9 }, SecureByteArray(locationSecret)) },
             fileMetadata = FileMetadata(
                 isEncrypted = true,
-                appData = AppFileMetaData(fileType = fileType, userDate = userDate, content = Base64.encode(runBlocking { key.encryptDataAes("{}".encodeToByteArray()) })),
+                appData = AppFileMetaData(uniqueId = uniqueId, fileType = fileType, userDate = userDate, content = Base64.encode(runBlocking { key.encryptDataAes("{}".encodeToByteArray()) })),
             ),
             serverMetadata = ServerMetadata(),
         )
@@ -200,7 +202,7 @@ class LocationEmergencySharesTest {
         signIn()
         val fileKey = KeyHeader.newRandom16()
 
-        val sharing = shares.forNewFile(fileKey)
+        val sharing = shares.forNewFile(Uuid.random(), fileKey)
 
         assertEquals("location", sharing.app)
         val row = sharing.shares!!.single()
@@ -213,7 +215,7 @@ class LocationEmergencySharesTest {
         )
 
         // Before the first share, once per sign-in: the older circle's Read becomes the time-boxed read, on Location's token
-        shares.forNewFile(KeyHeader.newRandom16())
+        shares.forNewFile(Uuid.random(), KeyHeader.newRandom16())
         val update = calls.single { it.path.endsWith("/definitions/update") }
         assertTrue(update.asLocation)
         val grants = decrypted(update).jsonObject["driveGrants"]!!.jsonArray
@@ -226,7 +228,7 @@ class LocationEmergencySharesTest {
         signIn()
         circleGrant = "conditionalTemporalRead"
 
-        shares.forNewFile(KeyHeader.newRandom16())
+        shares.forNewFile(Uuid.random(), KeyHeader.newRandom16())
 
         assertTrue(calls.none { it.path.endsWith("/definitions/update") })
     }
@@ -236,7 +238,7 @@ class LocationEmergencySharesTest {
         signIn()
         zeroKnowledge = false
 
-        assertEquals(LocationFileSharing(app = "location"), shares.forNewFile(KeyHeader.newRandom16()))
+        assertEquals(LocationFileSharing(app = "location"), shares.forNewFile(Uuid.random(), KeyHeader.newRandom16()))
         assertTrue(calls.none { "/circles/" in it.path })
     }
 
@@ -245,14 +247,14 @@ class LocationEmergencySharesTest {
         signIn()
         hasCopy = false
 
-        assertFailsWith<FileDecryptionException.NoDriveKey> { shares.forNewFile(KeyHeader.newRandom16()) }
+        assertFailsWith<FileDecryptionException.NoDriveKey> { shares.forNewFile(Uuid.random(), KeyHeader.newRandom16()) }
     }
 
     @Test
     fun withoutTheLocationSignInAFileGoesAsBefore() = runTest {
         chat.setActiveCredentials(ApiCredentials.create(frodo, "chat-token", SecureByteArray(chatSecret)))
 
-        assertEquals(LocationFileSharing(), shares.forNewFile(KeyHeader.newRandom16()))
+        assertEquals(LocationFileSharing(), shares.forNewFile(Uuid.random(), KeyHeader.newRandom16()))
         assertTrue(calls.isEmpty())
     }
 
@@ -312,7 +314,7 @@ class LocationEmergencySharesTest {
         signIn()
         circleGrant = "read,someFutureFlag"
 
-        assertEquals(LocationFileSharing(app = "location"), shares.forNewFile(KeyHeader.newRandom16()))
+        assertEquals(LocationFileSharing(app = "location"), shares.forNewFile(Uuid.random(), KeyHeader.newRandom16()))
         assertTrue(calls.none { it.path.endsWith("/definitions/update") || it.path.endsWith("/share-key") })
     }
 
@@ -322,13 +324,13 @@ class LocationEmergencySharesTest {
     fun aCircleMadeLaterInTheSignInIsSharedWithOnceUpkeepFindsIt() = runTest {
         signIn()
         circleListed = false
-        assertNull(shares.forNewFile(KeyHeader.newRandom16()).shares)
-        assertNull(shares.forNewFile(KeyHeader.newRandom16()).shares)
+        assertNull(shares.forNewFile(Uuid.random(), KeyHeader.newRandom16()).shares)
+        assertNull(shares.forNewFile(Uuid.random(), KeyHeader.newRandom16()).shares)
         assertEquals(1, calls.count { it.path.endsWith("/with-members") })
 
         circleListed = true
         shares.upkeep()
-        assertEquals(circle, shares.forNewFile(KeyHeader.newRandom16()).shares!!.single().circleId)
+        assertEquals(circle, shares.forNewFile(Uuid.random(), KeyHeader.newRandom16()).shares!!.single().circleId)
     }
 
     // A refused setup or a server out of reach doesn't hold the points: the file goes without a row, which upkeep adds.
@@ -336,10 +338,10 @@ class LocationEmergencySharesTest {
     fun aFailedSetupSendsTheFileWithoutItsRow() = runTest {
         signIn()
         circleUpdateRefused = true
-        assertEquals(LocationFileSharing(app = "location"), shares.forNewFile(KeyHeader.newRandom16()))
+        assertEquals(LocationFileSharing(app = "location"), shares.forNewFile(Uuid.random(), KeyHeader.newRandom16()))
 
         grantDown = true
-        assertEquals(LocationFileSharing(app = "location"), LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), now = { now }).forNewFile(KeyHeader.newRandom16()))
+        assertEquals(LocationFileSharing(app = "location"), LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), now = { now }).forNewFile(Uuid.random(), KeyHeader.newRandom16()))
     }
 
     @Test
@@ -366,22 +368,30 @@ class LocationEmergencySharesTest {
         assertEquals(0, keys.unopened)
     }
 
-    // A file sent without its row while the circle couldn't be set up is shared by the first setup that works.
+    // A file sent without its row while the circle couldn't be set up: upkeep shares it if it has landed, and one
+    // still on its way is shared, alone, when its upload completes.
     @Test
-    fun aFileSentWithoutItsRowIsSharedWhenItLandsAndTheCircleCanBeSetUp() = runTest {
+    fun aFileSentWithoutItsRowIsSharedByUpkeepOrWhenItLands() = runTest {
         signIn()
         circleUpdateRefused = true
-        val sentWithoutRow = Uuid.random()
-        hours = listOf(file(LOCATION_TRACK_FILE_TYPE, KeyHeader.newRandom16(), userDate = now - 1.hours.inWholeMilliseconds, fileId = sentWithoutRow))
-        assertNull(shares.forNewFile(KeyHeader.newRandom16()).shares)
+        val landedEarly = Uuid.random()
+        val stillOnItsWay = Uuid.random()
+        val landedEarlyId = Uuid.random()
+        assertNull(shares.forNewFile(landedEarly, KeyHeader.newRandom16()).shares)
+        assertNull(shares.forNewFile(stillOnItsWay, KeyHeader.newRandom16()).shares)
+        hours = listOf(file(LOCATION_TRACK_FILE_TYPE, KeyHeader.newRandom16(), userDate = now - 1.hours.inWholeMilliseconds, fileId = landedEarlyId, uniqueId = landedEarly))
 
-        // Not set up again per file: the owed file's own upload sets off the upkeep that tries again.
+        // Not tried again per upload while the setup is known to fail.
+        shares.fileSent(stillOnItsWay)
         circleUpdateRefused = false
-        assertNull(shares.forNewFile(KeyHeader.newRandom16()).shares)
-        shares.fileSent()
-        withContext(Dispatchers.Default) { withTimeout(10_000) { while (calls.none { it.path.endsWith("/shares") }) delay(10) } }
-        assertEquals(listOf(sentWithoutRow), shareRows().map { Uuid.parse(it["fileId"]!!.jsonPrimitive.content) })
-        assertEquals(circle, shares.forNewFile(KeyHeader.newRandom16()).shares!!.single().circleId)
+        shares.upkeep()
+        assertEquals(listOf(landedEarlyId), shareRows().map { Uuid.parse(it["fileId"]!!.jsonPrimitive.content) })
+
+        val laterId = Uuid.random()
+        landed = file(LOCATION_TRACK_FILE_TYPE, KeyHeader.newRandom16(), fileId = laterId, uniqueId = stillOnItsWay)
+        shares.fileSent(stillOnItsWay)
+        withContext(Dispatchers.Default) { withTimeout(10_000) { while (shareRows().size < 2) delay(10) } }
+        assertEquals(laterId, Uuid.parse(shareRows().last()["fileId"]!!.jsonPrimitive.content))
     }
 
     @Test

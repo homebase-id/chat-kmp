@@ -179,7 +179,7 @@ class EmergencyLocateService(
         return hours.mapValues { it.value.hour } + fullHours
     }
 
-    // A shared file's payload comes without a key header: its file key, under the payload's own IV.
+    // A shared file's payload has no key header: the file key under the payload's IV.
     private class FetchedHour(val hour: LocationTrackHour, val payloadKey: KeyHeader?)
 
     private companion object {

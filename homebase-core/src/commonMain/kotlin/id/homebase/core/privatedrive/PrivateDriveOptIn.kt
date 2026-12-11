@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -84,6 +85,9 @@ class PrivateDriveOptIn(
         ZkKeyStore.reread()
         ZkKeyStore.driveKey(drive.alias) != null
     }
+
+    /** Each sign-in again that finished: what a screen read before may have changed. */
+    val signedInAgain: Flow<Unit> = youAuthFlowManager.signInAgainResults.filter { it.signedIn }.map { }
 
     private val signedInIdentity get() = (youAuthFlowManager.authState.value as? YouAuthState.Authenticated)?.identity
 

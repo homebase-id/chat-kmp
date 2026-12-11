@@ -47,7 +47,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -64,7 +63,7 @@ data class LocationFileSharing(val app: String? = null, val globalTransitId: Uui
 class LocationEmergencyShares(
     httpClient: HttpClient,
     apps: AppClients,
-    // Chat's: the Location app may change its circle but not read it.
+    // Chat's: it reads the circle, which the Location app may change but not read.
     private val connections: ConnectionNetworkProvider,
     private val scope: CoroutineScope,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
@@ -83,15 +82,16 @@ class LocationEmergencyShares(
     private var setUpFor: String? = null
     // The sign-in the circle couldn't be set up for (none yet, or it failed): files skip it until upkeep tries again.
     private var notSetUpFor: String? = null
-    // A file went out without its row on the private drive: shared by the upkeep its own upload sets off.
-    @Volatile private var rowsOwed = false
+    // Files sent without their row on the private drive, by uniqueId: each is shared once it has landed.
+    private val owed = mutableSetOf<Uuid>()
+    private val owing = Mutex()
 
     /**
      * For a new file whose key is [fileKey]. Throws only when the drive is private and this device has no key yet,
      * so the points wait for the sign-in that brings it; any other failure sends the file without a row, which
      * [upkeep] adds later.
      */
-    suspend fun forNewFile(fileKey: KeyHeader): LocationFileSharing {
+    suspend fun forNewFile(uniqueId: Uuid, fileKey: KeyHeader): LocationFileSharing {
         if (!session.ready()) return LocationFileSharing()
         val withoutRow = LocationFileSharing(app = session.clientId)
         val circleKey = try {
@@ -107,7 +107,7 @@ class LocationEmergencyShares(
             null
         }
         if (circleKey == null) {
-            rowsOwed = true
+            owing.withLock { owed += uniqueId }
             return withoutRow
         }
         val globalTransitId = Uuid.random()
@@ -132,8 +132,21 @@ class LocationEmergencyShares(
     }
 
     /** A Location file reached the server: one sent without its row is shared now, if the circle can be set up. */
-    fun fileSent() {
-        if (rowsOwed) upkeepIn(scope)
+    fun fileSent(uniqueId: Uuid) {
+        scope.launch {
+            if (owing.withLock { uniqueId !in owed }) return@launch
+            try {
+                // No setup tried again here: one that failed is upkeep's to retry, not every upload's.
+                val circleKey = setUpCircle() ?: return@launch
+                val file = location.files.getFileHeaderByUid(DRIVE, uniqueId) ?: return@launch
+                shares.share(DRIVE, listOf(shareRow(circleKey, file.keyHeader, DRIVE, file.fileId, CIRCLE, READ)))
+                owing.withLock { owed -= uniqueId }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e, TAG) { "Location file $uniqueId not shared with the Emergency circle yet" }
+            }
+        }
     }
 
     /** [upkeep] in [scope], its failure logged: [sealOnly] when the circle gains a member, whose files are the circle's already. */
@@ -155,13 +168,9 @@ class LocationEmergencyShares(
      */
     suspend fun upkeep(sealOnly: Boolean = false) = upkeeping.withLock {
         if (!session.ready() || !location.driveKeys.isZeroKnowledgeDrive(DRIVE)) return@withLock
-        val owed = rowsOwed
         val circleKey = setUpCircle(lookAgain = true) ?: return@withLock
         sealPending()
-        if (!sealOnly || owed) {
-            shareRecent(circleKey)
-            rowsOwed = false
-        }
+        if (!sealOnly || owing.withLock { owed.isNotEmpty() }) shareRecent(circleKey)
     }
 
     /**
@@ -223,10 +232,14 @@ class LocationEmergencyShares(
     suspend fun waitsForDriveKey(): Boolean =
         session.ready() && location.driveKeys.isZeroKnowledgeDrive(DRIVE) && location.driveKeys.openingKey(DRIVE) == null
 
-    /** At sign-out: the circle keys this sign-in unlocked go with it. */
+    /** At sign-out: what the last sign-in set up goes with it, unless a newer one already set up its own. */
     suspend fun forget() = settingUp.withLock {
+        val current = session.credentials.getActiveCredentials()?.clientAccessToken
+        if (current != null && current == setUpFor) return@withLock
         circleKeys.forget()
         setUpFor = null
+        notSetUpFor = null
+        owing.withLock { owed.clear() }
     }
 
     // Before anything is shared with it: an older identity's circle still grants plain Read, which the time-boxed read replaces.
@@ -276,18 +289,21 @@ class LocationEmergencyShares(
         val since = now() - WINDOW.inWholeMilliseconds
         val hours = FileQueryParams(fileType = listOf(LOCATION_TRACK_FILE_TYPE), userDate = UnixTimeUtcRange(UnixTimeUtc(since), UnixTimeUtc(now() + 1.hours.inWholeMilliseconds)))
         val devices = FileQueryParams(fileType = listOf(LOCATION_DEVICE_FILE_TYPE))
-        val unshared = coroutineScope { listOf(async { files(hours) }, async { files(devices) }).awaitAll().flatten() }
-            .filter { file -> file.shares.orEmpty().none { it.circleId == CIRCLE && it.permissions.values.isNotEmpty() } }
-        if (unshared.isEmpty()) return
+        val found = coroutineScope { listOf(async { files(hours) }, async { files(devices) }).awaitAll().flatten() }
+        val unshared = found.filter { file -> file.shares.orEmpty().none { it.circleId == CIRCLE && it.permissions.values.isNotEmpty() } }
         unshared.chunked(DriveShareProvider.MAX_SHARES_PER_REQUEST).forEach { chunk ->
             shares.share(DRIVE, chunk.map { shareRow(circleKey, it.keyHeader, DRIVE, it.fileId, CIRCLE, READ) })
         }
-        Logger.i(tag = TAG) { "Shared ${unshared.size} Location file(s) with the Emergency circle" }
+        if (unshared.isNotEmpty()) Logger.i(tag = TAG) { "Shared ${unshared.size} Location file(s) with the Emergency circle" }
+        // Only what this pass saw: a file still on its way is shared once it lands.
+        val seen = found.mapNotNullTo(HashSet()) { it.fileMetadata.appData.uniqueId }
+        owing.withLock { owed.removeAll(seen) }
     }
 
     private suspend fun files(params: FileQueryParams): List<HomebaseFile> {
         val found = mutableListOf<HomebaseFile>()
-        location.query.forEachPage(DRIVE, params, QueryBatchResultOptionsRequest(maxRecords = PAGE, includeShares = true)) { page ->
+        // A file the drive key doesn't open (a drive made again) is left out, not the whole pass.
+        location.query.forEachPage(DRIVE, params, QueryBatchResultOptionsRequest(maxRecords = PAGE, includeShares = true), skipUnreadable = true) { page ->
             found += page.searchResults.filter { it.serverFileIsEncrypted }
             true
         }

@@ -558,8 +558,7 @@ val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
 /** The Location app's own registration (built in on the server: odin-core LocationApp). */
 const val LOCATION_APP_ID = "177d78f6408445f3b6d11f4735936fac"
 
-// Transit read: the emergency reads, its own copy of a circle's key, and the contacts' drive keys it seals to.
-// An identity made before its definition declared it gets it from the owner, once.
+// Transit read: emergency reads, its circle key copies, and contacts' drive keys; older identities grant it once.
 val locationAppPermissions = listOf(AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf)
 
 /** The Location app's own registration, as against [getLocationPermissionExtensionConfig], which is Chat's grant on its drive. */

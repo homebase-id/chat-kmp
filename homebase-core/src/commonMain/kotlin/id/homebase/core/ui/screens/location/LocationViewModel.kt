@@ -211,6 +211,7 @@ class LocationViewModel(
                 }
         }
 
+        viewModelScope.launch { privateDriveOptIn.signedInAgain.collect { refresh() } }
         viewModelScope.launch {
             privateDriveOptIn.state(LocationPrivateDrive).collect { state ->
                 _uiState.update { it.copy(privateDrive = state) }

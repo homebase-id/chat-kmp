@@ -386,7 +386,7 @@ class LocationTrackUploaderService(
             platform = devicePlatform(),
         )
         val keyHeader = KeyHeader.newRandom16()
-        val sharing = emergencyShares.forNewFile(keyHeader)
+        val sharing = emergencyShares.forNewFile(uid, keyHeader)
         val unencryptedMetadata = UploadFileMetadata(
             allowDistribution = false,
             isEncrypted = true,
@@ -425,7 +425,7 @@ class LocationTrackUploaderService(
         overflowPoints: List<BufferedLocationPoint>?,
     ): Boolean {
         val keyHeader = KeyHeader.newRandom16()
-        val sharing = emergencyShares.forNewFile(keyHeader)
+        val sharing = emergencyShares.forNewFile(uid, keyHeader)
         val (bundle, tempPath) = buildOverflowPayload(hourStartMs, overflowPoints)
         try {
             val unencryptedMetadata = UploadFileMetadata(
@@ -557,7 +557,7 @@ class LocationTrackUploaderService(
                     // the complete hour (otherwise the file is truncated to the
                     // points captured since the last drain — the original bug).
                     logger.i { "Hour-file upload confirmed uid=$uid — draining rows if hour closed" }
-                    emergencyShares.fileSent()
+                    emergencyShares.fileSent(uid)
                     runCatching { buffer.deleteFlushedIfHourClosed(uid, now) }
                         .onFailure { logger.e(it) { "deleteFlushedIfHourClosed failed" } }
                     _lastFlushTime.value = now
