@@ -317,7 +317,6 @@ internal fun CardOptionsPanel(
     height: Dp,
     onTheme: (CardTheme) -> Unit,
     onShuffle: () -> Unit,
-    hasPhoto: Boolean,
     modifier: Modifier = Modifier,
     images: Map<String, HomebaseImageData> = emptyMap(),
     onBackdrop: (String, CardBackdrop) -> Unit = { _, _ -> },
@@ -363,7 +362,7 @@ internal fun CardOptionsPanel(
                 val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
                 val rowsScroll = rememberScrollState()
                 if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, modifier = Modifier.fillMaxSize())
-                else if (shown == THEMES_TOOL.key) CardThemeRow(design, overrides, enabled, designsEnabled, hasPhoto, onTheme, onShuffle)
+                else if (shown == THEMES_TOOL.key) CardThemeRow(design, overrides, enabled, designsEnabled, onTheme, onShuffle)
                 else if (group.isEmpty()) CardStyleRow(styles, overrides, design, enabled, onStyle, custom = custom, onCustom = { pickingColours = true })
                 // Large text can outgrow the panel with the button rows shown; they scroll rather than squash.
                 else Column(
@@ -1081,8 +1080,8 @@ private fun WallpaperChoices(current: CardBackdrop, enabled: Boolean, onPick: (C
             selected = option.id == wallpaper.id,
             enabled = enabled,
             description = stringResource(option.label),
-            onClick = { onPick(CardBackdrop(dim = option.shownDim(dim), id = option.id)) },
-        ) { BackdropPreview(CardBackgrounds.WALLPAPER, CardBackdrop(dim = option.shownDim(dim), id = option.id), emptyMap()) }
+            onClick = { onPick(option.backdrop(dim)) },
+        ) { BackdropPreview(CardBackgrounds.WALLPAPER, option.backdrop(dim), emptyMap()) }
     }
 }
 

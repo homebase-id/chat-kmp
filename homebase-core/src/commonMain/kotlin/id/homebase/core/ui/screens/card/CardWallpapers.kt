@@ -82,6 +82,8 @@ internal data class CardWallpaper(
         return readableDims.firstOrNull { CardBackgrounds.DIMS.indexOf(it) >= at } ?: CardBackgrounds.DIMS.last()
     }
 
+    fun backdrop(dim: String?) = CardBackdrop(dim = shownDim(dim), id = id)
+
     companion object {
         const val DARK = "dark"
         const val LIGHT = "light"

@@ -57,7 +57,7 @@ private fun theme(
 private fun palette(ground: String, ink: String, muted: String, surface: String, surfaceInk: String, accent: String? = null) =
     CardPalette(ground = ground, ink = ink, muted = muted, accent = accent, surface = surface, surfaceInk = surfaceInk)
 
-private fun wallpaper(id: String, dim: String) = CardBackdrop(dim = wallpaperOf(id)!!.shownDim(dim), id = id)
+private fun wallpaper(id: String, dim: String) = wallpaperOf(id)!!.backdrop(dim)
 
 private fun scheme(design: String, id: String, accent: String? = null): CardPalette =
     CardDesignSpecs.of(design)!!.schemes.first { it.id == id }.applyTo(null).copy(accent = accent)
@@ -169,11 +169,9 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
 internal fun CardOverrides.withTheme(theme: CardTheme): CardOverrides =
     theme.overrides.copy(fields = fields, socials = socials).let { if (blocks == null) it else it.withBlockOrder(blockOrder()) }.prunedFor(theme.design)
 
-internal val CardTheme.needsPhoto: Boolean get() = overrides.background == CardBackgrounds.PHOTO
-
 internal fun CardOverrides.isTheme(theme: CardTheme, design: String): Boolean = design == theme.design && withTheme(theme) == this
 
-// A photo or wallpaper backdrop brings its own readable ink (odin-js PHOTO_PALETTE, WALLPAPER_TEXT); only the buttons stay the palette's.
+// A photo or wallpaper brings its own readable ink; only the buttons stay the palette's.
 internal fun CardOverrides.isReadable(design: String): Boolean {
     val spec = CardDesignSpecs.of(design) ?: return false
     if (background == CardBackgrounds.PHOTO) return true
@@ -230,7 +228,7 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random): Ca
                     if (gradient == null) next.with(CardOption.BACKGROUND, CardBackgrounds.NONE)
                     else next.withBackdrop(kind, CardBackdrop(from = gradient.first, to = gradient.second, direction = CardBackgrounds.DIRECTIONS.random(random)))
                 }
-                kind == CardBackgrounds.WALLPAPER -> CARD_WALLPAPERS.random(random).let { next.withBackdrop(kind, CardBackdrop(dim = it.shownDim(null), id = it.id)) }
+                kind == CardBackgrounds.WALLPAPER -> next.withBackdrop(kind, CARD_WALLPAPERS.random(random).backdrop(null))
                 CardBackgrounds.isPattern(kind) -> next.withBackdrop(kind, CardBackdrop(strength = SHUFFLE_STRENGTHS.random(random)))
                 else -> next.with(CardOption.BACKGROUND, kind)
             }

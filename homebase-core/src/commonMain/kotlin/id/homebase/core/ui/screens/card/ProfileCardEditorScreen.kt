@@ -1060,7 +1060,6 @@ private fun EditorPanel(
                 designsEnabled = !uiState.loadFailed,
                 onTheme = onTheme,
                 onShuffle = onShuffle,
-                hasPhoto = CardBackgrounds.PHOTO in backdropImages,
                 coverAvailable = coverAvailable,
                 gap = metrics.gap,
                 hasLinks = uiState.contentItems.any { it.type == ProfileAttributeTypes.LINK && it.shown },

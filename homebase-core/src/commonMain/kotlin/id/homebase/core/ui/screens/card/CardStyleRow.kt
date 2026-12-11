@@ -117,7 +117,6 @@ internal fun CardThemeRow(
     overrides: CardOverrides,
     enabled: Boolean,
     designsEnabled: Boolean,
-    hasPhoto: Boolean,
     onTheme: (CardTheme) -> Unit,
     onShuffle: () -> Unit,
 ) {
@@ -126,7 +125,6 @@ internal fun CardThemeRow(
     val labels = CARD_THEMES.map { stringResource(it.label) }
     val labelStyle = MaterialTheme.typography.labelMedium
     val widths = tileWidths(listOf(shuffle) + labels, labelStyle)
-    val tiles = remember { CARD_THEMES.map { it.tile() } }
     ScrollableChoiceRow(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = STYLE_ROW_INSET,
@@ -143,28 +141,18 @@ internal fun CardThemeRow(
                 label = labels[i],
                 labelStyle = labelStyle,
                 selected = theme.id == selected,
-                enabled = enabled && (designsEnabled || theme.design == design) && (hasPhoto || !theme.needsPhoto),
+                enabled = enabled && (designsEnabled || theme.design == design),
                 width = widths[i + 1],
                 onClick = { onTheme(theme) },
-            ) { StyleThumbnail(tiles[i], theme.design, it) }
+            ) { StyleThumbnail(THEME_TILES[i], theme.design, it) }
         }
     }
 }
 
-// A photo backdrop draws under its own dark palette (odin-js overrides.ts PHOTO_PALETTE); a gradient shows its first stop.
-private fun CardTheme.tile(): ResolvedCardStyle {
-    val photo = overrides.background == CardBackgrounds.PHOTO
-    val colours = overrides.pickedColours(design)
-    val gradient = overrides.backdrop?.from?.takeIf { overrides.background == CardBackgrounds.GRADIENT }
-    return ResolvedCardStyle(
-        id = id,
-        ground = if (photo) "#141414" else gradient ?: colours.ground!!,
-        ink = if (photo) "#FFFFFF" else colours.ink!!,
-        accent = overrides.valueOf(CardOption.ACCENT),
-        portrait = overrides.valueOf(CardOption.PORTRAIT_SHAPE),
-        socials = overrides.valueOf(CardOption.SOCIALS_STYLE),
-        blocks = overrides.valueOf(CardOption.BLOCK_STYLE),
-    )
+private val THEME_TILES = CARD_THEMES.map { theme ->
+    val tile = customTile(theme.overrides, theme.design)
+    val gradient = theme.overrides.backdrop?.from?.takeIf { theme.overrides.background == CardBackgrounds.GRADIENT }
+    tile.copy(id = theme.id, ground = gradient ?: tile.ground)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
