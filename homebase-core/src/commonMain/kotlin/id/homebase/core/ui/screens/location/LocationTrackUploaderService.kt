@@ -128,7 +128,8 @@ class LocationTrackUploaderService(
         // Once the drive mounts, which on an iOS cold wake comes after this start.
         scope.launch {
             withTimeoutOrNull(MOUNT_WAIT_MS) { optionalDriveActivation.isActivatedFlow(locationLabeledDrive).first { it } } ?: return@launch
-            emergencyShares.upkeepIn(scope)
+            // Not on a background wake: its time is the hour files', and the next foreground start does it.
+            if (isAppForeground()) emergencyShares.upkeepIn(scope)
         }
         if (observerStarted) return
         observerStarted = true
@@ -207,7 +208,7 @@ class LocationTrackUploaderService(
                 logSkip(reason) { "Flush skipped: no active credentials — points stay buffered reason=${reason ?: "periodic"}" }
                 return
             }
-            if (runCatching { emergencyShares.waitsForDriveKey() }.getOrDefault(false)) {
+            if (emergencyShares.waitsForDriveKey()) {
                 // The drive was made private since this device signed in: the Location screen asks for the sign-in.
                 logSkip(reason) { "Flush skipped: no key for the private Location drive yet — points stay buffered reason=${reason ?: "periodic"}" }
                 return
@@ -548,7 +549,7 @@ class LocationTrackUploaderService(
     private suspend fun observeOutbox() {
         eventBus.events.collect { event ->
             // At sign-out, not at the next sign-in: the circle key that sign-in unlocked goes with it.
-            if (event is BackendEvent.SessionEnded) emergencyShares.forget()
+            if (event is BackendEvent.SessionEnded) scope.launch { emergencyShares.forget() }
             if (event !is BackendEvent.OutboxEvent) return@collect
             when (bufferActionFor(event, driveId)) {
                 BufferAction.DrainFlushed -> {

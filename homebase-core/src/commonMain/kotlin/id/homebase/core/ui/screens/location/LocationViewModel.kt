@@ -375,6 +375,8 @@ class LocationViewModel(
     // One sign-in at a time, however often the banner is pressed.
     private var signingIn: Job? = null
 
+    private var namedWaiting: List<OdinId> = emptyList()
+
     fun onAction(action: LocationUiAction) {
         when (action) {
             LocationUiAction.MakePrivateClicked ->
@@ -578,7 +580,11 @@ class LocationViewModel(
             pointStore.refresh()
             refreshCounts()
         }
-        emergencyShares.waitingContacts.value.takeIf { it.isNotEmpty() }?.let { waiting ->
+        // Once per change of the list, and only those still in the circle.
+        val members = uiState.value.whoCanLocateMe.mapTo(HashSet()) { it.odinId }
+        val waiting = emergencyShares.waitingContacts.value.filter { it in members }
+        if (waiting.isNotEmpty() && waiting != namedWaiting) {
+            namedWaiting = waiting
             viewModelScope.launch {
                 _events.tryEmit(LocationUiEvent.ContactsNeedUpdate(waiting.map { contactService.resolveByOdinId(it).name }))
             }

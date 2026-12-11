@@ -76,10 +76,6 @@ class LocationEmergencyShares(
     signedInAgain: Flow<Unit> = emptyFlow(),
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
-    init {
-        scope.launch { signedInAgain.collect { upkeepIn(scope) } }
-    }
-
     private val location = apps.of(LOCATION_APP_SLUG)
     private val session = location.session
     private val asLocation = ConnectionNetworkProvider(httpClient, session.credentials)
@@ -114,7 +110,8 @@ class LocationEmergencyShares(
         if (!session.ready()) return LocationFileSharing()
         val withoutRow = LocationFileSharing(app = session.clientId)
         val circleKey = try {
-            // Read within the minute: a drive made private from another device is seen as one.
+            // Held answer first, so an ordinary drive costs no grant read per file; a private one is read within the minute.
+            if (!location.driveKeys.isZeroKnowledgeDrive(DRIVE)) return withoutRow
             location.driveKeys.lockingKey(DRIVE) ?: return withoutRow
             setUpCircle()
         } catch (e: CancellationException) {
@@ -182,7 +179,8 @@ class LocationEmergencyShares(
      * last [WINDOW] that have no row yet. Nothing on a drive that isn't Private Share, or before the Location app signed in.
      */
     suspend fun upkeep(sealOnly: Boolean = false) = upkeeping.withLock {
-        if (!session.ready() || location.driveKeys.lockingKey(DRIVE) == null) return@withLock
+        // Private with no key on this device yet: the Location screen asks for the sign-in, nothing to log.
+        if (!session.ready() || waitsForDriveKey() || location.driveKeys.lockingKey(DRIVE) == null) return@withLock
         val circleKey = setUpCircle(lookAgain = true) ?: return@withLock
         // A member it can't seal to mustn't keep the files from being shared.
         try {
@@ -254,7 +252,7 @@ class LocationEmergencyShares(
     suspend fun waitsForDriveKey(): Boolean {
         if (!session.ready()) return false
         return try {
-            location.driveKeys.lockingKey(DRIVE)
+            if (location.driveKeys.isZeroKnowledgeDrive(DRIVE)) location.driveKeys.lockingKey(DRIVE)
             false
         } catch (e: FileDecryptionException.NoDriveKey) {
             true
@@ -342,6 +340,11 @@ class LocationEmergencyShares(
             true
         }
         return found
+    }
+
+    // Last, once every property is set: the collector may run on another thread at once.
+    init {
+        scope.launch { signedInAgain.collect { upkeepIn(scope) } }
     }
 
     private companion object {
