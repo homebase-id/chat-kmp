@@ -9,6 +9,7 @@ import id.homebase.api.sync.database.MainIndexMetaHelpers
 import id.homebase.api.coroutines.supervisedScope
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -172,6 +173,8 @@ class DriveWebSocketUpsertWorker(
                     batchData = toEmit,
                 )
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             // The batch is dropped from the queue, but the next drive-sync
             // round (cold-boot or the per-reconnect syncAll catch-up) will

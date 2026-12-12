@@ -39,7 +39,7 @@ class WebSocketPingSupervisor(
 
         job = scope.launch {
             while (true) {
-                sendPing()
+                launch { sendPing() }
 
                 val pongTimeout = if (isInForeground) PONG_TIMEOUT_MS else PONG_TIMEOUT_BACKGROUND_MS
                 delay(pongTimeout)
@@ -47,7 +47,7 @@ class WebSocketPingSupervisor(
                 if (isPongFresh()) continue
 
                 delay(RETRY_DELAY_MS)
-                sendPing()
+                launch { sendPing() }
 
                 delay(RETRY_DELAY_MS)
 
@@ -58,7 +58,7 @@ class WebSocketPingSupervisor(
                     while (true) {
                         val offlineInterval = if (isInForeground) OFFLINE_PING_INTERVAL_MS else OFFLINE_PING_INTERVAL_BACKGROUND_MS
                         delay(offlineInterval)
-                        sendPing()
+                        launch { sendPing() }
 
                         if (isPongFresh()) {
                             onOnline()

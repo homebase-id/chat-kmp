@@ -25,7 +25,6 @@ import kotlin.concurrent.Volatile
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,9 +61,6 @@ class OdinWebSocketClient(
         Logger.i(tag = "WebSocket") { "WS[$instanceId] ctor (drives=${drives.size})" }
     }
 
-    private var reconnectDelayMs = 1_000L
-    private val MAX_RECONNECT_DELAY_MS = 5_000L
-    private val MAX_RECONNECT_DELAY_BACKGROUND_MS = 30_000L
     @Volatile
     private var closed = false
 
@@ -75,7 +71,7 @@ class OdinWebSocketClient(
         install(WebSockets)
     }
 
-    // Taken back only by the connection it holds, so an old connection's end can't touch a newer one.
+    // Whoever takes a connection back from here ends it (its own end, the ping, disconnect), so each ends once.
     private val current = atomic<SocketConnection?>(null)
     private val dispatchChain = DispatchChain()
 
@@ -89,8 +85,13 @@ class OdinWebSocketClient(
     private val _connectionState = MutableStateFlow<WebSocketState>(WebSocketState.Disconnected)
     val connectionState: StateFlow<WebSocketState> = _connectionState.asStateFlow()
 
-    private var connectionJob: Job? = null
-    private var reconnectDelayJob: Job? = null
+    private val loop = ConnectionLoop(
+        scope, "WS[$instanceId]", ::connectOnce,
+        onAttempt = { eventBus.tryEmit(BackendEvent.Connecting) },
+        onEnd = { eventBus.tryEmit(BackendEvent.ConnectionOffline) },
+        onError = onConnectError,
+        maxDelayMs = { if (isInForeground) MAX_RECONNECT_DELAY_MS else MAX_RECONNECT_DELAY_BACKGROUND_MS },
+    )
 
     @Volatile
     var isInForeground: Boolean = true
@@ -109,11 +110,16 @@ class OdinWebSocketClient(
     private val pingSupervisor = WebSocketPingSupervisor(
         scope = scope,
         sendPing = { current.value?.ping() },
-        onOnline = { handleGoingOnline() },
-        onOffline = { current.getAndSet(null)?.let { ended(it) } },
+        // Each connection's end stops the supervisor, so it never reaches its own way back online.
+        onOnline = {},
+        onOffline = {
+            current.getAndSet(null)?.let {
+                loop.hangUp()
+                ended(it)
+            }
+        },
     )
 
-    // Run once per connection, by whoever took it back first: its own end, or the ping finding it dead.
     private suspend fun ended(connection: SocketConnection) {
         connection.close()
         if (_connectionState.value != WebSocketState.Error("Unknown error")) {
@@ -122,90 +128,17 @@ class OdinWebSocketClient(
         if (!closed) {
             eventBus.emit(BackendEvent.ConnectionOffline)
             onDisconnected()
-            connectionJob?.cancel()
-            start()
         }
         // Last: the supervisor may be the caller.
         pingSupervisor.stop()
     }
 
-    private suspend fun handleGoingOnline() {
-        eventBus.emit(BackendEvent.ConnectionOnline)
-    }
+    fun start() = loop.start()
 
-    fun start() {
-        val active = connectionJob?.isActive == true
-        Logger.i(tag = "WebSocket") { "WS[$instanceId] start() (jobActive=$active)" }
-        if (active) return
-
-        connectionJob = scope.launch {
-            // Logged immediately on dispatch so we can tell from logs whether
-            // the connection loop ever actually ran. If "loop dispatched" never
-            // appears after a "start()" log line, the coroutine was cancelled
-            // before reaching its body (e.g. a refreshWsSubscription-driven
-            // close() racing with construction).
-            Logger.i(tag = "WebSocket") { "WS[$instanceId] connection loop dispatched" }
-            while (true) {
-                eventBus.tryEmit(BackendEvent.Connecting)
-
-                try {
-                    val connected = connectOnce()
-
-                    // Only reset backoff if we actually established a connection.
-                    // Early returns (e.g. no credentials) should not reset backoff.
-                    if (connected) {
-                        reconnectDelayMs = 1_000L
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    onConnectError(e)
-                    Logger.e(throwable = e, tag = "WebSocket") {
-                        "WS[$instanceId] connect loop caught exception: ${e.message}"
-                    }
-                }
-
-                eventBus.tryEmit(BackendEvent.ConnectionOffline)
-
-                Logger.w(tag = "WebSocket") { "WS[$instanceId] disconnected, retrying in ${reconnectDelayMs}ms" }
-
-                // The sleep is launched as a child of the connection job so
-                // wakeForReconnect() can cancel just this delay (e.g. when the
-                // app comes to the foreground) and we iterate immediately
-                // instead of waiting out the backoff cap. Cancelling the
-                // parent connectionJob still cascades to this child as usual.
-                val sleepJob = launch { delay(withJitter(reconnectDelayMs)) }
-                reconnectDelayJob = sleepJob
-                try {
-                    sleepJob.join()
-                } finally {
-                    reconnectDelayJob = null
-                }
-                Logger.i { "Delay completed, reconnecting..." }
-
-                val maxDelay = if (isInForeground) MAX_RECONNECT_DELAY_MS else MAX_RECONNECT_DELAY_BACKGROUND_MS
-                reconnectDelayMs = (reconnectDelayMs * 2).coerceAtMost(maxDelay)
-            }
-
-        }
-    }
-
-    /**
-     * Reset the reconnect backoff to the initial delay and cancel any
-     * pending reconnect-sleep so the loop iterates immediately. Safe to
-     * call from any thread; no-op when the client is closed or already
-     * connected. Intended for foreground transitions and other "we want
-     * a fresh attempt now" signals.
-     */
+    /** Connects now, from the first backoff again: for the foreground and other "try now" signals. */
     fun wakeForReconnect() {
         if (closed) return
-        reconnectDelayMs = 1_000L
-        reconnectDelayJob?.cancel()
-    }
-
-    private fun withJitter(delayMs: Long): Long {
-        val jitter = (delayMs * 0.2).toLong() // ±20%
-        return delayMs + (-jitter..jitter).random()
+        loop.wake()
     }
 
     private suspend fun connectOnce(): Boolean {
@@ -419,8 +352,7 @@ class OdinWebSocketClient(
         current.getAndSet(null)?.close()
         chatApp.close()
         pingSupervisor.stop()
-        connectionJob?.cancel()
-        connectionJob = null
+        loop.stop()
         _connectionState.value = WebSocketState.Disconnected
         Logger.i(tag = "WebSocket") { "WS[$instanceId] disconnected" }
     }
@@ -458,5 +390,7 @@ class OdinWebSocketClient(
     companion object {
         // Process-lifetime counter for instanceId. Starts at 1 on first construction.
         private val nextInstanceId = atomic(0L)
+        private const val MAX_RECONNECT_DELAY_MS = 5_000L
+        private const val MAX_RECONNECT_DELAY_BACKGROUND_MS = 30_000L
     }
 }
