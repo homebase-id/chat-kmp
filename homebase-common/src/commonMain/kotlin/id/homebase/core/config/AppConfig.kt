@@ -535,6 +535,9 @@ val stickerTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     )
 )
 
+/** Built in on the server: odin-core VaultApp. */
+val VAULT_APP = HomebaseApp("vault", Uuid.parse("6d38d41a-99f5-4f45-a591-9862d83e1fc8"), listOf(vaultLabeledDrive.drive))
+
 /** Built in on the server: odin-core LocationApp. */
 val LOCATION_APP = HomebaseApp("location", Uuid.parse("177d78f6-4084-45f3-b6d1-1f4735936fac"), listOf(locationLabeledDrive.drive))
 
