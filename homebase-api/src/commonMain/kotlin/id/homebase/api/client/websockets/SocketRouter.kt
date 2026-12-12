@@ -3,6 +3,7 @@ package id.homebase.api.client.websockets
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.SharedSecretEncryptedPayload
+import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.crypto.uuidOfDotNetBytes
 import id.homebase.api.youauth.AppSession
 import kotlinx.coroutines.CancellationException
@@ -21,6 +22,8 @@ internal data class AddAppTokensRequest(val apps: List<AddedAppOptions>)
 internal data class AddedAppOptions(
     val token: String,
     val sharedSecretProof: SharedSecretEncryptedPayload,
+    // None hears none of its drives' events.
+    val drives: List<TargetDrive> = emptyList(),
 )
 
 /** One per app asked for, in its order: [error] null when it was added; [appId] null when its token was refused outright. */
@@ -28,6 +31,9 @@ internal data class AddedAppOptions(
 data class AddedAppResult(val appId: Uuid? = null, val error: String? = null)
 
 internal const val MAX_APPS_PER_ADD = 15
+
+// odin-core's answer for a token it won't take, as against one it couldn't check now.
+internal const val TOKEN_REFUSED = "the token was refused"
 
 /** The id of a `ClientAuthenticationToken`: its first 16 bytes, a Guid in .NET's byte order. */
 internal fun clientAuthenticationTokenId(token64: String): Uuid = uuidOfDotNetBytes(Base64.decode(token64).copyOfRange(0, 16))
@@ -40,8 +46,7 @@ internal suspend fun sharedSecretProof(socketTokenId: Uuid, appSecret: ByteArray
 internal class SocketHandler(val name: String, val handle: suspend (SocketConnection, ClientNotificationPayload) -> Boolean)
 
 /**
- * Hands each frame to whatever on the socket it's for: the socket's own handlers first, for what the opener hears, then
- * the apps it names. Adds the [added] apps by their sign-ins after the handshake, again whenever one arrives or changes
+ * Hands each frame to whatever on the socket it's for: the socket's own handlers first, then the apps it names. Adds the [added] apps by their sign-ins after the handshake, again whenever one arrives or changes
  * (the server replaces an app's entry). It keeps no list of what the server added: the server sends an app's
  * notifications only to a socket that carries it, so any app one names is on this socket.
  */
@@ -51,7 +56,8 @@ internal class SocketRouter(
     private val socketHandlers: List<SocketHandler>,
     private val label: String,
 ) {
-    // The drive events a socket hears are sent once, naming every app that may read the file; the identity's news names none.
+    // A drive event comes once per socket, naming every app on it that hears the drive; the identity's news, once, naming
+    // none or the one app it's for.
     constructor(apps: SocketAppSet, label: String) : this(
         apps.opener, apps.added,
         listOf(
@@ -61,7 +67,7 @@ internal class SocketRouter(
         label,
     )
 
-    private val sessions = added.mapNotNull { it.session }
+    private val signingIn = added.filter { it.session != null }
     private val byId = added.associateBy { it.id }
 
     private fun other(id: Uuid) = byId[id] ?: SocketApp(id)
@@ -70,6 +76,10 @@ internal class SocketRouter(
     private class Adds(val connection: SocketConnection) {
         @Volatile
         var lastSent: List<String>? = null
+
+        // Whose the last add's tokens were, in their order, as the server answers.
+        @Volatile
+        var lastApps: List<SocketApp> = emptyList()
     }
 
     @Volatile
@@ -77,32 +87,35 @@ internal class SocketRouter(
 
     /** On the server's handshake answer, off the ordered dispatch, since reading the sign-ins may wait on storage. */
     fun handshaken(connection: SocketConnection, answer: ClientNotificationPayload, socketToken: String) {
-        if (!answer.addsAppTokens || sessions.isEmpty() || current?.connection === connection) return
+        if (!answer.addsAppTokens || signingIn.isEmpty() || current?.connection === connection) return
         val adds = Adds(connection).also { current = it }
         connection.launch {
-            combine(sessions.map { it.credentials.credentialsFlow }) { }.collect { add(adds, socketToken) }
+            combine(signingIn.map { it.session!!.credentials.credentialsFlow }) { }.collect { add(adds, socketToken) }
         }
     }
 
     private suspend fun add(adds: Adds, socketToken: String) {
-        val (tokens, options) = try {
+        val (apps, options) = try {
             // The server's cap, with the socket's own app making 16.
-            val signedIn = sessions.mapNotNull { signedIn(it) }.take(MAX_APPS_PER_ADD)
-            val tokens = signedIn.map { it.clientAccessToken }
+            val signedIn = signingIn.mapNotNull { app -> signedIn(app.session!!)?.let { app to it } }.take(MAX_APPS_PER_ADD)
+            val tokens = signedIn.map { it.second.clientAccessToken }
             // Also the same sign-ins again, as when a start's locked keychain loads them during the first add.
             if (tokens.isEmpty() || tokens == adds.lastSent) {
                 if (tokens.isEmpty()) adds.lastSent = null
                 return
             }
             val socketTokenId = clientAuthenticationTokenId(socketToken)
-            tokens to signedIn.map { AddedAppOptions(it.clientAccessToken, sharedSecretProof(socketTokenId, it.sharedSecret.unsafeBytes)) }
+            signedIn.map { it.first } to signedIn.map { (app, signIn) ->
+                AddedAppOptions(signIn.clientAccessToken, sharedSecretProof(socketTokenId, signIn.sharedSecret.unsafeBytes), app.drives)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.w(e, tag = "WebSocket") { "$label the other apps not added: the socket carries its own app only" }
             return
         }
-        adds.lastSent = tokens
+        adds.lastSent = options.map { it.token }
+        adds.lastApps = apps
         adds.connection.send("addAppTokens", AddAppTokensRequest(options))
     }
 
@@ -111,8 +124,13 @@ internal class SocketRouter(
         if (!connection.isOpen) return
         val (added, refused) = results.partition { it.error == null && it.appId != null }
         refused.forEach { Logger.w(tag = "WebSocket") { "$label app ${it.appId} not added: ${it.error ?: "no id in the answer"}" } }
+        val adds = current?.takeIf { it.connection === connection }
+        // A refused token's app has its sign-in checked; an answer to an earlier add can name the wrong one, which the check clears.
+        results.forEachIndexed { i, result ->
+            if (result.appId == null && result.error == TOKEN_REFUSED) adds?.lastApps?.getOrNull(i)?.let { app -> connection.launch { app.refused() } }
+        }
         // A refused app is tried again with its next sign-in, even the same one.
-        if (refused.isNotEmpty()) current?.takeIf { it.connection === connection }?.lastSent = null
+        if (refused.isNotEmpty()) adds?.lastSent = null
         Logger.i(tag = "WebSocket") { "$label added ${added.size} of ${results.size} app(s) to the socket" }
         added.forEach { other(it.appId!!).catchUp(connection) }
     }
@@ -129,13 +147,10 @@ internal class SocketRouter(
 
     // A signed-out app stays on the socket until it reconnects: the server has no command to take one off.
     suspend fun route(connection: SocketConnection, notification: ClientNotificationPayload) {
-        val ids = notification.appIds.orEmpty()
-        // A frame naming only added apps (a send's result, a relay addressed to one) is theirs alone.
-        if (ids.isEmpty() || opener.id in ids) {
-            for (handler in socketHandlers) {
-                if (handTo(handler.name, notification) { handler.handle(connection, notification) }) return
-            }
+        for (handler in socketHandlers) {
+            if (handTo(handler.name, notification) { handler.handle(connection, notification) }) return
         }
+        val ids = notification.appIds.orEmpty()
         val apps = buildList {
             if (ids.isEmpty() || opener.id in ids) add(opener)
             ids.filter { it != opener.id }.forEach { add(other(it)) }

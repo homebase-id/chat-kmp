@@ -856,7 +856,7 @@ val appModule = module {
             // the socket its sign-in would change Drive's flow.
             addedSocketApps = get<AppClients>().find(LOCATION_APP.slug)
                 .also { if (it == null) Logger.w(tag = "AuthLifecycle") { "Location isn't among the sign-in's apps: the socket carries Chat only" } }
-                .let { location -> { listOfNotNull(location?.let(::LocationSocketApp)) } },
+                .let { location -> { listOfNotNull(location?.let { LocationSocketApp(it, listOf(locationLabeledDrive.drive)) }) } },
             onPostAuthenticated = {
                 // First: a reset below that throws must not leave the server without this device's token.
                 get<NotificationService>().registerCurrentToken()

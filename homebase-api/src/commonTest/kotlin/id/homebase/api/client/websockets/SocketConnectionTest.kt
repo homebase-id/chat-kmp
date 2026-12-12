@@ -54,10 +54,15 @@ class SocketConnectionTest {
             return notification.notificationType == ClientNotificationType.fileAdded || super.addressed(connection, notification)
         }
     }
-    // The socket reads only Location's sign-in; its HTTP is never called here.
-    private val noHttp = HttpClient(MockEngine { respondError(HttpStatusCode.NotImplemented) })
+    private val locationDrive = TargetDrive(Uuid.random(), Uuid.random())
+
+    // What Location's own token gets from the server when a refusal is checked.
+    private var authStatus = HttpStatusCode.InternalServerError
+    private var authChecks = 0
+    private val noHttp = HttpClient(MockEngine { authChecks++; respondError(authStatus) })
     private val location = LocationSocketApp(
         AppClient(locationSession, noHttp, FakeFileOperationsProvider(), DriveFileProviderCached(noHttp, locationSession.credentials, FakeFileOperationsProvider())),
+        listOf(locationDrive),
     )
     // No socket handlers: what the socket takes itself is SocketRouterTest's, DriveEventsTest's and IdentityEventsTest's.
     private val apps = SocketRouter(own, listOf(location), socketHandlers = emptyList(), label = "WS[test]")
@@ -189,6 +194,7 @@ class SocketConnectionTest {
         assertEquals("addAppTokens", add.command)
         val app = OdinSystemSerializer.deserialize<AddAppTokensRequest>(add.data).apps.single()
         assertEquals(locationToken, app.token)
+        assertEquals(listOf(locationDrive), app.drives)
         assertEquals(clientAuthenticationTokenId(socketToken).toString(), AesCbc.decrypt(app.sharedSecretProof.data.bytes, appSecret, app.sharedSecretProof.iv.bytes).decodeToString())
     }
 
@@ -267,8 +273,46 @@ class SocketConnectionTest {
         val driveId = Uuid.random()
         withAppsAdded(AddedAppResult(locationId), AddedAppResult(null, "the token was refused"), AddedAppResult(driveId))
 
-        assertEquals(listOf("processEnrollments", "processEnrollments"), sent.map { it.command })
-        assertEquals(listOf(locationId, driveId), sent.map { it.appId })
+        assertEquals(listOf("processInbox", "processEnrollments", "processEnrollments"), sent.map { it.command })
+        assertEquals(listOf(locationId, locationId, driveId), sent.map { it.appId }, "Location's own drive's inbox, as Location")
+    }
+
+    @Test
+    fun aRefusedTokenSignsItsAppOut() = runTest {
+        authStatus = HttpStatusCode.Unauthorized
+        withAppsAdded(AddedAppResult(null, TOKEN_REFUSED))
+        settleUntil { !locationSession.signedIn }
+
+        assertFalse(locationSession.signedIn)
+    }
+
+    @Test
+    fun aSignInTheServerStillTakesIsKept() = runTest {
+        withAppsAdded(AddedAppResult(null, TOKEN_REFUSED))
+        settleUntil { authChecks > 0 }
+        settle()
+
+        assertEquals(1, authChecks)
+        assertTrue(locationSession.signedIn, "the check failed, but not with a 401")
+    }
+
+    @Test
+    fun aTokenTheServerCouldntCheckIsntCheckedAgain() = runTest {
+        authStatus = HttpStatusCode.Unauthorized
+        withAppsAdded(AddedAppResult(null, "the token could not be checked now; try again"))
+
+        assertEquals(0, authChecks)
+        assertTrue(locationSession.signedIn)
+    }
+
+    @Test
+    fun anAppTheServerTakesOffTheSocketIsSignedOutWhenRefused() = runTest {
+        authStatus = HttpStatusCode.Unauthorized
+        val c = withAppsAdded(AddedAppResult(locationSession.app.id))
+        apps.route(c, ClientNotificationPayload(ClientNotificationType.appGrantsChanged, data = """{"appId":"${locationSession.app.id}","removed":true}""", appIds = listOf(locationSession.app.id)))
+        settleUntil { !locationSession.signedIn }
+
+        assertFalse(locationSession.signedIn)
     }
 
     @Test
