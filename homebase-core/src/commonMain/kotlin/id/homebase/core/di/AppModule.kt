@@ -727,7 +727,6 @@ val appModule = module {
     single { OptionalDriveActivation(get(), get()) }
 
     single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
-    // Not Drive's yet: its sign-in on the socket would change Drive's flow.
     single { get<AppClients>().drives }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook

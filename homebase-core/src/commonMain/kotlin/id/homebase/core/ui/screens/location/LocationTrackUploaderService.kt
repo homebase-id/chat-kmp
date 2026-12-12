@@ -135,8 +135,8 @@ class LocationTrackUploaderService(
      */
     fun start() {
         scope.launch {
-            // Not while Location waits for its sign-in: what's past retention was never uploaded.
-            if (appReady()) buffer.deleteOlderThan(nowMs() - RETENTION_MS)
+            // While Location waits for its sign-in what's past retention was never uploaded: kept, up to a hard ceiling.
+            buffer.deleteOlderThan(nowMs() - if (appReady()) RETENTION_MS else SIGNED_OUT_CEILING_MS)
             refreshPendingCount()
         }
         // Once the drive mounts, which on an iOS cold wake comes after this start.
@@ -205,6 +205,11 @@ class LocationTrackUploaderService(
     suspend fun flush(reason: GpsRequestReason? = null) {
         flushMutex.withLock {
             val now = nowMs()
+            // Before the rate stamp, so the flush on Location's sign-in isn't gated by these waits.
+            if (!appReady()) {
+                logSkip(reason) { "Flush waits: Location is signed out reason=${reason ?: "periodic"}" }
+                return
+            }
             lastFlushAttemptMs = now
             if (!optionalDriveActivation.isActivated(locationLabeledDrive)) {
                 logSkip(reason) { "Flush skipped: Location add-on not activated (drive not mounted) reason=${reason ?: "periodic"}" }
@@ -623,6 +628,7 @@ class LocationTrackUploaderService(
         const val MOUNT_WAIT_MS = 15_000L
 
         const val RETENTION_MS = 7L * 24 * HOUR_MS
+        const val SIGNED_OUT_CEILING_MS = 30L * 24 * HOUR_MS
         const val DAY_MS = 24 * HOUR_MS
 
         /** Un-uploaded backlog older than this forces an upload even in battery saver (24h). */

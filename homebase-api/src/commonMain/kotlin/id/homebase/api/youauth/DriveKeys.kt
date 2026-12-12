@@ -127,6 +127,12 @@ class AppDriveKeys(
         }
     }
 
+    /** Read again on next use: the owner console may have just given this sign-in a drive it lacked. */
+    fun forget() {
+        held = null
+        failedRead = null
+    }
+
     private suspend fun current(fresh: Boolean): OpenedDriveKeys? {
         val now = held ?: return null
         if (!isCurrent(now.token, now.appKey)) return null

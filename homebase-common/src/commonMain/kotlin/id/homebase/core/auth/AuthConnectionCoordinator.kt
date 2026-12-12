@@ -291,7 +291,10 @@ class AuthConnectionCoordinator(
                     scheduleGrantReconcile()
                     // An app's own drive it was denied comes back on its grant, which the owner console may have just extended.
                     appDrives.apps.keys.filter { app -> app.session.signedIn && appDrives.apps[app].orEmpty().any { it.alias in driveSyncManager.deniedDrives.value } }
-                        .forEach { app -> scope.launch { appSignedIn(app) } }
+                        .forEach { app ->
+                            app.driveKeys.forget()
+                            scope.launch { appSignedIn(app) }
+                        }
                 }
             }
         }
