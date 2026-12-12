@@ -1,5 +1,6 @@
 package id.homebase.api.youauth
 
+import id.homebase.api.client.UnauthorizedException
 import kotlin.uuid.Uuid
 import id.homebase.api.common.OdinId
 import kotlinx.coroutines.test.runTest
@@ -56,5 +57,20 @@ class AppSessionTest {
         session.refused(session.credentials.getActiveCredentials())
         assertFalse(session.signedIn)
         assertNull(session.credentials.getActiveCredentials())
+    }
+
+    // As when a sign-in again replaced the token while the probe on the old one was out.
+    @Test
+    fun aProbeRefusingAReplacedTokenKeepsTheNewSignIn() = runTest {
+        val session = AppSession(HomebaseApp("filesync", Uuid.random()))
+        session.show(held)
+
+        val signedOut = session.signOutIfRefused {
+            session.show(held.after(frodo, listOf(answer("filesync", "new-drive"))))
+            throw UnauthorizedException()
+        }
+
+        assertFalse(signedOut)
+        assertEquals("new-drive", session.credentials.getActiveCredentials()?.clientAccessToken)
     }
 }

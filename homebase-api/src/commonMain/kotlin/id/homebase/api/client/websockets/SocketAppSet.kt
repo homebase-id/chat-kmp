@@ -10,7 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 /**
  * One socket's apps, built by its caller and closed with the socket: the app it opens with (a role: its token opens the
  * socket and its drives go in the handshake), the apps added by their own sign-ins, and what's the socket's rather than
- * any app's: the drive events and the identity's news the opener hears, each handled once.
+ * any app's: the drive events and the identity's news, each handled once whichever apps a frame names.
  */
 class SocketAppSet(
     val opener: SocketApp,

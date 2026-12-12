@@ -856,7 +856,15 @@ val appModule = module {
             // the socket its sign-in would change Drive's flow.
             addedSocketApps = get<AppClients>().find(LOCATION_APP.slug)
                 .also { if (it == null) Logger.w(tag = "AuthLifecycle") { "Location isn't among the sign-in's apps: the socket carries Chat only" } }
-                .let { location -> { listOfNotNull(location?.let { SocketApp(it, listOf(locationLabeledDrive.drive)) }) } },
+                .let { location ->
+                    val activation = get<OptionalDriveActivation>()
+                    // A drive the app can't read keeps it off the socket: an older identity may have no Location drive yet.
+                    val apps: () -> List<SocketApp> = {
+                        val drives = listOfNotNull(locationLabeledDrive.drive.takeIf { activation.isActivated(locationLabeledDrive) })
+                        listOfNotNull(location?.let { SocketApp(it, drives) })
+                    }
+                    apps
+                },
             onPostAuthenticated = {
                 // First: a reset below that throws must not leave the server without this device's token.
                 get<NotificationService>().registerCurrentToken()

@@ -216,13 +216,15 @@ class FilesyncSharing(
      */
     suspend fun signOutIfRefused(e: Throwable?): Boolean {
         if (e !is UnauthorizedException || !FilesyncSession.session.signedIn) return false
-        return try {
-            FilesyncSession.session.signOutIfRefused { asFilesync.getCirclesWithMembers() }.also { if (it) forgetKeys() }
+        val signedOut = try {
+            FilesyncSession.session.signOutIfRefused { asFilesync.getCirclesWithMembers() }
         } catch (c: CancellationException) {
             throw c
         } catch (other: Exception) {
             false
         }
+        if (signedOut) forgetKeys()
+        return signedOut
     }
 
     /** Drops every circle key Filesync's sign-in unlocked: at sign-out, whose own step forgets the sign-in. */

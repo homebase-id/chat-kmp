@@ -71,12 +71,13 @@ class AppSession(val app: HomebaseApp) {
         appKey = Base64.decode(signIn.appKey)
     }
 
-    /** The server refused [token]: gone until a sign-in brings a new one. */
-    suspend fun refused(token: ApiCredentials?) {
-        val refused = token?.clientAccessToken ?: return
-        if (credentials.getActiveCredentials()?.clientAccessToken != refused) return
+    /** The server refused [token]: gone until a sign-in brings a new one. False when [token] is no longer this app's. */
+    suspend fun refused(token: ApiCredentials?): Boolean {
+        val refused = token?.clientAccessToken ?: return false
+        if (credentials.getActiveCredentials()?.clientAccessToken != refused) return false
         show(null)
         dropStored?.invoke(refused)
+        return true
     }
 }
 
@@ -88,7 +89,6 @@ suspend fun AppSession.signOutIfRefused(probe: suspend () -> Unit): Boolean {
         false
     } catch (e: UnauthorizedException) {
         refused(probed)
-        true
     }
 }
 
