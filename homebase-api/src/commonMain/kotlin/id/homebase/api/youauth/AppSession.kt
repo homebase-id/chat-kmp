@@ -52,10 +52,10 @@ class AppSession(val app: HomebaseApp) {
 
     val signedIn: Boolean get() = appKey != null
 
-    private val _signedInFlow = MutableStateFlow(false)
+    private val _signIn = MutableStateFlow<String?>(null)
 
-    /** [signedIn] as it changes, set only once the sign-in is whole, credentials and key both. */
-    val signedInFlow: StateFlow<Boolean> = _signedInFlow.asStateFlow()
+    /** The token of the sign-in in use, null when none: set only once the sign-in is whole, credentials and key both. */
+    val signIn: StateFlow<String?> = _signIn.asStateFlow()
 
     // Set by the sign-in's keeper, which alone changes what's stored.
     internal var dropStored: (suspend (refusedToken: String) -> Unit)? = null
@@ -73,12 +73,12 @@ class AppSession(val app: HomebaseApp) {
         if (signIn == null) {
             appKey = null
             credentials.removeAllCredentials()
-            _signedInFlow.value = false
+            _signIn.value = null
             return
         }
         credentials.setActiveCredentials(signIn.credentials(signIns.identity))
         appKey = Base64.decode(signIn.appKey)
-        _signedInFlow.value = true
+        _signIn.value = signIn.token
     }
 
     /** The server refused [token]: gone until a sign-in brings a new one. False when [token] is no longer this app's. */

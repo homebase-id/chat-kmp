@@ -235,7 +235,7 @@ class AuthConnectionCoordinator(
             }
         }
         for (app in appDrives.apps.keys) {
-            scope.launch { app.session.signedInFlow.drop(1).collect { appSignInChanged(app) } }
+            scope.launch { app.session.signIn.drop(1).collect { appSignInChanged(app) } }
         }
         // A 401 on an app's own token while its drive syncs: the app is checked, and signed out if refused, which moves
         // the drive back to Chat's grant.
@@ -245,7 +245,14 @@ class AuthConnectionCoordinator(
                 val result = stopped.result as? BackendEvent.DriveResult.Aborted ?: return@collect
                 if (result.reason != FailureKind.SessionExpired) return@collect
                 val owner = appDrives.ownerOf(stopped.driveId) ?: return@collect
-                runCatching { owner.signOutIfRefused() }.onFailure { if (it is CancellationException) throw it }
+                try {
+                    owner.signOutIfRefused()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Not a refusal; the drive's next round, or the next sign-in change, tries again.
+                    Logger.w(e, tag = "AuthLifecycle") { "AuthCC: ${owner.session.app.slug}'s sign-in couldn't be checked after a 401" }
+                }
             }
         }
         scope.launch {
@@ -583,7 +590,8 @@ class AuthConnectionCoordinator(
             // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
             opener = ChatSocketApp(
                 AppConfig.APP,
-                (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null && !it.drive.alias.ownedBySignedInApp() }).map { it.drive },
+                (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null && !it.drive.alias.ownedBySignedInApp() }).map { it.drive }
+                    .also { drives -> openerDrives = drives.mapTo(HashSet()) { it.alias } },
                 eventBus,
             ),
             // Turned on: mounted on this device.
@@ -1006,19 +1014,23 @@ class AuthConnectionCoordinator(
 
     private fun Uuid.ownedBySignedInApp() = appDrives.ownerOf(this) != null
 
-    // Its drives change sign-in: read again from the start (files the other's keys couldn't open were passed over), a
-    // drive denied on the other mounted again, and the socket rebuilt so the drive is on whichever app now holds it.
-    // Also while sync is paused, as when the sign-in again happened in the browser: the cursor is forgotten now, and the
-    // drive read when sync starts.
+    // A new sign-in for the app, or none: a drive it denied is mounted again; a drive whose last round ran on the other
+    // sign-in is read again from the start (files the other's keys couldn't open were passed over); and the socket is
+    // rebuilt when Chat's subscription no longer matches who holds a drive. Also while sync is paused, as when the sign-in
+    // again happened in the browser: the cursor goes now, the drive is read when sync starts. A sign-in loaded at start
+    // moves nothing that hasn't synced yet.
     private suspend fun appSignInChanged(app: AppClient) {
         if (credentialsManager.getActiveCredentials() == null) return
+        var socketWrong = false
         try {
             for (drive in appDrives.apps[app].orEmpty()) {
+                val onApp = appDrives.ownerOf(drive.alias) != null
                 val denied = driveSyncManager.deniedDrives.value[drive.alias]
                 when {
                     denied != null -> driveSyncManager.mountDrive(drive.alias, denied, onlyIfDenied = true)
-                    drive.alias in driveSyncManager.driveStatuses.value -> driveSyncManager.resyncDrive(drive.alias)
+                    driveSyncManager.syncedOnApp(drive.alias).let { it != null && it != onApp } -> driveSyncManager.resyncDrive(drive.alias)
                 }
+                if (openerDrives?.let { (drive.alias in it) == onApp } == true) socketWrong = true
             }
         } catch (e: CancellationException) {
             throw e
@@ -1026,8 +1038,11 @@ class AuthConnectionCoordinator(
             // The listener lives on for the next change.
             Logger.w(e, tag = "AuthLifecycle") { "AuthCC: ${app.session.app.slug}'s drives weren't moved to its sign-in" }
         }
-        refreshWsSubscription.trigger()
+        if (socketWrong) refreshWsSubscription.trigger()
     }
+
+    // The drives the socket last opened with on Chat's sign-in; null before the first.
+    @Volatile private var openerDrives: Set<Uuid>? = null
 
     /**
      * Drop drives this app token has no read grant for (see [grantedDriveIds]), but not a drive whose own app is signed

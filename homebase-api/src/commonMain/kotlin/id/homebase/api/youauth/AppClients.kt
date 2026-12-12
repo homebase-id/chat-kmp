@@ -8,9 +8,7 @@ import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.peer.temporal.TemporalDriveReadProvider
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.common.OdinId
-import co.touchlab.kermit.Logger
 import io.ktor.client.HttpClient
-import kotlinx.coroutines.CancellationException
 import kotlin.uuid.Uuid
 
 /** A mini-app's own clients: what it sends and reads goes with its own token and its own drive keys. */
@@ -64,14 +62,5 @@ class AppDrives(owners: List<Pair<TargetDrive, AppClient>> = emptyList()) {
     val apps: Map<AppClient, List<TargetDrive>> = owners.groupBy({ it.second }, { it.first })
 
     /** Loads each app's sign-in, as a start whose keychain was locked couldn't yet: [ownerOf] reads only what's loaded. */
-    suspend fun load() = apps.keys.forEach { app ->
-        try {
-            app.session.ready()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Still locked: the drive stays on Chat's grant until the app's sign-in loads.
-            Logger.w(e, tag = "AppDrives") { "${app.session.app.slug}'s sign-in couldn't be loaded" }
-        }
-    }
+    suspend fun load() = apps.keys.forEach { it.session.ready() }
 }

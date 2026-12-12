@@ -42,7 +42,7 @@ import kotlin.uuid.Uuid
 class DriveSync internal constructor(
     private val identityId: Uuid,
     private val driveId: Uuid,
-    // Asked for each page: which sign-in reads the drive can change.
+    // Asked for each round: which sign-in reads the drive can change.
     private val driveQueryProvider: () -> DriveQueryProvider,
     private val databaseManager: DatabaseManager,
     private val eventBus: EventBus,
@@ -281,6 +281,8 @@ class DriveSync internal constructor(
     }
 
     private suspend fun performSync(round: Round, prefetched: QueryBatchResponse?, startedEmitted: Boolean) {
+        // One sign-in for the whole round: the next round takes the drive's owner as it is then.
+        val query = driveQueryProvider()
         var totalCount by round::totalCount
         var queryBatchResponse: QueryBatchResponse? = null
         var pendingDbJob by round::pendingDbJob
@@ -327,7 +329,7 @@ class DriveSync internal constructor(
                 try {
                     if (!fromPrefetch) killroy.value = false // Atomic
                     queryBatchResponse = pendingPrefetch
-                        ?: driveQueryProvider().queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
+                        ?: query.queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
                     pendingPrefetch = null
 
                     if (queryBatchResponse.cursorState != null)
@@ -447,6 +449,7 @@ class DriveSync internal constructor(
      * upserts), so nothing is lost.
      */
     private suspend fun runInitialQueries(startCount: Int): Int {
+        val query = driveQueryProvider()
         if (policy.initialQueries.isEmpty()) return startCount
         var runningTotal = startCount
 
@@ -467,7 +470,7 @@ class DriveSync internal constructor(
 
                 val response = try {
                     killroy.value = false // Atomic
-                    driveQueryProvider().queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
+                    query.queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
