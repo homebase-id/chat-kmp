@@ -98,7 +98,7 @@ class WebSocketPingSupervisor(
         }
     }
 
-        fun notifySessionReconnected() {
+    fun notifySessionReconnected() {
         lastPongAt = nowMs()
     }
 }

@@ -87,6 +87,7 @@ internal class ConnectionLoop(
         } catch (e: CancellationException) {
             // Only the loop's own stop ends the loop; a hang-up ends one connection.
             currentCoroutineContext().ensureActive()
+            Logger.i(tag = "WebSocket") { "$label connection hung up or cancelled: ${e.message}" }
         } catch (e: Exception) {
             onError(e)
             if (wasAnswered) {

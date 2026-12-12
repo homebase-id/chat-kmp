@@ -181,7 +181,7 @@ class OdinWebSocketClient(
         val bearerToken = creds.clientAccessToken.replace('+', '-').replace('/', '_').trimEnd('=')
         val bearer = "odin.bearer.$bearerToken"
 
-        // #1921: bound the attempt up to the 101 — see withWebSocketUpgradeDeadline.
+        // Bound the attempt up to the 101: see withWebSocketUpgradeDeadline.
         withWebSocketUpgradeDeadline { upgraded ->
             client.webSocket(
                 urlString = wsUrl,
@@ -265,6 +265,8 @@ class OdinWebSocketClient(
                         }
                     }
                 } finally {
+                    // Read, not yet dispatched, still counts: the batch delay mustn't decide the backoff.
+                    if (connection.handshaken) loop.answered()
                     if (current.compareAndSet(connection, null)) ended(connection) else connection.close()
                     Logger.i { "WebSocket connection ended" }
                 }
@@ -337,7 +339,6 @@ class OdinWebSocketClient(
 
     private suspend fun onHandshakeSuccess() {
         Logger.i(tag = "WebSocket") { "WS[$instanceId] handshake successful" }
-        loop.answered()
         onConnected()
         eventBus.emit(BackendEvent.ConnectionOnline)
     }

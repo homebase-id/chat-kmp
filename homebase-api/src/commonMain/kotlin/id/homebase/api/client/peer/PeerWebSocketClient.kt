@@ -131,7 +131,7 @@ class PeerWebSocketClient(
         Logger.i(tag = TAG) { "peer WS[$ownerOdinId] connecting to $wsUrl (drives=${drives.size})" }
 
         handshakeDone = false
-        // #1921: bound the attempt up to the 101 — see withWebSocketUpgradeDeadline.
+        // Bound the attempt up to the 101: see withWebSocketUpgradeDeadline.
         withWebSocketUpgradeDeadline { upgraded ->
             client.webSocket(
                 urlString = wsUrl,
@@ -144,8 +144,6 @@ class PeerWebSocketClient(
                 upgraded()
                 session = this
                 _connectionState.value = WebSocketState.Connected
-                establishConnectionRequest(ss, token64)
-
                 val handshakeTimeoutJob = scope.launch {
                     delay(10_000L)
                     if (!handshakeDone) {
@@ -156,6 +154,7 @@ class PeerWebSocketClient(
                 }
 
                 try {
+                    establishConnectionRequest(ss, token64)
                     for (frame in incoming) {
                         when (frame) {
                             is Frame.Text -> handleTextFrame(frame, ss)
