@@ -36,13 +36,29 @@ internal fun clientAuthenticationTokenId(token64: String): Uuid = uuidOfDotNetBy
 internal suspend fun sharedSecretProof(socketTokenId: Uuid, appSecret: ByteArray): SharedSecretEncryptedPayload =
     CryptoHelper.encryptData(socketTokenId.toString(), appSecret)
 
+// What's the socket's rather than any app's, tried before the apps: false for what it doesn't take.
+internal typealias SocketHandler = suspend (SocketConnection, ClientNotificationPayload) -> Boolean
+
 /**
- * The apps on a socket: its own, and the [added] ones it adds by their sign-ins after the handshake, again whenever one
- * arrives or changes (the server replaces an app's entry). It keeps no list of what the server added: the server sends
- * an app's notifications only to a socket that carries it, so any app one names is on this socket.
+ * Hands each frame to whatever on the socket it's for: the socket's own handlers first, then the apps it names. Adds the
+ * [added] apps by their sign-ins after the handshake, again whenever one arrives or changes (the server replaces an app's
+ * entry). It keeps no list of what the server added: the server sends an app's notifications only to a socket that
+ * carries it, so any app one names is on this socket.
  */
-internal class SocketApps(val own: SocketApp, private val added: List<AddedSocketApp>, private val label: String) {
-    private val sessions = added.map { it.client.session }
+internal class SocketRouter(
+    val opener: SocketApp,
+    private val added: List<SocketApp>,
+    private val socketHandlers: List<SocketHandler>,
+    private val label: String,
+) {
+    // The drive events a socket hears are sent once, naming every app that may read the file; the identity's news names none.
+    constructor(apps: SocketAppSet, label: String) : this(
+        apps.opener, apps.added,
+        listOf({ connection, n -> apps.driveEvents.addressed(connection.sharedSecret, n) }, { _, n -> apps.identityEvents.addressed(n) }),
+        label,
+    )
+
+    private val sessions = added.mapNotNull { it.session }
     private val byId = added.associateBy { it.id }
 
     private fun other(id: Uuid) = byId[id] ?: SocketApp(id)
@@ -110,28 +126,31 @@ internal class SocketApps(val own: SocketApp, private val added: List<AddedSocke
 
     // A signed-out app stays on the socket until it reconnects: the server has no command to take one off.
     suspend fun route(connection: SocketConnection, notification: ClientNotificationPayload) {
+        for (handler in socketHandlers) {
+            if (handTo("the socket's handler", notification) { handler(connection, notification) }) return
+        }
         val ids = notification.appIds.orEmpty()
         val apps = buildList {
-            if (ids.isEmpty() || own.id in ids) add(own)
-            ids.filter { it != own.id }.forEach { add(other(it)) }
+            if (ids.isEmpty() || opener.id in ids) add(opener)
+            ids.filter { it != opener.id }.forEach { add(other(it)) }
         }
         var consumed = false
         for (app in apps) {
-            consumed = handTo(app, connection, notification) || consumed
+            consumed = handTo("app ${app.id}", notification) { app.addressed(connection, notification) } || consumed
             // One app's processInbox moves the drive's whole inbox.
             if (consumed && notification.notificationType == ClientNotificationType.inboxItemReceived) break
         }
-        if (!consumed) Logger.i(tag = "WebSocket") { "$label no consumer for ${notification.notificationType} addressed to ${ids.ifEmpty { listOf(own.id) }}" }
+        if (!consumed) Logger.i(tag = "WebSocket") { "$label no consumer for ${notification.notificationType} addressed to ${ids.ifEmpty { listOf(opener.id) }}" }
     }
 
-    // One app's failure mustn't keep the frame from the others it names.
-    private suspend fun handTo(app: SocketApp, connection: SocketConnection, notification: ClientNotificationPayload): Boolean =
+    // One handler's failure mustn't keep the frame from the others.
+    private suspend fun handTo(who: String, notification: ClientNotificationPayload, handle: suspend () -> Boolean): Boolean =
         try {
-            app.addressed(connection, notification)
+            handle()
         } catch (e: Exception) {
             // Only the dispatch's own cancellation stops the others; a handler's, as a send cancelled, doesn't.
             if (e is CancellationException) currentCoroutineContext().ensureActive()
-            Logger.e(e, tag = "WebSocket") { "$label app ${app.id} failed on ${notification.notificationType}" }
+            Logger.e(e, tag = "WebSocket") { "$label $who failed on ${notification.notificationType}" }
             true
         }
 }

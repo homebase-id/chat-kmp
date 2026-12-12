@@ -46,10 +46,7 @@ class SocketConnectionTest {
     private val chatId = Uuid.random()
     private val ownAddressed = mutableListOf<ClientNotificationType>()
     private var ownCancels = false
-    private val own = object : SocketApp(chatId) {
-        override val commandAppId: Uuid? get() = null
-        override val drives get() = this@SocketConnectionTest.drives
-
+    private val own = object : SocketApp(chatId, allDrives = drives) {
         // Chat consumes its drive events, as the client's own app does.
         override suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload): Boolean {
             ownAddressed += notification.notificationType
@@ -59,10 +56,11 @@ class SocketConnectionTest {
     }
     // The socket reads only Location's sign-in; its HTTP is never called here.
     private val noHttp = HttpClient(MockEngine { respondError(HttpStatusCode.NotImplemented) })
-    private val location = AddedSocketApp(
+    private val location = LocationSocketApp(
         AppClient(locationSession, noHttp, FakeFileOperationsProvider(), DriveFileProviderCached(noHttp, locationSession.credentials, FakeFileOperationsProvider())),
     )
-    private val apps = SocketApps(own, listOf(location), "WS[test]")
+    // No socket handlers: what the socket takes itself (drive events, the identity's news) is SocketAppSet's to test.
+    private val apps = SocketRouter(own, listOf(location), socketHandlers = emptyList(), label = "WS[test]")
 
     @AfterTest
     fun closeHttp() = noHttp.close()
@@ -292,7 +290,7 @@ class SocketConnectionTest {
         c.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting))
         settle()
 
-        assertEquals(listOf(locationId, null, null), sent.map { it.appId })
+        assertEquals(listOf(locationId, chatId, chatId), sent.map { it.appId })
     }
 
     @Test
@@ -389,7 +387,7 @@ class SocketConnectionTest {
         sent.clear()
         apps.route(c, inboxArrival(chatId, locationId))
 
-        assertEquals(listOf("processInbox" to null), sent.map { it.command to it.appId }, "as Chat, once")
+        assertEquals(listOf("processInbox" to chatId), sent.map { it.command to it.appId }, "as Chat, once")
     }
 
     @Test

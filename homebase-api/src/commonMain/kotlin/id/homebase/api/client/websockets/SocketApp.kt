@@ -4,22 +4,43 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.youauth.AppClient
+import id.homebase.api.youauth.AppSession
+import kotlin.concurrent.Volatile
 import kotlin.uuid.Uuid
 
-/** An app on the socket: the one it opened with, or one it added, handed what the server addresses to it by [id]. */
-open class SocketApp internal constructor(val id: Uuid) {
-    // None for the socket's own app, which the server runs its commands as.
-    internal open val commandAppId: Uuid? get() = id
-    // An added app's: none to poke, since only servers that drain an inbox as items arrive add apps.
-    internal open val drives: List<TargetDrive> get() = emptyList()
+/**
+ * An app on the socket, handed what the server addresses to it by [id]. Every app has this shape; whether it opened the
+ * socket or was added to it is the socket's business ([SocketAppSet]), and so are drive events and the identity's news.
+ */
+open class SocketApp internal constructor(
+    val id: Uuid,
+    // An added app's sign-in, whose token adds it; none for the app the socket opens with.
+    internal val session: AppSession? = null,
+    private val allDrives: List<TargetDrive> = emptyList(),
+) {
+    /** The drives this socket left out after the server refused them; only a new socket subscribes them again. */
+    @Volatile
+    var excludedDriveIds: Set<Uuid> = emptySet()
+        private set
+
+    // Not the drives the server refused this socket: a command for one makes the server hang up.
+    internal val drives get() = allDrives.filter { it.alias !in excludedDriveIds }
+
+    @Volatile
+    internal var closed = false
+        private set
+
+    internal fun refuse(drive: Uuid) {
+        excludedDriveIds = excludedDriveIds + drive
+    }
 
     /** The one inbox poke per connection, for what arrived while no socket was open, and its circles' enrollments. */
     internal suspend fun catchUp(connection: SocketConnection) {
         for (drive in drives) {
             if (!connection.isOpen) return
-            connection.processInbox(drive, commandAppId)
+            connection.processInbox(drive, id)
         }
-        connection.processEnrollments(commandAppId)
+        connection.processEnrollments(id)
     }
 
     /** What the server addressed to this app; false when it has no consumer for it. */
@@ -27,11 +48,11 @@ open class SocketApp internal constructor(val id: Uuid) {
         when (notification.notificationType) {
             ClientNotificationType.pendingEnrollmentsAwaiting -> {
                 Logger.i(tag = "WebSocket") { "Pending enrollments for app $id: ${notification.data.take(200)}" }
-                connection.processEnrollments(commandAppId)
+                connection.processEnrollments(id)
             }
             // An older server doesn't drain an inbox as items arrive, and Moments has no screen paging it.
             ClientNotificationType.inboxItemReceived ->
-                connection.processInbox(OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(notification.data).targetDrive, commandAppId)
+                connection.processInbox(OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(notification.data).targetDrive, id)
             ClientNotificationType.authenticationError ->
                 Logger.w(tag = "WebSocket") { "App $id lost access: ${notification.data.take(300)}" }
             else -> return false
@@ -39,9 +60,10 @@ open class SocketApp internal constructor(val id: Uuid) {
         return true
     }
 
-    // What it started that outlives a connection, ended with the socket.
-    internal open fun close() {}
+    internal fun close() {
+        closed = true
+    }
 }
 
-/** An app the sign-in brought, on the socket by its own token. */
-class AddedSocketApp internal constructor(internal val client: AppClient) : SocketApp(client.session.app.id)
+/** Location on the socket, by its own sign-in. Its own behaviour (its drives, a refused token) comes next. */
+class LocationSocketApp(client: AppClient) : SocketApp(client.session.app.id, client.session)

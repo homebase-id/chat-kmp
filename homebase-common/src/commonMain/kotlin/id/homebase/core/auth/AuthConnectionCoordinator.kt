@@ -9,7 +9,9 @@ import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.peer.PeerWebSocketManager
 import id.homebase.api.client.websockets.OdinWebSocketClient
-import id.homebase.api.client.websockets.socketAppSet
+import id.homebase.api.client.websockets.ChatSocketApp
+import id.homebase.api.client.websockets.SocketApp
+import id.homebase.api.client.websockets.SocketAppSet
 import id.homebase.api.client.websockets.isWebSocketUpgradeUnauthorized
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
@@ -21,7 +23,6 @@ import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
 import id.homebase.api.youauth.ZkKeyStore
-import id.homebase.api.youauth.AppClient
 import id.homebase.core.config.AppConfig
 import id.homebase.core.config.LabeledDrive
 import id.homebase.core.config.mandatorySyncDrives
@@ -76,8 +77,8 @@ class AuthConnectionCoordinator(
      * the WS (fail safe for a platform that forgets to wire this).
      */
     private val backgroundSyncViaPush: Boolean = false,
-    // Other apps the notify socket carries too, on a server that takes them.
-    private val socketAppClients: List<AppClient> = emptyList(),
+    // Other apps the notify socket carries too, new for each socket.
+    private val addedSocketApps: () -> List<SocketApp> = { emptyList() },
     /**
      * Initial value of [headless]. True only on platforms that can cold-wake the
      * process in the background (see [PlatformInfo.supportsBackgroundWake]); those
@@ -555,13 +556,16 @@ class AuthConnectionCoordinator(
         // WebSocket subscription where it would make the server close the socket.
         val optionalDrives = (extraDrives ?: driveRegistry.loadDrives()).retainGrantedDrives()
         _connectionState.update { it.copy(isConnecting = true) }
-        val apps = socketAppSet(
-            label = "WS",
-            chatId = AppConfig.APP.id,
+        val apps = SocketAppSet(
             // Own-host WebSocket subscribes to own drives only. Peer (owner-hosted) drives get
             // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
-            chatDrives = (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null }).map { it.drive },
-            added = socketAppClients,
+            opener = ChatSocketApp(
+                AppConfig.APP,
+                (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null }).map { it.drive },
+                eventBus,
+            ),
+            added = addedSocketApps(),
+            label = "WS",
             credentialsManager = credentialsManager,
             driveSyncManager = driveSyncManager,
             eventBus = eventBus,
@@ -935,7 +939,7 @@ class AuthConnectionCoordinator(
                 if (driveSyncManager.mountDrive(driveId, label, onlyIfDenied = true)) refreshWsSubscription.trigger()
             }
             // The socket leaves out a drive its handshake refused until a new socket starts, mounted or not.
-            if (wsClient?.apps?.own?.excludedDriveIds?.any { normalizeDriveId(it.toString()) in granted } == true) {
+            if (wsClient?.apps?.opener?.excludedDriveIds?.any { normalizeDriveId(it.toString()) in granted } == true) {
                 refreshWsSubscription.trigger()
             }
         }

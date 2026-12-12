@@ -392,6 +392,7 @@ import id.homebase.core.config.getFilesyncPermissionExtensionConfig
 import id.homebase.core.location.EmergencyCircleNotifier
 import id.homebase.core.location.locationAppSession
 import id.homebase.api.youauth.AppClients
+import id.homebase.api.client.websockets.LocationSocketApp
 import id.homebase.core.ui.screens.filesync.FilesyncSession
 import id.homebase.core.location.GpsRequestReason
 import id.homebase.core.location.PushLocationCapture
@@ -848,7 +849,7 @@ val appModule = module {
             backgroundSyncViaPush = get<PlatformInfo>().supportsBackgroundWake,
             // Location rides Chat's socket for what only it can do there, e.g. its circles' enrollments. Not Drive yet: on
             // the socket its sign-in would change Drive's flow.
-            socketAppClients = listOfNotNull(get<AppClients>().find(LOCATION_APP.slug)),
+            addedSocketApps = get<AppClients>().let { clients -> { listOfNotNull(clients.find(LOCATION_APP.slug)?.let(::LocationSocketApp)) } },
             onPostAuthenticated = {
                 // First: a reset below that throws must not leave the server without this device's token.
                 get<NotificationService>().registerCurrentToken()

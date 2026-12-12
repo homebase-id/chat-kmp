@@ -146,17 +146,17 @@ internal class DispatchChain {
  */
 internal suspend fun SocketConnection.handshakeAnswered(
     answer: ClientNotificationPayload,
-    apps: SocketApps,
+    router: SocketRouter,
     socketToken: String,
     alive: () -> Unit,
     connected: suspend () -> Unit,
 ) {
     if (!isOpen) return
     alive()
-    apps.own.catchUp(this)
+    router.opener.catchUp(this)
     if (!isOpen) return
     connected()
-    apps.handshaken(this, answer, socketToken)
+    router.handshaken(this, answer, socketToken)
 }
 
 private const val NOTIFICATION_BURST_MS = 200L

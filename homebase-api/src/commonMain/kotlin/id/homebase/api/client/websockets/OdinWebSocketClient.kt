@@ -50,7 +50,7 @@ class OdinWebSocketClient(
     val instanceId: Long = nextInstanceId.incrementAndGet()
 
     init {
-        Logger.i(tag = "WebSocket") { "WS[$instanceId] ctor (drives=${apps.own.drives.size})" }
+        Logger.i(tag = "WebSocket") { "WS[$instanceId] ctor (drives=${apps.opener.drives.size})" }
     }
 
     @Volatile
@@ -67,7 +67,7 @@ class OdinWebSocketClient(
     private val current = atomic<SocketConnection?>(null)
     private val dispatchChain = DispatchChain()
 
-    private val socketApps = SocketApps(apps.own, apps.added, "WS[$instanceId]")
+    private val router = SocketRouter(apps, "WS[$instanceId]")
 
     private val _connectionState = MutableStateFlow<WebSocketState>(WebSocketState.Disconnected)
     val connectionState: StateFlow<WebSocketState> = _connectionState.asStateFlow()
@@ -288,11 +288,11 @@ class OdinWebSocketClient(
                 if (notification.stunUrls.isNotEmpty()) {
                     eventBus.emit(BackendEvent.StunUrlsReceived(notification.stunUrls))
                 }
-                connection.handshakeAnswered(notification, socketApps, socketToken, alive = ::startPinging) { onHandshakeSuccess() }
+                connection.handshakeAnswered(notification, router, socketToken, alive = ::startPinging) { onHandshakeSuccess() }
             }
 
             ClientNotificationType.appTokensAdded -> {
-                socketApps.added(connection, notification.apps)
+                router.added(connection, notification.apps)
             }
 
             ClientNotificationType.pong -> {
@@ -311,7 +311,7 @@ class OdinWebSocketClient(
                 Logger.e(tag = "WebSocket") { "WS[$instanceId] server error for ${notification.appIds ?: "this app"}: ${notification.data.take(300)}" }
             }
 
-            else -> socketApps.route(connection, notification)
+            else -> router.route(connection, notification)
         }
     }
 
@@ -341,7 +341,7 @@ class OdinWebSocketClient(
     }
 
     private suspend fun establishConnectionRequest(connection: SocketConnection) {
-        val activeDrives = apps.own.drives
+        val activeDrives = apps.opener.drives
         if (activeDrives.isEmpty()) {
             Logger.e("No authorized drives for WebSocket subscription")
             return
