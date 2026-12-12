@@ -1,6 +1,8 @@
 package id.homebase.core.ui.screens.location.devices
 
 import id.homebase.api.youauth.AppDrives
+import id.homebase.core.ui.screens.location.model.locationHourFileUid
+import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.youauth.AppNotSignedIn
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
@@ -56,6 +58,7 @@ class LocationDeviceDirectory(
     private val deviceId: LocationDeviceId,
     private val driveFileProvider: DriveFileProvider,
     private val appDrives: AppDrives,
+    private val outboxSync: OutboxSync,
 ) {
     private val logger = Logger.withTag("LocationDeviceDirectory")
     private val driveId = locationLabeledDrive.drive.alias
@@ -174,8 +177,9 @@ class LocationDeviceDirectory(
         val creds = credentialsManager.getActiveCredentials() ?: return
         appDrives.appOf(driveId)?.session?.let {
             if (!it.ready()) {
-                // The day's points not yet sent never will be; its files on the server wait for Location's sign-in.
+                // The day's points not yet sent never will be, queued or buffered; its files on the server wait for the sign-in.
                 databaseManager.locationPoint.deleteByTimeRange(dayStartMs, dayEndMs)
+                for (hour in dayStartMs until dayEndMs step HOUR_MS) outboxSync.cancelPending(driveId, locationHourFileUid(deviceId.value, hour))
                 throw AppNotSignedIn(it.app.slug)
             }
         }

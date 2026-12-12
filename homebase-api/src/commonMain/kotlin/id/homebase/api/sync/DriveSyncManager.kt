@@ -56,10 +56,9 @@ class DriveSyncManager(
     // [mandatoryDrives], assembled in AppModule; this layer stays drive-agnostic.
     private val collectionHead: List<Uuid> = emptyList(),
     private val collectionTail: List<Uuid> = emptyList(),
-    // A drive's own app: its sync goes on that app's sign-in, apart from Chat's collection, and waits while it's signed out.
+    // An app's own drive: synced on its sign-in, outside Chat's collection.
     private val appQuery: (Uuid) -> DriveQueryProvider? = { null },
     private val appSignedIn: (Uuid) -> Boolean = { true },
-    // Loads the apps' sign-ins a start with a locked keychain couldn't read, as a background sync may follow one.
     private val loadAppSignIns: suspend () -> Unit = {},
 ) {
     // Immutable map reference — always replaced, never mutated in-place, preventing CME.
@@ -157,8 +156,7 @@ class DriveSyncManager(
                                 "drive ${event.driveId} denied (403) — unmounting for this session"
                             }
                             scope.launch {
-                                // As the socket's 403: the extend-permissions dialog checks the grants again. Not for another
-                                // app's drive: Chat's grants can't give it what its app lacks.
+                                // Chat's extend-permissions dialog can't give another app's drive what its app lacks.
                                 if (denyDrive(event.driveId) && appQuery(event.driveId) == null) {
                                     eventBus.emit(BackendEvent.DriveAuthorizationFailed("drive ${event.driveId} denied (403)"))
                                 }

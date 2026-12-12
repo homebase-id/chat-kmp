@@ -795,6 +795,8 @@ class AuthConnectionCoordinator(
     suspend fun mountDrive(drive: LabeledDrive, persist: Boolean = true) {
         // Must not throw: callers activate add-ons from a viewModelScope with no handler.
         if (persist) driveRegistry.addDriveBestEffort(drive)
+        // Its own app was refused it: only that app's sign-in or extended grant brings it back, not an activation.
+        if (drive.ownerOdinId == null && drive.drive.alias.ownedByApp() && drive.drive.alias in driveSyncManager.deniedDrives.value) return
         val owner = drive.ownerOdinId
         val newlyMounted = driveSyncManager.mountDrive(drive.drive.alias, drive.label, owner)
         if (!newlyMounted) {

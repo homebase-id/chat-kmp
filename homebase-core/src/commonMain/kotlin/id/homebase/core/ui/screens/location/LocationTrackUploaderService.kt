@@ -167,8 +167,8 @@ class LocationTrackUploaderService(
      * on every persisted point batch, so unconditional Info would spam.
      */
     suspend fun flushIfDue(reason: GpsRequestReason? = null) {
-        // Signed out: nothing to send, and the flush on its sign-in comes by itself.
-        if (appDrives.appOf(driveId)?.session?.signedIn == false) return
+        // Signed out: nothing to send, and the flush on its sign-in comes by itself. Loads one a locked start couldn't.
+        if (!appReady()) return
         val now = nowMs()
         if (now - lastFlushAttemptMs < MIN_FLUSH_INTERVAL_MS) {
             logSkip(reason) {
