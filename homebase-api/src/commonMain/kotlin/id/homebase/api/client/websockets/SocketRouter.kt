@@ -37,13 +37,13 @@ internal suspend fun sharedSecretProof(socketTokenId: Uuid, appSecret: ByteArray
     CryptoHelper.encryptData(socketTokenId.toString(), appSecret)
 
 // What's the socket's rather than any app's, tried before the apps: false for what it doesn't take.
-internal typealias SocketHandler = suspend (SocketConnection, ClientNotificationPayload) -> Boolean
+internal class SocketHandler(val name: String, val handle: suspend (SocketConnection, ClientNotificationPayload) -> Boolean)
 
 /**
- * Hands each frame to whatever on the socket it's for: the socket's own handlers first, then the apps it names. Adds the
- * [added] apps by their sign-ins after the handshake, again whenever one arrives or changes (the server replaces an app's
- * entry). It keeps no list of what the server added: the server sends an app's notifications only to a socket that
- * carries it, so any app one names is on this socket.
+ * Hands each frame to whatever on the socket it's for: the socket's own handlers first, for what the opener hears, then
+ * the apps it names. Adds the [added] apps by their sign-ins after the handshake, again whenever one arrives or changes
+ * (the server replaces an app's entry). It keeps no list of what the server added: the server sends an app's
+ * notifications only to a socket that carries it, so any app one names is on this socket.
  */
 internal class SocketRouter(
     val opener: SocketApp,
@@ -54,7 +54,10 @@ internal class SocketRouter(
     // The drive events a socket hears are sent once, naming every app that may read the file; the identity's news names none.
     constructor(apps: SocketAppSet, label: String) : this(
         apps.opener, apps.added,
-        listOf({ connection, n -> apps.driveEvents.addressed(connection.sharedSecret, n) }, { _, n -> apps.identityEvents.addressed(n) }),
+        listOf(
+            SocketHandler("drive events") { connection, n -> apps.driveEvents.addressed(connection.sharedSecret, n) },
+            SocketHandler("identity events") { _, n -> apps.identityEvents.addressed(n) },
+        ),
         label,
     )
 
@@ -130,7 +133,7 @@ internal class SocketRouter(
         // A frame naming only added apps (a send's result, a relay addressed to one) is theirs alone.
         if (ids.isEmpty() || opener.id in ids) {
             for (handler in socketHandlers) {
-                if (handTo("the socket's handler", notification) { handler(connection, notification) }) return
+                if (handTo(handler.name, notification) { handler.handle(connection, notification) }) return
             }
         }
         val apps = buildList {

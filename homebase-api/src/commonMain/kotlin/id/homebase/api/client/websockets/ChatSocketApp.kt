@@ -5,11 +5,19 @@ import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.youauth.HomebaseApp
+import kotlin.concurrent.Volatile
 import kotlin.uuid.Uuid
 
 /** Chat on the socket: a refused drive is left out, and the UI is told so it can offer to extend permissions. */
 class ChatSocketApp(app: HomebaseApp, drives: List<TargetDrive>, private val eventBus: EventBus) :
     SocketApp(app.id, allDrives = drives) {
+
+    @Volatile
+    private var closed = false
+
+    override fun close() {
+        closed = true
+    }
 
     override suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload): Boolean =
         when (notification.notificationType) {

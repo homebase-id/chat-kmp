@@ -22,7 +22,9 @@ class SocketRouterTest {
     // The socket's own handler takes drive file events, as DriveEvents does.
     private val router = SocketRouter(
         Recording(chatId), listOf(Recording(otherId)),
-        socketHandlers = listOf({ _, n -> (n.notificationType == ClientNotificationType.fileAdded).also { if (it) taken += n.notificationType } }),
+        socketHandlers = listOf(
+            SocketHandler("drive events") { _, n -> (n.notificationType == ClientNotificationType.fileAdded).also { if (it) taken += n.notificationType } },
+        ),
         label = "WS[test]",
     )
 

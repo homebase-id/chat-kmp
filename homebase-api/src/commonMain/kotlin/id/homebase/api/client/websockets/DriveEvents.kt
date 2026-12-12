@@ -16,7 +16,7 @@ import kotlin.uuid.Uuid
 
 /** Drive file events a socket hears, written to the local index the header's own way. */
 internal class DriveEvents(
-    // The socket's, once the client has one.
+    // Set once by the client the set serves (SocketAppSet.claim).
     @Volatile var label: String,
     private val credentialsManager: CredentialsManager,
     // A drive whose event couldn't be written as it came; null leaves it to the next syncAll.

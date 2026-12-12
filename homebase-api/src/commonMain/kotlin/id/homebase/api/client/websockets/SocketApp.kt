@@ -10,7 +10,7 @@ import kotlin.uuid.Uuid
 
 /**
  * An app on the socket, handed what the server addresses to it by [id]. Every app has this shape; whether it opened the
- * socket or was added to it is the socket's business ([SocketAppSet]), and so are drive events and the identity's news.
+ * socket or was added to it is [SocketAppSet]'s, and so are the drive events and the identity's news the opener hears.
  */
 open class SocketApp internal constructor(
     val id: Uuid,
@@ -25,10 +25,6 @@ open class SocketApp internal constructor(
 
     // Not the drives the server refused this socket: a command for one makes the server hang up.
     internal val drives get() = allDrives.filter { it.alias !in excludedDriveIds }
-
-    @Volatile
-    internal var closed = false
-        private set
 
     internal fun refuse(drive: Uuid) {
         excludedDriveIds = excludedDriveIds + drive
@@ -50,7 +46,6 @@ open class SocketApp internal constructor(
                 Logger.i(tag = "WebSocket") { "Pending enrollments for app $id: ${notification.data.take(200)}" }
                 connection.processEnrollments(id)
             }
-            // An older server doesn't drain an inbox as items arrive, and Moments has no screen paging it.
             ClientNotificationType.inboxItemReceived ->
                 connection.processInbox(OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(notification.data).targetDrive, id)
             ClientNotificationType.authenticationError ->
@@ -60,9 +55,7 @@ open class SocketApp internal constructor(
         return true
     }
 
-    internal fun close() {
-        closed = true
-    }
+    internal open fun close() {}
 }
 
 /** Location on the socket, by its own sign-in. */
