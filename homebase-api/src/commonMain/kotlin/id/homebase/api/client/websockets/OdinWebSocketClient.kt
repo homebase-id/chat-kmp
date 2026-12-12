@@ -73,7 +73,7 @@ class OdinWebSocketClient(
         install(WebSockets)
     }
 
-    // Whoever takes a connection back from here ends it (its own end, the ping, disconnect), so each ends once.
+    // Taken back once per connection: by its end, the ping or disconnect().
     private val current = atomic<SocketConnection?>(null)
     private val dispatchChain = DispatchChain()
 
@@ -112,8 +112,7 @@ class OdinWebSocketClient(
     private val pingSupervisor = WebSocketPingSupervisor(
         scope = scope,
         sendPing = { current.value?.ping() },
-        // Each connection's end stops the supervisor, so it never reaches its own way back online.
-        onOnline = {},
+        onOnline = {}, // unreachable: each end stops the supervisor
         onOffline = {
             current.getAndSet(null)?.let {
                 loop.hangUp(answered = true)
@@ -128,13 +127,8 @@ class OdinWebSocketClient(
         if (_connectionState.value != WebSocketState.Error("Unknown error")) {
             _connectionState.value = WebSocketState.Disconnected
         }
-        if (!closed) {
-            // NonCancellable: the ping supervisor, which may be the caller, was just stopped.
-            withContext(NonCancellable) {
-                eventBus.emit(BackendEvent.ConnectionOffline)
-                onDisconnected()
-            }
-        }
+        // NonCancellable: the ping supervisor, which may be the caller, was just stopped. The loop emits ConnectionOffline.
+        if (!closed) withContext(NonCancellable) { onDisconnected() }
     }
 
     fun start() = loop.start()

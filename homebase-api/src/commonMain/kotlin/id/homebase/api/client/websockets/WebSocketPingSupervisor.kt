@@ -30,6 +30,7 @@ class WebSocketPingSupervisor(
     @Volatile
     private var lastPongAt: Long = 0L
 
+    @Volatile
     private var job: Job? = null
 
     fun start() {
