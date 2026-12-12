@@ -324,7 +324,7 @@ class YouAuthFlowManager(
                     state = state,
                     redirectUri = redirectUri,
                     zkAppKey = true,
-                    alsoApps = alsoApps.map { it.clientId },
+                    alsoApps = alsoApps.map { it.app.slug },
                 )
 
             val authorizeEndpoint = "https://$identity/api/v2/youauth/authorize"

@@ -28,7 +28,7 @@ import id.homebase.api.image.ImageUtils
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.enqueued
-import id.homebase.chat.services.ChatProtocol
+import id.homebase.core.config.AppConfig
 import id.homebase.upload.MediaUploadSpec
 import id.homebase.upload.MediaUpdateSpec
 import id.homebase.upload.UploadOutcome
@@ -365,7 +365,7 @@ class MomentsPostSenderService(
                             // Stay on the chat appId (this IS the chat app; the backend rejects a
                             // push whose appId isn't the registered app). typeId == tagId == momentId
                             // marks a moment *post* (a comment uses MOMENT_COMMENT_TAG_SENTINEL).
-                            appId = ChatProtocol.ChatAppId.toString(),
+                            appId = AppConfig.APP.id.toString(),
                             typeId = momentUniqueId.toString(),
                             tagId = momentUniqueId.toString(),
                             silent = false,
@@ -926,7 +926,7 @@ class MomentsPostSenderService(
                         // registered chat app). typeId = momentId so the tap opens the moment and
                         // comments coalesce per moment; tagId is the comment sentinel so the tap
                         // router opens the moment with the comment thread expanded.
-                        appId = ChatProtocol.ChatAppId.toString(),
+                        appId = AppConfig.APP.id.toString(),
                         typeId = momentId.toString(),
                         tagId = MOMENT_COMMENT_TAG_SENTINEL,
                         silent = false,

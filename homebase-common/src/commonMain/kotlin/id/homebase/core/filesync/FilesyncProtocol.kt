@@ -1,5 +1,6 @@
 package id.homebase.core.filesync
 
+import id.homebase.api.youauth.HomebaseApp
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.uuid.Uuid
@@ -9,7 +10,7 @@ object FilesyncProtocol {
     // Filesync's fixed ids (filesync app.rs); its desktop clients address the drive by them.
     val DriveAlias: Uuid = Uuid.parse("cfceb937-b868-496b-91cb-3402f18320f8")
     val DriveType: Uuid = Uuid.parse("5da48122-e946-487a-8b9d-589642f3c91d")
-    const val AppSlug = "filesync"
+    val App = HomebaseApp("filesync", Uuid.parse("03ae1a49-cdae-483f-9da7-fedc0e8f20b9"))
     const val DriveSlug = "filesync"
     const val DriveTypeSlug = "filesync"
     const val CircleSlug = "filesync"

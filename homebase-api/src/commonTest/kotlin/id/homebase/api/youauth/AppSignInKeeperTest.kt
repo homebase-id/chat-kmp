@@ -1,5 +1,6 @@
 package id.homebase.api.youauth
 
+import kotlin.uuid.Uuid
 import id.homebase.api.MemoryStore
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.common.OdinId
@@ -17,8 +18,8 @@ import kotlin.test.assertTrue
 class AppSignInKeeperTest {
     private val frodo = OdinId("frodo.dotyou.cloud")
     private val sam = OdinId("sam.dotyou.cloud")
-    private val drive = AppSession("filesync")
-    private val location = AppSession("location")
+    private val drive = AppSession(HomebaseApp("filesync", Uuid.random()))
+    private val location = AppSession(HomebaseApp("location", Uuid.random()))
     private val deleted = mutableListOf<String>()
 
     private class Store : MemoryStore() {

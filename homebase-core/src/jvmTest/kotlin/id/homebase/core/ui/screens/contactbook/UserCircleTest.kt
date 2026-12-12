@@ -48,7 +48,7 @@ import kotlinx.serialization.json.JsonPrimitive
 @OptIn(ExperimentalCoroutinesApi::class)
 class UserCircleTest {
     private val dispatcher = UnconfinedTestDispatcher()
-    private val chat = Uuid.parseHex(AppConfig.APP_ID)
+    private val chat = AppConfig.APP.id
     private val otherApp = Uuid.parse("11111111-2222-4333-8444-555555555555")
 
     @BeforeTest fun setUp() = Dispatchers.setMain(dispatcher)

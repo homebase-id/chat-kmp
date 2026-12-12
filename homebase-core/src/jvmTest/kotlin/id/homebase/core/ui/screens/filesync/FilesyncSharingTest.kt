@@ -174,7 +174,7 @@ class FilesyncSharingTest {
     private val sealedForUs = mutableMapOf<Uuid, ByteArray>()
     private var refusedByAddMany = emptyList<String>()
     private var depositedByAddMany = emptyList<String>()
-    private var circles = """[{"circle":{"id":"$samsCircle","name":"sam.test","designation":"individual","appId":"${Uuid.parseHex(filesyncAppRegistration.appId)}"},"members":["sam.test"]}]"""
+    private var circles = """[{"circle":{"id":"$samsCircle","name":"sam.test","designation":"individual","appId":"${FilesyncProtocol.App.id}"},"members":["sam.test"]}]"""
 
     // The server's ceiling: a Write row on Sam's own circle only while the editors circle gives him Write, and on a
     // group's circle only while that circle grants Write itself.
@@ -1253,7 +1253,7 @@ class FilesyncSharingTest {
         assertEquals(1, calls.count { it.path.endsWith("/query-batch") })
     }
 
-    private val appId = Uuid.parseHex(filesyncAppRegistration.appId)
+    private val appId = FilesyncProtocol.App.id
 
     @Test
     fun aGroupIsACircleOfTheAppsGrantingWhatRecipientsAreGrantedWithItsMembersInIt() = runTest {

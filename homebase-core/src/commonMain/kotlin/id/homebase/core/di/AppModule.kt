@@ -45,6 +45,7 @@ import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.systemFileSystem
 import id.homebase.api.file.wipeOutboxStaging
 import id.homebase.api.client.upgrade.IdentityUpgradeProvider
+import id.homebase.core.config.LOCATION_APP
 import id.homebase.core.config.dataUpgradeReturnUrl
 
 import id.homebase.api.client.auth.OwnerSessionRepository
@@ -391,6 +392,7 @@ import id.homebase.core.config.getFilesyncPermissionExtensionConfig
 import id.homebase.core.location.EmergencyCircleNotifier
 import id.homebase.core.location.locationAppSession
 import id.homebase.api.youauth.AppClients
+import id.homebase.api.client.websockets.LocationSocketApp
 import id.homebase.core.ui.screens.filesync.FilesyncSession
 import id.homebase.core.location.GpsRequestReason
 import id.homebase.core.location.PushLocationCapture
@@ -845,6 +847,11 @@ val appModule = module {
             // background-worker HTTP fallback (Android/iOS). Desktop/Web (false) keep the WS, as they
             // have no push path. Same capability that governs headless cold-wake.
             backgroundSyncViaPush = get<PlatformInfo>().supportsBackgroundWake,
+            // Location rides Chat's socket for what only it can do there, e.g. its circles' enrollments. Not Drive yet: on
+            // the socket its sign-in would change Drive's flow.
+            addedSocketApps = get<AppClients>().find(LOCATION_APP.slug)
+                .also { if (it == null) Logger.w(tag = "AuthLifecycle") { "Location isn't among the sign-in's apps: the socket carries Chat only" } }
+                .let { location -> { listOfNotNull(location?.let(::LocationSocketApp)) } },
             onPostAuthenticated = {
                 // First: a reset below that throws must not leave the server without this device's token.
                 get<NotificationService>().registerCurrentToken()
@@ -1603,14 +1610,14 @@ val appModule = module {
             get(),
             get(),
             getPhotobasePermissionExtensionConfig(
-                isInstalled = { drives.isAppRegistered(PhotobaseProtocol.AppSlug) },
+                isInstalled = { drives.isAppRegistered(PhotobaseProtocol.App.slug) },
             ),
         )
     }
     single {
         val drives = get<DriveQueryProvider>()
         PhotobaseUninstallCleanup(
-            isInstalled = { drives.isAppRegistered(PhotobaseProtocol.AppSlug) },
+            isInstalled = { drives.isAppRegistered(PhotobaseProtocol.App.slug) },
             forget = {
                 // Locally first: the shared registry is a network write, and its failing mustn't stop the wipe.
                 if (photosMounted()) get<AuthConnectionCoordinator>().unmountDrive(PhotobaseProtocol.DriveAlias, persist = false)
@@ -1697,7 +1704,7 @@ val appModule = module {
             get(),
             get(),
             getFilesyncPermissionExtensionConfig(
-                isInstalled = { drives.isAppRegistered(FilesyncProtocol.AppSlug) },
+                isInstalled = { drives.isAppRegistered(FilesyncProtocol.App.slug) },
             ),
         )
     }

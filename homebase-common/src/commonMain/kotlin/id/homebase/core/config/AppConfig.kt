@@ -10,6 +10,7 @@ import id.homebase.api.youauth.AppPermissionType
 import id.homebase.api.youauth.AppRegistrationParams
 import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.DriveSharingModel
+import id.homebase.api.youauth.HomebaseApp
 import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.TargetDriveAccessRequest
 import id.homebase.core.filesync.FilesyncProtocol
@@ -38,16 +39,13 @@ data class LabeledDrive(
  * LoginViewModel (for initial auth) and HomeViewModel (for permission checking).
  */
 object AppConfig {
-    const val APP_ID = "2d78140138044b57b4aad8e4e2ef39f4"
-
     const val APP_NAME = "Homebase - Chat"
 
-    /**
-     * App slug, sent as `as` in the YouAuth permission request. The server no longer derives a slug
-     * from [APP_NAME] when it has to register the app, and "chat" is the slug odin-core's built-in
-     * Chat app already owns (`SystemAppConstants.ChatAppId`), so this must stay "chat".
-     */
-    const val APP_SLUG = "chat"
+    // The slug is odin-core's built-in Chat app's (SystemAppConstants.ChatAppId), so it must stay "chat".
+    val APP = HomebaseApp("chat", Uuid.parse("2d781401-3804-4b57-b4aa-d8e4e2ef39f4"))
+
+    // The id as the registration and permission requests write it.
+    val APP_ID: String = APP.id.toHexString()
 
     // Deep link scheme for returning from permission extension
     const val DEEP_LINK_SCHEME = "homebase-fchat"
@@ -537,7 +535,8 @@ val stickerTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     )
 )
 
-const val LOCATION_APP_SLUG = "location"
+/** Built in on the server: odin-core LocationApp. */
+val LOCATION_APP = HomebaseApp("location", Uuid.parse("177d78f6-4084-45f3-b6d1-1f4735936fac"))
 
 // Location-specific permission config — drive-only, no extra app permissions.
 // Mirrors the Vault/Moments optional-drive permission shape.
@@ -586,9 +585,9 @@ val filesyncTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(fi
 val filesyncSharingPermissions = listOf(AppPermissionType.ReadConnections)
 
 val filesyncAppRegistration = AppRegistrationParams(
-    appId = "03ae1a49cdae483f9da7fedc0e8f20b9",
+    appId = FilesyncProtocol.App.id.toHexString(),
     name = "Homebase Filesync",
-    appSlug = FilesyncProtocol.AppSlug,
+    appSlug = FilesyncProtocol.App.slug,
     drives = listOf(filesyncDrive),
     // The transit keys as the desktop's own registration asks for them.
     permissions = filesyncSharingPermissions + listOf(
@@ -641,9 +640,9 @@ private val photosDrive = TargetDriveAccessRequest(
 val photosTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(photosDrive.copy(grantOnly = true))
 
 val photobaseAppRegistration = AppRegistrationParams(
-    appId = PhotobaseProtocol.AppId,
+    appId = PhotobaseProtocol.App.id.toHexString(),
     name = "Homebase Photos",
-    appSlug = PhotobaseProtocol.AppSlug,
+    appSlug = PhotobaseProtocol.App.slug,
     drives = listOf(photosDrive),
     circles = listOf(
         AppCircleDeclaration(

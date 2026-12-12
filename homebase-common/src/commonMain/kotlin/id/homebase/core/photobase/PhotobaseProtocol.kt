@@ -1,14 +1,14 @@
 package id.homebase.core.photobase
 
+import id.homebase.api.youauth.HomebaseApp
 import kotlin.uuid.Uuid
 
 /** The Photos drive format. */
 object PhotobaseProtocol {
     // Minted for this app. The drive address is permanent once anything has been backed up to it.
-    const val AppId = "704334ede383476bb82e2b0d5bab36fd"
+    val App = HomebaseApp("photobase", Uuid.parse("704334ed-e383-476b-b82e-2b0d5bab36fd"))
     val DriveAlias: Uuid = Uuid.parse("e3e5d4ed-462a-4fc0-835c-2d3722820be8")
     val DriveType: Uuid = Uuid.parse("764a8e3a-13b9-46e1-b53f-092679dc9953")
-    const val AppSlug = "photobase"
     const val DriveSlug = "photos"
     const val DriveTypeSlug = "photos"
     const val CircleSlug = "photobase"

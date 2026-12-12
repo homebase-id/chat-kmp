@@ -9,6 +9,9 @@ import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.peer.PeerWebSocketManager
 import id.homebase.api.client.websockets.OdinWebSocketClient
+import id.homebase.api.client.websockets.ChatSocketApp
+import id.homebase.api.client.websockets.SocketApp
+import id.homebase.api.client.websockets.SocketAppSet
 import id.homebase.api.client.websockets.isWebSocketUpgradeUnauthorized
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
@@ -20,6 +23,7 @@ import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
 import id.homebase.api.youauth.ZkKeyStore
+import id.homebase.core.config.AppConfig
 import id.homebase.core.config.LabeledDrive
 import id.homebase.core.config.mandatorySyncDrives
 import id.homebase.core.sync.DriveRegistry
@@ -73,6 +77,8 @@ class AuthConnectionCoordinator(
      * the WS (fail safe for a platform that forgets to wire this).
      */
     private val backgroundSyncViaPush: Boolean = false,
+    // Other apps the notify socket carries too, new for each socket.
+    private val addedSocketApps: () -> List<SocketApp> = { emptyList() },
     /**
      * Initial value of [headless]. True only on platforms that can cold-wake the
      * process in the background (see [PlatformInfo.supportsBackgroundWake]); those
@@ -118,6 +124,8 @@ class AuthConnectionCoordinator(
     // #1109 background-transition tracking: the last foreground/background state we logged and when,
     // so setForeground() can emit the duration of the window that just ended. Seeded foreground=true
     // at process start (the app opens in the foreground); lastTransitionAtMs anchors the first window.
+    // Also read on the socket's dispatch thread.
+    @Volatile
     private var currentForeground: Boolean = true
     private var lastTransitionAtMs: Long = UnixTimeUtc().milliseconds
 
@@ -548,17 +556,28 @@ class AuthConnectionCoordinator(
         // WebSocket subscription where it would make the server close the socket.
         val optionalDrives = (extraDrives ?: driveRegistry.loadDrives()).retainGrantedDrives()
         _connectionState.update { it.copy(isConnecting = true) }
-        wsClient =
+        val apps = SocketAppSet(
+            // Own-host WebSocket subscribes to own drives only. Peer (owner-hosted) drives get
+            // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
+            opener = ChatSocketApp(
+                AppConfig.APP,
+                (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null }).map { it.drive },
+                eventBus,
+            ),
+            added = addedSocketApps(),
+            credentialsManager = credentialsManager,
+            driveSyncManager = driveSyncManager,
+            eventBus = eventBus,
+            databaseManager = databaseManager,
+            scope = scope,
+            isInForeground = { currentForeground },
+        )
+        val client =
             OdinWebSocketClient(
                 credentialsManager = credentialsManager,
-                driveSyncManager = driveSyncManager,
                 scope = scope,
                 eventBus = eventBus,
-                databaseManager = databaseManager,
-                // Own-host WebSocket subscribes to own drives only. Peer (owner-hosted) drives get
-                // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
-                drives = (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null })
-                    .map { it.drive },
+                apps = apps,
                 // Fires asynchronously once the server handshake has completed.
                 // We mark the connection state and then run post-connect setup in a
                 // background coroutine:
@@ -585,20 +604,6 @@ class AuthConnectionCoordinator(
                             // because pause() sets isRunning=false on disconnect, and syncAll()
                             // would silently skip if isRunning is still false.
                             driveSyncManager.start()
-
-                            // Reverts block #2 of commit 18483c4e. The WS push path is
-                            // engineered to bypass QueryBatch in steady state, so the
-                            // server's "auto-process inbox on QueryBatch" doesn't fire
-                            // for backlog accumulated while we were offline. Poke each
-                            // subscribed drive explicitly so syncAll() below sees the
-                            // freshly-processed items. Remove once the server-side
-                            // auto-process behaviour is fixed.
-                            wsClient?.processAllInboxes()
-
-                            // Claim any circle enrollments queued for this app while we were
-                            // away. Sent blind: the queue isn't visible from here, and the
-                            // command is a no-op when there's nothing owed.
-                            wsClient?.processEnrollments()
 
                             driveSyncManager.syncAll()
                             Logger.i(tag = "AuthLifecycle") { "AuthCC: onConnected post-sync done" }
@@ -642,10 +647,16 @@ class AuthConnectionCoordinator(
                         startDeadTokenLogout()
                     }
                 }
-            ).also {
-                Logger.i(tag = "AuthLifecycle") { "AuthCC: WS[${it.instanceId}] created, start() invoked" }
-                it.start()
-            }
+            )
+        // Published before the foreground state is read, and read again until what was written holds: a setForeground()
+        // in between either finds this client or is read here, so a socket built in the background takes the right pace.
+        wsClient = client
+        do {
+            val foreground = currentForeground
+            client.isInForeground = foreground
+        } while (foreground != currentForeground)
+        Logger.i(tag = "AuthLifecycle") { "AuthCC: WS[${client.instanceId}] created, start() invoked" }
+        client.start()
     }
 
     fun setForeground(foreground: Boolean) {
@@ -931,7 +942,7 @@ class AuthConnectionCoordinator(
                 if (driveSyncManager.mountDrive(driveId, label, onlyIfDenied = true)) refreshWsSubscription.trigger()
             }
             // The socket leaves out a drive its handshake refused until a new socket starts, mounted or not.
-            if (wsClient?.excludedDriveIds?.any { normalizeDriveId(it.toString()) in granted } == true) {
+            if (wsClient?.apps?.opener?.excludedDriveIds?.any { normalizeDriveId(it.toString()) in granted } == true) {
                 refreshWsSubscription.trigger()
             }
         }
