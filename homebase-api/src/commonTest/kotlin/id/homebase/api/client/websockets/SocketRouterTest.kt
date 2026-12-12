@@ -43,13 +43,13 @@ class SocketRouterTest {
         assertEquals(emptyList(), heard)
     }
 
-    // A send's result for an upload made as the added app, say: it reaches that app, not the socket's handlers.
+    // A drive only the added app hears, as Location's once Chat no longer subscribes it.
     @Test
-    fun aFrameNamingOnlyAnAddedAppIsThatAppsAlone() = runTest {
+    fun aDriveEventNamingOnlyAnAddedAppIsTheSocketsToo() = runTest {
         router.route(connection(), frame(ClientNotificationType.fileAdded, otherId))
 
-        assertEquals(emptyList(), taken)
-        assertEquals(listOf(otherId to ClientNotificationType.fileAdded), heard)
+        assertEquals(listOf(ClientNotificationType.fileAdded), taken)
+        assertEquals(emptyList(), heard)
     }
 
     @Test

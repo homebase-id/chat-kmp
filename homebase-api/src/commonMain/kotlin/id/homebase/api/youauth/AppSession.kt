@@ -1,5 +1,6 @@
 package id.homebase.api.youauth
 
+import id.homebase.api.client.UnauthorizedException
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
@@ -70,12 +71,24 @@ class AppSession(val app: HomebaseApp) {
         appKey = Base64.decode(signIn.appKey)
     }
 
-    /** The server refused [token]: gone until a sign-in brings a new one. */
-    suspend fun refused(token: ApiCredentials?) {
-        val refused = token?.clientAccessToken ?: return
-        if (credentials.getActiveCredentials()?.clientAccessToken != refused) return
+    /** The server refused [token]: gone until a sign-in brings a new one. False when [token] is no longer this app's. */
+    suspend fun refused(token: ApiCredentials?): Boolean {
+        val refused = token?.clientAccessToken ?: return false
+        if (credentials.getActiveCredentials()?.clientAccessToken != refused) return false
         show(null)
         dropStored?.invoke(refused)
+        return true
+    }
+}
+
+/** Signs the app out when [probe], a request on its own token, gets a 401; true when it did. Any other failure is thrown. */
+suspend fun AppSession.signOutIfRefused(probe: suspend () -> Unit): Boolean {
+    val probed = credentials.getActiveCredentials()
+    return try {
+        probe()
+        false
+    } catch (e: UnauthorizedException) {
+        refused(probed)
     }
 }
 

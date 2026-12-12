@@ -23,6 +23,8 @@ class AppClient(
     val query = DriveQueryProvider(httpClient, session.credentials, driveKeys)
     val temporal = TemporalDriveReadProvider(httpClient, session.credentials, query, files)
 
+    suspend fun signOutIfRefused(): Boolean = session.signOutIfRefused { grant.readSecurityContext() }
+
     /** What [config] asks that this app's own registration lacks, read on its own token. */
     suspend fun missingPermissions(identity: OdinId, config: PermissionExtensionConfig): PermissionCheckResult =
         PermissionExtensionManager(grant, identity.domainName).getMissingPermissions(config)

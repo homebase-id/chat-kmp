@@ -54,16 +54,21 @@ class SocketConnectionTest {
             return notification.notificationType == ClientNotificationType.fileAdded || super.addressed(connection, notification)
         }
     }
-    // The socket reads only Location's sign-in; its HTTP is never called here.
-    private val noHttp = HttpClient(MockEngine { respondError(HttpStatusCode.NotImplemented) })
-    private val location = LocationSocketApp(
-        AppClient(locationSession, noHttp, FakeFileOperationsProvider(), DriveFileProviderCached(noHttp, locationSession.credentials, FakeFileOperationsProvider())),
+    private val locationDrive = TargetDrive(Uuid.random(), Uuid.random())
+
+    // What Location's own token gets from the server when a refusal is checked.
+    private var authStatus = HttpStatusCode.InternalServerError
+    private var authChecks = 0
+    private val locationHttp = HttpClient(MockEngine { authChecks++; respondError(authStatus) })
+    private val location = SocketApp(
+        AppClient(locationSession, locationHttp, FakeFileOperationsProvider(), DriveFileProviderCached(locationHttp, locationSession.credentials, FakeFileOperationsProvider())),
+        listOf(locationDrive),
     )
     // No socket handlers: what the socket takes itself is SocketRouterTest's, DriveEventsTest's and IdentityEventsTest's.
     private val apps = SocketRouter(own, listOf(location), socketHandlers = emptyList(), label = "WS[test]")
 
     @AfterTest
-    fun closeHttp() = noHttp.close()
+    fun closeHttp() = locationHttp.close()
 
     private suspend fun signInLocation(token: String = locationToken) = locationSession.show(
         AppSignIns(OdinId("frodo.test"), mapOf("location" to AppSignIn(token, Base64.encode(appSecret), Base64.encode(ByteArray(32))))),
@@ -189,6 +194,7 @@ class SocketConnectionTest {
         assertEquals("addAppTokens", add.command)
         val app = OdinSystemSerializer.deserialize<AddAppTokensRequest>(add.data).apps.single()
         assertEquals(locationToken, app.token)
+        assertEquals(listOf(locationDrive), app.drives)
         assertEquals(clientAuthenticationTokenId(socketToken).toString(), AesCbc.decrypt(app.sharedSecretProof.data.bytes, appSecret, app.sharedSecretProof.iv.bytes).decodeToString())
     }
 
@@ -267,8 +273,59 @@ class SocketConnectionTest {
         val driveId = Uuid.random()
         withAppsAdded(AddedAppResult(locationId), AddedAppResult(null, "the token was refused"), AddedAppResult(driveId))
 
-        assertEquals(listOf("processEnrollments", "processEnrollments"), sent.map { it.command })
-        assertEquals(listOf(locationId, driveId), sent.map { it.appId })
+        assertEquals(listOf("processInbox", "processEnrollments", "processEnrollments"), sent.map { it.command })
+        assertEquals(listOf(locationId, locationId, driveId), sent.map { it.appId }, "Location's own drive's inbox, as Location")
+    }
+
+    @Test
+    fun aRefusedTokenSignsItsAppOut() = runTest {
+        authStatus = HttpStatusCode.Unauthorized
+        withAppsAdded(AddedAppResult(null, "the token was refused"))
+        settleUntil { !locationSession.signedIn }
+
+        assertFalse(locationSession.signedIn)
+    }
+
+    // As when the server couldn't check the token now: the check fails, but not with a 401.
+    @Test
+    fun aSignInTheServerStillTakesIsKept() = runTest {
+        withAppsAdded(AddedAppResult(null, "the token could not be checked now; try again"))
+        settleUntil { authChecks > 0 }
+        settle()
+
+        assertEquals(1, authChecks)
+        assertTrue(locationSession.signedIn)
+    }
+
+    @Test
+    fun anAddedAppsSignInIsntChecked() = runTest {
+        authStatus = HttpStatusCode.Unauthorized
+        withAppsAdded(AddedAppResult(locationSession.app.id))
+        // A check, had one started, answers in real time.
+        settleUntil { authChecks > 0 }
+
+        assertEquals(0, authChecks)
+        assertTrue(locationSession.signedIn)
+    }
+
+    @Test
+    fun anAppTheServerTakesOffTheSocketIsSignedOutWhenRefused() = runTest {
+        authStatus = HttpStatusCode.Unauthorized
+        val c = withAppsAdded(AddedAppResult(locationSession.app.id))
+        apps.route(c, ClientNotificationPayload(ClientNotificationType.appGrantsChanged, data = """{"appId":"${locationSession.app.id}","removed":true}""", appIds = listOf(locationSession.app.id)))
+        settleUntil { !locationSession.signedIn }
+
+        assertFalse(locationSession.signedIn)
+    }
+
+    @Test
+    fun anAppTakenOffWhoseSignInStillHoldsKeepsIt() = runTest {
+        val c = withAppsAdded(AddedAppResult(locationSession.app.id))
+        apps.route(c, ClientNotificationPayload(ClientNotificationType.appGrantsChanged, data = """{"removed":true}""", appIds = listOf(locationSession.app.id)))
+        settleUntil { authChecks > 0 }
+        settle()
+
+        assertTrue(locationSession.signedIn)
     }
 
     @Test
