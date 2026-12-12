@@ -14,9 +14,10 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlin.uuid.Uuid
 
-/** Drive file events a socket hears, written to the local index the header's own way. Chat's today; Location's in 2b. */
+/** Drive file events a socket hears, written to the local index the header's own way. */
 internal class DriveEvents(
-    private val label: String,
+    // The socket's, once the client has one.
+    @Volatile var label: String,
     private val credentialsManager: CredentialsManager,
     // A drive whose event couldn't be written as it came; null leaves it to the next syncAll.
     private val syncDrive: (suspend (Uuid) -> Unit)?,
@@ -105,6 +106,8 @@ internal class DriveEvents(
             }
         }
 
+        // A closed client's write that failed as it closed: the next client's connect syncs it.
+        if (closed) return
         val sync = syncDrive ?: return Logger.i(tag = "WebSocket") {
             "$label WSFileEvent: drive=$driveId not written (headerPresent=${header != null}): the next syncAll catches it up"
         }
@@ -117,7 +120,8 @@ internal class DriveEvents(
             sync(driveId)
         } catch (e: Exception) {
             if (e is CancellationException) currentCoroutineContext().ensureActive()
-            Logger.e(e) { "$label syncDrive($driveId) fallback failed: ${e.message}" }
+            // Warn, not error: an error with its throwable is a Crashlytics non-fatal, once per event.
+            Logger.w(e) { "$label syncDrive($driveId) fallback failed: ${e.message}" }
         }
     }
 }

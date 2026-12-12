@@ -565,7 +565,6 @@ class AuthConnectionCoordinator(
                 eventBus,
             ),
             added = addedSocketApps(),
-            label = "WS",
             credentialsManager = credentialsManager,
             driveSyncManager = driveSyncManager,
             eventBus = eventBus,
@@ -573,7 +572,7 @@ class AuthConnectionCoordinator(
             scope = scope,
             isInForeground = { currentForeground },
         )
-        wsClient =
+        val client =
             OdinWebSocketClient(
                 credentialsManager = credentialsManager,
                 scope = scope,
@@ -648,12 +647,13 @@ class AuthConnectionCoordinator(
                         startDeadTokenLogout()
                     }
                 }
-            ).also {
-                // A socket built in the background backs off and pings at the background's pace from its start.
-                it.isInForeground = currentForeground
-                Logger.i(tag = "AuthLifecycle") { "AuthCC: WS[${it.instanceId}] created, start() invoked" }
-                it.start()
-            }
+            )
+        // Published before the foreground state is read: a setForeground() in between either finds this client or is
+        // read here, so a socket built in the background takes the right pace either way.
+        wsClient = client
+        client.isInForeground = currentForeground
+        Logger.i(tag = "AuthLifecycle") { "AuthCC: WS[${client.instanceId}] created, start() invoked" }
+        client.start()
     }
 
     fun setForeground(foreground: Boolean) {

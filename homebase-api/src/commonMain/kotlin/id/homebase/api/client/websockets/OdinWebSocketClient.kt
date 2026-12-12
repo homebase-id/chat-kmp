@@ -51,6 +51,7 @@ class OdinWebSocketClient(
 
     init {
         Logger.i(tag = "WebSocket") { "WS[$instanceId] ctor (drives=${apps.opener.drives.size})" }
+        apps.driveEvents.label = "WS[$instanceId]"
     }
 
     @Volatile

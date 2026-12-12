@@ -14,7 +14,6 @@ import kotlinx.coroutines.CoroutineScope
 class SocketAppSet(
     val opener: SocketApp,
     internal val added: List<SocketApp>,
-    label: String,
     credentialsManager: CredentialsManager,
     driveSyncManager: DriveSyncManager,
     eventBus: EventBus,
@@ -26,7 +25,7 @@ class SocketAppSet(
         require(added.all { it.session != null }) { "an added app is added by its own sign-in" }
     }
 
-    internal val driveEvents = DriveEvents(label, credentialsManager, driveSyncManager::syncDrive, eventBus, databaseManager, scope)
+    internal val driveEvents = DriveEvents("WS", credentialsManager, driveSyncManager::syncDrive, eventBus, databaseManager, scope)
     internal val identityEvents = IdentityEvents(eventBus, isInForeground)
 
     internal fun close() {

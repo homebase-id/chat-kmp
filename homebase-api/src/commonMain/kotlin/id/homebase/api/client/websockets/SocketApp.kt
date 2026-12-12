@@ -65,5 +65,5 @@ open class SocketApp internal constructor(
     }
 }
 
-/** Location on the socket, by its own sign-in. Its own behaviour (its drives, a refused token) comes next. */
+/** Location on the socket, by its own sign-in. */
 class LocationSocketApp(client: AppClient) : SocketApp(client.session.app.id, client.session)
