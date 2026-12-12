@@ -32,10 +32,12 @@ class AppDrivesTest {
     private fun signIn(token: String) = AppSignIn(token, Base64.encode(ByteArray(16) { 7 }), Base64.encode(ByteArray(16) { 9 }))
 
     @Test
-    fun aDriveIsItsAppsWhetherOrNotTheAppIsSignedIn() {
+    fun aDriveIsItsAppsWhetherOrNotTheAppIsSignedIn() = runTest {
         val location = client("location")
         val drives = AppDrives(listOf(drive to location))
+        assertSame(location, drives.appOf(drive.alias))
 
+        location.session.show(AppSignIns(OdinId("frodo.test"), mapOf("location" to signIn("a"))))
         assertSame(location, drives.appOf(drive.alias))
         assertNull(drives.appOf(Uuid.random()))
     }

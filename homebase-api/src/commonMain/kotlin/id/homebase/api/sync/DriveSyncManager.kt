@@ -239,6 +239,10 @@ class DriveSyncManager(
     suspend fun lastSyncStoppedAtMs(driveId: Uuid): Long =
         driveSyncsMutex.withLock { driveSyncs[driveId] }?.lastStoppedAtMs() ?: 0L
 
+    /** [driveId]'s own app signed in or out: a drive that waits is left out of the app-wide state and prompt. */
+    fun appSignedInChanged(driveId: Uuid, signedIn: Boolean) =
+        _driveStatuses.update { statuses -> statuses[driveId]?.let { statuses + (driveId to it.copy(waitsForApp = !signedIn)) } ?: statuses }
+
     suspend fun syncAll() {
         if (!_isRunning) {
             Logger.w(tag = "DriveSync") {
@@ -504,7 +508,6 @@ class DriveSyncManager(
                     identityId = identityId,
                     driveId = driveId,
                     // A peer's drive goes on this app's peer route, whatever its alias.
-                    // A peer's drive goes on this app's peer route, whatever its alias.
                     driveQueryProvider = { (if (ownerOdinId == null) appQuery(driveId) else null) ?: driveQueryProvider },
                     databaseManager = databaseManager,
                     eventBus = eventBus,
@@ -526,7 +529,8 @@ class DriveSyncManager(
             driveSyncs = driveSyncs + (driveId to newSync)
             _deniedDrives.update { it - driveId }
             _driveStatuses.update {
-                it + (driveId to DriveStatus(driveId, label, DriveState.Initialized, ownerOdinId = ownerOdinId))
+                val waits = ownerOdinId == null && appQuery(driveId) != null && !appSignedIn(driveId)
+                it + (driveId to DriveStatus(driveId, label, DriveState.Initialized, ownerOdinId = ownerOdinId, waitsForApp = waits))
             }
             Logger.i(tag = "DriveSync") {
                 "mountDrive($driveId, $label) registered " +

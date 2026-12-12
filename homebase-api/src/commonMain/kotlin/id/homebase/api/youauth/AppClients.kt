@@ -61,6 +61,6 @@ class AppDrives(owners: List<Pair<TargetDrive, AppClient>> = emptyList()) {
 
     val apps: Map<AppClient, List<TargetDrive>> = owners.groupBy({ it.second }, { it.first })
 
-    /** Loads each app's sign-in, as a start whose keychain was locked couldn't yet: [ownerOf] reads only what's loaded. */
+    /** Loads each app's sign-in, as a start whose keychain was locked couldn't yet. */
     suspend fun load() = apps.keys.forEach { it.session.ready() }
 }

@@ -87,10 +87,10 @@ class DriveOutboxUploader(
 
     private val own = Sender(driveUploadProvider, fileProvider, ZkKeyStore)
 
-    // A row a mini-app queued goes with that app's own token and keys; any other with this app's.
-    private suspend fun senderOf(clientId: String?): Sender {
-        val app = apps.of(clientId ?: return own)
-        if (!app.session.ready()) throw AppNotSignedIn(clientId)
+    // A row goes with the app it names, else its drive's own app, else this app; an app signed out holds it.
+    private suspend fun senderOf(clientId: String?, drive: Uuid): Sender {
+        val app = clientId?.let(apps::of) ?: apps.drives.appOf(drive) ?: return own
+        if (!app.session.ready()) throw AppNotSignedIn(app.session.app.slug)
         return Sender(app.uploads, app.files, app.driveKeys, app.session)
     }
 
@@ -193,7 +193,7 @@ class DriveOutboxUploader(
             // subscribers. The gate caps it at ≤101 emits (0..100) per upload and is local to
             // this call, so concurrent uploads never race on it.
             val gate = WholePercentProgressGate()
-            val result = senderOf(request.app).send { uploads.uploadFile(request, onProgress = { sent, total ->
+            val result = senderOf(request.app, request.driveId).send { uploads.uploadFile(request, onProgress = { sent, total ->
                 gate.admit(percentOf(sent, total))?.let { pct ->
                     eventBus.emit(BackendEvent.OutboxEvent.ItemProgress(outboxRecord.driveId, outboxRecord.uniqueId, pct, sent))
                 }
@@ -312,7 +312,7 @@ class DriveOutboxUploader(
             ?: error("Cannot retry as update — no uniqueId in metadata")
 
         Logger.d("$TAG retryAsUpdate: fetching server file header for uniqueId=$uniqueId driveId=${original.driveId}")
-        val sender = senderOf(original.app)
+        val sender = senderOf(original.app, original.driveId)
         val serverFile = sender.send { files.getFileHeaderByUid(original.driveId, uniqueId) }
         val versionTag = serverFile?.fileMetadata?.versionTag
 
@@ -441,7 +441,7 @@ class DriveOutboxUploader(
         request.validateForUpload()
         // Whole-percent throttle — see uploadNewFile above.
         val gate = WholePercentProgressGate()
-        val result = senderOf(request.app).send { uploads.updateFileByUniqueId(request, onProgress = { sent, total ->
+        val result = senderOf(request.app, request.driveId).send { uploads.updateFileByUniqueId(request, onProgress = { sent, total ->
             gate.admit(percentOf(sent, total))?.let { pct ->
                 eventBus.emit(BackendEvent.OutboxEvent.ItemProgress(outboxRecord.driveId, outboxRecord.uniqueId, pct, sent, isCreate = false))
             }
