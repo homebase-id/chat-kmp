@@ -51,6 +51,9 @@ internal class DriveEvents(
             ClientNotificationType.reactionContentDeleted,
             ClientNotificationType.allReactionsByFileDeleted -> {}
 
+            // The server drains the inbox before it says something arrived; the connect's catch-up covers the rest.
+            ClientNotificationType.inboxItemReceived -> {}
+
             else -> return false
         }
         return true
