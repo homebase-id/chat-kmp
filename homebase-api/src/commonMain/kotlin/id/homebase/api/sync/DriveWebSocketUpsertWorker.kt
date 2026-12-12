@@ -105,6 +105,8 @@ class DriveWebSocketUpsertWorker(
     private suspend fun drainOnce() {
         val batch: List<HomebaseFile> = pendingMutex.withLock {
             killroy.value = false
+            // A drain launched as cancel() ran, before it could see the job.
+            if (cancelled.value) pendingFiles.clear()
             if (pendingFiles.isEmpty()) return
             val snapshot = pendingFiles.toList()
             pendingFiles.clear()
@@ -180,7 +182,7 @@ class DriveWebSocketUpsertWorker(
         }
     }
 
-    /** Cancels the in-flight drain; nothing submitted afterwards runs. */
+    /** Cancels the in-flight drain; nothing it hasn't started writing runs afterwards. */
     fun cancel() {
         cancelled.value = true
         killroy.value = false

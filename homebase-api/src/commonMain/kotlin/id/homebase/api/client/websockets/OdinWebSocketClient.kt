@@ -110,17 +110,23 @@ class OdinWebSocketClient(
         scope = scope,
         sendPing = { current.value?.ping() },
         onOnline = { handleGoingOnline() },
-        onOffline = { handleDisconnected() }
+        onOffline = { current.getAndSet(null)?.let { ended(it) } },
     )
 
-    private suspend fun handleDisconnected() {
-        if (closed) return
-
-        eventBus.emit(BackendEvent.ConnectionOffline)
-        onDisconnected()
-
-        connectionJob?.cancel()
-        start()
+    // Run once per connection, by whoever took it back first: its own end, or the ping finding it dead.
+    private suspend fun ended(connection: SocketConnection) {
+        connection.close()
+        if (_connectionState.value != WebSocketState.Error("Unknown error")) {
+            _connectionState.value = WebSocketState.Disconnected
+        }
+        if (!closed) {
+            eventBus.emit(BackendEvent.ConnectionOffline)
+            onDisconnected()
+            connectionJob?.cancel()
+            start()
+        }
+        // Last: the supervisor may be the caller.
+        pingSupervisor.stop()
     }
 
     private suspend fun handleGoingOnline() {
@@ -299,7 +305,9 @@ class OdinWebSocketClient(
                 ) { on, notification ->
                     dispatchNotification(on, notification, socketToken)
                 }
-                current.value = connection
+                current.getAndSet(connection)?.close()
+                // The last connection's pong times don't hold for this one; its handshake starts pinging again.
+                pingSupervisor.stop()
                 try {
                     establishConnectionRequest(connection)
                     connection.launch {
@@ -325,14 +333,7 @@ class OdinWebSocketClient(
                         }
                     }
                 } finally {
-                    connection.close()
-                    if (current.compareAndSet(connection, null)) {
-                        pingSupervisor.stop()
-                        if (_connectionState.value != WebSocketState.Error("Unknown error")) {
-                            _connectionState.value = WebSocketState.Disconnected
-                        }
-                        handleDisconnected()
-                    }
+                    if (current.compareAndSet(connection, null)) ended(connection) else connection.close()
                     Logger.i { "WebSocket connection ended" }
                 }
             }
@@ -414,8 +415,8 @@ class OdinWebSocketClient(
      * Disconnect from the WebSocket
      */
     fun disconnect() {
-        current.getAndSet(null)?.close()
         closed = true
+        current.getAndSet(null)?.close()
         chatApp.close()
         pingSupervisor.stop()
         connectionJob?.cancel()

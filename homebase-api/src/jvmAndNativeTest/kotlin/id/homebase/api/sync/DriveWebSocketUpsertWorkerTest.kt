@@ -443,11 +443,6 @@ class DriveWebSocketUpsertWorkerTest {
         collector.cancel()
     }
 
-    /**
-     * Build a minimal [HomebaseFile] from a JSON template that satisfies
-     * `baseUpsertEntryZapZap`'s SQL constraints. Same shape as
-     * [id.homebase.api.sync.database.MainIndexMetaTest]'s fixture.
-     */
     // A file event that was already decrypting when its client closed.
     @Test
     fun aFileSubmittedAfterCancelIsNeverWritten() = runBlocking {
@@ -469,6 +464,11 @@ class DriveWebSocketUpsertWorkerTest {
         assertNull(db.driveMainIndex.selectByIdentityAndDriveAndFile(identityId = identityId, driveId = driveId, fileId = fileId))
     }
 
+    /**
+     * Build a minimal [HomebaseFile] from a JSON template that satisfies
+     * `baseUpsertEntryZapZap`'s SQL constraints. Same shape as
+     * [id.homebase.api.sync.database.MainIndexMetaTest]'s fixture.
+     */
     private fun makeFile(
         fileId: Uuid,
         driveId: Uuid,
