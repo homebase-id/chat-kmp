@@ -15,8 +15,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.storage.HostingProvider
-import id.homebase.api.client.storage.StorageQuota
 import id.homebase.api.client.storage.StorageUsage
+import id.homebase.api.client.storage.StorageUsageProvider
 import id.homebase.core.session.IdentityScoped
 import id.homebase.core.util.getUriHandler
 import id.homebase.resources.MR
@@ -24,13 +24,11 @@ import id.homebase.resources.public_page_nudge_action
 import id.homebase.resources.public_page_nudge_body
 import id.homebase.resources.public_page_nudge_dismiss
 import id.homebase.resources.public_page_nudge_title
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
@@ -39,13 +37,12 @@ internal fun StorageUsage?.publicPageProvider(): HostingProvider? =
     this?.takeIf { it.publicWebPresence == false }?.hostingProvider?.takeIf { it.upgradeUrl != null }
 
 class PublicPageNudgeViewModel(
-    private val storageQuota: StorageQuota,
+    private val plan: StorageUsageProvider,
     private val credentialsManager: CredentialsManager,
 ) : ViewModel(), IdentityScoped {
     private val snooze = NudgeSnooze("public_page")
-    val provider: StateFlow<HostingProvider?> = storageQuota.state
-        .map { it.usage.publicPageProvider() }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    private val _provider = MutableStateFlow<HostingProvider?>(null)
+    val provider: StateFlow<HostingProvider?> = _provider.asStateFlow()
     private val _shown = MutableStateFlow(false)
     val shown: StateFlow<Boolean> = _shown.asStateFlow()
 
@@ -53,8 +50,11 @@ class PublicPageNudgeViewModel(
         viewModelScope.launch {
             val identity = credentialsManager.getActiveDomain()?.domainName ?: return@launch
             if (snooze.isSnoozed(identity)) return@launch
-            // The quota state is shared across identities, so it's only trusted once refreshed for this one.
-            storageQuota.refresh()
+            // Its own request, not StorageQuota's: that keeps the previous identity's plan when a refresh fails.
+            val usage = runCatching { plan.getUsage() }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+            _provider.value = usage.publicPageProvider()
             _shown.value = true
         }
     }
