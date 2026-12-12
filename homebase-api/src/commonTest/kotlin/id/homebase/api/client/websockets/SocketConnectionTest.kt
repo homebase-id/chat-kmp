@@ -407,20 +407,13 @@ class SocketConnectionTest {
     private fun addedTokens() =
         sent.filter { it.command == "addAppTokens" }.map { OdinSystemSerializer.deserialize<AddAppTokensRequest>(it.data).apps.single().token }
 
-    private fun inboxArrival(vararg appIds: Uuid) = ClientNotificationPayload(
-        notificationType = ClientNotificationType.inboxItemReceived,
-        data = OdinSystemSerializer.serialize(InboxItemReceivedNotification(drives[0])),
-        appIds = appIds.toList(),
-    )
-
     @Test
     fun aDriveEventForAnAddedAppIsntHandledAsTheSocketsOwn() = runTest {
         val locationId = locationSession.app.id
         val c = withAppsAdded(AddedAppResult(locationId))
-        sent.clear()
         apps.route(c, notification(ClientNotificationType.fileAdded, appIds = listOf(locationId)))
         apps.route(c, notification(ClientNotificationType.fileAdded, appIds = listOf(chatId, locationId)))
-        apps.route(c, inboxArrival(locationId))
+        apps.route(c, notification(ClientNotificationType.inboxItemReceived, appIds = listOf(locationId)))
 
         assertEquals(listOf(ClientNotificationType.fileAdded), ownAddressed, "only the event that names Chat reaches Chat")
     }
@@ -436,14 +429,13 @@ class SocketConnectionTest {
         assertEquals(listOf(locationId), sent.map { it.appId })
     }
 
-    // odin-core drains the inbox before it says an item arrived.
     @Test
     fun anInboxArrivalSendsNothing() = runTest {
         val locationId = locationSession.app.id
         val c = withAppsAdded(AddedAppResult(locationId))
         sent.clear()
-        apps.route(c, inboxArrival(chatId, locationId))
-        apps.route(c, inboxArrival())
+        apps.route(c, notification(ClientNotificationType.inboxItemReceived, appIds = listOf(chatId, locationId)))
+        apps.route(c, notification(ClientNotificationType.inboxItemReceived))
         settle()
 
         assertTrue(sent.isEmpty())
