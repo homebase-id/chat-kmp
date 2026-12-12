@@ -852,15 +852,15 @@ val appModule = module {
             // background-worker HTTP fallback (Android/iOS). Desktop/Web (false) keep the WS, as they
             // have no push path. Same capability that governs headless cold-wake.
             backgroundSyncViaPush = get<PlatformInfo>().supportsBackgroundWake,
-            // Location rides Chat's socket for what only it can do there, e.g. its circles' enrollments. Not Drive yet: on
-            // the socket its sign-in would change Drive's flow.
+            // Location joins Chat's socket on its own sign-in, with its drive once that's turned on: a drive the app can't
+            // read (an older identity may have none yet) would keep it off the socket. Not Drive yet: on the socket its
+            // sign-in would change Drive's flow.
             addedSocketApps = get<AppClients>().find(LOCATION_APP.slug)
                 .also { if (it == null) Logger.w(tag = "AuthLifecycle") { "Location isn't among the sign-in's apps: the socket carries Chat only" } }
                 .let { location ->
-                    val activation = get<OptionalDriveActivation>()
-                    // A drive the app can't read keeps it off the socket: an older identity may have no Location drive yet.
+                    // Read at connect: OptionalDriveActivation needs this coordinator, so it can't be resolved while building it.
                     val apps: () -> List<SocketApp> = {
-                        val drives = listOfNotNull(locationLabeledDrive.drive.takeIf { activation.isActivated(locationLabeledDrive) })
+                        val drives = listOfNotNull(locationLabeledDrive.drive.takeIf { get<OptionalDriveActivation>().isActivated(locationLabeledDrive) })
                         listOfNotNull(location?.let { SocketApp(it, drives) })
                     }
                     apps

@@ -50,6 +50,15 @@ class SocketAppsTest {
         assertEquals(drive.type.toHexString(), sentDrive["type"]!!.jsonPrimitive.content.replace("-", ""))
     }
 
+    // An app whose drive isn't turned on yet: the server takes an empty list as no drives.
+    @Test
+    fun anAppAddedWithNoDrivesSendsAnEmptyList() = runTest {
+        val app = Json.parseToJsonElement(OdinSystemSerializer.serialize(AddAppTokensRequest(listOf(AddedAppOptions(token, sharedSecretProof(Uuid.random(), ByteArray(16)))))))
+            .jsonObject["apps"]!!.jsonArray.single().jsonObject
+
+        assertEquals(0, app["drives"]?.jsonArray?.size ?: 0)
+    }
+
     @Test
     fun aCommandNamesItsAppOnlyWhenItHasOne() {
         val appId = Uuid.random()
