@@ -43,6 +43,12 @@ import id.homebase.api.sync.database.Outbox
 import id.homebase.api.sync.database.OutboxUploader
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import id.homebase.api.youauth.AppClients
+import id.homebase.api.client.isUnauthorized
+import kotlin.coroutines.cancellation.CancellationException
+import id.homebase.api.youauth.AppNotSignedIn
+import id.homebase.api.youauth.AppSession
+import id.homebase.api.youauth.DriveKeys
 import id.homebase.api.youauth.ZkKeyStore
 import kotlin.uuid.Uuid
 
@@ -58,7 +64,35 @@ class DriveOutboxUploader(
     private val credentialsManager: CredentialsManager,
     private val peerUploadProvider: PeerDriveUploadProvider,
     private val fileHttpProvider: DriveFileHttpProvider,
+    private val apps: AppClients = AppClients(),
 ) : OutboxUploader {
+
+    private class Sender(
+        val uploads: DriveUploadProvider,
+        val files: DriveFileProvider,
+        val keys: DriveKeys,
+        private val app: AppSession? = null,
+    ) {
+        // A mini-app's send that failed for want of its sign-in, refused or gone meanwhile, waits for the next one.
+        // Signing the app out is its own sign-in's call, never the outbox's.
+        suspend fun <T> send(block: suspend Sender.() -> T): T = try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (app != null && (e.isUnauthorized() || !app.signedIn)) throw AppNotSignedIn(app.clientId, e)
+            throw e
+        }
+    }
+
+    private val own = Sender(driveUploadProvider, fileProvider, ZkKeyStore)
+
+    // A row a mini-app queued goes with that app's own token and keys; any other with this app's.
+    private suspend fun senderOf(clientId: String?): Sender {
+        val app = apps.of(clientId ?: return own)
+        if (!app.session.ready()) throw AppNotSignedIn(clientId)
+        return Sender(app.uploads, app.files, app.driveKeys, app.session)
+    }
 
     override suspend fun upload(
         outboxRecord: Outbox,
@@ -159,11 +193,11 @@ class DriveOutboxUploader(
             // subscribers. The gate caps it at ≤101 emits (0..100) per upload and is local to
             // this call, so concurrent uploads never race on it.
             val gate = WholePercentProgressGate()
-            val result = driveUploadProvider.uploadFile(request, onProgress = { sent, total ->
+            val result = senderOf(request.app).send { uploads.uploadFile(request, onProgress = { sent, total ->
                 gate.admit(percentOf(sent, total))?.let { pct ->
                     eventBus.emit(BackendEvent.OutboxEvent.ItemProgress(outboxRecord.driveId, outboxRecord.uniqueId, pct, sent))
                 }
-            })
+            }) }
             val rStatus = result?.recipientStatus
             if (rStatus.isNullOrEmpty()) {
                 Logger.d(
@@ -278,7 +312,8 @@ class DriveOutboxUploader(
             ?: error("Cannot retry as update — no uniqueId in metadata")
 
         Logger.d("$TAG retryAsUpdate: fetching server file header for uniqueId=$uniqueId driveId=${original.driveId}")
-        val serverFile = fileProvider.getFileHeaderByUid(original.driveId, uniqueId)
+        val sender = senderOf(original.app)
+        val serverFile = sender.send { files.getFileHeaderByUid(original.driveId, uniqueId) }
         val versionTag = serverFile?.fileMetadata?.versionTag
 
         if (serverFile == null) {
@@ -344,7 +379,7 @@ class DriveOutboxUploader(
         }
 
         // The server can't compare AES keys on a drive it can't open, so it would take this update under another key.
-        if (rekeyed == null && original.metadata.isEncrypted && ZkKeyStore.isZeroKnowledge(original.driveId) &&
+        if (rekeyed == null && original.metadata.isEncrypted && sender.send { keys.isZeroKnowledgeDrive(original.driveId) } &&
             original.keyHeader.aesKey != serverFile.keyHeader.aesKey
         ) {
             throw ZkKeyMismatchException(uniqueId)
@@ -377,13 +412,13 @@ class DriveOutboxUploader(
         Logger.d("$TAG retryAsUpdate: sending update for uniqueId=$uniqueId versionTag=$versionTag")
         // Whole-percent throttle — see uploadNewFile above.
         val gate = WholePercentProgressGate()
-        val updateResult = driveUploadProvider.updateFileByUniqueId(updateRequest, onProgress = { sent, total ->
+        val updateResult = sender.send { uploads.updateFileByUniqueId(updateRequest, onProgress = { sent, total ->
             gate.admit(percentOf(sent, total))?.let { pct ->
                 // isCreate stays true: update-shaped on the wire, but this row is a
                 // create and still carries `original.payloads` — real media bytes.
                 eventBus.emit(BackendEvent.OutboxEvent.ItemProgress(outboxRecord.driveId, outboxRecord.uniqueId, pct, sent, isCreate = true))
             }
-        })
+        }) }
         val rStatus = updateResult?.recipientStatus
         if (rStatus.isNullOrEmpty()) {
             Logger.i(
@@ -406,11 +441,11 @@ class DriveOutboxUploader(
         request.validateForUpload()
         // Whole-percent throttle — see uploadNewFile above.
         val gate = WholePercentProgressGate()
-        val result = driveUploadProvider.updateFileByUniqueId(request, onProgress = { sent, total ->
+        val result = senderOf(request.app).send { uploads.updateFileByUniqueId(request, onProgress = { sent, total ->
             gate.admit(percentOf(sent, total))?.let { pct ->
                 eventBus.emit(BackendEvent.OutboxEvent.ItemProgress(outboxRecord.driveId, outboxRecord.uniqueId, pct, sent, isCreate = false))
             }
-        })
+        }) }
         val rStatus = result?.recipientStatus
         if (rStatus.isNullOrEmpty()) {
             Logger.d(

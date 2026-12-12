@@ -1,5 +1,7 @@
 package id.homebase.api.di
 
+import id.homebase.api.youauth.DriveKeys
+import id.homebase.api.youauth.ZkKeyStore
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.HttpClientProvider
 import id.homebase.api.client.auth.CredentialsManager
@@ -97,6 +99,8 @@ val apiModule = module {
     }
     singleOf(::VideoPreloadService)
     singleOf(::CredentialsManager)
+    // This app's own zero-knowledge keys; a mini-app's providers are built with its own (AppClients).
+    single<DriveKeys> { ZkKeyStore }
     singleOf(::OwnerSessionRepository)
     // Last-known-good owner-server IP: the store + the production-capture bridge (its init arms
     // the global registry the Android and desktop OkHttp EventListener forwards to).
@@ -108,7 +112,7 @@ val apiModule = module {
     // Composite outbox uploader: drive transit + the scheduled-push shim (offline-durable
     // schedule/cancel of reminder pushes, reconciled against the server via tagId; see
     // ScheduledPushOutboxUploader).
-    single { DriveOutboxUploader(get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { DriveOutboxUploader(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { ScheduledPushOutboxUploader(get()) }
     single<OutboxUploader> { CompositeOutboxUploader(get(), get()) }
     // Explicit `single` (not `singleOf`) because the ctor's background-assertion factory is

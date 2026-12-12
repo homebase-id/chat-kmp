@@ -8,6 +8,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import id.homebase.api.client.drives.lockKeyHeader
+import id.homebase.api.youauth.DriveKeys
+import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.serialization.Base64Bytes
 import id.homebase.api.serialization.LenientBase64BytesSerializer
 import co.touchlab.kermit.Logger
@@ -85,6 +87,8 @@ data class UploadFileRequest(
     val globalTransitId: Uuid? = null,
     /** Seal descriptor content though the switch is off: the app writes the current format already (Photos). */
     val sealDescriptorContent: Boolean = false,
+    /** The mini-app whose own token sends it, by client id; null: this app's. */
+    val app: String? = null,
 )
 
 @Serializable
@@ -112,6 +116,8 @@ data class UpdateFileByUniqueIdRequest(
     val sealDescriptorContent: Boolean = false,
     /** As [UploadFileRequest.withCommentedFileKey]. */
     val withCommentedFileKey: Boolean = false,
+    /** As [UploadFileRequest.app]. */
+    val app: String? = null,
 )
 
 
@@ -120,6 +126,7 @@ class DriveUploadProvider(
     httpClient: HttpClient,
     credentialsManager: CredentialsManager,
     private val fileOperationsProvider: FileOperationsProvider,
+    private val driveKeys: DriveKeys = ZkKeyStore,
 ) : OdinApiProviderBase(httpClient, credentialsManager) {
 
     companion object {
@@ -204,7 +211,7 @@ class DriveUploadProvider(
     private suspend fun uploadForm(request: UploadFileRequest, sharedSecret: ByteArray): Pair<MultiPartFormDataContent, ByteArray> {
         val transferIv = ByteArrayUtil.getRndByteArray(16)
         val sharedSecretEncryptedDescriptor = buildSharedSecretEncryptedUploadDescriptor(
-            lockKeyHeader(request.keyHeader, request.driveId, sharedSecret, transferIv, request.withCommentedFileKey, request.sealedTo),
+            lockKeyHeader(request.keyHeader, request.driveId, sharedSecret, transferIv, request.withCommentedFileKey, request.sealedTo, driveKeys),
             request.metadata,
             sharedSecret,
             transferIv = transferIv,
@@ -569,7 +576,7 @@ class DriveUploadProvider(
         withCommentedFileKey: Boolean = false,
     ): ByteArray =
         buildSharedSecretEncryptedUpdateDescriptor(
-            lockKeyHeader(keyHeader, driveId, sharedSecret, transferIv, withCommentedFileKey), metadata, sharedSecret, transferIv,
+            lockKeyHeader(keyHeader, driveId, sharedSecret, transferIv, withCommentedFileKey, keys = driveKeys), metadata, sharedSecret, transferIv,
         )
 
     private suspend fun <T> handleErrorResponse(

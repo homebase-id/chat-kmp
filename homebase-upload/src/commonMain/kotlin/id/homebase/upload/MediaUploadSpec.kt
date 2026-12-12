@@ -59,4 +59,6 @@ data class MediaUploadSpec(
     val sealDescriptorContent: Boolean = false,
     /** Encrypted uploads only. */
     val contentHashes: ContentHashes? = null,
+    /** See [UploadFileRequest.app]. */
+    val app: String? = null,
 )

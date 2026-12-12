@@ -1,5 +1,7 @@
 package id.homebase.api.client.drives.files
 
+import id.homebase.api.youauth.DriveKeys
+import id.homebase.api.youauth.ZkKeyStore
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.ByteApiResponse
 import id.homebase.api.client.KeyHeader
@@ -72,7 +74,8 @@ data class DeleteLocalFilesByFileIdRequest(
 public class DriveFileProvider(
     httpClient: HttpClient,
     credentialsManager: CredentialsManager,
-    private val driveCache: DriveFileProviderCached
+    private val driveCache: DriveFileProviderCached,
+    private val driveKeys: DriveKeys = ZkKeyStore,
 ) : OdinApiProviderBase(httpClient, credentialsManager) {
 
     companion object {
@@ -117,7 +120,7 @@ public class DriveFileProvider(
         throwForFailure(response)
 
         var file = deserialize<ServerFile>(response.body)
-        return file.asHomebaseFile(creds.secret)
+        return file.asHomebaseFile(creds.secret, keys = driveKeys)
     }
 
     /**
@@ -156,7 +159,7 @@ public class DriveFileProvider(
         throwForFailure(response)
 
         var file = deserialize<ServerFile>(response.body)
-        return file.asHomebaseFile(creds.secret)
+        return file.asHomebaseFile(creds.secret, keys = driveKeys)
     }
 
     /** Downloads the payload to the encrypted disk cache without decrypting it.

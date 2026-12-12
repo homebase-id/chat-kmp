@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.client.auth.ApiCredentials
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.ForbiddenException
@@ -192,10 +193,10 @@ class FilesyncSharing(
     private val query: DriveQueryProvider,
     private val uploads: DriveUploadProvider,
 ) {
-    private val asFilesync = ConnectionNetworkProvider(httpClient, FilesyncSession.credentials)
-    private val filesyncKeys = CircleShareKeyProvider(httpClient, FilesyncSession.credentials)
-    private val filesyncShares = DriveShareProvider(httpClient, FilesyncSession.credentials)
-    private val filesyncQuery = DriveQueryProvider(httpClient, FilesyncSession.credentials)
+    private val asFilesync = ConnectionNetworkProvider(httpClient, FilesyncSession.session.credentials)
+    private val filesyncKeys = CircleShareKeyProvider(httpClient, FilesyncSession.session.credentials)
+    private val filesyncShares = DriveShareProvider(httpClient, FilesyncSession.session.credentials)
+    private val filesyncQuery = DriveQueryProvider(httpClient, FilesyncSession.session.credentials)
     private val ownFiles = DriveFileHttpProvider(httpClient, appCredentials)
 
     private class OwnCircleKey(val locked: ByteArray, val key: ByteArray)
@@ -211,12 +212,14 @@ class FilesyncSharing(
      * app's or a peer's. Whether it did.
      */
     suspend fun signOutIfRefused(e: Throwable?): Boolean {
-        if (e !is UnauthorizedException || !FilesyncSession.signedIn.value) return false
+        if (e !is UnauthorizedException || !FilesyncSession.session.signedIn) return false
+        val probed = FilesyncSession.session.credentials.getActiveCredentials()
         try {
             asFilesync.getCirclesWithMembers()
             return false
         } catch (refused: UnauthorizedException) {
-            signOut()
+            FilesyncSession.session.refused(probed)
+            forgetKeys()
             return true
         } catch (c: CancellationException) {
             throw c
@@ -225,9 +228,8 @@ class FilesyncSharing(
         }
     }
 
-    /** Signs this device out of Filesync and drops every circle key that sign-in unlocked: at logout, or once refused. */
-    suspend fun signOut() {
-        FilesyncSession.forget()
+    /** Drops every circle key Filesync's sign-in unlocked: at sign-out, whose own step forgets the sign-in. */
+    suspend fun forgetKeys() {
         keys.withLock {
             ownKeys.clear()
             memberKeys.clear()
@@ -482,8 +484,7 @@ class FilesyncSharing(
     /** Shares a new node like the folder it was made in: the same people, access and end; whether there was any to share. */
     suspend fun inherit(parentId: Uuid, nodeId: Uuid, keyHeader: KeyHeader): Boolean {
         if (parentId == FilesyncProtocol.RootNodeId) return false
-        // An upload can come before the Filesync screen has ever opened in this run.
-        if (!FilesyncSession.restoreFor(appCredentials)) return false
+        if (!FilesyncSession.session.ready()) return false
         val result = withRetryResult(RETRY, TAG) {
             val found = filesyncQuery.queryBatch(
                 FilesyncProtocol.DriveAlias,
@@ -508,7 +509,7 @@ class FilesyncSharing(
      * is shared with the same person.
      */
     suspend fun planMove(nodes: List<FilesyncNode>, into: Uuid, tree: suspend (FilesyncNode) -> Map<Uuid, FilesyncHandle>): FilesyncMoveSharing {
-        if (!FilesyncSession.signedIn.value) return FilesyncMoveSharing.None
+        if (!FilesyncSession.session.signedIn) return FilesyncMoveSharing.None
         val folders = liveShares(nodes.mapTo(HashSet()) { it.parentId } + into)
         // Neither folder shares anything: the move changes no one's access, and big folders aren't walked for it.
         if (folders.isEmpty()) return FilesyncMoveSharing.None
@@ -961,7 +962,7 @@ class FilesyncSharing(
 
     private suspend fun ownCircleKey(circleId: Uuid): OwnCircleKey = keys.withLock {
         ownKeys[circleId]?.let { return@withLock it }
-        val appKey = FilesyncSession.appKey ?: throw FilesyncSharingException.NotSignedIn()
+        val appKey = FilesyncSession.session.appKey ?: throw FilesyncSharingException.NotSignedIn()
         val locked = filesyncKeys.getShareKey(circleId) ?: try {
             ShareKeys.lockCircleKey(appKey, ShareKeys.newCircleKey(), circleId).also { filesyncKeys.setShareKey(circleId, it) }
         } catch (e: ClientException) {
@@ -1041,7 +1042,7 @@ class FilesyncSharing(
     }
 
     private fun requireSignedIn() {
-        if (!FilesyncSession.signedIn.value) throw FilesyncSharingException.NotSignedIn()
+        if (!FilesyncSession.session.signedIn) throw FilesyncSharingException.NotSignedIn()
     }
 
     private fun ShareRow.access(): FilesyncAccess? = when {

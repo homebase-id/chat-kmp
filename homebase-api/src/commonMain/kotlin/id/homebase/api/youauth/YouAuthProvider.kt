@@ -14,6 +14,7 @@ import id.homebase.api.crypto.performEcdhKeyAgreement
 import id.homebase.api.crypto.publicKeyFromJwkBase64Url
 import id.homebase.api.crypto.publicKeyToJwkBase64Url
 import id.homebase.api.device.deviceDisplayName
+import id.homebase.api.serialization.Base64Bytes
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -21,14 +22,19 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import kotlinx.coroutines.CancellationException
 import kotlin.io.encoding.Base64
 
 data class AuthResult(
     val clientAuthToken: String,
     val sharedSecret: String,
     val identity: OdinId,
-    val zkAppKey: ByteArray? = null
+    val zkAppKey: ByteArray? = null,
+    val apps: List<AppAuthResult> = emptyList(),
 )
+
+/** One `also_apps` app's sign-in, or the [error] (a [YouAuthAppError]) it got instead. */
+data class AppAuthResult(val clientId: String, val signIn: AppSignIn? = null, val error: String? = null)
 
 class YouAuthProvider(
     private val httpClient: HttpClient,
@@ -137,32 +143,60 @@ class YouAuthProvider(
         val token =
             exchangeDigestForToken(Base64.encode(digest))
 
-        val sharedSecret =
-            AesCbc.decrypt(
-                token.base64SharedSecretCipher.bytes,
-                exchangedSecret.unsafeBytes,
-                token.base64SharedSecretIv.bytes
-            )
+        return openToken(
+            identity, exchangedSecret,
+            token.base64SharedSecretCipher, token.base64SharedSecretIv, token.base64ClientAuthTokenCipher, token.base64ClientAuthTokenIv,
+            zkAppKey = token.zkAppKey?.let { openZkAppKey(it.bytes, keyPair, password) },
+        ).copy(apps = token.apps.map { openAppToken(it, identity, exchangedSecret, keyPair, password) })
+    }
 
-        val clientAuthToken =
-            AesCbc.decrypt(
-                token.base64ClientAuthTokenCipher.bytes,
-                exchangedSecret.unsafeBytes,
-                token.base64ClientAuthTokenIv.bytes
-            )
+    private suspend fun openToken(
+        identity: OdinId,
+        exchangedSecret: SecureByteArray,
+        sharedSecretCipher: Base64Bytes,
+        sharedSecretIv: Base64Bytes,
+        tokenCipher: Base64Bytes,
+        tokenIv: Base64Bytes,
+        zkAppKey: ByteArray?,
+    ) = AuthResult(
+        clientAuthToken = Base64.encode(AesCbc.decrypt(tokenCipher.bytes, exchangedSecret.unsafeBytes, tokenIv.bytes)),
+        sharedSecret = Base64.encode(AesCbc.decrypt(sharedSecretCipher.bytes, exchangedSecret.unsafeBytes, sharedSecretIv.bytes)),
+        identity = identity,
+        zkAppKey = zkAppKey,
+    )
 
-        return AuthResult(
-            clientAuthToken = Base64.encode(clientAuthToken),
-            sharedSecret = Base64.encode(sharedSecret),
-            identity = identity,
-            zkAppKey = token.zkAppKey?.let { openZkAppKey(it.bytes, keyPair, password) }
-        )
+    // One app's failure stays its own: the sign-in and every other app go on.
+    private suspend fun openAppToken(
+        app: YouAuthAppTokenResponse,
+        identity: OdinId,
+        exchangedSecret: SecureByteArray,
+        keyPair: EccKeyPair,
+        password: SecureByteArray,
+    ): AppAuthResult {
+        app.error?.let { return AppAuthResult(app.clientId, error = it) }
+        return try {
+            val zkAppKey = app.zkAppKey?.let { openZkAppKey(it.bytes, keyPair, password) }
+                ?: return AppAuthResult(app.clientId, error = YouAuthAppError.ZK_APP_KEY_MISSING)
+            val token = openToken(
+                identity, exchangedSecret,
+                app.base64SharedSecretCipher!!, app.base64SharedSecretIv!!, app.base64ClientAuthTokenCipher!!, app.base64ClientAuthTokenIv!!,
+                zkAppKey,
+            )
+            AppAuthResult(app.clientId, AppSignIn(token.clientAuthToken, token.sharedSecret, Base64.encode(zkAppKey)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(throwable = e, tag = TAG) { "${app.clientId}'s token didn't open" }
+            AppAuthResult(app.clientId, error = YouAuthAppError.SERVER_ERROR)
+        }
     }
 
     // A key that doesn't open leaves the sign-in working and the zero-knowledge drives locked.
     private suspend fun openZkAppKey(sealed: ByteArray, keyPair: EccKeyPair, password: SecureByteArray): ByteArray? =
         try {
             ZkSeal.open(sealed, decryptPrivateKey(keyPair.privateKey, password))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "The zero-knowledge app key didn't open" }
             null

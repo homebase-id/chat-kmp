@@ -68,6 +68,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -78,6 +79,8 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import id.homebase.api.youauth.AppSignIn
+import id.homebase.api.youauth.AppSignIns
 
 class FilesyncSharingTest {
 
@@ -296,16 +299,13 @@ class FilesyncSharingTest {
     private val sharing = filesyncSharing(http, appCredentials, upload)
 
     @BeforeTest
-    fun keepTheSignInInMemory() = keepFilesyncSignInInMemory()
-
-    @BeforeTest
     fun signIn() = runBlocking {
         appCredentials.setActiveCredentials(ApiCredentials.create(frodo, "app-token", SecureByteArray(appSecret)))
-        FilesyncSession.use(ApiCredentials.create(frodo, "filesync-token", SecureByteArray(filesyncSecret)), filesyncAppKey)
+        FilesyncSession.session.show(AppSignIns(frodo, mapOf("filesync" to AppSignIn("filesync-token", Base64.encode(filesyncSecret), Base64.encode(filesyncAppKey)))))
     }
 
     @AfterTest
-    fun signOut() = runBlocking { FilesyncSession.forget() }
+    fun signOut() = runBlocking { FilesyncSession.session.show(null) }
 
     @Test
     fun sharingAFileGivesSamACircleOfHisOwnWhoseKeyHeAloneCanOpenAndWritesNothingOnHisDrive() = runTest {
@@ -752,7 +752,7 @@ class FilesyncSharingTest {
 
     @Test
     fun comingOnlineSealsToWhoeverIsReadyThenWaitsBeforeAskingAgain() = runTest {
-        val upkeep = FilesyncShareUpkeep(sharing, appCredentials, MutableStateFlow(true), EventBus(), backgroundScope)
+        val upkeep = FilesyncShareUpkeep(sharing, MutableStateFlow(true), EventBus(), backgroundScope)
         sharedPages += """{"searchResults":[],"hasMoreRows":false}"""
 
         upkeep.upkeep()
@@ -787,11 +787,11 @@ class FilesyncSharingTest {
     @Test
     fun aRefusalOfTheAppsOwnTokenLeavesFilesyncSignedIn() = runTest {
         assertEquals(false, sharing.signOutIfRefused(UnauthorizedException()))
-        assertTrue(FilesyncSession.signedIn.value)
+        assertTrue(FilesyncSession.session.signedIn)
 
         filesyncRefused = true
         assertEquals(true, sharing.signOutIfRefused(UnauthorizedException()))
-        assertEquals(false, FilesyncSession.signedIn.value)
+        assertEquals(false, FilesyncSession.session.signedIn)
     }
 
     @Test
@@ -1059,11 +1059,7 @@ class FilesyncSharingTest {
     @Test
     fun aFileAddedToAFolderSharedWithUsIsLockedForEachOfOurCirclesOnItBoundToTheGlobalTransitIdWePicked() = runTest {
         val stored = mutableMapOf("zk_drive_write_only_keys" to """{"${FilesyncProtocol.DriveAlias}":"${Base64.encode(samsPrivateKey)}"}""")
-        ZkKeyStore.storage = object : ZkKeyStore.Storage {
-            override fun get(key: String) = stored[key]
-            override fun put(key: String, value: String) { stored[key] = value }
-            override fun remove(key: String) { stored.remove(key) }
-        }
+        ZkKeyStore.storage = MemoryStore(stored)
         try {
             val circleKeys = mapOf(samsCircle to ShareKeys.newCircleKey(), groupCircle to ShareKeys.newCircleKey())
             circleKeys.forEach { (circle, key) -> sealedForUs[circle] = ShareKeys.sealCircleKey(key, ShareKeys.pointOfJwk(samsJwk), circle, frodo) }
@@ -1095,13 +1091,15 @@ class FilesyncSharingTest {
     }
 
     @Test
-    fun loggingOutSignsFilesyncOutAndForgetsTheCircleKeys() = runTest {
+    fun loggingOutForgetsTheCircleKeys() = runTest {
         val events = EventBus()
-        FilesyncShareUpkeep(sharing, appCredentials, MutableStateFlow(false), events, backgroundScope)
+        FilesyncShareUpkeep(sharing, MutableStateFlow(false), events, backgroundScope)
         sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null)
 
+        // The sign-out's own step signs Filesync out; its end forgets the keys that sign-in unlocked.
+        FilesyncSession.session.show(null)
         events.emit(BackendEvent.SessionEnded)
-        withContext(Dispatchers.Default) { withTimeout(5_000) { while (FilesyncSession.signedIn.value) delay(10) } }
+        advanceUntilIdle()
         signIn()
         sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null)
 

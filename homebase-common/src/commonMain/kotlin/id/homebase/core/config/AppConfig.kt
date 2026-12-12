@@ -537,6 +537,8 @@ val stickerTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     )
 )
 
+const val LOCATION_APP_SLUG = "location"
+
 // Location-specific permission config — drive-only, no extra app permissions.
 // Mirrors the Vault/Moments optional-drive permission shape.
 val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
@@ -580,11 +582,19 @@ private val filesyncDrive = TargetDriveAccessRequest(
 // Grant only: Filesync owns the drive, and installing Filesync is what creates it.
 val filesyncTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(filesyncDrive.copy(grantOnly = true))
 
+/** What sharing needs from Drive's own grant: the connections it picks people from. */
+val filesyncSharingPermissions = listOf(AppPermissionType.ReadConnections)
+
 val filesyncAppRegistration = AppRegistrationParams(
     appId = "03ae1a49cdae483f9da7fedc0e8f20b9",
     name = "Homebase Filesync",
     appSlug = FilesyncProtocol.AppSlug,
     drives = listOf(filesyncDrive),
+    // The transit keys as the desktop's own registration asks for them.
+    permissions = filesyncSharingPermissions + listOf(
+        AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf,
+        AppPermissionType.SendDataToOtherIdentitiesOnMyBehalf,
+    ),
     circles = listOf(
         AppCircleDeclaration(
             slug = FilesyncProtocol.CircleSlug,

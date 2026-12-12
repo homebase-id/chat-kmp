@@ -2,6 +2,7 @@
 
 package id.homebase.core.privatedrive
 
+import id.homebase.api.generateUuidString
 import co.touchlab.kermit.Logger
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
@@ -79,20 +80,26 @@ class PrivateDriveOptIn(
 
     private val signedInIdentity get() = (youAuthFlowManager.authState.value as? YouAuthState.Authenticated)?.identity
 
-    /** A new token, asked with the same permissions as at login, brings the key; the current one keeps working. Nothing happens when signed out. */
+    /** Null when signed out. */
+    suspend fun signInAgainUrl(signInId: String = generateUuidString()): String? {
+        val identity = signedInIdentity ?: return null
+        return youAuthFlowManager.authorize(
+            identity = identity,
+            appId = AppConfig.APP_ID,
+            appName = AppConfig.APP_NAME,
+            appSlug = AppConfig.APP_SLUG,
+            drives = targetDriveAccessRequest,
+            permissions = appPermissions,
+            circleDrives = circleDriveTargetRequest,
+            again = true,
+            signInId = signInId,
+        )
+    }
+
+    /** [signInAgainUrl], opened. Nothing happens when signed out. */
     suspend fun signInAgain(open: suspend (url: String) -> Unit, failed: suspend () -> Unit) {
-        val identity = signedInIdentity ?: return
         val url = try {
-            youAuthFlowManager.authorize(
-                identity = identity,
-                appId = AppConfig.APP_ID,
-                appName = AppConfig.APP_NAME,
-                appSlug = AppConfig.APP_SLUG,
-                drives = targetDriveAccessRequest,
-                permissions = appPermissions,
-                circleDrives = circleDriveTargetRequest,
-                again = true,
-            )
+            signInAgainUrl() ?: return
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -5,20 +5,26 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.fileshare.FileShareDescriptor
+import id.homebase.api.generateUuidString
 import id.homebase.api.youauth.PermissionCheckResult
 import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.PermissionExtensionManager
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.core.config.filesyncAppRegistration
+import id.homebase.core.config.filesyncSharingPermissions
 import id.homebase.core.config.returnUrl
+import id.homebase.core.privatedrive.PrivateDriveOptIn
 import io.ktor.client.HttpClient
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -40,18 +46,36 @@ internal interface FilesyncSharingSteps {
  */
 class FilesyncSharingPermission(val ownerPage: (() -> String)?)
 
-/** Turning sharing on: signing in to Filesync too ([FilesyncSession]), and the permission its registration may lack. */
+/** Turning sharing on: the sign-in again that brings Filesync's own token ([FilesyncSession]), and the permission its registration may lack. */
 class FilesyncSharingSetup(
+    private val optIn: PrivateDriveOptIn,
     private val flow: YouAuthFlowManager,
     private val httpClient: HttpClient,
     private val appCredentials: CredentialsManager,
 ) : FilesyncSharingSteps {
-    suspend fun identity(): OdinId? = appCredentials.getActiveCredentials()?.domain
+    private var waiting: Job? = null
 
-    override suspend fun restore(): Boolean = FilesyncSession.restoreFor(appCredentials)
+    private suspend fun identity(): OdinId? = appCredentials.getActiveCredentials()?.domain
 
-    override suspend fun signInUrl(onDone: suspend (Boolean) -> Unit): String =
-        FilesyncSession.signInUrl(flow, checkNotNull(identity()) { "signed out" }, onDone)
+    override suspend fun restore(): Boolean = FilesyncSession.session.ready()
+
+    // The sign-in again brings Filesync's token with every other app's; only the latest press waits for its end.
+    override suspend fun signInUrl(onDone: suspend (Boolean) -> Unit): String {
+        waiting?.cancel()
+        val signInId = generateUuidString()
+        // On the caller's scope: a screen left behind takes its wait with it.
+        val waiter = CoroutineScope(currentCoroutineContext()).launch(start = CoroutineStart.UNDISPATCHED) {
+            val finished = flow.signInAgainResults.first { it.signInId == signInId }.signedIn
+            onDone(finished && FilesyncSession.session.signedIn)
+        }
+        waiting = waiter
+        return try {
+            checkNotNull(optIn.signInAgainUrl(signInId)) { "signed out" }
+        } catch (e: Throwable) {
+            waiter.cancel()
+            throw e
+        }
+    }
 
     override suspend fun permission(): FilesyncSharingPermission? = when (val result = check()) {
         PermissionCheckResult.AllGranted -> FilesyncSharingPermission(ownerPage = null)
@@ -66,11 +90,11 @@ class FilesyncSharingSetup(
             appName = filesyncAppRegistration.name,
             // The recipients circle can grant on the drive only what Filesync holds there.
             drives = filesyncAppRegistration.drives,
-            permissions = FilesyncSession.sharingPermissions,
+            permissions = filesyncSharingPermissions,
             returnUrl = ::returnUrl,
             requester = REQUESTER,
         )
-        return PermissionExtensionManager(SecurityContextProvider(httpClient, FilesyncSession.credentials), identity.domainName).getMissingPermissions(config)
+        return PermissionExtensionManager(SecurityContextProvider(httpClient, FilesyncSession.session.credentials), identity.domainName).getMissingPermissions(config)
     }
 
     companion object {
@@ -158,7 +182,7 @@ internal class FilesyncSharingController(
         update { it.copy(turningOn = true, pageFailed = false) }
         pageFollowsPress = true
         // Signed in or out meanwhile, the kept page is the wrong one: the press works out the right one.
-        if (FilesyncSession.signedIn.value) blockedSignIn = null else forgetBlockedOwnerPage()
+        if (FilesyncSession.session.signedIn) blockedSignIn = null else forgetBlockedOwnerPage()
         // Handed out once: a page that opened is no longer one that didn't.
         blockedSignIn?.let { url ->
             blockedSignIn = null
@@ -171,7 +195,7 @@ internal class FilesyncSharingController(
             return FilesyncSharingPage(FilesyncSharingPage.Kind.Permission, build())
         }
         scope.launch {
-            if (FilesyncSession.signedIn.value) {
+            if (FilesyncSession.session.signedIn) {
                 finishTurningOn()
                 return@launch
             }

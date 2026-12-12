@@ -25,16 +25,18 @@ data class AppRegistrationParams(
     val appSlug: String,
     val drives: List<TargetDriveAccessRequest>,
     val circles: List<AppCircleDeclaration>,
+    val permissions: List<AppPermissionType> = emptyList(),
 ) {
     fun url(
         host: String,
         returnUrl: String,
         cancelUrl: String = returnUrl.withQueryParam("status", "canceled"),
-    ): String = "https://$host/owner/appreg?" + listOf(
+    ): String = "https://$host/owner/appreg?" + listOfNotNull(
         "appId" to appId,
         "n" to name,
         "as" to appSlug,
         "d" to TargetDriveAccessRequest.encodeList(drives),
+        permissions.takeIf { it.isNotEmpty() }?.let { "p" to it.joinToString(",") { p -> p.value.toString() } },
         "cd" to "[]",
         "ac" to encodeCircles(),
         "return" to returnUrl,

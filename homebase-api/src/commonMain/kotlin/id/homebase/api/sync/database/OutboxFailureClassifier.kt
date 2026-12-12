@@ -7,6 +7,7 @@ import id.homebase.api.client.drives.files.KeyHeaderTransformRefused
 import id.homebase.api.client.drives.files.ZkKeyMismatchException
 import id.homebase.api.client.drives.upload.StagedPayloadMissingException
 import id.homebase.api.serialization.OutboxDecodeException
+import id.homebase.api.youauth.UnknownApp
 
 /**
  * The single classification point for outbox upload failures: returns a
@@ -34,6 +35,7 @@ internal fun classifyPermanentFailure(e: Throwable): String? {
     if (e is StagedPayloadMissingException) return "staged payload missing: ${e.message}"
     if (e is ZkKeyMismatchException) return e.message
     if (e is KeyHeaderTransformRefused) return e.message
+    if (e is UnknownApp) return e.message
     if (e is ClientException) {
         when (e.errorCode) {
             OdinClientErrorCode.FileNotFound,
