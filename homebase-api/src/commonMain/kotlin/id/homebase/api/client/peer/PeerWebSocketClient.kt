@@ -11,6 +11,8 @@ import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.websockets.ClientDriveNotification
 import id.homebase.api.client.websockets.ClientNotificationPayload
 import id.homebase.api.client.websockets.ClientNotificationType
+import id.homebase.api.client.websockets.ConnectionLoop
+import id.homebase.api.client.websockets.DriveWorkers
 import id.homebase.api.client.websockets.EstablishConnectionRequest
 import id.homebase.api.client.websockets.PING
 import id.homebase.api.client.websockets.InboxItemReceivedNotification
@@ -37,14 +39,11 @@ import kotlin.concurrent.Volatile
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 
 /** Establish envelope for a peer websocket — carries the guest client-auth token alongside the
@@ -79,15 +78,12 @@ class PeerWebSocketClient(
     private val eventBus: EventBus,
     private val databaseManager: DatabaseManager,
 ) {
-    private var reconnectDelayMs = 1_000L
-    private val maxReconnectDelayMs = 30_000L
+    @Volatile
     private var closed = false
 
     private val client = createPlatformHttpClient { install(WebSockets) }
 
-    // Per-drive upsert workers, keyed by drive alias. Lazily created on the first file event.
-    private val wsUpsertWorkers = mutableMapOf<Uuid, DriveWebSocketUpsertWorker>()
-    private val wsUpsertWorkersMutex = Mutex()
+    private val workers = DriveWorkers<DriveWebSocketUpsertWorker> { it.cancel() }
 
     // Peer auth material (refetched on authenticationError / reconnect). null until first connect.
     private var authToken64: String? = null
@@ -96,105 +92,109 @@ class PeerWebSocketClient(
     private val _connectionState = MutableStateFlow<WebSocketState>(WebSocketState.Disconnected)
     val connectionState: StateFlow<WebSocketState> = _connectionState.asStateFlow()
 
-    private var connectionJob: Job? = null
+    @Volatile
     private var session: DefaultClientWebSocketSession? = null
 
     @Volatile private var handshakeDone = false
 
-    private val pingSupervisor = WebSocketPingSupervisor(
-        scope = scope,
-        sendPing = { session?.send(Frame.Text(OdinSystemSerializer.serialize(encryptCommand(PING, peerSharedSecret ?: ByteArray(0))))) },
-        onOnline = { },
-        onOffline = { handleDisconnected() },
+    private val loop = ConnectionLoop(
+        scope, "peer WS[$ownerOdinId]", ::connectOnce,
+        onAttempt = {}, onEnd = {}, onError = {},
+        maxDelayMs = { MAX_RECONNECT_DELAY_MS },
     )
 
-    fun start() {
-        if (connectionJob?.isActive == true) return
-        connectionJob = scope.launch {
-            while (!closed) {
-                try {
-                    connectOnce()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w(throwable = e, tag = TAG) {
-                        "peer WS[$ownerOdinId] connect failed: ${e.message}"
-                    }
-                }
-                if (closed) break
-                Logger.w(tag = TAG) { "peer WS[$ownerOdinId] disconnected, retry in ${reconnectDelayMs}ms" }
-                delay(reconnectDelayMs)
-                reconnectDelayMs = (reconnectDelayMs * 2).coerceAtMost(maxReconnectDelayMs)
-            }
+    private val pingSupervisor = WebSocketPingSupervisor(
+        scope = scope,
+        sendPing = ::ping,
+        onOnline = { },
+        onOffline = {
+            eventBus.emit(BackendEvent.ConnectionOffline)
+            loop.hangUp(answered = true)
+        },
+    )
+
+    fun start() = loop.start()
+
+    // A failed ping is a missing pong, which the supervisor acts on; thrown, it would end the supervisor's job.
+    private suspend fun ping() {
+        val ss = peerSharedSecret ?: return
+        try {
+            session?.send(Frame.Text(OdinSystemSerializer.serialize(encryptCommand(PING, ss))))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e, tag = TAG) { "peer WS[$ownerOdinId] ping failed: ${e.message}" }
         }
     }
 
-    private suspend fun handleDisconnected() {
-        if (closed) return
-        eventBus.emit(BackendEvent.ConnectionOffline)
-        connectionJob?.cancel()
-        start()
-    }
-
-    private suspend fun connectOnce() {
+    // True once the peer answered the handshake.
+    private suspend fun connectOnce(): Boolean {
         // Peer token (cached on the instance; refetched after an authentication error clears it).
         if (authToken64 == null || peerSharedSecret == null) {
             val token = peerNotificationProvider.getPeerToken(ownerOdinId) ?: run {
                 Logger.w(tag = TAG) { "peer WS[$ownerOdinId] preauth failed — no token" }
-                return
+                return false
             }
             authToken64 = token.authenticationToken64.toBase64()
             peerSharedSecret = token.sharedSecret.bytes
         }
-        val token64 = authToken64 ?: return
-        val ss = peerSharedSecret ?: return
+        val token64 = authToken64 ?: return false
+        val ss = peerSharedSecret ?: return false
 
         _connectionState.value = WebSocketState.Connecting
         val wsUrl = "wss://$ownerOdinId$PEER_WS_PATH"
         Logger.i(tag = TAG) { "peer WS[$ownerOdinId] connecting to $wsUrl (drives=${drives.size})" }
 
-        // #1921: bound the attempt up to the 101 — see withWebSocketUpgradeDeadline.
-        withWebSocketUpgradeDeadline { upgraded ->
-            client.webSocket(
-                urlString = wsUrl,
-                request = {
-                    // Guest client-auth token carried in the SUB32 header (JS parity). The exact v2 peer
-                    // WS auth scheme must be confirmed against the server (see plan "Open items").
-                    headers.append("SUB32", token64)
-                },
-            ) {
-                upgraded()
-                session = this
-                _connectionState.value = WebSocketState.Connected
-                handshakeDone = false
-                establishConnectionRequest(ss, token64)
+        handshakeDone = false
+        try {
+            // #1921: bound the attempt up to the 101 — see withWebSocketUpgradeDeadline.
+            withWebSocketUpgradeDeadline { upgraded ->
+                client.webSocket(
+                    urlString = wsUrl,
+                    request = {
+                        // Guest client-auth token carried in the SUB32 header (JS parity). The exact v2 peer
+                        // WS auth scheme must be confirmed against the server (see plan "Open items").
+                        headers.append("SUB32", token64)
+                    },
+                ) {
+                    upgraded()
+                    session = this
+                    _connectionState.value = WebSocketState.Connected
+                    establishConnectionRequest(ss, token64)
 
-                val handshakeTimeoutJob = scope.launch {
-                    delay(10_000L)
-                    if (!handshakeDone) {
-                        Logger.w(tag = TAG) { "peer WS[$ownerOdinId] handshake timeout — closing" }
-                        session?.close()
-                    }
-                }
-
-                try {
-                    for (frame in incoming) {
-                        when (frame) {
-                            is Frame.Text -> handleTextFrame(frame, ss)
-                            is Frame.Close -> break
-                            else -> Unit
+                    val handshakeTimeoutJob = scope.launch {
+                        delay(10_000L)
+                        if (!handshakeDone) {
+                            // Not close(): its Close frame would wait on a dead socket too.
+                            Logger.w(tag = TAG) { "peer WS[$ownerOdinId] handshake timeout — hanging up" }
+                            loop.hangUp(answered = false)
                         }
                     }
-                } finally {
-                    handshakeTimeoutJob.cancel()
-                    session = null
-                    pingSupervisor.stop()
-                    if (_connectionState.value !is WebSocketState.Error) {
-                        _connectionState.value = WebSocketState.Disconnected
+
+                    try {
+                        for (frame in incoming) {
+                            when (frame) {
+                                is Frame.Text -> handleTextFrame(frame, ss)
+                                is Frame.Close -> break
+                                else -> Unit
+                            }
+                        }
+                    } finally {
+                        handshakeTimeoutJob.cancel()
+                        session = null
+                        pingSupervisor.stop()
+                        if (_connectionState.value !is WebSocketState.Error) {
+                            _connectionState.value = WebSocketState.Disconnected
+                        }
                     }
                 }
             }
+        } catch (e: Exception) {
+            // A connection the peer answered that the network then cut is a drop, not a failed attempt: the backoff starts over.
+            if (e is CancellationException || !handshakeDone) throw e
+            Logger.w(e, tag = TAG) { "peer WS[$ownerOdinId] connection dropped: ${e.message}" }
         }
+        return handshakeDone
     }
 
     private suspend fun handleTextFrame(frame: Frame.Text, ss: ByteArray) {
@@ -213,7 +213,6 @@ class PeerWebSocketClient(
             ClientNotificationType.deviceHandshakeSuccess -> {
                 Logger.i(tag = TAG) { "peer WS[$ownerOdinId] handshake success" }
                 handshakeDone = true
-                reconnectDelayMs = 1_000L
                 pingSupervisor.notifySessionReconnected()
                 pingSupervisor.start()
                 eventBus.emit(BackendEvent.ConnectionOnline)
@@ -267,14 +266,14 @@ class PeerWebSocketClient(
     private suspend fun getOrCreateWorker(driveId: Uuid): DriveWebSocketUpsertWorker? {
         if (closed) return null
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
-        return wsUpsertWorkersMutex.withLock {
-            wsUpsertWorkers[driveId] ?: DriveWebSocketUpsertWorker(
+        return workers.of(driveId) {
+            DriveWebSocketUpsertWorker(
                 identityId = identityId,
                 driveId = driveId,
                 databaseManager = databaseManager,
                 eventBus = eventBus,
                 scope = scope,
-            ).also { wsUpsertWorkers[driveId] = it }
+            )
         }
     }
 
@@ -315,18 +314,16 @@ class PeerWebSocketClient(
         Logger.i(tag = TAG) { "peer WS[$ownerOdinId] close()" }
         closed = true
         pingSupervisor.stop()
+        loop.stop()
         session = null
-        connectionJob?.cancel()
-        connectionJob = null
-        val workers = wsUpsertWorkers.values.toList()
-        wsUpsertWorkers.clear()
-        workers.forEach { it.cancel() }
+        workers.close()
         _connectionState.value = WebSocketState.Disconnected
         client.close()
     }
 
     companion object {
         private const val TAG = "PeerWebSocket"
+        private const val MAX_RECONNECT_DELAY_MS = 30_000L
 
         // Direct peer-WS route on the owner's host (V2 backend spec).
         // NOTE: the V2 backend authenticates this socket IN-BAND via the first
