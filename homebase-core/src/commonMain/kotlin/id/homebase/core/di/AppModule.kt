@@ -394,7 +394,7 @@ import id.homebase.core.location.locationAppSession
 import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.location.LocationAppPermissions
 import id.homebase.api.youauth.AppClients
-import id.homebase.api.client.websockets.LocationSocketApp
+import id.homebase.api.client.websockets.SocketApp
 import id.homebase.core.ui.screens.filesync.FilesyncSession
 import id.homebase.core.location.GpsRequestReason
 import id.homebase.core.location.PushLocationCapture
@@ -852,11 +852,19 @@ val appModule = module {
             // background-worker HTTP fallback (Android/iOS). Desktop/Web (false) keep the WS, as they
             // have no push path. Same capability that governs headless cold-wake.
             backgroundSyncViaPush = get<PlatformInfo>().supportsBackgroundWake,
-            // Location rides Chat's socket for what only it can do there, e.g. its circles' enrollments. Not Drive yet: on
-            // the socket its sign-in would change Drive's flow.
+            // Location joins Chat's socket on its own sign-in, with its drive once that's turned on: a drive the app can't
+            // read (an older identity may have none yet) would keep it off the socket. Not Drive yet: on the socket its
+            // sign-in would change Drive's flow.
             addedSocketApps = get<AppClients>().find(LOCATION_APP.slug)
                 .also { if (it == null) Logger.w(tag = "AuthLifecycle") { "Location isn't among the sign-in's apps: the socket carries Chat only" } }
-                .let { location -> { listOfNotNull(location?.let(::LocationSocketApp)) } },
+                .let { location ->
+                    // Read at connect: OptionalDriveActivation needs this coordinator, so it can't be resolved while building it.
+                    val apps: () -> List<SocketApp> = {
+                        val drives = listOfNotNull(locationLabeledDrive.drive.takeIf { get<OptionalDriveActivation>().isActivated(locationLabeledDrive) })
+                        listOfNotNull(location?.let { SocketApp(it, drives) })
+                    }
+                    apps
+                },
             onPostAuthenticated = {
                 // First: a reset below that throws must not leave the server without this device's token.
                 get<NotificationService>().registerCurrentToken()

@@ -1,5 +1,6 @@
 package id.homebase.api.client.websockets
 
+import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.serialization.OdinSystemSerializer
 import kotlinx.coroutines.test.runTest
@@ -37,13 +38,25 @@ class SocketAppsTest {
 
     @Test
     fun addAppTokensGoesOutAsTheServerReadsIt() = runTest {
-        val request = AddAppTokensRequest(listOf(AddedAppOptions(token, sharedSecretProof(Uuid.random(), ByteArray(16)))))
+        val drive = TargetDrive(Uuid.random(), Uuid.random())
+        val request = AddAppTokensRequest(listOf(AddedAppOptions(token, sharedSecretProof(Uuid.random(), ByteArray(16)), listOf(drive))))
 
         val app = Json.parseToJsonElement(OdinSystemSerializer.serialize(request)).jsonObject["apps"]!!.jsonArray.single().jsonObject
 
         assertEquals(token, app["token"]!!.jsonPrimitive.content)
         assertEquals(setOf("iv", "data"), app["sharedSecretProof"]!!.jsonObject.keys)
-        assertFalse("drives" in app, "an added app names no drives: the server's default is none")
+        val sentDrive = app["drives"]!!.jsonArray.single().jsonObject
+        assertEquals(drive.alias.toHexString(), sentDrive["alias"]!!.jsonPrimitive.content.replace("-", ""))
+        assertEquals(drive.type.toHexString(), sentDrive["type"]!!.jsonPrimitive.content.replace("-", ""))
+    }
+
+    // An app whose drive isn't turned on yet: the server takes an empty or absent list as no drives.
+    @Test
+    fun anAppAddedWithNoDrivesNamesNone() = runTest {
+        val app = Json.parseToJsonElement(OdinSystemSerializer.serialize(AddAppTokensRequest(listOf(AddedAppOptions(token, sharedSecretProof(Uuid.random(), ByteArray(16)))))))
+            .jsonObject["apps"]!!.jsonArray.single().jsonObject
+
+        assertEquals(0, app["drives"]?.jsonArray?.size ?: 0)
     }
 
     @Test

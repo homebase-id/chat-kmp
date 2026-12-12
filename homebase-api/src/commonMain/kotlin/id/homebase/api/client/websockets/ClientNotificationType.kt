@@ -30,6 +30,7 @@ enum class ClientNotificationType {
     pendingEnrollmentsAwaiting,
     peerSendResult,
     appTokensAdded,
+    appGrantsChanged,
     unused,
     error,
     authenticationError
