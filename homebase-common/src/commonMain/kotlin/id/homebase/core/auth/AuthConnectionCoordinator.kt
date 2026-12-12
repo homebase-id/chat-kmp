@@ -12,8 +12,9 @@ import id.homebase.api.client.websockets.OdinWebSocketClient
 import id.homebase.api.client.websockets.ChatSocketApp
 import id.homebase.api.client.websockets.SocketApp
 import id.homebase.api.youauth.AppDrives
+import kotlinx.coroutines.CancellationException
+import id.homebase.api.client.FailureKind
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.distinctUntilChanged
 import id.homebase.api.youauth.AppClient
 import id.homebase.api.client.websockets.SocketAppSet
 import id.homebase.api.client.websockets.isWebSocketUpgradeUnauthorized
@@ -234,9 +235,17 @@ class AuthConnectionCoordinator(
             }
         }
         for (app in appDrives.apps.keys) {
-            scope.launch {
-                app.session.credentials.credentialsFlow.map { it?.clientAccessToken }.distinctUntilChanged().drop(1)
-                    .collect { appSignInChanged(app) }
+            scope.launch { app.session.signedInFlow.drop(1).collect { appSignInChanged(app) } }
+        }
+        // A 401 on an app's own token while its drive syncs: the app is checked, and signed out if refused, which moves
+        // the drive back to Chat's grant.
+        scope.launch {
+            eventBus.events.collect { event ->
+                val stopped = event as? BackendEvent.DriveEvent.Stopped ?: return@collect
+                val result = stopped.result as? BackendEvent.DriveResult.Aborted ?: return@collect
+                if (result.reason != FailureKind.SessionExpired) return@collect
+                val owner = appDrives.ownerOf(stopped.driveId) ?: return@collect
+                runCatching { owner.signOutIfRefused() }.onFailure { if (it is CancellationException) throw it }
             }
         }
         scope.launch {
@@ -547,6 +556,8 @@ class AuthConnectionCoordinator(
      *   `driveRegistry.loadDrives()`, which reads the (now-populated) local index.
      */
     private suspend fun connect(extraDrives: List<LabeledDrive>? = null) {
+        // After a background start whose keychain was locked: which drives are an app's depends on its sign-in.
+        appDrives.load()
         Logger.i(tag = "AuthLifecycle") {
             "AuthCC: connect() called (wsClient=${wsClient?.let { "WS[${it.instanceId}]" } ?: "null"}, " +
                 "extraDrives=${extraDrives?.size})"
@@ -950,7 +961,8 @@ class AuthConnectionCoordinator(
                 unmountDrive(driveId, persist = false, denied = true)
             }
             // A drive a 403 took down comes back once its grant does, as from the extend-permissions dialog.
-            for ((driveId, label) in deniedNowGranted(driveSyncManager.deniedDrives.value, granted)) {
+            // Not a drive its own signed-in app was denied: Chat's grant isn't what it syncs on.
+            for ((driveId, label) in deniedNowGranted(driveSyncManager.deniedDrives.value, granted).filterKeys { !it.ownedBySignedInApp() }) {
                 Logger.i(tag = "AuthLifecycle") { "AuthCC: read grant back — mounting $label ($driveId) again" }
                 // Not mountDrive(): the grants were just read, and its own read would outlive this job.
                 if (driveSyncManager.mountDrive(driveId, label, onlyIfDenied = true)) refreshWsSubscription.trigger()
@@ -996,14 +1008,23 @@ class AuthConnectionCoordinator(
 
     // Its drives change sign-in: read again from the start (files the other's keys couldn't open were passed over), a
     // drive denied on the other mounted again, and the socket rebuilt so the drive is on whichever app now holds it.
+    // Also while sync is paused, as when the sign-in again happened in the browser: the cursor is forgotten now, and the
+    // drive read when sync starts.
     private suspend fun appSignInChanged(app: AppClient) {
-        if (!driveSyncManager.isRunning) return
-        for (drive in appDrives.apps[app].orEmpty()) {
-            val denied = driveSyncManager.deniedDrives.value[drive.alias]
-            when {
-                denied != null -> driveSyncManager.mountDrive(drive.alias, denied, onlyIfDenied = true)
-                drive.alias in driveSyncManager.driveStatuses.value -> driveSyncManager.resyncDrive(drive.alias)
+        if (credentialsManager.getActiveCredentials() == null) return
+        try {
+            for (drive in appDrives.apps[app].orEmpty()) {
+                val denied = driveSyncManager.deniedDrives.value[drive.alias]
+                when {
+                    denied != null -> driveSyncManager.mountDrive(drive.alias, denied, onlyIfDenied = true)
+                    drive.alias in driveSyncManager.driveStatuses.value -> driveSyncManager.resyncDrive(drive.alias)
+                }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The listener lives on for the next change.
+            Logger.w(e, tag = "AuthLifecycle") { "AuthCC: ${app.session.app.slug}'s drives weren't moved to its sign-in" }
         }
         refreshWsSubscription.trigger()
     }

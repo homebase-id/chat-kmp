@@ -42,7 +42,7 @@ import kotlin.uuid.Uuid
 class DriveSync internal constructor(
     private val identityId: Uuid,
     private val driveId: Uuid,
-    // Asked each round: which sign-in reads the drive can change.
+    // Asked for each page: which sign-in reads the drive can change.
     private val driveQueryProvider: () -> DriveQueryProvider,
     private val databaseManager: DatabaseManager,
     private val eventBus: EventBus,
