@@ -41,11 +41,7 @@ data class LabeledDrive(
 object AppConfig {
     const val APP_NAME = "Homebase - Chat"
 
-    /**
-     * Chat, by the slug sent as `as` in the YouAuth permission request and by its id. The server no longer derives a slug
-     * from [APP_NAME] when it has to register the app, and "chat" is the slug odin-core's built-in
-     * Chat app already owns (`SystemAppConstants.ChatAppId`), so the slug must stay "chat".
-     */
+    // The slug is odin-core's built-in Chat app's (SystemAppConstants.ChatAppId), so it must stay "chat".
     val APP = HomebaseApp("chat", Uuid.parse("2d781401-3804-4b57-b4aa-d8e4e2ef39f4"))
 
     // The id as the registration and permission requests write it.
