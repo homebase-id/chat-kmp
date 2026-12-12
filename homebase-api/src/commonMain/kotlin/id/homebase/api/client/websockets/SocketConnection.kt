@@ -98,7 +98,7 @@ internal class SocketConnection(
 
     suspend fun ping() = command(PING.command, PING.data)
 
-    suspend fun processInbox(drive: TargetDrive, appId: Uuid? = null) =
+    suspend fun processInbox(drive: TargetDrive, appId: Uuid) =
         send("processInbox", ProcessInboxPayload(targetDrive = drive, batchSize = 100), appId)
 
     // Grants another app's client couldn't mint, for drives whose keys only [appId] (or this socket's own app) holds.

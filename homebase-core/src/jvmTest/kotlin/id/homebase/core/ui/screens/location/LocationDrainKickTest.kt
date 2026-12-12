@@ -33,6 +33,12 @@ class LocationDrainKickTest {
         assertFalse(shouldKickDrain(listOf(HourFlushOutcome.NoRows, HourFlushOutcome.NoRows)))
     }
 
+    // Nothing was queued: the rows wait in the buffer for Location's sign-in.
+    @Test
+    fun anHourWaitingForLocationsSignInDoesNotKick() {
+        assertFalse(shouldKickDrain(listOf(HourFlushOutcome.WaitsForSignIn, HourFlushOutcome.NoRows)))
+    }
+
     @Test
     fun nothingFlushedDoesNotKick() {
         assertFalse(shouldKickDrain(emptyList()))

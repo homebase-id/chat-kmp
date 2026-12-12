@@ -720,6 +720,7 @@ val appModule = module {
             // Resolved on first use: AppDrives' sign-ins come from the auth flow, built after this.
             appQuery = { drive -> appDrives.value.appOf(drive)?.query },
             appSignedIn = { drive -> appDrives.value.appOf(drive)?.session?.signedIn != false },
+            loadAppSignIns = { appDrives.value.load() },
         )
     }
 
@@ -728,7 +729,6 @@ val appModule = module {
     single { OptionalDriveActivation(get(), get()) }
 
     single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
-    // Not Drive's yet: its sign-in on the socket would change Drive's flow.
     single { get<AppClients>().drives }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook
