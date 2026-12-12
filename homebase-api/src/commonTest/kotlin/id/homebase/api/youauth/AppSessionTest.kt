@@ -59,6 +59,15 @@ class AppSessionTest {
         assertNull(session.credentials.getActiveCredentials())
     }
 
+    @Test
+    fun aProbeTheServerAnswersKeepsTheSignIn() = runTest {
+        val session = AppSession(HomebaseApp("filesync", Uuid.random()))
+        session.show(held)
+
+        assertFalse(session.signOutIfRefused { })
+        assertTrue(session.signedIn)
+    }
+
     // As when a sign-in again replaced the token while the probe on the old one was out.
     @Test
     fun aProbeRefusingAReplacedTokenKeepsTheNewSignIn() = runTest {

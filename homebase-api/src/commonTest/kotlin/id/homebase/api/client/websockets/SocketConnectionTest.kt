@@ -301,6 +301,8 @@ class SocketConnectionTest {
     fun anAddedAppsSignInIsntChecked() = runTest {
         authStatus = HttpStatusCode.Unauthorized
         withAppsAdded(AddedAppResult(locationSession.app.id))
+        // A check, had one started, answers in real time.
+        settleUntil { authChecks > 0 }
 
         assertEquals(0, authChecks)
         assertTrue(locationSession.signedIn)

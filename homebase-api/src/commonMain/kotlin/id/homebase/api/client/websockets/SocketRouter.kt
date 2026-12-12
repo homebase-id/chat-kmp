@@ -168,8 +168,11 @@ internal class SocketRouter(
     // Only an added app taken off is acted on: odin-core removes one when its token's context can't be built, so its
     // sign-in is checked. Other grant changes have no reader yet.
     private fun grantsChanged(connection: SocketConnection, notification: ClientNotificationPayload) {
-        val app = notification.appIds.orEmpty().singleOrNull()?.let(byId::get) ?: return
-        if (OdinSystemSerializer.deserialize<AppGrantsChanged>(notification.data).removed) connection.launch { app.refused() }
+        if (!OdinSystemSerializer.deserialize<AppGrantsChanged>(notification.data).removed) return
+        val named = notification.appIds.orEmpty().singleOrNull() ?: opener.id
+        val app = byId[named]
+        // The opener's is the server's last word before it closes the socket.
+        if (app == null) Logger.w(tag = "WebSocket") { "$label the server took app $named off the socket" } else connection.launch { app.refused() }
     }
 
     // One handler's failure mustn't keep the frame from the others.
