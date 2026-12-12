@@ -156,12 +156,8 @@ internal class SocketRouter(
             if (ids.isEmpty() || opener.id in ids) add(opener)
             ids.filter { it != opener.id }.forEach { add(other(it)) }
         }
-        var consumed = false
-        for (app in apps) {
-            consumed = handTo("app ${app.id}", notification) { app.addressed(connection, notification) } || consumed
-            // One app's processInbox moves the drive's whole inbox.
-            if (consumed && notification.notificationType == ClientNotificationType.inboxItemReceived) break
-        }
+        // map, not any: every app named gets the frame.
+        val consumed = apps.map { app -> handTo("app ${app.id}", notification) { app.addressed(connection, notification) } }.any { it }
         if (!consumed) Logger.i(tag = "WebSocket") { "$label no consumer for ${notification.notificationType} addressed to ${ids.ifEmpty { listOf(opener.id) }}" }
     }
 
