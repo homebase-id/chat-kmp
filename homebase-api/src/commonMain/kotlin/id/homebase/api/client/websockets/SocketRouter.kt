@@ -5,6 +5,7 @@ import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.SharedSecretEncryptedPayload
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.crypto.uuidOfDotNetBytes
+import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.youauth.AppSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -71,7 +72,7 @@ internal class SocketRouter(
     private fun other(id: Uuid) = byId[id] ?: SocketApp(id)
 
     // One connection's adds: the tokens of its last, not sent again until a sign-in changes or the server refuses one.
-    private class Adds(val connection: SocketConnection) {
+    private class Adds(val connection: SocketConnection, val socketToken: String) {
         @Volatile
         var lastSent: List<String>? = null
 
@@ -86,13 +87,20 @@ internal class SocketRouter(
     /** On the server's handshake answer, off the ordered dispatch, since reading the sign-ins may wait on storage. */
     fun handshaken(connection: SocketConnection, answer: ClientNotificationPayload, socketToken: String) {
         if (!answer.addsAppTokens || signingIn.isEmpty() || current?.connection === connection) return
-        val adds = Adds(connection).also { current = it }
+        val adds = Adds(connection, socketToken).also { current = it }
         connection.launch {
-            combine(signingIn.map { (_, session) -> session.credentials.credentialsFlow }) { }.collect { add(adds, socketToken) }
+            combine(signingIn.map { (_, session) -> session.credentials.credentialsFlow }) { }.collect { add(adds) }
         }
     }
 
-    private suspend fun add(adds: Adds, socketToken: String) {
+    // Once per server answer that asks for it, never on a timer.
+    private fun addAgain(connection: SocketConnection) {
+        val adds = current?.takeIf { it.connection === connection } ?: return
+        adds.lastSent = null
+        connection.launch { add(adds) }
+    }
+
+    private suspend fun add(adds: Adds) {
         val (signedIn, options) = try {
             // The server's cap, with the socket's own app making 16.
             val signedIn = signingIn.mapNotNull { (app, session) -> signedIn(session)?.let { app to it } }.take(MAX_APPS_PER_ADD)
@@ -102,7 +110,7 @@ internal class SocketRouter(
                 if (tokens.isEmpty()) adds.lastSent = null
                 return
             }
-            val socketTokenId = clientAuthenticationTokenId(socketToken)
+            val socketTokenId = clientAuthenticationTokenId(adds.socketToken)
             signedIn to signedIn.map { (app, signIn) ->
                 AddedAppOptions(signIn.clientAccessToken, sharedSecretProof(socketTokenId, signIn.sharedSecret.unsafeBytes), app.drives)
             }
@@ -128,8 +136,15 @@ internal class SocketRouter(
         results.withIndex().filter { it.value.appId == null }.forEach { (i, _) ->
             adds?.lastApps?.getOrNull(i)?.let { app -> connection.launch { app.refused() } }
         }
+        // The server refuses an app whole for one drive it can't read: added again without its drives, once, as they only go.
+        val withoutDrives = refused.mapNotNull { it.appId?.let(byId::get) }.filter { it.drives.isNotEmpty() }
+        withoutDrives.forEach { app ->
+            Logger.w(tag = "WebSocket") { "$label app ${app.id} added again without its drives ${app.drives.map { it.alias }}" }
+            app.drives.forEach { app.refuse(it.alias) }
+        }
         // A refused app is tried again with its next sign-in, even the same one.
         if (refused.isNotEmpty()) adds?.lastSent = null
+        if (withoutDrives.isNotEmpty()) addAgain(connection)
         Logger.i(tag = "WebSocket") { "$label added ${added.size} of ${results.size} app(s) to the socket" }
         added.forEach { other(it.appId!!).catchUp(connection) }
     }
@@ -146,6 +161,7 @@ internal class SocketRouter(
 
     // A signed-out app stays on the socket until it reconnects: the server has no command to take one off.
     suspend fun route(connection: SocketConnection, notification: ClientNotificationPayload) {
+        if (notification.notificationType == ClientNotificationType.appGrantsChanged && takenOff(connection, notification)) return
         for (handler in socketHandlers) {
             if (handTo(handler.name, notification) { handler.handle(connection, notification) }) return
         }
@@ -161,6 +177,14 @@ internal class SocketRouter(
             if (consumed && notification.notificationType == ClientNotificationType.inboxItemReceived) break
         }
         if (!consumed) Logger.i(tag = "WebSocket") { "$label no consumer for ${notification.notificationType} addressed to ${ids.ifEmpty { listOf(opener.id) }}" }
+    }
+
+    // An added app the server took off: signed out if its token is refused, else added again.
+    private fun takenOff(connection: SocketConnection, notification: ClientNotificationPayload): Boolean {
+        val app = notification.appIds.orEmpty().singleOrNull()?.let(byId::get) ?: return false
+        if (!OdinSystemSerializer.deserialize<AppGrantsChanged>(notification.data).removed) return false
+        connection.launch { if (!app.refused()) addAgain(connection) }
+        return true
     }
 
     // One handler's failure mustn't keep the frame from the others.

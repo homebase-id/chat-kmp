@@ -23,7 +23,6 @@ class AppClient(
     val query = DriveQueryProvider(httpClient, session.credentials, driveKeys)
     val temporal = TemporalDriveReadProvider(httpClient, session.credentials, query, files)
 
-    /** [AppSession.signOutIfRefused], checked by reading the app's own grants. */
     suspend fun signOutIfRefused(): Boolean = session.signOutIfRefused { grant.readSecurityContext() }
 
     /** What [config] asks that this app's own registration lacks, read on its own token. */

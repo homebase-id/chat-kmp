@@ -20,7 +20,6 @@ open class SocketApp internal constructor(
     private val client: AppClient? = null,
     private val allDrives: List<TargetDrive> = emptyList(),
 ) {
-    /** An app added by its own sign-in, hearing [drives]. */
     constructor(client: AppClient, drives: List<TargetDrive>) : this(client.session.app.id, client, drives)
 
     internal val session: AppSession? get() = client?.session
@@ -57,23 +56,21 @@ open class SocketApp internal constructor(
                 connection.processInbox(OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(notification.data).targetDrive, id)
             ClientNotificationType.authenticationError ->
                 Logger.w(tag = "WebSocket") { "App $id lost access: ${notification.data.take(300)}" }
-            // Off the dispatch: checking the sign-in is a request.
-            ClientNotificationType.appGrantsChanged ->
-                if (client != null && OdinSystemSerializer.deserialize<AppGrantsChanged>(notification.data).removed) connection.launch { refused() }
             else -> return false
         }
         return true
     }
 
-    /** The server took this app off the socket, or wouldn't add it: its sign-in is checked, and dropped if refused. */
-    internal suspend fun refused() {
-        try {
-            if (client?.signOutIfRefused() == true) Logger.w(tag = "WebSocket") { "App $id's sign-in was refused: signed out until it signs in again" }
+    /** The server took this app off the socket, or wouldn't add it: its sign-in is checked, and dropped if refused. Whether it was. */
+    internal suspend fun refused(): Boolean {
+        if (client == null || !client.session.signedIn) return false
+        return try {
+            client.signOutIfRefused().also { if (it) Logger.w(tag = "WebSocket") { "App $id's sign-in was refused: signed out until it signs in again" } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // Not a refusal: the next connection's add asks again.
             Logger.w(tag = "WebSocket") { "App $id's sign-in couldn't be checked: kept (${e.message})" }
+            false
         }
     }
 

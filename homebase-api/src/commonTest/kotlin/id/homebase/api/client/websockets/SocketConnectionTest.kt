@@ -317,6 +317,27 @@ class SocketConnectionTest {
     }
 
     @Test
+    fun anAppTakenOffWhoseSignInStillHoldsIsAddedAgain() = runTest {
+        val c = withAppsAdded(AddedAppResult(locationSession.app.id))
+        apps.route(c, ClientNotificationPayload(ClientNotificationType.appGrantsChanged, data = """{"removed":true}""", appIds = listOf(locationSession.app.id)))
+        settleUntilSent("addAppTokens")
+
+        assertTrue(locationSession.signedIn)
+        assertEquals(listOf(locationToken), addedTokens())
+    }
+
+    @Test
+    fun anAppRefusedForItsDriveIsAddedAgainWithoutIt() = runTest {
+        withAppsAdded(AddedAppResult(locationSession.app.id, "Unauthorized to read drive"))
+        settleUntilSent("addAppTokens")
+        settle()
+
+        val again = sent.filter { it.command == "addAppTokens" }.map { OdinSystemSerializer.deserialize<AddAppTokensRequest>(it.data).apps.single() }
+        assertEquals(listOf(emptyList()), again.map { it.drives }, "once, without the drive")
+        assertEquals(setOf(locationDrive.alias), location.excludedDriveIds)
+    }
+
+    @Test
     fun aNewConnectionAddsTheSameSignInAgain() = runTest {
         withAppsAdded(AddedAppResult(Uuid.random())).close()
         connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
