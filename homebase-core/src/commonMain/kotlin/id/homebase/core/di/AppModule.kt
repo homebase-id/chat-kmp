@@ -394,7 +394,7 @@ import id.homebase.core.location.locationAppSession
 import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.location.LocationAppPermissions
 import id.homebase.api.youauth.AppClients
-import id.homebase.api.client.websockets.SocketApp
+import id.homebase.api.youauth.AppDrives
 import id.homebase.core.ui.screens.filesync.FilesyncSession
 import id.homebase.core.location.GpsRequestReason
 import id.homebase.core.location.PushLocationCapture
@@ -592,6 +592,7 @@ val appModule = module {
             uploadService = get(),
             fileOperationsProvider = get(),
             driveFileProvider = get(),
+            appDrives = get(),
             databaseManager = get(),
             credentialsManager = get(),
             eventBus = get(),
@@ -713,6 +714,8 @@ val appModule = module {
                 momentsLabeledDrive.drive.alias,
                 photosLabeledDrive.drive.alias,
             ),
+            // Resolved when asked: AppDrives' sign-ins come from the auth flow, built after this.
+            appQuery = { drive -> get<AppDrives>().ownerOf(drive)?.query },
         )
     }
 
@@ -721,6 +724,11 @@ val appModule = module {
     single { OptionalDriveActivation(get(), get()) }
 
     single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
+    single {
+        val location = get<AppClients>().find(LOCATION_APP.slug)
+        if (location == null) Logger.w(tag = "AuthLifecycle") { "Location isn't among the sign-in's apps: its drive stays on Chat's grant" }
+        AppDrives(listOfNotNull(location?.let { locationLabeledDrive.drive to it }).toMap())
+    }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook
     // needs platform singletons (Coil ImageLoader, FileOperationsProvider) that
@@ -852,19 +860,8 @@ val appModule = module {
             // background-worker HTTP fallback (Android/iOS). Desktop/Web (false) keep the WS, as they
             // have no push path. Same capability that governs headless cold-wake.
             backgroundSyncViaPush = get<PlatformInfo>().supportsBackgroundWake,
-            // Location joins Chat's socket on its own sign-in, with its drive once that's turned on: a drive the app can't
-            // read (an older identity may have none yet) would keep it off the socket. Not Drive yet: on the socket its
-            // sign-in would change Drive's flow.
-            addedSocketApps = get<AppClients>().find(LOCATION_APP.slug)
-                .also { if (it == null) Logger.w(tag = "AuthLifecycle") { "Location isn't among the sign-in's apps: the socket carries Chat only" } }
-                .let { location ->
-                    // Read at connect: OptionalDriveActivation needs this coordinator, so it can't be resolved while building it.
-                    val apps: () -> List<SocketApp> = {
-                        val drives = listOfNotNull(locationLabeledDrive.drive.takeIf { get<OptionalDriveActivation>().isActivated(locationLabeledDrive) })
-                        listOfNotNull(location?.let { SocketApp(it, drives) })
-                    }
-                    apps
-                },
+            // Not Drive yet: on the socket its sign-in would change Drive's flow.
+            appDrives = get(),
             onPostAuthenticated = {
                 // First: a reset below that throws must not leave the server without this device's token.
                 get<NotificationService>().registerCurrentToken()

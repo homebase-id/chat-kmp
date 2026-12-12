@@ -11,6 +11,7 @@ import id.homebase.api.client.peer.PeerWebSocketManager
 import id.homebase.api.client.websockets.OdinWebSocketClient
 import id.homebase.api.client.websockets.ChatSocketApp
 import id.homebase.api.client.websockets.SocketApp
+import id.homebase.api.youauth.AppDrives
 import id.homebase.api.client.websockets.SocketAppSet
 import id.homebase.api.client.websockets.isWebSocketUpgradeUnauthorized
 import id.homebase.api.common.OdinId
@@ -77,8 +78,8 @@ class AuthConnectionCoordinator(
      * the WS (fail safe for a platform that forgets to wire this).
      */
     private val backgroundSyncViaPush: Boolean = false,
-    // Other apps the notify socket carries too, new for each socket.
-    private val addedSocketApps: () -> List<SocketApp> = { emptyList() },
+    // Each signed-in app's drives go on its own sign-in: its sync, its grants and its place on the socket.
+    private val appDrives: AppDrives = AppDrives(),
     /**
      * Initial value of [headless]. True only on platforms that can cold-wake the
      * process in the background (see [PlatformInfo.supportsBackgroundWake]); those
@@ -561,10 +562,13 @@ class AuthConnectionCoordinator(
             // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
             opener = ChatSocketApp(
                 AppConfig.APP,
-                (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null }).map { it.drive },
+                (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null && !it.drive.alias.ownedBySignedInApp() }).map { it.drive },
                 eventBus,
             ),
-            added = addedSocketApps(),
+            // Every app the sign-in brought, with those of its drives this device has turned on.
+            added = appDrives.apps.map { (app, drives) ->
+                SocketApp(app, drives.filter { it.alias in driveSyncManager.driveStatuses.value })
+            },
             credentialsManager = credentialsManager,
             driveSyncManager = driveSyncManager,
             eventBus = eventBus,
@@ -928,7 +932,7 @@ class AuthConnectionCoordinator(
             val granted = grantedDriveIds ?: return@launch // grants unknown → prune nothing
             val mandatory = mandatorySyncDrives.mapTo(HashSet()) { it.drive.alias }
             val active = driveSyncManager.driveStatuses.value.keys
-            val toPrune = drivesToPrune(active, mandatory, granted)
+            val toPrune = drivesToPrune(active, mandatory, granted).filterNot { it.ownedBySignedInApp() }
             for (driveId in toPrune) {
                 Logger.w(tag = "AuthLifecycle") {
                     "AuthCC: read grant revoked — pruning drive $driveId from the live session"
@@ -983,10 +987,13 @@ class AuthConnectionCoordinator(
      * grant set is unknown. Applied to optional/registry drives only — mandatory drives are always
      * required and are never filtered here.
      */
+    private fun Uuid.ownedBySignedInApp() = appDrives.ownerOf(this) != null
+
+    // A drive whose app is signed in is that app's grant, not Chat's.
     private fun List<LabeledDrive>.retainGrantedDrives(): List<LabeledDrive> {
         val granted = grantedDriveIds ?: return this
         return filter { ld ->
-            val ok = normalizeDriveId(ld.drive.alias.toString()) in granted
+            val ok = ld.drive.alias.ownedBySignedInApp() || normalizeDriveId(ld.drive.alias.toString()) in granted
             if (!ok) {
                 Logger.w(tag = "AuthLifecycle") {
                     "AuthCC: skipping drive '${ld.label}' (${ld.drive.alias}) — app token has no read " +

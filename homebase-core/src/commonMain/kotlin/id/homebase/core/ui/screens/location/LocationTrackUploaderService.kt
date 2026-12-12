@@ -1,4 +1,5 @@
 package id.homebase.core.ui.screens.location
+import id.homebase.api.youauth.AppDrives
 import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.api.device.deviceDisplayName
 import id.homebase.api.device.devicePlatform
@@ -72,6 +73,7 @@ class LocationTrackUploaderService(
     private val uploadService: UploadService,
     private val fileOperationsProvider: FileOperationsProvider,
     private val driveFileProvider: DriveFileProvider,
+    private val appDrives: AppDrives,
     private val databaseManager: DatabaseManager,
     private val credentialsManager: CredentialsManager,
     private val eventBus: EventBus,
@@ -359,7 +361,7 @@ class LocationTrackUploaderService(
                 .firstOrNull()
         }.getOrNull()
         if (local != null) return local
-        return runCatching { driveFileProvider.getFileHeaderByUid(driveId, uid) }
+        return runCatching { (appDrives.ownerOf(driveId)?.files ?: driveFileProvider).getFileHeaderByUid(driveId, uid) }
             .onFailure {
                 // Offline probe failure: treat as miss. If the file does exist
                 // server-side the create fails permanently and the rows are

@@ -1,5 +1,6 @@
 package id.homebase.api.youauth
 
+import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.query.DriveQueryProvider
@@ -8,6 +9,7 @@ import id.homebase.api.client.peer.temporal.TemporalDriveReadProvider
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.common.OdinId
 import io.ktor.client.HttpClient
+import kotlin.uuid.Uuid
 
 /** A mini-app's own clients: what it sends and reads goes with its own token and its own drive keys. */
 class AppClient(
@@ -44,3 +46,16 @@ class AppClients(apps: Map<String, AppClient> = emptyMap()) {
 
 /** Work for an app this version's sign-in doesn't name: no sign-in here can ever send it. */
 class UnknownApp(clientId: String) : IllegalStateException("$clientId isn't one of the apps this sign-in names")
+
+/**
+ * The drives each app owns. While an app is signed in, its drives sync, are read and are heard on its own sign-in; while
+ * it isn't (an identity whose owner console hasn't registered the app yet), they stay on Chat's grant.
+ */
+class AppDrives(owners: Map<TargetDrive, AppClient> = emptyMap()) {
+    private val byAlias = owners.mapKeys { it.key.alias }
+
+    fun ownerOf(drive: Uuid): AppClient? = byAlias[drive]?.takeIf { it.session.signedIn }
+
+    /** Each app with the drives it owns. */
+    val apps: Map<AppClient, List<TargetDrive>> = owners.entries.groupBy({ it.value }, { it.key })
+}

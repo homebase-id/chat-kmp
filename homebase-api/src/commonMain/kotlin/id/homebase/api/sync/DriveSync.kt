@@ -42,7 +42,8 @@ import kotlin.uuid.Uuid
 class DriveSync internal constructor(
     private val identityId: Uuid,
     private val driveId: Uuid,
-    private val driveQueryProvider: DriveQueryProvider, // TODO: <- can we get rid of this?
+    // Asked each round: the drive's own app while it's signed in, else Chat's.
+    private val driveQueryProvider: () -> DriveQueryProvider,
     private val databaseManager: DatabaseManager,
     private val eventBus: EventBus,
     scope: CoroutineScope? = null,
@@ -326,7 +327,7 @@ class DriveSync internal constructor(
                 try {
                     if (!fromPrefetch) killroy.value = false // Atomic
                     queryBatchResponse = pendingPrefetch
-                        ?: driveQueryProvider.queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
+                        ?: driveQueryProvider().queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
                     pendingPrefetch = null
 
                     if (queryBatchResponse.cursorState != null)
@@ -466,7 +467,7 @@ class DriveSync internal constructor(
 
                 val response = try {
                     killroy.value = false // Atomic
-                    driveQueryProvider.queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
+                    driveQueryProvider().queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

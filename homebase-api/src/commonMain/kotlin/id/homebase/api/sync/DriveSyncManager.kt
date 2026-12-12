@@ -56,6 +56,8 @@ class DriveSyncManager(
     // [mandatoryDrives], assembled in AppModule; this layer stays drive-agnostic.
     private val collectionHead: List<Uuid> = emptyList(),
     private val collectionTail: List<Uuid> = emptyList(),
+    // A drive's own app, while it's signed in: its sync goes on that app's sign-in, apart from Chat's collection.
+    private val appQuery: (Uuid) -> DriveQueryProvider? = { null },
 ) {
     // Immutable map reference — always replaced, never mutated in-place, preventing CME.
     // All writes are serialized via driveSyncsMutex, which provides the happens-before
@@ -259,7 +261,7 @@ class DriveSyncManager(
 
         val rounds = mutableListOf<BatchedDrive>()
         for ((driveId, sync) in ordered) {
-            if (sync.isRemote) {
+            if (sync.isRemote || appQuery(driveId) != null) {
                 sync.sync()
                 continue
             }
@@ -493,7 +495,7 @@ class DriveSyncManager(
                 DriveSync(
                     identityId = identityId,
                     driveId = driveId,
-                    driveQueryProvider = driveQueryProvider,
+                    driveQueryProvider = { appQuery(driveId) ?: driveQueryProvider },
                     databaseManager = databaseManager,
                     eventBus = eventBus,
                     scope = scope,
