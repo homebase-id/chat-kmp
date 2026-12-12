@@ -59,6 +59,8 @@ class DriveSyncManager(
     // A drive's own app: its sync goes on that app's sign-in, apart from Chat's collection, and waits while it's signed out.
     private val appQuery: (Uuid) -> DriveQueryProvider? = { null },
     private val appSignedIn: (Uuid) -> Boolean = { true },
+    // Loads the apps' sign-ins a start with a locked keychain couldn't read, as a background sync may follow one.
+    private val loadAppSignIns: suspend () -> Unit = {},
 ) {
     // Immutable map reference — always replaced, never mutated in-place, preventing CME.
     // All writes are serialized via driveSyncsMutex, which provides the happens-before
@@ -249,6 +251,7 @@ class DriveSyncManager(
             }
             return
         }
+        loadAppSignIns()
         val snapshot = driveSyncsMutex.withLock { driveSyncs.toList() }
 
         // Fold the own-host drives' page-1 pulls into ONE query-batch-collection call (#1102).

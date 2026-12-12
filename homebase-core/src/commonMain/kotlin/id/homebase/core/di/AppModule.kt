@@ -718,6 +718,7 @@ val appModule = module {
             // Resolved on first use: AppDrives' sign-ins come from the auth flow, built after this.
             appQuery = { drive -> appDrives.value.appOf(drive)?.query },
             appSignedIn = { drive -> appDrives.value.appOf(drive)?.session?.signedIn != false },
+            loadAppSignIns = { appDrives.value.load() },
         )
     }
 

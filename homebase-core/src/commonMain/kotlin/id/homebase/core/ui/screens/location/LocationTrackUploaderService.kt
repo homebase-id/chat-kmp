@@ -283,6 +283,8 @@ class LocationTrackUploaderService(
     private suspend fun flushHour(hourStartMs: Long): HourFlushOutcome {
         val points = buffer.selectByTimeRange(hourStartMs, hourStartMs + HOUR_MS)
         if (points.isEmpty()) return HourFlushOutcome.NoRows
+        // Without Location's sign-in the hour's file can't be looked up, and taking it for missing would create it twice.
+        if (!appReady()) return HourFlushOutcome.WaitsForSignIn
 
         val uid = locationHourFileUid(deviceId.value, hourStartMs)
         val (headerJson, stored) = LocationTrackCodec.encodeHeader(deviceId.value, hourStartMs, points)
@@ -352,6 +354,9 @@ class LocationTrackUploaderService(
         return fromFiles + unflushed.toInt()
     }
 
+    // Loads a sign-in a start with a locked keychain couldn't read yet.
+    private suspend fun appReady(): Boolean = appDrives.appOf(driveId)?.session?.ready() != false
+
     /** Local index first; on miss one HTTP probe (fresh login mid-hour, before sync). */
     private suspend fun findExistingFile(uid: Uuid): HomebaseFile? {
         val creds = credentialsManager.getActiveCredentials() ?: return null
@@ -361,9 +366,7 @@ class LocationTrackUploaderService(
                 .firstOrNull()
         }.getOrNull()
         if (local != null) return local
-        // A start whose keychain was locked may not have loaded the app's sign-in yet.
-        val app = appDrives.appOf(driveId)?.also { it.session.ready() }
-        return runCatching { (app?.files ?: driveFileProvider).getFileHeaderByUid(driveId, uid) }
+        return runCatching { (appDrives.appOf(driveId)?.files ?: driveFileProvider).getFileHeaderByUid(driveId, uid) }
             .onFailure {
                 // Offline probe failure: treat as miss. If the file does exist
                 // server-side the create fails permanently and the rows are
@@ -379,7 +382,7 @@ class LocationTrackUploaderService(
      * list. Auto-only naming v1 — created, never updated.
      */
     private suspend fun ensureDeviceProfile() {
-        if (deviceProfileEnsured) return
+        if (deviceProfileEnsured || !appReady()) return
         val uid = locationDeviceFileUid(deviceId.value)
         if (findExistingFile(uid) != null) {
             deviceProfileEnsured = true
@@ -637,6 +640,9 @@ internal enum class HourFlushOutcome {
 
     /** No rows for the hour (raced away between the hour scan and the flush). */
     NoRows,
+
+    /** Location is signed out: rows stay buffered until it signs in again. */
+    WaitsForSignIn,
 }
 
 /**

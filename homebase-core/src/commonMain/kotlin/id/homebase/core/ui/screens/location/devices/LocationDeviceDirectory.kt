@@ -1,6 +1,7 @@
 package id.homebase.core.ui.screens.location.devices
 
 import id.homebase.api.youauth.AppDrives
+import id.homebase.api.youauth.AppNotSignedIn
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileSystemType
@@ -171,6 +172,8 @@ class LocationDeviceDirectory(
      */
     suspend fun deleteDayTraces(dayStartMs: Long, dayEndMs: Long) {
         val creds = credentialsManager.getActiveCredentials() ?: return
+        // Not the day's buffer either: a delete that can't reach the server deletes nothing.
+        appDrives.appOf(driveId)?.session?.let { if (!it.ready()) throw AppNotSignedIn(it.app.slug) }
         val identityId = creds.getIdentityId()
         val result = QueryBatch(identityId).queryBatchAsync(
             dbm = databaseManager,
@@ -189,7 +192,7 @@ class LocationDeviceDirectory(
             val hour = file.fileMetadata.appData.content?.let { LocationTrackCodec.decodeHeader(it) } ?: continue
             if (hour.points.none { it.t in dayStartMs until dayEndMs }) continue
             // Personal labeled drive — no peer recipients.
-            val deleted = runCatching { (appDrives.appOf(driveId)?.also { it.session.ready() }?.files ?: driveFileProvider).softDeleteFile(driveId, file.fileId, recipients = null) }
+            val deleted = runCatching { (appDrives.appOf(driveId)?.files ?: driveFileProvider).softDeleteFile(driveId, file.fileId, recipients = null) }
                 .onFailure { logger.w(it) { "softDelete hour file ${file.fileId} failed" } }
                 .isSuccess
             if (deleted) databaseManager.driveMainIndex.deleteBy(identityId, driveId, file.fileId)

@@ -14,7 +14,7 @@ import id.homebase.api.client.websockets.SocketApp
 import id.homebase.api.youauth.AppDrives
 import kotlinx.coroutines.CancellationException
 import id.homebase.api.client.FailureKind
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.dropWhile
 import id.homebase.api.youauth.AppClient
 import id.homebase.api.client.websockets.SocketAppSet
 import id.homebase.api.client.websockets.isWebSocketUpgradeUnauthorized
@@ -235,8 +235,10 @@ class AuthConnectionCoordinator(
             }
         }
         for (app in appDrives.apps.keys) {
+            // Against the sign-in as it is now, so one landing before the collector starts is still heard.
+            val atStart = app.session.signIn.value
             scope.launch {
-                app.session.signIn.drop(1).collect { token -> if (token != null) appSignedIn(app) }
+                app.session.signIn.dropWhile { it == atStart }.collect { token -> if (token != null) appSignedIn(app) }
             }
         }
         // A 401 on an app's own token while its drive syncs: signed out if refused, and its screen asks to sign in again.
@@ -249,7 +251,8 @@ class AuthConnectionCoordinator(
                 // Off the collector: the check is a request, and later events mustn't wait on it.
                 scope.launch {
                     try {
-                        owner.signOutIfRefused()
+                        // A token still taken: the 401 was a blip, and the drive's sync runs again.
+                        if (!owner.signOutIfRefused()) driveSyncManager.syncDrive(stopped.driveId)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
