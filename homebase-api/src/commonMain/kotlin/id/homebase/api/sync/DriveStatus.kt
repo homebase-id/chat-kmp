@@ -15,7 +15,7 @@ data class DriveStatus(
      * single offline owner can never make the whole app read "sync failed" (see DriveSyncManager).
      */
     val ownerOdinId: OdinId? = null,
-    // Another app's: its screen, not the whole app, shows how its sync is doing.
+    // Shown on its app's screen, not app-wide.
     val ownedByApp: Boolean = false,
 ) {
     /** True when this drive is hosted on a peer (owner-hosted), false for own drives. */

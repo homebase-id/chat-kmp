@@ -44,7 +44,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -104,10 +104,6 @@ class LocationTrackUploaderService(
     private val logger = Logger.withTag(TAG)
     private val driveId = locationLabeledDrive.drive.alias
 
-    init {
-        // Points buffered while Location was signed out go up as it signs in again, not at the next fix.
-        appDrives.appOf(driveId)?.session?.signIn?.let { signIn -> scope.launch { signIn.drop(1).filterNotNull().collect { flush() } } }
-    }
     private val buffer get() = databaseManager.locationPoint
 
     private val flushMutex = Mutex()
@@ -125,13 +121,22 @@ class LocationTrackUploaderService(
     private val _pendingCount = MutableStateFlow(0L)
     val pendingCount: StateFlow<Long> = _pendingCount.asStateFlow()
 
+    init {
+        // Points buffered while Location was signed out go up as it signs in again, not at the next fix.
+        appDrives.appOf(driveId)?.session?.signIn?.let { signIn ->
+            val atStart = signIn.value
+            scope.launch { signIn.dropWhile { it == atStart }.filterNotNull().collect { flushIfDue() } }
+        }
+    }
+
     /**
      * Begin observing outbox completions and run the retention sweep. Called
      * from `onPostAuthenticated` (after reset()); safe to call repeatedly.
      */
     fun start() {
         scope.launch {
-            buffer.deleteOlderThan(nowMs() - RETENTION_MS)
+            // Not while Location waits for its sign-in: what's past retention was never uploaded.
+            if (appReady()) buffer.deleteOlderThan(nowMs() - RETENTION_MS)
             refreshPendingCount()
         }
         // Once the drive mounts, which on an iOS cold wake comes after this start.

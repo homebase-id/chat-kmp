@@ -25,7 +25,6 @@ internal class DriveEvents(
     private val eventBus: EventBus,
     private val databaseManager: DatabaseManager,
     private val scope: CoroutineScope,
-    // Another app's drive is opened with that app's keys.
     private val keysOf: (Uuid) -> DriveKeys? = { null },
 ) {
     @Volatile

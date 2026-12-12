@@ -49,7 +49,7 @@ class AppClients(apps: Map<String, AppClient> = emptyMap()) {
 /** Work for an app this version's sign-in doesn't name: no sign-in here can ever send it. */
 class UnknownApp(clientId: String) : IllegalStateException("$clientId isn't one of the apps this sign-in names")
 
-/** The drives each app owns: they sync, take their uploads and are heard on that app's sign-in only, as an app missing has no drives. */
+/** The drives each app owns, synced, uploaded to and heard on that app's sign-in only. */
 class AppDrives(owners: List<Pair<TargetDrive, AppClient>> = emptyList()) {
     init {
         require(owners.map { it.first.alias }.toSet().size == owners.size) { "a drive has one owning app" }

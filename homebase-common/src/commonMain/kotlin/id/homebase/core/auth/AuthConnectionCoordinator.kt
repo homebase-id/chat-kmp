@@ -227,6 +227,9 @@ class AuthConnectionCoordinator(
         .map { it.isConnected }
         .stateIn(scope, SharingStarted.Eagerly, false)
 
+    // The token each app drive's sync was retried on after an unconfirmed 401, until a round completes.
+    private val retried401 = MutableStateFlow<Map<Uuid, String?>>(emptyMap())
+
     init {
         Logger.i(tag = "AuthLifecycle") { "AuthCC: collector started" }
         scope.launch {
@@ -245,16 +248,17 @@ class AuthConnectionCoordinator(
         scope.launch {
             eventBus.events.collect { event ->
                 val stopped = event as? BackendEvent.DriveEvent.Stopped ?: return@collect
+                if (stopped.result == BackendEvent.DriveResult.Completed) retried401.update { it - stopped.driveId }
                 val result = stopped.result as? BackendEvent.DriveResult.Aborted ?: return@collect
                 if (result.reason != FailureKind.SessionExpired) return@collect
                 val owner = appDrives.appOf(stopped.driveId)?.takeIf { it.session.signedIn } ?: return@collect
                 // Off the collector: the check is a request, and later events mustn't wait on it.
                 scope.launch {
                     try {
-                        // A token still taken: the 401 was a blip, and the drive's sync runs again, once per token, so
-                        // a drive refused for another reason doesn't loop.
+                        // The token still taken: a blip, retried once until a round completes.
                         val token = owner.session.signIn.value
-                        if (!owner.signOutIfRefused() && retried401.value[stopped.driveId] != token) {
+                        val retry = !owner.signOutIfRefused() && retried401.value[stopped.driveId] != token
+                        if (retry && stopped.driveId in driveSyncManager.driveStatuses.value) {
                             retried401.update { it + (stopped.driveId to token) }
                             driveSyncManager.syncDrive(stopped.driveId)
                         }
@@ -1026,8 +1030,6 @@ class AuthConnectionCoordinator(
 
     private fun Uuid.ownedByApp() = appDrives.appOf(this) != null
 
-    // The token each app drive's sync was retried on after a 401 its check didn't confirm.
-    private val retried401 = MutableStateFlow<Map<Uuid, String?>>(emptyMap())
 
     // A new sign-in brings its drives back: one denied on the old token is mounted again, the rest synced.
     private suspend fun appSignedIn(app: AppClient) {
