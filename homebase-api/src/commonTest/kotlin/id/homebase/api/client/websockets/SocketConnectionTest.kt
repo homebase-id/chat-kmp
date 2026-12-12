@@ -47,7 +47,7 @@ class SocketConnectionTest {
     private val ownAddressed = mutableListOf<ClientNotificationType>()
     private var ownCancels = false
     private val own = object : SocketApp(chatId, allDrives = drives) {
-        // Chat consumes its drive events, as the client's own app does.
+        // Takes fileAdded as consumed, standing in for whatever handles a frame on the socket.
         override suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload): Boolean {
             ownAddressed += notification.notificationType
             if (ownCancels) throw CancellationException("Chat's send, cancelled")
@@ -59,7 +59,7 @@ class SocketConnectionTest {
     private val location = LocationSocketApp(
         AppClient(locationSession, noHttp, FakeFileOperationsProvider(), DriveFileProviderCached(noHttp, locationSession.credentials, FakeFileOperationsProvider())),
     )
-    // No socket handlers: what the socket takes itself (drive events, the identity's news) is SocketAppSet's to test.
+    // No socket handlers: what the socket takes itself is SocketRouterTest's, DriveEventsTest's and IdentityEventsTest's.
     private val apps = SocketRouter(own, listOf(location), socketHandlers = emptyList(), label = "WS[test]")
 
     @AfterTest

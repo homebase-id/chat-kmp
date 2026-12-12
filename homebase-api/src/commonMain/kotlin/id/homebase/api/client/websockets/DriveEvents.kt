@@ -120,8 +120,8 @@ internal class DriveEvents(
             sync(driveId)
         } catch (e: Exception) {
             if (e is CancellationException) currentCoroutineContext().ensureActive()
-            // Warn, not error: an error with its throwable is a Crashlytics non-fatal, once per event.
-            Logger.w(e) { "$label syncDrive($driveId) fallback failed: ${e.message}" }
+            // One line, no stack: a drive unmounted while the socket still hears it fails here on every event.
+            Logger.w(tag = "WebSocket") { "$label syncDrive($driveId) fallback failed: ${e.message}" }
         }
     }
 }

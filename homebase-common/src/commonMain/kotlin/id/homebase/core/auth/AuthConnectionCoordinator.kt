@@ -648,10 +648,13 @@ class AuthConnectionCoordinator(
                     }
                 }
             )
-        // Published before the foreground state is read: a setForeground() in between either finds this client or is
-        // read here, so a socket built in the background takes the right pace either way.
+        // Published before the foreground state is read, and read again until what was written holds: a setForeground()
+        // in between either finds this client or is read here, so a socket built in the background takes the right pace.
         wsClient = client
-        client.isInForeground = currentForeground
+        do {
+            val foreground = currentForeground
+            client.isInForeground = foreground
+        } while (foreground != currentForeground)
         Logger.i(tag = "AuthLifecycle") { "AuthCC: WS[${client.instanceId}] created, start() invoked" }
         client.start()
     }

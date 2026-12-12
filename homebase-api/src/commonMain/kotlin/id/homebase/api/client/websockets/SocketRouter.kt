@@ -126,10 +126,13 @@ internal class SocketRouter(
 
     // A signed-out app stays on the socket until it reconnects: the server has no command to take one off.
     suspend fun route(connection: SocketConnection, notification: ClientNotificationPayload) {
-        for (handler in socketHandlers) {
-            if (handTo("the socket's handler", notification) { handler(connection, notification) }) return
-        }
         val ids = notification.appIds.orEmpty()
+        // A frame naming only added apps (a send's result, a relay addressed to one) is theirs alone.
+        if (ids.isEmpty() || opener.id in ids) {
+            for (handler in socketHandlers) {
+                if (handTo("the socket's handler", notification) { handler(connection, notification) }) return
+            }
+        }
         val apps = buildList {
             if (ids.isEmpty() || opener.id in ids) add(opener)
             ids.filter { it != opener.id }.forEach { add(other(it)) }

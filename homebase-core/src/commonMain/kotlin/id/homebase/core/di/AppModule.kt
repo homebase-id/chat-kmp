@@ -849,13 +849,9 @@ val appModule = module {
             backgroundSyncViaPush = get<PlatformInfo>().supportsBackgroundWake,
             // Location rides Chat's socket for what only it can do there, e.g. its circles' enrollments. Not Drive yet: on
             // the socket its sign-in would change Drive's flow.
-            addedSocketApps = get<AppClients>().let { clients ->
-                {
-                    val location = clients.find(LOCATION_APP.slug)
-                    if (location == null) Logger.w(tag = "AuthLifecycle") { "Location isn't among the sign-in's apps: the socket carries Chat only" }
-                    listOfNotNull(location?.let(::LocationSocketApp))
-                }
-            },
+            addedSocketApps = get<AppClients>().find(LOCATION_APP.slug)
+                .also { if (it == null) Logger.w(tag = "AuthLifecycle") { "Location isn't among the sign-in's apps: the socket carries Chat only" } }
+                .let { location -> { listOfNotNull(location?.let(::LocationSocketApp)) } },
             onPostAuthenticated = {
                 // First: a reset below that throws must not leave the server without this device's token.
                 get<NotificationService>().registerCurrentToken()

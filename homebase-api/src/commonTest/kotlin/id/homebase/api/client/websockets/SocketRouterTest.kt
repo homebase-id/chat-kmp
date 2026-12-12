@@ -41,6 +41,15 @@ class SocketRouterTest {
         assertEquals(emptyList(), heard)
     }
 
+    // A send's result for an upload made as the added app, say: it reaches that app, not the socket's handlers.
+    @Test
+    fun aFrameNamingOnlyAnAddedAppIsThatAppsAlone() = runTest {
+        router.route(connection(), frame(ClientNotificationType.fileAdded, otherId))
+
+        assertEquals(emptyList(), taken)
+        assertEquals(listOf(otherId to ClientNotificationType.fileAdded), heard)
+    }
+
     @Test
     fun whatTheSocketDoesntTakeGoesToTheAppsItNames() = runTest {
         router.route(connection(), frame(ClientNotificationType.pendingEnrollmentsAwaiting, otherId))
