@@ -75,8 +75,8 @@ class OdinWebSocketClient(
         install(WebSockets)
     }
 
-    @Volatile
-    private var current: SocketConnection? = null
+    // Taken back only by the connection it holds, so an old connection's end can't touch a newer one.
+    private val current = atomic<SocketConnection?>(null)
     private val dispatchChain = DispatchChain()
 
     private val chatApp = ChatSocketApp(
@@ -91,7 +91,6 @@ class OdinWebSocketClient(
 
     private var connectionJob: Job? = null
     private var reconnectDelayJob: Job? = null
-    private var session: DefaultClientWebSocketSession? = null
 
     @Volatile
     var isInForeground: Boolean = true
@@ -109,9 +108,7 @@ class OdinWebSocketClient(
 
     private val pingSupervisor = WebSocketPingSupervisor(
         scope = scope,
-        // No ping until there's a connection to lock it with; one racing the connection's end stops with it.
-        sessionProvider = { current?.let { session } },
-        encrypt = { (current ?: throw CancellationException("the connection closed")).encrypt(it) },
+        sendPing = { current.value?.ping() },
         onOnline = { handleGoingOnline() },
         onOffline = { handleDisconnected() }
     )
@@ -278,7 +275,6 @@ class OdinWebSocketClient(
                 }
             ) {
                 upgraded()
-                session = this
                 _connectionState.value = WebSocketState.Connected
 
                 // Verify the server committed to our application subprotocol on the 101.
@@ -303,7 +299,7 @@ class OdinWebSocketClient(
                 ) { on, notification ->
                     dispatchNotification(on, notification, socketToken)
                 }
-                current = connection
+                current.value = connection
                 try {
                     establishConnectionRequest(connection)
                     connection.launch {
@@ -330,13 +326,13 @@ class OdinWebSocketClient(
                     }
                 } finally {
                     connection.close()
-                    if (current === connection) current = null
-                    session = null // Clear session reference
-                    pingSupervisor.stop()
-                    if (_connectionState.value != WebSocketState.Error("Unknown error")) {
-                        _connectionState.value = WebSocketState.Disconnected
+                    if (current.compareAndSet(connection, null)) {
+                        pingSupervisor.stop()
+                        if (_connectionState.value != WebSocketState.Error("Unknown error")) {
+                            _connectionState.value = WebSocketState.Disconnected
+                        }
+                        handleDisconnected()
                     }
-                    handleDisconnected()
                     Logger.i { "WebSocket connection ended" }
                 }
             }
@@ -418,12 +414,10 @@ class OdinWebSocketClient(
      * Disconnect from the WebSocket
      */
     fun disconnect() {
-        current?.close()
-        current = null
+        current.getAndSet(null)?.close()
         closed = true
         chatApp.close()
         pingSupervisor.stop()
-        session = null
         connectionJob?.cancel()
         connectionJob = null
         _connectionState.value = WebSocketState.Disconnected
@@ -442,7 +436,8 @@ class OdinWebSocketClient(
     private suspend fun sendOn(session: DefaultClientWebSocketSession, connection: SocketConnection, command: WebsocketCommand) {
         try {
             session.send(Frame.Text(OdinSystemSerializer.serialize(connection.encrypt(command))))
-            Logger.d { "Sent WebSocket command: ${command.command}" }
+            // A ping goes out every few seconds: not worth a line each.
+            if (command != PING) Logger.d { "Sent WebSocket command: ${command.command}" }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

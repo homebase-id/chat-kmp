@@ -96,6 +96,8 @@ internal class SocketConnection(
     suspend inline fun <reified T> send(command: String, payload: T, appId: Uuid? = null) =
         command(command, OdinSystemSerializer.serialize(payload), appId)
 
+    suspend fun ping() = command(PING.command, PING.data)
+
     suspend fun processInbox(drive: TargetDrive, appId: Uuid? = null) =
         send("processInbox", ProcessInboxPayload(targetDrive = drive, batchSize = 100), appId)
 

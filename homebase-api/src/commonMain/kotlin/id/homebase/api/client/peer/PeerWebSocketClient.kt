@@ -12,6 +12,7 @@ import id.homebase.api.client.websockets.ClientDriveNotification
 import id.homebase.api.client.websockets.ClientNotificationPayload
 import id.homebase.api.client.websockets.ClientNotificationType
 import id.homebase.api.client.websockets.EstablishConnectionRequest
+import id.homebase.api.client.websockets.PING
 import id.homebase.api.client.websockets.InboxItemReceivedNotification
 import id.homebase.api.client.websockets.ProcessInboxPayload
 import id.homebase.api.client.websockets.WebSocketClientNotificationPayload
@@ -102,8 +103,7 @@ class PeerWebSocketClient(
 
     private val pingSupervisor = WebSocketPingSupervisor(
         scope = scope,
-        sessionProvider = { session },
-        encrypt = { encryptCommand(it) },
+        sendPing = { session?.send(Frame.Text(OdinSystemSerializer.serialize(encryptCommand(PING)))) },
         onOnline = { },
         onOffline = { handleDisconnected() },
     )

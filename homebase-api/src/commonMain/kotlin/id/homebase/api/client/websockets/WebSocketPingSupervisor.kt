@@ -1,9 +1,5 @@
 package id.homebase.api.client.websockets
 
-import id.homebase.api.client.SharedSecretEncryptedPayload
-import id.homebase.api.serialization.OdinSystemSerializer
-import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
-import io.ktor.websocket.Frame
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -11,10 +7,11 @@ import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 
+internal val PING = WebsocketCommand(command = "ping", data = "ping")
+
 class WebSocketPingSupervisor(
     private val scope: CoroutineScope,
-    private val sessionProvider: suspend () -> DefaultClientWebSocketSession?,
-    private val encrypt: suspend (WebsocketCommand) -> SharedSecretEncryptedPayload,
+    private val sendPing: suspend () -> Unit,
     private val onOnline: suspend () -> Unit,
     private val onOffline: suspend () -> Unit,
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() }
@@ -44,7 +41,7 @@ class WebSocketPingSupervisor(
 
         job = scope.launch {
             while (true) {
-                sendPingSafely()
+                sendPing()
 
                 val pongTimeout = if (isInForeground) PONG_TIMEOUT_MS else PONG_TIMEOUT_BACKGROUND_MS
                 delay(pongTimeout)
@@ -52,7 +49,7 @@ class WebSocketPingSupervisor(
                 if (isPongFresh()) continue
 
                 delay(RETRY_DELAY_MS)
-                sendPingSafely()
+                sendPing()
 
                 delay(RETRY_DELAY_MS)
 
@@ -63,7 +60,7 @@ class WebSocketPingSupervisor(
                     while (true) {
                         val offlineInterval = if (isInForeground) OFFLINE_PING_INTERVAL_MS else OFFLINE_PING_INTERVAL_BACKGROUND_MS
                         delay(offlineInterval)
-                        sendPingSafely()
+                        sendPing()
 
                         if (isPongFresh()) {
                             onOnline()
@@ -93,17 +90,4 @@ class WebSocketPingSupervisor(
         lastPongAt = nowMs()
     }
 
-    private suspend fun sendPingSafely() {
-        val session = sessionProvider() ?: return
-
-        val command = WebsocketCommand(
-            command = "ping",
-            data = "ping"
-        )
-
-        val encrypted = encrypt(command)
-        val json = OdinSystemSerializer.serialize(encrypted)
-
-        session.send(Frame.Text(json))
-    }
 }

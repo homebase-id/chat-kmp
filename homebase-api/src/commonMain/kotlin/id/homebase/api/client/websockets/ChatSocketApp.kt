@@ -12,8 +12,6 @@ import id.homebase.api.sync.DriveWebSocketUpsertWorker
 import id.homebase.api.sync.database.DatabaseManager
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
 
 /** The app the socket opened with: Chat. It runs the socket's commands as itself and consumes what the server sends it. */
@@ -40,9 +38,8 @@ internal class ChatSocketApp(
     @Volatile
     private var closed = false
 
-    // One per drive, made on its first file event: each writes a burst of them in one transaction.
-    private val wsUpsertWorkers = mutableMapOf<Uuid, DriveWebSocketUpsertWorker>()
-    private val wsUpsertWorkersMutex = Mutex()
+    // Each writes a burst of its drive's file events in one transaction.
+    private val workers = DriveWorkers<DriveWebSocketUpsertWorker> { it.cancel() }
 
     override suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload) =
         ownAddressed(connection, notification) || super.addressed(connection, notification)
@@ -50,9 +47,7 @@ internal class ChatSocketApp(
     /** Ends what the socket's events started: the workers still batching them. */
     fun close() {
         closed = true
-        val workersSnapshot = wsUpsertWorkers.values.toList()
-        wsUpsertWorkers.clear()
-        workersSnapshot.forEach { it.cancel() }
+        workers.close()
     }
 
     // What the server addresses to Chat, or to no app: false for what Chat has no consumer for.
@@ -214,14 +209,14 @@ internal class ChatSocketApp(
     private suspend fun getOrCreateWorker(driveId: Uuid): DriveWebSocketUpsertWorker? {
         if (closed) return null
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
-        return wsUpsertWorkersMutex.withLock {
-            wsUpsertWorkers[driveId] ?: DriveWebSocketUpsertWorker(
+        return workers.of(driveId) {
+            DriveWebSocketUpsertWorker(
                 identityId = identityId,
                 driveId = driveId,
                 databaseManager = databaseManager,
                 eventBus = eventBus,
                 scope = scope,
-            ).also { wsUpsertWorkers[driveId] = it }
+            )
         }
     }
 
@@ -230,7 +225,10 @@ internal class ChatSocketApp(
         if (closed) return
         val fileNotification =
             OdinSystemSerializer.deserialize<ClientDriveNotification>(notification.data)
-        val driveId = fileNotification.targetDrive!!.alias
+        // The server names no drive only when it couldn't find one: nothing to write or sync.
+        val driveId = fileNotification.targetDrive?.alias ?: return Logger.w(tag = "WebSocket") {
+            "WSFileEvent: ${notification.notificationType} names no drive, skipped"
+        }
         val header = fileNotification.header
 
         // On arrival: the header's path leaves no other trace of an event that came.
@@ -241,6 +239,8 @@ internal class ChatSocketApp(
 
         if (header != null) {
             val worker = getOrCreateWorker(driveId)
+            // Closed while it read the credentials.
+            if (closed) return
             if (worker != null) {
                 try {
                     val file = header.asHomebaseFile(connection.sharedSecret)
