@@ -392,6 +392,7 @@ import id.homebase.core.config.getFilesyncPermissionExtensionConfig
 import id.homebase.core.location.EmergencyCircleNotifier
 import id.homebase.core.location.locationAppSession
 import id.homebase.core.ui.screens.vault.vaultAppSession
+import id.homebase.core.ui.screens.email.emailAppSession
 import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.location.LocationAppPermissions
 import id.homebase.api.youauth.AppClients
@@ -754,7 +755,7 @@ val appModule = module {
             httpClient = get(),
             driveFileProviderCached = get(),
             contactInfo = get(),
-            alsoApps = listOf(FilesyncSession.session, locationAppSession, vaultAppSession),
+            alsoApps = listOf(FilesyncSession.session, locationAppSession, vaultAppSession, emailAppSession),
             readOldSignIns = FilesyncSession::readOld,
             removeOldSignIns = FilesyncSession::removeOld,
             beforeLogout = { hasSession ->
