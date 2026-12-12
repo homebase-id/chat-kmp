@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.location.devices
 
+import id.homebase.api.youauth.AppDrives
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileSystemType
@@ -53,6 +54,7 @@ class LocationDeviceDirectory(
     private val credentialsManager: CredentialsManager,
     private val deviceId: LocationDeviceId,
     private val driveFileProvider: DriveFileProvider,
+    private val appDrives: AppDrives,
 ) {
     private val logger = Logger.withTag("LocationDeviceDirectory")
     private val driveId = locationLabeledDrive.drive.alias
@@ -187,7 +189,7 @@ class LocationDeviceDirectory(
             val hour = file.fileMetadata.appData.content?.let { LocationTrackCodec.decodeHeader(it) } ?: continue
             if (hour.points.none { it.t in dayStartMs until dayEndMs }) continue
             // Personal labeled drive — no peer recipients.
-            val deleted = runCatching { driveFileProvider.softDeleteFile(driveId, file.fileId, recipients = null) }
+            val deleted = runCatching { (appDrives.ownerOf(driveId)?.files ?: driveFileProvider).softDeleteFile(driveId, file.fileId, recipients = null) }
                 .onFailure { logger.w(it) { "softDelete hour file ${file.fileId} failed" } }
                 .isSuccess
             if (deleted) databaseManager.driveMainIndex.deleteBy(identityId, driveId, file.fileId)

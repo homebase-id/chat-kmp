@@ -12,6 +12,9 @@ import id.homebase.api.client.websockets.OdinWebSocketClient
 import id.homebase.api.client.websockets.ChatSocketApp
 import id.homebase.api.client.websockets.SocketApp
 import id.homebase.api.youauth.AppDrives
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.distinctUntilChanged
+import id.homebase.api.youauth.AppClient
 import id.homebase.api.client.websockets.SocketAppSet
 import id.homebase.api.client.websockets.isWebSocketUpgradeUnauthorized
 import id.homebase.api.common.OdinId
@@ -230,6 +233,12 @@ class AuthConnectionCoordinator(
                 onAuthStateChanged(it)
             }
         }
+        for (app in appDrives.apps.keys) {
+            scope.launch {
+                app.session.credentials.credentialsFlow.map { it?.clientAccessToken }.distinctUntilChanged().drop(1)
+                    .collect { appSignInChanged(app) }
+            }
+        }
         scope.launch {
             eventBus.events.collectLatest {
                 if (it is BackendEvent.ConnectionOnline) {
@@ -317,6 +326,7 @@ class AuthConnectionCoordinator(
                 // onConnected fires start() + syncAll(). mountDrive() defers the network kick
                 // while isRunning is false; syncAll() picks them up alongside the mandatory drives.
                 // ownerOdinId is set for owner-hosted (peer/community) drives, null for own drives.
+                appDrives.load()
                 for (drive in initialDrives.retainGrantedDrives()) {
                     driveSyncManager.mountDrive(drive.drive.alias, drive.label, drive.ownerOdinId)
                 }
@@ -983,6 +993,20 @@ class AuthConnectionCoordinator(
     }
 
     private fun Uuid.ownedBySignedInApp() = appDrives.ownerOf(this) != null
+
+    // Its drives change sign-in: read again from the start (files the other's keys couldn't open were passed over), a
+    // drive denied on the other mounted again, and the socket rebuilt so the drive is on whichever app now holds it.
+    private suspend fun appSignInChanged(app: AppClient) {
+        if (!driveSyncManager.isRunning) return
+        for (drive in appDrives.apps[app].orEmpty()) {
+            val denied = driveSyncManager.deniedDrives.value[drive.alias]
+            when {
+                denied != null -> driveSyncManager.mountDrive(drive.alias, denied, onlyIfDenied = true)
+                drive.alias in driveSyncManager.driveStatuses.value -> driveSyncManager.resyncDrive(drive.alias)
+            }
+        }
+        refreshWsSubscription.trigger()
+    }
 
     /**
      * Drop drives this app token has no read grant for (see [grantedDriveIds]), but not a drive whose own app is signed

@@ -31,7 +31,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -481,9 +480,8 @@ class DriveSyncCollectionTest {
             )
             manager.start()
             runCurrent()
+            // syncAll waits for the app's drive, as for the collection.
             manager.syncAll()
-            runCurrent()
-            withContext(Dispatchers.Default) { withTimeout(10.seconds) { while (appEngine.requestHistory.isEmpty()) delay(10) } }
 
             val parsed = parseCollectionRequest(engine.requestHistory.single { isCollectionPath(it) })
             assertFalse(parsed.queries.any { it.name == appDrive.toString() }, "the app's drive isn't a section of Chat's collection")

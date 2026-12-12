@@ -260,19 +260,26 @@ class DriveSyncManager(
         val ordered = snapshot.sortedBy { (driveId, _) -> headOrder[driveId] ?: tailOrder[driveId] ?: 0 }
 
         val rounds = mutableListOf<BatchedDrive>()
+        // Waited for, as the collection is; a remote drive isn't, so an offline owner never stalls the round.
+        val ownedByApps = mutableListOf<Job>()
         for ((driveId, sync) in ordered) {
-            if (sync.isRemote || appQuery(driveId) != null) {
+            if (sync.isRemote) {
                 sync.sync()
+                continue
+            }
+            if (appQuery(driveId) != null) {
+                sync.sync()?.let(ownedByApps::add)
                 continue
             }
             val round = sync.beginBatchedRound() ?: continue // busy (killroy set), paused or closed
             rounds += BatchedDrive(driveId, sync, round)
         }
-        if (rounds.isEmpty()) return
-
-        // Manager scope, not the caller's coroutine: a cancelled caller (e.g. a ViewModel scope
-        // going away mid-round) must not strand N drives holding their sync locks.
-        scope.launch { runCollectionRound(rounds) }.join()
+        if (rounds.isNotEmpty()) {
+            // Manager scope, not the caller's coroutine: a cancelled caller (e.g. a ViewModel scope
+            // going away mid-round) must not strand N drives holding their sync locks.
+            scope.launch { runCollectionRound(rounds) }.join()
+        }
+        ownedByApps.joinAll()
     }
 
     private class BatchedDrive(val driveId: Uuid, val sync: DriveSync, val round: DriveSync.BatchedRound)
@@ -495,7 +502,8 @@ class DriveSyncManager(
                 DriveSync(
                     identityId = identityId,
                     driveId = driveId,
-                    driveQueryProvider = { appQuery(driveId) ?: driveQueryProvider },
+                    // A peer's drive goes on this app's peer route, whatever its alias.
+                    driveQueryProvider = { (if (ownerOdinId == null) appQuery(driveId) else null) ?: driveQueryProvider },
                     databaseManager = databaseManager,
                     eventBus = eventBus,
                     scope = scope,
