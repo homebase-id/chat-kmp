@@ -32,16 +32,12 @@ class AppDrivesTest {
     private fun signIn(token: String) = AppSignIn(token, Base64.encode(ByteArray(16) { 7 }), Base64.encode(ByteArray(16) { 9 }))
 
     @Test
-    fun aDriveIsItsAppsOnlyWhileTheAppIsSignedIn() = runTest {
+    fun aDriveIsItsAppsWhetherOrNotTheAppIsSignedIn() {
         val location = client("location")
         val drives = AppDrives(listOf(drive to location))
-        assertNull(drives.ownerOf(drive.alias), "not signed in: Chat's grant")
 
-        location.session.show(AppSignIns(OdinId("frodo.test"), mapOf("location" to signIn("a"))))
-        assertSame(location, drives.ownerOf(drive.alias))
-
-        location.session.show(null)
-        assertNull(drives.ownerOf(drive.alias))
+        assertSame(location, drives.appOf(drive.alias))
+        assertNull(drives.appOf(Uuid.random()))
     }
 
     @Test

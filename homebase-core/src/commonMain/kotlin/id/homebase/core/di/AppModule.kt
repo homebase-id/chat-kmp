@@ -717,9 +717,10 @@ val appModule = module {
             appQuery = run {
                 // Resolved on first use: AppDrives' sign-ins come from the auth flow, built after this.
                 val appDrives by lazy { get<AppDrives>() }
-                val query: (Uuid) -> DriveQueryProvider? = { drive -> appDrives.ownerOf(drive)?.query }
+                val query: (Uuid) -> DriveQueryProvider? = { drive -> appDrives.appOf(drive)?.query }
                 query
             },
+            appSignedIn = { drive -> get<AppDrives>().appOf(drive)?.session?.signedIn != false },
         )
     }
 

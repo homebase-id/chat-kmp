@@ -49,7 +49,7 @@ class AppClients(apps: Map<String, AppClient> = emptyMap()) {
 /** Work for an app this version's sign-in doesn't name: no sign-in here can ever send it. */
 class UnknownApp(clientId: String) : IllegalStateException("$clientId isn't one of the apps this sign-in names")
 
-/** The drives each app owns. While an app is signed in, its drives sync, are read and are heard on its own sign-in. */
+/** The drives each app owns: they sync, are read and are heard on that app's sign-in only, as an app missing has no drives. */
 class AppDrives(owners: List<Pair<TargetDrive, AppClient>> = emptyList()) {
     init {
         require(owners.map { it.first.alias }.toSet().size == owners.size) { "a drive has one owning app" }
@@ -57,7 +57,7 @@ class AppDrives(owners: List<Pair<TargetDrive, AppClient>> = emptyList()) {
 
     private val byAlias = owners.associate { (drive, app) -> drive.alias to app }
 
-    fun ownerOf(drive: Uuid): AppClient? = byAlias[drive]?.takeIf { it.session.signedIn }
+    fun appOf(drive: Uuid): AppClient? = byAlias[drive]
 
     val apps: Map<AppClient, List<TargetDrive>> = owners.groupBy({ it.second }, { it.first })
 

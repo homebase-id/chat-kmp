@@ -56,8 +56,9 @@ class DriveSyncManager(
     // [mandatoryDrives], assembled in AppModule; this layer stays drive-agnostic.
     private val collectionHead: List<Uuid> = emptyList(),
     private val collectionTail: List<Uuid> = emptyList(),
-    // A drive's own app, while it's signed in: its sync goes on that app's sign-in, apart from Chat's collection.
+    // A drive's own app: its sync goes on that app's sign-in, apart from Chat's collection, and waits while it's signed out.
     private val appQuery: (Uuid) -> DriveQueryProvider? = { null },
+    private val appSignedIn: (Uuid) -> Boolean = { true },
 ) {
     // Immutable map reference — always replaced, never mutated in-place, preventing CME.
     // All writes are serialized via driveSyncsMutex, which provides the happens-before
@@ -66,12 +67,6 @@ class DriveSyncManager(
     private val driveSyncsMutex = Mutex()
 
     @kotlin.concurrent.Volatile private var _isRunning = false
-
-    // Whether each drive's last round ran on its own app's sign-in rather than this app's.
-    private val syncedOnApp = MutableStateFlow<Map<Uuid, Boolean>>(emptyMap())
-
-    /** Whether [driveId]'s last round ran on its own app's sign-in; null before its first. */
-    fun syncedOnApp(driveId: Uuid): Boolean? = syncedOnApp.value[driveId]
 
     /**
      * Whether [start] has flipped the manager into the running state. Read-only for
@@ -509,18 +504,15 @@ class DriveSyncManager(
                     identityId = identityId,
                     driveId = driveId,
                     // A peer's drive goes on this app's peer route, whatever its alias.
-                    driveQueryProvider = {
-                        val app = if (ownerOdinId == null) appQuery(driveId) else null
-                        syncedOnApp.update { it + (driveId to (app != null)) }
-                        app ?: driveQueryProvider
-                    },
+                    // A peer's drive goes on this app's peer route, whatever its alias.
+                    driveQueryProvider = { (if (ownerOdinId == null) appQuery(driveId) else null) ?: driveQueryProvider },
                     databaseManager = databaseManager,
                     eventBus = eventBus,
                     scope = scope,
                     expectFreshCursor = freshLogin,
                     policy = driveSyncPolicies[driveId] ?: DriveSyncPolicy(),
                     ownerOdinId = ownerOdinId,
-                    running = { _isRunning },
+                    running = { _isRunning && (ownerOdinId != null || appSignedIn(driveId)) },
                 )
             } catch (e: CancellationException) {
                 // Don't swallow cancellation — let the caller's scope tear down cleanly.

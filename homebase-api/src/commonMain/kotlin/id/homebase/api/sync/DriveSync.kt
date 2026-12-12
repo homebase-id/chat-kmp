@@ -301,7 +301,7 @@ class DriveSync internal constructor(
             //     next fresh sync. totalCount carries forward so the windowed
             //     Progress counts continue upward (DriveSyncManager's monotonic
             //     `>= current.count` guard would otherwise swallow the first one).
-            totalCount = runInitialQueries(startCount = totalCount)
+            totalCount = runInitialQueries(query, startCount = totalCount)
 
             // (b) Seed the windowed crawl floor. fromStartPoint sets paging.time
             //     only; OldestFirst makes the first page return rows changed after
@@ -448,8 +448,7 @@ class DriveSync internal constructor(
      * not block message sync. The next fresh sync re-runs these (idempotent
      * upserts), so nothing is lost.
      */
-    private suspend fun runInitialQueries(startCount: Int): Int {
-        val query = driveQueryProvider()
+    private suspend fun runInitialQueries(query: DriveQueryProvider, startCount: Int): Int {
         if (policy.initialQueries.isEmpty()) return startCount
         var runningTotal = startCount
 

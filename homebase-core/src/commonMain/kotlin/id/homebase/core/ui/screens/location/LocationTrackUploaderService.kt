@@ -361,7 +361,7 @@ class LocationTrackUploaderService(
                 .firstOrNull()
         }.getOrNull()
         if (local != null) return local
-        return runCatching { (appDrives.ownerOf(driveId)?.files ?: driveFileProvider).getFileHeaderByUid(driveId, uid) }
+        return runCatching { (appDrives.appOf(driveId)?.files ?: driveFileProvider).getFileHeaderByUid(driveId, uid) }
             .onFailure {
                 // Offline probe failure: treat as miss. If the file does exist
                 // server-side the create fails permanently and the rows are
