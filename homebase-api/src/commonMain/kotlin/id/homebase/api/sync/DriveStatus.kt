@@ -15,8 +15,8 @@ data class DriveStatus(
      * single offline owner can never make the whole app read "sync failed" (see DriveSyncManager).
      */
     val ownerOdinId: OdinId? = null,
-    // Its own app is signed out: it waits, and its app's screen, not the whole app, asks to sign in again.
-    val waitsForApp: Boolean = false,
+    // Another app's: its screen, not the whole app, shows how its sync is doing.
+    val ownedByApp: Boolean = false,
 ) {
     /** True when this drive is hosted on a peer (owner-hosted), false for own drives. */
     val isRemote: Boolean get() = ownerOdinId != null
@@ -43,7 +43,7 @@ sealed interface SyncState {
  * drive's own [DriveStatus]. The aggregate therefore reflects only the user's own drives.
  */
 fun computeSyncState(statuses: Map<Uuid, DriveStatus>): SyncState {
-    val own = statuses.values.filterNot { it.isRemote || it.waitsForApp }
+    val own = statuses.values.filterNot { it.isRemote || it.ownedByApp }
     return when {
         own.isEmpty()                                       -> SyncState.Idle
         own.any { it.state is DriveState.Synchronizing }    -> SyncState.Syncing
@@ -60,7 +60,7 @@ enum class SyncPrompt { SignInAgain, FreeUpSpace }
  * mustn't hide the prompt before it has worked. Remote drives are left out, as in [computeSyncState].
  */
 fun syncPrompt(statuses: Map<Uuid, DriveStatus>, previous: SyncPrompt? = null): SyncPrompt? {
-    val own = statuses.values.filterNot { it.isRemote || it.waitsForApp }
+    val own = statuses.values.filterNot { it.isRemote || it.ownedByApp }
     val reasons = own.mapNotNullTo(HashSet()) { (it.state as? DriveState.Failed)?.reason }
     return when {
         FailureKind.SessionExpired in reasons || FailureKind.NoDriveKey in reasons -> SyncPrompt.SignInAgain

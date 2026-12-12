@@ -236,10 +236,7 @@ class AuthConnectionCoordinator(
         }
         for (app in appDrives.apps.keys) {
             scope.launch {
-                app.session.signIn.drop(1).collect { token ->
-                    appDrives.apps[app].orEmpty().forEach { driveSyncManager.appSignedInChanged(it.alias, token != null) }
-                    if (token != null) appSignedIn(app)
-                }
+                app.session.signIn.drop(1).collect { token -> if (token != null) appSignedIn(app) }
             }
         }
         // A 401 on an app's own token while its drive syncs: signed out if refused, and its screen asks to sign in again.
@@ -972,8 +969,6 @@ class AuthConnectionCoordinator(
                 unmountDrive(driveId, persist = false, denied = true)
             }
             // A drive a 403 took down comes back once its grant does, as from the extend-permissions dialog.
-            // An app's drive isn't Chat's grant to check: it comes back on its app's, as after extending the app's permissions.
-            appDrives.apps.keys.filter { it.session.signedIn }.forEach { appSignedIn(it) }
             for ((driveId, label) in deniedNowGranted(driveSyncManager.deniedDrives.value, granted).filterKeys { !it.ownedByApp() }) {
                 Logger.i(tag = "AuthLifecycle") { "AuthCC: read grant back — mounting $label ($driveId) again" }
                 // Not mountDrive(): the grants were just read, and its own read would outlive this job.

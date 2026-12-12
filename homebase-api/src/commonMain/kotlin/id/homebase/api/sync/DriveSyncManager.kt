@@ -155,8 +155,11 @@ class DriveSyncManager(
                                 "drive ${event.driveId} denied (403) — unmounting for this session"
                             }
                             scope.launch {
-                                // As the socket's 403: the extend-permissions dialog checks the grants again.
-                                if (denyDrive(event.driveId)) eventBus.emit(BackendEvent.DriveAuthorizationFailed("drive ${event.driveId} denied (403)"))
+                                // As the socket's 403: the extend-permissions dialog checks the grants again. Not for another
+                                // app's drive: Chat's grants can't give it what its app lacks.
+                                if (denyDrive(event.driveId) && appQuery(event.driveId) == null) {
+                                    eventBus.emit(BackendEvent.DriveAuthorizationFailed("drive ${event.driveId} denied (403)"))
+                                }
                             }
                         }
                     }
@@ -238,10 +241,6 @@ class DriveSyncManager(
      *  session (or the drive isn't mounted). */
     suspend fun lastSyncStoppedAtMs(driveId: Uuid): Long =
         driveSyncsMutex.withLock { driveSyncs[driveId] }?.lastStoppedAtMs() ?: 0L
-
-    /** [driveId]'s own app signed in or out: a drive that waits is left out of the app-wide state and prompt. */
-    fun appSignedInChanged(driveId: Uuid, signedIn: Boolean) =
-        _driveStatuses.update { statuses -> statuses[driveId]?.let { statuses + (driveId to it.copy(waitsForApp = !signedIn)) } ?: statuses }
 
     suspend fun syncAll() {
         if (!_isRunning) {
@@ -529,8 +528,8 @@ class DriveSyncManager(
             driveSyncs = driveSyncs + (driveId to newSync)
             _deniedDrives.update { it - driveId }
             _driveStatuses.update {
-                val waits = ownerOdinId == null && appQuery(driveId) != null && !appSignedIn(driveId)
-                it + (driveId to DriveStatus(driveId, label, DriveState.Initialized, ownerOdinId = ownerOdinId, waitsForApp = waits))
+                val ownedByApp = ownerOdinId == null && appQuery(driveId) != null
+                it + (driveId to DriveStatus(driveId, label, DriveState.Initialized, ownerOdinId = ownerOdinId, ownedByApp = ownedByApp))
             }
             Logger.i(tag = "DriveSync") {
                 "mountDrive($driveId, $label) registered " +

@@ -361,7 +361,9 @@ class LocationTrackUploaderService(
                 .firstOrNull()
         }.getOrNull()
         if (local != null) return local
-        return runCatching { (appDrives.appOf(driveId)?.files ?: driveFileProvider).getFileHeaderByUid(driveId, uid) }
+        // A start whose keychain was locked may not have loaded the app's sign-in yet.
+        val app = appDrives.appOf(driveId)?.also { it.session.ready() }
+        return runCatching { (app?.files ?: driveFileProvider).getFileHeaderByUid(driveId, uid) }
             .onFailure {
                 // Offline probe failure: treat as miss. If the file does exist
                 // server-side the create fails permanently and the rows are

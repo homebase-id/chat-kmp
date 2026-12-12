@@ -690,6 +690,7 @@ val appModule = module {
     // dynamically by AuthConnectionCoordinator after authentication, because reading
     // the registry requires active credentials (not available at Koin time).
     single {
+        val appDrives = lazy { get<AppDrives>() }
         DriveSyncManager(
             get(), get(), get(), get(), get(),
             mandatoryDrives = mandatorySyncDrives.associate { it.drive.alias to it.label },
@@ -714,13 +715,9 @@ val appModule = module {
                 momentsLabeledDrive.drive.alias,
                 photosLabeledDrive.drive.alias,
             ),
-            appQuery = run {
-                // Resolved on first use: AppDrives' sign-ins come from the auth flow, built after this.
-                val appDrives by lazy { get<AppDrives>() }
-                val query: (Uuid) -> DriveQueryProvider? = { drive -> appDrives.appOf(drive)?.query }
-                query
-            },
-            appSignedIn = { drive -> get<AppDrives>().appOf(drive)?.session?.signedIn != false },
+            // Resolved on first use: AppDrives' sign-ins come from the auth flow, built after this.
+            appQuery = { drive -> appDrives.value.appOf(drive)?.query },
+            appSignedIn = { drive -> appDrives.value.appOf(drive)?.session?.signedIn != false },
         )
     }
 
