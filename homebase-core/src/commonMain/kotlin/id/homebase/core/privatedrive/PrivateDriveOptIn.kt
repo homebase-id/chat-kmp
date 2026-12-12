@@ -98,7 +98,7 @@ class PrivateDriveOptIn(
             identity = identity,
             appId = AppConfig.APP_ID,
             appName = AppConfig.APP_NAME,
-            appSlug = AppConfig.APP_SLUG,
+            appSlug = AppConfig.APP.slug,
             drives = targetDriveAccessRequest,
             permissions = appPermissions,
             circleDrives = circleDriveTargetRequest,

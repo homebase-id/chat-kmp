@@ -7,7 +7,7 @@ import id.homebase.api.client.notifications.ScheduledPushNotificationOptions
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.crypto.Md5
 import id.homebase.api.sync.database.OutboxSync
-import id.homebase.chat.services.ChatProtocol
+import id.homebase.core.config.AppConfig
 import kotlin.uuid.Uuid
 
 private const val TAG = "EventReminderService"
@@ -80,7 +80,7 @@ class EventReminderService(
             return
         }
         val options = ScheduledPushNotificationOptions(
-            appId = ChatProtocol.ChatAppId,   // reuse the chat push identity so the tap deep-links…
+            appId = AppConfig.APP.id,   // reuse the chat push identity so the tap deep-links…
             typeId = conversationId,          // …to the conversation…
             tagId = messageId,                // …opens this event message AND is our reconcile key.
             silent = false,

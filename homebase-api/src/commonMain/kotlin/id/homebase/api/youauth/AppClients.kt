@@ -31,11 +31,13 @@ class AppClient(
 /** The clients of every app the sign-in names besides this one. */
 class AppClients(apps: Map<String, AppClient> = emptyMap()) {
     constructor(flow: YouAuthFlowManager, httpClient: HttpClient, fileOperations: FileOperationsProvider, driveCache: DriveFileProviderCached) :
-        this(flow.alsoApps.associate { it.clientId to AppClient(it, httpClient, fileOperations, driveCache) })
+        this(flow.alsoApps.associate { it.app.slug to AppClient(it, httpClient, fileOperations, driveCache) })
 
     private val apps = apps.mapKeys { it.key.lowercase() }
 
-    fun of(clientId: String): AppClient = apps[clientId.lowercase()] ?: throw UnknownApp(clientId)
+    fun of(clientId: String): AppClient = find(clientId) ?: throw UnknownApp(clientId)
+
+    fun find(clientId: String): AppClient? = apps[clientId.lowercase()]
 }
 
 /** Work for an app this version's sign-in doesn't name: no sign-in here can ever send it. */

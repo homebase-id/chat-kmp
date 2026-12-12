@@ -246,7 +246,7 @@ class FilesyncSharing(
     suspend fun offeredAccess(): List<FilesyncAccess> {
         // Filesync's own key may update the circle but not read it (ReadCircleMembership).
         val circle = connections.getCirclesWithMembers()
-            .firstOrNull { it.circle.slug == FilesyncProtocol.CircleSlug && it.circle.appId == filesyncAppId }?.circle
+            .firstOrNull { it.circle.slug == FilesyncProtocol.CircleSlug && it.circle.appId == FilesyncProtocol.App.id }?.circle
         // No circle yet: share() makes it at the declaration.
         val granted = (circle?.let { recipientsGrant(it) } ?: declaredGrant()) + DrivePermission.Write
         return FilesyncAccess.entries.filter { granted.containsAll(it.permissions) }
@@ -842,7 +842,7 @@ class FilesyncSharing(
 
     /** [owner]'s Filesync drive's write-only key: what this identity adds there is sealed to it. */
     internal suspend fun ownersDriveKey(owner: OdinId): ByteArray = keys.withLock {
-        ownersDriveKeys.getOrPut(owner) { ShareKeys.pointOfJwk(peer.drivePublicKey(owner, FilesyncProtocol.AppSlug, FilesyncProtocol.DriveSlug).publicKeyJwk) }
+        ownersDriveKeys.getOrPut(owner) { ShareKeys.pointOfJwk(peer.drivePublicKey(owner, FilesyncProtocol.App.slug, FilesyncProtocol.DriveSlug).publicKeyJwk) }
     }
 
     private suspend fun sharedBy(owner: OdinId, params: FileQueryParams): List<Pair<FilesyncNode, FilesyncHandle>> {
@@ -894,7 +894,7 @@ class FilesyncSharing(
 
     /** Each of [recipients]' Filesync drive key, from their own server, a few at a time; [lenient] takes an unreachable one as unknown. */
     private suspend fun keysOf(recipients: List<OdinId>, lenient: Boolean = false): Map<OdinId, MemberDriveKey> =
-        peer.memberDriveKeys(recipients, FilesyncProtocol.AppSlug, FilesyncProtocol.DriveSlug, lenient)
+        peer.memberDriveKeys(recipients, FilesyncProtocol.App.slug, FilesyncProtocol.DriveSlug, lenient)
 
     private suspend fun unsealedMembersOrNone(circleId: Uuid): List<OdinId> =
         try {
@@ -950,7 +950,7 @@ class FilesyncSharing(
         recipientsDeclared.drives.map { DriveGrantRequest(PermissionedDrive(filesyncLabeledDrive.drive, DrivePermissionSet(it.permissions))) }
 
     private suspend fun filesyncCircles(): List<CircleWithMembers> =
-        connections.getCirclesWithMembers(withIndividual = true).filter { it.circle.appId == filesyncAppId }
+        connections.getCirclesWithMembers(withIndividual = true).filter { it.circle.appId == FilesyncProtocol.App.id }
 
     private suspend fun audienceCircles(): Map<Uuid, FilesyncAudience> = audiencesOf(filesyncCircles())
 
@@ -1000,7 +1000,6 @@ class FilesyncSharing(
         // The recipients and editors circles' slugs never look like this; nothing else of Filesync's may.
         private val GROUP_SLUG = Regex("g[0-9a-f]{13}")
         private const val TAG = "FilesyncSharing"
-        private val filesyncAppId = Uuid.parseHex(filesyncAppRegistration.appId)
 
         /** Every device derives the same: one marker per sharer and recipient. */
         fun markerId(sender: OdinId, recipient: OdinId): Uuid =

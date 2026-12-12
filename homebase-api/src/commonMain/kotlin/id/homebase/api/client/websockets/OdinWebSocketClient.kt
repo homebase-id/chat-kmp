@@ -1,25 +1,14 @@
 package id.homebase.api.client.websockets
 
-import id.homebase.api.serialization.Base64Bytes
 import co.touchlab.kermit.Logger
 import id.homebase.api.PlatformType
 import id.homebase.api.getPlatform
-import id.homebase.api.client.SharedSecretEncryptedPayload
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.createPlatformHttpClient
-import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
-import id.homebase.api.common.SecureByteArray
-import id.homebase.api.crypto.AesCbc
-import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.diagnostics.BgTrace
 import id.homebase.api.serialization.OdinSystemSerializer
-import id.homebase.api.sync.DriveSyncManager
-import id.homebase.api.sync.DriveWebSocketUpsertWorker
-import id.homebase.api.sync.database.DatabaseManager
-import id.homebase.api.sync.database.MainIndexMetaHelpers
-import id.homebase.api.toBase64
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
@@ -30,27 +19,24 @@ import io.ktor.websocket.readText
 import kotlin.concurrent.Volatile
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlin.uuid.Uuid
 
 /**
  * WebSocket client for connecting to Odin notify/ws endpoint
  */
 class OdinWebSocketClient(
     private val credentialsManager: CredentialsManager,
-    private val driveSyncManager: DriveSyncManager,
     private val scope: CoroutineScope,
     private val eventBus: EventBus,
-    private val databaseManager: DatabaseManager,
-    private val drives: List<TargetDrive>,
+    // Built by the caller; closed with the socket.
+    val apps: SocketAppSet,
     private val onConnected: () -> Unit = {},
     private val onDisconnected: () -> Unit = {},
     private val onConnectError: (Throwable) -> Unit = {},
@@ -64,12 +50,11 @@ class OdinWebSocketClient(
     val instanceId: Long = nextInstanceId.incrementAndGet()
 
     init {
-        Logger.i(tag = "WebSocket") { "WS[$instanceId] ctor (drives=${drives.size})" }
+        Logger.i(tag = "WebSocket") { "WS[$instanceId] ctor (drives=${apps.opener.drives.size})" }
+        apps.claim("WS[$instanceId]")
     }
 
-    private var reconnectDelayMs = 1_000L
-    private val MAX_RECONNECT_DELAY_MS = 5_000L
-    private val MAX_RECONNECT_DELAY_BACKGROUND_MS = 30_000L
+    @Volatile
     private var closed = false
 
     private val client = createPlatformHttpClient {
@@ -79,29 +64,22 @@ class OdinWebSocketClient(
         install(WebSockets)
     }
 
-    private var fileHeaderProcessor = MainIndexMetaHelpers.HomebaseFileProcessor(databaseManager)
+    // Taken back once per connection: by its end, the ping or disconnect().
+    private val current = atomic<SocketConnection?>(null)
+    private val dispatchChain = DispatchChain()
 
-    // Per-drive WS upsert workers. Lazily created on the first file
-    // event for a drive (see [getOrCreateWorker]). Each worker
-    // batches incoming files into one DB transaction and emits a
-    // single [BackendEvent.DataEvent.BatchReceived] per drain;
-    // shape mirrors [DriveSync].
-    //
-    // Cleared in [disconnect]. Mount/unmount of drives is handled
-    // automatically because [AuthConnectionCoordinator.reconnectWebSocket]
-    // destroys the old [OdinWebSocketClient] and creates a fresh one
-    // with an empty map.
-    private val wsUpsertWorkers = mutableMapOf<Uuid, DriveWebSocketUpsertWorker>()
-    private val wsUpsertWorkersMutex = Mutex()
-
-    private lateinit var sharedSecret: ByteArray
+    private val router = SocketRouter(apps, "WS[$instanceId]")
 
     private val _connectionState = MutableStateFlow<WebSocketState>(WebSocketState.Disconnected)
     val connectionState: StateFlow<WebSocketState> = _connectionState.asStateFlow()
 
-    private var connectionJob: Job? = null
-    private var reconnectDelayJob: Job? = null
-    private var session: DefaultClientWebSocketSession? = null
+    private val loop = ConnectionLoop(
+        scope, "WS[$instanceId]", ::connectOnce,
+        onAttempt = { eventBus.tryEmit(BackendEvent.Connecting) },
+        onEnd = { eventBus.tryEmit(BackendEvent.ConnectionOffline) },
+        onError = onConnectError,
+        maxDelayMs = { if (isInForeground) MAX_RECONNECT_DELAY_MS else MAX_RECONNECT_DELAY_BACKGROUND_MS },
+    )
 
     @Volatile
     var isInForeground: Boolean = true
@@ -115,140 +93,44 @@ class OdinWebSocketClient(
             }
         }
 
-    @Volatile
-    private var handshakeDone = false
-
-    /** The drives this socket left out after the server refused them; only a new socket subscribes them again. */
-    @Volatile
-    var excludedDriveIds: Set<Uuid> = emptySet()
-        private set
-
-    private val notificationBuffer =
-        mutableListOf<ClientNotificationPayload>()
-
-    private val notificationBufferMutex = Mutex()
-
-    private var notificationFlushJob: Job? = null
-
-    // The in-flight dispatch of a coalesced batch. Kept SEPARATE from [notificationFlushJob]
-    // (the cancellable debounce window) so that a newly-arrived notification resetting the
-    // burst window cancels only the pending delay — never a dispatch already underway. Each
-    // new batch's dispatch joins the previous one, so batches still run strictly in order.
-    private var notificationDispatchJob: Job? = null
-
-    private val NOTIFICATION_BURST_MS = 200L
-
-
     private val pingSupervisor = WebSocketPingSupervisor(
         scope = scope,
-        sessionProvider = { session },
-        encrypt = { encryptData(it) },
-        onOnline = { handleGoingOnline() },
-        onOffline = { handleDisconnected() }
+        sendPing = { current.value?.ping() },
+        onOnline = {}, // unreachable: each end stops the supervisor
+        onOffline = {
+            current.getAndSet(null)?.let {
+                loop.hangUp()
+                ended(it)
+            }
+        },
     )
 
-    private suspend fun handleDisconnected() {
-        if (closed) return
-
-        eventBus.emit(BackendEvent.ConnectionOffline)
-        onDisconnected()
-
-        connectionJob?.cancel()
-        start()
-    }
-
-    private suspend fun handleGoingOnline() {
-        eventBus.emit(BackendEvent.ConnectionOnline)
-    }
-
-    fun start() {
-        val active = connectionJob?.isActive == true
-        Logger.i(tag = "WebSocket") { "WS[$instanceId] start() (jobActive=$active)" }
-        if (active) return
-
-        connectionJob = scope.launch {
-            // Logged immediately on dispatch so we can tell from logs whether
-            // the connection loop ever actually ran. If "loop dispatched" never
-            // appears after a "start()" log line, the coroutine was cancelled
-            // before reaching its body (e.g. a refreshWsSubscription-driven
-            // close() racing with construction).
-            Logger.i(tag = "WebSocket") { "WS[$instanceId] connection loop dispatched" }
-            while (true) {
-                eventBus.tryEmit(BackendEvent.Connecting)
-
-                try {
-                    val connected = connectOnce()
-
-                    // Only reset backoff if we actually established a connection.
-                    // Early returns (e.g. no credentials) should not reset backoff.
-                    if (connected) {
-                        reconnectDelayMs = 1_000L
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    onConnectError(e)
-                    Logger.e(throwable = e, tag = "WebSocket") {
-                        "WS[$instanceId] connect loop caught exception: ${e.message}"
-                    }
-                }
-
-                eventBus.tryEmit(BackendEvent.ConnectionOffline)
-
-                Logger.w(tag = "WebSocket") { "WS[$instanceId] disconnected, retrying in ${reconnectDelayMs}ms" }
-
-                // The sleep is launched as a child of the connection job so
-                // wakeForReconnect() can cancel just this delay (e.g. when the
-                // app comes to the foreground) and we iterate immediately
-                // instead of waiting out the backoff cap. Cancelling the
-                // parent connectionJob still cascades to this child as usual.
-                val sleepJob = launch { delay(withJitter(reconnectDelayMs)) }
-                reconnectDelayJob = sleepJob
-                try {
-                    sleepJob.join()
-                } finally {
-                    reconnectDelayJob = null
-                }
-                Logger.i { "Delay completed, reconnecting..." }
-
-                val maxDelay = if (isInForeground) MAX_RECONNECT_DELAY_MS else MAX_RECONNECT_DELAY_BACKGROUND_MS
-                reconnectDelayMs = (reconnectDelayMs * 2).coerceAtMost(maxDelay)
-            }
-
+    private suspend fun ended(connection: SocketConnection) {
+        pingSupervisor.stop()
+        connection.close()
+        if (_connectionState.value != WebSocketState.Error("Unknown error")) {
+            _connectionState.value = WebSocketState.Disconnected
         }
+        // NonCancellable: the ping supervisor, which may be the caller, was just stopped. The loop emits ConnectionOffline.
+        if (!closed) withContext(NonCancellable) { onDisconnected() }
     }
 
-    /**
-     * Reset the reconnect backoff to the initial delay and cancel any
-     * pending reconnect-sleep so the loop iterates immediately. Safe to
-     * call from any thread; no-op when the client is closed or already
-     * connected. Intended for foreground transitions and other "we want
-     * a fresh attempt now" signals.
-     */
+    fun start() = loop.start()
+
+    /** Connects now, from the first backoff again: for the foreground and other "try now" signals. */
     fun wakeForReconnect() {
         if (closed) return
-        reconnectDelayMs = 1_000L
-        reconnectDelayJob?.cancel()
+        loop.wake()
     }
 
-    private fun withJitter(delayMs: Long): Long {
-        val jitter = (delayMs * 0.2).toLong() // ±20%
-        return delayMs + (-jitter..jitter).random()
-    }
-
-    private suspend fun connectOnce(): Boolean {
+    private suspend fun connectOnce() {
         val creds = credentialsManager.getActiveCredentials()
             ?: run {
                 Logger.w(tag = "WebSocket") { "WS[$instanceId] No active credentials, cannot connect" }
-                return false
+                return
             }
 
         val identity = creds.domain
-        sharedSecret = creds.sharedSecret.unsafeBytes
-
-        // Per-drive WS upsert workers materialise lazily in
-        // [getOrCreateWorker] when a file event for that drive
-        // arrives — no need to predeclare which drives we expect.
 
         _connectionState.value = WebSocketState.Connecting
 
@@ -283,7 +165,7 @@ class OdinWebSocketClient(
         val bearerToken = creds.clientAccessToken.replace('+', '-').replace('/', '_').trimEnd('=')
         val bearer = "odin.bearer.$bearerToken"
 
-        // #1921: bound the attempt up to the 101 — see withWebSocketUpgradeDeadline.
+        // Bound the attempt up to the 101: see withWebSocketUpgradeDeadline.
         withWebSocketUpgradeDeadline { upgraded ->
             client.webSocket(
                 urlString = wsUrl,
@@ -314,7 +196,6 @@ class OdinWebSocketClient(
                 }
             ) {
                 upgraded()
-                session = this
                 _connectionState.value = WebSocketState.Connected
 
                 // Verify the server committed to our application subprotocol on the 101.
@@ -333,21 +214,29 @@ class OdinWebSocketClient(
                     return@webSocket
                 }
 
-                handshakeDone = false
-                establishConnectionRequest()
-
-                val handshakeTimeoutJob = scope.launch {
-                    delay(10_000L)
-                    if (!handshakeDone) {
-                        Logger.w { "Handshake timeout — closing session to force reconnect" }
-                        session?.close()
-                    }
+                val socketToken = creds.clientAccessToken
+                val connection = SocketConnection(
+                    scope, creds.sharedSecret, sendCommand = { sendOn(this@webSocket, this, it) }, dispatchChain,
+                ) { on, notification ->
+                    dispatchNotification(on, notification, socketToken)
                 }
-
+                current.getAndSet(connection)?.close()
+                // The last connection's pong times don't hold for this one; its handshake starts pinging again.
+                pingSupervisor.stop()
                 try {
+                    establishConnectionRequest(connection)
+                    connection.launch {
+                        delay(10_000L)
+                        if (!connection.handshaken) {
+                            // Not close(): its Close frame would wait on a dead socket too.
+                            Logger.w { "Handshake timeout — hanging up to force reconnect" }
+                            loop.hangUp()
+                        }
+                    }
+
                     for (frame in incoming) {
                         when (frame) {
-                            is Frame.Text -> handleTextFrame(frame)
+                            is Frame.Text -> handleTextFrame(frame, connection)
                             is Frame.Close -> {
                                 Logger.i { "WebSocket closed by server" }
                                 break
@@ -360,275 +249,56 @@ class OdinWebSocketClient(
                         }
                     }
                 } finally {
-                    handshakeTimeoutJob.cancel()
-                    session = null // Clear session reference
-                    pingSupervisor.stop()
-                    if (_connectionState.value != WebSocketState.Error("Unknown error")) {
-                        _connectionState.value = WebSocketState.Disconnected
-                    }
-                    handleDisconnected()
+                    // Read, not yet dispatched, still counts: the batch delay mustn't decide the backoff.
+                    if (connection.handshaken) loop.answered()
+                    if (current.compareAndSet(connection, null)) ended(connection) else connection.close()
                     Logger.i { "WebSocket connection ended" }
                 }
             }
         }
-        return true
     }
 
-    private suspend fun handleTextFrame(frame: Frame.Text) {
+    private suspend fun handleTextFrame(frame: Frame.Text, connection: SocketConnection) {
         try {
             val text = frame.readText()
 
-            val decryptedJson = decryptData(text)
+            val envelope = OdinSystemSerializer.deserialize<WebSocketClientNotificationPayload>(text)
             val notification: ClientNotificationPayload? = OdinSystemSerializer
-                .deserialize<ClientNotificationPayload>(decryptedJson)
+                .deserialize<ClientNotificationPayload>(connection.decrypt(envelope))
+                ?.copy(appIds = envelope.appIds)
 
             if (notification == null) {
                 Logger.e { "Received null WebSocket notification payload, ignoring" }
                 return
             }
 
-            handleNotification(notification)
+            connection.receive(notification)
 
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.e(e) { "Error handling WebSocket message" }
         }
     }
 
-    private suspend fun handleNotification(notification: ClientNotificationPayload) {
-        notificationBufferMutex.withLock {
-            notificationBuffer += notification
-        }
-
-        // Reset the coalescing window only. This cancels the *delay*, not any dispatch
-        // already running — that lives in notificationDispatchJob (see below).
-        notificationFlushJob?.cancel()
-
-        notificationFlushJob = scope.launch {
-            delay(NOTIFICATION_BURST_MS)
-
-            // Snapshot the batch and hand off to a dispatch job under the same lock, so the
-            // snapshot-and-chain is atomic w.r.t. a concurrent flush. launch() does not
-            // suspend, so the lock is held only briefly.
-            notificationBufferMutex.withLock {
-                val batch = notificationBuffer.toList()
-                notificationBuffer.clear()
-                if (batch.isEmpty()) return@launch
-
-                val previousDispatch = notificationDispatchJob
-                notificationDispatchJob = scope.launch {
-                    // Preserve ordering: don't start this batch until the previous one finished.
-                    previousDispatch?.join()
-                    for (n in batch) {
-                        try {
-                            dispatchNotification(n)
-                        } catch (e: Exception) {
-                            Logger.e(e) { "Failed to dispatch notification type=${n.notificationType}, data=${n.data.take(200)}" }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private suspend fun dispatchNotification(notification: ClientNotificationPayload) {
+    private suspend fun dispatchNotification(connection: SocketConnection, notification: ClientNotificationPayload, socketToken: String) {
         when (notification.notificationType) {
             ClientNotificationType.deviceHandshakeSuccess -> {
+                // A closed connection's: it would mark the client connected with no socket.
+                if (!connection.isOpen) return
                 if (notification.stunUrls.isNotEmpty()) {
                     eventBus.emit(BackendEvent.StunUrlsReceived(notification.stunUrls))
                 }
-                onHandshakeSuccess()
+                connection.handshakeAnswered(notification, router, socketToken, alive = ::startPinging) { onHandshakeSuccess() }
+            }
+
+            ClientNotificationType.appTokensAdded -> {
+                router.added(connection, notification.apps)
             }
 
             ClientNotificationType.pong -> {
                 pingSupervisor.notifyPongReceived()
             }
-
-            ClientNotificationType.authenticationError -> {
-                handleAuthError(notification)
-            }
-
-            ClientNotificationType.inboxItemReceived -> {
-                // Re-enabled (was a no-op since the server-side "auto-process
-                // on QueryBatch" promise covered the previous use cases).
-                // Confirmed regression for the moments drive: a peer-posted
-                // comment/moment arrives at the receiver as
-                // `inboxItemReceived` but no `fileAdded` follows — the file
-                // stays in inbox limbo and the detail/feed UI never updates.
-                // The explicit per-item processInbox ack moves the inbox
-                // entry onto the drive, which then fires `fileAdded` →
-                // `BatchReceived` → service/VM/UI as normal.
-                //
-                // TODO: remove once the server reliably auto-processes the
-                // inbox on transit arrival without needing the client to ack.
-                handleProcessInbox(notification)
-            }
-
-            ClientNotificationType.fileAdded -> {
-                handleFileEvent(notification)
-            }
-
-            ClientNotificationType.fileDeleted -> {
-                handleFileEvent(notification)
-            }
-
-            ClientNotificationType.fileModified -> {
-                handleFileEvent(notification)
-            }
-
-            ClientNotificationType.statisticsChanged -> {
-                handleFileEvent(notification)
-            }
-
-            ClientNotificationType.reactionContentAdded -> {
-                handleReactionEvent(notification, false)
-            }
-
-            ClientNotificationType.reactionContentDeleted -> {
-                handleReactionEvent(notification, true)
-            }
-
-            ClientNotificationType.allReactionsByFileDeleted -> {
-                handleAllReactionsDeletedEvent(notification)
-            }
-
-            ClientNotificationType.introductionsReceived -> {
-                val d = OdinSystemSerializer.deserialize<IntroductionReceivedNotification>(
-                    notification.data
-                )
-                eventBus.emit(
-                    BackendEvent.CircleNetworkEvent.IntroductionsReceived(
-                        introducerOdinId = d.introducerOdinId,
-                        introduction = d.introduction
-                    )
-                )
-            }
-
-            ClientNotificationType.introductionAccepted -> {
-                val d = OdinSystemSerializer.deserialize<IntroductionAcceptedNotification>(
-                    notification.data
-                )
-
-                eventBus.emit(
-                    BackendEvent.CircleNetworkEvent.IntroductionAccepted(
-                        introducerOdinId = d.introducerOdinId,
-                        recipient = d.recipient
-                    )
-                )
-            }
-
-            ClientNotificationType.connectionRequestReceived -> {
-                val d = OdinSystemSerializer.deserialize<ConnectionRequestReceivedNotification>(
-                    notification.data
-                )
-
-                eventBus.emit(
-                    BackendEvent.CircleNetworkEvent.ConnectionRequestReceived(
-                        sender = d.sender
-                    )
-                )
-            }
-
-            ClientNotificationType.connectionRequestAccepted -> {
-                val d = OdinSystemSerializer.deserialize<ConnectionRequestAcceptedNotification>(
-                    notification.data
-                )
-
-                eventBus.emit(
-                    BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted(
-                        acceptedBy = d.sender
-                    )
-                )
-            }
-
-            ClientNotificationType.connectionFinalized -> {
-
-                val d = OdinSystemSerializer.deserialize<ConnectionRequestFinalizedNotification>(
-                    notification.data
-                )
-
-                eventBus.emit(
-                    BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized(
-                        identity = d.identity
-                    )
-                )
-            }
-
-            ClientNotificationType.newFollower -> {
-                val d = OdinSystemSerializer.deserialize<NewFollowerNotification>(
-                    notification.data
-                )
-
-                eventBus.emit(
-                    BackendEvent.CircleNetworkEvent.NewFollower(
-                        identity = d.sender
-                    )
-                )
-            }
-
-
-            ClientNotificationType.connectionChanged -> {
-                val d = OdinSystemSerializer.deserialize<ConnectionChangedNotification>(
-                    notification.data
-                )
-                eventBus.emit(
-                    BackendEvent.CircleNetworkEvent.ConnectionChanged(
-                        identity = d.identity,
-                        change = d.change,
-                        circleId = d.circleId,
-                    )
-                )
-            }
-
-            ClientNotificationType.circleDefinitionChanged -> {
-                val d = OdinSystemSerializer.deserialize<CircleDefinitionChangedNotification>(
-                    notification.data
-                )
-                eventBus.emit(
-                    BackendEvent.CircleNetworkEvent.CircleDefinitionChanged(
-                        circleId = d.circleId,
-                        change = d.change,
-                    )
-                )
-            }
-
-            ClientNotificationType.publicProfileContentPublished -> {
-                val d = OdinSystemSerializer.deserialize<PublicProfileContentPublishedNotification>(
-                    notification.data
-                )
-                eventBus.emit(BackendEvent.PublicProfileContentPublished(d.artifact))
-            }
-
-            ClientNotificationType.liveRelay -> {
-                val d = OdinSystemSerializer.deserialize<LiveRelayReceivedNotification>(
-                    notification.data
-                )
-                Logger.i(tag = "LiveRelay") {
-                    "RECV from=${d.senderOdinId.domainName} ch=${d.channelKey} " +
-                        "bytes=${d.blob.length} receivedAt=${d.receivedAt}"
-                }
-                // #1109 background wake-cause attribution — only interesting while backgrounded (a
-                // foreground RECV isn't a background wake). Distinguishes WS-driven background
-                // activity from FCM / location / live-share-send.
-                if (!isInForeground) {
-                    BgTrace.log(BgTrace.wake("ws-recv", "from=${d.senderOdinId.domainName} ch=${d.channelKey}"))
-                }
-                eventBus.emit(
-                    BackendEvent.LiveRelayReceived(
-                        senderOdinId = d.senderOdinId,
-                        channelKey = d.channelKey,
-                        blob = d.blob,
-                        receivedAt = d.receivedAt,
-                    )
-                )
-            }
-
-            ClientNotificationType.appNotificationAdded -> {
-            }
-
-            ClientNotificationType.peerSendResult -> {
-                eventBus.emit(BackendEvent.PeerSendResult(OdinSystemSerializer.deserialize<PeerSendResultNotification>(notification.data)))
-            }
-
 
             ClientNotificationType.deviceConnected -> {
                 // just means another device was connected
@@ -639,241 +309,22 @@ class OdinWebSocketClient(
             }
 
             ClientNotificationType.error -> {
-                Logger.e("Notification of type error was sent.")
+                Logger.e(tag = "WebSocket") { "WS[$instanceId] server error for ${notification.appIds ?: "this app"}: ${notification.data.take(300)}" }
             }
 
-            ClientNotificationType.pendingEnrollmentsAwaiting -> {
-                handlePendingEnrollments(notification)
-            }
-
-            else -> {
-                // Named, not swallowed: an unknown type coerces to `unused` and used to vanish
-                // here, which is how pendingEnrollmentsAwaiting went unnoticed until someone
-                // read the server spec.
-                Logger.d(tag = "WebSocket") {
-                    "Unhandled notification type=${notification.notificationType}"
-                }
-            }
+            else -> router.route(connection, notification)
         }
     }
 
-    /**
-     * Per-item inbox ack — tells the server to process the just-arrived
-     * inbox entry for [notification]'s `targetDrive` and write it onto the
-     * drive. The server then fires `fileAdded` (or `fileModified` for an
-     * upsert), which lands at [handleFileEvent] and propagates as a normal
-     * `BatchReceived` event.
-     *
-     * Originally added for the same reason as [processAllInboxes] (cold
-     * reconnect backlog), then disabled in favor of relying on the server's
-     * "auto-process on QueryBatch" path. That path covers the chat drive
-     * because the conversation screen does its own paging QueryBatches, but
-     * for the moments drive (no ongoing polling once cold-load completes)
-     * the inbox-arrived item never gets processed. Re-enabling closes that
-     * gap. TODO: remove once the server auto-processes inbox arrivals.
-     */
-    /**
-     * An enrollment is waiting on this app. Claim the whole queue rather than the one entry the
-     * notification names — the command drains everything owed to us, and is a no-op when there
-     * is nothing, so there is no reason to be surgical.
-     */
-    private suspend fun handlePendingEnrollments(notification: ClientNotificationPayload) {
-        val n = runCatching {
-            OdinSystemSerializer.deserialize<PendingEnrollmentNotification>(notification.data)
-        }.getOrNull()
-        Logger.i(tag = "WebSocket") {
-            "Pending enrollment awaiting: odinId=${n?.odinId} circle=${n?.circleId}"
-        }
-        processEnrollments()
-    }
-
-    /**
-     * Finish any circle enrollments queued for this app: another app's client recorded the
-     * owner's choice but could not mint grants for drives whose keys only we hold.
-     *
-     * Sent blind on every connect — the queue is not visible from here, the command is a no-op
-     * when empty, idempotent when repeated, and a silent no-op without the permission. Missing
-     * one costs latency, never the work; the queue is durable.
-     */
-    suspend fun processEnrollments() {
-        send(command = "processEnrollments", data = "")
-    }
-
-    private suspend fun handleProcessInbox(notification: ClientNotificationPayload) {
-        val n =
-            OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(
-                notification.data
-            )
-        notify(
-            command = "processInbox",
-            payload = ProcessInboxPayload(
-                targetDrive = n.targetDrive,
-                batchSize = 100
-            )
-        )
-    }
-
-/**
-     * Reaction add/remove notification — no-op for every drive.
-     *
-     * The server fires a parallel `statisticsChanged` notification
-     * carrying the updated file header (with the new
-     * `reactionPreview`); that notification lands in
-     * [handleFileEvent] → the per-drive pure-push worker, which
-     * writes the new header to DriveMainIndex. Calling syncDrive
-     * here would refetch the same data via HTTP. The per-user
-     * reaction details (who reacted with which emoji, used by the
-     * reaction-detail view) are fetched on-demand via
-     * `getReactions()` and don't ride on this WS event at all.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    private fun handleReactionEvent(
-        notification: ClientNotificationPayload,
-        isDeleted: Boolean,
-    ) {
-        // intentional no-op — see KDoc
-    }
-
-    /**
-     * All-reactions-cleared notification — no-op for every drive,
-     * same rationale as [handleReactionEvent]: the parallel
-     * `statisticsChanged` for the file rewrites `reactionPreview` to
-     * empty via the pure-push worker.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    private fun handleAllReactionsDeletedEvent(notification: ClientNotificationPayload) {
-        // intentional no-op — see KDoc
-    }
-
-    /**
-     * Get-or-create the WS upsert worker for [driveId]. Returns null
-     * when the client is closed or has no active credentials —
-     * caller falls through to [DriveSyncManager.syncDrive].
-     */
-    private suspend fun getOrCreateWorker(driveId: Uuid): DriveWebSocketUpsertWorker? {
-        if (closed) return null
-        val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
-        return wsUpsertWorkersMutex.withLock {
-            wsUpsertWorkers[driveId] ?: DriveWebSocketUpsertWorker(
-                identityId = identityId,
-                driveId = driveId,
-                databaseManager = databaseManager,
-                eventBus = eventBus,
-                scope = scope,
-            ).also { wsUpsertWorkers[driveId] = it }
-        }
-    }
-
-    /**
-     * Dispatcher for `fileAdded` / `fileDeleted` / `fileModified` /
-     * `statisticsChanged` notifications, for any drive.
-     *
-     * If the WS payload carries a header, decrypt it and submit to
-     * the per-drive [DriveWebSocketUpsertWorker] — no HTTP
-     * round-trip. The worker batches bursts of incoming files into
-     * one DB transaction and emits a single
-     * `BatchReceived(source = WebSocket)` event.
-     *
-     * Falls back to [DriveSyncManager.syncDrive] when:
-     *  - the notification has no header (e.g. some
-     *    `statisticsChanged` variants),
-     *  - decrypt or upsert throws,
-     *  - we can't get/create a worker (closed, no credentials).
-     *
-     * Every fallback is logged at INFO so the rate is observable in
-     * production — a steady stream for any drive means the WS
-     * payload is missing headers somewhere we didn't expect.
-     */
-    private suspend fun handleFileEvent(notification: ClientNotificationPayload) {
-        val fileNotification =
-            OdinSystemSerializer.deserialize<ClientDriveNotification>(notification.data)
-        val driveId = fileNotification.targetDrive!!.alias
-        val header = fileNotification.header
-
-        // Logged on ARRIVAL, before either path. The pure-push path returns early, so a working
-        // push previously left no trace at all and only failures were visible — which makes
-        // "did the event arrive, or was this drive never subscribed?" unanswerable from a log.
-        // Answering it is the difference between debugging the server and debugging the client.
-        Logger.d(tag = "WebSocket") {
-            "WSFileEvent: received ${notification.notificationType} drive=$driveId " +
-                "headerPresent=${header != null}"
-        }
-
-        if (header != null) {
-            val worker = getOrCreateWorker(driveId)
-            if (worker != null) {
-                try {
-                    val file = header.asHomebaseFile(SecureByteArray(sharedSecret))
-                    worker.submit(file)
-                    return
-                } catch (e: Exception) {
-                    Logger.w(e) {
-                        "WSPush: pure-push path failed for drive=$driveId " +
-                            "(notificationType=${notification.notificationType}); " +
-                            "falling back to syncDrive: ${e.message}"
-                    }
-                    // fall through
-                }
-            }
-        }
-
-        Logger.i(tag = "WebSocket") {
-            "WSFileEvent: syncDrive($driveId) fallback — " +
-                "notificationType=${notification.notificationType} " +
-                "headerPresent=${header != null}"
-        }
-        try {
-            driveSyncManager.syncDrive(driveId)
-        } catch (e: Exception) {
-            Logger.e("handleFileEvent() probably used invalid driveId $driveId Exception:$e")
-        }
-    }
-
-    // Auth errors are per-drive, not per-connection. We intentionally do NOT emit
-    // ConnectionOffline here — doing so would cascade through onDisconnected →
-    // driveSyncManager.pause() and kill syncing for ALL drives, even authorized ones.
-    //
-    // Instead we track the rejected drive alias so establishConnectionRequest() can
-    // exclude it on the next (re)connect. On the first attempt the server may still
-    // close the connection after the error; in that case the normal reconnect loop
-    // fires and the second attempt succeeds without the rejected drive (~1 s delay).
-    // The set resets when a new OdinWebSocketClient is created: on re-auth, or when the grant check finds the drive granted again.
-    //
-    // We emit DriveAuthorizationFailed so the UI can offer the user a chance to
-    // extend permissions via the owner console.
-    private suspend fun handleAuthError(notification: ClientNotificationPayload) {
-        val message = notification.data
-        Logger.w("WebSocket auth error (non-fatal): [$message]")
-
-        // Parse drive alias from server message format:
-        // "Unauthorized to read to drive [<uuid>]"
-        val uuidRegex = Regex("\\[([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})]")
-        val match = uuidRegex.find(message)
-        if (match != null) {
-            val alias = runCatching { Uuid.parse(match.groupValues[1]) }.getOrNull()
-            if (alias != null) {
-                excludedDriveIds = excludedDriveIds + alias
-                Logger.w("Drive $alias excluded from future WebSocket subscriptions")
-            }
-        }
-
-        eventBus.emit(BackendEvent.DriveAuthorizationFailed(message))
+    private fun startPinging() {
+        pingSupervisor.notifySessionReconnected()
+        pingSupervisor.start()
     }
 
     private suspend fun onHandshakeSuccess() {
         Logger.i(tag = "WebSocket") { "WS[$instanceId] handshake successful" }
-        handshakeDone = true
-        pingSupervisor.notifySessionReconnected()
-        pingSupervisor.start()
         onConnected()
         eventBus.emit(BackendEvent.ConnectionOnline)
-
-        // Catch-up after a (re)connect is handled by
-        // [AuthConnectionCoordinator]'s `onConnected` callback, which
-        // fires `driveSyncManager.syncAll()` on every handshake — see
-        // `AuthConnectionCoordinator.kt:179-202`. That covers all
-        // mounted drives, which is what we need now that per-event
-        // file notifications take the pure-push path for every drive.
     }
 
     /**
@@ -882,125 +333,32 @@ class OdinWebSocketClient(
      */
     fun disconnect() {
         closed = true
+        current.getAndSet(null)?.close()
+        apps.close()
         pingSupervisor.stop()
-        session = null
-        connectionJob?.cancel()
-        connectionJob = null
-        // Snapshot-then-clear is safe without acquiring [wsUpsertWorkersMutex]:
-        // [getOrCreateWorker] checks `closed` before allocating, so any
-        // concurrent call after `closed = true` returns null and never
-        // re-populates the map. Worst case is a worker created right
-        // before `closed = true` flipped — that one ends up in the
-        // snapshot and gets cancelled.
-        val workersSnapshot = wsUpsertWorkers.values.toList()
-        wsUpsertWorkers.clear()
-        workersSnapshot.forEach { it.cancel() }
+        loop.stop()
         _connectionState.value = WebSocketState.Disconnected
         Logger.i(tag = "WebSocket") { "WS[$instanceId] disconnected" }
     }
 
-    /**
-     * Encrypts data with the shared secret
-     */
-    private suspend fun encryptData(message: WebsocketCommand): SharedSecretEncryptedPayload {
-        val iv = ByteArrayUtil.getRndByteArray(16)
-        val json = OdinSystemSerializer.serialize(message);
-        val encryptedBytes = AesCbc.encrypt(json.encodeToByteArray(), sharedSecret, iv)
-
-        // Build and return the payload
-        return SharedSecretEncryptedPayload(
-            iv = Base64Bytes(iv),
-            data = Base64Bytes(encryptedBytes)
-        )
-    }
-
-    private suspend fun decryptData(
-        text: String
-    ): String {
-
-        val envelope =
-            OdinSystemSerializer.deserialize<WebSocketClientNotificationPayload>(text)
-        if (!envelope.isEncrypted) {
-            return envelope.payload
-        }
-
-        val encryptedPayload =
-            OdinSystemSerializer.deserialize<SharedSecretEncryptedPayload>(envelope.payload)
-
-        val iv = encryptedPayload.iv.bytes
-        val encryptedData = encryptedPayload.data.bytes
-        val decryptedBytes = AesCbc.decrypt(encryptedData, sharedSecret, iv)
-
-        return decryptedBytes.decodeToString()
-    }
-
-    /**
-     * Send EstablishConnectionRequest to server
-     */
-    suspend fun establishConnectionRequest() {
-        val activeDrives = drives.filter { it.alias !in excludedDriveIds }
+    private suspend fun establishConnectionRequest(connection: SocketConnection) {
+        val activeDrives = apps.opener.drives
         if (activeDrives.isEmpty()) {
             Logger.e("No authorized drives for WebSocket subscription")
             return
         }
-        notify(
-            command = "establishConnectionRequest",
-            payload = EstablishConnectionRequest(
-                drives = activeDrives
-            )
-        )
+        connection.send("establishConnectionRequest", EstablishConnectionRequest(drives = activeDrives))
     }
 
-    private suspend inline fun <reified T> notify(
-        command: String,
-        payload: T
-    ) = send(command, OdinSystemSerializer.serialize(payload))
-
-    /**
-     * Send [command] with [data] verbatim.
-     *
-     * [notify] always serializes a payload, which cannot express a command that carries none —
-     * `""` would go out as `"\"\""`, a quoted empty string, not an empty one.
-     */
-    private suspend fun send(command: String, data: String) {
-        val currentSession = session
-        if (currentSession == null) {
-            Logger.w { "Cannot send $command: WebSocket not connected" }
-            return
-        }
-
+    private suspend fun sendOn(session: DefaultClientWebSocketSession, connection: SocketConnection, command: WebsocketCommand) {
         try {
-            val message = WebsocketCommand(command = command, data = data)
-
-            val encryptedMessage = encryptData(message)
-            val jsonMessage = OdinSystemSerializer.serialize(encryptedMessage)
-
-            currentSession.send(Frame.Text(jsonMessage))
-
-            Logger.d { "Sent WebSocket command: $command" }
-
+            session.send(Frame.Text(OdinSystemSerializer.serialize(connection.encrypt(command))))
+            // A ping goes out every few seconds: not worth a line each.
+            if (command != PING) Logger.d { "Sent WebSocket command: ${command.command}" }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Logger.e(e) { "Failed to send WebSocket command: $command" }
-        }
-    }
-
-    /**
-     * Send processInbox for every subscribed drive so the server moves any
-     * queued inbox items to the drive before the next QueryBatch sync.
-     * Call this right after a successful handshake / reconnect.
-     */
-    suspend fun processAllInboxes() {
-        // Reverts block #2 of commit 18483c4e — see AuthConnectionCoordinator
-        // for the rationale. Called on every (re)connect to flush any inbox
-        // backlog accumulated while we were offline, before syncAll() runs.
-        for (drive in drives) {
-            notify(
-                command = "processInbox",
-                payload = ProcessInboxPayload(
-                    targetDrive = drive,
-                    batchSize = 100
-                )
-            )
+            Logger.e(e) { "Failed to send WebSocket command: ${command.command}" }
         }
     }
 
@@ -1016,5 +374,7 @@ class OdinWebSocketClient(
     companion object {
         // Process-lifetime counter for instanceId. Starts at 1 on first construction.
         private val nextInstanceId = atomic(0L)
+        private const val MAX_RECONNECT_DELAY_MS = 5_000L
+        private const val MAX_RECONNECT_DELAY_BACKGROUND_MS = 30_000L
     }
 }

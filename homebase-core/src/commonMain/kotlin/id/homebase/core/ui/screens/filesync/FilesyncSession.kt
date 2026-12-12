@@ -10,7 +10,7 @@ import id.homebase.core.filesync.FilesyncProtocol
 
 /** This device's sign-in to Filesync ([session]): only the app that owns its drive may write circles, their keys and shares on it. */
 object FilesyncSession {
-    val session = AppSession(FilesyncProtocol.AppSlug)
+    val session = AppSession(FilesyncProtocol.App)
 
     // Where an older version kept the sign-in.
     private const val IDENTITY = "filesync_session_identity"
@@ -28,7 +28,7 @@ object FilesyncSession {
         val secret = readOldEntry(SHARED_SECRET)
         val key = readOldEntry(APP_KEY)
         if (!readOldEntry(IDENTITY).equals(identity.domainName, ignoreCase = true) || secret == null || key == null) return emptyMap()
-        return mapOf(FilesyncProtocol.AppSlug to AppSignIn(token, secret, key))
+        return mapOf(FilesyncProtocol.App.slug to AppSignIn(token, secret, key))
     }
 
     // Not now: the start doesn't settle on "none" or "partial", and tries again.

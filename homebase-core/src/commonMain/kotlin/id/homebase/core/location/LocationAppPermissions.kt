@@ -4,13 +4,13 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.common.OdinId
 import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.PermissionCheckResult
-import id.homebase.core.config.LOCATION_APP_SLUG
+import id.homebase.core.config.LOCATION_APP
 import id.homebase.core.config.getLocationAppPermissionExtensionConfig
 import kotlinx.coroutines.CancellationException
 
 /** What the Location app's own registration lacks for emergency access, checked on its own token. */
 class LocationAppPermissions(apps: AppClients, private val shares: LocationEmergencyShares) {
-    private val location = apps.of(LOCATION_APP_SLUG)
+    private val location = apps.of(LOCATION_APP.slug)
 
     /**
      * Whether the Location app needs a sign-in on this device: one from before it signed in on its own, or one

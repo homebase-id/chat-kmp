@@ -104,8 +104,8 @@ class AppDriveKeys(
             current(fresh) ?: run {
                 // The last sign-in's keys aren't kept once it's gone or replaced.
                 held?.let { if (!isCurrent(it.token, it.appKey)) held = null }
-                val token = session.credentials.getActiveCredentials()?.clientAccessToken ?: throw AppNotSignedIn(session.clientId)
-                val appKey = session.appKey ?: throw AppNotSignedIn(session.clientId)
+                val token = session.credentials.getActiveCredentials()?.clientAccessToken ?: throw AppNotSignedIn(session.app.slug)
+                val appKey = session.appKey ?: throw AppNotSignedIn(session.app.slug)
                 failedRead?.let { if (it.token == token && it.at.elapsedNow() < FAILED_READ_HOLD) throw it.failure }
                 val grant = try {
                     fetchGrant()
@@ -120,7 +120,7 @@ class AppDriveKeys(
                 failedRead = null
                 val keys = openGrantedDriveKeys(grant, appKey)
                 // A sign-out or another sign-in while the grant was read: these keys aren't the session's now.
-                if (!isCurrent(token, appKey)) throw AppNotSignedIn(session.clientId)
+                if (!isCurrent(token, appKey)) throw AppNotSignedIn(session.app.slug)
                 held = Held(token, appKey, timeSource.markNow(), keys)
                 keys
             }

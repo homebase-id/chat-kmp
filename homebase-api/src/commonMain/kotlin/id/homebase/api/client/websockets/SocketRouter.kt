@@ -1,0 +1,162 @@
+package id.homebase.api.client.websockets
+
+import co.touchlab.kermit.Logger
+import id.homebase.api.client.CryptoHelper
+import id.homebase.api.client.SharedSecretEncryptedPayload
+import id.homebase.api.crypto.uuidOfDotNetBytes
+import id.homebase.api.youauth.AppSession
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.combine
+import kotlinx.serialization.Serializable
+import kotlin.concurrent.Volatile
+import kotlin.io.encoding.Base64
+import kotlin.uuid.Uuid
+
+@Serializable
+internal data class AddAppTokensRequest(val apps: List<AddedAppOptions>)
+
+@Serializable
+internal data class AddedAppOptions(
+    val token: String,
+    val sharedSecretProof: SharedSecretEncryptedPayload,
+)
+
+/** One per app asked for, in its order: [error] null when it was added; [appId] null when its token was refused outright. */
+@Serializable
+data class AddedAppResult(val appId: Uuid? = null, val error: String? = null)
+
+internal const val MAX_APPS_PER_ADD = 15
+
+/** The id of a `ClientAuthenticationToken`: its first 16 bytes, a Guid in .NET's byte order. */
+internal fun clientAuthenticationTokenId(token64: String): Uuid = uuidOfDotNetBytes(Base64.decode(token64).copyOfRange(0, 16))
+
+/** That the client holds an added app's [appSecret]: the socket's own token id, as a lowercase Guid string, encrypted with it. */
+internal suspend fun sharedSecretProof(socketTokenId: Uuid, appSecret: ByteArray): SharedSecretEncryptedPayload =
+    CryptoHelper.encryptData(socketTokenId.toString(), appSecret)
+
+// What's the socket's rather than any app's, tried before the apps: false for what it doesn't take.
+internal class SocketHandler(val name: String, val handle: suspend (SocketConnection, ClientNotificationPayload) -> Boolean)
+
+/**
+ * Hands each frame to whatever on the socket it's for: the socket's own handlers first, for what the opener hears, then
+ * the apps it names. Adds the [added] apps by their sign-ins after the handshake, again whenever one arrives or changes
+ * (the server replaces an app's entry). It keeps no list of what the server added: the server sends an app's
+ * notifications only to a socket that carries it, so any app one names is on this socket.
+ */
+internal class SocketRouter(
+    val opener: SocketApp,
+    private val added: List<SocketApp>,
+    private val socketHandlers: List<SocketHandler>,
+    private val label: String,
+) {
+    // The drive events a socket hears are sent once, naming every app that may read the file; the identity's news names none.
+    constructor(apps: SocketAppSet, label: String) : this(
+        apps.opener, apps.added,
+        listOf(
+            SocketHandler("drive events") { connection, n -> apps.driveEvents.addressed(connection.sharedSecret, n) },
+            SocketHandler("identity events") { _, n -> apps.identityEvents.addressed(n) },
+        ),
+        label,
+    )
+
+    private val sessions = added.mapNotNull { it.session }
+    private val byId = added.associateBy { it.id }
+
+    private fun other(id: Uuid) = byId[id] ?: SocketApp(id)
+
+    // One connection's adds: the tokens of its last, not sent again until a sign-in changes or the server refuses one.
+    private class Adds(val connection: SocketConnection) {
+        @Volatile
+        var lastSent: List<String>? = null
+    }
+
+    @Volatile
+    private var current: Adds? = null
+
+    /** On the server's handshake answer, off the ordered dispatch, since reading the sign-ins may wait on storage. */
+    fun handshaken(connection: SocketConnection, answer: ClientNotificationPayload, socketToken: String) {
+        if (!answer.addsAppTokens || sessions.isEmpty() || current?.connection === connection) return
+        val adds = Adds(connection).also { current = it }
+        connection.launch {
+            combine(sessions.map { it.credentials.credentialsFlow }) { }.collect { add(adds, socketToken) }
+        }
+    }
+
+    private suspend fun add(adds: Adds, socketToken: String) {
+        val (tokens, options) = try {
+            // The server's cap, with the socket's own app making 16.
+            val signedIn = sessions.mapNotNull { signedIn(it) }.take(MAX_APPS_PER_ADD)
+            val tokens = signedIn.map { it.clientAccessToken }
+            // Also the same sign-ins again, as when a start's locked keychain loads them during the first add.
+            if (tokens.isEmpty() || tokens == adds.lastSent) {
+                if (tokens.isEmpty()) adds.lastSent = null
+                return
+            }
+            val socketTokenId = clientAuthenticationTokenId(socketToken)
+            tokens to signedIn.map { AddedAppOptions(it.clientAccessToken, sharedSecretProof(socketTokenId, it.sharedSecret.unsafeBytes)) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e, tag = "WebSocket") { "$label the other apps not added: the socket carries its own app only" }
+            return
+        }
+        adds.lastSent = tokens
+        adds.connection.send("addAppTokens", AddAppTokensRequest(options))
+    }
+
+    // Catching up is processing an app's enrollments, harmless to repeat, so an answer a later add replaced costs nothing.
+    suspend fun added(connection: SocketConnection, results: List<AddedAppResult>) {
+        if (!connection.isOpen) return
+        val (added, refused) = results.partition { it.error == null && it.appId != null }
+        refused.forEach { Logger.w(tag = "WebSocket") { "$label app ${it.appId} not added: ${it.error ?: "no id in the answer"}" } }
+        // A refused app is tried again with its next sign-in, even the same one.
+        if (refused.isNotEmpty()) current?.takeIf { it.connection === connection }?.lastSent = null
+        Logger.i(tag = "WebSocket") { "$label added ${added.size} of ${results.size} app(s) to the socket" }
+        added.forEach { other(it.appId!!).catchUp(connection) }
+    }
+
+    // One session's failure leaves the others to be added.
+    private suspend fun signedIn(session: AppSession) = try {
+        if (session.ready()) session.credentials.getActiveCredentials() else null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.w(e, tag = "WebSocket") { "$label ${session.app.slug}'s sign-in couldn't be read: not added" }
+        null
+    }
+
+    // A signed-out app stays on the socket until it reconnects: the server has no command to take one off.
+    suspend fun route(connection: SocketConnection, notification: ClientNotificationPayload) {
+        val ids = notification.appIds.orEmpty()
+        // A frame naming only added apps (a send's result, a relay addressed to one) is theirs alone.
+        if (ids.isEmpty() || opener.id in ids) {
+            for (handler in socketHandlers) {
+                if (handTo(handler.name, notification) { handler.handle(connection, notification) }) return
+            }
+        }
+        val apps = buildList {
+            if (ids.isEmpty() || opener.id in ids) add(opener)
+            ids.filter { it != opener.id }.forEach { add(other(it)) }
+        }
+        var consumed = false
+        for (app in apps) {
+            consumed = handTo("app ${app.id}", notification) { app.addressed(connection, notification) } || consumed
+            // One app's processInbox moves the drive's whole inbox.
+            if (consumed && notification.notificationType == ClientNotificationType.inboxItemReceived) break
+        }
+        if (!consumed) Logger.i(tag = "WebSocket") { "$label no consumer for ${notification.notificationType} addressed to ${ids.ifEmpty { listOf(opener.id) }}" }
+    }
+
+    // One handler's failure mustn't keep the frame from the others.
+    private suspend fun handTo(who: String, notification: ClientNotificationPayload, handle: suspend () -> Boolean): Boolean =
+        try {
+            handle()
+        } catch (e: Exception) {
+            // Only the dispatch's own cancellation stops the others; a handler's, as a send cancelled, doesn't.
+            if (e is CancellationException) currentCoroutineContext().ensureActive()
+            Logger.e(e, tag = "WebSocket") { "$label $who failed on ${notification.notificationType}" }
+            true
+        }
+}

@@ -26,6 +26,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
@@ -440,6 +441,27 @@ class DriveWebSocketUpsertWorkerTest {
         )
 
         collector.cancel()
+    }
+
+    // A file event that was already decrypting when its client closed.
+    @Test
+    fun aFileSubmittedAfterCancelIsNeverWritten() = runBlocking {
+        val identityId = Uuid.random()
+        val driveId = Uuid.random()
+        val worker = DriveWebSocketUpsertWorker(
+            identityId = identityId,
+            driveId = driveId,
+            databaseManager = db,
+            eventBus = EventBus(),
+            scope = workerScope,
+        )
+        val fileId = Uuid.random()
+
+        worker.cancel()
+        worker.submit(makeFile(fileId = fileId, driveId = driveId))
+        delay(200)
+
+        assertNull(db.driveMainIndex.selectByIdentityAndDriveAndFile(identityId = identityId, driveId = driveId, fileId = fileId))
     }
 
     /**
