@@ -39,6 +39,8 @@ class AppClients(apps: Map<String, AppClient> = emptyMap()) {
 
     private val apps = apps.mapKeys { it.key.lowercase() }
 
+    val drives = AppDrives(this.apps.values.flatMap { client -> client.session.app.drives.map { it to client } }.toMap())
+
     fun of(clientId: String): AppClient = find(clientId) ?: throw UnknownApp(clientId)
 
     fun find(clientId: String): AppClient? = apps[clientId.lowercase()]
@@ -56,6 +58,5 @@ class AppDrives(owners: Map<TargetDrive, AppClient> = emptyMap()) {
 
     fun ownerOf(drive: Uuid): AppClient? = byAlias[drive]?.takeIf { it.session.signedIn }
 
-    /** Each app with the drives it owns. */
     val apps: Map<AppClient, List<TargetDrive>> = owners.entries.groupBy({ it.value }, { it.key })
 }

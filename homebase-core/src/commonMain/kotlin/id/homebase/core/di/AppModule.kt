@@ -714,8 +714,12 @@ val appModule = module {
                 momentsLabeledDrive.drive.alias,
                 photosLabeledDrive.drive.alias,
             ),
-            // Resolved when asked: AppDrives' sign-ins come from the auth flow, built after this.
-            appQuery = { drive -> get<AppDrives>().ownerOf(drive)?.query },
+            appQuery = run {
+                // Resolved on first use: AppDrives' sign-ins come from the auth flow, built after this.
+                val appDrives by lazy { get<AppDrives>() }
+                val query: (Uuid) -> DriveQueryProvider? = { drive -> appDrives.ownerOf(drive)?.query }
+                query
+            },
         )
     }
 
@@ -724,11 +728,8 @@ val appModule = module {
     single { OptionalDriveActivation(get(), get()) }
 
     single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
-    single {
-        val location = get<AppClients>().find(LOCATION_APP.slug)
-        if (location == null) Logger.w(tag = "AuthLifecycle") { "Location isn't among the sign-in's apps: its drive stays on Chat's grant" }
-        AppDrives(listOfNotNull(location?.let { locationLabeledDrive.drive to it }).toMap())
-    }
+    // Not Drive's yet: its sign-in on the socket would change Drive's flow.
+    single { get<AppClients>().drives }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook
     // needs platform singletons (Coil ImageLoader, FileOperationsProvider) that
@@ -860,7 +861,6 @@ val appModule = module {
             // background-worker HTTP fallback (Android/iOS). Desktop/Web (false) keep the WS, as they
             // have no push path. Same capability that governs headless cold-wake.
             backgroundSyncViaPush = get<PlatformInfo>().supportsBackgroundWake,
-            // Not Drive yet: on the socket its sign-in would change Drive's flow.
             appDrives = get(),
             onPostAuthenticated = {
                 // First: a reset below that throws must not leave the server without this device's token.

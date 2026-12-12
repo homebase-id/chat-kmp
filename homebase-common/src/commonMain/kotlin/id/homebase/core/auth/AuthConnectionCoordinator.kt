@@ -565,7 +565,7 @@ class AuthConnectionCoordinator(
                 (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null && !it.drive.alias.ownedBySignedInApp() }).map { it.drive },
                 eventBus,
             ),
-            // Every app the sign-in brought, with those of its drives this device has turned on.
+            // Turned on: mounted on this device.
             added = appDrives.apps.map { (app, drives) ->
                 SocketApp(app, drives.filter { it.alias in driveSyncManager.driveStatuses.value })
             },
@@ -982,14 +982,13 @@ class AuthConnectionCoordinator(
         registryReconcileJob?.join()
     }
 
-    /**
-     * Drop drives this app token has no read grant for (see [grantedDriveIds]). No-op when the
-     * grant set is unknown. Applied to optional/registry drives only — mandatory drives are always
-     * required and are never filtered here.
-     */
     private fun Uuid.ownedBySignedInApp() = appDrives.ownerOf(this) != null
 
-    // A drive whose app is signed in is that app's grant, not Chat's.
+    /**
+     * Drop drives this app token has no read grant for (see [grantedDriveIds]), but not a drive whose own app is signed
+     * in: that's the app's grant. No-op when the grant set is unknown. Applied to optional/registry drives only —
+     * mandatory drives are always required and are never filtered here.
+     */
     private fun List<LabeledDrive>.retainGrantedDrives(): List<LabeledDrive> {
         val granted = grantedDriveIds ?: return this
         return filter { ld ->

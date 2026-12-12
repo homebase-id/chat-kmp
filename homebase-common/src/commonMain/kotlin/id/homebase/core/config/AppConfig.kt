@@ -536,7 +536,7 @@ val stickerTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
 )
 
 /** Built in on the server: odin-core LocationApp. */
-val LOCATION_APP = HomebaseApp("location", Uuid.parse("177d78f6-4084-45f3-b6d1-1f4735936fac"))
+val LOCATION_APP = HomebaseApp("location", Uuid.parse("177d78f6-4084-45f3-b6d1-1f4735936fac"), listOf(locationLabeledDrive.drive))
 
 // Location-specific permission config — drive-only, no extra app permissions.
 // Mirrors the Vault/Moments optional-drive permission shape.
