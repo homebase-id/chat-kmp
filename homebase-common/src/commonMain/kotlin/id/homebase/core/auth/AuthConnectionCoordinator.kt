@@ -245,14 +245,17 @@ class AuthConnectionCoordinator(
                 val stopped = event as? BackendEvent.DriveEvent.Stopped ?: return@collect
                 val result = stopped.result as? BackendEvent.DriveResult.Aborted ?: return@collect
                 if (result.reason != FailureKind.SessionExpired) return@collect
-                val owner = appDrives.appOf(stopped.driveId) ?: return@collect
-                try {
-                    owner.signOutIfRefused()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // Not a refusal: the drive's next round tries again.
-                    Logger.w(e, tag = "AuthLifecycle") { "AuthCC: ${owner.session.app.slug}'s sign-in couldn't be checked after a 401" }
+                val owner = appDrives.appOf(stopped.driveId)?.takeIf { it.session.signedIn } ?: return@collect
+                // Off the collector: the check is a request, and later events mustn't wait on it.
+                scope.launch {
+                    try {
+                        owner.signOutIfRefused()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Not a refusal: the drive's next round tries again.
+                        Logger.w(e, tag = "AuthLifecycle") { "AuthCC: ${owner.session.app.slug}'s sign-in couldn't be checked after a 401" }
+                    }
                 }
             }
         }
@@ -272,7 +275,12 @@ class AuthConnectionCoordinator(
                     _connectionState.update { it.copy(isConnecting = true) }
                 }
                 // Back from the owner console (e.g. Vault made private): a drive key may arrive with the grants.
-                if (event is BackendEvent.PermissionsExtensionReturned) scheduleGrantReconcile()
+                if (event is BackendEvent.PermissionsExtensionReturned) {
+                    scheduleGrantReconcile()
+                    // An app's own drive it was denied comes back on its grant, which the owner console may have just extended.
+                    appDrives.apps.keys.filter { app -> app.session.signedIn && appDrives.apps[app].orEmpty().any { it.alias in driveSyncManager.deniedDrives.value } }
+                        .forEach { app -> scope.launch { appSignedIn(app) } }
+                }
             }
         }
     }

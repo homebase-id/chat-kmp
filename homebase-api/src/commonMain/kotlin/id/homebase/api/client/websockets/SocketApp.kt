@@ -2,6 +2,7 @@ package id.homebase.api.client.websockets
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.TargetDrive
+import id.homebase.api.youauth.DriveKeys
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.youauth.AppClient
 import id.homebase.api.youauth.AppSession
@@ -73,6 +74,9 @@ open class SocketApp internal constructor(
             false
         }
     }
+
+    /** The keys this app opens [drive] with, when it's one of its own. */
+    internal fun keysFor(drive: Uuid): DriveKeys? = client?.driveKeys?.takeIf { allDrives.any { it.alias == drive } }
 
     internal open fun close() {}
 }
