@@ -63,7 +63,7 @@ class ChatSocketApp internal constructor(
     }
 }
 
-/** The apps one socket carries, which it closes with itself: Chat, the apps the sign-in brought, and the drive events they share. */
+/** The apps one socket carries, which it closes with itself: Chat, the apps the sign-in brought, and the socket's drive events. */
 class SocketAppSet internal constructor(
     val own: ChatSocketApp,
     internal val added: List<AddedSocketApp>,
@@ -78,6 +78,7 @@ class SocketAppSet internal constructor(
 
 /** Chat's socket apps for one socket. */
 fun socketAppSet(
+    label: String,
     chatId: Uuid,
     chatDrives: List<TargetDrive>,
     added: List<AppClient>,
@@ -88,7 +89,7 @@ fun socketAppSet(
     scope: CoroutineScope,
     isInForeground: () -> Boolean,
 ): SocketAppSet {
-    val driveEvents = DriveEvents(credentialsManager, driveSyncManager::syncDrive, eventBus, databaseManager, scope)
+    val driveEvents = DriveEvents(label, credentialsManager, driveSyncManager::syncDrive, eventBus, databaseManager, scope)
     val chat = ChatSocketApp(chatId, chatDrives, eventBus, driveEvents, IdentityEvents(eventBus, isInForeground))
     return SocketAppSet(chat, added.map(::AddedSocketApp), driveEvents)
 }

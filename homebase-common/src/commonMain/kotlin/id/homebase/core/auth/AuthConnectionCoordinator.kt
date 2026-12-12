@@ -556,6 +556,7 @@ class AuthConnectionCoordinator(
         val optionalDrives = (extraDrives ?: driveRegistry.loadDrives()).retainGrantedDrives()
         _connectionState.update { it.copy(isConnecting = true) }
         val apps = socketAppSet(
+            label = "WS",
             chatId = AppConfig.APP.id,
             // Own-host WebSocket subscribes to own drives only. Peer (owner-hosted) drives get
             // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
@@ -644,6 +645,8 @@ class AuthConnectionCoordinator(
                     }
                 }
             ).also {
+                // A socket built in the background backs off and pings at the background's pace from its start.
+                it.isInForeground = currentForeground
                 Logger.i(tag = "AuthLifecycle") { "AuthCC: WS[${it.instanceId}] created, start() invoked" }
                 it.start()
             }

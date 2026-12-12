@@ -80,7 +80,7 @@ class PeerWebSocketClient(
     private val client = createPlatformHttpClient { install(WebSockets) }
 
     // Written keyed by the local user's identity; one without a header waits for the next syncAll.
-    private val driveEvents = DriveEvents(credentialsManager, syncDrive = null, eventBus, databaseManager, scope)
+    private val driveEvents = DriveEvents("peer WS[$ownerOdinId]", credentialsManager, syncDrive = null, eventBus, databaseManager, scope)
 
     // Peer auth material (refetched on authenticationError / reconnect). null until first connect.
     @Volatile private var authToken64: String? = null

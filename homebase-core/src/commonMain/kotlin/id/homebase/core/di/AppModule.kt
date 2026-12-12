@@ -848,7 +848,7 @@ val appModule = module {
             backgroundSyncViaPush = get<PlatformInfo>().supportsBackgroundWake,
             // Location rides Chat's socket for what only it can do there, e.g. its circles' enrollments. Not Drive yet: on
             // the socket its sign-in would change Drive's flow.
-            socketAppClients = listOf(get<AppClients>().of(LOCATION_APP.slug)),
+            socketAppClients = listOfNotNull(get<AppClients>().find(LOCATION_APP.slug)),
             onPostAuthenticated = {
                 // First: a reset below that throws must not leave the server without this device's token.
                 get<NotificationService>().registerCurrentToken()

@@ -26,7 +26,9 @@ class AppClients(apps: Map<String, AppClient> = emptyMap()) {
 
     private val apps = apps.mapKeys { it.key.lowercase() }
 
-    fun of(clientId: String): AppClient = apps[clientId.lowercase()] ?: throw UnknownApp(clientId)
+    fun of(clientId: String): AppClient = find(clientId) ?: throw UnknownApp(clientId)
+
+    fun find(clientId: String): AppClient? = apps[clientId.lowercase()]
 }
 
 /** Work for an app this version's sign-in doesn't name: no sign-in here can ever send it. */

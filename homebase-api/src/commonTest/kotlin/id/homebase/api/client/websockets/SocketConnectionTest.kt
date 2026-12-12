@@ -25,6 +25,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlin.io.encoding.Base64
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -62,6 +63,9 @@ class SocketConnectionTest {
         AppClient(locationSession, noHttp, FakeFileOperationsProvider(), DriveFileProviderCached(noHttp, locationSession.credentials, FakeFileOperationsProvider())),
     )
     private val apps = SocketApps(own, listOf(location), "WS[test]")
+
+    @AfterTest
+    fun closeHttp() = noHttp.close()
 
     private suspend fun signInLocation(token: String = locationToken) = locationSession.show(
         AppSignIns(OdinId("frodo.test"), mapOf("location" to AppSignIn(token, Base64.encode(appSecret), Base64.encode(ByteArray(32))))),

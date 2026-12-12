@@ -10,10 +10,13 @@ import id.homebase.api.sync.database.DatabaseManager
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlin.uuid.Uuid
 
-/** Drive file events, whichever app the server addressed them to: written to the local index, the header's own way. */
+/** Drive file events a socket hears, written to the local index the header's own way. Chat's today; Location's in 2b. */
 internal class DriveEvents(
+    private val label: String,
     private val credentialsManager: CredentialsManager,
     // A drive whose event couldn't be written as it came; null leaves it to the next syncAll.
     private val syncDrive: (suspend (Uuid) -> Unit)?,
@@ -72,13 +75,13 @@ internal class DriveEvents(
             OdinSystemSerializer.deserialize<ClientDriveNotification>(notification.data)
         // The server names no drive only when it couldn't find one: nothing to write or sync.
         val driveId = fileNotification.targetDrive?.alias ?: return Logger.w(tag = "WebSocket") {
-            "WSFileEvent: ${notification.notificationType} names no drive, skipped"
+            "$label WSFileEvent: ${notification.notificationType} names no drive, skipped"
         }
         val header = fileNotification.header
 
         // On arrival: the header's path leaves no other trace of an event that came.
         Logger.d(tag = "WebSocket") {
-            "WSFileEvent: received ${notification.notificationType} drive=$driveId " +
+            "$label WSFileEvent: received ${notification.notificationType} drive=$driveId " +
                 "headerPresent=${header != null}"
         }
 
@@ -91,11 +94,11 @@ internal class DriveEvents(
                     val file = header.asHomebaseFile(secret)
                     worker.submit(file)
                     return
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (e: Exception) {
+                    // Only the dispatch's own cancellation ends it; any other is a failed write like the rest.
+                    if (e is CancellationException) currentCoroutineContext().ensureActive()
                     Logger.w(e) {
-                        "WSPush: pure-push path failed for drive=$driveId " +
+                        "$label WSPush: pure-push path failed for drive=$driveId " +
                             "(notificationType=${notification.notificationType}): ${e.message}"
                     }
                 }
@@ -103,19 +106,18 @@ internal class DriveEvents(
         }
 
         val sync = syncDrive ?: return Logger.i(tag = "WebSocket") {
-            "WSFileEvent: drive=$driveId not written (headerPresent=${header != null}): the next syncAll catches it up"
+            "$label WSFileEvent: drive=$driveId not written (headerPresent=${header != null}): the next syncAll catches it up"
         }
         Logger.i(tag = "WebSocket") {
-            "WSFileEvent: syncDrive($driveId) fallback — " +
+            "$label WSFileEvent: syncDrive($driveId) fallback — " +
                 "notificationType=${notification.notificationType} " +
                 "headerPresent=${header != null}"
         }
         try {
             sync(driveId)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
-            Logger.e("fileEvent() probably used invalid driveId $driveId Exception:$e")
+            if (e is CancellationException) currentCoroutineContext().ensureActive()
+            Logger.e(e) { "$label syncDrive($driveId) fallback failed: ${e.message}" }
         }
     }
 }
