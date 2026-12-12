@@ -1,4 +1,5 @@
 package id.homebase.core.ui.screens.location
+import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.api.device.deviceDisplayName
 import id.homebase.api.device.devicePlatform
 import id.homebase.upload.UploadService
@@ -94,6 +95,7 @@ class LocationTrackUploaderService(
      * per flush, bounded by the 60s rate-gate + normal backoff.
      */
     private val drainNow: suspend () -> Unit = {},
+    private val emergencyShares: LocationEmergencyShares,
 ) {
     private val logger = Logger.withTag(TAG)
     private val driveId = locationLabeledDrive.drive.alias
@@ -123,6 +125,12 @@ class LocationTrackUploaderService(
             buffer.deleteOlderThan(nowMs() - RETENTION_MS)
             refreshPendingCount()
         }
+        // Once the drive mounts, which on an iOS cold wake comes after this start.
+        scope.launch {
+            withTimeoutOrNull(MOUNT_WAIT_MS) { optionalDriveActivation.isActivatedFlow(locationLabeledDrive).first { it } } ?: return@launch
+            // Not on a background wake: its time is the hour files', and the next foreground start does it.
+            if (isAppForeground()) emergencyShares.upkeepIn(scope)
+        }
         if (observerStarted) return
         observerStarted = true
         scope.launch { observeOutbox() }
@@ -133,6 +141,7 @@ class LocationTrackUploaderService(
         _pendingCount.value = 0
         lastFlushAttemptMs = 0
         deviceProfileEnsured = false
+        scope.launch { emergencyShares.forget() }
     }
 
     /**
@@ -197,6 +206,11 @@ class LocationTrackUploaderService(
             if (credentialsManager.getActiveCredentials() == null) {
                 // Logged out / not yet logged in: points stay buffered.
                 logSkip(reason) { "Flush skipped: no active credentials — points stay buffered reason=${reason ?: "periodic"}" }
+                return
+            }
+            if (emergencyShares.waitsForDriveKey()) {
+                // The drive was made private since this device signed in: the Location screen asks for the sign-in.
+                logSkip(reason) { "Flush skipped: no key for the private Location drive yet — points stay buffered reason=${reason ?: "periodic"}" }
                 return
             }
             val hours = runCatching { buffer.selectPendingHours() }
@@ -373,6 +387,7 @@ class LocationTrackUploaderService(
             platform = devicePlatform(),
         )
         val keyHeader = KeyHeader.newRandom16()
+        val sharing = emergencyShares.forNewFile(uid, keyHeader)
         val unencryptedMetadata = UploadFileMetadata(
             allowDistribution = false,
             isEncrypted = true,
@@ -392,6 +407,9 @@ class LocationTrackUploaderService(
                 replace = true,
                 originalRecipientCount = 0,
                 seedCache = false,
+                shares = sharing.shares,
+                globalTransitId = sharing.globalTransitId,
+                app = sharing.app,
             ),
             scope = scope,
         )
@@ -408,6 +426,7 @@ class LocationTrackUploaderService(
         overflowPoints: List<BufferedLocationPoint>?,
     ): Boolean {
         val keyHeader = KeyHeader.newRandom16()
+        val sharing = emergencyShares.forNewFile(uid, keyHeader)
         val (bundle, tempPath) = buildOverflowPayload(hourStartMs, overflowPoints)
         try {
             val unencryptedMetadata = UploadFileMetadata(
@@ -433,6 +452,9 @@ class LocationTrackUploaderService(
                     originalRecipientCount = 0,
                     seedCache = false,
                     priority = LOCATION_UPLOAD_PRIORITY,
+                    shares = sharing.shares,
+                    globalTransitId = sharing.globalTransitId,
+                    app = sharing.app,
                 ),
                 scope = scope,
             )
@@ -455,6 +477,7 @@ class LocationTrackUploaderService(
             iv = ByteArrayUtil.getRndByteArray(16),
             aesKey = existing.keyHeader.aesKey,
         )
+        val app = emergencyShares.forChange()
         val (bundle, tempPath) = buildOverflowPayload(hourStartMs, overflowPoints)
         try {
             val unencryptedMetadata = UploadFileMetadata(
@@ -479,6 +502,7 @@ class LocationTrackUploaderService(
                     metadata = unencryptedMetadata,
                     replace = true,
                     priority = LOCATION_UPLOAD_PRIORITY,
+                    app = app,
                 ),
                 scope = scope,
             )
@@ -524,6 +548,8 @@ class LocationTrackUploaderService(
 
     private suspend fun observeOutbox() {
         eventBus.events.collect { event ->
+            // At sign-out, not at the next sign-in: the circle key that sign-in unlocked goes with it.
+            if (event is BackendEvent.SessionEnded) scope.launch { emergencyShares.forgetAll() }
             if (event !is BackendEvent.OutboxEvent) return@collect
             when (bufferActionFor(event, driveId)) {
                 BufferAction.DrainFlushed -> {
@@ -534,6 +560,7 @@ class LocationTrackUploaderService(
                     // the complete hour (otherwise the file is truncated to the
                     // points captured since the last drain — the original bug).
                     logger.i { "Hour-file upload confirmed uid=$uid — draining rows if hour closed" }
+                    emergencyShares.fileSent(uid)
                     runCatching { buffer.deleteFlushedIfHourClosed(uid, now) }
                         .onFailure { logger.e(it) { "deleteFlushedIfHourClosed failed" } }
                     _lastFlushTime.value = now

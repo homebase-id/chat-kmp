@@ -1,5 +1,10 @@
 package id.homebase.core.ui.screens.location
 
+import id.homebase.core.location.LocationAppGrant
+import id.homebase.core.location.LocationAppPermissions
+import id.homebase.core.location.LocationEmergencyShares
+import id.homebase.core.privatedrive.LocationPrivateDrive
+import id.homebase.core.privatedrive.PrivateDriveOptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
@@ -71,6 +76,9 @@ class LocationViewModel(
     private val emergencyLocateService: EmergencyLocateService,
     private val authConnectionCoordinator: AuthConnectionCoordinator,
     tracker: LocationTracker,
+    private val privateDriveOptIn: PrivateDriveOptIn,
+    private val appPermissions: LocationAppPermissions,
+    private val emergencyShares: LocationEmergencyShares,
 ) : ViewModel() {
 
     /**
@@ -206,6 +214,12 @@ class LocationViewModel(
                 }
         }
 
+        viewModelScope.launch { privateDriveOptIn.signedInAgain.collect { refresh() } }
+        viewModelScope.launch {
+            privateDriveOptIn.state(LocationPrivateDrive).collect { state ->
+                _uiState.update { it.copy(privateDrive = state) }
+            }
+        }
         viewModelScope.launch {
             locationPreferences.allowLocationHistory.collect { enabled ->
                 _uiState.update { it.copy(allowLocationHistory = enabled) }
@@ -359,8 +373,35 @@ class LocationViewModel(
         staleReverifyJob = viewModelScope.launch { emergencyContacts.refreshAll(only = stale) }
     }
 
+    // One sign-in at a time, however often the banner is pressed.
+    private var signingIn: Job? = null
+
+    private var namedWaiting: List<OdinId> = emptyList()
+
+    // Once per change of the list, and only those still in the circle.
+    private suspend fun nameWaitingContacts() {
+        val members = uiState.value.whoCanLocateMe.mapTo(HashSet()) { it.odinId }
+        val waiting = emergencyShares.waitingContacts.value.filter { it in members }
+        if (waiting.isEmpty() || waiting == namedWaiting) return
+        namedWaiting = waiting
+        val names = waiting.map { contactService.resolveByOdinId(it).name }
+        // Nobody to show it to (a replay-less flow drops it): the next opening tries again.
+        if (_events.subscriptionCount.value == 0 || !_events.tryEmit(LocationUiEvent.ContactsNeedUpdate(names))) namedWaiting = emptyList()
+    }
+
     fun onAction(action: LocationUiAction) {
         when (action) {
+            LocationUiAction.MakePrivateClicked ->
+                privateDriveOptIn.makePrivateUrl(LocationPrivateDrive, locationPermissionViewModel.callbackUrl())
+                    ?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
+            LocationUiAction.GrantAppPermissionsClicked ->
+                uiState.value.appPermissionPage?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
+            LocationUiAction.SignInAgainClicked -> if (signingIn?.isActive != true) signingIn = viewModelScope.launch {
+                privateDriveOptIn.signInAgain(
+                    open = { _events.tryEmit(LocationUiEvent.OpenSignIn(it)) },
+                    failed = { _events.tryEmit(LocationUiEvent.SignInAgainFailed) },
+                )
+            }
             LocationUiAction.SetupClicked -> viewModelScope.launch {
                 // Already-granted paths must complete synchronously: the
                 // permissionsGranted StateFlow is already `true` on a re-login
@@ -458,8 +499,12 @@ class LocationViewModel(
                     windowMs = action.windowHours * 3_600_000L,
                 )
                 when (result) {
-                    is EmergencyLocateService.FetchResult.Success ->
+                    is EmergencyLocateService.FetchResult.Success -> {
                         _events.tryEmit(LocationUiEvent.OpenPeerHistory(action.odinId, action.name))
+                        // Some newer hours may be among them: what's shown isn't necessarily their latest.
+                        if (result.unopened > 0) _events.tryEmit(LocationUiEvent.LocatePartlyShared(action.name))
+                    }
+                    EmergencyLocateService.FetchResult.NotSharedYet -> _events.tryEmit(LocationUiEvent.LocateNotSharedYet(action.name))
                     else -> _events.tryEmit(LocationUiEvent.LocateFetchFailed)
                 }
             } finally {
@@ -546,6 +591,24 @@ class LocationViewModel(
         viewModelScope.launch {
             pointStore.refresh()
             refreshCounts()
+        }
+        // Also on the way back from the owner page.
+        viewModelScope.launch {
+            val identity = credentialsManager.getActiveCredentials()?.domain ?: return@launch
+            val signInNeeded = appPermissions.needsSignIn()
+            val grant = appPermissions.check(identity)
+            _uiState.update {
+                it.copy(
+                    appPermissionPage = (grant as? LocationAppGrant.Missing)?.ownerPage,
+                    appSignInNeeded = signInNeeded,
+                    appReady = !signInNeeded && grant == LocationAppGrant.Granted,
+                )
+            }
+            // A process that started on a background wake runs its upkeep once Location is open in the foreground.
+            if (signInNeeded) return@launch
+            // The list the upkeep finds, not the one before it.
+            emergencyShares.upkeepIn(viewModelScope).join()
+            nameWaitingContacts()
         }
         loadDashboard()
     }

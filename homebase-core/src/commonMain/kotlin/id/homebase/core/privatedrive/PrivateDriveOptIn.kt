@@ -11,6 +11,7 @@ import id.homebase.core.config.AppConfig
 import id.homebase.core.config.appPermissions
 import id.homebase.core.config.circleDriveTargetRequest
 import id.homebase.core.config.emailLabeledDrive
+import id.homebase.core.config.locationLabeledDrive
 import id.homebase.core.config.targetDriveAccessRequest
 import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.filesync.FilesyncProtocol
@@ -27,13 +28,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private const val TAG = "PrivateDriveOptIn"
 
-/** A drive a mini-app can make zero knowledge, and the owner console's reason for converting it. */
-data class PrivateDrive(val alias: Uuid, val redeal: List<Pair<String, String>>)
+/** A drive a mini-app can make zero knowledge, and the owner console's reason for converting it; offered to everyone, or in the developer menu only. */
+data class PrivateDrive(val alias: Uuid, val redeal: List<Pair<String, String>>, val offeredToEveryone: Boolean = false)
 
 val VaultPrivateDrive = PrivateDrive(vaultLabeledDrive.drive.alias, listOf("redeal" to "vault-private"))
 
@@ -47,10 +49,16 @@ val EmailPrivateDrive = PrivateDrive(
     listOf("redeal" to "drive-private", "drive" to emailLabeledDrive.drive.alias.toString(), "model" to "private"),
 )
 
+val LocationPrivateDrive = PrivateDrive(
+    locationLabeledDrive.drive.alias,
+    listOf("redeal" to "drive-private", "drive" to locationLabeledDrive.drive.alias.toString(), "model" to "selectiveShare"),
+    offeredToEveryone = true,
+)
+
 // Only its sign-in state is used: Photos offers no "make private".
 val PhotosPrivateDrive = PrivateDrive(PhotobaseProtocol.DriveAlias, redeal = emptyList())
 
-/** [needsSignIn]: the drive is private and this device signed in before it could get the key. [offerMakePrivate]: developer menu only, while it isn't private. */
+/** [needsSignIn]: the drive is private and this device signed in before it could get the key. [offerMakePrivate]: while it isn't private. */
 data class PrivateDriveState(val needsSignIn: Boolean = false, val offerMakePrivate: Boolean = false)
 
 /** A mini-app's way to make its drive zero knowledge in the owner console, and to sign in again for the key. */
@@ -63,10 +71,10 @@ class PrivateDriveOptIn(
         ZkKeyStore.lockedDrives,
         ZkKeyStore.zeroKnowledgeDrives,
         userPreferences.preferenceState.map { it.showDeveloperMenu }.distinctUntilChanged(),
-    ) { locked, zeroKnowledge, developer -> privateDriveState(drive.alias, locked, zeroKnowledge, developer) }.distinctUntilChanged()
+    ) { locked, zeroKnowledge, developer -> privateDriveState(drive, locked, zeroKnowledge, developer) }.distinctUntilChanged()
 
     fun currentState(drive: PrivateDrive): PrivateDriveState = privateDriveState(
-        drive.alias,
+        drive,
         ZkKeyStore.lockedDrives.value,
         ZkKeyStore.zeroKnowledgeDrives.value,
         userPreferences.preferenceState.value.showDeveloperMenu,
@@ -77,6 +85,9 @@ class PrivateDriveOptIn(
         ZkKeyStore.reread()
         ZkKeyStore.driveKey(drive.alias) != null
     }
+
+    /** Each sign-in again that finished: what a screen read before may have changed. */
+    val signedInAgain: Flow<Unit> = youAuthFlowManager.signInAgainResults.filter { it.signedIn }.map { }
 
     private val signedInIdentity get() = (youAuthFlowManager.authState.value as? YouAuthState.Authenticated)?.identity
 
@@ -120,8 +131,8 @@ class PrivateDriveOptIn(
     }
 }
 
-internal fun privateDriveState(drive: Uuid, locked: Set<Uuid>, zeroKnowledge: Set<Uuid>, developer: Boolean) =
-    PrivateDriveState(needsSignIn = drive in locked, offerMakePrivate = developer && drive !in zeroKnowledge)
+internal fun privateDriveState(drive: PrivateDrive, locked: Set<Uuid>, zeroKnowledge: Set<Uuid>, developer: Boolean) =
+    PrivateDriveState(needsSignIn = drive.alias in locked, offerMakePrivate = (developer || drive.offeredToEveryone) && drive.alias !in zeroKnowledge)
 
 internal fun makePrivateUrl(domain: String, drive: PrivateDrive, returnUrl: String): String =
     "https://$domain/owner/login?" + (drive.redeal + ("returnUrl" to returnUrl)).formUrlEncode()

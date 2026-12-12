@@ -1,6 +1,8 @@
 package id.homebase.core.location.emergency
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.ExternalFileKey
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.QueryBatchSortOrder
@@ -10,6 +12,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.common.time.UnixTimeUtcRange
 import id.homebase.core.config.locationLabeledDrive
+import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.ui.screens.location.model.HOUR_MS
 import id.homebase.core.ui.screens.location.model.LOCATION_POINTS_PAYLOAD_KEY
 import id.homebase.core.ui.screens.location.model.LOCATION_TRACK_FILE_TYPE
@@ -35,14 +38,17 @@ import kotlinx.coroutines.sync.withPermit
 class EmergencyLocateService(
     private val temporalDriveReadProvider: TemporalDriveReadProvider,
     private val store: EmergencyLocateStore,
+    private val emergencyShares: LocationEmergencyShares,
 ) {
     private val logger = Logger.withTag(TAG)
 
     sealed interface FetchResult {
         /** Data retrieved and stored (possibly zero hours — the peer had no data in the window). */
-        data class Success(val hourCount: Int, val pointCount: Int) : FetchResult
+        data class Success(val hourCount: Int, val pointCount: Int, val unopened: Int = 0) : FetchResult
         /** verify said no access (revoked between the list refresh and the tap). */
         data object NoAccess : FetchResult
+        /** Their files are there, but their copy of the circle key hasn't reached this identity: nothing opened. */
+        data object NotSharedYet : FetchResult
         data class Failed(val error: Exception) : FetchResult
     }
 
@@ -62,7 +68,12 @@ class EmergencyLocateService(
                 return FetchResult.NoAccess
             }
 
-            val hours = queryHours(peer, driveId, startMs = nowMs - windowMs, endMs = nowMs)
+            val fileKeys = emergencyShares.fileKeysOf(peer)
+            val hours = queryHours(peer, driveId, startMs = nowMs - windowMs, endMs = nowMs, fileKeys)
+            if (hours.isEmpty() && fileKeys.unopened > 0) {
+                logger.i { "fetch: ${fileKeys.unopened} file(s) from ${peer.domainName} not shared with us yet" }
+                return FetchResult.NotSharedYet
+            }
             val upgraded = upgradeThinnedHours(peer, driveId, hours)
 
             store.put(
@@ -76,7 +87,7 @@ class EmergencyLocateService(
             )
             val points = upgraded.values.sumOf { it.points.size }
             logger.i { "fetch: OK peer=${peer.domainName} hours=${upgraded.size} points=$points windowMs=$windowMs" }
-            FetchResult.Success(hourCount = upgraded.size, pointCount = points)
+            FetchResult.Success(hourCount = upgraded.size, pointCount = points, unopened = fileKeys.unopened)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -95,8 +106,9 @@ class EmergencyLocateService(
         driveId: kotlin.uuid.Uuid,
         startMs: Long,
         endMs: Long,
-    ): Map<kotlin.uuid.Uuid, LocationTrackHour> {
-        val hours = LinkedHashMap<kotlin.uuid.Uuid, LocationTrackHour>()
+        fileKeys: ExternalFileKey,
+    ): Map<kotlin.uuid.Uuid, FetchedHour> {
+        val hours = LinkedHashMap<kotlin.uuid.Uuid, FetchedHour>()
         var cursorState: String? = null
         var fetched = 0
         while (true) {
@@ -115,13 +127,16 @@ class EmergencyLocateService(
                         maxRecords = PAGE_SIZE,
                         includeMetadataHeader = true,
                         ordering = QueryBatchSortOrder.NewestFirst,
+                        includeShares = true,
                     ),
                 ),
+                externalFileKey = fileKeys,
             )
             for (file in batch.searchResults) {
                 val hour = file.fileMetadata.appData.content
                     ?.let { LocationTrackCodec.decodeHeader(it) } ?: continue
-                hours[file.fileId] = hour
+                val payload = file.fileMetadata.payloads?.firstOrNull { it.key == LOCATION_POINTS_PAYLOAD_KEY }?.takeIf { it.iv != null }
+                hours[file.fileId] = FetchedHour(hour, payload?.keyHeaderIn(file.keyHeader))
             }
             fetched += batch.searchResults.size
             if (!batch.hasMoreRows || batch.cursorState == null || fetched >= MAX_FILES) {
@@ -143,19 +158,19 @@ class EmergencyLocateService(
     private suspend fun upgradeThinnedHours(
         peer: OdinId,
         driveId: kotlin.uuid.Uuid,
-        hours: Map<kotlin.uuid.Uuid, LocationTrackHour>,
+        hours: Map<kotlin.uuid.Uuid, FetchedHour>,
     ): Map<kotlin.uuid.Uuid, LocationTrackHour> {
         val semaphore = Semaphore(PAYLOAD_CONCURRENCY)
         val fullHours: List<Pair<kotlin.uuid.Uuid, LocationTrackHour>> = coroutineScope {
-            hours.filterValues { it.hasOverflowPayload }.map { (fileId, header) ->
+            hours.filterValues { it.hour.hasOverflowPayload }.map { (fileId, fetched) ->
                 async {
                     semaphore.withPermit {
                         runCatching {
                             val payload = temporalDriveReadProvider.temporalGetPayload(
-                                peer, driveId, fileId, LOCATION_POINTS_PAYLOAD_KEY,
+                                peer, driveId, fileId, LOCATION_POINTS_PAYLOAD_KEY, fetched.payloadKey,
                             ) ?: return@withPermit null
                             LocationTrackCodec.decodePayload(payload.bytes.decodeToString())
-                                ?.let { full -> fileId to full.withBatteryOf(header) }
+                                ?.let { full -> fileId to full.withBatteryOf(fetched.hour) }
                         }.onFailure { e ->
                             logger.w(throwable = e) { "payload upgrade failed file=$fileId — keeping header trace" }
                         }.getOrNull()
@@ -163,8 +178,11 @@ class EmergencyLocateService(
                 }
             }.awaitAll().filterNotNull()
         }
-        return hours + fullHours
+        return hours.mapValues { it.value.hour } + fullHours
     }
+
+    // A shared file's payload has no key header: the file key under the payload's IV.
+    private class FetchedHour(val hour: LocationTrackHour, val payloadKey: KeyHeader?)
 
     private companion object {
         const val TAG = "EmergencyLocate"

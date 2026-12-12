@@ -1,5 +1,8 @@
 package id.homebase.api.client.drives.query
 
+import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
+import id.homebase.api.youauth.DriveKeys
+import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.errorCodeEnumOrUnhandled
@@ -40,7 +43,8 @@ import id.homebase.api.client.drives.FileDecryptionException
 /** Drive query provider for querying files from a drive */
 class DriveQueryProvider(
     httpClient: HttpClient,
-    credentialsManager: CredentialsManager
+    credentialsManager: CredentialsManager,
+    private val driveKeys: DriveKeys = ZkKeyStore,
 ) : OdinApiProviderBase(httpClient, credentialsManager) {
 
     /** GET /apps/feed/drives?type=channel — the Feed app's channel drives the caller can read. */
@@ -227,7 +231,7 @@ class DriveQueryProvider(
         val files = rows.mapNotNull { row ->
             val serverFile = serverFileWithSafeMetadata(row)
             try {
-                serverFile.asHomebaseFile(secret, externalFileKey)
+                serverFile.asHomebaseFile(secret, externalFileKey, driveKeys)
             } catch (e: FileDecryptionException.Withheld) {
                 // A share not yet open to this reader loses that file, not the page; the key's owner knows why.
                 null
@@ -375,3 +379,27 @@ data class ClientDriveData(
     val name: String? = null,
     val attributes: Map<String, String>? = null,
 )
+
+/** Every page of [params] on [driveId] until [onPage] says stop; a cursor the server repeats ends it. */
+suspend fun DriveQueryProvider.forEachPage(
+    driveId: Uuid,
+    params: FileQueryParams,
+    options: QueryBatchResultOptionsRequest,
+    ownerOdinId: OdinId? = null,
+    externalFileKey: ExternalFileKey? = null,
+    skipUnreadable: Boolean = false,
+    onPage: suspend (QueryBatchResponse) -> Boolean,
+) {
+    var cursor: String? = null
+    do {
+        val page = queryBatch(
+            driveId,
+            QueryBatchRequest(queryParams = params, resultOptionsRequest = options.copy(cursorState = cursor)),
+            ownerOdinId = ownerOdinId,
+            externalFileKey = externalFileKey,
+            skipUnreadable = skipUnreadable,
+        )
+        val more = onPage(page)
+        cursor = page.cursorState?.takeIf { more && page.hasMoreRows && it != cursor }
+    } while (cursor != null)
+}

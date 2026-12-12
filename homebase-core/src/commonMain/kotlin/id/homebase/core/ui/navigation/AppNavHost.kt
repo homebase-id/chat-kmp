@@ -314,11 +314,17 @@ import id.homebase.chat.services.calling.history.callsBadgeVisible
 import kotlinx.coroutines.flow.MutableStateFlow
 import id.homebase.resources.location_label
 import id.homebase.resources.location_emergency_action_failed
+import id.homebase.resources.location_locate_not_shared_yet
+import id.homebase.resources.location_locate_partly_shared
+import id.homebase.resources.location_contacts_need_update
+import id.homebase.resources.location_names_join
+import id.homebase.resources.sign_in_again_failed
 import id.homebase.resources.location_locate_fetch_failed
 import id.homebase.resources.vault_label
 import id.homebase.resources.filesync_label
 import id.homebase.resources.openedfile_open_failed
 import id.homebase.resources.feed_open_link_failed
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.core.share.SharePickerDialog
 import id.homebase.core.share.ShareRouter
@@ -1010,6 +1016,7 @@ fun AppNavHost(
     // Translate Location onboarding one-shot events into nav-stack changes.
     val locateFetchFailedMsg = stringResource(MR.string.location_locate_fetch_failed)
     val emergencyContactActionFailedMsg = stringResource(MR.string.location_emergency_action_failed)
+    val signInAgainFailedMsg = stringResource(MR.string.sign_in_again_failed)
     LaunchedEffect(locationViewModel) {
         locationViewModel?.events?.collect { event ->
             when (event) {
@@ -1032,6 +1039,32 @@ fun AppNavHost(
                     message = emergencyContactActionFailedMsg,
                     duration = SnackbarDuration.Long,
                 )
+
+                is LocationUiEvent.ContactsNeedUpdate -> snackbarHostState.showSnackbar(
+                    message = getString(
+                        MR.string.location_contacts_need_update,
+                        event.names.reduce { list, name -> getString(MR.string.location_names_join, list, name) },
+                    ),
+                    duration = SnackbarDuration.Long,
+                )
+
+                is LocationUiEvent.LocatePartlyShared -> snackbarHostState.showSnackbar(
+                    message = getString(MR.string.location_locate_partly_shared, event.name),
+                    duration = SnackbarDuration.Long,
+                )
+
+                is LocationUiEvent.LocateNotSharedYet -> snackbarHostState.showSnackbar(
+                    message = getString(MR.string.location_locate_not_shared_yet, event.name),
+                    duration = SnackbarDuration.Long,
+                )
+
+                LocationUiEvent.SignInAgainFailed -> snackbarHostState.showSnackbar(
+                    message = signInAgainFailedMsg,
+                    duration = SnackbarDuration.Long,
+                )
+
+                // The Location screen opens these: its sign-in banner keeps a window the browser blocked.
+                is LocationUiEvent.OpenOwnerConsole, is LocationUiEvent.OpenSignIn -> Unit
             }
         }
     }

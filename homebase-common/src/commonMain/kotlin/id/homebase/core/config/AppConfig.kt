@@ -138,7 +138,7 @@ private const val PUBLIC_CHANNEL_DRIVE_SLUG = "posts"
 private const val CHANNEL_DRIVE_TYPE_SLUG = "channel"
 private const val EMAIL_DRIVE_SLUG = "email"
 private const val EMAIL_DRIVE_TYPE_SLUG = "email"
-private const val LOCATION_DRIVE_SLUG = "location"
+const val LOCATION_DRIVE_SLUG = "location"
 private const val LOCATION_DRIVE_TYPE_SLUG = "location"
 private const val MOMENTS_DRIVE_SLUG = "moments"
 
@@ -549,7 +549,22 @@ val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
         permissions = listOf(DrivePermission.Read, DrivePermission.Write),
         driveSlug = LOCATION_DRIVE_SLUG,
         driveTypeSlug = LOCATION_DRIVE_TYPE_SLUG,
+        // A drive this request creates, before the owner's browser does, is Private Share like the server's own.
+        sharingModel = DriveSharingModel.SelectiveShare,
     )
+)
+
+// Transit read: emergency reads, its circle key copies, and contacts' drive keys; older identities grant it once.
+val locationAppPermissions = listOf(AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf)
+
+/** The Location app's own registration, as against [getLocationPermissionExtensionConfig], which is Chat's grant on its drive. */
+fun getLocationAppPermissionExtensionConfig(): PermissionExtensionConfig = PermissionExtensionConfig(
+    appId = LOCATION_APP.id.toHexString(),
+    appName = "Location",
+    drives = emptyList(),
+    permissions = locationAppPermissions,
+    returnUrl = ::returnUrl,
+    requester = "location-app",
 )
 
 val webDropTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(

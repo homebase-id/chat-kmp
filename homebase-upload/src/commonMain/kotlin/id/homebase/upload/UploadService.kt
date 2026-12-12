@@ -148,6 +148,8 @@ class UploadService(
                 fileSystemType = spec.requestFileSystemType,
                 sealDescriptorContent = spec.sealDescriptorContent,
                 withCommentedFileKey = spec.withCommentedFileKey,
+                shares = spec.shares,
+                globalTransitId = spec.globalTransitId,
                 app = spec.app,
             )
             return PreparedUpload(spec, request, sent, encryptor)
