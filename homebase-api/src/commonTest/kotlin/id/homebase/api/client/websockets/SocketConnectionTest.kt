@@ -1,5 +1,8 @@
 package id.homebase.api.client.websockets
 
+import id.homebase.api.client.drives.cache.DriveFileProviderCached
+import id.homebase.api.client.profile.FakeFileOperationsProvider
+import id.homebase.api.youauth.AppClient
 import id.homebase.api.youauth.HomebaseApp
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.common.OdinId
@@ -9,6 +12,10 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.AppSignIn
 import id.homebase.api.youauth.AppSignIns
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respondError
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -49,7 +56,12 @@ class SocketConnectionTest {
             return notification.notificationType == ClientNotificationType.fileAdded || super.addressed(connection, notification)
         }
     }
-    private val apps = SocketApps(own, listOf(locationSession), "WS[test]")
+    // The socket reads only Location's sign-in; its HTTP is never called here.
+    private val noHttp = HttpClient(MockEngine { respondError(HttpStatusCode.NotImplemented) })
+    private val location = AddedSocketApp(
+        AppClient(locationSession, noHttp, FakeFileOperationsProvider(), DriveFileProviderCached(noHttp, locationSession.credentials, FakeFileOperationsProvider())),
+    )
+    private val apps = SocketApps(own, listOf(location), "WS[test]")
 
     private suspend fun signInLocation(token: String = locationToken) = locationSession.show(
         AppSignIns(OdinId("frodo.test"), mapOf("location" to AppSignIn(token, Base64.encode(appSecret), Base64.encode(ByteArray(32))))),

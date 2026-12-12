@@ -5,15 +5,10 @@ import id.homebase.api.PlatformType
 import id.homebase.api.getPlatform
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.createPlatformHttpClient
-import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.diagnostics.BgTrace
 import id.homebase.api.serialization.OdinSystemSerializer
-import id.homebase.api.sync.DriveSyncManager
-import id.homebase.api.sync.database.DatabaseManager
-import id.homebase.api.youauth.AppSession
-import id.homebase.api.youauth.HomebaseApp
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
@@ -32,21 +27,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlin.uuid.Uuid
 
 /**
  * WebSocket client for connecting to Odin notify/ws endpoint
  */
 class OdinWebSocketClient(
     private val credentialsManager: CredentialsManager,
-    private val driveSyncManager: DriveSyncManager,
     private val scope: CoroutineScope,
     private val eventBus: EventBus,
-    private val databaseManager: DatabaseManager,
-    private val drives: List<TargetDrive>,
-    private val ownApp: HomebaseApp,
-    // Other apps the socket carries too, on a server that takes them.
-    private val appSessions: List<AppSession> = emptyList(),
+    // The app the socket opens with and the apps it adds, built by the caller and closed with the socket.
+    private val own: SocketApp,
+    private val added: List<AddedSocketApp> = emptyList(),
     private val onConnected: () -> Unit = {},
     private val onDisconnected: () -> Unit = {},
     private val onConnectError: (Throwable) -> Unit = {},
@@ -60,7 +51,7 @@ class OdinWebSocketClient(
     val instanceId: Long = nextInstanceId.incrementAndGet()
 
     init {
-        Logger.i(tag = "WebSocket") { "WS[$instanceId] ctor (drives=${drives.size})" }
+        Logger.i(tag = "WebSocket") { "WS[$instanceId] ctor (drives=${own.drives.size})" }
     }
 
     @Volatile
@@ -77,12 +68,7 @@ class OdinWebSocketClient(
     private val current = atomic<SocketConnection?>(null)
     private val dispatchChain = DispatchChain()
 
-    private val chatApp = ChatSocketApp(
-        ownApp.id, drives, credentialsManager, driveSyncManager, eventBus, databaseManager, scope,
-        isInForeground = { isInForeground },
-    )
-
-    private val socketApps = SocketApps(chatApp, appSessions, "WS[$instanceId]")
+    private val socketApps = SocketApps(own, added, "WS[$instanceId]")
 
     private val _connectionState = MutableStateFlow<WebSocketState>(WebSocketState.Disconnected)
     val connectionState: StateFlow<WebSocketState> = _connectionState.asStateFlow()
@@ -106,8 +92,6 @@ class OdinWebSocketClient(
                 wakeForReconnect()
             }
         }
-
-    val excludedDriveIds: Set<Uuid> get() = chatApp.excludedDriveIds
 
     private val pingSupervisor = WebSocketPingSupervisor(
         scope = scope,
@@ -350,7 +334,7 @@ class OdinWebSocketClient(
     fun disconnect() {
         closed = true
         current.getAndSet(null)?.close()
-        chatApp.close()
+        own.close()
         pingSupervisor.stop()
         loop.stop()
         _connectionState.value = WebSocketState.Disconnected
@@ -358,7 +342,7 @@ class OdinWebSocketClient(
     }
 
     private suspend fun establishConnectionRequest(connection: SocketConnection) {
-        val activeDrives = chatApp.drives
+        val activeDrives = own.drives
         if (activeDrives.isEmpty()) {
             Logger.e("No authorized drives for WebSocket subscription")
             return

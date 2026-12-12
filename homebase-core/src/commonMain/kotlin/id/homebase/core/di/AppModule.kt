@@ -45,6 +45,7 @@ import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.systemFileSystem
 import id.homebase.api.file.wipeOutboxStaging
 import id.homebase.api.client.upgrade.IdentityUpgradeProvider
+import id.homebase.core.config.LOCATION_APP
 import id.homebase.core.config.dataUpgradeReturnUrl
 
 import id.homebase.api.client.auth.OwnerSessionRepository
@@ -847,7 +848,7 @@ val appModule = module {
             backgroundSyncViaPush = get<PlatformInfo>().supportsBackgroundWake,
             // Location rides Chat's socket for what only it can do there, e.g. its circles' enrollments. Not Drive yet: on
             // the socket its sign-in would change Drive's flow.
-            socketAppSessions = listOf(locationAppSession),
+            socketAppClients = listOf(get<AppClients>().of(LOCATION_APP.slug)),
             onPostAuthenticated = {
                 // First: a reset below that throws must not leave the server without this device's token.
                 get<NotificationService>().registerCurrentToken()

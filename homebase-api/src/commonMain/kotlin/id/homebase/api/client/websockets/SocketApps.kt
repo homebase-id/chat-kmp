@@ -3,9 +3,7 @@ package id.homebase.api.client.websockets
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.SharedSecretEncryptedPayload
-import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.crypto.uuidOfDotNetBytes
-import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.youauth.AppSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -38,46 +36,18 @@ internal fun clientAuthenticationTokenId(token64: String): Uuid = uuidOfDotNetBy
 internal suspend fun sharedSecretProof(socketTokenId: Uuid, appSecret: ByteArray): SharedSecretEncryptedPayload =
     CryptoHelper.encryptData(socketTokenId.toString(), appSecret)
 
-/** An app on the socket: the one it opened with, or one it added, handed what the server addresses to it by [id]. */
-internal open class SocketApp(val id: Uuid) {
-    // None for the socket's own app, which the server runs its commands as.
-    open val commandAppId: Uuid? get() = id
-    // An added app's: none to poke, since only servers that drain an inbox as items arrive add apps.
-    open val drives: List<TargetDrive> get() = emptyList()
-
-    /** The one inbox poke per connection, for what arrived while no socket was open, and its circles' enrollments. */
-    suspend fun catchUp(connection: SocketConnection) {
-        for (drive in drives) {
-            if (!connection.isOpen) return
-            connection.processInbox(drive, commandAppId)
-        }
-        connection.processEnrollments(commandAppId)
-    }
-
-    /** What the server addressed to this app; false when it has no consumer for it. */
-    open suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload): Boolean {
-        when (notification.notificationType) {
-            ClientNotificationType.pendingEnrollmentsAwaiting -> {
-                Logger.i(tag = "WebSocket") { "Pending enrollments for app $id: ${notification.data.take(200)}" }
-                connection.processEnrollments(commandAppId)
-            }
-            // An older server doesn't drain an inbox as items arrive, and Moments has no screen paging it.
-            ClientNotificationType.inboxItemReceived ->
-                connection.processInbox(OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(notification.data).targetDrive, commandAppId)
-            ClientNotificationType.authenticationError ->
-                Logger.w(tag = "WebSocket") { "App $id lost access: ${notification.data.take(300)}" }
-            else -> return false
-        }
-        return true
-    }
-}
-
 /**
- * The apps on a socket: its own, and the [sessions] it adds by their sign-ins after the handshake, again whenever one
+ * The apps on a socket: its own, and the [added] ones it adds by their sign-ins after the handshake, again whenever one
  * arrives or changes (the server replaces an app's entry). It keeps no list of what the server added: the server sends
  * an app's notifications only to a socket that carries it, so any app one names is on this socket.
  */
-internal class SocketApps(val own: SocketApp, private val sessions: List<AppSession>, private val label: String) {
+internal class SocketApps(val own: SocketApp, private val added: List<AddedSocketApp>, private val label: String) {
+    private val sessions = added.map { it.client.session }
+    private val byId = added.associateBy { it.id }
+
+    // Any other app the server names is on this socket too, as the server sends only to a socket that carries it.
+    private fun other(id: Uuid) = byId[id] ?: SocketApp(id)
+
     // One connection's adds: the tokens of its last, not sent again until a sign-in changes or the server refuses one.
     private class Adds(val connection: SocketConnection) {
         @Volatile
@@ -126,7 +96,7 @@ internal class SocketApps(val own: SocketApp, private val sessions: List<AppSess
         // A refused app is tried again with its next sign-in, even the same one.
         if (refused.isNotEmpty()) current?.takeIf { it.connection === connection }?.lastSent = null
         Logger.i(tag = "WebSocket") { "$label added ${added.size} of ${results.size} app(s) to the socket" }
-        added.forEach { SocketApp(it.appId!!).catchUp(connection) }
+        added.forEach { other(it.appId!!).catchUp(connection) }
     }
 
     // One session's failure leaves the others to be added.
@@ -144,7 +114,7 @@ internal class SocketApps(val own: SocketApp, private val sessions: List<AppSess
         val ids = notification.appIds.orEmpty()
         val apps = buildList {
             if (ids.isEmpty() || own.id in ids) add(own)
-            ids.filter { it != own.id }.forEach { add(SocketApp(it)) }
+            ids.filter { it != own.id }.forEach { add(other(it)) }
         }
         var consumed = false
         for (app in apps) {
