@@ -13,7 +13,7 @@ class ConnectionLoopTest {
     private val errors = mutableListOf<Exception>()
     private var ends = 0
 
-    // Each attempt's outcome in turn: true reached the server and ended, false didn't, null stays connected.
+    // Each attempt's outcome in turn: true was answered and ended, false wasn't, null stays connected.
     private fun TestScope.loop(vararg outcomes: Boolean?) = ConnectionLoop(
         backgroundScope, "WS[test]",
         connect = {
@@ -49,7 +49,7 @@ class ConnectionLoopTest {
         loop.start()
         runCurrent()
 
-        loop.hangUp()
+        loop.hangUp(answered = true)
         advanceTimeBy(60_000)
 
         assertEquals(listOf(0L, 1_000L), attempts)
@@ -89,6 +89,37 @@ class ConnectionLoopTest {
         runCurrent()
 
         assertEquals(listOf(0L, 1_000L, 3_000L, 3_500L), attempts)
+    }
+
+    // The handshake watchdog hangs up a connection the server never answered: no fresh start for the backoff.
+    @Test
+    fun aHangUpBeforeTheServerAnsweredKeepsBackingOff() = runTest {
+        val loop = loop(false, null, null)
+        loop.start()
+        advanceTimeBy(1_500)
+        assertEquals(listOf(0L, 1_000L), attempts)
+
+        loop.hangUp(answered = false)
+        advanceTimeBy(1_999)
+        assertEquals(listOf(0L, 1_000L), attempts)
+
+        advanceTimeBy(2)
+        assertEquals(listOf(0L, 1_000L, 3_500L), attempts)
+    }
+
+    // The foreground wakes the loop and that attempt fails too: the next wait starts over at the first.
+    @Test
+    fun afterAWakeTheBackoffStartsOver() = runTest {
+        val loop = loop(false, false, false, false, null)
+        loop.start()
+        advanceTimeBy(3_500)
+        loop.wake()
+        runCurrent()
+        assertEquals(listOf(0L, 1_000L, 3_000L, 3_500L), attempts)
+
+        advanceTimeBy(1_001)
+
+        assertEquals(listOf(0L, 1_000L, 3_000L, 3_500L, 4_500L), attempts)
     }
 
     @Test

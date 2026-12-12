@@ -19,7 +19,7 @@ import kotlinx.coroutines.supervisorScope
 internal class ConnectionLoop(
     private val scope: CoroutineScope,
     private val label: String,
-    // True once it reached the server, which resets the backoff.
+    // True once the server answered, which resets the backoff.
     private val connect: suspend () -> Boolean,
     private val onAttempt: () -> Unit,
     private val onEnd: () -> Unit,
@@ -42,6 +42,10 @@ internal class ConnectionLoop(
     @Volatile
     private var delayMs = FIRST_DELAY_MS
 
+    // What hangUp() said of the connection it ended; null when it wasn't a hang-up.
+    @Volatile
+    private var hungUp: Boolean? = null
+
     fun start() {
         val active = loop?.isActive == true
         Logger.i(tag = "WebSocket") { "$label start() (jobActive=$active)" }
@@ -53,8 +57,11 @@ internal class ConnectionLoop(
                 onAttempt()
                 if (attemptOnce()) delayMs = FIRST_DELAY_MS
                 onEnd()
-                Logger.w(tag = "WebSocket") { "$label disconnected, retrying in ${delayMs}ms" }
-                val nap = launch { delay(withJitter(delayMs)) }
+                val wait = delayMs
+                // Doubled before the wait, so a wake() during it starts over from the first.
+                delayMs = (delayMs * 2).coerceAtMost(maxDelayMs())
+                Logger.w(tag = "WebSocket") { "$label disconnected, retrying in ${wait}ms" }
+                val nap = launch { delay(withJitter(wait)) }
                 sleep = nap
                 try {
                     nap.join()
@@ -62,7 +69,6 @@ internal class ConnectionLoop(
                     sleep = null
                 }
                 Logger.i { "Delay completed, reconnecting..." }
-                delayMs = (delayMs * 2).coerceAtMost(maxDelayMs())
             }
         }
     }
@@ -78,18 +84,25 @@ internal class ConnectionLoop(
             }
         }
     } catch (e: CancellationException) {
-        // Only the loop's own stop ends the loop; a hang-up ends one connection, which had reached the server.
+        // Only the loop's own stop ends the loop; a hang-up ends one connection.
         currentCoroutineContext().ensureActive()
-        true
+        val answered = hungUp
+        hungUp = null
+        answered ?: run {
+            Logger.w(e, tag = "WebSocket") { "$label attempt cancelled: ${e.message}" }
+            false
+        }
     } catch (e: Exception) {
         onError(e)
         Logger.e(throwable = e, tag = "WebSocket") { "$label connect loop caught exception: ${e.message}" }
         false
     }
 
-    /** Ends the current connection; the loop connects again after its backoff. */
-    fun hangUp() {
-        attempt?.cancel()
+    /** Ends the current connection; the loop connects again after its backoff, from the first if [answered]. */
+    fun hangUp(answered: Boolean) {
+        val connecting = attempt ?: return
+        hungUp = answered
+        connecting.cancel()
     }
 
     /** Connects now, from the first backoff again. */

@@ -11,6 +11,8 @@ import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -173,9 +175,9 @@ class DriveWebSocketUpsertWorker(
                     batchData = toEmit,
                 )
             )
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            // The worker's own cancel ends it quietly; any other cancellation is a failed batch like the rest.
+            if (e is CancellationException) currentCoroutineContext().ensureActive()
             // The batch is dropped from the queue, but the next drive-sync
             // round (cold-boot or the per-reconnect syncAll catch-up) will
             // pick these files back up from the server cursor.

@@ -24,6 +24,8 @@ import io.ktor.websocket.readText
 import kotlin.concurrent.Volatile
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -114,23 +116,25 @@ class OdinWebSocketClient(
         onOnline = {},
         onOffline = {
             current.getAndSet(null)?.let {
-                loop.hangUp()
+                loop.hangUp(answered = true)
                 ended(it)
             }
         },
     )
 
     private suspend fun ended(connection: SocketConnection) {
+        pingSupervisor.stop()
         connection.close()
         if (_connectionState.value != WebSocketState.Error("Unknown error")) {
             _connectionState.value = WebSocketState.Disconnected
         }
         if (!closed) {
-            eventBus.emit(BackendEvent.ConnectionOffline)
-            onDisconnected()
+            // NonCancellable: the ping supervisor, which may be the caller, was just stopped.
+            withContext(NonCancellable) {
+                eventBus.emit(BackendEvent.ConnectionOffline)
+                onDisconnected()
+            }
         }
-        // Last: the supervisor may be the caller.
-        pingSupervisor.stop()
     }
 
     fun start() = loop.start()
@@ -141,7 +145,9 @@ class OdinWebSocketClient(
         loop.wake()
     }
 
+    // True once the server answered the handshake.
     private suspend fun connectOnce(): Boolean {
+        var answered = false
         val creds = credentialsManager.getActiveCredentials()
             ?: run {
                 Logger.w(tag = "WebSocket") { "WS[$instanceId] No active credentials, cannot connect" }
@@ -246,8 +252,9 @@ class OdinWebSocketClient(
                     connection.launch {
                         delay(10_000L)
                         if (!connection.handshaken) {
-                            Logger.w { "Handshake timeout — closing session to force reconnect" }
-                            this@webSocket.close()
+                            // Not close(): its Close frame would wait on a dead socket too.
+                            Logger.w { "Handshake timeout — hanging up to force reconnect" }
+                            loop.hangUp(answered = false)
                         }
                     }
 
@@ -266,12 +273,13 @@ class OdinWebSocketClient(
                         }
                     }
                 } finally {
+                    answered = connection.handshaken
                     if (current.compareAndSet(connection, null)) ended(connection) else connection.close()
                     Logger.i { "WebSocket connection ended" }
                 }
             }
         }
-        return true
+        return answered
     }
 
     private suspend fun handleTextFrame(frame: Frame.Text, connection: SocketConnection) {
