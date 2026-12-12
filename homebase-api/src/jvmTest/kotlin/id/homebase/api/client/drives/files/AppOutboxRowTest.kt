@@ -1,6 +1,7 @@
 package id.homebase.api.client.drives.files
 
 import id.homebase.api.youauth.HomebaseApp
+import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.upload.UpdateManifest
@@ -65,7 +66,8 @@ class AppOutboxRowTest {
     private val frodo = OdinId("frodo.dotyou.cloud")
     private val driveId = Uuid.random()
     private val chat = CredentialsManager()
-    private val location = AppSession(HomebaseApp("location", Uuid.random()))
+    private val locationDrive = TargetDrive(Uuid.random(), Uuid.random())
+    private val location = AppSession(HomebaseApp("location", Uuid.random(), listOf(locationDrive)))
     private val dbm = DatabaseManager({ createInMemoryDatabase() })
     private val tokensSent = mutableListOf<String?>()
 
@@ -135,15 +137,15 @@ class AppOutboxRowTest {
         location.show(AppSignIns(frodo, mapOf("location" to AppSignIn("location-token", Base64.encode(locationSecret), Base64.encode(ByteArray(16) { 9 })))))
     }
 
-    private suspend fun row(app: String?): Outbox {
+    private suspend fun row(app: String?, drive: Uuid = driveId): Outbox {
         val request = UploadFileRequest(
-            driveId = driveId,
+            driveId = drive,
             keyHeader = KeyHeader.newRandom16(),
             metadata = UploadFileMetadata(allowDistribution = false, isEncrypted = false, appData = UploadAppFileMetaData(uniqueId = Uuid.random(), fileType = 5610, content = "{}")),
             app = app,
         )
         return Outbox(
-            rowId = 1L, driveId = driveId, uniqueId = request.metadata.appData.uniqueId!!, dependencyUniqueId = null, priority = 0L,
+            rowId = 1L, driveId = drive, uniqueId = request.metadata.appData.uniqueId!!, dependencyUniqueId = null, priority = 0L,
             lastAttempt = 0L, nextRunTime = 0L, checkOutCount = 1L, checkOutStamp = 1L,
             uploadType = DriveOutboxUploader.UploadNewFile,
             json = OdinSystemSerializer.serialize(request).encodeToByteArray(),
@@ -162,6 +164,17 @@ class AppOutboxRowTest {
             listOf(location.credentials.getActiveCredentials()!!.clientAccessToken, chat.getActiveCredentials()!!.clientAccessToken),
             tokensSent,
         )
+    }
+
+    // A row naming no app on an app's own drive, as rows queued before rows named their app.
+    @Test
+    fun aRowOnAnAppsDriveGoesOnThatAppsTokenAndWaitsWhileItsSignedOut() = runTest {
+        assertFailsWith<AppNotSignedIn> { uploader.upload(row(app = null, drive = locationDrive.alias), EventBus()) }
+        assertTrue(tokensSent.isEmpty(), "nothing on Chat's token while Location is signed out")
+
+        signIn()
+        assertFailsWith<ClientException> { uploader.upload(row(app = null, drive = locationDrive.alias), EventBus()) }
+        assertEquals<List<String?>>(listOf(location.credentials.getActiveCredentials()!!.clientAccessToken), tokensSent)
     }
 
     // Signing the app out is its own sign-in's call: the row waits, uncharged, and the app stays as it was.

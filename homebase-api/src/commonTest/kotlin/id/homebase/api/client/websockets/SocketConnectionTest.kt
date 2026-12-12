@@ -407,23 +407,15 @@ class SocketConnectionTest {
     private fun addedTokens() =
         sent.filter { it.command == "addAppTokens" }.map { OdinSystemSerializer.deserialize<AddAppTokensRequest>(it.data).apps.single().token }
 
-    private fun inboxArrival(vararg appIds: Uuid) = ClientNotificationPayload(
-        notificationType = ClientNotificationType.inboxItemReceived,
-        data = OdinSystemSerializer.serialize(InboxItemReceivedNotification(drives[0])),
-        appIds = appIds.toList(),
-    )
-
     @Test
     fun aDriveEventForAnAddedAppIsntHandledAsTheSocketsOwn() = runTest {
         val locationId = locationSession.app.id
         val c = withAppsAdded(AddedAppResult(locationId))
-        sent.clear()
         apps.route(c, notification(ClientNotificationType.fileAdded, appIds = listOf(locationId)))
         apps.route(c, notification(ClientNotificationType.fileAdded, appIds = listOf(chatId, locationId)))
-        apps.route(c, inboxArrival(locationId))
+        apps.route(c, notification(ClientNotificationType.inboxItemReceived, appIds = listOf(locationId)))
 
         assertEquals(listOf(ClientNotificationType.fileAdded), ownAddressed, "only the event that names Chat reaches Chat")
-        assertEquals(listOf("processInbox" to locationId), sent.map { it.command to it.appId }, "Location's inbox, processed as Location")
     }
 
     @Test
@@ -438,13 +430,15 @@ class SocketConnectionTest {
     }
 
     @Test
-    fun anInboxBothAppsHearIsProcessedOnce() = runTest {
+    fun anInboxArrivalSendsNothing() = runTest {
         val locationId = locationSession.app.id
         val c = withAppsAdded(AddedAppResult(locationId))
         sent.clear()
-        apps.route(c, inboxArrival(chatId, locationId))
+        apps.route(c, notification(ClientNotificationType.inboxItemReceived, appIds = listOf(chatId, locationId)))
+        apps.route(c, notification(ClientNotificationType.inboxItemReceived))
+        settle()
 
-        assertEquals(listOf("processInbox" to chatId), sent.map { it.command to it.appId }, "as Chat, once")
+        assertTrue(sent.isEmpty())
     }
 
     @Test

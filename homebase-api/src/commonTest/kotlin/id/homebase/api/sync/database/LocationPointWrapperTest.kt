@@ -186,8 +186,12 @@ class LocationPointWrapperTest {
         assertEquals(2, buffer.countSince(5000))
         assertEquals(9000, assertNotNull(buffer.selectLatest()).t)
 
-        buffer.deleteOlderThan(5000)
-        assertEquals(2, buffer.countAll())
+        // Sent points go at the first cutoff; one never sent stays until the later one.
+        buffer.markFlushed(Uuid.random(), 0, 2000)
+        buffer.deleteRetained(sentBeforeMs = 6000, anyBeforeMs = 3000)
+        assertEquals(2, buffer.countAll(), "the sent point at 1000 went, the unsent one at 5000 stayed")
+        buffer.deleteRetained(sentBeforeMs = 6000, anyBeforeMs = 6000)
+        assertEquals(1, buffer.countAll())
 
         buffer.deleteAll()
         assertEquals(0, buffer.countAll())

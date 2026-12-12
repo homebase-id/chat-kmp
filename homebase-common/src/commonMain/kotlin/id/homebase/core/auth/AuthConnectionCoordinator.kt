@@ -14,7 +14,7 @@ import id.homebase.api.client.websockets.SocketApp
 import id.homebase.api.youauth.AppDrives
 import kotlinx.coroutines.CancellationException
 import id.homebase.api.client.FailureKind
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.dropWhile
 import id.homebase.api.youauth.AppClient
 import id.homebase.api.client.websockets.SocketAppSet
 import id.homebase.api.client.websockets.isWebSocketUpgradeUnauthorized
@@ -227,6 +227,9 @@ class AuthConnectionCoordinator(
         .map { it.isConnected }
         .stateIn(scope, SharingStarted.Eagerly, false)
 
+    // The token each app drive's sync was retried on after an unconfirmed 401, until a round completes.
+    private val retried401 = MutableStateFlow<Map<Uuid, String?>>(emptyMap())
+
     init {
         Logger.i(tag = "AuthLifecycle") { "AuthCC: collector started" }
         scope.launch {
@@ -235,24 +238,37 @@ class AuthConnectionCoordinator(
             }
         }
         for (app in appDrives.apps.keys) {
+            // Against the sign-in as it is now, so one landing before the collector starts is still heard.
+            val atStart = app.session.signIn.value
             scope.launch {
-                app.session.signIn.drop(1).collect { token -> if (token != null) appSignedIn(app) }
+                app.session.signIn.dropWhile { it == atStart }.collect { token -> if (token != null) appSignedIn(app) }
             }
         }
         // A 401 on an app's own token while its drive syncs: signed out if refused, and its screen asks to sign in again.
         scope.launch {
             eventBus.events.collect { event ->
                 val stopped = event as? BackendEvent.DriveEvent.Stopped ?: return@collect
+                if (stopped.result == BackendEvent.DriveResult.Completed) retried401.update { it - stopped.driveId }
                 val result = stopped.result as? BackendEvent.DriveResult.Aborted ?: return@collect
                 if (result.reason != FailureKind.SessionExpired) return@collect
-                val owner = appDrives.appOf(stopped.driveId) ?: return@collect
-                try {
-                    owner.signOutIfRefused()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // Not a refusal: the drive's next round tries again.
-                    Logger.w(e, tag = "AuthLifecycle") { "AuthCC: ${owner.session.app.slug}'s sign-in couldn't be checked after a 401" }
+                if (driveSyncManager.driveStatuses.value[stopped.driveId]?.isRemote != false) return@collect
+                val owner = appDrives.appOf(stopped.driveId)?.takeIf { it.session.signedIn } ?: return@collect
+                // Off the collector: the check is a request, and later events mustn't wait on it.
+                scope.launch {
+                    try {
+                        // The token still taken: a blip, retried once until a round completes.
+                        val token = owner.session.signIn.value
+                        val retry = !owner.signOutIfRefused() && retried401.value[stopped.driveId] != token
+                        if (retry && stopped.driveId in driveSyncManager.driveStatuses.value) {
+                            retried401.update { it + (stopped.driveId to token) }
+                            driveSyncManager.syncDrive(stopped.driveId)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Not a refusal: the drive's next round tries again.
+                        Logger.w(e, tag = "AuthLifecycle") { "AuthCC: ${owner.session.app.slug}'s sign-in couldn't be checked after a 401" }
+                    }
                 }
             }
         }
@@ -272,7 +288,17 @@ class AuthConnectionCoordinator(
                     _connectionState.update { it.copy(isConnecting = true) }
                 }
                 // Back from the owner console (e.g. Vault made private): a drive key may arrive with the grants.
-                if (event is BackendEvent.PermissionsExtensionReturned) scheduleGrantReconcile()
+                if (event is BackendEvent.PermissionsExtensionReturned) {
+                    scheduleGrantReconcile()
+                    // An app's own drive it was denied comes back on its grant, which the owner console may have just extended.
+                    appDrives.apps.keys.filter { app -> app.session.signedIn && appDrives.apps[app].orEmpty().any { it.alias in driveSyncManager.deniedDrives.value } }
+                        .forEach { app ->
+                            scope.launch {
+                                app.driveKeys.forget()
+                                appSignedIn(app)
+                            }
+                        }
+                }
             }
         }
     }
@@ -343,7 +369,6 @@ class AuthConnectionCoordinator(
                 // onConnected fires start() + syncAll(). mountDrive() defers the network kick
                 // while isRunning is false; syncAll() picks them up alongside the mandatory drives.
                 // ownerOdinId is set for owner-hosted (peer/community) drives, null for own drives.
-                appDrives.load()
                 for (drive in initialDrives.retainGrantedDrives()) {
                     driveSyncManager.mountDrive(drive.drive.alias, drive.label, drive.ownerOdinId)
                 }
@@ -564,8 +589,6 @@ class AuthConnectionCoordinator(
      *   `driveRegistry.loadDrives()`, which reads the (now-populated) local index.
      */
     private suspend fun connect(extraDrives: List<LabeledDrive>? = null) {
-        // After a background start whose keychain was locked: which drives are an app's depends on its sign-in.
-        appDrives.load()
         Logger.i(tag = "AuthLifecycle") {
             "AuthCC: connect() called (wsClient=${wsClient?.let { "WS[${it.instanceId}]" } ?: "null"}, " +
                 "extraDrives=${extraDrives?.size})"
@@ -772,6 +795,8 @@ class AuthConnectionCoordinator(
     suspend fun mountDrive(drive: LabeledDrive, persist: Boolean = true) {
         // Must not throw: callers activate add-ons from a viewModelScope with no handler.
         if (persist) driveRegistry.addDriveBestEffort(drive)
+        // Its own app was refused it: only that app's sign-in or extended grant brings it back, not an activation.
+        if (drive.ownerOdinId == null && drive.drive.alias.ownedByApp() && drive.drive.alias in driveSyncManager.deniedDrives.value) return
         val owner = drive.ownerOdinId
         val newlyMounted = driveSyncManager.mountDrive(drive.drive.alias, drive.label, owner)
         if (!newlyMounted) {
@@ -1013,25 +1038,28 @@ class AuthConnectionCoordinator(
 
     private fun Uuid.ownedByApp() = appDrives.appOf(this) != null
 
+
     // A new sign-in brings its drives back: one denied on the old token is mounted again, the rest synced.
     private suspend fun appSignedIn(app: AppClient) {
         if (credentialsManager.getActiveCredentials() == null) return
         var remounted = false
-        try {
-            for (drive in appDrives.apps[app].orEmpty()) {
+        for (drive in appDrives.apps[app].orEmpty()) {
+            try {
                 val denied = driveSyncManager.deniedDrives.value[drive.alias]
                 if (denied != null) remounted = driveSyncManager.mountDrive(drive.alias, denied, onlyIfDenied = true) || remounted
-                else if (drive.alias in driveSyncManager.driveStatuses.value) driveSyncManager.syncDrive(drive.alias)
+                // Not running yet: the start's syncAll takes it.
+                else if (driveSyncManager.isRunning && drive.alias in driveSyncManager.driveStatuses.value) driveSyncManager.syncDrive(drive.alias)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Unmounted meanwhile, as when the app was turned off: the next drive still comes back.
+                Logger.w(e, tag = "AuthLifecycle") { "AuthCC: ${app.session.app.slug}'s drive ${drive.alias} wasn't brought back" }
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // The listener lives on for the next sign-in.
-            Logger.w(e, tag = "AuthLifecycle") { "AuthCC: ${app.session.app.slug}'s drives weren't brought back" }
         }
         // The socket took the app's drives as they were mounted when it opened.
         if (remounted) refreshWsSubscription.trigger()
     }
+
 
     /**
      * Drop drives this app token has no read grant for (see [grantedDriveIds]); an app's own drive is its grant. No-op
@@ -1041,7 +1069,7 @@ class AuthConnectionCoordinator(
     private fun List<LabeledDrive>.retainGrantedDrives(): List<LabeledDrive> {
         val granted = grantedDriveIds ?: return this
         return filter { ld ->
-            val ok = ld.drive.alias.ownedByApp() || normalizeDriveId(ld.drive.alias.toString()) in granted
+            val ok = (ld.ownerOdinId == null && ld.drive.alias.ownedByApp()) || normalizeDriveId(ld.drive.alias.toString()) in granted
             if (!ok) {
                 Logger.w(tag = "AuthLifecycle") {
                     "AuthCC: skipping drive '${ld.label}' (${ld.drive.alias}) — app token has no read " +
