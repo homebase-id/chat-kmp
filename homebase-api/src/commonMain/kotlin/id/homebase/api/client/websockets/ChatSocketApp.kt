@@ -207,7 +207,6 @@ internal class ChatSocketApp(
     }
 
     private suspend fun getOrCreateWorker(driveId: Uuid): DriveWebSocketUpsertWorker? {
-        if (closed) return null
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
         return workers.of(driveId) {
             DriveWebSocketUpsertWorker(

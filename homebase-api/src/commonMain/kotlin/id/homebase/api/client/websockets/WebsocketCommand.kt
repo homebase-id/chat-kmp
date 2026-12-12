@@ -14,3 +14,5 @@ data class WebsocketCommand(
     // An added app's command runs as that app; null for the app the socket opened with.
     val appId: Uuid? = null,
 )
+
+internal val PING = WebsocketCommand(command = "ping", data = "ping")

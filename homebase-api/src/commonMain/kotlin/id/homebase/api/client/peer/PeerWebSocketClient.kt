@@ -103,7 +103,7 @@ class PeerWebSocketClient(
 
     private val pingSupervisor = WebSocketPingSupervisor(
         scope = scope,
-        sendPing = { session?.send(Frame.Text(OdinSystemSerializer.serialize(encryptCommand(PING)))) },
+        sendPing = { session?.send(Frame.Text(OdinSystemSerializer.serialize(encryptCommand(PING, peerSharedSecret ?: ByteArray(0))))) },
         onOnline = { },
         onOffline = { handleDisconnected() },
     )
@@ -296,10 +296,6 @@ class PeerWebSocketClient(
         val encrypted = encryptCommand(cmd, ss)
         session?.send(Frame.Text(OdinSystemSerializer.serialize(encrypted)))
     }
-
-    /** Encrypt a command with the peer shared secret; used by the ping supervisor. */
-    private suspend fun encryptCommand(command: WebsocketCommand): SharedSecretEncryptedPayload =
-        encryptCommand(command, peerSharedSecret ?: ByteArray(0))
 
     private suspend fun encryptCommand(command: WebsocketCommand, ss: ByteArray): SharedSecretEncryptedPayload =
         CryptoHelper.encryptData(OdinSystemSerializer.serialize(command), ss)

@@ -7,8 +7,6 @@ import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 
-internal val PING = WebsocketCommand(command = "ping", data = "ping")
-
 class WebSocketPingSupervisor(
     private val scope: CoroutineScope,
     private val sendPing: suspend () -> Unit,
@@ -89,5 +87,4 @@ class WebSocketPingSupervisor(
     fun notifySessionReconnected() {
         lastPongAt = nowMs()
     }
-
 }
