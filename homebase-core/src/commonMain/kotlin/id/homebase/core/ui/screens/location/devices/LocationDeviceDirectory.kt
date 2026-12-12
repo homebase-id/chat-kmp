@@ -179,7 +179,10 @@ class LocationDeviceDirectory(
             if (!it.ready()) {
                 // The day's points not yet sent never will be, queued or buffered; its files on the server wait for the sign-in.
                 databaseManager.locationPoint.deleteByTimeRange(dayStartMs, dayEndMs)
-                for (hour in dayStartMs until dayEndMs step HOUR_MS) outboxSync.cancelPending(driveId, locationHourFileUid(deviceId.value, hour))
+                // Hour files start on UTC hours, which a half-hour zone's midnight isn't.
+                for (hour in dayStartMs - dayStartMs.mod(HOUR_MS) until dayEndMs step HOUR_MS) {
+                    outboxSync.cancelPending(driveId, locationHourFileUid(deviceId.value, hour))
+                }
                 throw AppNotSignedIn(it.app.slug)
             }
         }
