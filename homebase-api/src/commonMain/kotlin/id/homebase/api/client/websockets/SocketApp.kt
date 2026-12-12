@@ -2,7 +2,6 @@ package id.homebase.api.client.websockets
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.TargetDrive
-import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.youauth.AppClient
 import id.homebase.api.youauth.AppSession
 import kotlinx.coroutines.CancellationException
@@ -52,8 +51,8 @@ open class SocketApp internal constructor(
                 Logger.i(tag = "WebSocket") { "Pending enrollments for app $id: ${notification.data.take(200)}" }
                 connection.processEnrollments(id)
             }
-            ClientNotificationType.inboxItemReceived ->
-                connection.processInbox(OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(notification.data).targetDrive, id)
+            // The server drains the inbox before it says something arrived; the connect's catch-up covers the rest.
+            ClientNotificationType.inboxItemReceived -> Unit
             ClientNotificationType.authenticationError ->
                 Logger.w(tag = "WebSocket") { "App $id lost access: ${notification.data.take(300)}" }
             else -> return false

@@ -423,7 +423,6 @@ class SocketConnectionTest {
         apps.route(c, inboxArrival(locationId))
 
         assertEquals(listOf(ClientNotificationType.fileAdded), ownAddressed, "only the event that names Chat reaches Chat")
-        assertEquals(listOf("processInbox" to locationId), sent.map { it.command to it.appId }, "Location's inbox, processed as Location")
     }
 
     @Test
@@ -437,14 +436,17 @@ class SocketConnectionTest {
         assertEquals(listOf(locationId), sent.map { it.appId })
     }
 
+    // odin-core drains the inbox before it says an item arrived.
     @Test
-    fun anInboxBothAppsHearIsProcessedOnce() = runTest {
+    fun anInboxArrivalSendsNothing() = runTest {
         val locationId = locationSession.app.id
         val c = withAppsAdded(AddedAppResult(locationId))
         sent.clear()
         apps.route(c, inboxArrival(chatId, locationId))
+        apps.route(c, inboxArrival())
+        settle()
 
-        assertEquals(listOf("processInbox" to chatId), sent.map { it.command to it.appId }, "as Chat, once")
+        assertTrue(sent.isEmpty())
     }
 
     @Test

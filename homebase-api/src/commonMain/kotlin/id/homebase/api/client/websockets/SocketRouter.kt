@@ -159,8 +159,6 @@ internal class SocketRouter(
         var consumed = false
         for (app in apps) {
             consumed = handTo("app ${app.id}", notification) { app.addressed(connection, notification) } || consumed
-            // One app's processInbox moves the drive's whole inbox.
-            if (consumed && notification.notificationType == ClientNotificationType.inboxItemReceived) break
         }
         if (!consumed) Logger.i(tag = "WebSocket") { "$label no consumer for ${notification.notificationType} addressed to ${ids.ifEmpty { listOf(opener.id) }}" }
     }
