@@ -38,7 +38,9 @@ fun goneSignIns(old: AppSignIns?, new: AppSignIns?): List<ApiCredentials> {
 }
 
 /** Another app this one acts for, as the app's own sign-in last left it. Only the app owning a drive may write its circles' keys and shares. */
-class AppSession(val clientId: String) {
+class AppSession(val app: HomebaseApp) {
+    val clientId: String get() = app.slug
+
     val credentials = CredentialsManager()
 
     /** Locks this app's circles' keys. */

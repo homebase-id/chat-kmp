@@ -127,7 +127,7 @@ class BackupPolicyTest {
         backgroundScope.schedule().schedule(BackupSettings(enabled = true))
 
         val request = OutboxSerializer.decode<SchedulePushNotificationRequest>(onlyPushRow())
-        assertEquals(AppConfig.APP_UUID, request.options.appId)
+        assertEquals(AppConfig.APP.id, request.options.appId)
         assertTrue(request.options.silent)
         assertEquals(PhotobaseProtocol.BackupPushTagId, request.options.tagId)
         assertEquals(1.hours.inWholeMilliseconds, request.recurrenceInterval)

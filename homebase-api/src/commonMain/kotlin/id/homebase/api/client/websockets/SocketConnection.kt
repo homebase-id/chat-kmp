@@ -2,6 +2,7 @@ package id.homebase.api.client.websockets
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.TargetDrive
+import id.homebase.api.common.SecureByteArray
 import id.homebase.api.serialization.OdinSystemSerializer
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
@@ -26,6 +27,8 @@ import kotlin.uuid.Uuid
  */
 internal class SocketConnection(
     private val parent: CoroutineScope,
+    // The token's, which locks what goes either way on this connection.
+    val sharedSecret: SecureByteArray,
     private val sendCommand: suspend (WebsocketCommand) -> Unit,
     private val chain: DispatchChain,
     private val dispatch: suspend (SocketConnection, ClientNotificationPayload) -> Unit,

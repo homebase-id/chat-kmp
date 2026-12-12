@@ -563,7 +563,7 @@ class AuthConnectionCoordinator(
                 // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
                 drives = (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null })
                     .map { it.drive },
-                ownAppId = AppConfig.APP_UUID,
+                ownApp = AppConfig.APP,
                 appSessions = socketAppSessions,
                 // Fires asynchronously once the server handshake has completed.
                 // We mark the connection state and then run post-connect setup in a

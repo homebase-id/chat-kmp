@@ -1,5 +1,6 @@
 package id.homebase.api.client.drives.files
 
+import id.homebase.api.youauth.HomebaseApp
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.upload.UpdateManifest
@@ -64,7 +65,7 @@ class AppOutboxRowTest {
     private val frodo = OdinId("frodo.dotyou.cloud")
     private val driveId = Uuid.random()
     private val chat = CredentialsManager()
-    private val location = AppSession("location")
+    private val location = AppSession(HomebaseApp("location", Uuid.random()))
     private val dbm = DatabaseManager({ createInMemoryDatabase() })
     private val tokensSent = mutableListOf<String?>()
 

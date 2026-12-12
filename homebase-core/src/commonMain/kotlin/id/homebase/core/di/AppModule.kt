@@ -1700,7 +1700,7 @@ val appModule = module {
             get(),
             get(),
             getFilesyncPermissionExtensionConfig(
-                isInstalled = { drives.isAppRegistered(FilesyncProtocol.AppSlug) },
+                isInstalled = { drives.isAppRegistered(FilesyncProtocol.App.slug) },
             ),
         )
     }

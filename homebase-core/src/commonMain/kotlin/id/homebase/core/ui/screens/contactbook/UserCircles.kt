@@ -38,7 +38,7 @@ fun newCircleSlug(): String = USER_CIRCLE_SLUG_PREFIX + Uuid.random().toHexStrin
 
 /** Made in this app, which is what the `c-` prefix on the slug says; the only circles it may delete. */
 fun RedactedCircleDefinition.isUserMadeCircle(): Boolean =
-    grantOn == CircleGrantOn.None && appId == AppConfig.APP_UUID && slug?.startsWith(USER_CIRCLE_SLUG_PREFIX) == true
+    grantOn == CircleGrantOn.None && appId == AppConfig.APP.id && slug?.startsWith(USER_CIRCLE_SLUG_PREFIX) == true
 
 data class CircleDraft(
     val slug: String,

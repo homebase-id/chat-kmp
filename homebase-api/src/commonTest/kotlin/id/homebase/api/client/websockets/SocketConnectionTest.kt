@@ -1,7 +1,9 @@
 package id.homebase.api.client.websockets
 
+import id.homebase.api.youauth.HomebaseApp
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.common.OdinId
+import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.youauth.AppSession
@@ -31,7 +33,7 @@ class SocketConnectionTest {
     private val socketToken = Base64.encode(byteArrayOf(4, 3, 2, 1, 6, 5, 8, 7, 9, 10, 11, 12, 13, 14, 15, 16) + ByteArray(17))
     private val appSecret = ByteArray(16) { (it + 1).toByte() }
     private val locationToken = "bG9jYXRpb24tdG9rZW4="
-    private val locationSession = AppSession("location")
+    private val locationSession = AppSession(HomebaseApp("location", Uuid.random()))
     private val drives = listOf(TargetDrive(Uuid.random(), Uuid.random()), TargetDrive(Uuid.random(), Uuid.random()))
     private val chatId = Uuid.random()
     private val ownAddressed = mutableListOf<ClientNotificationType>()
@@ -79,7 +81,7 @@ class SocketConnectionTest {
 
     private fun TestScope.connection(slowFirst: Long = 0): SocketConnection {
         var self: SocketConnection? = null
-        return SocketConnection(backgroundScope, sendCommand = { sent += it; onSend(self) }, chain = chain) { on, n ->
+        return SocketConnection(backgroundScope, SecureByteArray(ByteArray(16)), sendCommand = { sent += it; onSend(self) }, chain = chain) { on, n ->
             if (dispatched.isEmpty() && slowFirst > 0) delay(slowFirst)
             dispatched += n.notificationType
             when (n.notificationType) {
@@ -247,7 +249,7 @@ class SocketConnectionTest {
 
     @Test
     fun eachAddedAppCatchesUpAsItselfAndARefusedOneDoesnt() = runTest {
-        val locationId = Uuid.random()
+        val locationId = locationSession.app.id
         val driveId = Uuid.random()
         withAppsAdded(AddedAppResult(locationId), AddedAppResult(null, "the token was refused"), AddedAppResult(driveId))
 
@@ -266,7 +268,7 @@ class SocketConnectionTest {
 
     @Test
     fun whatTheServerAddressesGoesToTheAppItNames() = runTest {
-        val locationId = Uuid.random()
+        val locationId = locationSession.app.id
         val c = withAppsAdded(AddedAppResult(locationId))
         sent.clear()
         c.receive(notification(ClientNotificationType.pendingEnrollmentsAwaiting, appIds = listOf(locationId)))
@@ -279,7 +281,7 @@ class SocketConnectionTest {
 
     @Test
     fun aRelayForAnAddedAppNeverReachesTheSocketsOwn() = runTest {
-        val locationId = Uuid.random()
+        val locationId = locationSession.app.id
         val c = withAppsAdded(AddedAppResult(locationId))
         c.receive(notification(ClientNotificationType.liveRelay, appIds = listOf(locationId)))
         c.receive(notification(ClientNotificationType.liveRelay, appIds = listOf(chatId, locationId)))
@@ -342,7 +344,7 @@ class SocketConnectionTest {
 
     @Test
     fun aDriveEventForAnAddedAppIsntHandledAsTheSocketsOwn() = runTest {
-        val locationId = Uuid.random()
+        val locationId = locationSession.app.id
         val c = withAppsAdded(AddedAppResult(locationId))
         sent.clear()
         apps.route(c, notification(ClientNotificationType.fileAdded, appIds = listOf(locationId)))
@@ -355,7 +357,7 @@ class SocketConnectionTest {
 
     @Test
     fun oneAppsOwnCancellationDoesntKeepAFrameFromTheNext() = runTest {
-        val locationId = Uuid.random()
+        val locationId = locationSession.app.id
         val c = withAppsAdded(AddedAppResult(locationId))
         sent.clear()
         ownCancels = true
@@ -366,7 +368,7 @@ class SocketConnectionTest {
 
     @Test
     fun anInboxBothAppsHearIsProcessedOnce() = runTest {
-        val locationId = Uuid.random()
+        val locationId = locationSession.app.id
         val c = withAppsAdded(AddedAppResult(locationId))
         sent.clear()
         apps.route(c, inboxArrival(chatId, locationId))

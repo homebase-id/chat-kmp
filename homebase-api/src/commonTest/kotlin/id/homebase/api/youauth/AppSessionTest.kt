@@ -1,5 +1,6 @@
 package id.homebase.api.youauth
 
+import kotlin.uuid.Uuid
 import id.homebase.api.common.OdinId
 import kotlinx.coroutines.test.runTest
 import kotlin.io.encoding.Base64
@@ -47,7 +48,7 @@ class AppSessionTest {
 
     @Test
     fun aSessionShowsItsOwnAppAndARefusalSignsItOutHere() = runTest {
-        val session = AppSession("filesync")
+        val session = AppSession(HomebaseApp("filesync", Uuid.random()))
         session.show(held)
         assertTrue(session.signedIn)
         assertEquals("old-drive", session.credentials.getActiveCredentials()?.clientAccessToken)

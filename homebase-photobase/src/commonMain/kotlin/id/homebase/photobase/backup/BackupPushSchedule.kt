@@ -78,7 +78,7 @@ class BackupPushSchedule(
 
     internal fun requestFor(settings: BackupSettings) = SchedulePushNotificationRequest(
         options = ScheduledPushNotificationOptions(
-            appId = AppConfig.APP_UUID,
+            appId = AppConfig.APP.id,
             typeId = PhotobaseProtocol.BackupPushTypeId,
             tagId = PhotobaseProtocol.BackupPushTagId,
             silent = true,

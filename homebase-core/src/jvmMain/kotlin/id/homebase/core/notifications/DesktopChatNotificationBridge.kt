@@ -41,7 +41,7 @@ class DesktopChatNotificationBridge(
     private val credentialsManager: CredentialsManager,
     private val scope: CoroutineScope,
 ) {
-    private val chatAppIdDashed: String = AppConfig.APP_UUID.toString()
+    private val chatAppIdDashed: String = AppConfig.APP.id.toString()
     private val chatDriveId: Uuid = chatTargetDrive.alias
 
     @Volatile

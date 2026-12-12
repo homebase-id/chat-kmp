@@ -34,7 +34,7 @@ class AppDriveKeysTest {
     private val appKey = ByteArrayUtil.getRndByteArray(16)
     private val driveKey = ByteArrayUtil.getRndByteArray(16)
     private val clock = TestTimeSource()
-    private val session = AppSession("location")
+    private val session = AppSession(HomebaseApp("location", Uuid.random()))
 
     private var server: SecurityContext? = null
     private var refusal: Exception? = null
