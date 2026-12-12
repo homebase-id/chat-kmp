@@ -127,7 +127,7 @@ class AccountSettingsUiTest {
         account(off.copy(usage = off.usage!!.copy(publicWebPresence = false)))
         onNodeWithText("Your home page is off. Verify your identity with Raven Hosting to turn it on.").assertExists()
         onNodeWithText("Get verified").performScrollTo().performClick()
-        assertEquals(listOf(AccountSettingsUiAction.GetPublicPageClicked.toString()), fired)
+        assertEquals(listOf(AccountSettingsUiAction.UpgradeContinueClicked.toString()), fired)
     }
 
     @Test

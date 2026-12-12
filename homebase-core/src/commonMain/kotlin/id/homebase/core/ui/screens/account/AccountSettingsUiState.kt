@@ -17,7 +17,6 @@ sealed interface AccountSettingsUiAction {
     data object HowToUpgradeClicked : AccountSettingsUiAction
     data object UpgradeContinueClicked : AccountSettingsUiAction
     data object UpgradeDialogDismissed : AccountSettingsUiAction
-    data object GetPublicPageClicked : AccountSettingsUiAction
 }
 
 /**

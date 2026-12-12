@@ -2,31 +2,20 @@ package id.homebase.core.ui.screens.nudge
 
 import id.homebase.api.storage.SharedPreferences
 import kotlin.time.Clock
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 
-/**
- * How long a [FloatingNudgeCard] stays away after "Not now", per nudge [name] and identity: [snoozeFor] each time,
- * and for good after [maxDismissals], when only its line in Settings is left.
- */
-class NudgeSnooze(
-    private val name: String,
-    private val clock: Clock = Clock.System,
-    private val snoozeFor: Duration = 30.days,
-    private val maxDismissals: Int = 3,
-) {
+private val SNOOZE_FOR = 30.days
+private const val MAX_DISMISSALS = 3
+
+/** "Not now" on a [FloatingNudgeCard], per nudge and identity; the last one is for good, leaving its line in Settings. */
+class NudgeSnooze(private val name: String, private val clock: Clock = Clock.System) {
     fun isSnoozed(identity: String): Boolean =
-        SharedPreferences.getInt(dismissalsKey(identity)) >= maxDismissals ||
+        SharedPreferences.getInt(dismissalsKey(identity)) >= MAX_DISMISSALS ||
             clock.now().toEpochMilliseconds() < SharedPreferences.getLong(untilKey(identity))
 
     fun dismiss(identity: String) {
         SharedPreferences.putInt(dismissalsKey(identity), SharedPreferences.getInt(dismissalsKey(identity)) + 1)
-        SharedPreferences.putLong(untilKey(identity), (clock.now() + snoozeFor).toEpochMilliseconds())
-    }
-
-    fun reset(identity: String) {
-        SharedPreferences.remove(dismissalsKey(identity))
-        SharedPreferences.remove(untilKey(identity))
+        SharedPreferences.putLong(untilKey(identity), (clock.now() + SNOOZE_FOR).toEpochMilliseconds())
     }
 
     private fun dismissalsKey(identity: String) = "nudge_${name}_${identity}_dismissals"

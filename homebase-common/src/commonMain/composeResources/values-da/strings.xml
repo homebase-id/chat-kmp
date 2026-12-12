@@ -82,7 +82,6 @@
     <string name="public_page_nudge_action">Bliv bekræftet</string>
     <string name="public_page_nudge_dismiss">Ikke nu</string>
     <string name="plan_public_page_title">Offentlig forside</string>
-    <string name="plan_public_page_body">Din forside er slået fra. Bekræft din identitet hos %1$s for at slå den til.</string>
     <string name="plan_free_up_title">Frigør plads</string>
     <string name="plan_free_up_body">Billeder, videoer og filer fra alle dine Homebase-apps tæller med i din lagerplads. Når du sletter dem, frigøres pladsen inden for cirka et minut.</string>
     <string name="plan_free_up_button">Se, hvad hver app gemmer</string>

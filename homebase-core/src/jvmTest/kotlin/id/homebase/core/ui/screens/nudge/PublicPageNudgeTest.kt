@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.nudge
 
 import id.homebase.api.client.storage.HostingProvider
 import id.homebase.api.client.storage.StorageUsage
+import id.homebase.api.storage.SharedPreferences
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,22 +21,27 @@ class PublicPageNudgeTest {
     private val clock = object : Clock {
         override fun now() = now
     }
-    private val snooze = NudgeSnooze("test_${PublicPageNudgeTest::class.simpleName}", clock)
+    private val snooze = NudgeSnooze("test", clock)
     private val frodo = "frodo.me"
+    private val sam = "sam.me"
 
     @AfterTest
-    fun tearDown() = snooze.reset(frodo)
+    fun tearDown() {
+        for (identity in listOf(frodo, sam)) {
+            SharedPreferences.remove("nudge_test_${identity}_dismissals")
+            SharedPreferences.remove("nudge_test_${identity}_snoozed_until_ms")
+        }
+    }
 
     @Test
-    fun showsOnlyForAPageThatIsOffWithSomewhereToGo() {
-        assertEquals(raven, publicPageNudge(off, snoozed = false))
-        assertNull(publicPageNudge(off, snoozed = true))
-        assertNull(publicPageNudge(off.copy(publicWebPresence = true), snoozed = false))
+    fun onlyAPageThatIsOffWithSomewhereToGoHasAProvider() {
+        assertEquals(raven, off.publicPageProvider())
+        assertNull(off.copy(publicWebPresence = true).publicPageProvider())
         // A server from before plans, or one that doesn't say
-        assertNull(publicPageNudge(null, snoozed = false))
-        assertNull(publicPageNudge(off.copy(publicWebPresence = null), snoozed = false))
-        assertNull(publicPageNudge(off.copy(hostingProvider = null), snoozed = false))
-        assertNull(publicPageNudge(off.copy(hostingProvider = raven.copy(upgradeUrl = null)), snoozed = false))
+        assertNull((null as StorageUsage?).publicPageProvider())
+        assertNull(off.copy(publicWebPresence = null).publicPageProvider())
+        assertNull(off.copy(hostingProvider = null).publicPageProvider())
+        assertNull(off.copy(hostingProvider = raven.copy(upgradeUrl = null)).publicPageProvider())
     }
 
     @Test
@@ -60,6 +66,6 @@ class PublicPageNudgeTest {
     @Test
     fun eachIdentityHasItsOwn() {
         snooze.dismiss(frodo)
-        assertFalse(snooze.isSnoozed("sam.me"))
+        assertFalse(snooze.isSnoozed(sam))
     }
 }

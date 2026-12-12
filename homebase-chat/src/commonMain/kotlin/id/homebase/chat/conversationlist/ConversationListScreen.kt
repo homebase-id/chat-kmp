@@ -203,7 +203,6 @@ fun ConversationListScreen(
         onDismiss: () -> Unit,
         onConversationOpened: (Uuid) -> Unit,
     ) -> Unit)? = null,
-    /** Supplied by homebase-core: a card floating at the foot of the list, Signal's megaphone. */
     nudge: @Composable () -> Unit = {},
 ) {
     val conversationsUiState by viewModel.uiState.collectAsStateWithLifecycle()

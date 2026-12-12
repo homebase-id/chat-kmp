@@ -822,7 +822,7 @@ val appModule = module {
         scoped { KeptArticlePage() }.onClose { dropKeptFeedWebView() }
         viewModelOf(::PhotosSignInAgainViewModel)
         viewModelOf(::DriveSyncPromptViewModel)
-        viewModel { PublicPageNudgeViewModel(get(), get()) }
+        viewModelOf(::PublicPageNudgeViewModel)
         viewModelOf(::MomentAudienceViewModel)
     }
 

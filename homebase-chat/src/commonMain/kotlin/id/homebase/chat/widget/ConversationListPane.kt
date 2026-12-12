@@ -108,6 +108,7 @@ import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.OwnerAvatar
 import id.homebase.core.ui.assets.FeatherEdit
 import id.homebase.core.ui.theme.Dimens
+import id.homebase.core.util.isCompactHeight
 import id.homebase.core.util.isExpandedLayout
 import id.homebase.core.util.usesPointerUx
 import id.homebase.core.widget.HomebaseVerticalScrollbar
@@ -485,9 +486,9 @@ fun ConversationListPane(
                     )
                 }
             },
-            // Scaffold raises the new-chat buttons above it and pads the list for it, as Signal does for its megaphone
+            // bottomBar, so Scaffold raises the new-chat buttons above it and pads the list for it
             bottomBar = {
-                if (!iconOnlyMode && !uiState.showArchived && !searchActive) nudge()
+                if (!iconOnlyMode && !uiState.showArchived && !searchActive && !isCompactHeight()) nudge()
             },
             containerColor = paneContainerColor,
         ) { innerPadding ->

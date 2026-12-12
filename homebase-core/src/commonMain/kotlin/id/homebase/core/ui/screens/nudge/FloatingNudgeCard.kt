@@ -19,7 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
-/** Signal's basic megaphone: an outlined card with an icon, a title, a line of text, and put-off and act buttons. */
+// Signal's BasicMegaphone
 @Composable
 fun FloatingNudgeCard(
     icon: ImageVector,
