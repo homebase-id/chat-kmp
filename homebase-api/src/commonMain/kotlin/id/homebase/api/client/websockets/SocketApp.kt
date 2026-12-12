@@ -2,7 +2,7 @@ package id.homebase.api.client.websockets
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.TargetDrive
-import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.youauth.DriveKeys
 import id.homebase.api.youauth.AppClient
 import id.homebase.api.youauth.AppSession
 import kotlinx.coroutines.CancellationException
@@ -52,8 +52,6 @@ open class SocketApp internal constructor(
                 Logger.i(tag = "WebSocket") { "Pending enrollments for app $id: ${notification.data.take(200)}" }
                 connection.processEnrollments(id)
             }
-            ClientNotificationType.inboxItemReceived ->
-                connection.processInbox(OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(notification.data).targetDrive, id)
             ClientNotificationType.authenticationError ->
                 Logger.w(tag = "WebSocket") { "App $id lost access: ${notification.data.take(300)}" }
             else -> return false
@@ -73,6 +71,9 @@ open class SocketApp internal constructor(
             false
         }
     }
+
+    /** The keys this app opens [drive] with, when it's one of its own. */
+    internal fun keysFor(drive: Uuid): DriveKeys? = client?.driveKeys?.takeIf { allDrives.any { it.alias == drive } }
 
     internal open fun close() {}
 }

@@ -31,6 +31,12 @@ class SyncPromptTest {
     }
 
     @Test
+    fun aFullDiskOnAnotherAppsDriveStillAsksToFreeUpSpace() {
+        val full = Uuid.random().let { it to DriveStatus(it, "Location", failed(FailureKind.LocalDatabase), ownedByApp = true) }
+        assertEquals(SyncPrompt.FreeUpSpace, syncPrompt(statuses(DriveState.Completed()) + full))
+    }
+
+    @Test
     fun aFailedLocalWriteAsksToFreeUpSpace() {
         assertEquals(SyncPrompt.FreeUpSpace, syncPrompt(statuses(failed(FailureKind.LocalDatabase), DriveState.Completed())))
     }

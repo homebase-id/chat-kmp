@@ -73,6 +73,12 @@ class DriveEventsTest {
     }
 
     @Test
+    fun anInboxArrivalIsTakenAndSyncsNothing() = runBlocking {
+        assertTrue(events(fallback = true).addressed(secret, event(ClientNotificationType.inboxItemReceived)))
+        assertEquals(emptyList(), synced)
+    }
+
+    @Test
     fun whatIsNotADriveEventIsLeftForOthers() = runBlocking {
         assertFalse(events(fallback = true).addressed(secret, event(ClientNotificationType.connectionRequestReceived)))
     }
