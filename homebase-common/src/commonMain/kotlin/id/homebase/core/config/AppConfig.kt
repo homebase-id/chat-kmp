@@ -544,6 +544,9 @@ val VAULT_APP = HomebaseApp("vault", Uuid.parse("6d38d41a-99f5-4f45-a591-9862d83
 /** Built in on the server: odin-core LocationApp. */
 val LOCATION_APP = HomebaseApp("location", Uuid.parse("177d78f6-4084-45f3-b6d1-1f4735936fac"), listOf(locationLabeledDrive.drive))
 
+/** The apps a sign-in brings besides this one, each on its own token: one entry per app. */
+val ALSO_APPS = listOf(LOCATION_APP, VAULT_APP, EMAIL_APP)
+
 // Location-specific permission config — drive-only, no extra app permissions.
 // Mirrors the Vault/Moments optional-drive permission shape.
 val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
