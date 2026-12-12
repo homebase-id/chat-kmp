@@ -561,7 +561,8 @@ val locationAppPermissions = listOf(AppPermissionType.ReceiveDataFromOtherIdenti
 fun getLocationAppPermissionExtensionConfig(): PermissionExtensionConfig = PermissionExtensionConfig(
     appId = LOCATION_APP.id.toHexString(),
     appName = "Location",
-    drives = emptyList(),
+    // Its own drive, which its own sign-in syncs and writes: a grant missing there is asked for here.
+    drives = locationTargetDriveAccessRequest.map { it.copy(grantOnly = true) },
     permissions = locationAppPermissions,
     returnUrl = ::returnUrl,
     requester = "location-app",

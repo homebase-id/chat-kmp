@@ -251,8 +251,13 @@ class AuthConnectionCoordinator(
                 // Off the collector: the check is a request, and later events mustn't wait on it.
                 scope.launch {
                     try {
-                        // A token still taken: the 401 was a blip, and the drive's sync runs again.
-                        if (!owner.signOutIfRefused()) driveSyncManager.syncDrive(stopped.driveId)
+                        // A token still taken: the 401 was a blip, and the drive's sync runs again, once per token, so
+                        // a drive refused for another reason doesn't loop.
+                        val token = owner.session.signIn.value
+                        if (!owner.signOutIfRefused() && retried401.value[stopped.driveId] != token) {
+                            retried401.update { it + (stopped.driveId to token) }
+                            driveSyncManager.syncDrive(stopped.driveId)
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -354,7 +359,6 @@ class AuthConnectionCoordinator(
                 // onConnected fires start() + syncAll(). mountDrive() defers the network kick
                 // while isRunning is false; syncAll() picks them up alongside the mandatory drives.
                 // ownerOdinId is set for owner-hosted (peer/community) drives, null for own drives.
-                appDrives.load()
                 for (drive in initialDrives.retainGrantedDrives()) {
                     driveSyncManager.mountDrive(drive.drive.alias, drive.label, drive.ownerOdinId)
                 }
@@ -575,8 +579,6 @@ class AuthConnectionCoordinator(
      *   `driveRegistry.loadDrives()`, which reads the (now-populated) local index.
      */
     private suspend fun connect(extraDrives: List<LabeledDrive>? = null) {
-        // After a background start whose keychain was locked: which drives are an app's depends on its sign-in.
-        appDrives.load()
         Logger.i(tag = "AuthLifecycle") {
             "AuthCC: connect() called (wsClient=${wsClient?.let { "WS[${it.instanceId}]" } ?: "null"}, " +
                 "extraDrives=${extraDrives?.size})"
@@ -1024,25 +1026,30 @@ class AuthConnectionCoordinator(
 
     private fun Uuid.ownedByApp() = appDrives.appOf(this) != null
 
+    // The token each app drive's sync was retried on after a 401 its check didn't confirm.
+    private val retried401 = MutableStateFlow<Map<Uuid, String?>>(emptyMap())
+
     // A new sign-in brings its drives back: one denied on the old token is mounted again, the rest synced.
     private suspend fun appSignedIn(app: AppClient) {
         if (credentialsManager.getActiveCredentials() == null) return
         var remounted = false
-        try {
-            for (drive in appDrives.apps[app].orEmpty()) {
+        for (drive in appDrives.apps[app].orEmpty()) {
+            try {
                 val denied = driveSyncManager.deniedDrives.value[drive.alias]
                 if (denied != null) remounted = driveSyncManager.mountDrive(drive.alias, denied, onlyIfDenied = true) || remounted
-                else if (drive.alias in driveSyncManager.driveStatuses.value) driveSyncManager.syncDrive(drive.alias)
+                // Not running yet: the start's syncAll takes it.
+                else if (driveSyncManager.isRunning && drive.alias in driveSyncManager.driveStatuses.value) driveSyncManager.syncDrive(drive.alias)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Unmounted meanwhile, as when the app was turned off: the next drive still comes back.
+                Logger.w(e, tag = "AuthLifecycle") { "AuthCC: ${app.session.app.slug}'s drive ${drive.alias} wasn't brought back" }
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // The listener lives on for the next sign-in.
-            Logger.w(e, tag = "AuthLifecycle") { "AuthCC: ${app.session.app.slug}'s drives weren't brought back" }
         }
         // The socket took the app's drives as they were mounted when it opened.
         if (remounted) refreshWsSubscription.trigger()
     }
+
 
     /**
      * Drop drives this app token has no read grant for (see [grantedDriveIds]); an app's own drive is its grant. No-op

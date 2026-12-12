@@ -43,6 +43,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -101,6 +103,11 @@ class LocationTrackUploaderService(
 ) {
     private val logger = Logger.withTag(TAG)
     private val driveId = locationLabeledDrive.drive.alias
+
+    init {
+        // Points buffered while Location was signed out go up as it signs in again, not at the next fix.
+        appDrives.appOf(driveId)?.session?.signIn?.let { signIn -> scope.launch { signIn.drop(1).filterNotNull().collect { flush() } } }
+    }
     private val buffer get() = databaseManager.locationPoint
 
     private val flushMutex = Mutex()
