@@ -59,16 +59,16 @@ class SocketConnectionTest {
     // What Location's own token gets from the server when a refusal is checked.
     private var authStatus = HttpStatusCode.InternalServerError
     private var authChecks = 0
-    private val noHttp = HttpClient(MockEngine { authChecks++; respondError(authStatus) })
-    private val location = LocationSocketApp(
-        AppClient(locationSession, noHttp, FakeFileOperationsProvider(), DriveFileProviderCached(noHttp, locationSession.credentials, FakeFileOperationsProvider())),
+    private val locationHttp = HttpClient(MockEngine { authChecks++; respondError(authStatus) })
+    private val location = SocketApp(
+        AppClient(locationSession, locationHttp, FakeFileOperationsProvider(), DriveFileProviderCached(locationHttp, locationSession.credentials, FakeFileOperationsProvider())),
         listOf(locationDrive),
     )
     // No socket handlers: what the socket takes itself is SocketRouterTest's, DriveEventsTest's and IdentityEventsTest's.
     private val apps = SocketRouter(own, listOf(location), socketHandlers = emptyList(), label = "WS[test]")
 
     @AfterTest
-    fun closeHttp() = noHttp.close()
+    fun closeHttp() = locationHttp.close()
 
     private suspend fun signInLocation(token: String = locationToken) = locationSession.show(
         AppSignIns(OdinId("frodo.test"), mapOf("location" to AppSignIn(token, Base64.encode(appSecret), Base64.encode(ByteArray(32))))),
@@ -280,26 +280,27 @@ class SocketConnectionTest {
     @Test
     fun aRefusedTokenSignsItsAppOut() = runTest {
         authStatus = HttpStatusCode.Unauthorized
-        withAppsAdded(AddedAppResult(null, TOKEN_REFUSED))
+        withAppsAdded(AddedAppResult(null, "the token was refused"))
         settleUntil { !locationSession.signedIn }
 
         assertFalse(locationSession.signedIn)
     }
 
+    // As when the server couldn't check the token now: the check fails, but not with a 401.
     @Test
     fun aSignInTheServerStillTakesIsKept() = runTest {
-        withAppsAdded(AddedAppResult(null, TOKEN_REFUSED))
+        withAppsAdded(AddedAppResult(null, "the token could not be checked now; try again"))
         settleUntil { authChecks > 0 }
         settle()
 
         assertEquals(1, authChecks)
-        assertTrue(locationSession.signedIn, "the check failed, but not with a 401")
+        assertTrue(locationSession.signedIn)
     }
 
     @Test
-    fun aTokenTheServerCouldntCheckIsntCheckedAgain() = runTest {
+    fun anAddedAppsSignInIsntChecked() = runTest {
         authStatus = HttpStatusCode.Unauthorized
-        withAppsAdded(AddedAppResult(null, "the token could not be checked now; try again"))
+        withAppsAdded(AddedAppResult(locationSession.app.id))
 
         assertEquals(0, authChecks)
         assertTrue(locationSession.signedIn)

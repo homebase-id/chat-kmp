@@ -12,7 +12,7 @@ import kotlin.uuid.Uuid
 
 /**
  * An app on the socket, handed what the server addresses to it by [id]. Every app has this shape; whether it opened the
- * socket or was added to it is [SocketAppSet]'s, and so are the drive events and the identity's news the opener hears.
+ * socket or was added to it is [SocketAppSet]'s.
  */
 open class SocketApp internal constructor(
     val id: Uuid,
@@ -20,6 +20,9 @@ open class SocketApp internal constructor(
     private val client: AppClient? = null,
     private val allDrives: List<TargetDrive> = emptyList(),
 ) {
+    /** An app added by its own sign-in, hearing [drives]. */
+    constructor(client: AppClient, drives: List<TargetDrive>) : this(client.session.app.id, client, drives)
+
     internal val session: AppSession? get() = client?.session
 
     /** The drives this socket left out after the server refused them; only a new socket subscribes them again. */
@@ -56,7 +59,7 @@ open class SocketApp internal constructor(
                 Logger.w(tag = "WebSocket") { "App $id lost access: ${notification.data.take(300)}" }
             // Off the dispatch: checking the sign-in is a request.
             ClientNotificationType.appGrantsChanged ->
-                if (OdinSystemSerializer.deserialize<AppGrantsChanged>(notification.data).removed) connection.launch { refused() }
+                if (client != null && OdinSystemSerializer.deserialize<AppGrantsChanged>(notification.data).removed) connection.launch { refused() }
             else -> return false
         }
         return true
@@ -64,16 +67,14 @@ open class SocketApp internal constructor(
 
     /** The server took this app off the socket, or wouldn't add it: its sign-in is checked, and dropped if refused. */
     internal suspend fun refused() {
-        val signedOut = try {
-            client?.signOutIfRefused() == true
+        try {
+            if (client?.signOutIfRefused() == true) Logger.w(tag = "WebSocket") { "App $id's sign-in was refused: signed out until it signs in again" }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // Not a refusal: the next connection's add asks again.
             Logger.w(tag = "WebSocket") { "App $id's sign-in couldn't be checked: kept (${e.message})" }
-            false
         }
-        if (signedOut) Logger.w(tag = "WebSocket") { "App $id's sign-in was refused: signed out until it signs in again" }
     }
 
     internal open fun close() {}
@@ -82,6 +83,3 @@ open class SocketApp internal constructor(
 // odin-core's AppGrants: only whether the app is off the socket is read here.
 @Serializable
 internal data class AppGrantsChanged(val removed: Boolean = false)
-
-/** Location on the socket, by its own sign-in, hearing its own drive. */
-class LocationSocketApp(client: AppClient, drives: List<TargetDrive>) : SocketApp(client.session.app.id, client, drives)

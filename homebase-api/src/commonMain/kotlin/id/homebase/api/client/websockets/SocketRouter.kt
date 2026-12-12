@@ -32,9 +32,6 @@ data class AddedAppResult(val appId: Uuid? = null, val error: String? = null)
 
 internal const val MAX_APPS_PER_ADD = 15
 
-// odin-core's answer for a token it won't take, as against one it couldn't check now.
-internal const val TOKEN_REFUSED = "the token was refused"
-
 /** The id of a `ClientAuthenticationToken`: its first 16 bytes, a Guid in .NET's byte order. */
 internal fun clientAuthenticationTokenId(token64: String): Uuid = uuidOfDotNetBytes(Base64.decode(token64).copyOfRange(0, 16))
 
@@ -46,9 +43,10 @@ internal suspend fun sharedSecretProof(socketTokenId: Uuid, appSecret: ByteArray
 internal class SocketHandler(val name: String, val handle: suspend (SocketConnection, ClientNotificationPayload) -> Boolean)
 
 /**
- * Hands each frame to whatever on the socket it's for: the socket's own handlers first, then the apps it names. Adds the [added] apps by their sign-ins after the handshake, again whenever one arrives or changes
- * (the server replaces an app's entry). It keeps no list of what the server added: the server sends an app's
- * notifications only to a socket that carries it, so any app one names is on this socket.
+ * Hands each frame to whatever on the socket it's for: the socket's own handlers first, then the apps it names. Adds
+ * the [added] apps by their sign-ins after the handshake, again whenever one arrives or changes (the server replaces an
+ * app's entry). It keeps no list of what the server added: the server sends an app's notifications only to a socket
+ * that carries it, so any app one names is on this socket.
  */
 internal class SocketRouter(
     val opener: SocketApp,
@@ -67,7 +65,7 @@ internal class SocketRouter(
         label,
     )
 
-    private val signingIn = added.filter { it.session != null }
+    private val signingIn = added.mapNotNull { app -> app.session?.let { app to it } }
     private val byId = added.associateBy { it.id }
 
     private fun other(id: Uuid) = byId[id] ?: SocketApp(id)
@@ -90,14 +88,14 @@ internal class SocketRouter(
         if (!answer.addsAppTokens || signingIn.isEmpty() || current?.connection === connection) return
         val adds = Adds(connection).also { current = it }
         connection.launch {
-            combine(signingIn.map { it.session!!.credentials.credentialsFlow }) { }.collect { add(adds, socketToken) }
+            combine(signingIn.map { (_, session) -> session.credentials.credentialsFlow }) { }.collect { add(adds, socketToken) }
         }
     }
 
     private suspend fun add(adds: Adds, socketToken: String) {
-        val (apps, options) = try {
+        val (signedIn, options) = try {
             // The server's cap, with the socket's own app making 16.
-            val signedIn = signingIn.mapNotNull { app -> signedIn(app.session!!)?.let { app to it } }.take(MAX_APPS_PER_ADD)
+            val signedIn = signingIn.mapNotNull { (app, session) -> signedIn(session)?.let { app to it } }.take(MAX_APPS_PER_ADD)
             val tokens = signedIn.map { it.second.clientAccessToken }
             // Also the same sign-ins again, as when a start's locked keychain loads them during the first add.
             if (tokens.isEmpty() || tokens == adds.lastSent) {
@@ -105,7 +103,7 @@ internal class SocketRouter(
                 return
             }
             val socketTokenId = clientAuthenticationTokenId(socketToken)
-            signedIn.map { it.first } to signedIn.map { (app, signIn) ->
+            signedIn to signedIn.map { (app, signIn) ->
                 AddedAppOptions(signIn.clientAccessToken, sharedSecretProof(socketTokenId, signIn.sharedSecret.unsafeBytes), app.drives)
             }
         } catch (e: CancellationException) {
@@ -114,8 +112,8 @@ internal class SocketRouter(
             Logger.w(e, tag = "WebSocket") { "$label the other apps not added: the socket carries its own app only" }
             return
         }
-        adds.lastSent = options.map { it.token }
-        adds.lastApps = apps
+        adds.lastSent = signedIn.map { it.second.clientAccessToken }
+        adds.lastApps = signedIn.map { it.first }
         adds.connection.send("addAppTokens", AddAppTokensRequest(options))
     }
 
@@ -125,9 +123,10 @@ internal class SocketRouter(
         val (added, refused) = results.partition { it.error == null && it.appId != null }
         refused.forEach { Logger.w(tag = "WebSocket") { "$label app ${it.appId} not added: ${it.error ?: "no id in the answer"}" } }
         val adds = current?.takeIf { it.connection === connection }
-        // A refused token's app has its sign-in checked; an answer to an earlier add can name the wrong one, which the check clears.
-        results.forEachIndexed { i, result ->
-            if (result.appId == null && result.error == TOKEN_REFUSED) adds?.lastApps?.getOrNull(i)?.let { app -> connection.launch { app.refused() } }
+        // A token answered with no app has its sign-in checked; the check, not the answer's wording, decides. An answer to an
+        // earlier add can point at the wrong app, which the check clears.
+        results.withIndex().filter { it.value.appId == null }.forEach { (i, _) ->
+            adds?.lastApps?.getOrNull(i)?.let { app -> connection.launch { app.refused() } }
         }
         // A refused app is tried again with its next sign-in, even the same one.
         if (refused.isNotEmpty()) adds?.lastSent = null

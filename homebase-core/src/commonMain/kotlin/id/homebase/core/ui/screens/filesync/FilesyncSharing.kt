@@ -66,6 +66,7 @@ import id.homebase.api.util.compareStringUuId
 import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.DrivePermissionSet
 import id.homebase.api.youauth.ZkKeyStore
+import id.homebase.api.youauth.signOutIfRefused
 import id.homebase.core.config.filesyncAppRegistration
 import id.homebase.core.config.filesyncLabeledDrive
 import id.homebase.core.contacts.PeopleNames
@@ -215,18 +216,12 @@ class FilesyncSharing(
      */
     suspend fun signOutIfRefused(e: Throwable?): Boolean {
         if (e !is UnauthorizedException || !FilesyncSession.session.signedIn) return false
-        val probed = FilesyncSession.session.credentials.getActiveCredentials()
-        try {
-            asFilesync.getCirclesWithMembers()
-            return false
-        } catch (refused: UnauthorizedException) {
-            FilesyncSession.session.refused(probed)
-            forgetKeys()
-            return true
+        return try {
+            FilesyncSession.session.signOutIfRefused { asFilesync.getCirclesWithMembers() }.also { if (it) forgetKeys() }
         } catch (c: CancellationException) {
             throw c
         } catch (other: Exception) {
-            return false
+            false
         }
     }
 

@@ -1,5 +1,6 @@
 package id.homebase.api.youauth
 
+import id.homebase.api.client.UnauthorizedException
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
@@ -76,6 +77,18 @@ class AppSession(val app: HomebaseApp) {
         if (credentials.getActiveCredentials()?.clientAccessToken != refused) return
         show(null)
         dropStored?.invoke(refused)
+    }
+}
+
+/** Signs the app out when [probe], a request on its own token, gets a 401; true when it did. Any other failure is thrown. */
+suspend fun AppSession.signOutIfRefused(probe: suspend () -> Unit): Boolean {
+    val probed = credentials.getActiveCredentials()
+    return try {
+        probe()
+        false
+    } catch (e: UnauthorizedException) {
+        refused(probed)
+        true
     }
 }
 
