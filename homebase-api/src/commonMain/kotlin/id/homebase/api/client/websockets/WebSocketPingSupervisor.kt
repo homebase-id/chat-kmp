@@ -1,5 +1,7 @@
 package id.homebase.api.client.websockets
 
+import co.touchlab.kermit.Logger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -40,7 +42,7 @@ class WebSocketPingSupervisor(
 
         job = scope.launch {
             while (true) {
-                launch { sendPing() }
+                launch { sendPingSafely() }
 
                 val pongTimeout = if (isInForeground) PONG_TIMEOUT_MS else PONG_TIMEOUT_BACKGROUND_MS
                 delay(pongTimeout)
@@ -48,7 +50,7 @@ class WebSocketPingSupervisor(
                 if (isPongFresh()) continue
 
                 delay(RETRY_DELAY_MS)
-                launch { sendPing() }
+                launch { sendPingSafely() }
 
                 delay(RETRY_DELAY_MS)
 
@@ -59,7 +61,7 @@ class WebSocketPingSupervisor(
                     while (true) {
                         val offlineInterval = if (isInForeground) OFFLINE_PING_INTERVAL_MS else OFFLINE_PING_INTERVAL_BACKGROUND_MS
                         delay(offlineInterval)
-                        launch { sendPing() }
+                        launch { sendPingSafely() }
 
                         if (isPongFresh()) {
                             onOnline()
@@ -85,7 +87,18 @@ class WebSocketPingSupervisor(
         return nowMs() - lastPongAt <= timeout
     }
 
-    fun notifySessionReconnected() {
+    // A failed ping is a missing pong, which the checks act on; thrown, it would end the supervisor.
+    private suspend fun sendPingSafely() {
+        try {
+            sendPing()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e, tag = "WebSocket") { "ping failed: ${e.message}" }
+        }
+    }
+
+        fun notifySessionReconnected() {
         lastPongAt = nowMs()
     }
 }

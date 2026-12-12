@@ -104,16 +104,20 @@ internal class SocketConnection(
     // Grants another app's client couldn't mint, for drives whose keys only [appId] (or this socket's own app) holds.
     suspend fun processEnrollments(appId: Uuid? = null) = command("processEnrollments", "", appId)
 
-    suspend fun encrypt(command: WebsocketCommand): SharedSecretEncryptedPayload =
-        CryptoHelper.encryptData(OdinSystemSerializer.serialize(command), sharedSecret.unsafeBytes)
+    suspend fun encrypt(command: WebsocketCommand) = encryptCommand(command, sharedSecret.unsafeBytes)
 
-    suspend fun decrypt(envelope: WebSocketClientNotificationPayload): String {
-        if (!envelope.isEncrypted) return envelope.payload
-        val payload = OdinSystemSerializer.deserialize<SharedSecretEncryptedPayload>(envelope.payload)
-        return AesCbc.decrypt(payload.data.bytes, sharedSecret.unsafeBytes, payload.iv.bytes).decodeToString()
-    }
+    suspend fun decrypt(envelope: WebSocketClientNotificationPayload) = decryptPayload(envelope, sharedSecret.unsafeBytes)
 
     fun close() = scope.cancel()
+}
+
+internal suspend fun encryptCommand(command: WebsocketCommand, key: ByteArray): SharedSecretEncryptedPayload =
+    CryptoHelper.encryptData(OdinSystemSerializer.serialize(command), key)
+
+internal suspend fun decryptPayload(envelope: WebSocketClientNotificationPayload, key: ByteArray): String {
+    if (!envelope.isEncrypted) return envelope.payload
+    val payload = OdinSystemSerializer.deserialize<SharedSecretEncryptedPayload>(envelope.payload)
+    return AesCbc.decrypt(payload.data.bytes, key, payload.iv.bytes).decodeToString()
 }
 
 /**

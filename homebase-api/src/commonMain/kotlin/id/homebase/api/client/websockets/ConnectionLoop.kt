@@ -19,11 +19,10 @@ import kotlinx.coroutines.supervisorScope
 internal class ConnectionLoop(
     private val scope: CoroutineScope,
     private val label: String,
-    // True once the server answered, which resets the backoff.
-    private val connect: suspend () -> Boolean,
-    private val onAttempt: () -> Unit,
-    private val onEnd: () -> Unit,
-    private val onError: (Exception) -> Unit,
+    private val connect: suspend () -> Unit,
+    private val onAttempt: () -> Unit = {},
+    private val onEnd: () -> Unit = {},
+    private val onError: (Exception) -> Unit = {},
     private val maxDelayMs: () -> Long,
     private val withJitter: (Long) -> Long = { it + (-(it / 5)..(it / 5)).random() },
 ) {
@@ -42,9 +41,9 @@ internal class ConnectionLoop(
     @Volatile
     private var delayMs = FIRST_DELAY_MS
 
-    // The attempt hangUp() ended, and whether the server had answered it.
+    // Whether the server answered the current attempt, which resets the backoff however it ends.
     @Volatile
-    private var hungUp: Pair<Job, Boolean>? = null
+    private var wasAnswered = false
 
     fun start() {
         val active = loop?.isActive == true
@@ -74,11 +73,10 @@ internal class ConnectionLoop(
     }
 
     private suspend fun attemptOnce(): Boolean {
-        var connecting: Job? = null
-        return try {
+        wasAnswered = false
+        try {
             supervisorScope {
                 val started = async { connect() }
-                connecting = started
                 attempt = started
                 try {
                     started.await()
@@ -89,22 +87,25 @@ internal class ConnectionLoop(
         } catch (e: CancellationException) {
             // Only the loop's own stop ends the loop; a hang-up ends one connection.
             currentCoroutineContext().ensureActive()
-            hungUp?.takeIf { it.first === connecting }?.second ?: run {
-                Logger.w(e, tag = "WebSocket") { "$label attempt cancelled: ${e.message}" }
-                false
-            }
         } catch (e: Exception) {
             onError(e)
-            Logger.e(throwable = e, tag = "WebSocket") { "$label connect loop caught exception: ${e.message}" }
-            false
+            if (wasAnswered) {
+                Logger.w(e, tag = "WebSocket") { "$label connection dropped: ${e.message}" }
+            } else {
+                Logger.e(throwable = e, tag = "WebSocket") { "$label connect loop caught exception: ${e.message}" }
+            }
         }
+        return wasAnswered
     }
 
-    /** Ends the current connection; the loop connects again after its backoff, from the first if [answered]. */
-    fun hangUp(answered: Boolean) {
-        val connecting = attempt ?: return
-        hungUp = connecting to answered
-        connecting.cancel()
+    /** The server answered the current connection: however it ends, the backoff starts over. */
+    fun answered() {
+        wasAnswered = true
+    }
+
+    /** Ends the current connection; the loop connects again after its backoff. */
+    fun hangUp() {
+        attempt?.cancel()
     }
 
     /** Connects now, from the first backoff again. */

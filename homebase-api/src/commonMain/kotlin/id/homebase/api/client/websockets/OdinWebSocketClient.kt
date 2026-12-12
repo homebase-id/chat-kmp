@@ -115,7 +115,7 @@ class OdinWebSocketClient(
         onOnline = {}, // unreachable: each end stops the supervisor
         onOffline = {
             current.getAndSet(null)?.let {
-                loop.hangUp(answered = true)
+                loop.hangUp()
                 ended(it)
             }
         },
@@ -139,13 +139,11 @@ class OdinWebSocketClient(
         loop.wake()
     }
 
-    // True once the server answered the handshake.
-    private suspend fun connectOnce(): Boolean {
-        var answered = false
+    private suspend fun connectOnce() {
         val creds = credentialsManager.getActiveCredentials()
             ?: run {
                 Logger.w(tag = "WebSocket") { "WS[$instanceId] No active credentials, cannot connect" }
-                return false
+                return
             }
 
         val identity = creds.domain
@@ -183,104 +181,95 @@ class OdinWebSocketClient(
         val bearerToken = creds.clientAccessToken.replace('+', '-').replace('/', '_').trimEnd('=')
         val bearer = "odin.bearer.$bearerToken"
 
-        try {
-            // #1921: bound the attempt up to the 101 — see withWebSocketUpgradeDeadline.
-            withWebSocketUpgradeDeadline { upgraded ->
-                client.webSocket(
-                    urlString = wsUrl,
-                    request = {
-                        // Single comma-joined value, no whitespace. Two earlier
-                        // attempts failed:
-                        //   - "odin.notify.v1, $bearer" (with space) crashes the Ktor
-                        //     JS engine: it splits the header on ',' and passes the
-                        //     tokens to new WebSocket(url, protocols); " odin.bearer.*"
-                        //     has a leading space, violates the RFC 7230 token grammar,
-                        //     and the browser throws SyntaxError pre-flight.
-                        //   - Two headers.append(...) calls fixes the browser but on
-                        //     CIO/OkHttp emits two separate Sec-WebSocket-Protocol
-                        //     header lines; ASP.NET Core's WebSocketRequestedProtocols
-                        //     reads only the first and the controller sees no bearer
-                        //     value → 401.
-                        // The no-space single-string form is the only variant that
-                        // produces one wire-format header on every engine AND parses
-                        // cleanly in the browser's WebSocket constructor.
-                        if(isWasm)
-                        {
-                            headers.append(HttpHeaders.SecWebSocketProtocol, "odin.notify.v1")
-                            headers.append(HttpHeaders.SecWebSocketProtocol, bearer)
-                        }
-                        else {
-                            headers.append(HttpHeaders.SecWebSocketProtocol, "odin.notify.v1, $bearer")
-                        }
+        // #1921: bound the attempt up to the 101 — see withWebSocketUpgradeDeadline.
+        withWebSocketUpgradeDeadline { upgraded ->
+            client.webSocket(
+                urlString = wsUrl,
+                request = {
+                    // Single comma-joined value, no whitespace. Two earlier
+                    // attempts failed:
+                    //   - "odin.notify.v1, $bearer" (with space) crashes the Ktor
+                    //     JS engine: it splits the header on ',' and passes the
+                    //     tokens to new WebSocket(url, protocols); " odin.bearer.*"
+                    //     has a leading space, violates the RFC 7230 token grammar,
+                    //     and the browser throws SyntaxError pre-flight.
+                    //   - Two headers.append(...) calls fixes the browser but on
+                    //     CIO/OkHttp emits two separate Sec-WebSocket-Protocol
+                    //     header lines; ASP.NET Core's WebSocketRequestedProtocols
+                    //     reads only the first and the controller sees no bearer
+                    //     value → 401.
+                    // The no-space single-string form is the only variant that
+                    // produces one wire-format header on every engine AND parses
+                    // cleanly in the browser's WebSocket constructor.
+                    if(isWasm)
+                    {
+                        headers.append(HttpHeaders.SecWebSocketProtocol, "odin.notify.v1")
+                        headers.append(HttpHeaders.SecWebSocketProtocol, bearer)
                     }
-                ) {
-                    upgraded()
-                    _connectionState.value = WebSocketState.Connected
-
-                    // Verify the server committed to our application subprotocol on the 101.
-                    // The log line is deliberately verbose on the first connect so we can
-                    // confirm the engine passed our comma-separated header through intact
-                    // and the server negotiated the expected value.
-                    val negotiated = call.response.headers[HttpHeaders.SecWebSocketProtocol]
-                    Logger.i(tag = "WebSocket") {
-                        "WS[$instanceId] negotiated Sec-WebSocket-Protocol=$negotiated"
-                    }
-                    if (negotiated?.trim() != "odin.notify.v1") {
-                        Logger.w(tag = "WebSocket") {
-                            "WS[$instanceId] server did not commit to odin.notify.v1 (got=$negotiated) — closing"
-                        }
-                        close()
-                        return@webSocket
-                    }
-
-                    val socketToken = creds.clientAccessToken
-                    val connection = SocketConnection(
-                        scope, creds.sharedSecret, sendCommand = { sendOn(this@webSocket, this, it) }, dispatchChain,
-                    ) { on, notification ->
-                        dispatchNotification(on, notification, socketToken)
-                    }
-                    current.getAndSet(connection)?.close()
-                    // The last connection's pong times don't hold for this one; its handshake starts pinging again.
-                    pingSupervisor.stop()
-                    try {
-                        establishConnectionRequest(connection)
-                        connection.launch {
-                            delay(10_000L)
-                            if (!connection.handshaken) {
-                                // Not close(): its Close frame would wait on a dead socket too.
-                                Logger.w { "Handshake timeout — hanging up to force reconnect" }
-                                loop.hangUp(answered = false)
-                            }
-                        }
-
-                        for (frame in incoming) {
-                            when (frame) {
-                                is Frame.Text -> handleTextFrame(frame, connection)
-                                is Frame.Close -> {
-                                    Logger.i { "WebSocket closed by server" }
-                                    break
-                                }
-
-                                else -> {
-                                    // no op
-                                    Logger.d { "Received other frame type: ${frame.frameType}" }
-                                }
-                            }
-                        }
-                    } finally {
-                        answered = connection.handshaken
-                        if (current.compareAndSet(connection, null)) ended(connection) else connection.close()
-                        Logger.i { "WebSocket connection ended" }
+                    else {
+                        headers.append(HttpHeaders.SecWebSocketProtocol, "odin.notify.v1, $bearer")
                     }
                 }
+            ) {
+                upgraded()
+                _connectionState.value = WebSocketState.Connected
+
+                // Verify the server committed to our application subprotocol on the 101.
+                // The log line is deliberately verbose on the first connect so we can
+                // confirm the engine passed our comma-separated header through intact
+                // and the server negotiated the expected value.
+                val negotiated = call.response.headers[HttpHeaders.SecWebSocketProtocol]
+                Logger.i(tag = "WebSocket") {
+                    "WS[$instanceId] negotiated Sec-WebSocket-Protocol=$negotiated"
+                }
+                if (negotiated?.trim() != "odin.notify.v1") {
+                    Logger.w(tag = "WebSocket") {
+                        "WS[$instanceId] server did not commit to odin.notify.v1 (got=$negotiated) — closing"
+                    }
+                    close()
+                    return@webSocket
+                }
+
+                val socketToken = creds.clientAccessToken
+                val connection = SocketConnection(
+                    scope, creds.sharedSecret, sendCommand = { sendOn(this@webSocket, this, it) }, dispatchChain,
+                ) { on, notification ->
+                    dispatchNotification(on, notification, socketToken)
+                }
+                current.getAndSet(connection)?.close()
+                // The last connection's pong times don't hold for this one; its handshake starts pinging again.
+                pingSupervisor.stop()
+                try {
+                    establishConnectionRequest(connection)
+                    connection.launch {
+                        delay(10_000L)
+                        if (!connection.handshaken) {
+                            // Not close(): its Close frame would wait on a dead socket too.
+                            Logger.w { "Handshake timeout — hanging up to force reconnect" }
+                            loop.hangUp()
+                        }
+                    }
+
+                    for (frame in incoming) {
+                        when (frame) {
+                            is Frame.Text -> handleTextFrame(frame, connection)
+                            is Frame.Close -> {
+                                Logger.i { "WebSocket closed by server" }
+                                break
+                            }
+
+                            else -> {
+                                // no op
+                                Logger.d { "Received other frame type: ${frame.frameType}" }
+                            }
+                        }
+                    }
+                } finally {
+                    if (current.compareAndSet(connection, null)) ended(connection) else connection.close()
+                    Logger.i { "WebSocket connection ended" }
+                }
             }
-        } catch (e: Exception) {
-            // A connection the server answered that the network then cut is a drop, not a failed attempt: the backoff starts over.
-            if (e is CancellationException || !answered) throw e
-            onConnectError(e)
-            Logger.w(e, tag = "WebSocket") { "WS[$instanceId] connection dropped: ${e.message}" }
         }
-        return answered
     }
 
     private suspend fun handleTextFrame(frame: Frame.Text, connection: SocketConnection) {
@@ -348,6 +337,7 @@ class OdinWebSocketClient(
 
     private suspend fun onHandshakeSuccess() {
         Logger.i(tag = "WebSocket") { "WS[$instanceId] handshake successful" }
+        loop.answered()
         onConnected()
         eventBus.emit(BackendEvent.ConnectionOnline)
     }
