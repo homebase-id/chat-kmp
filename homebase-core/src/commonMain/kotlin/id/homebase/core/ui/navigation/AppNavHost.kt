@@ -283,6 +283,7 @@ import id.homebase.core.ui.screens.vault.note.VaultNoteEditorViewModel
 import id.homebase.core.ui.screens.vault.onboarding.VaultOnboardingScreen
 import id.homebase.core.ui.screens.banner.TopBannerHost
 import id.homebase.core.ui.screens.storage.StorageFullHost
+import id.homebase.core.ui.screens.nudge.PublicPageNudge
 import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptHost
 import id.homebase.core.ui.screens.storage.StorageSettingsScreen
 import id.homebase.core.ui.screens.widget.RichTextExample
@@ -1744,6 +1745,12 @@ fun AppNavHost(
                                                                 Route.AddContact(identityOnly = true)
                                                             )
                                                         },
+                                                    )
+                                                },
+                                                nudge = {
+                                                    PublicPageNudge(
+                                                        enabled = !uiState.updateAvailable &&
+                                                            uiState.pendingUpgrade is PendingUpgradeState.None,
                                                     )
                                                 },
                                             )

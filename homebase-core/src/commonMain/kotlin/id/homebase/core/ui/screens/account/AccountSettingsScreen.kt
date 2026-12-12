@@ -59,6 +59,9 @@ import id.homebase.resources.plan_more_body
 import id.homebase.resources.plan_more_body_provider
 import id.homebase.resources.plan_more_button
 import id.homebase.resources.plan_more_title
+import id.homebase.resources.plan_public_page_body
+import id.homebase.resources.plan_public_page_title
+import id.homebase.resources.public_page_nudge_action
 import id.homebase.resources.plan_upgrade_continue
 import id.homebase.resources.plan_upgrade_dialog_body
 import id.homebase.resources.plan_upgrade_dialog_no_provider
@@ -247,6 +250,14 @@ private fun PlanAndStorage(uiState: AccountSettingsUiState, onAction: (AccountSe
         onClick = { onAction(AccountSettingsUiAction.SeeWhatEachAppStoresClicked) },
     )
     val provider = usage.hostingProvider?.takeIf { it.upgradeUrl != null }
+    if (usage.publicWebPresence == false && provider != null) {
+        PlanSection(
+            title = stringResource(MR.string.plan_public_page_title),
+            body = stringResource(MR.string.plan_public_page_body, provider.displayName),
+            button = stringResource(MR.string.public_page_nudge_action),
+            onClick = { onAction(AccountSettingsUiAction.GetPublicPageClicked) },
+        )
+    }
     PlanSection(
         title = stringResource(MR.string.plan_more_title),
         body = provider?.let { stringResource(MR.string.plan_more_body_provider, it.displayName) }

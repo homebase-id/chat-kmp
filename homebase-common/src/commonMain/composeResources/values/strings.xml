@@ -78,6 +78,12 @@
     <string name="plan_title">Plan &amp; storage</string>
     <string name="plan_public_page_on">Public home page: On</string>
     <string name="plan_public_page_off">Public home page: Off</string>
+    <string name="public_page_nudge_title">Get your public home page</string>
+    <string name="public_page_nudge_body">Your home page is off. Verify your identity with %1$s to turn it on.</string>
+    <string name="public_page_nudge_action">Get verified</string>
+    <string name="public_page_nudge_dismiss">Not now</string>
+    <string name="plan_public_page_title">Public home page</string>
+    <string name="plan_public_page_body">Your home page is off. Verify your identity with %1$s to turn it on.</string>
     <string name="plan_free_up_title">Free up space</string>
     <string name="plan_free_up_body">Photos, videos and files from all your Homebase apps count toward your storage. Deleting them frees space within about a minute.</string>
     <string name="plan_free_up_button">See what each app stores</string>

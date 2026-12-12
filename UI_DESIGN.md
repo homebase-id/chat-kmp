@@ -57,6 +57,7 @@ Use the shared component in the first column; never a raw `ModalBottomSheet` or 
 | Photo and video viewer, attachment editor | `ViewerHost` where the viewer replaces the screen and a tile flies into it; `SharedMediaOverlay` where it is drawn over a screen that stays | The whole window, over every pane: never inside a pane (#2717) | | |
 | Date and time | M3 `DatePickerDialog` / `TimePicker` | Same everywhere | | |
 | A short message after an action | `SnackbarHost`; `SnackbarAboveInput` in a chat | Same everywhere | | |
+| A suggestion the owner can act on or put off (turn on your public page) | `FloatingNudgeCard`, with `NudgeSnooze` | Floats at the foot of the chat list, the new-chat button raised above it | Same, in the list pane | Same, in the list pane, never over a conversation |
 
 \* `paneDestination` still gates on `isDesktopOrWeb()`, so tablets get the full-screen route (#2631).
 Follow the table when fixing it.

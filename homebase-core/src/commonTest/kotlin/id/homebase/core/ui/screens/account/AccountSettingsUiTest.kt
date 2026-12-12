@@ -122,6 +122,22 @@ class AccountSettingsUiTest {
     }
 
     @Test
+    fun aPageThatIsOffSaysWhereToVerify() = runComposeUiTest {
+        val off = withPlan(raven)
+        account(off.copy(usage = off.usage!!.copy(publicWebPresence = false)))
+        onNodeWithText("Your home page is off. Verify your identity with Raven Hosting to turn it on.").assertExists()
+        onNodeWithText("Get verified").performScrollTo().performClick()
+        assertEquals(listOf(AccountSettingsUiAction.GetPublicPageClicked.toString()), fired)
+    }
+
+    @Test
+    fun aPageThatIsOnHasNothingToVerify() = runComposeUiTest {
+        val on = withPlan(raven)
+        account(on.copy(usage = on.usage!!.copy(publicWebPresence = true)))
+        onNodeWithText("Get verified").assertDoesNotExist()
+    }
+
+    @Test
     fun continueOpensTheUpgradePageExactlyAsGiven() {
         val after = withPlan(raven, dialog = true).afterUpgradeContinue()
         assertEquals(AccountSettingsUiEvent.OpenUrl(raven.upgradeUrl!!), after.uiEvent)

@@ -38,6 +38,9 @@ class AccountSettingsViewModel(
             AccountSettingsUiAction.HowToUpgradeClicked -> _uiState.update { it.copy(showUpgradeDialog = true) }
             AccountSettingsUiAction.UpgradeDialogDismissed -> _uiState.update { it.copy(showUpgradeDialog = false) }
             AccountSettingsUiAction.UpgradeContinueClicked -> _uiState.update { it.afterUpgradeContinue() }
+            AccountSettingsUiAction.GetPublicPageClicked -> _uiState.update { state ->
+                state.usage?.hostingProvider?.upgradeUrl?.let { state.copy(uiEvent = AccountSettingsUiEvent.OpenUrl(it)) } ?: state
+            }
         }
     }
 

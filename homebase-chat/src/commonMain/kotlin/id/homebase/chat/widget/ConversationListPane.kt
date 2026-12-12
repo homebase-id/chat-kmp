@@ -163,6 +163,7 @@ fun ConversationListPane(
     listPaneVisible: Boolean = true,
     onProfileClick: () -> Unit,
     onUiAction: (ConversationListUiAction) -> Unit,
+    nudge: @Composable () -> Unit = {},
 ) {
     val twoPaneWindow = isExpandedLayout()
     val persistentSearch = usesPointerUx() && !uiState.showArchived
@@ -483,6 +484,10 @@ fun ConversationListPane(
                         onNewChatClick = { onUiAction(ConversationListUiAction.NewConversationClicked) },
                     )
                 }
+            },
+            // Scaffold raises the new-chat buttons above it and pads the list for it, as Signal does for its megaphone
+            bottomBar = {
+                if (!iconOnlyMode && !uiState.showArchived && !searchActive) nudge()
             },
             containerColor = paneContainerColor,
         ) { innerPadding ->
