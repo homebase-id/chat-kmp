@@ -78,11 +78,6 @@ internal open class SocketApp(val id: Uuid) {
  * an app's notifications only to a socket that carries it, so any app one names is on this socket.
  */
 internal class SocketApps(val own: SocketApp, private val sessions: List<AppSession>, private val label: String) {
-    // By the id each app's constant pairs with its slug; any other the server names, as itself.
-    private val others = sessions.associate { it.app.id to SocketApp(it.app.id) }
-
-    private fun other(id: Uuid) = others[id] ?: SocketApp(id)
-
     // One connection's adds: the tokens of its last, not sent again until a sign-in changes or the server refuses one.
     private class Adds(val connection: SocketConnection) {
         @Volatile
@@ -131,7 +126,7 @@ internal class SocketApps(val own: SocketApp, private val sessions: List<AppSess
         // A refused app is tried again with its next sign-in, even the same one.
         if (refused.isNotEmpty()) current?.takeIf { it.connection === connection }?.lastSent = null
         Logger.i(tag = "WebSocket") { "$label added ${added.size} of ${results.size} app(s) to the socket" }
-        added.forEach { other(it.appId!!).catchUp(connection) }
+        added.forEach { SocketApp(it.appId!!).catchUp(connection) }
     }
 
     // One session's failure leaves the others to be added.
@@ -140,7 +135,7 @@ internal class SocketApps(val own: SocketApp, private val sessions: List<AppSess
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Logger.w(e, tag = "WebSocket") { "$label ${session.clientId}'s sign-in couldn't be read: not added" }
+        Logger.w(e, tag = "WebSocket") { "$label ${session.app.slug}'s sign-in couldn't be read: not added" }
         null
     }
 
@@ -149,7 +144,7 @@ internal class SocketApps(val own: SocketApp, private val sessions: List<AppSess
         val ids = notification.appIds.orEmpty()
         val apps = buildList {
             if (ids.isEmpty() || own.id in ids) add(own)
-            ids.filter { it != own.id }.forEach { add(other(it)) }
+            ids.filter { it != own.id }.forEach { add(SocketApp(it)) }
         }
         var consumed = false
         for (app in apps) {

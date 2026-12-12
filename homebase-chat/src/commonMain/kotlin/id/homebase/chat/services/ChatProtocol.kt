@@ -7,8 +7,6 @@ import kotlin.uuid.Uuid
 
 object ChatProtocol {
 
-    val ChatAppId = Uuid.parse("2d781401-3804-4b57-b4aa-d8e4e2ef39f4")
-
     const val ContactFileType = 100
 
     const val MessageVersionNumberOne = 1

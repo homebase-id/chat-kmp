@@ -1,8 +1,11 @@
 package id.homebase.api.client.websockets
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.CryptoHelper
+import id.homebase.api.client.SharedSecretEncryptedPayload
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.common.SecureByteArray
+import id.homebase.api.crypto.AesCbc
 import id.homebase.api.serialization.OdinSystemSerializer
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
@@ -29,7 +32,7 @@ internal class SocketConnection(
     private val parent: CoroutineScope,
     // The token's, which locks what goes either way on this connection.
     val sharedSecret: SecureByteArray,
-    private val sendCommand: suspend (WebsocketCommand) -> Unit,
+    private val sendCommand: suspend SocketConnection.(WebsocketCommand) -> Unit,
     private val chain: DispatchChain,
     private val dispatch: suspend (SocketConnection, ClientNotificationPayload) -> Unit,
 ) {
@@ -81,7 +84,7 @@ internal class SocketConnection(
             return
         }
         try {
-            sendCommand(WebsocketCommand(command = command, data = data, appId = appId))
+            sendCommand(this, WebsocketCommand(command = command, data = data, appId = appId))
         } catch (e: CancellationException) {
             // The session going down under the send is a reconnect, not an error; the caller's own cancellation isn't.
             currentCoroutineContext().ensureActive()
@@ -98,6 +101,15 @@ internal class SocketConnection(
 
     // Grants another app's client couldn't mint, for drives whose keys only [appId] (or this socket's own app) holds.
     suspend fun processEnrollments(appId: Uuid? = null) = command("processEnrollments", "", appId)
+
+    suspend fun encrypt(command: WebsocketCommand): SharedSecretEncryptedPayload =
+        CryptoHelper.encryptData(OdinSystemSerializer.serialize(command), sharedSecret.unsafeBytes)
+
+    suspend fun decrypt(envelope: WebSocketClientNotificationPayload): String {
+        if (!envelope.isEncrypted) return envelope.payload
+        val payload = OdinSystemSerializer.deserialize<SharedSecretEncryptedPayload>(envelope.payload)
+        return AesCbc.decrypt(payload.data.bytes, sharedSecret.unsafeBytes, payload.iv.bytes).decodeToString()
+    }
 
     fun close() = scope.cancel()
 }

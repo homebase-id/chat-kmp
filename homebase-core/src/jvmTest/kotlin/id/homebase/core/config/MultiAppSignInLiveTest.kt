@@ -40,7 +40,8 @@ class MultiAppSignInLiveTest {
         val identity = OdinId(System.getenv("ALSO_APPS_IDENTITY") ?: return@runBlocking println("ALSO_APPS_IDENTITY not set: skipped"))
         val urlFile = File(checkNotNull(System.getenv("ALSO_APPS_URL_FILE")) { "ALSO_APPS_URL_FILE not set" })
         // Empty: the request a released app sends, with no other apps.
-        val apps = (System.getenv("ALSO_APPS") ?: "${FilesyncProtocol.App.slug},${LOCATION_APP.slug}").split(",").filter { it.isNotBlank() }
+        val known = listOf(FilesyncProtocol.App, LOCATION_APP)
+        val apps = (System.getenv("ALSO_APPS") ?: known.joinToString(",") { it.slug }).split(",").filter { it.isNotBlank() }
 
         val password = SecureByteArray(generateUuidBytes())
         val keyPair = generateEccKeyPair(password, EccKeySize.P384, 1)
@@ -86,7 +87,7 @@ class MultiAppSignInLiveTest {
             assertEquals(apps, result.apps.map { it.clientId }, "the server's answers")
             result.apps.forEach { answer ->
                 val signIn = answer.signIn ?: return@forEach println("${answer.clientId}: ${answer.error}")
-                val session = AppSession(listOf(FilesyncProtocol.App, LOCATION_APP).single { it.slug == answer.clientId })
+                val session = AppSession(known.single { it.slug == answer.clientId })
                 session.show(AppSignIns(identity, mapOf(answer.clientId.lowercase() to signIn)))
                 val context = SecurityContextProvider(http, session.credentials).readSecurityContext()
                 val drives = context.permissionContext.permissionGroups.flatMap { it.driveGrants.orEmpty() }.map { it.permissionedDrive.drive.alias }

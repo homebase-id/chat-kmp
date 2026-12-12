@@ -28,7 +28,7 @@ class AppSignInKeeper(
 
     init {
         apps.forEach { app ->
-            app.dropStored = { refused -> stepOrLog("drop ${app.clientId}") { drop(app, refused) } }
+            app.dropStored = { refused -> stepOrLog("drop ${app.app.slug}") { drop(app, refused) } }
             app.loadAgain = { stepOrLog("load the other apps' sign-ins again") { loadAgain() } }
         }
     }
@@ -92,7 +92,7 @@ class AppSignInKeeper(
     // Only the token the server refused: a sign-in may have brought a new one since.
     private suspend fun drop(app: AppSession, refused: String) = lock.withLock {
         val old = readNow() ?: return@withLock
-        val name = app.clientId.lowercase()
+        val name = app.app.slug.lowercase()
         if (old.apps[name]?.token != refused) return@withLock
         save(old.copy(apps = old.apps - name))
     }
@@ -109,7 +109,7 @@ class AppSignInKeeper(
     private fun save(signIns: AppSignIns) = store.put(KEY, json.encodeToString(AppSignIns.serializer(), signIns))
 
     private suspend fun show(signIns: AppSignIns?) {
-        apps.forEach { app -> stepOrLog("show ${app.clientId}") { app.show(signIns) } }
+        apps.forEach { app -> stepOrLog("show ${app.app.slug}") { app.show(signIns) } }
     }
 
     private companion object {

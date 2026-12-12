@@ -39,8 +39,6 @@ fun goneSignIns(old: AppSignIns?, new: AppSignIns?): List<ApiCredentials> {
 
 /** Another app this one acts for, as the app's own sign-in last left it. Only the app owning a drive may write its circles' keys and shares. */
 class AppSession(val app: HomebaseApp) {
-    val clientId: String get() = app.slug
-
     val credentials = CredentialsManager()
 
     /** Locks this app's circles' keys. */
@@ -61,7 +59,7 @@ class AppSession(val app: HomebaseApp) {
     }
 
     suspend fun show(signIns: AppSignIns?) {
-        val signIn = signIns?.apps?.get(clientId.lowercase())
+        val signIn = signIns?.apps?.get(app.slug.lowercase())
         // signedIn turns false before the credentials go, and true only once they're there.
         if (signIn == null) {
             appKey = null

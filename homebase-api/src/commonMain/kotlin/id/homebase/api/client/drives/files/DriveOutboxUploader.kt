@@ -80,7 +80,7 @@ class DriveOutboxUploader(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (app != null && (e.isUnauthorized() || !app.signedIn)) throw AppNotSignedIn(app.clientId, e)
+            if (app != null && (e.isUnauthorized() || !app.signedIn)) throw AppNotSignedIn(app.app.slug, e)
             throw e
         }
     }

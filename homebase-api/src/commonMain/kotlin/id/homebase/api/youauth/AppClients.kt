@@ -22,7 +22,7 @@ class AppClient(
 /** The clients of every app the sign-in names besides this one. */
 class AppClients(apps: Map<String, AppClient> = emptyMap()) {
     constructor(flow: YouAuthFlowManager, httpClient: HttpClient, fileOperations: FileOperationsProvider, driveCache: DriveFileProviderCached) :
-        this(flow.alsoApps.associate { it.clientId to AppClient(it, httpClient, fileOperations, driveCache) })
+        this(flow.alsoApps.associate { it.app.slug to AppClient(it, httpClient, fileOperations, driveCache) })
 
     private val apps = apps.mapKeys { it.key.lowercase() }
 

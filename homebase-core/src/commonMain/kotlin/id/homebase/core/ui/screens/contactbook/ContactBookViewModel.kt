@@ -2,6 +2,7 @@
 
 package id.homebase.core.ui.screens.contactbook
 
+import id.homebase.core.config.AppConfig
 import id.homebase.core.contacts.RequestDirection
 import id.homebase.core.contacts.pendingRequestDirection
 import androidx.lifecycle.ViewModel
@@ -18,7 +19,6 @@ import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.Md5
-import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.core.contacts.CircleMembershipState
 import id.homebase.core.contacts.ConnectionService
@@ -481,7 +481,7 @@ class ContactBookViewModel(
     private fun refreshEnrollmentCandidates() {
         viewModelScope.launch {
             val count = runCatching {
-                connectionService.getEnrollmentCandidates(ChatProtocol.ChatAppId.toString())
+                connectionService.getEnrollmentCandidates(AppConfig.APP.id.toString())
                     .sumOf { it.candidates.size }
             }.getOrElse { e ->
                 Logger.w(e, "ContactBookViewModel") { "getEnrollmentCandidates failed" }

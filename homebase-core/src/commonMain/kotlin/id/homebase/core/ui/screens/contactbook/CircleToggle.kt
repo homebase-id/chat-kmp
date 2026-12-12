@@ -8,7 +8,7 @@ import id.homebase.api.client.OdinApiException
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.errorCodeEnum
-import id.homebase.chat.services.ChatProtocol
+import id.homebase.core.config.AppConfig
 import id.homebase.core.contacts.ConnectionService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -18,7 +18,7 @@ import kotlin.uuid.Uuid
 /** Why this app can't enable/disable the circle, or null when it may: only the owning app can. */
 fun RedactedCircleDefinition?.toggleBlockedReason(): ContactBookError? = when {
     this == null -> ContactBookError.CircleToggleNotFound
-    appId == ChatProtocol.ChatAppId -> null
+    appId == AppConfig.APP.id -> null
     else -> ContactBookError.CircleToggleForbidden
 }
 

@@ -6,19 +6,13 @@ import id.homebase.api.getPlatform
 import id.homebase.api.client.SharedSecretEncryptedPayload
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.createPlatformHttpClient
-import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
-import id.homebase.api.common.SecureByteArray
-import id.homebase.api.crypto.AesCbc
 import id.homebase.api.diagnostics.BgTrace
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.DriveSyncManager
-import id.homebase.api.sync.DriveWebSocketUpsertWorker
 import id.homebase.api.sync.database.DatabaseManager
-import id.homebase.api.sync.database.MainIndexMetaHelpers
-import id.homebase.api.toBase64
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.HomebaseApp
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
@@ -38,8 +32,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
 
 /**
@@ -114,14 +106,13 @@ class OdinWebSocketClient(
             }
         }
 
-    /** The drives this socket left out after the server refused them; only a new socket subscribes them again. */
     val excludedDriveIds: Set<Uuid> get() = chatApp.excludedDriveIds
 
     private val pingSupervisor = WebSocketPingSupervisor(
         scope = scope,
         sessionProvider = { session },
         // A ping racing the connection's end stops with it, as the end stops the supervisor anyway.
-        encrypt = { encryptData(it, (current ?: throw CancellationException("the connection closed")).sharedSecret) },
+        encrypt = { (current ?: throw CancellationException("the connection closed")).encrypt(it) },
         onOnline = { handleGoingOnline() },
         onOffline = { handleDisconnected() }
     )
@@ -308,8 +299,9 @@ class OdinWebSocketClient(
                 }
 
                 val socketToken = creds.clientAccessToken
-                val secret = creds.sharedSecret
-                val connection = SocketConnection(scope, secret, sendCommand = { sendOn(this, it, secret) }, dispatchChain) { on, notification ->
+                val connection = SocketConnection(
+                    scope, creds.sharedSecret, sendCommand = { sendOn(this@webSocket, encrypt(it), it.command) }, dispatchChain,
+                ) { on, notification ->
                     dispatchNotification(on, notification, socketToken)
                 }
                 current = connection
@@ -359,7 +351,7 @@ class OdinWebSocketClient(
 
             val envelope = OdinSystemSerializer.deserialize<WebSocketClientNotificationPayload>(text)
             val notification: ClientNotificationPayload? = OdinSystemSerializer
-                .deserialize<ClientNotificationPayload>(decryptData(envelope, connection.sharedSecret))
+                .deserialize<ClientNotificationPayload>(connection.decrypt(envelope))
                 ?.copy(appIds = envelope.appIds)
 
             if (notification == null) {
@@ -439,28 +431,6 @@ class OdinWebSocketClient(
         Logger.i(tag = "WebSocket") { "WS[$instanceId] disconnected" }
     }
 
-    /**
-     * Encrypts data with the shared secret
-     */
-    private suspend fun encryptData(message: WebsocketCommand, secret: SecureByteArray): SharedSecretEncryptedPayload =
-        CryptoHelper.encryptData(OdinSystemSerializer.serialize(message), secret.unsafeBytes)
-
-    private suspend fun decryptData(envelope: WebSocketClientNotificationPayload, secret: SecureByteArray): String {
-        if (!envelope.isEncrypted) {
-            return envelope.payload
-        }
-
-        val encryptedPayload =
-            OdinSystemSerializer.deserialize<SharedSecretEncryptedPayload>(envelope.payload)
-
-        val iv = encryptedPayload.iv.bytes
-        val encryptedData = encryptedPayload.data.bytes
-        val decryptedBytes = AesCbc.decrypt(encryptedData, secret.unsafeBytes, iv)
-
-        return decryptedBytes.decodeToString()
-    }
-
-
     private suspend fun establishConnectionRequest(connection: SocketConnection) {
         val activeDrives = chatApp.drives
         if (activeDrives.isEmpty()) {
@@ -470,14 +440,14 @@ class OdinWebSocketClient(
         connection.send("establishConnectionRequest", EstablishConnectionRequest(drives = activeDrives))
     }
 
-    private suspend fun sendOn(session: DefaultClientWebSocketSession, command: WebsocketCommand, secret: SecureByteArray) {
+    private suspend fun sendOn(session: DefaultClientWebSocketSession, payload: SharedSecretEncryptedPayload, command: String) {
         try {
-            session.send(Frame.Text(OdinSystemSerializer.serialize(encryptData(command, secret))))
-            Logger.d { "Sent WebSocket command: ${command.command}" }
+            session.send(Frame.Text(OdinSystemSerializer.serialize(payload)))
+            Logger.d { "Sent WebSocket command: $command" }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Logger.e(e) { "Failed to send WebSocket command: ${command.command}" }
+            Logger.e(e) { "Failed to send WebSocket command: $command" }
         }
     }
 

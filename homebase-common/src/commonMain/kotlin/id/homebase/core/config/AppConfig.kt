@@ -644,9 +644,9 @@ private val photosDrive = TargetDriveAccessRequest(
 val photosTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(photosDrive.copy(grantOnly = true))
 
 val photobaseAppRegistration = AppRegistrationParams(
-    appId = PhotobaseProtocol.AppId,
+    appId = PhotobaseProtocol.App.id.toHexString(),
     name = "Homebase Photos",
-    appSlug = PhotobaseProtocol.AppSlug,
+    appSlug = PhotobaseProtocol.App.slug,
     drives = listOf(photosDrive),
     circles = listOf(
         AppCircleDeclaration(

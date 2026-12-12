@@ -1606,14 +1606,14 @@ val appModule = module {
             get(),
             get(),
             getPhotobasePermissionExtensionConfig(
-                isInstalled = { drives.isAppRegistered(PhotobaseProtocol.AppSlug) },
+                isInstalled = { drives.isAppRegistered(PhotobaseProtocol.App.slug) },
             ),
         )
     }
     single {
         val drives = get<DriveQueryProvider>()
         PhotobaseUninstallCleanup(
-            isInstalled = { drives.isAppRegistered(PhotobaseProtocol.AppSlug) },
+            isInstalled = { drives.isAppRegistered(PhotobaseProtocol.App.slug) },
             forget = {
                 // Locally first: the shared registry is a network write, and its failing mustn't stop the wipe.
                 if (photosMounted()) get<AuthConnectionCoordinator>().unmountDrive(PhotobaseProtocol.DriveAlias, persist = false)
