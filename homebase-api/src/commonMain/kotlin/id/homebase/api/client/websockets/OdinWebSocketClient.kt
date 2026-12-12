@@ -3,7 +3,6 @@ package id.homebase.api.client.websockets
 import co.touchlab.kermit.Logger
 import id.homebase.api.PlatformType
 import id.homebase.api.getPlatform
-import id.homebase.api.client.SharedSecretEncryptedPayload
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.createPlatformHttpClient
 import id.homebase.api.client.drives.TargetDrive
@@ -110,8 +109,8 @@ class OdinWebSocketClient(
 
     private val pingSupervisor = WebSocketPingSupervisor(
         scope = scope,
-        sessionProvider = { session },
-        // A ping racing the connection's end stops with it, as the end stops the supervisor anyway.
+        // No ping until there's a connection to lock it with; one racing the connection's end stops with it.
+        sessionProvider = { current?.let { session } },
         encrypt = { (current ?: throw CancellationException("the connection closed")).encrypt(it) },
         onOnline = { handleGoingOnline() },
         onOffline = { handleDisconnected() }
@@ -300,7 +299,7 @@ class OdinWebSocketClient(
 
                 val socketToken = creds.clientAccessToken
                 val connection = SocketConnection(
-                    scope, creds.sharedSecret, sendCommand = { sendOn(this@webSocket, encrypt(it), it.command) }, dispatchChain,
+                    scope, creds.sharedSecret, sendCommand = { sendOn(this@webSocket, this, it) }, dispatchChain,
                 ) { on, notification ->
                     dispatchNotification(on, notification, socketToken)
                 }
@@ -440,14 +439,14 @@ class OdinWebSocketClient(
         connection.send("establishConnectionRequest", EstablishConnectionRequest(drives = activeDrives))
     }
 
-    private suspend fun sendOn(session: DefaultClientWebSocketSession, payload: SharedSecretEncryptedPayload, command: String) {
+    private suspend fun sendOn(session: DefaultClientWebSocketSession, connection: SocketConnection, command: WebsocketCommand) {
         try {
-            session.send(Frame.Text(OdinSystemSerializer.serialize(payload)))
-            Logger.d { "Sent WebSocket command: $command" }
+            session.send(Frame.Text(OdinSystemSerializer.serialize(connection.encrypt(command))))
+            Logger.d { "Sent WebSocket command: ${command.command}" }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Logger.e(e) { "Failed to send WebSocket command: $command" }
+            Logger.e(e) { "Failed to send WebSocket command: ${command.command}" }
         }
     }
 

@@ -50,7 +50,6 @@ internal class ChatSocketApp(
     /** Ends what the socket's events started: the workers still batching them. */
     fun close() {
         closed = true
-        // No lock: getOrCreateWorker checks closed first, so a worker made just before is in the snapshot.
         val workersSnapshot = wsUpsertWorkers.values.toList()
         wsUpsertWorkers.clear()
         workersSnapshot.forEach { it.cancel() }

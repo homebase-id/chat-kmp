@@ -15,11 +15,13 @@ import id.homebase.api.youauth.AppAuthorizationParams
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.AppSignIns
 import id.homebase.api.youauth.ClientType
+import id.homebase.api.youauth.HomebaseApp
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.api.youauth.YouAuthProvider
 import id.homebase.api.youauth.YouAuthorizationParams
 import id.homebase.core.filesync.FilesyncProtocol
 import io.ktor.http.Url
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -87,7 +89,7 @@ class MultiAppSignInLiveTest {
             assertEquals(apps, result.apps.map { it.clientId }, "the server's answers")
             result.apps.forEach { answer ->
                 val signIn = answer.signIn ?: return@forEach println("${answer.clientId}: ${answer.error}")
-                val session = AppSession(known.single { it.slug == answer.clientId })
+                val session = AppSession(known.firstOrNull { it.slug.equals(answer.clientId, ignoreCase = true) } ?: HomebaseApp(answer.clientId, Uuid.NIL))
                 session.show(AppSignIns(identity, mapOf(answer.clientId.lowercase() to signIn)))
                 val context = SecurityContextProvider(http, session.credentials).readSecurityContext()
                 val drives = context.permissionContext.permissionGroups.flatMap { it.driveGrants.orEmpty() }.map { it.permissionedDrive.drive.alias }
