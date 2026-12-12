@@ -135,8 +135,8 @@ class LocationTrackUploaderService(
      */
     fun start() {
         scope.launch {
-            // While Location waits for its sign-in what's past retention was never uploaded: kept, up to a hard ceiling.
-            buffer.deleteOlderThan(nowMs() - if (appReady()) RETENTION_MS else SIGNED_OUT_CEILING_MS)
+            // A point never sent, as while Location waited for its sign-in, is kept past retention up to a ceiling.
+            buffer.deleteRetained(sentBeforeMs = nowMs() - RETENTION_MS, anyBeforeMs = nowMs() - UNSENT_CEILING_MS)
             refreshPendingCount()
         }
         // Once the drive mounts, which on an iOS cold wake comes after this start.
@@ -167,6 +167,8 @@ class LocationTrackUploaderService(
      * on every persisted point batch, so unconditional Info would spam.
      */
     suspend fun flushIfDue(reason: GpsRequestReason? = null) {
+        // Signed out: nothing to send, and the flush on its sign-in comes by itself.
+        if (appDrives.appOf(driveId)?.session?.signedIn == false) return
         val now = nowMs()
         if (now - lastFlushAttemptMs < MIN_FLUSH_INTERVAL_MS) {
             logSkip(reason) {
@@ -628,7 +630,7 @@ class LocationTrackUploaderService(
         const val MOUNT_WAIT_MS = 15_000L
 
         const val RETENTION_MS = 7L * 24 * HOUR_MS
-        const val SIGNED_OUT_CEILING_MS = 30L * 24 * HOUR_MS
+        const val UNSENT_CEILING_MS = 30L * 24 * HOUR_MS
         const val DAY_MS = 24 * HOUR_MS
 
         /** Un-uploaded backlog older than this forces an upload even in battery saver (24h). */

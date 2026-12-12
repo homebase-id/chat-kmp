@@ -128,7 +128,7 @@ class AppDriveKeys(
     }
 
     /** Read again on next use: the owner console may have just given this sign-in a drive it lacked. */
-    fun forget() {
+    suspend fun forget() = reading.withLock {
         held = null
         failedRead = null
     }

@@ -172,8 +172,13 @@ class LocationDeviceDirectory(
      */
     suspend fun deleteDayTraces(dayStartMs: Long, dayEndMs: Long) {
         val creds = credentialsManager.getActiveCredentials() ?: return
-        // Not the day's buffer either: a delete that can't reach the server deletes nothing.
-        appDrives.appOf(driveId)?.session?.let { if (!it.ready()) throw AppNotSignedIn(it.app.slug) }
+        appDrives.appOf(driveId)?.session?.let {
+            if (!it.ready()) {
+                // The day's points not yet sent never will be; its files on the server wait for Location's sign-in.
+                databaseManager.locationPoint.deleteByTimeRange(dayStartMs, dayEndMs)
+                throw AppNotSignedIn(it.app.slug)
+            }
+        }
         val identityId = creds.getIdentityId()
         val result = QueryBatch(identityId).queryBatchAsync(
             dbm = databaseManager,

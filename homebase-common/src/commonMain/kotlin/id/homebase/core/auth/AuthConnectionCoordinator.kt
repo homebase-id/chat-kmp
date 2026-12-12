@@ -251,6 +251,7 @@ class AuthConnectionCoordinator(
                 if (stopped.result == BackendEvent.DriveResult.Completed) retried401.update { it - stopped.driveId }
                 val result = stopped.result as? BackendEvent.DriveResult.Aborted ?: return@collect
                 if (result.reason != FailureKind.SessionExpired) return@collect
+                if (driveSyncManager.driveStatuses.value[stopped.driveId]?.isRemote != false) return@collect
                 val owner = appDrives.appOf(stopped.driveId)?.takeIf { it.session.signedIn } ?: return@collect
                 // Off the collector: the check is a request, and later events mustn't wait on it.
                 scope.launch {
@@ -292,8 +293,10 @@ class AuthConnectionCoordinator(
                     // An app's own drive it was denied comes back on its grant, which the owner console may have just extended.
                     appDrives.apps.keys.filter { app -> app.session.signedIn && appDrives.apps[app].orEmpty().any { it.alias in driveSyncManager.deniedDrives.value } }
                         .forEach { app ->
-                            app.driveKeys.forget()
-                            scope.launch { appSignedIn(app) }
+                            scope.launch {
+                                app.driveKeys.forget()
+                                appSignedIn(app)
+                            }
                         }
                 }
             }
@@ -1064,7 +1067,7 @@ class AuthConnectionCoordinator(
     private fun List<LabeledDrive>.retainGrantedDrives(): List<LabeledDrive> {
         val granted = grantedDriveIds ?: return this
         return filter { ld ->
-            val ok = ld.drive.alias.ownedByApp() || normalizeDriveId(ld.drive.alias.toString()) in granted
+            val ok = (ld.ownerOdinId == null && ld.drive.alias.ownedByApp()) || normalizeDriveId(ld.drive.alias.toString()) in granted
             if (!ok) {
                 Logger.w(tag = "AuthLifecycle") {
                     "AuthCC: skipping drive '${ld.label}' (${ld.drive.alias}) — app token has no read " +
