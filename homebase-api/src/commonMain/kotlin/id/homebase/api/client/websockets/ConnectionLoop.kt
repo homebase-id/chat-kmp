@@ -1,6 +1,7 @@
 package id.homebase.api.client.websockets
 
 import co.touchlab.kermit.Logger
+import co.touchlab.kermit.Severity
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,9 +26,12 @@ internal class ConnectionLoop(
     private val onError: (Exception) -> Unit = {},
     private val maxDelayMs: () -> Long,
     private val withJitter: (Long) -> Long = { it + (-(it / 5)..(it / 5)).random() },
+    // An Error with its throwable is a Crashlytics non-fatal, once per failed attempt.
+    private val failureSeverity: Severity = Severity.Error,
 ) {
     @Volatile
-    private var stopped = false
+    var stopped = false
+        private set
 
     @Volatile
     private var loop: Job? = null
@@ -87,13 +91,13 @@ internal class ConnectionLoop(
         } catch (e: CancellationException) {
             // Only the loop's own stop ends the loop; a hang-up ends one connection.
             currentCoroutineContext().ensureActive()
-            Logger.i(tag = "WebSocket") { "$label connection hung up or cancelled: ${e.message}" }
+            Logger.i(e, tag = "WebSocket") { "$label connection hung up or cancelled: ${e.message}" }
         } catch (e: Exception) {
             onError(e)
             if (wasAnswered) {
                 Logger.w(e, tag = "WebSocket") { "$label connection dropped: ${e.message}" }
             } else {
-                Logger.e(throwable = e, tag = "WebSocket") { "$label connect loop caught exception: ${e.message}" }
+                Logger.log(failureSeverity, "WebSocket", e, "$label connect loop caught exception: ${e.message}")
             }
         }
         return wasAnswered

@@ -104,6 +104,20 @@ class ConnectionLoopTest {
         assertEquals(listOf(0L, 1_000L, 3_000L, 3_500L), attempts)
     }
 
+    // The ping hangs up a connection the server answered after earlier attempts failed: the backoff starts over.
+    @Test
+    fun hangingUpAnAnsweredConnectionStartsTheBackoffOver() = runTest {
+        val loop = loop(Attempt.Fails, Attempt.Fails, Attempt.AnsweredStays)
+        loop.start()
+        advanceTimeBy(3_500)
+        assertEquals(listOf(0L, 1_000L, 3_000L), attempts)
+
+        loop.hangUp()
+        advanceTimeBy(1_001)
+
+        assertEquals(listOf(0L, 1_000L, 3_000L, 4_500L), attempts)
+    }
+
     // The handshake watchdog hangs up a connection the server never answered: no fresh start for the backoff.
     @Test
     fun aHangUpBeforeTheServerAnsweredKeepsBackingOff() = runTest {

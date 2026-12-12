@@ -1,6 +1,7 @@
 package id.homebase.api.client.peer
 
 import co.touchlab.kermit.Logger
+import co.touchlab.kermit.Severity
 import id.homebase.api.client.SharedSecretEncryptedPayload
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.createPlatformHttpClient
@@ -36,6 +37,7 @@ import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import kotlin.concurrent.Volatile
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,8 +84,8 @@ class PeerWebSocketClient(
     private val workers = DriveWorkers<DriveWebSocketUpsertWorker> { it.cancel() }
 
     // Peer auth material (refetched on authenticationError / reconnect). null until first connect.
-    private var authToken64: String? = null
-    private var peerSharedSecret: ByteArray? = null
+    @Volatile private var authToken64: String? = null
+    @Volatile private var peerSharedSecret: ByteArray? = null
 
     private val _connectionState = MutableStateFlow<WebSocketState>(WebSocketState.Disconnected)
     val connectionState: StateFlow<WebSocketState> = _connectionState.asStateFlow()
@@ -93,15 +95,21 @@ class PeerWebSocketClient(
 
     @Volatile private var handshakeDone = false
 
-    private val loop = ConnectionLoop(scope, "peer WS[$ownerOdinId]", ::connectOnce, maxDelayMs = { MAX_RECONNECT_DELAY_MS })
+    // A peer host that can't be reached is no crash: its failures warn.
+    private val loop = ConnectionLoop(
+        scope, "peer WS[$ownerOdinId]", ::connectOnce,
+        maxDelayMs = { MAX_RECONNECT_DELAY_MS }, failureSeverity = Severity.Warn,
+    )
 
     private val pingSupervisor = WebSocketPingSupervisor(
         scope = scope,
         sendPing = ::ping,
         onOnline = { },
         onOffline = {
-            eventBus.emit(BackendEvent.ConnectionOffline)
-            loop.hangUp()
+            if (!loop.stopped) {
+                eventBus.emit(BackendEvent.ConnectionOffline)
+                loop.hangUp()
+            }
         },
     )
 
@@ -180,6 +188,9 @@ class PeerWebSocketClient(
             val notification = OdinSystemSerializer
                 .deserialize<ClientNotificationPayload>(decryptedJson)
             dispatchNotification(notification, ss)
+        } catch (e: CancellationException) {
+            // A hang-up, not a failed frame.
+            throw e
         } catch (e: Exception) {
             Logger.e(e) { "peer WS[$ownerOdinId] error handling frame" }
         }
@@ -229,6 +240,9 @@ class PeerWebSocketClient(
         try {
             val file = header.asHomebaseFile(SecureByteArray(ss))
             worker.submit(file)
+        } catch (e: CancellationException) {
+            // A hang-up, not a failed frame.
+            throw e
         } catch (e: Exception) {
             Logger.w(e) {
                 "peer WS[$ownerOdinId] pure-push failed drive=$driveId — next syncAll will catch up"
