@@ -35,9 +35,8 @@ class OdinWebSocketClient(
     private val credentialsManager: CredentialsManager,
     private val scope: CoroutineScope,
     private val eventBus: EventBus,
-    // The app the socket opens with and the apps it adds, built by the caller and closed with the socket.
-    private val own: SocketApp,
-    private val added: List<AddedSocketApp> = emptyList(),
+    // Built by the caller; closed with the socket.
+    val apps: SocketAppSet,
     private val onConnected: () -> Unit = {},
     private val onDisconnected: () -> Unit = {},
     private val onConnectError: (Throwable) -> Unit = {},
@@ -51,7 +50,7 @@ class OdinWebSocketClient(
     val instanceId: Long = nextInstanceId.incrementAndGet()
 
     init {
-        Logger.i(tag = "WebSocket") { "WS[$instanceId] ctor (drives=${own.drives.size})" }
+        Logger.i(tag = "WebSocket") { "WS[$instanceId] ctor (drives=${apps.own.drives.size})" }
     }
 
     @Volatile
@@ -68,7 +67,7 @@ class OdinWebSocketClient(
     private val current = atomic<SocketConnection?>(null)
     private val dispatchChain = DispatchChain()
 
-    private val socketApps = SocketApps(own, added, "WS[$instanceId]")
+    private val socketApps = SocketApps(apps.own, apps.added, "WS[$instanceId]")
 
     private val _connectionState = MutableStateFlow<WebSocketState>(WebSocketState.Disconnected)
     val connectionState: StateFlow<WebSocketState> = _connectionState.asStateFlow()
@@ -334,7 +333,7 @@ class OdinWebSocketClient(
     fun disconnect() {
         closed = true
         current.getAndSet(null)?.close()
-        own.close()
+        apps.close()
         pingSupervisor.stop()
         loop.stop()
         _connectionState.value = WebSocketState.Disconnected
@@ -342,7 +341,7 @@ class OdinWebSocketClient(
     }
 
     private suspend fun establishConnectionRequest(connection: SocketConnection) {
-        val activeDrives = own.drives
+        val activeDrives = apps.own.drives
         if (activeDrives.isEmpty()) {
             Logger.e("No authorized drives for WebSocket subscription")
             return

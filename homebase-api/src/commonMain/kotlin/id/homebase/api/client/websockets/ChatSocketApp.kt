@@ -7,7 +7,7 @@ import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.database.DatabaseManager
-import id.homebase.api.youauth.HomebaseApp
+import id.homebase.api.youauth.AppClient
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CoroutineScope
 import kotlin.uuid.Uuid
@@ -30,38 +30,21 @@ class ChatSocketApp internal constructor(
     var excludedDriveIds: Set<Uuid> = emptySet()
         private set
 
-    @Volatile
-    private var closed = false
-
-    override suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload): Boolean {
+    override suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload): Boolean =
         when (notification.notificationType) {
-            ClientNotificationType.fileAdded,
-            ClientNotificationType.fileDeleted,
-            ClientNotificationType.fileModified,
-            ClientNotificationType.statisticsChanged -> driveEvents.fileEvent(connection, notification)
-
-            // The statisticsChanged that comes with each carries the file's new reactionPreview.
-            ClientNotificationType.reactionContentAdded,
-            ClientNotificationType.reactionContentDeleted,
-            ClientNotificationType.allReactionsByFileDeleted -> {}
-
-            ClientNotificationType.appNotificationAdded -> {}
-
-            ClientNotificationType.authenticationError -> handleAuthError(notification)
-
-            else -> return identityEvents.addressed(notification) || super.addressed(connection, notification)
+            ClientNotificationType.appNotificationAdded -> true
+            ClientNotificationType.authenticationError -> {
+                handleAuthError(notification)
+                true
+            }
+            else -> driveEvents.addressed(connection.sharedSecret, notification) ||
+                identityEvents.addressed(notification) ||
+                super.addressed(connection, notification)
         }
-        return true
-    }
-
-    override fun close() {
-        closed = true
-        driveEvents.close()
-    }
 
     // Per drive: going offline would pause every drive's sync. The drive is left out from the next connection on.
     private suspend fun handleAuthError(notification: ClientNotificationPayload) {
-        if (closed) return
+        if (driveEvents.closed) return
         val message = notification.data
         Logger.w("WebSocket auth error (non-fatal): [$message]")
 
@@ -80,18 +63,32 @@ class ChatSocketApp internal constructor(
     }
 }
 
-/** Chat's socket app for one socket, which closes it with itself. */
-fun chatSocketApp(
-    app: HomebaseApp,
-    drives: List<TargetDrive>,
+/** The apps one socket carries, which it closes with itself: Chat, the apps the sign-in brought, and the drive events they share. */
+class SocketAppSet internal constructor(
+    val own: ChatSocketApp,
+    internal val added: List<AddedSocketApp>,
+    private val driveEvents: DriveEvents,
+) {
+    internal fun close() {
+        driveEvents.close()
+        own.close()
+        added.forEach { it.close() }
+    }
+}
+
+/** Chat's socket apps for one socket. */
+fun socketAppSet(
+    chatId: Uuid,
+    chatDrives: List<TargetDrive>,
+    added: List<AppClient>,
     credentialsManager: CredentialsManager,
     driveSyncManager: DriveSyncManager,
     eventBus: EventBus,
     databaseManager: DatabaseManager,
     scope: CoroutineScope,
     isInForeground: () -> Boolean,
-) = ChatSocketApp(
-    app.id, drives, eventBus,
-    DriveEvents(credentialsManager, driveSyncManager, eventBus, databaseManager, scope),
-    IdentityEvents(eventBus, isInForeground),
-)
+): SocketAppSet {
+    val driveEvents = DriveEvents(credentialsManager, driveSyncManager::syncDrive, eventBus, databaseManager, scope)
+    val chat = ChatSocketApp(chatId, chatDrives, eventBus, driveEvents, IdentityEvents(eventBus, isInForeground))
+    return SocketAppSet(chat, added.map(::AddedSocketApp), driveEvents)
+}

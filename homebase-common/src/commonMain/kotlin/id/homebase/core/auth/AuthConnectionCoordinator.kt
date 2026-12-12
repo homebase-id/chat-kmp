@@ -8,10 +8,8 @@ import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.peer.PeerWebSocketManager
-import id.homebase.api.client.websockets.AddedSocketApp
-import id.homebase.api.client.websockets.ChatSocketApp
 import id.homebase.api.client.websockets.OdinWebSocketClient
-import id.homebase.api.client.websockets.chatSocketApp
+import id.homebase.api.client.websockets.socketAppSet
 import id.homebase.api.client.websockets.isWebSocketUpgradeUnauthorized
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
@@ -104,8 +102,6 @@ class AuthConnectionCoordinator(
     )
     @Volatile
     private var wsClient: OdinWebSocketClient? = null
-    // wsClient's own app, whose refused drives a grant check reads.
-    private var chatSocket: ChatSocketApp? = null
 
     private val wsHolds = WebSocketHolds()
 
@@ -127,6 +123,8 @@ class AuthConnectionCoordinator(
     // #1109 background-transition tracking: the last foreground/background state we logged and when,
     // so setForeground() can emit the duration of the window that just ended. Seeded foreground=true
     // at process start (the app opens in the foreground); lastTransitionAtMs anchors the first window.
+    // Also read on the socket's dispatch thread.
+    @Volatile
     private var currentForeground: Boolean = true
     private var lastTransitionAtMs: Long = UnixTimeUtc().milliseconds
 
@@ -557,11 +555,12 @@ class AuthConnectionCoordinator(
         // WebSocket subscription where it would make the server close the socket.
         val optionalDrives = (extraDrives ?: driveRegistry.loadDrives()).retainGrantedDrives()
         _connectionState.update { it.copy(isConnecting = true) }
-        val chat = chatSocketApp(
-            app = AppConfig.APP,
+        val apps = socketAppSet(
+            chatId = AppConfig.APP.id,
             // Own-host WebSocket subscribes to own drives only. Peer (owner-hosted) drives get
             // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
-            drives = (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null }).map { it.drive },
+            chatDrives = (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null }).map { it.drive },
+            added = socketAppClients,
             credentialsManager = credentialsManager,
             driveSyncManager = driveSyncManager,
             eventBus = eventBus,
@@ -569,14 +568,12 @@ class AuthConnectionCoordinator(
             scope = scope,
             isInForeground = { currentForeground },
         )
-        chatSocket = chat
         wsClient =
             OdinWebSocketClient(
                 credentialsManager = credentialsManager,
                 scope = scope,
                 eventBus = eventBus,
-                own = chat,
-                added = socketAppClients.map(::AddedSocketApp),
+                apps = apps,
                 // Fires asynchronously once the server handshake has completed.
                 // We mark the connection state and then run post-connect setup in a
                 // background coroutine:
@@ -702,7 +699,6 @@ class AuthConnectionCoordinator(
                 WsHoldAction.PARK -> {
                     val old = wsClient!! // PARK is only returned when a client is present
                     wsClient = null
-                    chatSocket = null
                     old.close()
                     // close() never fires onDisconnected, so the connection is marked offline here: a stale
                     // isOnline would make BackgroundSyncOrchestrator skip the FCM→HTTP background sync.
@@ -840,7 +836,6 @@ class AuthConnectionCoordinator(
         wsLifecycleMutex.withLock {
             val old = wsClient ?: return@withLock
             wsClient = null
-            chatSocket = null
             old.close()
             connect()
         }
@@ -880,7 +875,6 @@ class AuthConnectionCoordinator(
         _connectionState.update { it.copy(isConnected = false, isConnecting = true) }
         wsClient?.close()
         wsClient = null
-        chatSocket = null
         driveSyncManager.stop()
         Logger.i(tag = "AuthLifecycle") { "AuthCC: disconnect() end (wsClient nulled)" }
         logLifecycleSnapshot("disconnect end")
@@ -938,7 +932,7 @@ class AuthConnectionCoordinator(
                 if (driveSyncManager.mountDrive(driveId, label, onlyIfDenied = true)) refreshWsSubscription.trigger()
             }
             // The socket leaves out a drive its handshake refused until a new socket starts, mounted or not.
-            if (chatSocket?.excludedDriveIds?.any { normalizeDriveId(it.toString()) in granted } == true) {
+            if (wsClient?.apps?.own?.excludedDriveIds?.any { normalizeDriveId(it.toString()) in granted } == true) {
                 refreshWsSubscription.trigger()
             }
         }

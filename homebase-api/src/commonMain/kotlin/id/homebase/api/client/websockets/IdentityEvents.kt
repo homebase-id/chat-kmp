@@ -13,123 +13,38 @@ internal class IdentityEvents(
 ) {
     /** False for what isn't the identity's news. */
     suspend fun addressed(notification: ClientNotificationPayload): Boolean {
-        when (notification.notificationType) {
-            ClientNotificationType.introductionsReceived -> {
-                val d = OdinSystemSerializer.deserialize<IntroductionReceivedNotification>(
-                    notification.data
-                )
-                eventBus.emit(
-                    BackendEvent.CircleNetworkEvent.IntroductionsReceived(
-                        introducerOdinId = d.introducerOdinId,
-                        introduction = d.introduction
-                    )
-                )
+        val event = when (notification.notificationType) {
+            ClientNotificationType.introductionsReceived -> decode<IntroductionReceivedNotification>(notification)
+                .let { BackendEvent.CircleNetworkEvent.IntroductionsReceived(introducerOdinId = it.introducerOdinId, introduction = it.introduction) }
+            ClientNotificationType.introductionAccepted -> decode<IntroductionAcceptedNotification>(notification)
+                .let { BackendEvent.CircleNetworkEvent.IntroductionAccepted(introducerOdinId = it.introducerOdinId, recipient = it.recipient) }
+            ClientNotificationType.connectionRequestReceived -> decode<ConnectionRequestReceivedNotification>(notification)
+                .let { BackendEvent.CircleNetworkEvent.ConnectionRequestReceived(sender = it.sender) }
+            ClientNotificationType.connectionRequestAccepted -> decode<ConnectionRequestAcceptedNotification>(notification)
+                .let { BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted(acceptedBy = it.sender) }
+            ClientNotificationType.connectionFinalized -> decode<ConnectionRequestFinalizedNotification>(notification)
+                .let { BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized(identity = it.identity) }
+            ClientNotificationType.newFollower -> decode<NewFollowerNotification>(notification)
+                .let { BackendEvent.CircleNetworkEvent.NewFollower(identity = it.sender) }
+            ClientNotificationType.connectionChanged -> decode<ConnectionChangedNotification>(notification)
+                .let { BackendEvent.CircleNetworkEvent.ConnectionChanged(identity = it.identity, change = it.change, circleId = it.circleId) }
+            ClientNotificationType.circleDefinitionChanged -> decode<CircleDefinitionChangedNotification>(notification)
+                .let { BackendEvent.CircleNetworkEvent.CircleDefinitionChanged(circleId = it.circleId, change = it.change) }
+            ClientNotificationType.publicProfileContentPublished ->
+                BackendEvent.PublicProfileContentPublished(decode<PublicProfileContentPublishedNotification>(notification).artifact)
+            ClientNotificationType.peerSendResult -> BackendEvent.PeerSendResult(decode<PeerSendResultNotification>(notification))
+            ClientNotificationType.liveRelay -> {
+                handleLiveRelay(notification)
+                return true
             }
-
-            ClientNotificationType.introductionAccepted -> {
-                val d = OdinSystemSerializer.deserialize<IntroductionAcceptedNotification>(
-                    notification.data
-                )
-
-                eventBus.emit(
-                    BackendEvent.CircleNetworkEvent.IntroductionAccepted(
-                        introducerOdinId = d.introducerOdinId,
-                        recipient = d.recipient
-                    )
-                )
-            }
-
-            ClientNotificationType.connectionRequestReceived -> {
-                val d = OdinSystemSerializer.deserialize<ConnectionRequestReceivedNotification>(
-                    notification.data
-                )
-
-                eventBus.emit(
-                    BackendEvent.CircleNetworkEvent.ConnectionRequestReceived(
-                        sender = d.sender
-                    )
-                )
-            }
-
-            ClientNotificationType.connectionRequestAccepted -> {
-                val d = OdinSystemSerializer.deserialize<ConnectionRequestAcceptedNotification>(
-                    notification.data
-                )
-
-                eventBus.emit(
-                    BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted(
-                        acceptedBy = d.sender
-                    )
-                )
-            }
-
-            ClientNotificationType.connectionFinalized -> {
-
-                val d = OdinSystemSerializer.deserialize<ConnectionRequestFinalizedNotification>(
-                    notification.data
-                )
-
-                eventBus.emit(
-                    BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized(
-                        identity = d.identity
-                    )
-                )
-            }
-
-            ClientNotificationType.newFollower -> {
-                val d = OdinSystemSerializer.deserialize<NewFollowerNotification>(
-                    notification.data
-                )
-
-                eventBus.emit(
-                    BackendEvent.CircleNetworkEvent.NewFollower(
-                        identity = d.sender
-                    )
-                )
-            }
-
-
-            ClientNotificationType.connectionChanged -> {
-                val d = OdinSystemSerializer.deserialize<ConnectionChangedNotification>(
-                    notification.data
-                )
-                eventBus.emit(
-                    BackendEvent.CircleNetworkEvent.ConnectionChanged(
-                        identity = d.identity,
-                        change = d.change,
-                        circleId = d.circleId,
-                    )
-                )
-            }
-
-            ClientNotificationType.circleDefinitionChanged -> {
-                val d = OdinSystemSerializer.deserialize<CircleDefinitionChangedNotification>(
-                    notification.data
-                )
-                eventBus.emit(
-                    BackendEvent.CircleNetworkEvent.CircleDefinitionChanged(
-                        circleId = d.circleId,
-                        change = d.change,
-                    )
-                )
-            }
-
-            ClientNotificationType.publicProfileContentPublished -> {
-                val d = OdinSystemSerializer.deserialize<PublicProfileContentPublishedNotification>(
-                    notification.data
-                )
-                eventBus.emit(BackendEvent.PublicProfileContentPublished(d.artifact))
-            }
-
-            ClientNotificationType.liveRelay -> handleLiveRelay(notification)
-
-            ClientNotificationType.peerSendResult ->
-                eventBus.emit(BackendEvent.PeerSendResult(OdinSystemSerializer.deserialize<PeerSendResultNotification>(notification.data)))
-
             else -> return false
         }
+        eventBus.emit(event)
         return true
     }
+
+    private inline fun <reified T> decode(notification: ClientNotificationPayload): T =
+        OdinSystemSerializer.deserialize<T>(notification.data)
 
     private suspend fun handleLiveRelay(notification: ClientNotificationPayload) {
         val d = OdinSystemSerializer.deserialize<LiveRelayReceivedNotification>(

@@ -3,24 +3,27 @@ package id.homebase.api.client.websockets
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.common.SecureByteArray
 import id.homebase.api.serialization.OdinSystemSerializer
-import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.DriveWebSocketUpsertWorker
 import id.homebase.api.sync.database.DatabaseManager
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlin.uuid.Uuid
 
 /** Drive file events, whichever app the server addressed them to: written to the local index, the header's own way. */
 internal class DriveEvents(
     private val credentialsManager: CredentialsManager,
-    private val driveSyncManager: DriveSyncManager,
+    // A drive whose event couldn't be written as it came; null leaves it to the next syncAll.
+    private val syncDrive: (suspend (Uuid) -> Unit)?,
     private val eventBus: EventBus,
     private val databaseManager: DatabaseManager,
     private val scope: CoroutineScope,
 ) {
     @Volatile
-    private var closed = false
+    var closed = false
+        private set
 
     // Each writes a burst of its drive's file events in one transaction.
     private val workers = DriveWorkers<DriveWebSocketUpsertWorker> { it.cancel() }
@@ -29,6 +32,24 @@ internal class DriveEvents(
     fun close() {
         closed = true
         workers.close()
+    }
+
+    /** False for what isn't a drive's file event. [secret] opens the headers the connection sent. */
+    suspend fun addressed(secret: SecureByteArray, notification: ClientNotificationPayload): Boolean {
+        when (notification.notificationType) {
+            ClientNotificationType.fileAdded,
+            ClientNotificationType.fileDeleted,
+            ClientNotificationType.fileModified,
+            ClientNotificationType.statisticsChanged -> fileEvent(secret, notification)
+
+            // The statisticsChanged that comes with each carries the file's new reactionPreview.
+            ClientNotificationType.reactionContentAdded,
+            ClientNotificationType.reactionContentDeleted,
+            ClientNotificationType.allReactionsByFileDeleted -> {}
+
+            else -> return false
+        }
+        return true
     }
 
     private suspend fun getOrCreateWorker(driveId: Uuid): DriveWebSocketUpsertWorker? {
@@ -44,7 +65,7 @@ internal class DriveEvents(
         }
     }
 
-    suspend fun fileEvent(connection: SocketConnection, notification: ClientNotificationPayload) {
+    private suspend fun fileEvent(secret: SecureByteArray, notification: ClientNotificationPayload) {
         // A closed client's last batch: the next client's connect syncs it, not this one.
         if (closed) return
         val fileNotification =
@@ -67,28 +88,34 @@ internal class DriveEvents(
             if (closed) return
             if (worker != null) {
                 try {
-                    val file = header.asHomebaseFile(connection.sharedSecret)
+                    val file = header.asHomebaseFile(secret)
                     worker.submit(file)
                     return
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Logger.w(e) {
                         "WSPush: pure-push path failed for drive=$driveId " +
-                            "(notificationType=${notification.notificationType}); " +
-                            "falling back to syncDrive: ${e.message}"
+                            "(notificationType=${notification.notificationType}): ${e.message}"
                     }
                 }
             }
         }
 
+        val sync = syncDrive ?: return Logger.i(tag = "WebSocket") {
+            "WSFileEvent: drive=$driveId not written (headerPresent=${header != null}): the next syncAll catches it up"
+        }
         Logger.i(tag = "WebSocket") {
             "WSFileEvent: syncDrive($driveId) fallback — " +
                 "notificationType=${notification.notificationType} " +
                 "headerPresent=${header != null}"
         }
         try {
-            driveSyncManager.syncDrive(driveId)
+            sync(driveId)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Logger.e("handleFileEvent() probably used invalid driveId $driveId Exception:$e")
+            Logger.e("fileEvent() probably used invalid driveId $driveId Exception:$e")
         }
     }
 }

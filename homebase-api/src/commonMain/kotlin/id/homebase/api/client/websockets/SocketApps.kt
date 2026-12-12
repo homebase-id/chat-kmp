@@ -45,7 +45,6 @@ internal class SocketApps(val own: SocketApp, private val added: List<AddedSocke
     private val sessions = added.map { it.client.session }
     private val byId = added.associateBy { it.id }
 
-    // Any other app the server names is on this socket too, as the server sends only to a socket that carries it.
     private fun other(id: Uuid) = byId[id] ?: SocketApp(id)
 
     // One connection's adds: the tokens of its last, not sent again until a sign-in changes or the server refuses one.

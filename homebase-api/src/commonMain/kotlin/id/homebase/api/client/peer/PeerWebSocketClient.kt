@@ -8,11 +8,10 @@ import id.homebase.api.client.createPlatformHttpClient
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
-import id.homebase.api.client.websockets.ClientDriveNotification
 import id.homebase.api.client.websockets.ClientNotificationPayload
 import id.homebase.api.client.websockets.ClientNotificationType
 import id.homebase.api.client.websockets.ConnectionLoop
-import id.homebase.api.client.websockets.DriveWorkers
+import id.homebase.api.client.websockets.DriveEvents
 import id.homebase.api.client.websockets.EstablishConnectionRequest
 import id.homebase.api.client.websockets.decryptPayload
 import id.homebase.api.client.websockets.encryptCommand
@@ -36,7 +35,6 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import kotlin.concurrent.Volatile
-import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -81,7 +79,8 @@ class PeerWebSocketClient(
 
     private val client = createPlatformHttpClient { install(WebSockets) }
 
-    private val workers = DriveWorkers<DriveWebSocketUpsertWorker> { it.cancel() }
+    // Written keyed by the local user's identity; one without a header waits for the next syncAll.
+    private val driveEvents = DriveEvents(credentialsManager, syncDrive = null, eventBus, databaseManager, scope)
 
     // Peer auth material (refetched on authenticationError / reconnect). null until first connect.
     @Volatile private var authToken64: String? = null
@@ -216,56 +215,13 @@ class PeerWebSocketClient(
                 session?.close()
             }
             ClientNotificationType.inboxItemReceived -> handleProcessInbox(notification)
-            ClientNotificationType.fileAdded,
-            ClientNotificationType.fileDeleted,
-            ClientNotificationType.fileModified,
-            ClientNotificationType.statisticsChanged -> handleFileEvent(notification, ss)
-            else -> Unit
-        }
-    }
-
-    private suspend fun handleFileEvent(notification: ClientNotificationPayload, ss: ByteArray) {
-        val fileNotification =
-            OdinSystemSerializer.deserialize<ClientDriveNotification>(notification.data)
-        val driveId = fileNotification.targetDrive?.alias ?: return
-        val header = fileNotification.header ?: run {
-            Logger.i(tag = TAG) {
-                "peer WS[$ownerOdinId] file event drive=$driveId with no header " +
-                    "(type=${notification.notificationType}) — next syncAll will catch up"
-            }
-            return
-        }
-
-        val worker = getOrCreateWorker(driveId) ?: return
-        try {
-            val file = header.asHomebaseFile(SecureByteArray(ss))
-            worker.submit(file)
-        } catch (e: CancellationException) {
-            // A hang-up, not a failed frame.
-            throw e
-        } catch (e: Exception) {
-            Logger.w(e) {
-                "peer WS[$ownerOdinId] pure-push failed drive=$driveId — next syncAll will catch up"
-            }
+            else -> driveEvents.addressed(SecureByteArray(ss), notification)
         }
     }
 
     private suspend fun handleProcessInbox(notification: ClientNotificationPayload) {
         val n = OdinSystemSerializer.deserialize<InboxItemReceivedNotification>(notification.data)
         notifyCommand("processInbox", ProcessInboxPayload(targetDrive = n.targetDrive, batchSize = 100))
-    }
-
-    private suspend fun getOrCreateWorker(driveId: Uuid): DriveWebSocketUpsertWorker? {
-        val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
-        return workers.of(driveId) {
-            DriveWebSocketUpsertWorker(
-                identityId = identityId,
-                driveId = driveId,
-                databaseManager = databaseManager,
-                eventBus = eventBus,
-                scope = scope,
-            )
-        }
     }
 
     private suspend fun establishConnectionRequest(ss: ByteArray, token64: String) {
@@ -293,7 +249,7 @@ class PeerWebSocketClient(
         pingSupervisor.stop()
         loop.stop()
         session = null
-        workers.close()
+        driveEvents.close()
         _connectionState.value = WebSocketState.Disconnected
         client.close()
     }

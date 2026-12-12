@@ -44,4 +44,4 @@ open class SocketApp internal constructor(val id: Uuid) {
 }
 
 /** An app the sign-in brought, on the socket by its own token. */
-class AddedSocketApp(val client: AppClient) : SocketApp(client.session.app.id)
+class AddedSocketApp internal constructor(internal val client: AppClient) : SocketApp(client.session.app.id)
