@@ -38,9 +38,9 @@ fun VaultNewSectionSheet(
     var text by remember { mutableStateOf(suggestedName.orEmpty()) }
     val focusRequester = remember { FocusRequester() }
 
-    val isDuplicate = text.isNotBlank() &&
-        existingSectionNames.any { it.equals(text.trim(), ignoreCase = true) }
-    val isAddEnabled = text.isNotBlank() && !isDuplicate
+    val title = text.trim()
+    val isDuplicate = title.isNotEmpty() && existingSectionNames.any { it.equals(title, ignoreCase = true) }
+    val isAddEnabled = title.isNotEmpty() && !isDuplicate
 
     AdaptiveSheet(onDismiss = onDismiss, expandFully = true) {
         Column(
@@ -76,7 +76,7 @@ fun VaultNewSectionSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             Button(
-                onClick = { text.trim().let { title -> dismiss { onAdd(title) } } },
+                onClick = { dismiss { onAdd(title) } },
                 enabled = isAddEnabled,
                 modifier = Modifier
                     .fillMaxWidth()
