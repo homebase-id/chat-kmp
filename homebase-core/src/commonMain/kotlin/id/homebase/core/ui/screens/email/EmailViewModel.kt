@@ -280,6 +280,9 @@ class EmailViewModel(
                             MailboxStatusResult(available = false)
                         }
                     _uiState.update { it.copy(mailboxStatus = mailbox) }
+                } else if (!emailSession.signedIn) {
+                    // Not one from a sign-in since gone: the bar's unread badge reads it.
+                    _uiState.update { it.copy(mailboxStatus = null) }
                 }
             } catch (e: CancellationException) {
                 throw e

@@ -2,6 +2,7 @@ package id.homebase.api.client.mail
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.OdinApiProviderBase
+import id.homebase.api.client.UnauthorizedException
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.serialization.OdinSystemSerializer
 import io.ktor.client.HttpClient
@@ -17,6 +18,7 @@ class MailProvider(
     httpClient: HttpClient,
     credentialsManager: CredentialsManager,
     statusCredentials: CredentialsManager = credentialsManager,
+    private val onRefused: suspend () -> Unit = {},
 ) : OdinApiProviderBase(httpClient, credentialsManager) {
 
     private val status = MailStatusReader(httpClient, statusCredentials)
@@ -37,7 +39,7 @@ class MailProvider(
      * Creates the mailbox: DKIM keys, DNS records, the account. Idempotent, so a client that was
      * killed mid-setup calls it again instead of tracking where it got to.
      */
-    suspend fun ensureMailbox(primaryEmailAddress: String, mode: MailboxMode): MailboxSetupResult {
+    suspend fun ensureMailbox(primaryEmailAddress: String, mode: MailboxMode): MailboxSetupResult = ownToken {
         val creds = requireCreds()
         val response = encryptedPostJson(
             url = apiUrl(creds.domain, "$BASE/setup/mailbox"),
@@ -48,7 +50,7 @@ class MailProvider(
             secret = creds.secret,
         )
         throwForFailure(response)
-        return deserialize<MailboxSetupResult>(response.body)
+        deserialize<MailboxSetupResult>(response.body)
     }
 
     /**
@@ -64,7 +66,7 @@ class MailProvider(
     suspend fun generateKey(
         primaryEmailAddress: String,
         clientEntropyBase64: String = "",
-    ): EmailKeyGenerationResult {
+    ): EmailKeyGenerationResult = ownToken {
         val creds = requireCreds()
         val response = encryptedPostJson(
             url = apiUrl(creds.domain, "$BASE/setup/keys"),
@@ -78,11 +80,11 @@ class MailProvider(
             secret = creds.secret,
         )
         throwForFailure(response)
-        return deserialize<EmailKeyGenerationResult>(response.body)
+        deserialize<EmailKeyGenerationResult>(response.body)
     }
 
     /** Mail already stored is not converted. Switching to encrypted generates a new key. */
-    suspend fun setMode(mode: MailboxMode) {
+    suspend fun setMode(mode: MailboxMode) = ownToken {
         val creds = requireCreds()
         val response = encryptedPostJson(
             url = apiUrl(creds.domain, "$BASE/mode"),
@@ -98,7 +100,7 @@ class MailProvider(
      * comes AFTER key generation there.
      * The secret is returned once — persist it before showing it.
      */
-    suspend fun issueAppPassword(primaryEmailAddress: String, label: String): AppPasswordIssueResult {
+    suspend fun issueAppPassword(primaryEmailAddress: String, label: String): AppPasswordIssueResult = ownToken {
         val creds = requireCreds()
         val response = encryptedPostJson(
             url = apiUrl(creds.domain, "$BASE/app-passwords"),
@@ -109,14 +111,14 @@ class MailProvider(
             secret = creds.secret,
         )
         throwForFailure(response)
-        return deserialize<AppPasswordIssueResult>(response.body)
+        deserialize<AppPasswordIssueResult>(response.body)
     }
 
     /**
      * Revokes a credential on the mail server. Deleting our own drive record of it revokes
      * nothing. Idempotent, so reconciling against an id the server no longer knows is fine.
      */
-    suspend fun revokeAppPassword(id: String) {
+    suspend fun revokeAppPassword(id: String) = ownToken {
         val creds = requireCreds()
         val response = encryptedDelete(
             url = apiUrl(creds.domain, "$BASE/app-passwords/$id"),
@@ -135,7 +137,7 @@ class MailProvider(
      * here. It does DNS lookups plus outbound HTTPS, which is why it is not part of [getStatus]
      * (every login and identity switch); the email home asks it on entry, throttled there.
      */
-    suspend fun getHealth(): MailAppHealth {
+    suspend fun getHealth(): MailAppHealth = ownToken {
         val creds = requireCreds()
         val response = encryptedGet(
             url = apiUrl(creds.domain, "$BASE/health"),
@@ -149,10 +151,10 @@ class MailProvider(
                 "broken=${health.brokenRecords.size}/${health.records.size} " +
                 "errors=${health.errors.size} severity=${health.severity}"
         }
-        return health
+        health
     }
 
-    suspend fun getMailboxStatus(): MailboxStatusResult {
+    suspend fun getMailboxStatus(): MailboxStatusResult = ownToken {
         val creds = requireCreds()
         val response = encryptedGet(
             url = apiUrl(creds.domain, "$BASE/mailbox"),
@@ -160,7 +162,7 @@ class MailProvider(
             secret = creds.secret,
         )
         throwForFailure(response)
-        return deserialize<MailboxStatusResult>(response.body)
+        deserialize<MailboxStatusResult>(response.body)
     }
 
     /**
@@ -168,7 +170,7 @@ class MailProvider(
      * read incoming mail. Requires Read+Write on the email drive (403 otherwise) and a published
      * key (400 otherwise).
      */
-    suspend fun createRoundTripChallenge(): MailRoundTripChallenge {
+    suspend fun createRoundTripChallenge(): MailRoundTripChallenge = ownToken {
         val creds = requireCreds()
         val response = encryptedPostJson(
             url = apiUrl(creds.domain, "$BASE/challenge"),
@@ -177,7 +179,15 @@ class MailProvider(
             secret = creds.secret,
         )
         throwForFailure(response)
-        return deserialize<MailRoundTripChallenge>(response.body)
+        deserialize<MailRoundTripChallenge>(response.body)
+    }
+
+    // A refusal of the token these go out on ends that sign-in, which asks for its Set up again.
+    private suspend inline fun <T> ownToken(block: () -> T): T = try {
+        block()
+    } catch (e: UnauthorizedException) {
+        onRefused()
+        throw e
     }
 }
 
