@@ -1816,7 +1816,10 @@ val appModule = module {
         )
     }
     // On Email's own sign-in, as a drive Email made grants Chat nothing; its status on this app's, as it answers before Email has one.
-    factory { MailProvider(get(), get<AppClients>().of(EMAIL_APP.slug).session.credentials, statusCredentials = get()) }
+    factory {
+        val email = get<AppClients>().of(EMAIL_APP.slug)
+        MailProvider(get(), email.session.credentials, statusCredentials = get(), onRefused = { email.signOutIfRefused() })
+    }
     singleOf(::EmailStream)
     singleOf(::EmailService)
     viewModelOf(::EmailSetupViewModel)

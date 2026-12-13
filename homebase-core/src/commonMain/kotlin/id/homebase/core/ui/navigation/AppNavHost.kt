@@ -2564,7 +2564,9 @@ fun AppNavHost(
                             }
 
                             composable<Route.EmailThunderbirdSetup> {
-                                if (isAuthenticated) {
+                                // Its calls go out on Email's own sign-in: without it, back to Email's screen and its Set up.
+                                if (isAuthenticated && !emailSignedIn) LaunchedEffect(Unit) { navController.popBackStack() }
+                                if (isAuthenticated && emailSignedIn) {
                                     EmailBiometricGate {
                                         EmailThunderbirdSetupScreen(
                                             viewModel = koinViewModel(),
@@ -2575,7 +2577,9 @@ fun AppNavHost(
                             }
 
                             composable<Route.EmailSecrets> {
-                                if (isAuthenticated) {
+                                // Its calls go out on Email's own sign-in: without it, back to Email's screen and its Set up.
+                                if (isAuthenticated && !emailSignedIn) LaunchedEffect(Unit) { navController.popBackStack() }
+                                if (isAuthenticated && emailSignedIn) {
                                     EmailBiometricGate {
                                         EmailSecretsScreen(
                                             viewModel = koinViewModel(),

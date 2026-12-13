@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -65,10 +66,14 @@ class AppSetUp(
     init {
         // Nothing else reads it again until a press: without this a screen waiting for it would wait for good.
         scope.launch { if (!session.needsSetUp.value && !session.ready()) unread.value = true }
+        scope.launch { signedIn.filter { it }.collect { unread.value = false } }
     }
 
-    /** The app's sign-in again: its Set up while it needs one. */
-    fun signInAgain() = if (needsSetUp.value) signIn.setUp(app, session) else signIn.start()
+    /** The app's sign-in again: its Set up while it needs one, unless the stored one reads now. */
+    fun signInAgain() {
+        if (!needsSetUp.value) return signIn.start()
+        scope.launch { if (!session.ready()) signIn.setUp(app, session) }
+    }
 
     /**
      * "Set it up": the app's Set up first when it has no sign-in (also one a locked start couldn't read yet), whose
@@ -85,9 +90,6 @@ class AppSetUp(
             setUp()
         }
     }
-
-    /** The app's Set up again, with nothing to carry on after it: its sign-in is there but not what it should have made. */
-    fun setUpAgain() = signIn.setUp(app, session)
 
     /** The setup was dismissed, its permission dialog cancelled, or it's done. */
     fun withdraw() {
