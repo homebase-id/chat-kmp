@@ -569,6 +569,7 @@ val locationAppRegistration = AppRegistrationParams(
     drives = locationTargetDriveAccessRequest.map { it.copy(attributes = mapOf("temporalReadMaxAgeSeconds" to 7.days.inWholeSeconds.toString())) },
     circles = listOf(
         AppCircleDeclaration(
+            id = Uuid.parseHex(EMERGENCY_LOCATION_CIRCLE_ID),
             slug = "emergency",
             name = "Emergency Location Access",
             description = "Contains identities granted read access to your location in an emergency",

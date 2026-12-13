@@ -1049,6 +1049,8 @@ class AuthConnectionCoordinator(
                 if (denied != null) remounted = driveSyncManager.mountDrive(drive.alias, denied, onlyIfDenied = true) || remounted
                 // Not running yet: the start's syncAll takes it.
                 else if (driveSyncManager.isRunning && drive.alias in driveSyncManager.driveStatuses.value) driveSyncManager.syncDrive(drive.alias)
+                // Rows held for want of this sign-in, as a first setup's, wait no longer than it.
+                outboxSync.retryNow(drive.alias)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
