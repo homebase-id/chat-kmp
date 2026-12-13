@@ -47,9 +47,20 @@ class DriveSyncPromptViewModel(
     // follow its install elsewhere.
     private val installed = MutableStateFlow<Map<MiniApp, Boolean>>(emptyMap())
     private val checking = mutableSetOf<MiniApp>()
+    private var generation = 0
+    // Asks the turned-on apps again after a sign-in again, also when no answer changed.
+    private val rechecks = MutableStateFlow(0)
 
     init {
-        viewModelScope.launch { optIn.signedInAgain.collect { installed.value = emptyMap() } }
+        // "Not installed" may be stale after it (installed elsewhere); "installed" stays, so its banner doesn't blink.
+        viewModelScope.launch {
+            optIn.signedInAgain.collect {
+                generation++
+                checking.clear()
+                installed.update { known -> known.filterValues { it } }
+                rechecks.update { it + 1 }
+            }
+        }
         viewModelScope.launch {
             val perApp = appDrives.apps.mapNotNull { (app, drives) ->
                 val miniApp = miniAppOf(app.session.app) ?: return@mapNotNull null
@@ -57,13 +68,18 @@ class DriveSyncPromptViewModel(
                 app.session.needsSetUp.map { needs -> (miniApp to aliases).takeIf { needs } }
             }
             val signedOut = if (perApp.isEmpty()) flowOf(emptyList()) else combine(perApp) { apps -> apps.filterNotNull() }
-            combine(driveSyncManager.driveStatuses, signedOut, installed, ::Triple).collect { (statuses, signedOutApps, known) ->
+            combine(driveSyncManager.driveStatuses, signedOut, installed, rechecks) { statuses, apps, known, _ -> Triple(statuses, apps, known) }
+                .collect { (statuses, signedOutApps, known) ->
                 val turnedOn = signedOutApps.filter { (_, aliases) -> aliases.any { it in statuses } }.map { (miniApp, _) -> miniApp }
-                installed.update { it.filterKeys { app -> app in turnedOn } }
+                // Kept across a reconnect that empties the statuses for a moment; dropped once the app signs in.
+                val signedOutNow = signedOutApps.mapTo(HashSet()) { (miniApp, _) -> miniApp }
+                installed.update { it.filterKeys { app -> app in signedOutNow } }
                 // Beside the prompt, not in front of it: the own drives' prompt never waits on this request.
                 turnedOn.filter { it !in known && checking.add(it) }.forEach { app ->
+                    val asked = generation
                     launch {
                         val answer = isInstalled(app)
+                        if (asked != generation) return@launch
                         checking.remove(app)
                         installed.update { it + (app to answer) }
                     }

@@ -1044,13 +1044,19 @@ class AuthConnectionCoordinator(
         if (credentialsManager.getActiveCredentials() == null) return
         var remounted = false
         for (drive in appDrives.apps[app].orEmpty()) {
+            // Rows held for want of this sign-in, as a first setup's, wait no longer than it, whatever the resync does.
+            try {
+                outboxSync.runSignInHolds(drive.alias)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e, tag = "AuthLifecycle") { "AuthCC: ${app.session.app.slug}'s held uploads on ${drive.alias} weren't released" }
+            }
             try {
                 val denied = driveSyncManager.deniedDrives.value[drive.alias]
                 if (denied != null) remounted = driveSyncManager.mountDrive(drive.alias, denied, onlyIfDenied = true) || remounted
                 // Not running yet: the start's syncAll takes it.
                 else if (driveSyncManager.isRunning && drive.alias in driveSyncManager.driveStatuses.value) driveSyncManager.syncDrive(drive.alias)
-                // Rows held for want of this sign-in, as a first setup's, wait no longer than it.
-                outboxSync.retryNow(drive.alias)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
