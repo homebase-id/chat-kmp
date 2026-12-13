@@ -59,9 +59,11 @@ enum class SyncPrompt { SignInAgain, FreeUpSpace }
  * Null when no failure needs the user. While an own drive syncs again, [previous] stays: a retry or a sign-in
  * mustn't hide the prompt before it has worked. Remote drives are left out, as in [computeSyncState].
  */
-fun syncPrompt(statuses: Map<Uuid, DriveStatus>, previous: SyncPrompt? = null): SyncPrompt? {
+fun syncPrompt(statuses: Map<Uuid, DriveStatus>, previous: SyncPrompt? = null, signedOutAppDrives: Set<Uuid> = emptySet()): SyncPrompt? {
+    // One sign-in again brings every app's token: an app with a drive turned on and no sign-in asks as the whole app does.
+    if (signedOutAppDrives.any { it in statuses }) return SyncPrompt.SignInAgain
     val own = statuses.values.filterNot { it.isRemote }
-    // Another app's sign-in is its screen's to ask for; a full disk is everyone's.
+    // An app's drive failing for want of a sign-in asks above, by the app's sign-in; a full disk is everyone's.
     val reasons = own.mapNotNullTo(HashSet()) { status ->
         (status.state as? DriveState.Failed)?.reason?.takeUnless { status.ownedByApp && it != FailureKind.LocalDatabase }
     }
