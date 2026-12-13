@@ -418,15 +418,17 @@ class OutboxSync(
                         "OutboxSync: no key for drive ${outboxRecord.driveId} or no sign-in for its app yet — uniqueId=${outboxRecord.uniqueId} " +
                             "checked back in uncharged, retry in $NO_DRIVE_KEY_RETRY_SECONDS s"
                     )
-                    // A sign-in that landed while this attempt ran: due now, not in five minutes.
-                    val retryAt = lastErrorMutex.withLock {
+                    recordLastUploadError(outboxRecord.driveId, outboxRecord.uniqueId, e.message)
+                    // Held and checked in under one lock, so a release can't land between: a sign-in that landed while
+                    // this attempt ran makes it due now, not in five minutes.
+                    val checkedIn = lastErrorMutex.withLock {
                         signInHolds.add(outboxRecord.driveId to outboxRecord.uniqueId)
                         val released = signInReleasedAt[outboxRecord.driveId]
-                        if (released != null && released >= attemptStarted) UnixTimeUtc.now().milliseconds
+                        val retryAt = if (released != null && released >= attemptStarted) UnixTimeUtc.now().milliseconds
                         else UnixTimeUtc.now().addSeconds(NO_DRIVE_KEY_RETRY_SECONDS).milliseconds
+                        databaseManager.outbox.checkInUncharged(outboxRecord.checkOutStamp!!, retryAt)
                     }
-                    checkedInOrGone(outboxRecord, databaseManager.outbox.checkInUncharged(outboxRecord.checkOutStamp!!, retryAt))
-                    recordLastUploadError(outboxRecord.driveId, outboxRecord.uniqueId, e.message)
+                    checkedInOrGone(outboxRecord, checkedIn)
                     emitFor(outboxRecord,BackendEvent.OutboxEvent.ItemFailed(outboxRecord.driveId, outboxRecord.uniqueId))
                     continue
                 }
@@ -740,7 +742,7 @@ class OutboxSync(
     private val lastUploadErrorByRow = mutableMapOf<Pair<Uuid, Uuid>, String>()
     private val storageFullRows = mutableSetOf<Pair<Uuid, Uuid>>()
     // Rows held for a missing drive key or app sign-in, and when each drive's holds were last released: an app's sign-in
-    // releases them by [runSignInHolds]; otherwise they retry on their timer.
+    // releases them by [runSignInHolds]; otherwise they retry on their timer. In memory: after a restart, the timer.
     private val signInHolds = mutableSetOf<Pair<Uuid, Uuid>>()
     private val signInReleasedAt = mutableMapOf<Uuid, Long>()
 
@@ -754,6 +756,8 @@ class OutboxSync(
         lastErrorMutex.withLock {
             lastUploadErrorByRow[driveId to uniqueId] = reason
             if (storageFull) storageFullRows.add(driveId to uniqueId) else storageFullRows.remove(driveId to uniqueId)
+            // Whatever it waits for now isn't a sign-in; the sign-in path adds it back after this.
+            signInHolds.remove(driveId to uniqueId)
         }
     }
 

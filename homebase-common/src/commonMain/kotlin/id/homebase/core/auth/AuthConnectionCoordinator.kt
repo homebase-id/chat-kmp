@@ -1045,7 +1045,13 @@ class AuthConnectionCoordinator(
         var remounted = false
         for (drive in appDrives.apps[app].orEmpty()) {
             // Rows held for want of this sign-in, as a first setup's, wait no longer than it, whatever the resync does.
-            runCatching { outboxSync.runSignInHolds(drive.alias) }.onFailure { if (it is CancellationException) throw it }
+            try {
+                outboxSync.runSignInHolds(drive.alias)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e, tag = "AuthLifecycle") { "AuthCC: ${app.session.app.slug}'s held uploads on ${drive.alias} weren't released" }
+            }
             try {
                 val denied = driveSyncManager.deniedDrives.value[drive.alias]
                 if (denied != null) remounted = driveSyncManager.mountDrive(drive.alias, denied, onlyIfDenied = true) || remounted

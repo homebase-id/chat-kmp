@@ -71,7 +71,9 @@ class DriveSyncPromptViewModel(
             combine(driveSyncManager.driveStatuses, signedOut, installed, rechecks) { statuses, apps, known, _ -> Triple(statuses, apps, known) }
                 .collect { (statuses, signedOutApps, known) ->
                 val turnedOn = signedOutApps.filter { (_, aliases) -> aliases.any { it in statuses } }.map { (miniApp, _) -> miniApp }
-                installed.update { it.filterKeys { app -> app in turnedOn } }
+                // Kept across a reconnect that empties the statuses for a moment; dropped once the app signs in.
+                val signedOutNow = signedOutApps.mapTo(HashSet()) { (miniApp, _) -> miniApp }
+                installed.update { it.filterKeys { app -> app in signedOutNow } }
                 // Beside the prompt, not in front of it: the own drives' prompt never waits on this request.
                 turnedOn.filter { it !in known && checking.add(it) }.forEach { app ->
                     val asked = generation

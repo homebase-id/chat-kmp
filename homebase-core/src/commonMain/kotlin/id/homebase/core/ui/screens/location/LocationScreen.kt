@@ -88,7 +88,7 @@ fun LocationScreen(
                             onSignInAgain = { viewModel.onAction(LocationUiAction.SignInAgainClicked) },
                         )
                     }
-                    if (uiState.appPermissionPage != null) {
+                    if (uiState.appPermissionPage != null && uiState.appNeeds != LocationAppNeeds.SetUp) {
                         PromptBanner(
                             icon = Icons.Outlined.Lock,
                             title = stringResource(MR.string.location_app_permissions_title),

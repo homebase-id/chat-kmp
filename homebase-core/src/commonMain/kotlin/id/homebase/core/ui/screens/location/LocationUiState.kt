@@ -183,6 +183,4 @@ sealed interface LocationUiEvent {
     data class OpenOwnerConsole(val url: String) : LocationUiEvent
 
     data class OpenSignIn(val url: String) : LocationUiEvent
-
-    data object SignInAgainFailed : LocationUiEvent
 }
