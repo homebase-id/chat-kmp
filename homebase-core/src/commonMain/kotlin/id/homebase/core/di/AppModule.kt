@@ -2,6 +2,7 @@
 
 package id.homebase.core.di
 
+import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.coroutines.backgroundCpuDispatcher
 import id.homebase.api.client.payload.PayloadLocation
@@ -1832,6 +1833,8 @@ val appModule = module {
             emailSession = get<AppClients>().of(EMAIL_APP.slug).session,
         )
     }
+    // On Email's own sign-in: the Email drive grants Chat nothing once Email made it.
+    factory { MailProvider(get(), get<AppClients>().of(EMAIL_APP.slug).session.credentials) }
     singleOf(::EmailStream)
     singleOf(::EmailService)
     viewModelOf(::EmailSetupViewModel)
