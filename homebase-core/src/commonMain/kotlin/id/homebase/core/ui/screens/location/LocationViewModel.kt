@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.location
 
+import id.homebase.core.config.LOCATION_MINI_APP
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
@@ -13,9 +14,7 @@ import id.homebase.chat.services.livelocation.LiveLocationReceiveStore
 import id.homebase.chat.services.livelocation.LiveLocationShareService
 import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.config.EMERGENCY_LOCATION_CIRCLE_ID
-import id.homebase.core.config.LOCATION_APP
 import id.homebase.core.config.locationLabeledDrive
-import id.homebase.core.config.miniAppOf
 import id.homebase.core.contactbook.EmergencyContactService
 import id.homebase.core.contactbook.LOCATE_VERIFY_TTL_MS
 import id.homebase.core.contactbook.LocateVerifyStatus
@@ -406,7 +405,7 @@ class LocationViewModel(
                 privateDriveOptIn.signInAgain(
                     open = { _events.tryEmit(LocationUiEvent.OpenSignIn(it)) },
                     failed = { _uiState.update { it.copy(appSignInFailed = true) } },
-                    setUp = if (_uiState.value.appNeeds == LocationAppNeeds.SetUp) listOfNotNull(miniAppOf(LOCATION_APP)) else emptyList(),
+                    setUp = if (_uiState.value.appNeeds == LocationAppNeeds.SetUp) listOf(LOCATION_MINI_APP) else emptyList(),
                 )
             }
             LocationUiAction.SetupClicked -> viewModelScope.launch {

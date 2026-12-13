@@ -1,8 +1,9 @@
 package id.homebase.core.ui.screens.email
 
+import kotlinx.coroutines.flow.first
+import id.homebase.core.ui.screens.privatedrive.SignInAgainAction
+import id.homebase.core.config.EMAIL_MINI_APP
 import kotlinx.coroutines.flow.filterNotNull
-import id.homebase.core.config.miniAppOf
-import id.homebase.core.config.EMAIL_APP
 import id.homebase.api.youauth.AppSession
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -55,11 +56,12 @@ class EmailViewModel(
     private val emailSession: AppSession,
 ) : ViewModel() {
 
-    // "Set it up" ran Email's own Set up first; its sign-in carries on with the setup.
-    private var setUpPending = false
-
-    /** Email has no sign-in: its Set up is what's asked, not Chat's permissions or a private drive's. */
     val needsSetUp: StateFlow<Boolean> = emailSession.needsSetUp
+
+    private val signIn = SignInAgainAction(privateDriveOptIn, viewModelScope) { failed ->
+        if (failed) _events.tryEmit(EmailUiEvent.SignInAgainFailed)
+    }
+    private var setupAfterSignIn: Job? = null
 
     companion object {
         private const val TAG = "EmailViewModel"
@@ -81,14 +83,7 @@ class EmailViewModel(
         get() = emailPermissionViewModel
 
     init {
-        viewModelScope.launch {
-            emailSession.signIn.filterNotNull().collect {
-                if (setUpPending) {
-                    setUpPending = false
-                    onAction(EmailUiAction.SetupClicked)
-                }
-            }
-        }
+        viewModelScope.launch { signIn.open.collect { _events.tryEmit(EmailUiEvent.OpenSignIn(it)) } }
         addCloseable(emailPermissionViewModel)
         viewModelScope.launch {
             privateDriveOptIn.state(EmailPrivateDrive).collect { privateDrive -> _uiState.update { it.copy(privateDrive = privateDrive) } }
@@ -170,15 +165,13 @@ class EmailViewModel(
 
     fun onAction(action: EmailUiAction) {
         when (action) {
-            EmailUiAction.SetupClicked -> if (emailSession.needsSetUp.value) {
-                // Email isn't signed in, or not installed: its Set up first, then this setup carries on.
-                setUpPending = true
-                viewModelScope.launch {
-                    privateDriveOptIn.signInAgain(
-                        open = { _events.tryEmit(EmailUiEvent.OpenSignIn(it)) },
-                        failed = { _events.tryEmit(EmailUiEvent.SignInAgainFailed) },
-                        setUp = listOfNotNull(miniAppOf(EMAIL_APP)),
-                    )
+            EmailUiAction.SetupClicked -> if (needsSetUp.value) {
+                // Email's own Set up first; its sign-in carries this setup on.
+                onAction(EmailUiAction.SignInAgain)
+                setupAfterSignIn?.cancel()
+                setupAfterSignIn = viewModelScope.launch {
+                    emailSession.signIn.filterNotNull().first()
+                    onAction(EmailUiAction.SetupClicked)
                 }
             } else {
                 // Straight to mounting only when the drive DEMONSTRABLY exists (a second device,
@@ -222,12 +215,7 @@ class EmailViewModel(
                 privateDriveOptIn.makePrivateUrl(EmailPrivateDrive, emailPermissionViewModel.callbackUrl())
                     ?.let { _events.tryEmit(EmailUiEvent.OpenOwnerConsole(it)) }
 
-            EmailUiAction.SignInAgain -> viewModelScope.launch {
-                privateDriveOptIn.signInAgain(
-                    open = { _events.tryEmit(EmailUiEvent.OpenSignIn(it)) },
-                    failed = { _events.tryEmit(EmailUiEvent.SignInAgainFailed) },
-                )
-            }
+            EmailUiAction.SignInAgain -> signIn.start(setUp = if (needsSetUp.value) listOf(EMAIL_MINI_APP) else emptyList())
         }
     }
 

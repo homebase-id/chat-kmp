@@ -38,7 +38,7 @@ import org.jetbrains.compose.resources.stringResource
 fun VaultBiometricGate(
     vaultPreferences: VaultPreferences,
     vaultExtendPermissionViewModel: ExtendPermissionViewModel,
-    // False while Vault needs its Set up: Chat's grant on a drive Vault doesn't have yet isn't what's missing.
+    // False while Vault needs its Set up: with no sign-in there is nothing to check, the Set up asks for it all.
     checkPermissions: Boolean,
     onExpired: () -> Unit,
     isPickerActive: Boolean,

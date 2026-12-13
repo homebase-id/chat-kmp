@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.email
 
+import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
+import id.homebase.core.config.EMAIL_MINI_APP
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,10 +48,6 @@ import id.homebase.resources.email_sign_in_again_title
 import id.homebase.resources.email_sign_in_again_body
 import id.homebase.resources.email_make_private
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
-import id.homebase.core.config.EMAIL_APP
-import id.homebase.core.config.miniAppOf
-import id.homebase.core.privatedrive.PrivateDriveState
-import id.homebase.core.ui.screens.privatedrive.AppSetUpBanner
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
 import id.homebase.resources.email_checking
 import id.homebase.resources.email_home_subtitle
@@ -117,9 +115,11 @@ fun EmailScreen(
                 .padding(innerPadding),
         ) {
             if (uiState.driveActivated == true) {
-                miniAppOf(EMAIL_APP)?.let { AppSetUpBanner(it) }
+                if (needsSetUp) {
+                    AppSetUpPrompt(listOf(EMAIL_MINI_APP), failed = false, signIn = signIn, onSetUp = { viewModel.onAction(EmailUiAction.SignInAgain) })
+                }
                 PrivateDriveBanners(
-                    state = if (needsSetUp) PrivateDriveState() else uiState.privateDrive,
+                    state = uiState.privateDrive,
                     makePrivateText = MR.string.email_make_private,
                     signInTitle = MR.string.email_sign_in_again_title,
                     signInBody = MR.string.email_sign_in_again_body,
