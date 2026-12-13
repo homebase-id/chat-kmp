@@ -1,5 +1,6 @@
 package id.homebase.api.di
 
+import id.homebase.api.youauth.AppDrives
 import id.homebase.api.youauth.DriveKeys
 import id.homebase.api.youauth.ZkKeyStore
 import co.touchlab.kermit.Logger
@@ -140,7 +141,12 @@ val apiModule = module {
 
     factoryOf(::DriveFileProvider)
     factoryOf(::PayloadDownloadService)
-    factoryOf(::PayloadReader)
+    factory {
+        val koin = getKoin()
+        // Resolved on first read: the app clients are built after the reader's first users.
+        val appDrives by lazy { koin.getOrNull<AppDrives>() }
+        PayloadReader(get(), get(), get()) { drive -> appDrives?.appOf(drive)?.files }
+    }
     factoryOf(::DriveFileOperationsProvider)
     factoryOf(::DriveFileGroupReactionProvider)
     factoryOf(::FollowProvider)

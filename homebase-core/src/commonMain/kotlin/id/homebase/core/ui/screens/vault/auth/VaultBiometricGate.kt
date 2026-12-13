@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.vault.auth
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -101,6 +102,12 @@ fun VaultBiometricGate(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // A Set up finished after this screen's resume: its first check comes now, not at the next resume.
+    var checkedBefore by remember { mutableStateOf(checkPermissions) }
+    LaunchedEffect(checkPermissions) {
+        if (checkPermissions && !checkedBefore) vaultExtendPermissionViewModel.recheckPermissions()
+        checkedBefore = checkPermissions
+    }
     if (checkPermissions) ExtendPermissionDialog(viewModel = vaultExtendPermissionViewModel)
 
     val unlockFade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()

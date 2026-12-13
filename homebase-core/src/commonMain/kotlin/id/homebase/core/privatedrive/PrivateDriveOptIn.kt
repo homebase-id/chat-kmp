@@ -2,6 +2,12 @@
 
 package id.homebase.core.privatedrive
 
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
+import id.homebase.api.youauth.AppSession
+import id.homebase.api.client.eventbus.BackendEvent
+import id.homebase.api.client.eventbus.EventBus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.mapLatest
@@ -77,6 +83,7 @@ class PrivateDriveOptIn(
     private val userPreferences: UserPreferences,
     private val appScope: CoroutineScope,
     private val appDrives: AppDrives,
+    private val eventBus: EventBus,
 ) {
     private val developer get() = userPreferences.preferenceState.map { it.showDeveloperMenu }.distinctUntilChanged()
 
@@ -113,6 +120,13 @@ class PrivateDriveOptIn(
         ZkKeyStore.reread()
         ZkKeyStore.driveKey(drive.alias) != null
     }
+
+    /** True once [app] signs in; false when its Set up was cancelled, or a sign-in again ended without it. */
+    suspend fun setUpEnded(app: AppSession): Boolean = merge(
+        app.needsSetUp.filter { !it }.map { true },
+        youAuthFlowManager.signInAgainResults.map { !app.needsSetUp.value },
+        eventBus.events.filterIsInstance<BackendEvent.PermissionsExtensionCanceled>().filter { it.requester == SET_UP_REQUESTER }.map { false },
+    ).first()
 
     /** Each sign-in again that finished: what a screen read before may have changed. */
     val signedInAgain: Flow<Unit> = youAuthFlowManager.signInAgainResults.filter { it.signedIn }.map { }
@@ -160,8 +174,8 @@ class PrivateDriveOptIn(
         signedInIdentity?.let { makePrivateUrl(it.domainName, drive, returnUrl) }
 
     fun completeSignIn(url: String) {
-        // A cancelled Set up comes back through the sign-in's session on iOS, whose scheme it shares: nothing to complete.
-        if (PermissionCallback.parse(url).requester == SET_UP_REQUESTER) return
+        // A cancelled Set up comes back through the sign-in's session on iOS, whose scheme it shares: told as elsewhere.
+        PermissionCallback.parse(url).takeIf { it.requester == SET_UP_REQUESTER }?.let { eventBus.tryEmit(it.event); return }
         // Main, as every other caller: the flow's pending sign-ins aren't guarded against two threads.
         appScope.launch(Dispatchers.Main) { youAuthFlowManager.handleCallback(url) }
     }
