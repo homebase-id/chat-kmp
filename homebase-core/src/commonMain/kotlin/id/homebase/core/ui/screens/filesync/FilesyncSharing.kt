@@ -192,7 +192,6 @@ sealed class FilesyncSharingException(message: String, cause: Throwable? = null)
 class FilesyncSharing(
     httpClient: HttpClient,
     private val session: AppSession,
-    private val appCredentials: CredentialsManager,
     private val connections: ConnectionNetworkProvider,
     private val circleShareKeys: CircleShareKeyProvider,
     private val peer: PeerDriveQueryProvider,
@@ -205,8 +204,7 @@ class FilesyncSharing(
     private val asFilesync = ConnectionNetworkProvider(httpClient, session.credentials)
     private val filesyncKeys = CircleShareKeyProvider(httpClient, session.credentials)
     private val filesyncShares = DriveShareProvider(httpClient, session.credentials)
-    private val filesyncQuery = DriveQueryProvider(httpClient, session.credentials)
-    private val ownFiles = DriveFileHttpProvider(httpClient, appCredentials)
+    private val ownFiles = DriveFileHttpProvider(httpClient, session.credentials)
 
     val signedIn: Boolean get() = session.signedIn
 
@@ -380,7 +378,7 @@ class FilesyncSharing(
         val editingCircles = HashSet<Uuid>()
         val confirmed = HashSet<OdinId>()
         if (scanned.isNotEmpty()) {
-            filesyncQuery.forEachFilesyncPage(
+            query.forEachFilesyncPage(
                 FileQueryParams(fileType = listOf(FilesyncProtocol.FolderFileType, FilesyncProtocol.FileFileType), sharedWith = scanned.toList()),
                 QueryBatchResultOptionsRequest(maxRecords = PAGE, includeShares = true),
             ) { page ->
@@ -498,7 +496,7 @@ class FilesyncSharing(
         if (parentId == FilesyncProtocol.RootNodeId) return false
         if (!session.ready()) return false
         val result = withRetryResult(RETRY, TAG) {
-            val found = filesyncQuery.queryBatch(
+            val found = query.queryBatch(
                 FilesyncProtocol.DriveAlias,
                 QueryBatchRequest(
                     queryParams = FileQueryParams(clientUniqueIdAtLeastOne = listOf(parentId, nodeId)),
@@ -577,7 +575,7 @@ class FilesyncSharing(
     /** The live shares of each of [nodeIds] that has any. */
     private suspend fun liveShares(nodeIds: Set<Uuid>): Map<Uuid, List<ShareRow>> =
         nodeIds.chunked(PAGE).flatMap { chunk ->
-            filesyncQuery.queryBatch(
+            query.queryBatch(
                 FilesyncProtocol.DriveAlias,
                 QueryBatchRequest(
                     queryParams = FileQueryParams(clientUniqueIdAtLeastOne = chunk),
@@ -593,7 +591,7 @@ class FilesyncSharing(
     suspend fun sharedIn(folderId: Uuid): Set<Uuid> {
         requireSignedIn()
         val shared = HashSet<Uuid>()
-        filesyncQuery.forEachFilesyncPage(
+        query.forEachFilesyncPage(
             FileQueryParams(fileType = listOf(FilesyncProtocol.FolderFileType, FilesyncProtocol.FileFileType), groupId = listOf(folderId)),
             QueryBatchResultOptionsRequest(maxRecords = PAGE, includeShares = true),
         ) { page ->
@@ -634,7 +632,7 @@ class FilesyncSharing(
             repeat(STOP_PASSES + 1) { pass ->
                 val shared = withRetryResult(RETRY, TAG) {
                     buildList {
-                        filesyncQuery.forEachFilesyncPage(nodesSharedWith(circleId, liveOnly = false), BY_CREATION.copy(maxRecords = PAGE)) { page ->
+                        query.forEachFilesyncPage(nodesSharedWith(circleId, liveOnly = false), BY_CREATION.copy(maxRecords = PAGE)) { page ->
                             addAll(page.searchResults.map { it.fileId })
                             true
                         }
@@ -668,7 +666,7 @@ class FilesyncSharing(
     // Yes when it can't be read: one audience's failed answer mustn't hide the others. A refused sign-in is passed on.
     private suspend fun sharesAnything(circleId: Uuid): Boolean {
         val asked = withRetryResult(RETRY, TAG) {
-            filesyncQuery.queryBatch(
+            query.queryBatch(
                 FilesyncProtocol.DriveAlias,
                 QueryBatchRequest(nodesSharedWith(circleId, liveOnly = false), BY_CREATION.copy(maxRecords = 1)),
             ).searchResults.isNotEmpty()
@@ -697,7 +695,7 @@ class FilesyncSharing(
         requireSignedIn()
         val circleId = circleOf(audience) ?: return emptyList()
         val found = mutableListOf<FilesyncSharedFile>()
-        filesyncQuery.forEachFilesyncPage(
+        query.forEachFilesyncPage(
             nodesSharedWith(circleId, liveOnly = true),
             QueryBatchResultOptionsRequest(maxRecords = PAGE, includeMetadataHeader = true, includeShares = true),
         ) { page ->
@@ -724,7 +722,7 @@ class FilesyncSharing(
     private class MarkerFile(val sharer: OdinId, val marker: FilesyncMarker, val content: JsonObject, val own: Boolean, val trusted: Boolean, val file: HomebaseFile)
 
     private suspend fun markerFiles(params: FileQueryParams = FileQueryParams(fileType = listOf(FilesyncProtocol.MarkerFileType))): List<MarkerFile> {
-        val self = appCredentials.getActiveCredentials()?.domain
+        val self = session.credentials.getActiveCredentials()?.domain
         return query.queryBatch(
             FilesyncProtocol.DriveAlias,
             QueryBatchRequest(
@@ -765,7 +763,7 @@ class FilesyncSharing(
      * deleted. One [sharer] left in its place keeps its sender through any update, so turning sync on replaces it.
      */
     suspend fun setSync(sharer: OdinId, sync: Boolean) {
-        val self = requireNotNull(appCredentials.getActiveCredentials()).domain
+        val self = requireNotNull(session.credentials.getActiveCredentials()).domain
         val params = FileQueryParams(fileType = listOf(FilesyncProtocol.MarkerFileType), clientUniqueIdAtLeastOne = listOf(markerId(sharer, self)))
         repeat(MARKER_ATTEMPTS) {
             val held = markerFiles(params).firstOrNull()
@@ -793,7 +791,7 @@ class FilesyncSharing(
 
     /** False when another device added it first. */
     private suspend fun addMarker(sharer: OdinId, sync: Boolean): Boolean {
-        val self = requireNotNull(appCredentials.getActiveCredentials()).domain
+        val self = requireNotNull(session.credentials.getActiveCredentials()).domain
         val keyHeader = KeyHeader.newRandom16()
         val marker = FilesyncMarker(sharer.domainName, FilesyncProtocol.DriveAlias, sync)
         val metadata = markerMetadata(markerId(sharer, self), Clock.System.now().toEpochMilliseconds(), OdinSystemSerializer.serialize(marker)).encryptContent(keyHeader)
@@ -843,7 +841,7 @@ class FilesyncSharing(
      * theirs from the owner's device.
      */
     internal suspend fun sharesOfNewFileIn(owner: OdinId, folder: FilesyncHandle, fileKey: KeyHeader, globalTransitId: Uuid): List<ShareRequest> {
-        val self = requireNotNull(appCredentials.getActiveCredentials()).domain
+        val self = requireNotNull(session.credentials.getActiveCredentials()).domain
         return folder.shares.filter { it.permissions.values.isNotEmpty() }.map { row ->
             val circleKey = memberCircleKey(owner, row.circleId, self)
             newFileShareRow(circleKey, fileKey, FilesyncProtocol.DriveAlias, globalTransitId, row.circleId, DrivePermission.combine(row.permissions.values), row.expiresAt)
@@ -856,7 +854,7 @@ class FilesyncSharing(
     }
 
     private suspend fun sharedBy(owner: OdinId, params: FileQueryParams): List<Pair<FilesyncNode, FilesyncHandle>> {
-        val self = requireNotNull(appCredentials.getActiveCredentials()).domain
+        val self = requireNotNull(session.credentials.getActiveCredentials()).domain
         // A circle whose key won't open leaves its files out of the page; why is kept here, asked once per circle.
         val refused = HashMap<Uuid, Exception>()
         val byShare = ExternalFileKey { fileId, globalTransitId, shares, locked ->

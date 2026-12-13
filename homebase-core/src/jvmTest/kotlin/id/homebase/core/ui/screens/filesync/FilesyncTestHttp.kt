@@ -42,14 +42,15 @@ internal suspend fun uploadDescriptor(body: ByteArray, request: HttpRequestData,
 internal fun filesyncSharing(
     http: HttpClient,
     credentials: CredentialsManager,
-    upload: DriveUploadProvider = DriveUploadProvider(http, credentials, NoFiles),
     session: AppSession = AppSession(FilesyncProtocol.App),
+    upload: DriveUploadProvider = DriveUploadProvider(http, session.credentials, NoFiles),
     driveKeys: DriveKeys = ZkKeyStore,
 ) =
+    // As in the app: Drive's own drive on Drive's sign-in, connections and another identity's drive on Chat's.
     FilesyncSharing(
-        http, session, credentials,
+        http, session,
         ConnectionNetworkProvider(http, credentials), CircleShareKeyProvider(http, credentials),
-        PeerDriveQueryProvider(http, credentials), DriveQueryProvider(http, credentials),
+        PeerDriveQueryProvider(http, credentials), DriveQueryProvider(http, session.credentials, driveKeys),
         upload, driveKeys, DriveQueryProvider(http, credentials),
     )
 
