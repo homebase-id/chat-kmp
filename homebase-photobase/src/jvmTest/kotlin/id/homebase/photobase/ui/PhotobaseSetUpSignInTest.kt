@@ -16,6 +16,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -32,16 +33,17 @@ import kotlin.time.Duration.Companion.seconds
 
 // Photos checks its grant on its own sign-in: without one it shows onboarding, asking nothing.
 class PhotobaseSetUpSignInTest {
-    private val granted = """
-        {
-          "caller": { "odinId": "frodo.example.com", "securityLevel": "app" },
-          "permissionContext": { "permissionGroups": [ { "driveGrants": [
-            { "permissionedDrive": { "drive": { "alias": "${PhotobaseProtocol.DriveAlias.toHexString()}", "type": "${PhotobaseProtocol.DriveType.toHexString()}" }, "permission": "readwrite" } }
-          ] } ] }
-        }
+    private val photosGrant = """
+        { "permissionedDrive": { "drive": { "alias": "${PhotobaseProtocol.DriveAlias.toHexString()}", "type": "${PhotobaseProtocol.DriveType.toHexString()}" }, "permission": "readwrite" } }
     """.trimIndent()
-    private val engine = MockEngine { respond(granted, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json")) }
+    private var granted = true
+    private val engine = MockEngine {
+        val grants = if (granted) photosGrant else ""
+        val context = """{ "caller": { "odinId": "frodo.example.com", "securityLevel": "app" }, "permissionContext": { "permissionGroups": [ { "driveGrants": [ $grants ] } ] } }"""
+        respond(context, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+    }
     private val needsSetUp = MutableStateFlow(true)
+    private val signedIn = MutableStateFlow(false)
     private var notInstalled = 0
     private var setUps = 0
     private var withdrawn = 0
@@ -49,16 +51,22 @@ class PhotobaseSetUpSignInTest {
     // Photos' Set up signs it in at once and carries on with the press.
     private val signIn = object : PhotosSignIn {
         override val needsSetUp = this@PhotobaseSetUpSignInTest.needsSetUp
+        override val signedIn = this@PhotobaseSetUpSignInTest.signedIn
         override fun press(action: suspend () -> Unit) {
             if (needsSetUp.value) {
                 setUps++
-                needsSetUp.value = false
+                signIn(true)
             }
             runBlocking { action() }
         }
         override fun withdraw() {
             withdrawn++
         }
+    }
+
+    private fun signIn(signed: Boolean) {
+        signedIn.value = signed
+        needsSetUp.value = !signed
     }
 
     @BeforeTest
@@ -111,13 +119,40 @@ class PhotobaseSetUpSignInTest {
         val viewModel = viewModel()
         viewModel.reaches(PhotobaseSetupStep.Onboarding)
 
-        needsSetUp.value = false
+        signIn(true)
         viewModel.reaches(PhotobaseSetupStep.Installed)
 
-        needsSetUp.value = true
+        signIn(false)
         viewModel.reaches(PhotobaseSetupStep.Onboarding)
         // The check answers as it did before the sign-out.
-        needsSetUp.value = false
+        signIn(true)
         viewModel.reaches(PhotobaseSetupStep.Installed)
+    }
+
+    @Test
+    fun aStoredSignInReadLateIsCheckedOnceItIsRead() = runBlocking<Unit> {
+        needsSetUp.value = false
+        val viewModel = viewModel()
+        delay(300)
+        assertEquals(PhotobaseSetupStep.Checking, viewModel.uiState.value.step)
+        assertEquals(0, engine.requestHistory.size, "nothing to check with yet")
+
+        signedIn.value = true
+        viewModel.reaches(PhotobaseSetupStep.Installed)
+        assertFalse(viewModel.uiState.value.checkFailed)
+    }
+
+    @Test
+    fun aSignOutWhileAwayInTheOwnerConsoleShowsOnboardingNotTheSpinner() = runBlocking<Unit> {
+        granted = false
+        signIn(true)
+        val viewModel = viewModel()
+        viewModel.reaches(PhotobaseSetupStep.Onboarding)
+        viewModel.onAction(PhotobaseSetupUiAction.OpenedOwnerConsole)
+        viewModel.reaches(PhotobaseSetupStep.Finishing)
+
+        signIn(false)
+
+        viewModel.reaches(PhotobaseSetupStep.Onboarding)
     }
 }

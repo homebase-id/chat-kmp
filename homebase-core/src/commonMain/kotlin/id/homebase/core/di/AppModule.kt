@@ -288,7 +288,7 @@ import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptViewModel
 import id.homebase.photobase.backup.BackupDrive
 import id.homebase.photobase.backup.BackupPauseReason
 import id.homebase.api.client.drives.isMissingDriveKey
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import id.homebase.core.moments.services.MomentActionService
@@ -1618,6 +1618,9 @@ val appModule = module {
                 get<PhotoAlbumSource>().forget()
                 get<PhotoAlbumList>(PhoneFoldersQualifier).forget()
                 get<PhotoBackupEntry>().forgetDrive()
+                // The next install asks for the qualities again, and turns backup on with them.
+                get<PhotoBackupController>().takeIf { it.isSupported && !it.settings.value.qualityUnconfirmed }
+                    ?.update { it.copy(qualityUnconfirmed = true) }
                 // Also when a 403 took the drive out of this session, or it would stay in the list every device mounts from.
                 val registry = get<DriveRegistry>()
                 if (registry.loadDrives().any { it.drive.alias == PhotobaseProtocol.DriveAlias }) {
@@ -1906,12 +1909,12 @@ private fun Scope.photoBackupController(): PhotoBackupController {
     }
     val configFile = PhotobaseConfigFile(get())
     val controller = PhotoBackupController(run, settings, BackupPushSchedule(get(), get(), now), configFile, results, platform?.triggers, scope)
-    // Photos' sign-in brings the key, after the foreground run already paused for it.
+    // Each new sign-in of Photos' brings the key, after the foreground run already paused for it; a sign-in again too.
     scope.launch {
-        photos.session.signIn.map { it != null }.distinctUntilChanged().drop(1)
-            .collect { signedIn ->
+        photos.session.signIn.drop(1).filterNotNull()
+            .collect {
                 try {
-                    if (signedIn) withContext(Dispatchers.Main) { controller.onDriveKeyArrived() }
+                    withContext(Dispatchers.Main) { controller.onDriveKeyArrived() }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

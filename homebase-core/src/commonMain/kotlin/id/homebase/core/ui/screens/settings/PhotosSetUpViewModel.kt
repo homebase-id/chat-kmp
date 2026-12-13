@@ -13,6 +13,7 @@ class PhotosSetUpViewModel(session: AppSession, optIn: PrivateDriveOptIn) : View
 
     val signIn = object : PhotosSignIn {
         override val needsSetUp = setUp.needsSetUp
+        override val signedIn = setUp.signedIn
         override fun press(action: suspend () -> Unit) = setUp.press(action)
         override fun withdraw() = setUp.withdraw()
     }

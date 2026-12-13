@@ -61,6 +61,8 @@ sealed interface PhotobaseSetupUiAction {
 /** Photos' own sign-in, as its setup uses it: whether it needs a Set up, running one before [press]'s action, and taking one back. */
 interface PhotosSignIn {
     val needsSetUp: StateFlow<Boolean>
+    /** False also while a locked start hasn't read the stored one yet. */
+    val signedIn: StateFlow<Boolean>
     fun press(action: suspend () -> Unit)
     fun withdraw()
 }
@@ -80,6 +82,7 @@ class PhotobaseSetupViewModel(
     private val signIn: PhotosSignIn? = null,
 ) : ViewModel() {
     private val needsSetUp = signIn?.needsSetUp ?: MutableStateFlow(false)
+    private val signedIn = signIn?.signedIn ?: MutableStateFlow(true)
 
     private val _uiState = MutableStateFlow(PhotobaseSetupUiState())
     val uiState: StateFlow<PhotobaseSetupUiState> = _uiState.asStateFlow()
@@ -95,10 +98,13 @@ class PhotobaseSetupViewModel(
         addCloseable(extendPermissionViewModel)
         viewModelScope.launch {
             // Without a sign-in its grant can't be checked: onboarding shows, and the server is asked nothing.
-            needsSetUp.flatMapLatest { needs ->
+            combine(needsSetUp, signedIn, ::Pair).flatMapLatest { (needs, signedIn) ->
                 if (needs) {
                     onNotInstalled()
-                    _uiState.update { it.copy(installed = false, checkFailed = false) }
+                    _uiState.update { it.copy(installed = false, checkFailed = false, finishing = false, setupInitiated = false) }
+                    emptyFlow()
+                } else if (!signedIn) {
+                    // The stored one is still being read: checking now would only fail.
                     emptyFlow()
                 } else {
                     extendPermissionViewModel.recheckPermissions()
