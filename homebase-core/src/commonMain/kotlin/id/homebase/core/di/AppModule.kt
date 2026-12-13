@@ -287,6 +287,7 @@ import kotlinx.coroutines.withContext
 import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptViewModel
 import id.homebase.photobase.backup.BackupDrive
 import id.homebase.photobase.backup.BackupPauseReason
+import id.homebase.photobase.backup.SignInResume
 import id.homebase.api.client.drives.isMissingDriveKey
 import kotlinx.coroutines.launch
 import id.homebase.core.moments.services.MomentActionService
@@ -1907,22 +1908,21 @@ private fun Scope.photoBackupController(): PhotoBackupController {
     }
     val configFile = PhotobaseConfigFile(get())
     val controller = PhotoBackupController(run, settings, BackupPushSchedule(get(), get(), now), configFile, results, platform?.triggers, scope)
-    // Any sign-in brings the key, a Set up's or one a locked keychain held back; only a run that paused for it waits on it.
-    val signIn = photos.session.signIn
-    // Read before the launch, so a sign-in landing before the collector starts still counts.
-    var before = signIn.value
-    scope.launch {
-        signIn.collect { token ->
-            val arrived = before == null && token != null
-            before = token
-            if (!arrived || controller.status?.value?.pauseReason != BackupPauseReason.NeedsSignIn) return@collect
-            try {
-                withContext(Dispatchers.Main) { controller.onDriveKeyArrived() }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // One failure mustn't end the wake-ups for the rest of the process.
-                Logger.e(e, "PhotoBackup") { "couldn't resume backup after the drive key arrived" }
+    // Any new sign-in brings the key: a Set up's, a sign-in again's, or one a locked keychain held back.
+    controller.status?.let { status ->
+        // Read before the launch, so a sign-in landing before the collector starts still counts.
+        val resume = SignInResume(photos.session.signIn.value)
+        scope.launch {
+            combine(photos.session.signIn, status) { token, now -> resume.resumes(token, now.pauseReason) }.collect { resumes ->
+                if (!resumes) return@collect
+                try {
+                    withContext(Dispatchers.Main) { controller.onDriveKeyArrived() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // One failure mustn't end the wake-ups for the rest of the process.
+                    Logger.e(e, "PhotoBackup") { "couldn't resume backup after the drive key arrived" }
+                }
             }
         }
     }
