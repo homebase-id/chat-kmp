@@ -58,14 +58,10 @@ class EmailViewModel(
     val needsSetUp: StateFlow<Boolean> = emailSession.needsSetUp
 
     private val signIn = SignInAgainAction(privateDriveOptIn, viewModelScope) { failed ->
-        if (failed) {
-            setupAfterSignIn?.cancel()
-            _events.tryEmit(EmailUiEvent.SignInAgainFailed)
-        }
+        if (failed) _events.tryEmit(EmailUiEvent.SignInAgainFailed)
     }
     // Collected by the screen; kept until it does.
     val openSignIn: Flow<String> = signIn.open
-    private var setupAfterSignIn: Job? = null
     // Activation follows a granted check only once the user asked for it.
     private var setupRequested = false
 
@@ -174,11 +170,7 @@ class EmailViewModel(
                 // Also a stored sign-in a locked start couldn't read yet.
                 if (!emailSession.ready()) {
                     // Email's own Set up first; its sign-in carries this setup on.
-                    onAction(EmailUiAction.SignInAgain)
-                    setupAfterSignIn?.cancel()
-                    setupAfterSignIn = viewModelScope.launch {
-                        if (privateDriveOptIn.setUpEnded(emailSession)) onAction(EmailUiAction.SetupClicked)
-                    }
+                    signIn.setUp(EMAIL_MINI_APP, emailSession) { onAction(EmailUiAction.SetupClicked) }
                     return@launch
                 }
                 setupRequested = true
@@ -196,7 +188,7 @@ class EmailViewModel(
             }
 
             EmailUiAction.DismissOnboardingClicked -> viewModelScope.launch {
-                setupAfterSignIn?.cancel()
+                signIn.cancelSetUp()
                 emailPreferences.setIconVisible(false)
                 _events.tryEmit(EmailUiEvent.CloseOnboarding)
             }
@@ -224,7 +216,7 @@ class EmailViewModel(
                 privateDriveOptIn.makePrivateUrl(EmailPrivateDrive, emailPermissionViewModel.callbackUrl())
                     ?.let { _events.tryEmit(EmailUiEvent.OpenOwnerConsole(it)) }
 
-            EmailUiAction.SignInAgain -> signIn.start(setUp = if (needsSetUp.value) listOf(EMAIL_MINI_APP) else emptyList())
+            EmailUiAction.SignInAgain -> if (needsSetUp.value) signIn.setUp(EMAIL_MINI_APP, emailSession) else signIn.start()
         }
     }
 
