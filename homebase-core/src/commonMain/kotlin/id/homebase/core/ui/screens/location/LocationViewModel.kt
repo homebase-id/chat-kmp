@@ -13,8 +13,9 @@ import id.homebase.chat.services.livelocation.LiveLocationReceiveStore
 import id.homebase.chat.services.livelocation.LiveLocationShareService
 import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.config.EMERGENCY_LOCATION_CIRCLE_ID
-import id.homebase.core.config.locationAppRegistration
+import id.homebase.core.config.LOCATION_APP
 import id.homebase.core.config.locationLabeledDrive
+import id.homebase.core.config.miniAppOf
 import id.homebase.core.contactbook.EmergencyContactService
 import id.homebase.core.contactbook.LOCATE_VERIFY_TTL_MS
 import id.homebase.core.contactbook.LocateVerifyStatus
@@ -402,7 +403,7 @@ class LocationViewModel(
                 privateDriveOptIn.signInAgain(
                     open = { _events.tryEmit(LocationUiEvent.OpenSignIn(it)) },
                     failed = { _events.tryEmit(LocationUiEvent.SignInAgainFailed) },
-                    setUp = if (_uiState.value.appNeeds == LocationAppNeeds.SetUp) listOf(locationAppRegistration) else emptyList(),
+                    setUp = if (_uiState.value.appNeeds == LocationAppNeeds.SetUp) listOfNotNull(miniAppOf(LOCATION_APP)) else emptyList(),
                 )
             }
             LocationUiAction.SetupClicked -> viewModelScope.launch {
@@ -599,17 +600,16 @@ class LocationViewModel(
         viewModelScope.launch {
             val identity = credentialsManager.getActiveCredentials()?.domain ?: return@launch
             val needs = appPermissions.needs()
-            val signInNeeded = needs != null
             val grant = appPermissions.check(identity)
             _uiState.update {
                 it.copy(
                     appPermissionPage = (grant as? LocationAppGrant.Missing)?.ownerPage,
                     appNeeds = needs,
-                    appReady = !signInNeeded && grant == LocationAppGrant.Granted,
+                    appReady = needs == null && grant == LocationAppGrant.Granted,
                 )
             }
             // A process that started on a background wake runs its upkeep once Location is open in the foreground.
-            if (signInNeeded) return@launch
+            if (needs != null) return@launch
             // The list the upkeep finds, not the one before it.
             emergencyShares.upkeepIn(viewModelScope).join()
             nameWaitingContacts()

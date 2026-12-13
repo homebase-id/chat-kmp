@@ -12,11 +12,7 @@ import kotlinx.coroutines.CancellationException
 class LocationAppPermissions(apps: AppClients, private val shares: LocationEmergencyShares) {
     private val location = apps.of(LOCATION_APP.slug)
 
-    /**
-     * What the Location app needs on this device: its setup when it has no sign-in (it may be missing on the server too),
-     * a sign-in again when its sign-in is from before its drive was made private and brought no key. Null when nothing,
-     * or when it can't tell.
-     */
+    /** Set up with no sign-in; sign in again when it's from before the drive went private, so brought no key. Null: nothing, or unknown. */
     suspend fun needs(): LocationAppNeeds? = try {
         when {
             !location.session.ready() -> LocationAppNeeds.SetUp

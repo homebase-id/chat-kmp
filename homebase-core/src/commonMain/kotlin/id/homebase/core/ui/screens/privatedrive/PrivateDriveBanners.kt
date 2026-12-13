@@ -21,11 +21,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import id.homebase.core.auth.BrowserLauncher
+import id.homebase.core.config.MiniApp
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.privatedrive.PrivateDriveState
 import id.homebase.core.ui.auth.rememberAuthBrowserLauncher
 import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.resources.MR
+import id.homebase.resources.app_set_up_button
+import id.homebase.resources.drive_sync_app_off_body
+import id.homebase.resources.drive_sync_app_off_title
 import id.homebase.resources.sign_in_again_button
 import id.homebase.resources.sign_in_again_continue
 import id.homebase.resources.sign_in_again_failed
@@ -131,3 +135,16 @@ fun SignInAgainPrompt(
         }
     }
 }
+
+/** An app off on this device, by its name: Set up installs it if it's missing, then signs in. */
+@Composable
+fun AppSetUpPrompt(apps: List<MiniApp>, failed: Boolean, signIn: SignInAgainLauncher, onSetUp: () -> Unit, modifier: Modifier = Modifier) =
+    SignInAgainPrompt(
+        title = stringResource(MR.string.drive_sync_app_off_title, apps.map { stringResource(it.label) }.joinToString(", ")),
+        body = stringResource(MR.string.drive_sync_app_off_body),
+        failed = failed,
+        signIn = signIn,
+        onSignInAgain = onSetUp,
+        modifier = modifier,
+        button = MR.string.app_set_up_button,
+    )

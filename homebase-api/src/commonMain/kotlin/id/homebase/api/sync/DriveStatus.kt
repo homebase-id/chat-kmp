@@ -60,9 +60,9 @@ enum class SyncPrompt { SignInAgain, SetUp, FreeUpSpace }
  * Null when no failure needs the user. While an own drive syncs again, [previous] stays: a retry or a sign-in
  * mustn't hide the prompt before it has worked. Remote drives are left out, as in [computeSyncState].
  */
-fun syncPrompt(statuses: Map<Uuid, DriveStatus>, previous: SyncPrompt? = null, signedOutAppDrives: Set<Uuid> = emptySet()): SyncPrompt? {
+fun syncPrompt(statuses: Map<Uuid, DriveStatus>, previous: SyncPrompt? = null, setUp: Boolean = false): SyncPrompt? {
     // Its setup ends in the sign-in again, which also brings every other token.
-    if (signedOutAppDrives.any { it in statuses }) return SyncPrompt.SetUp
+    if (setUp) return SyncPrompt.SetUp
     val own = statuses.values.filterNot { it.isRemote }
     // An app's own drive failing is its screen's to show, but for a full disk, which is everyone's.
     val reasons = own.mapNotNullTo(HashSet()) { status ->

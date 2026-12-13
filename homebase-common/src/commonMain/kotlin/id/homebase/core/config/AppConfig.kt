@@ -15,8 +15,12 @@ import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.TargetDriveAccessRequest
 import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.photobase.PhotobaseProtocol
+import id.homebase.resources.MR
+import id.homebase.resources.location_label
+import kotlin.time.Duration.Companion.days
 import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
+import org.jetbrains.compose.resources.StringResource
 
 /**
  * A drive the app mounts for sync, paired with a human-readable label.
@@ -565,16 +569,18 @@ val locationAppRegistration = AppRegistrationParams(
     appId = LOCATION_APP.id.toHexString(),
     name = "Homebase - Location",
     appSlug = LOCATION_APP.slug,
-    drives = locationTargetDriveAccessRequest.map { it.copy(attributes = mapOf("temporalReadMaxAgeSeconds" to (7L * 24 * 60 * 60).toString())) },
+    drives = locationTargetDriveAccessRequest.map { it.copy(attributes = mapOf("temporalReadMaxAgeSeconds" to 7.days.inWholeSeconds.toString())) },
     circles = emptyList(),
     permissions = locationAppPermissions,
 )
 
-/** How an app's setup registers it; null for an app with none yet. */
-fun registrationOf(app: HomebaseApp): AppRegistrationParams? = when (app) {
-    LOCATION_APP -> locationAppRegistration
-    else -> null
-}
+/** An app on its own sign-in: how its Set up registers it, and its name where it's off. */
+data class MiniApp(val app: HomebaseApp, val registration: AppRegistrationParams, val label: StringResource)
+
+/** The apps a sign-in brings besides this one, each on its own token: one entry per app. */
+val MINI_APPS = listOf(MiniApp(LOCATION_APP, locationAppRegistration, MR.string.location_label))
+
+fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == app }
 
 /** The Location app's own registration, as against [getLocationPermissionExtensionConfig], which is Chat's grant on its drive. */
 fun getLocationAppPermissionExtensionConfig(): PermissionExtensionConfig = PermissionExtensionConfig(

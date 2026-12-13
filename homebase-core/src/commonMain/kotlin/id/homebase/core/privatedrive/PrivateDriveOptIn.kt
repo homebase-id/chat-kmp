@@ -4,11 +4,11 @@ package id.homebase.core.privatedrive
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.generateUuidString
-import id.homebase.api.youauth.AppRegistrationParams
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.core.config.AppConfig
+import id.homebase.core.config.MiniApp
 import id.homebase.core.config.appPermissions
 import id.homebase.core.config.circleDriveTargetRequest
 import id.homebase.core.config.emailLabeledDrive
@@ -108,16 +108,13 @@ class PrivateDriveOptIn(
         )
     }
 
-    /**
-     * [signInAgainUrl], opened. Nothing happens when signed out. Each of [setUp] goes first: its owner page installs the
-     * app, or says it's installed, and goes on to the next, the sign-in last, which brings every app's token.
-     */
-    suspend fun signInAgain(open: suspend (url: String) -> Unit, failed: suspend () -> Unit, setUp: List<AppRegistrationParams> = emptyList()) {
+    /** [signInAgainUrl], opened; nothing when signed out. Each of [setUp] first installs on its owner page, if missing. */
+    suspend fun signInAgain(open: suspend (url: String) -> Unit, failed: suspend () -> Unit, setUp: List<MiniApp> = emptyList()) {
         val url = try {
             val signIn = signInAgainUrl() ?: return
             val host = signedInIdentity?.domainName ?: return
             // Cancelling an install still signs in: the other apps' tokens come, and this one stays to set up.
-            setUp.foldRight(signIn) { app, next -> app.url(host, returnUrl = next, cancelUrl = next) }
+            setUp.foldRight(signIn) { app, next -> app.registration.url(host, returnUrl = next, cancelUrl = next) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
