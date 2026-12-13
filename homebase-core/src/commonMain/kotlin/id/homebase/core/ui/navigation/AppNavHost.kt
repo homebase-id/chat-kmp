@@ -45,6 +45,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.only
@@ -483,6 +484,7 @@ fun AppNavHost(
     val peerCallStarter = rememberPeerCallStarter()
     val showNavigationRail = isExpandedLayout()
     val compactHeight = isCompactHeight()
+    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val topLevelRoutes = remember(
         momentsIconVisible,
         vaultIconVisible,
@@ -645,8 +647,8 @@ fun AppNavHost(
         val chromeVisible = !ownsWindow && !viewers.open
         val showUpdate = uiState.updateAvailable && chromeVisible
         val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && chromeVisible
-        // Not under an open conversation, where it would push the composer up.
-        val nudgeRoom = !compactHeight && chromeVisible && !isChatComposerOpen
+        // Not under an open conversation or the keyboard, where it would push the screen up.
+        val nudgeRoom = !compactHeight && chromeVisible && !isChatComposerOpen && !keyboardOpen
         Column(
             modifier = Modifier
                 .consumeWindowInsets(PaddingValues(bottom = barPadding))

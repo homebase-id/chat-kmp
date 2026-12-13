@@ -128,9 +128,9 @@ class PendingUpgradeManagerTest {
         manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
 
         manager.later()
-        assertIs<PendingUpgradeState.None>(manager.state.value)
+        assertIs<PendingUpgradeState.PutOff>(manager.state.value)
         manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
-        assertIs<PendingUpgradeState.None>(manager.state.value)
+        assertIs<PendingUpgradeState.PutOff>(manager.state.value)
 
         now = start + 7.days
         manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
