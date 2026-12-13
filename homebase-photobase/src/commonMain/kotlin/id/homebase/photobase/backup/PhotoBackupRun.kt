@@ -636,6 +636,7 @@ class PhotoBackupRun(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!drive.signedIn) throw DriveKeyLost()
                 // Not knowing means not uploading: a failed check can't prove the photo isn't there.
                 Logger.w(tag = TAG, throwable = e) { "dedupe check failed" }
                 val reason = e.message ?: "dedupe check failed"
@@ -759,7 +760,7 @@ class PhotoBackupRun(
             ledger.deferForOtherVideoWork(row)
         } catch (e: Exception) {
             // Every other photo would fail the same way: the run stops, and the photo isn't charged.
-            if (e.isMissingDriveKey()) throw DriveKeyLost()
+            if (e.isMissingDriveKey() || !drive.signedIn) throw DriveKeyLost()
             Logger.w(tag = TAG, throwable = e) { "asset ${row.deviceAssetId} failed in state ${row.state}" }
             val reason = e.message ?: e::class.simpleName.orEmpty()
             // The drive key is read from the server before a photo is locked: its failure says nothing about the photo.
@@ -850,7 +851,7 @@ class PhotoBackupRun(
     }
 }
 
-private class DriveKeyLost : Exception("the Photos drive key is missing")
+private class DriveKeyLost : Exception("the Photos drive key or sign-in is missing")
 
 private fun Exception.isOutage(): Boolean = FailureKind.of(this).clearsUpByItself
 
