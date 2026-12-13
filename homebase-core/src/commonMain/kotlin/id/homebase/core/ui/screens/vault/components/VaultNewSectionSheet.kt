@@ -43,8 +43,9 @@ fun VaultNewSectionSheet(
 
     val title = text.trim()
     val isDuplicate = title.isNotEmpty() && existingSectionNames.any { it.equals(title, ignoreCase = true) }
-    // The sheet stays through its close, and the section list changes only once the server answers.
-    var added by remember { mutableStateOf(false) }
+    // The sheet stays through its close, and the section list changes only once the server answers; a close cut short
+    // (the sheet grabbed back) leaves the form open, where another name can be added.
+    var added by remember(title) { mutableStateOf(false) }
     val isAddEnabled = title.isNotEmpty() && !isDuplicate && !added
 
     AdaptiveSheet(onDismiss = onDismiss, expandFully = true) {
