@@ -2,8 +2,9 @@
 
 package id.homebase.core.privatedrive
 
-import id.homebase.api.generateUuidString
 import co.touchlab.kermit.Logger
+import id.homebase.api.generateUuidString
+import id.homebase.api.youauth.AppRegistrationParams
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
 import id.homebase.api.youauth.ZkKeyStore
@@ -20,11 +21,11 @@ import id.homebase.core.settings.UserPreferences
 import io.ktor.http.formUrlEncode
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
-import kotlinx.coroutines.async
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -107,10 +108,16 @@ class PrivateDriveOptIn(
         )
     }
 
-    /** [signInAgainUrl], opened. Nothing happens when signed out. */
-    suspend fun signInAgain(open: suspend (url: String) -> Unit, failed: suspend () -> Unit) {
+    /**
+     * [signInAgainUrl], opened. Nothing happens when signed out. Each of [setUp] goes first: its owner page installs the
+     * app, or says it's installed, and goes on to the next, the sign-in last, which brings every app's token.
+     */
+    suspend fun signInAgain(open: suspend (url: String) -> Unit, failed: suspend () -> Unit, setUp: List<AppRegistrationParams> = emptyList()) {
         val url = try {
-            signInAgainUrl() ?: return
+            val signIn = signInAgainUrl() ?: return
+            val host = signedInIdentity?.domainName ?: return
+            // Cancelling an install still signs in: the other apps' tokens come, and this one stays to set up.
+            setUp.foldRight(signIn) { app, next -> app.url(host, returnUrl = next, cancelUrl = next) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -13,15 +13,20 @@ class LocationAppPermissions(apps: AppClients, private val shares: LocationEmerg
     private val location = apps.of(LOCATION_APP.slug)
 
     /**
-     * Whether the Location app needs a sign-in on this device: one from before it signed in on its own, or one
-     * from before its drive was made private, which brought no key for it. False when it can't tell.
+     * What the Location app needs on this device: its setup when it has no sign-in (it may be missing on the server too),
+     * a sign-in again when its sign-in is from before its drive was made private and brought no key. Null when nothing,
+     * or when it can't tell.
      */
-    suspend fun needsSignIn(): Boolean = try {
-        !location.session.ready() || shares.waitsForDriveKey()
+    suspend fun needs(): LocationAppNeeds? = try {
+        when {
+            !location.session.ready() -> LocationAppNeeds.SetUp
+            shares.waitsForDriveKey() -> LocationAppNeeds.SignInAgain
+            else -> null
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        false
+        null
     }
 
     /** Whether the Location app has what emergency access needs: granted, missing (with the owner page), or unknown. */
@@ -39,6 +44,8 @@ class LocationAppPermissions(apps: AppClients, private val shares: LocationEmerg
         LocationAppGrant.Unknown
     }
 }
+
+enum class LocationAppNeeds { SetUp, SignInAgain }
 
 sealed interface LocationAppGrant {
     data object Granted : LocationAppGrant

@@ -75,10 +75,10 @@ class SyncPromptTest {
     }
 
     @Test
-    fun anAppWithADriveTurnedOnAndNoSignInAsksTheWholeAppToSignInAgain() {
+    fun anAppWithADriveTurnedOnAndNoSignInAsksForItsSetup() {
         val location = Uuid.random()
         val all = statuses(DriveState.Completed()) + (location to DriveStatus(location, "Location", DriveState.Initialized, ownedByApp = true))
-        assertEquals(SyncPrompt.SignInAgain, syncPrompt(all, signedOutAppDrives = setOf(location)))
+        assertEquals(SyncPrompt.SetUp, syncPrompt(all, signedOutAppDrives = setOf(location)))
         assertNull(syncPrompt(statuses(DriveState.Completed()), signedOutAppDrives = setOf(location)), "its drive isn't turned on")
     }
 }

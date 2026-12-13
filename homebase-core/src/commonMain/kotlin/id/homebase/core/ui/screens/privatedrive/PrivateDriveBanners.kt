@@ -111,13 +111,14 @@ fun SignInAgainPrompt(
     signIn: SignInAgainLauncher,
     onSignInAgain: () -> Unit,
     modifier: Modifier = Modifier,
+    button: StringResource = MR.string.sign_in_again_button,
 ) {
     Column(modifier) {
         PromptBanner(
             icon = Icons.Outlined.Lock,
             title = title,
             body = body,
-            action = stringResource(if (signIn.blockedUrl != null) MR.string.sign_in_again_continue else MR.string.sign_in_again_button),
+            action = stringResource(if (signIn.blockedUrl != null) MR.string.sign_in_again_continue else button),
             onAction = { signIn.blockedUrl?.let(signIn::open) ?: onSignInAgain() },
         )
         if (failed) {

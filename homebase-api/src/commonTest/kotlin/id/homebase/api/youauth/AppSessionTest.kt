@@ -1,15 +1,15 @@
 package id.homebase.api.youauth
 
 import id.homebase.api.client.UnauthorizedException
-import kotlin.uuid.Uuid
 import id.homebase.api.common.OdinId
-import kotlinx.coroutines.test.runTest
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.test.runTest
 
 class AppSessionTest {
     private val frodo = OdinId("frodo.dotyou.cloud")
