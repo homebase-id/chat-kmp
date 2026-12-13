@@ -44,4 +44,4 @@ actual object BrowserLauncher {
 }
 
 // Set up nests the sign-in's URL in an owner page's, which encodes its redirect a second time.
-internal fun callbackPort(url: String): Int? = Regex("localhost(?::|%(?:25)*3A)(\\d+)").find(url)?.groupValues?.get(1)?.toIntOrNull()
+internal fun callbackPort(url: String): Int? = Regex("localhost%(?:25)*3A(\\d+)").find(url)?.groupValues?.get(1)?.toIntOrNull()
