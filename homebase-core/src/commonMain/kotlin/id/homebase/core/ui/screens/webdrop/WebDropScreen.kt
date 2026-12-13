@@ -41,6 +41,9 @@ import androidx.compose.ui.Modifier
 import id.homebase.core.clipboard.rememberCopyToClipboard
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.core.config.WEBDROP_MINI_APP
+import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
+import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.ui.screens.webdrop.components.WebDropComposeSheet
 import id.homebase.core.ui.screens.webdrop.components.WebDropRowCard
 import id.homebase.core.util.getUriHandler
@@ -66,6 +69,10 @@ fun WebDropScreen(
     val uriHandler = getUriHandler()
     val scope = rememberCoroutineScope()
     val copiedMessage = stringResource(MR.string.copied_to_clipboard)
+    val signIn = rememberSignInAgainLauncher(viewModel.setUp)
+    val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
+    val setUpFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
+    val signedIn by viewModel.setUp.signedIn.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -106,11 +113,14 @@ fun WebDropScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { viewModel.onAction(WebDropUiAction.OpenCompose) }) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = stringResource(MR.string.webdrop_new_drop),
-                )
+            // A drop needs WebDrop's own sign-in to go out.
+            if (signedIn) {
+                FloatingActionButton(onClick = { viewModel.onAction(WebDropUiAction.OpenCompose) }) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = stringResource(MR.string.webdrop_new_drop),
+                    )
+                }
             }
         },
     ) { innerPadding ->
@@ -119,56 +129,61 @@ fun WebDropScreen(
             uiState.drops.isEmpty() -> WebDropBody.Empty
             else -> WebDropBody.Drops
         }
-        Crossfade(
-            targetState = body,
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-            animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-        ) { shown ->
-            when (shown) {
-                WebDropBody.Loading -> Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) { CircularProgressIndicator() }
+        Column(Modifier.fillMaxSize().padding(innerPadding)) {
+            if (needsSetUp) {
+                AppSetUpPrompt(listOf(WEBDROP_MINI_APP), setUpFailed, signIn, onSetUp = { viewModel.onAction(WebDropUiAction.SignInAgain) })
+            }
+            Crossfade(
+                targetState = body,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+            ) { shown ->
+                when (shown) {
+                    WebDropBody.Loading -> Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) { CircularProgressIndicator() }
 
-                WebDropBody.Empty -> Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Redeem,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(64.dp).height(64.dp),
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = stringResource(MR.string.webdrop_empty_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(MR.string.webdrop_empty_body),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                WebDropBody.Drops -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(uiState.drops, key = { it.receiptFileId.toString() }) { row ->
-                        WebDropRowCard(
-                            row = row,
-                            onCopyLink = { viewModel.onAction(WebDropUiAction.CopyLinkClicked(row.receipt.url)) },
-                            onRevoke = { viewModel.onAction(WebDropUiAction.RevokeClicked(row.dropId)) },
-                            onClear = { viewModel.onAction(WebDropUiAction.ClearClicked(row.receiptFileId)) },
-                            modifier = Modifier.animateItem(),
+                    WebDropBody.Empty -> Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Redeem,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(64.dp).height(64.dp),
                         )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = stringResource(MR.string.webdrop_empty_title),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(MR.string.webdrop_empty_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    WebDropBody.Drops -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(uiState.drops, key = { it.receiptFileId.toString() }) { row ->
+                            WebDropRowCard(
+                                row = row,
+                                onCopyLink = { viewModel.onAction(WebDropUiAction.CopyLinkClicked(row.receipt.url)) },
+                                onRevoke = { viewModel.onAction(WebDropUiAction.RevokeClicked(row.dropId)) }.takeIf { signedIn },
+                                onClear = { viewModel.onAction(WebDropUiAction.ClearClicked(row.receiptFileId)) }.takeIf { signedIn },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
                     }
                 }
             }
@@ -179,6 +194,10 @@ fun WebDropScreen(
         WebDropComposeSheet(
             uiState = uiState,
             onAction = viewModel::onAction,
+            needsSetUp = needsSetUp,
+            signedIn = signedIn,
+            setUpFailed = setUpFailed,
+            signIn = signIn,
         )
     }
 

@@ -18,6 +18,7 @@ import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.resources.MR
 import id.homebase.resources.location_label
 import id.homebase.resources.email_label
+import id.homebase.resources.webdrop_label
 import id.homebase.resources.vault_label
 import kotlin.time.Duration.Companion.days
 import kotlin.uuid.Uuid
@@ -536,6 +537,7 @@ val VAULT_APP = HomebaseApp("vault", Uuid.parse("6d38d41a-99f5-4f45-a591-9862d83
 
 /** Built in on the server: odin-core LocationApp. */
 val LOCATION_APP = HomebaseApp("location", Uuid.parse("177d78f6-4084-45f3-b6d1-1f4735936fac"), listOf(locationLabeledDrive.drive))
+val WEBDROP_APP = HomebaseApp("webdrop", Uuid.parse("17bbd664-eed2-44d9-a66c-ddd310762b32"), listOf(webDropLabeledDrive.drive))
 
 // Location-specific permission config — drive-only, no extra app permissions.
 // Mirrors the Vault/Moments optional-drive permission shape.
@@ -555,6 +557,21 @@ val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
 
 // Transit read: emergency reads, its circle key copies, and contacts' drive keys; older identities grant it once.
 val locationAppPermissions = listOf(AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf)
+
+val webDropTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
+    TargetDriveAccessRequest(
+        alias = webDropLabeledDrive.drive.alias.toString(),
+        type = webDropLabeledDrive.drive.type.toString(),
+        name = webDropLabeledDrive.label,
+        description = "Drive for files you share as self-destructing WebDrop links",
+        permissions = listOf(DrivePermission.Read, DrivePermission.Write),
+        driveSlug = WEBDROP_DRIVE_SLUG,
+        driveTypeSlug = WEBDROP_DRIVE_TYPE_SLUG,
+        allowAnonymousRead = true,
+        // Anyone reads a drop by the id its link carries; nobody but the owner lists them.
+        blockEnumeration = true,
+    )
+)
 
 /** Email as its Set up registers it, after odin-core's EmailApp. */
 val emailAppRegistration = AppRegistrationParams(
@@ -614,6 +631,38 @@ val locationAppRegistration = AppRegistrationParams(
     permissions = locationAppPermissions,
 )
 
+/** WebDrop as its Set up registers it, after odin-core's WebDropApp: its permission keys mirror Chat's. */
+val webDropAppRegistration = AppRegistrationParams(
+    appId = WEBDROP_APP.id.toHexString(),
+    name = "Homebase - Webdrop",
+    appSlug = WEBDROP_APP.slug,
+    drives = webDropTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE) },
+    circles = listOf(
+        AppCircleDeclaration(
+            id = Uuid.parse("a510f814-c605-4a5c-8bdd-cc0fbd2f627a"),
+            slug = "webdrop",
+            name = "Webdrop",
+            description = "Members can drop files to you",
+            emoji = "📥",
+            drives = webDropTargetDriveAccessRequest.map {
+                it.copy(permissions = listOf(DrivePermission.Write, DrivePermission.React), grantOnly = true)
+            },
+        ),
+    ),
+    // odin-core's WebDropApp's keys (its ManageContacts is left out: nothing here has it or uses it). Not Chat's list,
+    // which changes for Chat's own reasons.
+    permissions = listOf(
+        AppPermissionType.ReadConnections,
+        AppPermissionType.ReadConnectionRequests,
+        AppPermissionType.ReadCircleMembers,
+        AppPermissionType.SendDataToOtherIdentitiesOnMyBehalf,
+        AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf,
+        AppPermissionType.SendPushNotifications,
+        AppPermissionType.SendIntroductions,
+        AppPermissionType.ManageProfile,
+    ),
+)
+
 data class MiniApp(val app: HomebaseApp, val registration: AppRegistrationParams, val label: StringResource)
 
 // The app's own registration, checked on its own sign-in: Chat has no part in an app's drive.
@@ -633,9 +682,10 @@ fun MiniApp.permissionExtensionConfig(
 val LOCATION_MINI_APP = MiniApp(LOCATION_APP, locationAppRegistration, MR.string.location_label)
 val VAULT_MINI_APP = MiniApp(VAULT_APP, vaultAppRegistration, MR.string.vault_label)
 val EMAIL_MINI_APP = MiniApp(EMAIL_APP, emailAppRegistration, MR.string.email_label)
+val WEBDROP_MINI_APP = MiniApp(WEBDROP_APP, webDropAppRegistration, MR.string.webdrop_label)
 
 // Drive's Filesync sign-in is apart: its own session, and no Set up yet.
-val MINI_APPS = listOf(LOCATION_MINI_APP, VAULT_MINI_APP, EMAIL_MINI_APP)
+val MINI_APPS = listOf(LOCATION_MINI_APP, VAULT_MINI_APP, EMAIL_MINI_APP, WEBDROP_MINI_APP)
 
 fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == app }
 
@@ -648,19 +698,6 @@ fun getLocationAppPermissionExtensionConfig(): PermissionExtensionConfig = Permi
     permissions = locationAppPermissions,
     returnUrl = ::returnUrl,
     requester = "location-app",
-)
-
-val webDropTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
-    TargetDriveAccessRequest(
-        alias = webDropLabeledDrive.drive.alias.toString(),
-        type = webDropLabeledDrive.drive.type.toString(),
-        name = webDropLabeledDrive.label,
-        description = "Drive for files you share as self-destructing WebDrop links",
-        permissions = listOf(DrivePermission.Read, DrivePermission.Write),
-        driveSlug = WEBDROP_DRIVE_SLUG,
-        driveTypeSlug = WEBDROP_DRIVE_TYPE_SLUG,
-        allowAnonymousRead = true,
-    )
 )
 
 // Must match the desktop's own registration exactly (filesync app.rs, permission_request).
@@ -771,16 +808,8 @@ fun getPhotobasePermissionExtensionConfig(isInstalled: suspend () -> Boolean): P
     )
 }
 
-fun getWebDropPermissionExtensionConfig(): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
-        drives = webDropTargetDriveAccessRequest,
-        permissions = emptyList(),
-        returnUrl = ::returnUrl,
-        requester = "webdrop",
-    )
-}
+fun getWebDropPermissionExtensionConfig(): PermissionExtensionConfig =
+    WEBDROP_MINI_APP.permissionExtensionConfig(requester = "webdrop")
 
 fun getLocationPermissionExtensionConfig(): PermissionExtensionConfig =
     // Location's drive request, not a grant: the owner page may make a missing drive.

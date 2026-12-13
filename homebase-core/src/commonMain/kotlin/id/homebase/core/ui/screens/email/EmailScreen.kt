@@ -44,7 +44,6 @@ import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.util.getUriHandler
 import id.homebase.resources.MR
 import id.homebase.resources.email_checking
-import id.homebase.resources.email_home_subtitle
 import id.homebase.resources.email_label
 import id.homebase.resources.email_make_private
 import id.homebase.resources.email_no_server_retry
@@ -90,8 +89,7 @@ fun EmailScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
     val uriHandler = getUriHandler()
-    val signIn = rememberSignInAgainLauncher()
-    LaunchedEffect(viewModel, signIn) { viewModel.setUp.openSignIn.collect(signIn::open) }
+    val signIn = rememberSignInAgainLauncher(viewModel.setUp)
     val scope = rememberCoroutineScope()
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->

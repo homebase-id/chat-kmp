@@ -2944,6 +2944,7 @@
     <string name="webdrop_revoke_cancel">Cancel</string>
     <string name="webdrop_files_and_age">%1$s &#183; %2$s</string>
     <string name="webdrop_error_create">Couldn't create the drop link</string>
+    <string name="webdrop_error_needs_set_up">WebDrop isn't set up on this device yet. Set it up, then create the drop.</string>
     <string name="webdrop_error_source_unreadable">Couldn't read %1$s — please pick it again</string>
     <string name="webdrop_error_too_many">A drop can hold at most %1$d files</string>
     <string name="webdrop_add_files_hint">Any file type, up to %1$d files. Encrypted on this device before it leaves.</string>
