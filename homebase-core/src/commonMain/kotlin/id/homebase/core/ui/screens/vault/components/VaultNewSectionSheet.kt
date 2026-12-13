@@ -41,13 +41,16 @@ fun VaultNewSectionSheet(
 
     val title = text.trim()
     val isDuplicate = title.isNotEmpty() && existingSectionNames.any { it.equals(title, ignoreCase = true) }
-    val isAddEnabled = title.isNotEmpty() && !isDuplicate
+    // The sheet stays through its close, and the section list changes only once the server answers.
+    var added by remember { mutableStateOf(false) }
+    val isAddEnabled = title.isNotEmpty() && !isDuplicate && !added
 
     AdaptiveSheet(onDismiss = onDismiss, expandFully = true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .imePadding()
+                // Only the sheet: a centred dialog padded by the keyboard's height would grow a blank band.
+                .then(if (isDialog) Modifier else Modifier.imePadding())
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 16.dp),
         ) {
@@ -79,6 +82,7 @@ fun VaultNewSectionSheet(
             Button(
                 // Added before the sheet closes: a back press during its close would drop a pending add.
                 onClick = {
+                    added = true
                     onAdd(title)
                     dismiss()
                 },
