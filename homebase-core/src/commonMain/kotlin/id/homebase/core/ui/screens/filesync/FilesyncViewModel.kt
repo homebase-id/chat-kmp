@@ -181,6 +181,8 @@ class FilesyncViewModel(
             combine(setUp.needsSetUp, setUp.signedIn, ::Pair).flatMapLatest { (needs, signedIn) ->
                 when {
                     needs -> {
+                        extendPermissionViewModel.forgetVerdict()
+                        setupPaused = false
                         _uiState.update { it.copy(installed = false, checkFailed = false, setupInitiated = false) }
                         emptyFlow()
                     }
