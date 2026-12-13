@@ -2919,11 +2919,12 @@ private fun entryShowsViewOnceViewer(entry: NavBackStackEntry): Boolean {
 @Composable
 private fun DriveSignedIn(onNeedsSetUp: () -> Unit, content: @Composable () -> Unit) {
     val session = koinInject<AppClients>().of(FilesyncProtocol.App.slug).session
-    val needsSetUp by session.needsSetUp.collectAsStateWithLifecycle()
     val signIn by session.signIn.collectAsStateWithLifecycle()
-    if (needsSetUp) LaunchedEffect(Unit) { onNeedsSetUp() }
-    // A stored one that still won't read (keychain locked) is Drive's screen's to set up, as AppSetUp does.
-    LaunchedEffect(session) { if (!session.needsSetUp.value && !session.ready()) onNeedsSetUp() }
+    // Once only: a stored one that still won't read (keychain locked) is Drive's screen's to set up too, as AppSetUp does.
+    LaunchedEffect(session) {
+        if (session.ready()) session.needsSetUp.first { it }
+        onNeedsSetUp()
+    }
     if (signIn != null) content()
 }
 
