@@ -2922,6 +2922,8 @@ private fun DriveSignedIn(onNeedsSetUp: () -> Unit, content: @Composable () -> U
     val needsSetUp by session.needsSetUp.collectAsStateWithLifecycle()
     val signIn by session.signIn.collectAsStateWithLifecycle()
     if (needsSetUp) LaunchedEffect(Unit) { onNeedsSetUp() }
+    // A stored one that still won't read (keychain locked) is Drive's screen's to set up, as AppSetUp does.
+    LaunchedEffect(session) { if (!session.needsSetUp.value && !session.ready()) onNeedsSetUp() }
     if (signIn != null) content()
 }
 

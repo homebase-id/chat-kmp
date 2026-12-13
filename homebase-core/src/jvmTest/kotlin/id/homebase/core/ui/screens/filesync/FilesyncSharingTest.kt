@@ -286,7 +286,7 @@ class FilesyncSharingTest {
                 if (markerConflicts.getAndDecrement() > 0) return@MockEngine respond("""{"title":"changed","errorCode":"versionTagMismatch"}""", io.ktor.http.HttpStatusCode.BadRequest, json)
                 else """{"fileId":"${path.substringAfterLast('/')}","driveId":"${FilesyncProtocol.DriveAlias}","newVersionTag":"${Uuid.random()}"}"""
             path.endsWith("/drives/${FilesyncProtocol.DriveAlias}/files/soft-delete-batch") ->
-                """{"results":[{"fileId":"${decrypted(call, appSecret).jsonObject["files"]!!.jsonArray.single().jsonObject["fileId"]!!.jsonPrimitive.content}"}]}"""
+                """{"results":[{"fileId":"${decrypted(call, filesyncSecret).jsonObject["files"]!!.jsonArray.single().jsonObject["fileId"]!!.jsonPrimitive.content}"}]}"""
             else -> error("unexpected ${request.method} $path")
         }
         respond(body, headers = json)
@@ -295,9 +295,9 @@ class FilesyncSharingTest {
     private val json = headersOf(HttpHeaders.ContentType, "application/json")
     private val appCredentials = CredentialsManager()
     private val http = HttpClient(engine)
-    private val upload = DriveUploadProvider(http, appCredentials, NoFiles)
 
     private val filesyncSession = AppSession(FilesyncProtocol.App)
+    private val upload = DriveUploadProvider(http, filesyncSession.credentials, NoFiles)
     // Drive's own keys: Chat's store doesn't hold the Filesync drive's.
     private var writeOnlyKey: ByteArray? = null
     private val driveKeys = object : DriveKeys {
@@ -306,7 +306,7 @@ class FilesyncSharingTest {
         override suspend fun sealedOpeningKey(alias: Uuid): ByteArray? = writeOnlyKey.takeIf { alias == FilesyncProtocol.DriveAlias }
         override suspend fun isZeroKnowledgeDrive(alias: Uuid) = false
     }
-    private val sharing = filesyncSharing(http, appCredentials, upload, session = filesyncSession, driveKeys = driveKeys)
+    private val sharing = filesyncSharing(http, appCredentials, filesyncSession, upload, driveKeys)
 
     @BeforeTest
     fun signIn() = runBlocking {
@@ -865,7 +865,7 @@ class FilesyncSharingTest {
                 driveId = FilesyncProtocol.DriveAlias,
                 fileState = FileState.Active,
                 fileSystemType = FileSystemType.Standard,
-                sharedSecretEncryptedKeyHeader = runBlocking { EncryptedKeyHeader.encryptKeyHeaderAes(key, ByteArray(16) { 9 }, SecureByteArray(appSecret)) },
+                sharedSecretEncryptedKeyHeader = runBlocking { EncryptedKeyHeader.encryptKeyHeaderAes(key, ByteArray(16) { 9 }, SecureByteArray(filesyncSecret)) },
                 fileMetadata = FileMetadata(
                     isEncrypted = true,
                     senderOdinId = sender,
@@ -915,7 +915,7 @@ class FilesyncSharingTest {
 
         sharing.setSync(sam, true)
 
-        val asked = decrypted(calls.single { it.path.endsWith("/query-batch") }, appSecret).jsonObject["queryParams"]!!.jsonObject
+        val asked = decrypted(calls.single { it.path.endsWith("/query-batch") }, filesyncSecret).jsonObject["queryParams"]!!.jsonObject
         assertEquals(listOf(id.toString()), asked["clientUniqueIdAtLeastOne"]!!.jsonArray.map { it.jsonPrimitive.content })
         assertTrue(calls.none { it.path.endsWith("/files") || it.path.endsWith("soft-delete-batch") })
         val update = calls.single { it.request.method == HttpMethod.Patch }
@@ -955,7 +955,7 @@ class FilesyncSharingTest {
         sharedPages += """{"searchResults":[${marker("sam.test", sam, fileId = foreign, versionTag = foreignVersion, uniqueId = id)}],"hasMoreRows":false}"""
         sharing.setSync(sam, true)
 
-        val deleted = decrypted(calls.single { it.path.endsWith("soft-delete-batch") }, appSecret).jsonObject["files"]!!.jsonArray.single().jsonObject
+        val deleted = decrypted(calls.single { it.path.endsWith("soft-delete-batch") }, filesyncSecret).jsonObject["files"]!!.jsonArray.single().jsonObject
         assertEquals(foreign.toString(), deleted["fileId"]!!.jsonPrimitive.content)
         assertEquals(foreignVersion.toString(), deleted["versionTag"]!!.jsonPrimitive.content)
         assertTrue(calls.none { it.request.method == HttpMethod.Patch }, "an update would keep Sam as its sender")
@@ -1011,9 +1011,9 @@ class FilesyncSharingTest {
 
     // The fileMetadata a marker write sent and its content, opened with the key it was sent under ([key]: the marker's own).
     private suspend fun sentMarker(write: Call, key: KeyHeader? = null): Pair<JsonObject, JsonElement> {
-        val descriptor = uploadDescriptor(write.body, write.request, appSecret)
+        val descriptor = uploadDescriptor(write.body, write.request, filesyncSecret)
         val sentKey = OdinSystemSerializer.json.decodeFromJsonElement(EncryptedKeyHeader.serializer(), descriptor["encryptedKeyHeader"]!!)
-            .decryptAesToKeyHeader(SecureByteArray(appSecret))
+            .decryptAesToKeyHeader(SecureByteArray(filesyncSecret))
         if (key != null) assertTrue(sentKey.aesKey.toByteArray().contentEquals(key.aesKey.toByteArray()), "the marker keeps its key")
         val metadata = descriptor["fileMetadata"]!!.jsonObject
         val content = sentKey.decrypt(Base64.decode(metadata["appData"]!!.jsonObject["content"]!!.jsonPrimitive.content)).decodeToString()
@@ -1027,8 +1027,8 @@ class FilesyncSharingTest {
 
         val kept = calls.single { it.path.endsWith("/files") }
         assertEquals("/api/v2/drives/${FilesyncProtocol.DriveAlias}/files", kept.path)
-        assertTrue(!kept.asFilesync)
-        val descriptor = uploadDescriptor(kept.body, kept.request, appSecret)
+        assertTrue(kept.asFilesync, "on Drive's own sign-in")
+        val descriptor = uploadDescriptor(kept.body, kept.request, filesyncSecret)
         val appData = descriptor["fileMetadata"]!!.jsonObject["appData"]!!.jsonObject
         assertEquals(FilesyncSharing.markerId(sam, frodo).toString(), appData["uniqueId"]!!.jsonPrimitive.content)
         assertEquals(FilesyncProtocol.MarkerFileType, appData["fileType"]!!.jsonPrimitive.int)
@@ -1117,7 +1117,7 @@ class FilesyncSharingTest {
 
         sharing.sharers()
 
-        val options = decrypted(calls.single { it.path.endsWith("/query-batch") }, appSecret).jsonObject["resultOptionsRequest"]!!.jsonObject
+        val options = decrypted(calls.single { it.path.endsWith("/query-batch") }, filesyncSecret).jsonObject["resultOptionsRequest"]!!.jsonObject
         assertEquals("newestFirst", options["ordering"]!!.jsonPrimitive.content)
         assertEquals("createdDate", options["sorting"]!!.jsonPrimitive.content)
     }
