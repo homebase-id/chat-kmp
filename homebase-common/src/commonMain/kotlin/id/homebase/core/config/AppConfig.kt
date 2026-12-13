@@ -5,7 +5,6 @@ import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.Md5
 import id.homebase.api.youauth.AppCircleDeclaration
-import id.homebase.api.youauth.AppInstall
 import id.homebase.api.youauth.AppPermissionType
 import id.homebase.api.youauth.AppRegistrationParams
 import id.homebase.api.youauth.DrivePermission
@@ -710,7 +709,6 @@ private val filesyncDrive = TargetDriveAccessRequest(
     driveTypeSlug = FilesyncProtocol.DriveTypeSlug,
     sharingModel = DriveSharingModel.SelectiveShare,
 )
-
 
 /** What sharing needs from Drive's own grant: the connections it picks people from. */
 val filesyncSharingPermissions = listOf(AppPermissionType.ReadConnections)

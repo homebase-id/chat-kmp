@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.youauth.AppSession
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
@@ -296,16 +297,17 @@ class FilesyncSharingTest {
     private val http = HttpClient(engine)
     private val upload = DriveUploadProvider(http, appCredentials, NoFiles)
 
-    private val sharing = filesyncSharing(http, appCredentials, upload)
+    private val filesyncSession = AppSession(FilesyncProtocol.App)
+    private val sharing = filesyncSharing(http, appCredentials, upload, session = filesyncSession)
 
     @BeforeTest
     fun signIn() = runBlocking {
         appCredentials.setActiveCredentials(ApiCredentials.create(frodo, "app-token", SecureByteArray(appSecret)))
-        FilesyncSession.session.show(AppSignIns(frodo, mapOf("filesync" to AppSignIn("filesync-token", Base64.encode(filesyncSecret), Base64.encode(filesyncAppKey)))))
+        filesyncSession.show(AppSignIns(frodo, mapOf("filesync" to AppSignIn("filesync-token", Base64.encode(filesyncSecret), Base64.encode(filesyncAppKey)))))
     }
 
     @AfterTest
-    fun signOut() = runBlocking { FilesyncSession.session.show(null) }
+    fun signOut() = runBlocking { filesyncSession.show(null) }
 
     @Test
     fun sharingAFileGivesSamACircleOfHisOwnWhoseKeyHeAloneCanOpenAndWritesNothingOnHisDrive() = runTest {
@@ -787,11 +789,11 @@ class FilesyncSharingTest {
     @Test
     fun aRefusalOfTheAppsOwnTokenLeavesFilesyncSignedIn() = runTest {
         assertEquals(false, sharing.signOutIfRefused(UnauthorizedException()))
-        assertTrue(FilesyncSession.session.signedIn)
+        assertTrue(filesyncSession.signedIn)
 
         filesyncRefused = true
         assertEquals(true, sharing.signOutIfRefused(UnauthorizedException()))
-        assertEquals(false, FilesyncSession.session.signedIn)
+        assertEquals(false, filesyncSession.signedIn)
     }
 
     @Test
@@ -1097,7 +1099,7 @@ class FilesyncSharingTest {
         sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null)
 
         // The sign-out's own step signs Filesync out; its end forgets the keys that sign-in unlocked.
-        FilesyncSession.session.show(null)
+        filesyncSession.show(null)
         events.emit(BackendEvent.SessionEnded)
         advanceUntilIdle()
         signIn()

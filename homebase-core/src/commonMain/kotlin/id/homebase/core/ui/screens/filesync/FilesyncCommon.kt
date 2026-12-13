@@ -257,7 +257,6 @@ internal fun FilesyncEventsEffect(
     onOpenWebDrop: () -> Unit = {},
     onSendToChat: (path: String, name: String) -> Unit = { _, _ -> },
     onUndoRemove: (Set<Uuid>) -> Unit = {},
-    onOpenSignIn: (String) -> Unit = {},
     onOpenSharingPage: (FilesyncSharingPage) -> Unit = {},
     onPreviewGone: (String) -> Unit,
 ) {
@@ -314,7 +313,6 @@ internal fun FilesyncEventsEffect(
                 )
                 FilesyncUiEvent.OpenWebDrop -> onOpenWebDrop()
                 is FilesyncUiEvent.SendToChat -> onSendToChat(event.path, event.name)
-                is FilesyncUiEvent.OpenSignIn -> onOpenSignIn(event.url)
                 is FilesyncUiEvent.OpenOwnerConsole -> fileSystemHandler.openUrl(event.url)
                 is FilesyncUiEvent.OpenSharingPage -> onOpenSharingPage(event.page)
                 is FilesyncUiEvent.Error -> showError(event)

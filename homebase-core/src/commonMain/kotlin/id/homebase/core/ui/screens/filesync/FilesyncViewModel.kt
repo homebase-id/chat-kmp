@@ -1,8 +1,5 @@
 package id.homebase.core.ui.screens.filesync
 
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flatMapLatest
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.core.config.FILESYNC_MINI_APP
 import id.homebase.api.youauth.AppSession
@@ -17,6 +14,8 @@ import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.conversationlist.checkFailedOnOwnSignIn
+import id.homebase.chat.conversationlist.installedOnOwnSignIn
 import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.privatedrive.FilesyncPrivateDrive
 import id.homebase.core.privatedrive.PrivateDriveOptIn
@@ -35,7 +34,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
@@ -60,7 +58,7 @@ private val FOLDER_REFRESH_DEBOUNCE = 500.milliseconds
 // Long enough for an outbox sending a batch to finish it, short enough to read as the answer.
 private val PEER_RESULTS_QUIET = 2.seconds
 
-@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+@OptIn(FlowPreview::class)
 class FilesyncViewModel(
     private val repository: FilesyncRepository,
     private val uploadQueue: FilesyncUploadQueue,
@@ -178,24 +176,15 @@ class FilesyncViewModel(
 
         viewModelScope.launch {
             // Without Drive's own sign-in its grant can't be checked: onboarding shows, and the server is asked nothing.
-            combine(setUp.needsSetUp, setUp.signedIn, ::Pair).flatMapLatest { (needs, signedIn) ->
-                when {
-                    needs -> {
-                        extendPermissionViewModel.forgetVerdict()
-                        setupPaused = false
-                        _uiState.update { it.copy(installed = false, checkFailed = false, setupInitiated = false) }
-                        emptyFlow()
-                    }
-                    // The stored one is still being read: checking now would only fail.
-                    !signedIn -> emptyFlow()
-                    else -> {
-                        extendPermissionViewModel.recheckPermissions()
-                        combine(extendPermissionViewModel.permissionsChecked, extendPermissionViewModel.permissionsGranted) { checked, granted ->
-                            if (granted) true else if (checked) false else null
-                        }
-                    }
-                }
-            }
+            extendPermissionViewModel.installedOnOwnSignIn(
+                setUp.needsSetUp,
+                setUp.signedIn,
+                onNeedsSetUp = {
+                    setupPaused = false
+                    _uiState.update { it.copy(installed = false, checkFailed = false, setupInitiated = false) }
+                },
+                onUnsigned = { _uiState.update { it.copy(installed = null) } },
+            )
                 .collect { installed ->
                     val was = _uiState.value.installed
                     _uiState.update { it.copy(installed = installed) }
@@ -252,10 +241,15 @@ class FilesyncViewModel(
         }
 
         viewModelScope.launch {
-            extendPermissionViewModel.checkFailed.filter { !setUp.needsSetUp.value }.collect { failed -> _uiState.update { it.copy(checkFailed = failed) } }
+            extendPermissionViewModel.checkFailedOnOwnSignIn(setUp.needsSetUp, setUp.signedIn).collect { failed -> _uiState.update { it.copy(checkFailed = failed) } }
         }
 
         viewModelScope.launch { extendPermissionViewModel.cancelled.collect { setUp.withdraw() } }
+        // Onboarding shows a failure itself; the drive's own sign-in again, a snackbar.
+        viewModelScope.launch {
+            setUp.failures.filter { _uiState.value.installed == true && !setUp.needsSetUp.value }
+                .collect { _events.send(FilesyncUiEvent.Error(FilesyncError.SignInAgainFailed)) }
+        }
 
         viewModelScope.launch {
             // Cancelled in the owner console while away: coming back must not ask again.
@@ -274,7 +268,7 @@ class FilesyncViewModel(
 
     fun onAction(action: FilesyncUiAction) {
         when (action) {
-            // Drive's Set up first when it has no sign-in, whose sign-in presses again.
+            // With no sign-in, the Set up signs Drive in first and presses again once it lands.
             FilesyncUiAction.SetupClicked -> setUp.press {
                 _uiState.update { it.copy(setupInitiated = true) }
                 extendPermissionViewModel.recheckPermissions()

@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.youauth.AppSession
+import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.connections.CircleShareKeyProvider
 import id.homebase.api.client.connections.ConnectionNetworkProvider
@@ -35,9 +37,14 @@ internal suspend fun uploadDescriptor(body: ByteArray, request: HttpRequestData,
     return Json.parseToJsonElement(AesCbc.decrypt(parts.getValue("metadata"), secret, transferIv).decodeToString()).jsonObject
 }
 
-internal fun filesyncSharing(http: HttpClient, credentials: CredentialsManager, upload: DriveUploadProvider = DriveUploadProvider(http, credentials, NoFiles)) =
+internal fun filesyncSharing(
+    http: HttpClient,
+    credentials: CredentialsManager,
+    upload: DriveUploadProvider = DriveUploadProvider(http, credentials, NoFiles),
+    session: AppSession = AppSession(FilesyncProtocol.App),
+) =
     FilesyncSharing(
-        http, credentials,
+        http, session, credentials,
         ConnectionNetworkProvider(http, credentials), CircleShareKeyProvider(http, credentials),
         PeerDriveQueryProvider(http, credentials), DriveQueryProvider(http, credentials),
         upload,

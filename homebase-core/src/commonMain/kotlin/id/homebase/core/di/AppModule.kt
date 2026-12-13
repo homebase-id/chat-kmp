@@ -758,8 +758,7 @@ val appModule = module {
             httpClient = get(),
             driveFileProviderCached = get(),
             contactInfo = get(),
-            // Drive's is the one its older version kept apart, read over by readOldSignIns.
-            alsoApps = MINI_APPS.map { if (it == FILESYNC_MINI_APP) FilesyncSession.session else AppSession(it.app) },
+            alsoApps = MINI_APPS.map { AppSession(it.app) },
             readOldSignIns = FilesyncSession::readOld,
             removeOldSignIns = FilesyncSession::removeOld,
             beforeLogout = { hasSession ->
@@ -1247,10 +1246,10 @@ val appModule = module {
     single { filesync().let { FilesyncDiscussions(it.reactions, it.query, it.uploads, it.session.credentials) } }
     single { CircleShareKeyProvider(get(), get()) }
     // Other identities' drives and Chat's connections stay on Chat's sign-in; Drive's own drive is on Drive's.
-    single { filesync().let { FilesyncSharing(get(), it.session.credentials, get(), get(), get(), it.query, it.uploads) } }
+    single { filesync().let { FilesyncSharing(get(), it.session, it.session.credentials, get(), get(), get(), it.query, it.uploads) } }
     single { FilesyncShareMessages(get(), get()) }
     single { FilesyncShareUpkeep(get(), get<AuthConnectionCoordinator>().isOnline, get(), get()) }
-    single { FilesyncSharingSetup(get(), get(), get(), get()) }
+    single { FilesyncSharingSetup(get(), get(), filesync(), get()) }
     single { FilesyncMemberWrites(get<FilesyncSharing>(), get(), get()) }
     single { FilesyncPeerSends(get(), get<FilesyncSharing>(), get()) }
     single { FilesyncUploadQueue(get(), get(), get(), get(), get<FilesyncSharing>()::inherit, get(), get()) }

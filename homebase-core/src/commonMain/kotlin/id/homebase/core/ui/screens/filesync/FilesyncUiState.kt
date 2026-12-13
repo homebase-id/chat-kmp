@@ -373,7 +373,6 @@ sealed interface FilesyncUiEvent {
     data class ShareFile(val path: String) : FilesyncUiEvent
     data class SendToChat(val path: String, val name: String) : FilesyncUiEvent
     data object OpenWebDrop : FilesyncUiEvent
-    data class OpenSignIn(val url: String) : FilesyncUiEvent
     data class OpenOwnerConsole(val url: String) : FilesyncUiEvent
     /** Answered with [FilesyncUiAction.SharingPageBlocked] when the platform won't open it. */
     data class OpenSharingPage(val page: FilesyncSharingPage) : FilesyncUiEvent
