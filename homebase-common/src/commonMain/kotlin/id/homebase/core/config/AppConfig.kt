@@ -478,7 +478,7 @@ fun getPermissionExtensionConfig(): PermissionExtensionConfig {
 }
 
 fun getVaultPermissionExtensionConfig(): PermissionExtensionConfig =
-    VAULT_MINI_APP.permissionExtensionConfig(vaultTargetDriveAccessRequest, requester = "vault")
+    VAULT_MINI_APP.permissionExtensionConfig(requester = "vault")
 
 // Creating a circle grants Read on the profile drive, which the server only allows with its storage key.
 val circleCreateDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
@@ -598,10 +598,10 @@ val locationAppRegistration = AppRegistrationParams(
 data class MiniApp(val app: HomebaseApp, val registration: AppRegistrationParams, val label: StringResource)
 
 // The app's own registration, checked on its own sign-in: Chat has no part in an app's drive.
-fun MiniApp.permissionExtensionConfig(drives: List<TargetDriveAccessRequest>, requester: String) = PermissionExtensionConfig(
+fun MiniApp.permissionExtensionConfig(requester: String) = PermissionExtensionConfig(
     appId = registration.appId,
     appName = registration.name,
-    drives = drives,
+    drives = registration.drives,
     permissions = registration.permissions,
     returnUrl = ::returnUrl,
     requester = requester,
@@ -615,7 +615,7 @@ val MINI_APPS = listOf(LOCATION_MINI_APP, VAULT_MINI_APP)
 
 fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == app }
 
-/** The Location app's own registration, as against [getLocationPermissionExtensionConfig], which is Chat's grant on its drive. */
+/** Location's own registration as LocationAppPermissions checks it: its drive grant only, answered to "location-app". */
 fun getLocationAppPermissionExtensionConfig(): PermissionExtensionConfig = PermissionExtensionConfig(
     appId = LOCATION_APP.id.toHexString(),
     appName = "Location",
@@ -759,7 +759,7 @@ fun getWebDropPermissionExtensionConfig(): PermissionExtensionConfig {
 }
 
 fun getLocationPermissionExtensionConfig(): PermissionExtensionConfig =
-    LOCATION_MINI_APP.permissionExtensionConfig(locationTargetDriveAccessRequest, requester = "location")
+    LOCATION_MINI_APP.permissionExtensionConfig(requester = "location")
 
 fun getStickerPermissionExtensionConfig(): PermissionExtensionConfig {
     return PermissionExtensionConfig(

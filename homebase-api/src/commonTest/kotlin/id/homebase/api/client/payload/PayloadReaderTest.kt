@@ -1,5 +1,8 @@
 package id.homebase.api.client.payload
 
+import id.homebase.api.client.profile.FakeFileOperationsProvider
+import id.homebase.api.client.drives.cache.DriveFileProviderCached
+import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.common.OdinId
 import id.homebase.api.file.FileOperationsProvider
@@ -48,6 +51,7 @@ class PayloadReaderTest {
     @AfterTest
     fun removeCache() {
         runCatching { systemFileSystem.deleteRecursively(cacheDir.toPath()) }
+        runCatching { systemFileSystem.deleteRecursively("$cacheDir-app".toPath()) }
     }
 
     private val fileOps = object : FileOperationsProvider {
@@ -65,9 +69,10 @@ class PayloadReaderTest {
         }
     }
 
-    private suspend fun reader(): PayloadReader {
-        val credentials = signedInCredentials()
-        val http = HttpClient(MockEngine { request ->
+    private suspend fun reader(): PayloadReader = payloadReaderOver(chatHttp(), signedInCredentials(), fileOps)
+
+    private fun chatHttp(): HttpClient {
+        return HttpClient(MockEngine { request ->
             val url = request.url.toString().decodeURLQueryComponent()
             requests += url
             events += "GET $url"
@@ -81,7 +86,6 @@ class PayloadReaderTest {
                 headersOf("payloadencrypted" to listOf("false"), HttpHeaders.ContentLength to listOf("${served.size}")),
             )
         })
-        return payloadReaderOver(http, credentials, fileOps)
     }
 
     private suspend fun PayloadReader.readEverything(at: PayloadLocation) {
@@ -106,6 +110,26 @@ class PayloadReaderTest {
 
         assertTrue(requests.all { "/drives/$driveId/files/$fileId/payload/$key" in it }, "$requests")
         assertTrue(requests.none { "by-gtid" in it || "/peer/" in it }, "$requests")
+    }
+
+    @Test
+    fun aMiniAppsOwnDriveIsReadOnTheAppsSignInNotChats() = runTest {
+        val appRequests = mutableListOf<String>()
+        val appHttp = HttpClient(MockEngine { request ->
+            appRequests += request.url.toString().decodeURLQueryComponent()
+            respond(body, HttpStatusCode.OK, headersOf("payloadencrypted" to listOf("false"), HttpHeaders.ContentLength to listOf("${body.size}")))
+        })
+        val appCredentials = signedInCredentials()
+        val appCache = FakeFileOperationsProvider("$cacheDir-app")
+        val appFiles = DriveFileProvider(appHttp, appCredentials, DriveFileProviderCached(appHttp, appCredentials, appCache))
+        val reader = payloadReaderOver(chatHttp(), signedInCredentials(), fileOps) { drive -> appFiles.takeIf { drive == driveId } }
+
+        reader.readEverything(own)
+
+        assertTrue(appRequests.isNotEmpty() && appRequests.all { "/drives/$driveId/files/$fileId/payload/$key" in it }, "$appRequests")
+        assertTrue(requests.isEmpty(), "Chat's connection read nothing: $requests")
+        reader.readEverything(PayloadLocation.Own(Uuid.random(), fileId))
+        assertTrue(requests.isNotEmpty(), "another drive still reads on Chat's")
     }
 
     @Test

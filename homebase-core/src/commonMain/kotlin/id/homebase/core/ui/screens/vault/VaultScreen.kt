@@ -168,6 +168,7 @@ fun VaultScreen(
     var pendingError by remember { mutableStateOf<VaultError?>(null) }
 
     val signIn = rememberSignInAgainLauncher()
+    LaunchedEffect(viewModel, signIn) { viewModel.openSignIn.collect(signIn::open) }
 
     pendingError?.let { error ->
         val message = resolveVaultError(error)
@@ -202,7 +203,6 @@ fun VaultScreen(
                 }
                 is VaultUiEvent.NavigateToCropper -> onNavigateToCropper(event.requestId)
                 is VaultUiEvent.NavigateToDrawer -> onNavigateToDrawer(event.requestId)
-                is VaultUiEvent.OpenSignIn -> signIn.open(event.url)
                 is VaultUiEvent.OpenOwnerConsole -> fileSystemHandler.openUrl(event.url)
                 is VaultUiEvent.Activated,
                 is VaultUiEvent.CloseOnboarding -> { /* handled elsewhere */ }

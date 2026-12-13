@@ -1,5 +1,10 @@
 package id.homebase.core.ui.screens.vault.onboarding
 
+import id.homebase.resources.sign_in_again_failed
+import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -44,6 +49,10 @@ fun VaultOnboardingScreen(
     viewModel: VaultViewModel,
 ) {
     ExtendPermissionDialog(viewModel = viewModel.vaultExtendPermissionViewModel)
+    // Vault's Set up starts from here when Vault has no sign-in.
+    val signIn = rememberSignInAgainLauncher()
+    LaunchedEffect(viewModel, signIn) { viewModel.openSignIn.collect(signIn::open) }
+    val signInFailed by viewModel.signInFailed.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -94,6 +103,15 @@ fun VaultOnboardingScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(MR.string.vault_onboarding_setup))
+            }
+            if (signInFailed) {
+                Text(
+                    text = stringResource(MR.string.sign_in_again_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             }
             Spacer(modifier = Modifier.height(8.dp))
             TextButton(
