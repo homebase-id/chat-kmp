@@ -533,6 +533,9 @@ val stickerTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
 )
 
 /** Built in on the server: odin-core VaultApp. */
+// odin-core's DrivePermission.ReadWrite, which its app definitions grant: an app holds what its circle hands on.
+val ODIN_READ_WRITE = listOf(DrivePermission.Read, DrivePermission.Write, DrivePermission.React, DrivePermission.Comment)
+
 val VAULT_APP = HomebaseApp("vault", Uuid.parse("6d38d41a-99f5-4f45-a591-9862d83e1fc8"), listOf(vaultLabeledDrive.drive))
 
 /** Built in on the server: odin-core LocationApp. */
@@ -562,7 +565,7 @@ val vaultAppRegistration = AppRegistrationParams(
     appId = VAULT_APP.id.toHexString(),
     name = "Homebase - Vault",
     appSlug = VAULT_APP.slug,
-    drives = vaultTargetDriveAccessRequest.map { it.copy(sharingModel = DriveSharingModel.Private) },
+    drives = vaultTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE, sharingModel = DriveSharingModel.Private) },
     circles = listOf(
         AppCircleDeclaration(
             id = Uuid.parse("d6529de8-b0e9-4da5-a1f6-76f272da8346"),
@@ -570,7 +573,7 @@ val vaultAppRegistration = AppRegistrationParams(
             name = "Vault",
             description = "Members can use your vault",
             emoji = "🔒",
-            drives = vaultTargetDriveAccessRequest.map { it.copy(grantOnly = true) },
+            drives = vaultTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE, grantOnly = true) },
         ),
     ),
     permissions = listOf(AppPermissionType.ReadConnections, AppPermissionType.SendPushNotifications),
@@ -581,7 +584,9 @@ val locationAppRegistration = AppRegistrationParams(
     appId = LOCATION_APP.id.toHexString(),
     name = "Homebase - Location",
     appSlug = LOCATION_APP.slug,
-    drives = locationTargetDriveAccessRequest.map { it.copy(attributes = mapOf("temporalReadMaxAgeSeconds" to 7.days.inWholeSeconds.toString())) },
+    drives = locationTargetDriveAccessRequest.map {
+        it.copy(permissions = ODIN_READ_WRITE, attributes = mapOf("temporalReadMaxAgeSeconds" to 7.days.inWholeSeconds.toString()))
+    },
     circles = listOf(
         AppCircleDeclaration(
             id = Uuid.parseHex(EMERGENCY_LOCATION_CIRCLE_ID),
