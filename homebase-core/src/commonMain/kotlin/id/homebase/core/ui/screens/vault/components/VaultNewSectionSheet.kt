@@ -43,11 +43,13 @@ fun VaultNewSectionSheet(
     val focusRequester = remember { FocusRequester() }
 
     val title = text.trim()
-    val isDuplicate = title.isNotEmpty() && existingSectionNames.any { it.equals(title, ignoreCase = true) }
     // The sheet stays through its close, and the section list changes only once the server answers; a close cut short
     // (the sheet grabbed back) leaves the form open, where another name can still be added.
     val sent = remember { mutableStateListOf<String>() }
-    val isAddEnabled = title.isNotEmpty() && !isDuplicate && sent.none { it.equals(title, ignoreCase = true) }
+    val isSent = sent.any { it.equals(title, ignoreCase = true) }
+    // A name just sent lands in the list while the sheet is still closing: it isn't someone else's.
+    val isDuplicate = !isSent && title.isNotEmpty() && existingSectionNames.any { it.equals(title, ignoreCase = true) }
+    val isAddEnabled = title.isNotEmpty() && !isDuplicate && !isSent
 
     AdaptiveSheet(onDismiss = onDismiss, expandFully = true) {
         Column(
