@@ -87,6 +87,12 @@ class AppSession(val app: HomebaseApp) {
         _needsSetUp.value = signIn == null
     }
 
+    /** Signed out of the whole app: nothing is read any more, so nothing needs setting up either. */
+    suspend fun forget() {
+        show(null)
+        _needsSetUp.value = false
+    }
+
     /** The server refused [token]: gone until a sign-in brings a new one. False when [token] is no longer this app's. */
     suspend fun refused(token: ApiCredentials?): Boolean {
         val refused = token?.clientAccessToken ?: return false

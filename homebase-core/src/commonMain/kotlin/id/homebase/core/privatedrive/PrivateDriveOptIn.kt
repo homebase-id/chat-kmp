@@ -2,6 +2,7 @@
 
 package id.homebase.core.privatedrive
 
+import id.homebase.api.common.OdinId
 import co.touchlab.kermit.Logger
 import id.homebase.api.generateUuidString
 import id.homebase.api.youauth.YouAuthFlowManager
@@ -93,8 +94,8 @@ class PrivateDriveOptIn(
     private val signedInIdentity get() = (youAuthFlowManager.authState.value as? YouAuthState.Authenticated)?.identity
 
     /** Null when signed out. */
-    suspend fun signInAgainUrl(signInId: String = generateUuidString()): String? {
-        val identity = signedInIdentity ?: return null
+    suspend fun signInAgainUrl(signInId: String = generateUuidString(), identity: OdinId? = signedInIdentity): String? {
+        identity ?: return null
         return youAuthFlowManager.authorize(
             identity = identity,
             appId = AppConfig.APP_ID,
@@ -111,10 +112,10 @@ class PrivateDriveOptIn(
     /** [signInAgainUrl], opened; nothing when signed out. Each of [setUp] first installs on its owner page, if missing. */
     suspend fun signInAgain(open: suspend (url: String) -> Unit, failed: suspend () -> Unit, setUp: List<MiniApp> = emptyList()) {
         val url = try {
-            val signIn = signInAgainUrl() ?: return
-            val host = signedInIdentity?.domainName ?: return
-            // Cancelling an install still signs in: the other apps' tokens come, and this one stays to set up.
-            setUp.foldRight(signIn) { app, next -> app.registration.url(host, returnUrl = next, cancelUrl = next) }
+            val identity = signedInIdentity ?: return
+            val signIn = signInAgainUrl(identity = identity) ?: return
+            // An installed app's owner page only says so and goes on; cancelling an install still signs in.
+            setUp.foldRight(signIn) { app, next -> app.registration.url(identity.domainName, returnUrl = next, cancelUrl = next) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
