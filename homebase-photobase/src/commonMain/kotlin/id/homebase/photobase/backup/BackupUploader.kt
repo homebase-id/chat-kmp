@@ -70,6 +70,9 @@ interface BackupDrive {
     /** Asking the server when what was saved is over a minute old; null when ready, or when it couldn't say. */
     suspend fun notReadyNow(): BackupPauseReason?
 
+    /** Its sign-in is still there: one lost during a run fails every photo left the same way, so none is charged. */
+    val signedIn: Boolean get() = true
+
     companion object {
         val Ready = object : BackupDrive {
             override val notReady: BackupPauseReason? = null
