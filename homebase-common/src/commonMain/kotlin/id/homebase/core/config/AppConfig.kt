@@ -15,8 +15,13 @@ import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.TargetDriveAccessRequest
 import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.photobase.PhotobaseProtocol
+import id.homebase.resources.MR
+import id.homebase.resources.location_label
+import id.homebase.resources.vault_label
+import kotlin.time.Duration.Companion.days
 import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
+import org.jetbrains.compose.resources.StringResource
 
 /**
  * A drive the app mounts for sync, paired with a human-readable label.
@@ -541,9 +546,6 @@ val VAULT_APP = HomebaseApp("vault", Uuid.parse("6d38d41a-99f5-4f45-a591-9862d83
 /** Built in on the server: odin-core LocationApp. */
 val LOCATION_APP = HomebaseApp("location", Uuid.parse("177d78f6-4084-45f3-b6d1-1f4735936fac"), listOf(locationLabeledDrive.drive))
 
-/** The apps a sign-in brings besides this one, each on its own token: one entry per app. */
-val ALSO_APPS = listOf(LOCATION_APP, VAULT_APP)
-
 // Location-specific permission config — drive-only, no extra app permissions.
 // Mirrors the Vault/Moments optional-drive permission shape.
 val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
@@ -562,6 +564,52 @@ val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
 
 // Transit read: emergency reads, its circle key copies, and contacts' drive keys; older identities grant it once.
 val locationAppPermissions = listOf(AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf)
+
+/** Vault as its Set up registers it, after odin-core's VaultApp. */
+val vaultAppRegistration = AppRegistrationParams(
+    appId = VAULT_APP.id.toHexString(),
+    name = "Homebase - Vault",
+    appSlug = VAULT_APP.slug,
+    drives = vaultTargetDriveAccessRequest.map { it.copy(sharingModel = DriveSharingModel.Private) },
+    circles = listOf(
+        AppCircleDeclaration(
+            slug = "vault",
+            name = "Vault",
+            description = "Members can use your vault",
+            emoji = "🔒",
+            drives = vaultTargetDriveAccessRequest.map { it.copy(grantOnly = true) },
+        ),
+    ),
+    permissions = listOf(AppPermissionType.ReadConnections, AppPermissionType.SendPushNotifications),
+)
+
+/** Location as its Set up registers it, after odin-core's LocationApp: an install is the whole definition, circles too. */
+val locationAppRegistration = AppRegistrationParams(
+    appId = LOCATION_APP.id.toHexString(),
+    name = "Homebase - Location",
+    appSlug = LOCATION_APP.slug,
+    drives = locationTargetDriveAccessRequest.map { it.copy(attributes = mapOf("temporalReadMaxAgeSeconds" to 7.days.inWholeSeconds.toString())) },
+    circles = listOf(
+        AppCircleDeclaration(
+            slug = "emergency",
+            name = "Emergency Location Access",
+            description = "Contains identities granted read access to your location in an emergency",
+            emoji = "🚨",
+            drives = locationTargetDriveAccessRequest.map { it.copy(permissions = listOf(DrivePermission.ConditionalTemporalRead), grantOnly = true) },
+        ),
+    ),
+    permissions = locationAppPermissions,
+)
+
+data class MiniApp(val app: HomebaseApp, val registration: AppRegistrationParams, val label: StringResource)
+
+// Drive's Filesync sign-in is apart: its own session, and no Set up yet.
+val MINI_APPS = listOf(
+    MiniApp(LOCATION_APP, locationAppRegistration, MR.string.location_label),
+    MiniApp(VAULT_APP, vaultAppRegistration, MR.string.vault_label),
+)
+
+fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == app }
 
 /** The Location app's own registration, as against [getLocationPermissionExtensionConfig], which is Chat's grant on its drive. */
 fun getLocationAppPermissionExtensionConfig(): PermissionExtensionConfig = PermissionExtensionConfig(

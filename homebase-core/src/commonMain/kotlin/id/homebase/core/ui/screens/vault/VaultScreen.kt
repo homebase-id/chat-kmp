@@ -2,6 +2,9 @@
 
 package id.homebase.core.ui.screens.vault
 
+import id.homebase.core.config.VAULT_APP
+import id.homebase.core.config.miniAppOf
+import id.homebase.core.ui.screens.privatedrive.AppSetUpBanner
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.widget.ScreenBackHandler
@@ -381,6 +384,7 @@ fun VaultScreen(
                 ) { overlay ->
                     if (overlay == null) {
                         Column(contentModifier) {
+                            miniAppOf(VAULT_APP)?.let { AppSetUpBanner(it) }
                             PrivateDriveBanners(
                                 state = uiState.privateDrive,
                                 makePrivateText = MR.string.vault_make_private,
