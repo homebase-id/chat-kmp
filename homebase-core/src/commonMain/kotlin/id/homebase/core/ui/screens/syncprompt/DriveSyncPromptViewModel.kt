@@ -2,25 +2,40 @@ package id.homebase.core.ui.screens.syncprompt
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.SyncPrompt
 import id.homebase.api.sync.syncPrompt
+import id.homebase.api.youauth.AppDrives
+import id.homebase.core.config.MiniApp
+import id.homebase.core.config.miniAppOf
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.session.IdentityScoped
 import id.homebase.core.ui.screens.privatedrive.SignInAgainAction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-data class DriveSyncPromptUiState(val prompt: SyncPrompt? = null, val signInFailed: Boolean = false)
+data class DriveSyncPromptUiState(
+    val prompt: SyncPrompt? = null,
+    val signInFailed: Boolean = false,
+    /** The apps [SyncPrompt.SetUp] is for: a drive of theirs turned on here, and no sign-in. */
+    val appsToSetUp: List<MiniApp> = emptyList(),
+)
 
-/** One prompt, whichever of the own drives failed. */
+/** One prompt, whichever of the own drives failed, or whichever app with a drive turned on has no sign-in. */
 class DriveSyncPromptViewModel(
     private val driveSyncManager: DriveSyncManager,
-    optIn: PrivateDriveOptIn,
+    private val optIn: PrivateDriveOptIn,
+    private val appDrives: AppDrives,
+    private val chatQuery: DriveQueryProvider,
 ) : ViewModel(), IdentityScoped {
     private val _uiState = MutableStateFlow(DriveSyncPromptUiState(prompt = syncPrompt(driveSyncManager.driveStatuses.value)))
     val uiState: StateFlow<DriveSyncPromptUiState> = _uiState.asStateFlow()
@@ -28,20 +43,52 @@ class DriveSyncPromptViewModel(
     private val signIn = SignInAgainAction(optIn, viewModelScope) { failed -> _uiState.update { it.copy(signInFailed = failed) } }
     val openSignIn: Flow<String> = signIn.open
 
+    // Whether each signed-out app is installed, asked once per sign-out; asked again after any sign-in again, which may
+    // follow its install elsewhere.
+    private val installed = MutableStateFlow<Map<MiniApp, Boolean>>(emptyMap())
+    private val checking = mutableSetOf<MiniApp>()
+
     init {
+        viewModelScope.launch { optIn.signedInAgain.collect { installed.value = emptyMap() } }
         viewModelScope.launch {
-            driveSyncManager.driveStatuses.collect { statuses ->
+            val perApp = appDrives.apps.mapNotNull { (app, drives) ->
+                val miniApp = miniAppOf(app.session.app) ?: return@mapNotNull null
+                val aliases = drives.map { it.alias }
+                app.session.needsSetUp.map { needs -> (miniApp to aliases).takeIf { needs } }
+            }
+            val signedOut = if (perApp.isEmpty()) flowOf(emptyList()) else combine(perApp) { apps -> apps.filterNotNull() }
+            combine(driveSyncManager.driveStatuses, signedOut, installed, ::Triple).collect { (statuses, signedOutApps, known) ->
+                val turnedOn = signedOutApps.filter { (_, aliases) -> aliases.any { it in statuses } }.map { (miniApp, _) -> miniApp }
+                installed.update { it.filterKeys { app -> app in turnedOn } }
+                // Beside the prompt, not in front of it: the own drives' prompt never waits on this request.
+                turnedOn.filter { it !in known && checking.add(it) }.forEach { app ->
+                    launch {
+                        val answer = isInstalled(app)
+                        checking.remove(app)
+                        installed.update { it + (app to answer) }
+                    }
+                }
+                val toSetUp = turnedOn.filter { known[it] == true }
                 _uiState.update {
-                    val prompt = syncPrompt(statuses, it.prompt)
+                    val prompt = syncPrompt(statuses, it.prompt, setUp = toSetUp.isNotEmpty())
                     // An earlier sign-in that couldn't start says nothing about a later prompt.
-                    it.copy(prompt = prompt, signInFailed = it.signInFailed && prompt == it.prompt)
+                    it.copy(prompt = prompt, signInFailed = it.signInFailed && prompt == it.prompt, appsToSetUp = toSetUp)
                 }
             }
         }
     }
 
-    /** The new token, or the drive key it brings, reconnects and syncs every drive again. */
-    fun signInAgain() = signIn.start()
+    // An uninstalled app's Set up is on its own screen only; a failed check counts as installed, so an app off isn't missed.
+    private suspend fun isInstalled(app: MiniApp): Boolean = try {
+        chatQuery.isAppRegistered(app.app.slug)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        true
+    }
+
+    /** The new token, or the drive key it brings, reconnects and syncs every drive again; on Set up its apps install first. */
+    fun signInAgain() = _uiState.value.let { signIn.start(setUp = if (it.prompt == SyncPrompt.SetUp) it.appsToSetUp else emptyList()) }
 
     /** A failed local write doesn't clear up by itself: only this or the next reconnect tries it again. */
     fun tryAgain() {

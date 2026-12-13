@@ -82,7 +82,7 @@ class AppSignInKeeper(
     // What can't be read can't be deleted on the server; it's forgotten all the same.
     suspend fun clear(deleteOnServer: Boolean) = lock.withLock {
         val old = runCatching { readNow() }.getOrNull()
-        show(null)
+        apps.forEach { app -> stepOrLog("forget ${app.app.slug}") { app.forget() } }
         identity = null
         loaded = false
         store.remove(KEY)

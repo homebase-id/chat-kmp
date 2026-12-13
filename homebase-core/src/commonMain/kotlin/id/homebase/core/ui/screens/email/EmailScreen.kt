@@ -46,6 +46,10 @@ import id.homebase.resources.email_sign_in_again_title
 import id.homebase.resources.email_sign_in_again_body
 import id.homebase.resources.email_make_private
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
+import id.homebase.core.config.EMAIL_APP
+import id.homebase.core.config.miniAppOf
+import id.homebase.core.privatedrive.PrivateDriveState
+import id.homebase.core.ui.screens.privatedrive.AppSetUpBanner
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
 import id.homebase.resources.email_checking
 import id.homebase.resources.email_home_subtitle
@@ -76,7 +80,9 @@ fun EmailScreen(
     onNavigateToSecrets: () -> Unit,
     onNavigateToThunderbirdSetup: () -> Unit,
 ) {
-    ExtendPermissionDialog(viewModel = viewModel.emailExtendPermissionViewModel)
+    val needsSetUp by viewModel.needsSetUp.collectAsStateWithLifecycle()
+    // While Email needs its Set up, Chat's grant on a drive Email doesn't have yet isn't what's missing.
+    if (!needsSetUp) ExtendPermissionDialog(viewModel = viewModel.emailExtendPermissionViewModel)
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val setupStep by viewModel.setupStep.collectAsStateWithLifecycle()
@@ -111,8 +117,9 @@ fun EmailScreen(
                 .padding(innerPadding),
         ) {
             if (uiState.driveActivated == true) {
+                miniAppOf(EMAIL_APP)?.let { AppSetUpBanner(it) }
                 PrivateDriveBanners(
-                    state = uiState.privateDrive,
+                    state = if (needsSetUp) PrivateDriveState() else uiState.privateDrive,
                     makePrivateText = MR.string.email_make_private,
                     signInTitle = MR.string.email_sign_in_again_title,
                     signInBody = MR.string.email_sign_in_again_body,
