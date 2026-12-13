@@ -17,6 +17,7 @@ import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.resources.MR
 import id.homebase.resources.location_label
+import id.homebase.resources.vault_label
 import kotlin.time.Duration.Companion.days
 import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
@@ -476,16 +477,8 @@ fun getPermissionExtensionConfig(): PermissionExtensionConfig {
     )
 }
 
-fun getVaultPermissionExtensionConfig(): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
-        drives = vaultTargetDriveAccessRequest,
-        permissions = emptyList(),
-        returnUrl = ::returnUrl,
-        requester = "vault",
-    )
-}
+fun getVaultPermissionExtensionConfig(): PermissionExtensionConfig =
+    VAULT_MINI_APP.permissionExtensionConfig(requester = "vault")
 
 // Creating a circle grants Read on the profile drive, which the server only allows with its storage key.
 val circleCreateDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
@@ -539,6 +532,12 @@ val stickerTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     )
 )
 
+/** Built in on the server: odin-core VaultApp. */
+// odin-core's DrivePermission.ReadWrite, which its app definitions grant: an app holds what its circle hands on.
+val ODIN_READ_WRITE = listOf(DrivePermission.Read, DrivePermission.Write, DrivePermission.React, DrivePermission.Comment)
+
+val VAULT_APP = HomebaseApp("vault", Uuid.parse("6d38d41a-99f5-4f45-a591-9862d83e1fc8"), listOf(vaultLabeledDrive.drive))
+
 /** Built in on the server: odin-core LocationApp. */
 val LOCATION_APP = HomebaseApp("location", Uuid.parse("177d78f6-4084-45f3-b6d1-1f4735936fac"), listOf(locationLabeledDrive.drive))
 
@@ -561,12 +560,33 @@ val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
 // Transit read: emergency reads, its circle key copies, and contacts' drive keys; older identities grant it once.
 val locationAppPermissions = listOf(AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf)
 
+/** Vault as its Set up registers it, after odin-core's VaultApp. */
+val vaultAppRegistration = AppRegistrationParams(
+    appId = VAULT_APP.id.toHexString(),
+    name = "Homebase - Vault",
+    appSlug = VAULT_APP.slug,
+    drives = vaultTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE, sharingModel = DriveSharingModel.Private) },
+    circles = listOf(
+        AppCircleDeclaration(
+            id = Uuid.parse("d6529de8-b0e9-4da5-a1f6-76f272da8346"),
+            slug = "vault",
+            name = "Vault",
+            description = "Members can use your vault",
+            emoji = "🔒",
+            drives = vaultTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE, grantOnly = true) },
+        ),
+    ),
+    permissions = listOf(AppPermissionType.ReadConnections, AppPermissionType.SendPushNotifications),
+)
+
 /** Location as its Set up registers it, after odin-core's LocationApp: an install is the whole definition, circles too. */
 val locationAppRegistration = AppRegistrationParams(
     appId = LOCATION_APP.id.toHexString(),
     name = "Homebase - Location",
     appSlug = LOCATION_APP.slug,
-    drives = locationTargetDriveAccessRequest.map { it.copy(attributes = mapOf("temporalReadMaxAgeSeconds" to 7.days.inWholeSeconds.toString())) },
+    drives = locationTargetDriveAccessRequest.map {
+        it.copy(permissions = ODIN_READ_WRITE, attributes = mapOf("temporalReadMaxAgeSeconds" to 7.days.inWholeSeconds.toString()))
+    },
     circles = listOf(
         AppCircleDeclaration(
             id = Uuid.parseHex(EMERGENCY_LOCATION_CIRCLE_ID),
@@ -582,12 +602,29 @@ val locationAppRegistration = AppRegistrationParams(
 
 data class MiniApp(val app: HomebaseApp, val registration: AppRegistrationParams, val label: StringResource)
 
+// The app's own registration, checked on its own sign-in: Chat has no part in an app's drive.
+fun MiniApp.permissionExtensionConfig(
+    requester: String,
+    // Grants only: a drive that's missing comes back with the app's Set up, never from here.
+    drives: List<TargetDriveAccessRequest> = registration.drives.map { it.copy(grantOnly = true) },
+) = PermissionExtensionConfig(
+    appId = registration.appId,
+    appName = registration.name,
+    drives = drives,
+    permissions = registration.permissions,
+    returnUrl = ::returnUrl,
+    requester = requester,
+)
+
+val LOCATION_MINI_APP = MiniApp(LOCATION_APP, locationAppRegistration, MR.string.location_label)
+val VAULT_MINI_APP = MiniApp(VAULT_APP, vaultAppRegistration, MR.string.vault_label)
+
 // Drive's Filesync sign-in is apart: its own session, and no Set up yet.
-val MINI_APPS = listOf(MiniApp(LOCATION_APP, locationAppRegistration, MR.string.location_label))
+val MINI_APPS = listOf(LOCATION_MINI_APP, VAULT_MINI_APP)
 
 fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == app }
 
-/** The Location app's own registration, as against [getLocationPermissionExtensionConfig], which is Chat's grant on its drive. */
+/** Location's own registration as LocationAppPermissions checks it: its drive grant only, answered to "location-app". */
 fun getLocationAppPermissionExtensionConfig(): PermissionExtensionConfig = PermissionExtensionConfig(
     appId = LOCATION_APP.id.toHexString(),
     appName = "Location",
@@ -730,17 +767,9 @@ fun getWebDropPermissionExtensionConfig(): PermissionExtensionConfig {
     )
 }
 
-// Location's own registration, checked on its own sign-in: Chat has no part in Location's drive.
-fun getLocationPermissionExtensionConfig(): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = locationAppRegistration.appId,
-        appName = locationAppRegistration.name,
-        drives = locationTargetDriveAccessRequest,
-        permissions = locationAppRegistration.permissions,
-        returnUrl = ::returnUrl,
-        requester = "location",
-    )
-}
+fun getLocationPermissionExtensionConfig(): PermissionExtensionConfig =
+    // Location's drive request, not a grant: the owner page may make a missing drive.
+    LOCATION_MINI_APP.permissionExtensionConfig(requester = "location", drives = locationTargetDriveAccessRequest)
 
 fun getStickerPermissionExtensionConfig(): PermissionExtensionConfig {
     return PermissionExtensionConfig(

@@ -2,6 +2,8 @@
 
 package id.homebase.core.ui.screens.vault
 
+import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
+import id.homebase.core.config.VAULT_MINI_APP
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.widget.ScreenBackHandler
@@ -166,6 +168,7 @@ fun VaultScreen(
     var pendingError by remember { mutableStateOf<VaultError?>(null) }
 
     val signIn = rememberSignInAgainLauncher()
+    LaunchedEffect(viewModel, signIn) { viewModel.openSignIn.collect(signIn::open) }
 
     pendingError?.let { error ->
         val message = resolveVaultError(error)
@@ -200,7 +203,6 @@ fun VaultScreen(
                 }
                 is VaultUiEvent.NavigateToCropper -> onNavigateToCropper(event.requestId)
                 is VaultUiEvent.NavigateToDrawer -> onNavigateToDrawer(event.requestId)
-                is VaultUiEvent.OpenSignIn -> signIn.open(event.url)
                 is VaultUiEvent.OpenOwnerConsole -> fileSystemHandler.openUrl(event.url)
                 is VaultUiEvent.Activated,
                 is VaultUiEvent.CloseOnboarding -> { /* handled elsewhere */ }
@@ -313,9 +315,13 @@ fun VaultScreen(
         fileForAppend = null
     }
 
+    val needsSetUp by viewModel.needsSetUp.collectAsStateWithLifecycle()
+    val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
+    val signInFailed by viewModel.signInFailed.collectAsStateWithLifecycle()
     VaultBiometricGate(
         vaultPreferences = vaultPreferences,
         vaultExtendPermissionViewModel = vaultExtendPermissionViewModel,
+        checkPermissions = signedIn,
         onExpired = onNavigateToChats,
         isPickerActive = isPickerActive,
         onPickerHandled = { isPickerActive = false },
@@ -381,6 +387,9 @@ fun VaultScreen(
                 ) { overlay ->
                     if (overlay == null) {
                         Column(contentModifier) {
+                            if (needsSetUp) {
+                                AppSetUpPrompt(listOf(VAULT_MINI_APP), failed = signInFailed, signIn = signIn, onSetUp = { viewModel.onAction(VaultUiAction.SignInAgain) })
+                            }
                             PrivateDriveBanners(
                                 state = uiState.privateDrive,
                                 makePrivateText = MR.string.vault_make_private,

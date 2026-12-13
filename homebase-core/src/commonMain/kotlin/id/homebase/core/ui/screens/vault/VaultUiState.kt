@@ -192,7 +192,6 @@ sealed interface VaultUiEvent {
     data class OpenNoteEditor(val sectionId: Uuid, val entryId: Uuid? = null) : VaultUiEvent
     data class NavigateToCropper(val requestId: Uuid) : VaultUiEvent
     data class NavigateToDrawer(val requestId: Uuid) : VaultUiEvent
-    data class OpenSignIn(val url: String) : VaultUiEvent
     data class OpenOwnerConsole(val url: String) : VaultUiEvent
 }
 

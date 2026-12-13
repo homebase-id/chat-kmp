@@ -391,6 +391,7 @@ import id.homebase.core.config.getWebDropPermissionExtensionConfig
 import id.homebase.core.config.getFilesyncPermissionExtensionConfig
 import id.homebase.core.location.EmergencyCircleNotifier
 import id.homebase.core.config.MINI_APPS
+import id.homebase.core.config.VAULT_APP
 import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.location.LocationAppPermissions
 import id.homebase.api.youauth.AppClients
@@ -1586,9 +1587,10 @@ val appModule = module {
         )
     }
     viewModel(VaultPermissionQualifier) {
+        val vault = get<AppClients>().of(VAULT_APP.slug)
         ExtendPermissionViewModel(
-            get(),
-            get(),
+            vault.grant,
+            vault.session.credentials,
             get(),
             getVaultPermissionExtensionConfig(),
             autoCheck = false,
@@ -1812,6 +1814,7 @@ val appModule = module {
             vaultShareFlowState = get(),
             shareContentProcessor = get(),
             privateDriveOptIn = get(),
+            vaultSession = get<AppClients>().of(VAULT_APP.slug).session,
         )
     }
     viewModel { VaultSettingsViewModel(vaultPreferences = get()) }
