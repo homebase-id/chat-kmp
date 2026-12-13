@@ -515,12 +515,13 @@ fun getCirclePermissionExtensionConfig(): PermissionExtensionConfig {
     )
 }
 
+// Email's own registration, checked on its own sign-in: Chat has no part in Email's drive.
 fun getEmailPermissionExtensionConfig(): PermissionExtensionConfig {
     return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
+        appId = emailAppRegistration.appId,
+        appName = emailAppRegistration.name,
         drives = emailTargetDriveAccessRequest,
-        permissions = emptyList(),
+        permissions = emailAppRegistration.permissions,
         returnUrl = ::returnUrl,
         requester = "email",
     )
