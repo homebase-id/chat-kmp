@@ -74,26 +74,32 @@ class OutboxNoDriveKeyTest {
     @Test
     fun aSignInLandingDuringTheAttemptRetriesItAtOnce() {
         val db = DatabaseManager({ createInMemoryDatabase() })
+        val page = Uuid.random()
         var attempts = 0
         lateinit var sync: OutboxSync
         val uploader = object : OutboxUploader {
             override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {
-                // The app signs in while the first attempt is still out; the next one still finds no sign-in.
-                if (++attempts == 1) sync.runSignInHolds(driveId)
+                // The app signs in while the first attempt is still out; the next one still finds no sign-in, and going
+                // offline then keeps the test's virtual clock from running the five-minute wait out.
+                when (++attempts) {
+                    1 -> sync.runSignInHolds(driveId)
+                    2 -> sync.setOnline(false)
+                }
                 throw AppNotSignedIn("location")
             }
         }
         runTest {
             sync = OutboxSync(databaseManager = db, uploader = uploader, eventBus = eventBus, scope = backgroundScope)
             sync.setOnline(true)
-            db.outbox.insert(driveId, Uuid.random(), null, priority = 1, uploadType = DriveOutboxUploader.UploadNewFile,
+            db.outbox.insert(driveId, page, null, priority = 1, uploadType = DriveOutboxUploader.UploadNewFile,
                 json = byteArrayOf(), filePaths = null)
             val completed = async { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent.Completed>().first() }
             testScheduler.runCurrent()
             sync.send()
             advanceUntilIdle()
             completed.await()
-            assertEquals(2, attempts, "retried at once, then held for its timer")
+            assertEquals(2, attempts, "retried at once")
+            assertTrue(db.outbox.selectByUniqueId(page)!!.nextRunTime > UnixTimeUtc.now().addSeconds(60).milliseconds, "then held for its timer")
             sync.clearCheckout(timeoutMs = 5_000)
         }
         db.closeIgnoringTeardownRace()
