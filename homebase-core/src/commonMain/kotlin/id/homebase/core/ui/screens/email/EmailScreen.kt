@@ -89,11 +89,11 @@ fun EmailScreen(
     val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
     val uriHandler = getUriHandler()
     val signIn = rememberSignInAgainLauncher()
+    LaunchedEffect(viewModel, signIn) { viewModel.openSignIn.collect(signIn::open) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is EmailUiEvent.OpenSignIn -> signIn.open(event.url)
                 is EmailUiEvent.OpenOwnerConsole -> uriHandler.openUrl(event.url)
                 // Not inline: showSnackbar suspends until dismissed, holding the next sign-in back past its click.
                 EmailUiEvent.SignInAgainFailed -> scope.launch { snackbarHostState.showSnackbar(getString(MR.string.sign_in_again_failed)) }
