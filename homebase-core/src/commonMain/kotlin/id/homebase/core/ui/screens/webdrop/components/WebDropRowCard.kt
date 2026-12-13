@@ -81,8 +81,9 @@ private fun formatRemaining(ms: Long): String {
 fun WebDropRowCard(
     row: DropRow,
     onCopyLink: () -> Unit,
-    onRevoke: () -> Unit,
-    onClear: () -> Unit,
+    // Null while they can't be sent: no button rather than one that does nothing.
+    onRevoke: (() -> Unit)?,
+    onClear: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val status = row.status
@@ -97,7 +98,7 @@ fun WebDropRowCard(
                 TextButton(
                     onClick = {
                         confirmRevoke = false
-                        onRevoke()
+                        onRevoke?.invoke()
                     },
                 ) {
                     Text(
@@ -149,12 +150,14 @@ fun WebDropRowCard(
     val actions: @Composable () -> Unit = {
         Row {
             if (removed) {
-                IconButton(onClick = onClear) {
-                    Icon(
-                        imageVector = Icons.Outlined.Delete,
-                        contentDescription = stringResource(MR.string.webdrop_row_clear),
-                        tint = colors.onSurfaceVariant,
-                    )
+                if (onClear != null) {
+                    IconButton(onClick = onClear) {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = stringResource(MR.string.webdrop_row_clear),
+                            tint = colors.onSurfaceVariant,
+                        )
+                    }
                 }
             } else {
                 IconButton(onClick = onCopyLink) {
@@ -164,12 +167,14 @@ fun WebDropRowCard(
                         tint = colors.onSurfaceVariant,
                     )
                 }
-                IconButton(onClick = { confirmRevoke = true }) {
-                    Icon(
-                        imageVector = Icons.Outlined.Delete,
-                        contentDescription = stringResource(MR.string.webdrop_revoke),
-                        tint = colors.onSurfaceVariant,
-                    )
+                if (onRevoke != null) {
+                    IconButton(onClick = { confirmRevoke = true }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = stringResource(MR.string.webdrop_revoke),
+                            tint = colors.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

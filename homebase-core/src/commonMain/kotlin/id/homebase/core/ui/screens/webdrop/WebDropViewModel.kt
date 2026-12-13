@@ -4,7 +4,6 @@ package id.homebase.core.ui.screens.webdrop
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import co.touchlab.kermit.Logger
 import id.homebase.api.youauth.AppSession
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.core.config.WEBDROP_MINI_APP
@@ -29,7 +28,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-private const val TAG = "WebDropViewModel"
 
 class WebDropViewModel(
     private val webDropService: WebDropService,
@@ -206,7 +204,8 @@ class WebDropViewModel(
                             )
                         }
                     } else {
-                        _uiState.update { it.copy(isCreating = false, error = WebDropError.CreateFailed) }
+                        val error = if (e is WebDropNotSignedIn) WebDropError.NeedsSetUp else WebDropError.CreateFailed
+                        _uiState.update { it.copy(isCreating = false, error = error) }
                     }
                 }
         }
@@ -220,11 +219,7 @@ class WebDropViewModel(
         val row = _uiState.value.drops.firstOrNull { it.dropId == dropId } ?: return
         val dropFileId = row.dropFileId ?: return
         viewModelScope.launch {
-            if (webDropService.revoke(dropFileId)) {
-                webDropStream.removeOptimistic(dropId)
-            } else {
-                Logger.e(tag = TAG) { "revoke failed for drop ${row.dropId}" }
-            }
+            if (webDropService.revoke(dropFileId)) webDropStream.removeOptimistic(dropId)
         }
     }
 

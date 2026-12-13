@@ -179,8 +179,8 @@ fun WebDropScreen(
                             WebDropRowCard(
                                 row = row,
                                 onCopyLink = { viewModel.onAction(WebDropUiAction.CopyLinkClicked(row.receipt.url)) },
-                                onRevoke = { viewModel.onAction(WebDropUiAction.RevokeClicked(row.dropId)) },
-                                onClear = { viewModel.onAction(WebDropUiAction.ClearClicked(row.receiptFileId)) },
+                                onRevoke = { viewModel.onAction(WebDropUiAction.RevokeClicked(row.dropId)) }.takeIf { signedIn },
+                                onClear = { viewModel.onAction(WebDropUiAction.ClearClicked(row.receiptFileId)) }.takeIf { signedIn },
                                 modifier = Modifier.animateItem(),
                             )
                         }

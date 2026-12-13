@@ -43,6 +43,8 @@ private const val TAG = "WebDropService"
 
 data class CreatedDrop(val dropId: Uuid, val url: String)
 
+class WebDropNotSignedIn : IllegalStateException("WebDrop has no sign-in")
+
 /**
  * The WebDrop writer. Builds the two files of a drop and enqueues them through the outbox:
  * the anonymous drop file (server-unencrypted, payloads pre-encrypted here under the link key)
@@ -67,7 +69,7 @@ class WebDropService(
         viewOnly: Boolean,
     ): Result<CreatedDrop> = runCatching {
         // Else the link would be handed out while nothing it points at can be sent.
-        check(session.ready()) { "WebDrop has no sign-in" }
+        if (!session.ready()) throw WebDropNotSignedIn()
         val domain = credentialsManager.getActiveCredentials()?.domain
             ?: error("not authenticated")
 
@@ -82,7 +84,7 @@ class WebDropService(
         if (!receiptEnqueued.enqueued) error("failed to enqueue receipt upload")
 
         CreatedDrop(dropId = built.dropId, url = built.url)
-    }.onFailure { e -> Logger.e(e, TAG) { "createDrop failed" } }
+    }.onFailure { e -> if (e !is WebDropNotSignedIn) Logger.e(e, TAG) { "createDrop failed" } }
 
     /**
      * Kills the link by deleting the drop file only. The receipt stays so the list can show the

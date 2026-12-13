@@ -77,6 +77,7 @@ import id.homebase.resources.webdrop_create
 import id.homebase.resources.webdrop_creating
 import id.homebase.resources.webdrop_error_create
 import id.homebase.resources.webdrop_error_create_hint
+import id.homebase.resources.webdrop_error_needs_set_up
 import id.homebase.resources.webdrop_error_source_unreadable
 import id.homebase.resources.webdrop_error_too_many
 import id.homebase.resources.webdrop_expires_after
@@ -297,6 +298,7 @@ private fun ComposeStep(
                     ErrorBanner(
                         message = when (error) {
                             WebDropError.CreateFailed -> stringResource(MR.string.webdrop_error_create)
+                            WebDropError.NeedsSetUp -> stringResource(MR.string.webdrop_error_needs_set_up)
                             WebDropError.TooManyFiles ->
                                 stringResource(MR.string.webdrop_error_too_many, WebDropProtocol.MaxFilesPerDrop)
                             is WebDropError.SourceUnreadable ->
