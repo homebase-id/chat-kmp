@@ -1,7 +1,5 @@
 package id.homebase.core.ui.screens.email
 
-import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
-import id.homebase.core.config.EMAIL_MINI_APP
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -32,29 +31,30 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.clipboard.rememberCopyToClipboard
-import id.homebase.core.util.getUriHandler
-import id.homebase.core.ui.screens.email.components.EmailNoServerContent
+import id.homebase.core.config.EMAIL_MINI_APP
 import id.homebase.core.ui.screens.email.components.EmailHomeContent
+import id.homebase.core.ui.screens.email.components.EmailNoServerContent
 import id.homebase.core.ui.screens.email.onboarding.EmailOnboardingContent
 import id.homebase.core.ui.screens.email.setup.EmailSetupContent
 import id.homebase.core.ui.screens.email.setup.EmailSetupStep
 import id.homebase.core.ui.screens.email.setup.EmailSetupViewModel
-import id.homebase.resources.MR
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
-import org.jetbrains.compose.resources.getString
-import id.homebase.resources.sign_in_again_failed
-import id.homebase.resources.email_sign_in_again_title
-import id.homebase.resources.email_sign_in_again_body
-import id.homebase.resources.email_make_private
-import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
+import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
+import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
+import id.homebase.core.util.getUriHandler
+import id.homebase.resources.MR
 import id.homebase.resources.email_checking
 import id.homebase.resources.email_home_subtitle
 import id.homebase.resources.email_label
+import id.homebase.resources.email_make_private
 import id.homebase.resources.email_no_server_retry
+import id.homebase.resources.email_sign_in_again_body
+import id.homebase.resources.email_sign_in_again_title
 import id.homebase.resources.email_unreachable_body
 import id.homebase.resources.email_unreachable_title
+import id.homebase.resources.sign_in_again_failed
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -78,8 +78,9 @@ fun EmailScreen(
     onNavigateToSecrets: () -> Unit,
     onNavigateToThunderbirdSetup: () -> Unit,
 ) {
-    val needsSetUp by viewModel.needsSetUp.collectAsStateWithLifecycle()
-    // While Email needs its Set up, Chat's grant on a drive Email doesn't have yet isn't what's missing.
+    val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
+    val setUpFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
+    // With no sign-in there is nothing to check: the Set up asks for it all.
     if (!needsSetUp) ExtendPermissionDialog(viewModel = viewModel.emailExtendPermissionViewModel)
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -89,7 +90,7 @@ fun EmailScreen(
     val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
     val uriHandler = getUriHandler()
     val signIn = rememberSignInAgainLauncher()
-    LaunchedEffect(viewModel, signIn) { viewModel.openSignIn.collect(signIn::open) }
+    LaunchedEffect(viewModel, signIn) { viewModel.setUp.openSignIn.collect(signIn::open) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -116,7 +117,7 @@ fun EmailScreen(
         ) {
             if (uiState.driveActivated == true) {
                 if (needsSetUp) {
-                    AppSetUpPrompt(listOf(EMAIL_MINI_APP), failed = false, signIn = signIn, onSetUp = { viewModel.onAction(EmailUiAction.SignInAgain) })
+                    AppSetUpPrompt(listOf(EMAIL_MINI_APP), failed = setUpFailed, signIn = signIn, onSetUp = { viewModel.onAction(EmailUiAction.SignInAgain) })
                 }
                 PrivateDriveBanners(
                     state = uiState.privateDrive,

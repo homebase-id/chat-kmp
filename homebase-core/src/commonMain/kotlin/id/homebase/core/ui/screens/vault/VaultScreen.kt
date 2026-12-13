@@ -168,7 +168,7 @@ fun VaultScreen(
     var pendingError by remember { mutableStateOf<VaultError?>(null) }
 
     val signIn = rememberSignInAgainLauncher()
-    LaunchedEffect(viewModel, signIn) { viewModel.openSignIn.collect(signIn::open) }
+    LaunchedEffect(viewModel, signIn) { viewModel.setUp.openSignIn.collect(signIn::open) }
 
     pendingError?.let { error ->
         val message = resolveVaultError(error)
@@ -315,9 +315,9 @@ fun VaultScreen(
         fileForAppend = null
     }
 
-    val needsSetUp by viewModel.needsSetUp.collectAsStateWithLifecycle()
+    val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
-    val signInFailed by viewModel.signInFailed.collectAsStateWithLifecycle()
+    val signInFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
     VaultBiometricGate(
         vaultPreferences = vaultPreferences,
         vaultExtendPermissionViewModel = vaultExtendPermissionViewModel,

@@ -1,26 +1,30 @@
 package id.homebase.core.ui.screens.email
 
-import kotlinx.coroutines.flow.Flow
-import id.homebase.core.ui.screens.privatedrive.SignInAgainAction
-import id.homebase.core.config.EMAIL_MINI_APP
-import id.homebase.api.youauth.AppSession
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.mail.MailboxStatusResult
+import id.homebase.api.youauth.AppSession
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.core.privatedrive.EmailPrivateDrive
-import id.homebase.core.privatedrive.PrivateDriveOptIn
+import id.homebase.core.config.EMAIL_MINI_APP
 import id.homebase.core.config.emailLabeledDrive
 import id.homebase.core.email.EmailPreferences
 import id.homebase.core.email.Thunderbird
 import id.homebase.core.email.launchMailClient
+import id.homebase.core.privatedrive.EmailPrivateDrive
+import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.sync.OptionalDriveActivation
+import id.homebase.core.ui.screens.email.setup.EmailSetupStep
+import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.core.util.buildOwnerDnsSettingsUrl
 import id.homebase.core.util.buildOwnerEmailSettingsUrl
-import id.homebase.core.ui.screens.email.setup.EmailSetupStep
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -30,11 +34,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.TimeSource
 
 /**
  * Email setup's entry screen. Its whole job in this state is deciding which of three things the
@@ -55,15 +55,7 @@ class EmailViewModel(
     private val emailSession: AppSession,
 ) : ViewModel() {
 
-    val needsSetUp: StateFlow<Boolean> = emailSession.needsSetUp
-
-    private val signIn = SignInAgainAction(privateDriveOptIn, viewModelScope) { failed ->
-        if (failed) _events.tryEmit(EmailUiEvent.SignInAgainFailed)
-    }
-    // Collected by the screen; kept until it does.
-    val openSignIn: Flow<String> = signIn.open
-    // Activation follows a granted check only once the user asked for it.
-    private var setupRequested = false
+    val setUp = AppSetUp(EMAIL_MINI_APP, emailSession, privateDriveOptIn, viewModelScope)
 
     companion object {
         private const val TAG = "EmailViewModel"
@@ -103,6 +95,12 @@ class EmailViewModel(
         // mounting a drive the identity never created leaves DriveSync retrying `400
         // InvalidDrive` once a second forever, and writes the drive into the cross-device
         // registry, which makes it survive a restart and re-mount on every future login.
+        // While Email needs Set up, its prompt shows a failure itself.
+        viewModelScope.launch {
+            setUp.failed.filter { it && !setUp.needsSetUp.value }.collect { _events.tryEmit(EmailUiEvent.SignInAgainFailed) }
+        }
+        // Cancelling the permission dialog takes the request back; confirming it also dismisses it, and keeps it.
+        viewModelScope.launch { emailPermissionViewModel.cancelled.collect { setUp.withdraw() } }
         viewModelScope.launch {
             emailPermissionViewModel.permissionsGranted.filter { it }.collect {
                 // Re-read the status FIRST. The grant is what provisions the drive, so the
@@ -112,7 +110,7 @@ class EmailViewModel(
                 // fetched at login said drive=false, the grant landed 16s later, and nothing
                 // ever asked again.
                 runCatching { refreshStatusNow() }
-                if (setupRequested && _uiState.value.driveActivated != true && _uiState.value.serverStatus?.driveProvisioned == true) {
+                if (setUp.requested && _uiState.value.driveActivated != true && _uiState.value.serverStatus?.driveProvisioned == true) {
                     activateDrive()
                 }
             }
@@ -138,8 +136,10 @@ class EmailViewModel(
             // and the reset drops everything it already answered, so none of it is shown (or
             // copied from) under the new identity. The drive and credential fields have their
             // own flows. A re-emission for the same identity (a token refresh) only re-asks.
-            var identity = credentialsManager.credentialsFlow.value?.domain
-            credentialsManager.credentialsFlow.collectLatest { credentials ->
+            // Email's own credentials, which its mail calls go out on: its Set up asks again.
+            val credentialsFlow = emailSession.credentials.credentialsFlow
+            var identity = credentialsFlow.value?.domain
+            credentialsFlow.collectLatest { credentials ->
                 if (credentials?.domain != identity) {
                     identity = credentials?.domain
                     healthJob?.cancel()
@@ -166,14 +166,7 @@ class EmailViewModel(
 
     fun onAction(action: EmailUiAction) {
         when (action) {
-            EmailUiAction.SetupClicked -> viewModelScope.launch {
-                // Also a stored sign-in a locked start couldn't read yet.
-                if (!emailSession.ready()) {
-                    // Email's own Set up first; its sign-in carries this setup on.
-                    signIn.setUp(EMAIL_MINI_APP, emailSession) { onAction(EmailUiAction.SetupClicked) }
-                    return@launch
-                }
-                setupRequested = true
+            EmailUiAction.SetupClicked -> setUp.press {
                 // Straight to mounting only when the drive DEMONSTRABLY exists (a second device,
                 // or a re-entry). Granted-but-not-provisioned means the approval flow has not
                 // actually run for this identity, and mounting then just starts the InvalidDrive
@@ -188,7 +181,7 @@ class EmailViewModel(
             }
 
             EmailUiAction.DismissOnboardingClicked -> viewModelScope.launch {
-                signIn.cancelSetUp()
+                setUp.withdraw()
                 emailPreferences.setIconVisible(false)
                 _events.tryEmit(EmailUiEvent.CloseOnboarding)
             }
@@ -216,7 +209,7 @@ class EmailViewModel(
                 privateDriveOptIn.makePrivateUrl(EmailPrivateDrive, emailPermissionViewModel.callbackUrl())
                     ?.let { _events.tryEmit(EmailUiEvent.OpenOwnerConsole(it)) }
 
-            EmailUiAction.SignInAgain -> if (needsSetUp.value) signIn.setUp(EMAIL_MINI_APP, emailSession) else signIn.start()
+            EmailUiAction.SignInAgain -> setUp.signInAgain()
         }
     }
 
@@ -295,6 +288,7 @@ class EmailViewModel(
         }
 
     private suspend fun activateDrive() {
+        setUp.withdraw()
         optionalDriveActivation.activate(emailLabeledDrive)
         _events.tryEmit(EmailUiEvent.Activated)
         // The drive changes what the server reports (driveProvisioned), so re-ask.

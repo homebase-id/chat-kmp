@@ -1,0 +1,67 @@
+package id.homebase.core.ui.screens.privatedrive
+
+import id.homebase.api.youauth.AppSession
+import id.homebase.core.config.MiniApp
+import id.homebase.core.privatedrive.PrivateDriveOptIn
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * A mini-app's own screen asking for its Set up: whether it's needed, the sign-in it opens, whether that failed, and
+ * the screen's "Set it up", which runs the app's Set up first when it has no sign-in, then carries on.
+ */
+class AppSetUp(
+    private val app: MiniApp,
+    private val session: AppSession,
+    optIn: PrivateDriveOptIn,
+    private val scope: CoroutineScope,
+) {
+    val needsSetUp: StateFlow<Boolean> = session.needsSetUp
+
+    private val _failed = MutableStateFlow(false)
+    val failed: StateFlow<Boolean> = _failed.asStateFlow()
+
+    private val signIn = SignInAgainAction(optIn, scope) { _failed.value = it }
+
+    /** Collected by the screen showing now; kept until one does. */
+    val openSignIn: Flow<String> = signIn.open
+
+    /**
+     * The user pressed "Set it up" and it hasn't ended: a granted permission check activates the app only then, since
+     * a check on the app's own registration is granted whenever it's installed.
+     */
+    var requested = false
+        private set
+
+    private var pressing: Job? = null
+
+    /** The app's sign-in again: its Set up while it needs one. */
+    fun signInAgain() = if (needsSetUp.value) signIn.setUp(app, session) else signIn.start()
+
+    /**
+     * "Set it up": the app's Set up first when it has no sign-in (also one a locked start couldn't read yet), whose
+     * sign-in presses again; else [setUp]. A press while the last one still reads the stored sign-in is that press.
+     */
+    fun press(setUp: suspend () -> Unit) {
+        if (pressing?.isActive == true) return
+        pressing = scope.launch {
+            if (!session.ready()) {
+                signIn.setUp(app, session) { press(setUp) }
+                return@launch
+            }
+            requested = true
+            setUp()
+        }
+    }
+
+    /** The setup was dismissed, its permission dialog cancelled, or it's done. */
+    fun withdraw() {
+        signIn.cancelSetUp()
+        requested = false
+    }
+}

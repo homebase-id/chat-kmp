@@ -7,6 +7,8 @@ import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.coroutines.backgroundCpuDispatcher
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
+import id.homebase.api.youauth.HomebaseApp
+import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.core.startup.ForegroundSession
 import id.homebase.photobase.ui.PhotoDeviceSave
 import id.homebase.photobase.ui.PhotoShareExport
@@ -1430,10 +1432,7 @@ val appModule = module {
     viewModelOf(::FeedSettingsViewModel)
     viewModelOf(::ChatSettingsViewModel)
     viewModelOf(::FilesyncSettingsViewModel)
-    viewModel(LocationPermissionQualifier) {
-        val location = get<AppClients>().of(LOCATION_APP.slug)
-        ExtendPermissionViewModel(location.grant, location.session.credentials, get(), getLocationPermissionExtensionConfig())
-    }
+    viewModel(LocationPermissionQualifier) { ownPermissionCheck(LOCATION_APP, getLocationPermissionExtensionConfig()) }
     viewModel {
         LocationViewModel(
             locationPreferences = get(),
@@ -1588,16 +1587,7 @@ val appModule = module {
             albumSaver = get(),
         )
     }
-    viewModel(VaultPermissionQualifier) {
-        val vault = get<AppClients>().of(VAULT_APP.slug)
-        ExtendPermissionViewModel(
-            vault.grant,
-            vault.session.credentials,
-            get(),
-            getVaultPermissionExtensionConfig(),
-            autoCheck = false,
-        )
-    }
+    viewModel(VaultPermissionQualifier) { ownPermissionCheck(VAULT_APP, getVaultPermissionExtensionConfig(), autoCheck = false) }
     viewModel(CirclePermissionQualifier) {
         ExtendPermissionViewModel(
             get(),
@@ -1726,16 +1716,7 @@ val appModule = module {
             ),
         )
     }
-    viewModel(EmailPermissionQualifier) {
-        val email = get<AppClients>().of(EMAIL_APP.slug)
-        ExtendPermissionViewModel(
-            email.grant,
-            email.session.credentials,
-            get(),
-            getEmailPermissionExtensionConfig(),
-            autoCheck = false,
-        )
-    }
+    viewModel(EmailPermissionQualifier) { ownPermissionCheck(EMAIL_APP, getEmailPermissionExtensionConfig(), autoCheck = false) }
     viewModel(FeedPermissionQualifier) {
         ExtendPermissionViewModel(
             get(),
@@ -2038,3 +2019,7 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         discardRefused = deviceSave::discard,
     )
 }
+
+/** A mini-app's own permission check: on its own sign-in, against [config], its own registration. */
+private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true) =
+    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck) }
