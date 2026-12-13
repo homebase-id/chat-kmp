@@ -96,8 +96,9 @@ fun LocationScreen(
                         )
                     }
                     PrivateDriveBanners(
-                        // Converting before the Location app is signed in and permitted would leave contacts nothing to read.
-                        state = uiState.privateDrive
+                        // Converting before the Location app is signed in and permitted would leave contacts nothing to read. A
+                        // missing key is the app's own "sign in again" above.
+                        state = uiState.privateDrive.copy(needsSignIn = false)
                             .let { if (!uiState.appReady) it.copy(offerMakePrivate = false) else it },
                         makePrivateText = MR.string.location_make_private,
                         signInTitle = MR.string.location_sign_in_again_title,

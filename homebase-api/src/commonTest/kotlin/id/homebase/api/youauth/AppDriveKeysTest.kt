@@ -1,5 +1,6 @@
 package id.homebase.api.youauth
 
+import kotlinx.coroutines.flow.first
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.NetworkException
 import id.homebase.api.client.NotFoundException
@@ -74,43 +75,43 @@ class AppDriveKeysTest {
     }
 
     @Test
-    fun aGrantWithoutTheAppsCopyOfAPrivateDrivesKeySaysTheSignInLacksIt() = runTest {
+    fun aGrantWithoutTheAppsCopyOfAPrivateDrivesKeyListsItLocked() = runTest {
         signIn("location-token")
         server = grant(key = null)
 
         assertFailsWith<FileDecryptionException.NoDriveKey> { keys.lockingKey(location) }
-        assertTrue(session.keyMissing.value)
+        assertEquals(setOf(location), keys.lockedDrives.first())
 
         // The owner console gave this sign-in the key: the next read finds it.
         server = grant()
         clock += 61.seconds
         keys.lockingKey(location)
-        assertFalse(session.keyMissing.value)
+        assertEquals(emptySet(), keys.lockedDrives.first())
     }
 
     @Test
-    fun aNewSignInStartsWithoutTheOldOnesMissingKey() = runTest {
+    fun aNewSignInStartsWithoutTheOldOnesLockedDrives() = runTest {
         signIn("location-token")
         server = grant(key = null)
         keys.openingKey(location)
-        assertTrue(session.keyMissing.value)
+        assertEquals(setOf(location), keys.lockedDrives.first())
 
         signIn("new-token")
 
-        assertFalse(session.keyMissing.value, "only a read under the new sign-in can say it lacks a key")
+        assertEquals(emptySet(), keys.lockedDrives.first(), "only a read under the new sign-in can say it lacks a key")
     }
 
     @Test
-    fun aGrantWithEveryKeyLacksNone() = runTest {
+    fun aGrantWithEveryKeyLocksNone() = runTest {
         signIn("location-token")
         server = grant()
 
         keys.openingKey(location)
 
-        assertFalse(session.keyMissing.value)
+        assertEquals(emptySet(), keys.lockedDrives.first())
     }
 
-        @Test
+    @Test
     fun aKeyIsReadAgainAfterAMinuteBeforeAFileIsLockedButNotForOpening() = runTest {
         signIn("location-token")
         server = grant()

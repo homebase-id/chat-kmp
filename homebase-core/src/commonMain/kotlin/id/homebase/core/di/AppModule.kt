@@ -1604,7 +1604,7 @@ val appModule = module {
     viewModel(WebDropPermissionQualifier) { ownPermissionCheck(WEBDROP_APP, getWebDropPermissionExtensionConfig(), autoCheck = false) }
     // Checked once Photos is signed in, not on open: an uninstall tells the phone nothing, but its sign-in fails then.
     viewModel(PhotobasePermissionQualifier) { ownPermissionCheck(PhotobaseProtocol.App, getPhotobasePermissionExtensionConfig(), autoCheck = false) }
-    viewModel { PhotosSetUpViewModel(photos().session, get()) }
+    viewModel { PhotosSetUpViewModel(photos(), get()) }
     single {
         val drives = get<DriveQueryProvider>()
         PhotobaseUninstallCleanup(

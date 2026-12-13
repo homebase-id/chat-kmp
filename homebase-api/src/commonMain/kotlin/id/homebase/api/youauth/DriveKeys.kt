@@ -4,6 +4,10 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.FileDecryptionException
 import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.crypto.ZkLock
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.concurrent.Volatile
@@ -85,6 +89,14 @@ class AppDriveKeys(
     @Volatile private var failedRead: Failed? = null
     private val reading = Mutex()
 
+    private class Locked(val token: String, val drives: Set<Uuid>)
+
+    private val locked = MutableStateFlow<Locked?>(null)
+
+    /** The private drives the sign-in's last grant read gave this app no key for, as [ZkKeyStore.lockedDrives]: only a new sign-in brings them. */
+    val lockedDrives: Flow<Set<Uuid>> =
+        combine(session.signIn, locked) { token, read -> read?.takeIf { it.token == token }?.drives.orEmpty() }.distinctUntilChanged()
+
     // Always fresh, also to find a drive isn't zero knowledge: one made private since keeps no file readable to the server.
     override suspend fun lockingKey(alias: Uuid): ByteArray? {
         val keys = read(fresh = true)
@@ -122,7 +134,7 @@ class AppDriveKeys(
                 // A sign-out or another sign-in while the grant was read: these keys aren't the session's now.
                 if (!isCurrent(token, appKey)) throw AppNotSignedIn(session.app.slug)
                 held = Held(token, appKey, timeSource.markNow(), keys)
-                session.keysRead(token, missing = null in keys.drives.values)
+                locked.value = Locked(token, keys.drives.filterValues { it == null }.keys)
                 keys
             }
         }
