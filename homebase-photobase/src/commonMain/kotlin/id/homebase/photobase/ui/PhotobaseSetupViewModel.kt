@@ -101,6 +101,10 @@ class PhotobaseSetupViewModel(
             combine(needsSetUp, signedIn, ::Pair).flatMapLatest { (needs, signedIn) ->
                 if (needs) {
                     onNotInstalled()
+                    extendPermissionViewModel.forgetVerdict()
+                    setupPaused = false
+                    // A device that never backed up asks for the qualities after its Set up, as a first install does.
+                    backup?.takeIf { !it.settings.value.enabled && !it.settings.value.qualityUnconfirmed }?.update { it.copy(qualityUnconfirmed = true) }
                     _uiState.update { it.copy(installed = false, checkFailed = false, finishing = false, setupInitiated = false) }
                     emptyFlow()
                 } else if (!signedIn) {
