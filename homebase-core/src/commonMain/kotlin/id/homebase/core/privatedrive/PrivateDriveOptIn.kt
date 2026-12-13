@@ -166,7 +166,7 @@ class PrivateDriveOptIn(
             val identity = signedInIdentity ?: return false
             // Before the sign-in's URL: on desktop returnUrl() starts the callback server its redirect must name.
             // Short: the sign-in's URL twice, wrapped once more by a login, is over the server's 8 KB request line.
-            val canceled = if (setUp.isEmpty()) "" else PermissionCallback.canceledUrl(returnUrl(), requester = SET_UP_REQUESTER)
+            val canceled = if (setUp.isEmpty()) "" else PermissionCallback.canceledUrl(returnUrl(), requester = setUpRequester(signInId))
             val signIn = signInAgainUrl(signInId, identity) ?: return false
             // An installed app's owner page only says so and goes on.
             setUp.foldRight(signIn) { app, next -> app.registration.url(identity.domainName, returnUrl = next, cancelUrl = canceled) }
@@ -187,7 +187,7 @@ class PrivateDriveOptIn(
 
     fun completeSignIn(url: String) {
         // A cancelled Set up comes back through the sign-in's session on iOS, whose scheme it shares: told as elsewhere.
-        PermissionCallback.parse(url).takeIf { it.requester == SET_UP_REQUESTER }?.let { eventBus.tryEmit(it.event); return }
+        PermissionCallback.parse(url).takeIf { it.requester?.startsWith(SET_UP_REQUESTER) == true }?.let { eventBus.tryEmit(it.event); return }
         // Main, as every other caller: the flow's pending sign-ins aren't guarded against two threads.
         appScope.launch(Dispatchers.Main) { youAuthFlowManager.handleCallback(url) }
     }
@@ -208,8 +208,15 @@ internal suspend fun setUpEnded(
     val cancels = events.drop(events.replayCache.size)
     val ended = async(start = CoroutineStart.UNDISPATCHED) {
         merge(
-            results.filter { it.signInId == signInId }.map { if (it.signedIn) SetUpOutcome.SignedIn else SetUpOutcome.Failed },
-            cancels.filterIsInstance<BackendEvent.PermissionsExtensionCanceled>().filter { it.requester == SET_UP_REQUESTER }
+            // A newer sign-in again that replaced this one carries on in its place: nothing failed here.
+            results.filter { it.signInId == signInId }.map {
+                when {
+                    it.signedIn -> SetUpOutcome.SignedIn
+                    it.dropped -> SetUpOutcome.Cancelled
+                    else -> SetUpOutcome.Failed
+                }
+            },
+            cancels.filterIsInstance<BackendEvent.PermissionsExtensionCanceled>().filter { it.requester == setUpRequester(signInId) }
                 .map { SetUpOutcome.Cancelled },
         ).first()
     }
@@ -227,3 +234,6 @@ internal fun makePrivateUrl(domain: String, drive: PrivateDrive, returnUrl: Stri
     "https://$domain/owner/login?" + (drive.redeal + ("returnUrl" to returnUrl)).formUrlEncode()
 
 internal const val SET_UP_REQUESTER = "app-setup"
+
+// Each Set up's cancel names its own sign-in, so it ends only that one.
+internal fun setUpRequester(signInId: String) = "$SET_UP_REQUESTER:$signInId"
