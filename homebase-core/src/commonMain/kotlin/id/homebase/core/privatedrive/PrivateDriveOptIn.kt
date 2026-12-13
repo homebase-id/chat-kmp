@@ -2,6 +2,11 @@
 
 package id.homebase.core.privatedrive
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.mapLatest
+import id.homebase.api.youauth.AppDrives
+import id.homebase.api.youauth.AppClient
 import id.homebase.api.youauth.PermissionCallback
 import id.homebase.api.common.OdinId
 import co.touchlab.kermit.Logger
@@ -66,18 +71,39 @@ val PhotosPrivateDrive = PrivateDrive(PhotobaseProtocol.DriveAlias, redeal = emp
 data class PrivateDriveState(val needsSignIn: Boolean = false, val offerMakePrivate: Boolean = false)
 
 /** A mini-app's way to make its drive zero knowledge in the owner console, and to sign in again for the key. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PrivateDriveOptIn(
     private val youAuthFlowManager: YouAuthFlowManager,
     private val userPreferences: UserPreferences,
     private val appScope: CoroutineScope,
+    private val appDrives: AppDrives,
 ) {
-    fun state(drive: PrivateDrive): Flow<PrivateDriveState> = combine(
+    private val developer get() = userPreferences.preferenceState.map { it.showDeveloperMenu }.distinctUntilChanged()
+
+    // An app's own drive, as its own keys see it, Chat's may not hold it: re-read when the app signs in or a sign-in again
+    // ends. Its sign-in is the app's Set up to ask for, so never this drive's. A drive made private later shows at the
+    // next of those.
+    private fun appDriveState(drive: PrivateDrive, app: AppClient): Flow<PrivateDriveState> =
+        combine(app.session.signIn, signedInAgain.onStart { emit(Unit) }, developer) { token, _, developer -> token to developer }
+            .mapLatest { (token, developer) ->
+                val zeroKnowledge = token == null || try {
+                    app.driveKeys.isZeroKnowledgeDrive(drive.alias)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    true
+                }
+                PrivateDriveState(offerMakePrivate = (developer || drive.offeredToEveryone) && !zeroKnowledge)
+            }
+            .distinctUntilChanged()
+
+    fun state(drive: PrivateDrive): Flow<PrivateDriveState> = appDrives.appOf(drive.alias)?.let { appDriveState(drive, it) } ?: combine(
         ZkKeyStore.lockedDrives,
         ZkKeyStore.zeroKnowledgeDrives,
         userPreferences.preferenceState.map { it.showDeveloperMenu }.distinctUntilChanged(),
     ) { locked, zeroKnowledge, developer -> privateDriveState(drive, locked, zeroKnowledge, developer) }.distinctUntilChanged()
 
-    fun currentState(drive: PrivateDrive): PrivateDriveState = privateDriveState(
+    fun currentState(drive: PrivateDrive): PrivateDriveState = if (appDrives.appOf(drive.alias) != null) PrivateDriveState() else privateDriveState(
         drive,
         ZkKeyStore.lockedDrives.value,
         ZkKeyStore.zeroKnowledgeDrives.value,
