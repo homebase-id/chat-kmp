@@ -1256,7 +1256,7 @@ val appModule = module {
     single { FilesyncPeerSends(get(), get<FilesyncSharing>(), get()) }
     single { FilesyncUploadQueue(get(), get(), get(), get(), get<FilesyncSharing>()::inherit, get(), get()) }
     single { FilesyncEditor(get(), get(), get(), get()) }
-    single { WebDropService(get(), get(), get()) }
+    single { WebDropService(get(), get(), get(), get<AppClients>().of(WEBDROP_APP.slug).session) }
     single { WebDropShareFlowState(get()) }
     single { FilesyncShareFlowState(get()) }
     single { VaultShareFlowState(get()) }

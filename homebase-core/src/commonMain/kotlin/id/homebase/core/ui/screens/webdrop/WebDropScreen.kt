@@ -72,6 +72,7 @@ fun WebDropScreen(
     val signIn = rememberSignInAgainLauncher(viewModel.setUp)
     val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
     val setUpFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
+    val signedIn by viewModel.setUp.signedIn.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -112,11 +113,14 @@ fun WebDropScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { viewModel.onAction(WebDropUiAction.OpenCompose) }) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = stringResource(MR.string.webdrop_new_drop),
-                )
+            // A drop needs WebDrop's own sign-in to go out.
+            if (signedIn) {
+                FloatingActionButton(onClick = { viewModel.onAction(WebDropUiAction.OpenCompose) }) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = stringResource(MR.string.webdrop_new_drop),
+                    )
+                }
             }
         },
     ) { innerPadding ->
