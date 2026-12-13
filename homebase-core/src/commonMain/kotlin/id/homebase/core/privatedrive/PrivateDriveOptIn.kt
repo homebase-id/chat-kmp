@@ -2,6 +2,7 @@
 
 package id.homebase.core.privatedrive
 
+import id.homebase.api.youauth.PermissionCallback
 import id.homebase.api.common.OdinId
 import co.touchlab.kermit.Logger
 import id.homebase.api.generateUuidString
@@ -114,11 +115,12 @@ class PrivateDriveOptIn(
     suspend fun signInAgain(open: suspend (url: String) -> Unit, failed: suspend () -> Unit, setUp: List<MiniApp> = emptyList()) {
         val url = try {
             val identity = signedInIdentity ?: return
+            // Before the sign-in's URL: on desktop returnUrl() starts the callback server its redirect must name.
+            // Short: the sign-in's URL twice, wrapped once more by a login, is over the server's 8 KB request line.
+            val canceled = if (setUp.isEmpty()) null else PermissionCallback.canceledUrl(returnUrl(), requester = "app-setup")
             val signIn = signInAgainUrl(identity = identity) ?: return
-            // An installed app's owner page only says so and goes on. Cancel is short: the sign-in's URL twice, wrapped
-            // once more by a login, is over the server's 8 KB request line.
-            val canceled = returnUrl().let { it + (if ('?' in it) "&" else "?") + "for=app-setup&status=canceled" }
-            setUp.foldRight(signIn) { app, next -> app.registration.url(identity.domainName, returnUrl = next, cancelUrl = canceled) }
+            // An installed app's owner page only says so and goes on.
+            setUp.foldRight(signIn) { app, next -> app.registration.url(identity.domainName, returnUrl = next, cancelUrl = canceled ?: next) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

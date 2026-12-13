@@ -71,14 +71,15 @@ fun LocationScreen(
                 uiState = uiState,
                 innerPadding = innerPadding,
                 privateDriveBanners = {
+                    // Set up first: its sign-in also brings the drive's key, so the private drive's "Sign in again" waits.
                     when {
-                        uiState.privateDrive.needsSignIn -> {}
                         uiState.appNeeds == LocationAppNeeds.SetUp -> AppSetUpPrompt(
                             apps = listOfNotNull(miniAppOf(LOCATION_APP)),
                             failed = false,
                             signIn = signIn,
                             onSetUp = { viewModel.onAction(LocationUiAction.SignInAgainClicked) },
                         )
+                        uiState.privateDrive.needsSignIn -> {}
                         uiState.appNeeds == LocationAppNeeds.SignInAgain -> SignInAgainPrompt(
                             title = stringResource(MR.string.location_app_sign_in_title),
                             body = stringResource(MR.string.location_app_sign_in_body),
@@ -98,7 +99,9 @@ fun LocationScreen(
                     }
                     PrivateDriveBanners(
                         // Converting before the Location app is signed in and permitted would leave contacts nothing to read.
-                        state = uiState.privateDrive.let { if (!uiState.appReady) it.copy(offerMakePrivate = false) else it },
+                        state = uiState.privateDrive
+                            .let { if (!uiState.appReady) it.copy(offerMakePrivate = false) else it }
+                            .let { if (uiState.appNeeds == LocationAppNeeds.SetUp) it.copy(needsSignIn = false) else it },
                         makePrivateText = MR.string.location_make_private,
                         signInTitle = MR.string.location_sign_in_again_title,
                         signInBody = MR.string.location_sign_in_again_body,
