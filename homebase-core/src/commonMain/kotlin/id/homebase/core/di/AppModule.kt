@@ -395,6 +395,7 @@ import id.homebase.core.config.getFilesyncPermissionExtensionConfig
 import id.homebase.core.location.EmergencyCircleNotifier
 import id.homebase.core.config.EMAIL_APP
 import id.homebase.core.config.MINI_APPS
+import id.homebase.core.config.FILESYNC_MINI_APP
 import id.homebase.core.config.VAULT_APP
 import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.location.LocationAppPermissions
@@ -759,7 +760,8 @@ val appModule = module {
             httpClient = get(),
             driveFileProviderCached = get(),
             contactInfo = get(),
-            alsoApps = listOf(FilesyncSession.session) + MINI_APPS.map { AppSession(it.app) },
+            // Drive's is the one its older version kept apart, read over by readOldSignIns.
+            alsoApps = MINI_APPS.map { if (it == FILESYNC_MINI_APP) FilesyncSession.session else AppSession(it.app) },
             readOldSignIns = FilesyncSession::readOld,
             removeOldSignIns = FilesyncSession::removeOld,
             beforeLogout = { hasSession ->
@@ -1242,18 +1244,19 @@ val appModule = module {
         }
     }
     single { get<PhotoGalleries>().of(PhotoGallery.Library).store }
-    single { FilesyncRepository(get(), get(), get(), get(), get()) }
-    single { FilesyncUploader(get(), get()) }
-    single { FilesyncDiscussions(get(), get(), get(), get()) }
+    single { filesync().let { FilesyncRepository(it.query, get(), get(), it.files, it.session.credentials) } }
+    single { FilesyncUploader(filesync().uploads, get()) }
+    single { filesync().let { FilesyncDiscussions(it.reactions, it.query, it.uploads, it.session.credentials) } }
     single { CircleShareKeyProvider(get(), get()) }
-    single { FilesyncSharing(get(), get(), get(), get(), get(), get(), get()) }
+    // Other identities' drives and Chat's connections stay on Chat's sign-in; Drive's own drive is on Drive's.
+    single { filesync().let { FilesyncSharing(get(), it.session.credentials, get(), get(), get(), it.query, it.uploads) } }
     single { FilesyncShareMessages(get(), get()) }
     single { FilesyncShareUpkeep(get(), get<AuthConnectionCoordinator>().isOnline, get(), get()) }
     single { FilesyncSharingSetup(get(), get(), get(), get()) }
     single { FilesyncMemberWrites(get<FilesyncSharing>(), get(), get()) }
     single { FilesyncPeerSends(get(), get<FilesyncSharing>(), get()) }
     single { FilesyncUploadQueue(get(), get(), get(), get(), get<FilesyncSharing>()::inherit, get(), get()) }
-    single { FilesyncEditor(get(), get(), get(), get()) }
+    single { filesync().let { FilesyncEditor(get(), it.uploads, it.fileHttp, get()) } }
     single { WebDropService(get(), get(), get(), get<AppClients>().of(WEBDROP_APP.slug).session) }
     single { WebDropShareFlowState(get()) }
     single { FilesyncShareFlowState(get()) }
@@ -1688,17 +1691,7 @@ val appModule = module {
         val galleries = get<PhotoGalleries>()
         PhotoLibraryViewModel(PhotoGallery.away.map { it to galleries.of(it).days.days }, get(), get(PhoneFoldersQualifier), writeScope = get())
     }
-    viewModel(FilesyncPermissionQualifier) {
-        val drives = get<DriveQueryProvider>()
-        ExtendPermissionViewModel(
-            get(),
-            get(),
-            get(),
-            getFilesyncPermissionExtensionConfig(
-                isInstalled = { drives.isAppRegistered(FilesyncProtocol.App.slug) },
-            ),
-        )
-    }
+    viewModel(FilesyncPermissionQualifier) { ownPermissionCheck(FilesyncProtocol.App, getFilesyncPermissionExtensionConfig(), autoCheck = false) }
     viewModel(EmailPermissionQualifier) { ownPermissionCheck(EMAIL_APP, getEmailPermissionExtensionConfig(), autoCheck = false) }
     viewModel(FeedPermissionQualifier) {
         ExtendPermissionViewModel(
@@ -1740,6 +1733,7 @@ val appModule = module {
             filesyncShareFlowState = get(),
             shareContentProcessor = get(),
             privateDriveOptIn = get(),
+            filesyncSession = filesync().session,
             discussions = get(),
             filesyncSharing = get(),
             sharingSetup = get(),
@@ -1748,7 +1742,7 @@ val appModule = module {
             writeScope = get(),
         )
     }
-    single<OpenedFileGateway> { DefaultOpenedFileGateway(get(), get(), get(), get(), get(), get(), get()) }
+    single<OpenedFileGateway> { DefaultOpenedFileGateway(get(), get(), get(), get(), filesync()) }
     viewModel { params -> OpenedFileViewModel(params.get(), get()) }
     viewModel { FilesyncTrashViewModel(get(), get()) }
     viewModel { FilesyncRecentViewModel(get(), get(), get()) }
@@ -2015,6 +2009,8 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
 }
 
 private fun Scope.photos() = get<AppClients>().of(PhotobaseProtocol.App.slug)
+
+private fun Scope.filesync() = get<AppClients>().of(FilesyncProtocol.App.slug)
 
 /** A mini-app's own permission check: on its own sign-in, against [config], its own registration. */
 private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true) =

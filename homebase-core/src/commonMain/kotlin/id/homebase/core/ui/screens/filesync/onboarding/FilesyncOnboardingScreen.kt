@@ -1,5 +1,9 @@
 package id.homebase.core.ui.screens.filesync.onboarding
 
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
+import id.homebase.core.ui.screens.privatedrive.AppSetUpButton
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -56,6 +59,8 @@ fun FilesyncOnboardingScreen(
 ) {
     // The grant is checked silently on open; the dialog only appears once the user asks to set up.
     if (setupInitiated) ExtendPermissionDialog(viewModel = viewModel.extendPermissionViewModel)
+    val signIn = rememberSignInAgainLauncher(viewModel.setUp)
+    val signInFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewModel.onAction(FilesyncUiAction.Paused) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onAction(FilesyncUiAction.Resumed) }
     // Left for another tab, or set up meanwhile: only leaving Chat itself resumes setup.
@@ -112,15 +117,13 @@ fun FilesyncOnboardingScreen(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
             }
-            FilledTonalButton(
-                onClick = { viewModel.onAction(FilesyncUiAction.SetupClicked) },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(MR.string.filesync_onboarding_setup))
-            }
+            AppSetUpButton(MR.string.filesync_onboarding_setup, signInFailed, signIn, onSetUp = { viewModel.onAction(FilesyncUiAction.SetupClicked) })
             Spacer(modifier = Modifier.height(8.dp))
             TextButton(
-                onClick = onDismiss,
+                onClick = {
+                    viewModel.onAction(FilesyncUiAction.Dismissed)
+                    onDismiss()
+                },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(MR.string.filesync_onboarding_dismiss))

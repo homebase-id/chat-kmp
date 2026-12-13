@@ -1,5 +1,11 @@
 package id.homebase.core.ui.screens.filesync
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import id.homebase.core.ui.screens.privatedrive.AppSetUp
+import id.homebase.core.config.FILESYNC_MINI_APP
+import id.homebase.api.youauth.AppSession
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.snapshotFlow
@@ -54,7 +60,7 @@ private val FOLDER_REFRESH_DEBOUNCE = 500.milliseconds
 // Long enough for an outbox sending a batch to finish it, short enough to read as the answer.
 private val PEER_RESULTS_QUIET = 2.seconds
 
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class FilesyncViewModel(
     private val repository: FilesyncRepository,
     private val uploadQueue: FilesyncUploadQueue,
@@ -65,6 +71,7 @@ class FilesyncViewModel(
     private val filesyncShareFlowState: FilesyncShareFlowState,
     private val shareContentProcessor: ShareContentProcessor,
     private val privateDriveOptIn: PrivateDriveOptIn,
+    filesyncSession: AppSession,
     private val discussions: FilesyncDiscussions,
     filesyncSharing: FilesyncSharing,
     sharingSetup: FilesyncSharingSetup,
@@ -143,6 +150,8 @@ class FilesyncViewModel(
         send = _events::send,
     )
 
+    val setUp = AppSetUp(FILESYNC_MINI_APP, filesyncSession, privateDriveOptIn, viewModelScope)
+
     private var setupPaused = false
     private val sharingAnswers = setOf(FilesyncSharingSetup.REQUESTER, null)
 
@@ -168,14 +177,28 @@ class FilesyncViewModel(
         }
 
         viewModelScope.launch {
-            combine(
-                extendPermissionViewModel.permissionsChecked,
-                extendPermissionViewModel.permissionsGranted,
-            ) { checked, granted -> if (granted) true else if (checked) false else null }
+            // Without Drive's own sign-in its grant can't be checked: onboarding shows, and the server is asked nothing.
+            combine(setUp.needsSetUp, setUp.signedIn, ::Pair).flatMapLatest { (needs, signedIn) ->
+                when {
+                    needs -> {
+                        _uiState.update { it.copy(installed = false, checkFailed = false, setupInitiated = false) }
+                        emptyFlow()
+                    }
+                    // The stored one is still being read: checking now would only fail.
+                    !signedIn -> emptyFlow()
+                    else -> {
+                        extendPermissionViewModel.recheckPermissions()
+                        combine(extendPermissionViewModel.permissionsChecked, extendPermissionViewModel.permissionsGranted) { checked, granted ->
+                            if (granted) true else if (checked) false else null
+                        }
+                    }
+                }
+            }
                 .collect { installed ->
                     val was = _uiState.value.installed
                     _uiState.update { it.copy(installed = installed) }
                     if (installed == true && was != true) {
+                        setUp.withdraw()
                         _uiState.update { it.copy(setupInitiated = false) }
                         loadCurrentFolder()
                         // Only a grant that just arrived: on opening, start() has read it all already.
@@ -227,8 +250,10 @@ class FilesyncViewModel(
         }
 
         viewModelScope.launch {
-            extendPermissionViewModel.checkFailed.collect { failed -> _uiState.update { it.copy(checkFailed = failed) } }
+            extendPermissionViewModel.checkFailed.filter { !setUp.needsSetUp.value }.collect { failed -> _uiState.update { it.copy(checkFailed = failed) } }
         }
+
+        viewModelScope.launch { extendPermissionViewModel.cancelled.collect { setUp.withdraw() } }
 
         viewModelScope.launch {
             // Cancelled in the owner console while away: coming back must not ask again.
@@ -247,10 +272,13 @@ class FilesyncViewModel(
 
     fun onAction(action: FilesyncUiAction) {
         when (action) {
-            FilesyncUiAction.SetupClicked -> {
+            // Drive's Set up first when it has no sign-in, whose sign-in presses again.
+            FilesyncUiAction.SetupClicked -> setUp.press {
                 _uiState.update { it.copy(setupInitiated = true) }
                 extendPermissionViewModel.recheckPermissions()
             }
+
+            FilesyncUiAction.Dismissed -> setUp.withdraw()
 
             // Leaving Chat makes setup's verdict stale (installing an installed app re-registers it): recheck on return.
             FilesyncUiAction.Paused -> if (_uiState.value.setupInitiated) {
@@ -488,12 +516,7 @@ class FilesyncViewModel(
                 sharing.sharedHandle(action.node.nodeId)?.let { transfers.sendShared(action.node, it, owner, FilesyncShareTarget.Download) }
             }
 
-            FilesyncUiAction.SignInAgain -> viewModelScope.launch {
-                privateDriveOptIn.signInAgain(
-                    open = { _events.send(FilesyncUiEvent.OpenSignIn(it)) },
-                    failed = { _events.send(FilesyncUiEvent.Error(FilesyncError.SignInAgainFailed)) },
-                )
-            }
+            FilesyncUiAction.SignInAgain -> setUp.signInAgain()
         }
     }
 

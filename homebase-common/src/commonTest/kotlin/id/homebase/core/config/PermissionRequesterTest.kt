@@ -13,7 +13,7 @@ class PermissionRequesterTest {
             getMomentsPermissionExtensionConfig(),
             getVaultPermissionExtensionConfig(),
             getEmailPermissionExtensionConfig(),
-            getFilesyncPermissionExtensionConfig(isInstalled = { true }),
+            getFilesyncPermissionExtensionConfig(),
             getWebDropPermissionExtensionConfig(),
             getLocationPermissionExtensionConfig(),
             getStickerPermissionExtensionConfig(),
