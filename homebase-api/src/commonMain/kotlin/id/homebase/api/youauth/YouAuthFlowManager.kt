@@ -339,7 +339,7 @@ class YouAuthFlowManager(
             if (again) {
                 val dropped = callbackRegistry.filter { (key, flow) -> flow.again && key != state }.keys
                 callbackRegistry.keys.removeAll(dropped)
-                dropped.forEach { _signInAgainResults.tryEmit(SignInAgainResult(it, false)) }
+                dropped.forEach { _signInAgainResults.tryEmit(SignInAgainResult(it, false, dropped = true)) }
             }
             return authorizeUrl
         } catch (e: Exception) {
@@ -539,7 +539,7 @@ class YouAuthFlowManager(
         stepOrLog("clearPendingFlows") {
             val pendingAgain = callbackRegistry.filterValues { it.again }.keys
             callbackRegistry.clear()
-            pendingAgain.forEach { _signInAgainResults.tryEmit(SignInAgainResult(it, false)) }
+            pendingAgain.forEach { _signInAgainResults.tryEmit(SignInAgainResult(it, false, dropped = true)) }
         }
         stepOrLog("clearAuth") { ShareAuthBridge.clearAuth() }
         stepOrLog("clearNotificationCredentials") { NotificationExtensionStore.clearCredentials() }
@@ -622,6 +622,7 @@ internal suspend fun stepOrLog(name: String, step: suspend () -> Unit) {
 private fun AuthResult.allTokens(): List<ApiCredentials> =
     listOf(ApiCredentials.create(identity, clientAuthToken, SecureByteArray(sharedSecret))) + apps.mapNotNull { it.signIn?.credentials(identity) }
 
-data class SignInAgainResult(val signInId: String, val signedIn: Boolean)
+/** [dropped]: a newer sign-in again or a sign-out ended it before it landed; nothing failed. */
+data class SignInAgainResult(val signInId: String, val signedIn: Boolean, val dropped: Boolean = false)
 
 internal fun signInAgainStillWanted(identity: OdinId, signedIn: ApiCredentials?): Boolean = signedIn?.domain == identity

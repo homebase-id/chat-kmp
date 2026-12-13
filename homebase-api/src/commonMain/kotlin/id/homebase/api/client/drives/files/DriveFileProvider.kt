@@ -82,6 +82,9 @@ public class DriveFileProvider(
         private const val TAG = "DriveFileProvider"
     }
 
+    // The cache is shared; what it fetches goes out on this provider's sign-in, an app's own when it's the app's.
+    private val network = DriveFileHttpProvider(httpClient, credentialsManager)
+
     // ==================== GET METHODS ====================
 
     /**
@@ -172,7 +175,7 @@ public class DriveFileProvider(
     ) {
         // A hit would read the whole entry into memory only to drop it.
         if (driveCache.isEphemeral(fileId) || driveCache.hasCachedPayload(driveId, fileId, key)) return
-        driveCache.getPayloadBytesRaw(driveId, fileId, key, onDownloadProgress = onDownloadProgress)
+        driveCache.getPayloadBytesRaw(driveId, fileId, key, onDownloadProgress = onDownloadProgress, via = network)
     }
 
     /** Downloads a single byterange of a payload into the encrypted disk cache without decrypting.
@@ -196,6 +199,7 @@ public class DriveFileProvider(
                 chunkLength = chunkLength,
             ),
             onDownloadProgress = onDownloadProgress,
+            via = network,
         )
     }
 
@@ -211,7 +215,7 @@ public class DriveFileProvider(
         onDownloadProgress: ((Float) -> Unit)? = null,
         lastModified: Long? = null,
     ): BytesResponse? {
-        return driveCache.getPayloadBytesDecrypted(driveId, fileId, key, keyHeader, onDownloadProgress, lastModified)
+        return driveCache.getPayloadBytesDecrypted(driveId, fileId, key, keyHeader, onDownloadProgress, lastModified, via = network)
     }
 
     /**
@@ -228,7 +232,7 @@ public class DriveFileProvider(
         key: String,
     ): ByteArray? {
         val raw = try {
-            driveCache.getPayloadBytesRawFromNetwork(driveId, fileId, key)
+            driveCache.getPayloadBytesRawFromNetwork(driveId, fileId, key, via = network)
         } catch (e: NotFoundException) {
             return null
         }
@@ -249,7 +253,7 @@ public class DriveFileProvider(
         fileId: Uuid,
         key: String,
     ): ByteArray? {
-        val response = driveCache.getPayloadBytesRaw(driveId, fileId, key)
+        val response = driveCache.getPayloadBytesRaw(driveId, fileId, key, via = network)
         if (response.status == 404) return null
         return response.bytes
     }
@@ -269,7 +273,7 @@ public class DriveFileProvider(
         height: Int,
         lastModified: Long?,
     ): ByteArray? {
-        val response = driveCache.getThumbBytesRaw(driveId, fileId, payloadKey, width, height, lastModified)
+        val response = driveCache.getThumbBytesRaw(driveId, fileId, payloadKey, width, height, lastModified, via = network)
         if (response.status == 404) return null
         return response.bytes
     }
@@ -339,6 +343,7 @@ public class DriveFileProvider(
                 fileId = fileId,
                 key = key,
                 options = PayloadOperationOptions(chunkStart = chunkStart, chunkLength = chunkLength),
+                via = network,
             )
         } catch (_: NotFoundException) {
             return null
@@ -357,7 +362,7 @@ public class DriveFileProvider(
         cache: Boolean = false,
         lastModified: Long? = null,
     ): Boolean = driveCache.streamPayloadDecryptedToPath(
-        driveId, fileId, key, keyHeader, outputPath, fileOps, onProgress, cache, lastModified)
+        driveId, fileId, key, keyHeader, outputPath, fileOps, onProgress, cache, lastModified, via = network)
 
     internal suspend fun streamPayloadStoredToPath(
         driveId: Uuid,
@@ -367,7 +372,7 @@ public class DriveFileProvider(
         fileOps: FileOperationsProvider,
         lastModified: Long?,
         onProgress: ((Float) -> Unit)? = null,
-    ): Boolean = driveCache.streamPayloadStored(driveId, fileId, key, onProgress, lastModified = lastModified) { body ->
+    ): Boolean = driveCache.streamPayloadStored(driveId, fileId, key, onProgress, lastModified = lastModified, via = network) { body ->
         // A forward sends these bytes on under the file's key; a payload stored plain has none to send it under.
         check(body.encrypted) { "payload $key is stored plain" }
         fileOps.writeDownload(outputPath, body.bytes)
@@ -384,7 +389,7 @@ public class DriveFileProvider(
         lastModified: Long? = null,
         segments: HlsSegments? = null,
         consume: suspend (Flow<ByteArray>) -> Unit,
-    ): Boolean = driveCache.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, cache, lastModified, segments, consume)
+    ): Boolean = driveCache.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, cache, lastModified, segments, network, consume)
 
     internal suspend fun getThumbBytesDecrypted(
         driveId: Uuid,
@@ -396,7 +401,7 @@ public class DriveFileProvider(
         lastModified: Long? = null
     ): BytesResponse? {
         return driveCache.getThumbBytesDecrypted(
-            driveId, fileId, payloadKey, keyHeader, width, height, lastModified
+            driveId, fileId, payloadKey, keyHeader, width, height, lastModified, via = network,
         )
     }
 

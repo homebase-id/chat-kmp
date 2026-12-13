@@ -44,7 +44,11 @@ class PayloadReader(
     private val own: DriveFileProvider,
     private val peer: PeerFileByGlobalTransitProvider,
     private val fileOps: FileOperationsProvider,
+    // A mini-app's own drive is read on that app's sign-in and keys, as its uploads are sent.
+    private val appFiles: suspend (drive: Uuid) -> DriveFileProvider? = { null },
 ) {
+    private suspend fun ownFor(drive: Uuid): DriveFileProvider = appFiles(drive) ?: own
+
     /** The payload, decrypted; null when it isn't there. [version] is [PayloadDescriptor.version]. */
     suspend fun bytes(
         at: PayloadLocation,
@@ -53,7 +57,7 @@ class PayloadReader(
         onProgress: ((Float) -> Unit)? = null,
         version: Long? = null,
     ): BytesResponse? = when (at) {
-        is PayloadLocation.Own -> own.getPayloadBytesDecrypted(at.driveId, at.fileId, key, keyHeader, onProgress, version)
+        is PayloadLocation.Own -> ownFor(at.driveId).getPayloadBytesDecrypted(at.driveId, at.fileId, key, keyHeader, onProgress, version)
         is PayloadLocation.Peer ->
             peer.getPayloadOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, keyHeader, onProgress, version)
     }
@@ -66,7 +70,7 @@ class PayloadReader(
         height: Int,
         lastModified: Long? = null,
     ): BytesResponse? = when (at) {
-        is PayloadLocation.Own -> own.getThumbBytesDecrypted(at.driveId, at.fileId, key, keyHeader, width, height, lastModified)
+        is PayloadLocation.Own -> ownFor(at.driveId).getThumbBytesDecrypted(at.driveId, at.fileId, key, keyHeader, width, height, lastModified)
         is PayloadLocation.Peer -> peer.getThumbOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, width, height, keyHeader, lastModified)
     }
 
@@ -87,7 +91,7 @@ class PayloadReader(
     }
 
     private suspend fun chunk(at: PayloadLocation, key: String, chunkStart: Long, chunkLength: Long) = when (at) {
-        is PayloadLocation.Own -> own.getPayloadChunk(at.driveId, at.fileId, key, chunkStart, chunkLength)
+        is PayloadLocation.Own -> ownFor(at.driveId).getPayloadChunk(at.driveId, at.fileId, key, chunkStart, chunkLength)
         is PayloadLocation.Peer ->
             peer.getPayloadChunkOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, chunkStart, chunkLength)
     }
@@ -103,7 +107,7 @@ class PayloadReader(
         segments: HlsSegments? = null,
         consume: suspend (Flow<ByteArray>) -> Unit,
     ): Boolean = when (at) {
-        is PayloadLocation.Own -> own.streamPayloadDecrypted(at.driveId, at.fileId, key, keyHeader, onProgress, cache, version, segments, consume)
+        is PayloadLocation.Own -> ownFor(at.driveId).streamPayloadDecrypted(at.driveId, at.fileId, key, keyHeader, onProgress, cache, version, segments, consume)
         is PayloadLocation.Peer -> peer.streamPayloadDecrypted(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, keyHeader, onProgress, version, segments, consume)
     }
 
@@ -120,7 +124,7 @@ class PayloadReader(
         onProgress: ((Float) -> Unit)? = null,
         version: Long? = null,
     ): Boolean = when (at) {
-        is PayloadLocation.Own -> own.streamPayloadDecryptedToPath(at.driveId, at.fileId, key, keyHeader, outputPath, fileOps, onProgress, cache, version)
+        is PayloadLocation.Own -> ownFor(at.driveId).streamPayloadDecryptedToPath(at.driveId, at.fileId, key, keyHeader, outputPath, fileOps, onProgress, cache, version)
         is PayloadLocation.Peer -> {
             var wroteAnything = false
             val found = peer.streamPayloadDecrypted(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, keyHeader, onProgress, version) { bytes ->
@@ -206,28 +210,28 @@ class PayloadReader(
     }
 
     suspend fun storedToFile(at: PayloadLocation.Own, key: String, outputPath: String, version: Long?, onProgress: ((Float) -> Unit)? = null): Boolean =
-        own.streamPayloadStoredToPath(at.driveId, at.fileId, key, outputPath, fileOps, version, onProgress)
+        ownFor(at.driveId).streamPayloadStoredToPath(at.driveId, at.fileId, key, outputPath, fileOps, version, onProgress)
 
     /** Our own payloads and thumbs as stored, still encrypted, for a resend to re-attach. */
     fun resendSource(): ResendPayloadByteSource = object : ResendPayloadByteSource {
         override suspend fun storedPayloadBytes(driveId: Uuid, fileId: Uuid, key: String): ByteArray? =
-            own.getPayloadBytesEncrypted(driveId, fileId, key)
+            ownFor(driveId).getPayloadBytesEncrypted(driveId, fileId, key)
 
         override suspend fun storedThumbBytes(
             driveId: Uuid, fileId: Uuid, payloadKey: String, width: Int, height: Int, lastModified: Long?,
-        ): ByteArray? = own.getThumbBytesEncrypted(driveId, fileId, payloadKey, width, height, lastModified)
+        ): ByteArray? = ownFor(driveId).getThumbBytesEncrypted(driveId, fileId, payloadKey, width, height, lastModified)
     }
 
     /** For a caller holding no key header: the server returns the payload's, encrypted to this session. */
     suspend fun bytesWithServerKey(at: PayloadLocation.Own, key: String): ByteArray? =
-        own.getPayloadBytesDecryptedViaResponseHeader(at.driveId, at.fileId, key)
+        ownFor(at.driveId).getPayloadBytesDecryptedViaResponseHeader(at.driveId, at.fileId, key)
 
     // The preloader reads only our own drive: a peer's payload is fetched when it plays.
     suspend fun prefetch(at: PayloadLocation, key: String, onProgress: ((Float) -> Unit)? = null) {
-        if (at is PayloadLocation.Own) own.prefetchPayload(at.driveId, at.fileId, key, onProgress)
+        if (at is PayloadLocation.Own) ownFor(at.driveId).prefetchPayload(at.driveId, at.fileId, key, onProgress)
     }
 
     suspend fun prefetchChunk(at: PayloadLocation, key: String, chunkStart: Long, chunkLength: Long, onProgress: ((Float) -> Unit)? = null) {
-        if (at is PayloadLocation.Own) own.prefetchPayloadChunk(at.driveId, at.fileId, key, chunkStart, chunkLength, onProgress)
+        if (at is PayloadLocation.Own) ownFor(at.driveId).prefetchPayloadChunk(at.driveId, at.fileId, key, chunkStart, chunkLength, onProgress)
     }
 }

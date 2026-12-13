@@ -42,7 +42,7 @@ class MultiAppSignInLiveTest {
         val identity = OdinId(System.getenv("ALSO_APPS_IDENTITY") ?: return@runBlocking println("ALSO_APPS_IDENTITY not set: skipped"))
         val urlFile = File(checkNotNull(System.getenv("ALSO_APPS_URL_FILE")) { "ALSO_APPS_URL_FILE not set" })
         // Empty: the request a released app sends, with no other apps.
-        val known = listOf(FilesyncProtocol.App, LOCATION_APP)
+        val known = listOf(FilesyncProtocol.App) + MINI_APPS.map { it.app }
         val apps = (System.getenv("ALSO_APPS") ?: known.joinToString(",") { it.slug }).split(",").filter { it.isNotBlank() }
 
         val password = SecureByteArray(generateUuidBytes())
