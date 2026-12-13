@@ -1815,8 +1815,8 @@ val appModule = module {
             emailSession = get<AppClients>().of(EMAIL_APP.slug).session,
         )
     }
-    // On Email's own sign-in: the Email drive grants Chat nothing once Email made it.
-    factory { MailProvider(get(), get<AppClients>().of(EMAIL_APP.slug).session.credentials) }
+    // On Email's own sign-in, as a drive Email made grants Chat nothing; its status on this app's, as it answers before Email has one.
+    factory { MailProvider(get(), get<AppClients>().of(EMAIL_APP.slug).session.credentials, statusCredentials = get()) }
     singleOf(::EmailStream)
     singleOf(::EmailService)
     viewModelOf(::EmailSetupViewModel)

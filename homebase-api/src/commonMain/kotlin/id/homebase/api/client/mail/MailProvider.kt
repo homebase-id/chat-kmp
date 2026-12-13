@@ -16,33 +16,22 @@ import io.ktor.client.HttpClient
 class MailProvider(
     httpClient: HttpClient,
     credentialsManager: CredentialsManager,
+    statusCredentials: CredentialsManager = credentialsManager,
 ) : OdinApiProviderBase(httpClient, credentialsManager) {
 
+    private val status = MailStatusReader(httpClient, statusCredentials)
+
     companion object {
-        private const val TAG = "MailProvider"
-        private const val BASE = "/mail"
+        internal const val TAG = "MailProvider"
+        internal const val BASE = "/mail"
     }
 
     /**
      * Everything the app's entry flow branches on. Never gated: it answers before the email drive
      * exists, which is what lets the app tell "this server has no email" apart from "you have not
-     * set it up yet".
+     * set it up yet". Asked on [statusCredentials], as Email's own sign-in may not be there yet.
      */
-    suspend fun getStatus(): MailAppStatus {
-        val creds = requireCreds()
-        val response = encryptedGet(
-            url = apiUrl(creds.domain, "$BASE/status"),
-            token = creds.accessToken,
-            secret = creds.secret,
-        )
-        throwForFailure(response)
-        val status = deserialize<MailAppStatus>(response.body)
-        Logger.d(tag = TAG) {
-            "status: enabled=${status.tenantMailEnabled} drive=${status.driveProvisioned} " +
-                "mailbox=${status.mailboxProvisioned} activated=${status.activated} mode=${status.mode}"
-        }
-        return status
-    }
+    suspend fun getStatus(): MailAppStatus = status.get()
 
     /**
      * Creates the mailbox: DKIM keys, DNS records, the account. Idempotent, so a client that was
@@ -206,3 +195,21 @@ private data class GenerateEmailKeyRequest(
 
 @kotlinx.serialization.Serializable
 private data class IssueAppPasswordRequest(val primaryEmailAddress: String, val label: String)
+
+private class MailStatusReader(httpClient: HttpClient, credentials: CredentialsManager) : OdinApiProviderBase(httpClient, credentials) {
+    suspend fun get(): MailAppStatus {
+        val creds = requireCreds()
+        val response = encryptedGet(
+            url = apiUrl(creds.domain, "${MailProvider.BASE}/status"),
+            token = creds.accessToken,
+            secret = creds.secret,
+        )
+        throwForFailure(response)
+        val status = deserialize<MailAppStatus>(response.body)
+        Logger.d(tag = MailProvider.TAG) {
+            "status: enabled=${status.tenantMailEnabled} drive=${status.driveProvisioned} " +
+                "mailbox=${status.mailboxProvisioned} activated=${status.activated} mode=${status.mode}"
+        }
+        return status
+    }
+}

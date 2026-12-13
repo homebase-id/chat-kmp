@@ -87,20 +87,22 @@ class EmailViewModel(
             }
         }
 
+        // While Email needs Set up, its prompt or onboarding shows a failure itself.
+        viewModelScope.launch {
+            setUp.failed.filter { it && !setUp.needsSetUp.value }.collect { _events.tryEmit(EmailUiEvent.SignInAgainFailed) }
+        }
+        // Cancelling the permission dialog takes the request back; confirming it also dismisses it, and keeps it.
+        viewModelScope.launch { emailPermissionViewModel.cancelled.collect { setUp.withdraw() } }
+
         // The owner approves the drive in a browser, so the grant lands while we are backgrounded.
-        // Mount as soon as the permission check sees it rather than making the user tap again.
+        // After a press of "Set it up" (setUp.requested), mount as soon as the permission check sees it rather than
+        // making the user tap again.
         //
         // Gated on the SERVER confirming the drive exists (driveProvisioned), not on the
         // permission check alone. Mounting is purely local - it does not create anything - so
         // mounting a drive the identity never created leaves DriveSync retrying `400
         // InvalidDrive` once a second forever, and writes the drive into the cross-device
         // registry, which makes it survive a restart and re-mount on every future login.
-        // While Email needs Set up, its prompt shows a failure itself.
-        viewModelScope.launch {
-            setUp.failed.filter { it && !setUp.needsSetUp.value }.collect { _events.tryEmit(EmailUiEvent.SignInAgainFailed) }
-        }
-        // Cancelling the permission dialog takes the request back; confirming it also dismisses it, and keeps it.
-        viewModelScope.launch { emailPermissionViewModel.cancelled.collect { setUp.withdraw() } }
         viewModelScope.launch {
             emailPermissionViewModel.permissionsGranted.filter { it }.collect {
                 // Re-read the status FIRST. The grant is what provisions the drive, so the
@@ -136,10 +138,8 @@ class EmailViewModel(
             // and the reset drops everything it already answered, so none of it is shown (or
             // copied from) under the new identity. The drive and credential fields have their
             // own flows. A re-emission for the same identity (a token refresh) only re-asks.
-            // Email's own credentials, which its mail calls go out on: its Set up asks again.
-            val credentialsFlow = emailSession.credentials.credentialsFlow
-            var identity = credentialsFlow.value?.domain
-            credentialsFlow.collectLatest { credentials ->
+            var identity = credentialsManager.credentialsFlow.value?.domain
+            credentialsManager.credentialsFlow.collectLatest { credentials ->
                 if (credentials?.domain != identity) {
                     identity = credentials?.domain
                     healthJob?.cancel()

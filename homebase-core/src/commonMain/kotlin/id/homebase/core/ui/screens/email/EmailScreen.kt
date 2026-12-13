@@ -153,6 +153,8 @@ fun EmailScreen(
 
                         EmailBody.Onboarding -> EmailOnboardingContent(
                             onAction = viewModel::onAction,
+                            setUpFailed = setUpFailed,
+                            signIn = signIn,
                         )
 
                         EmailBody.Home -> {
