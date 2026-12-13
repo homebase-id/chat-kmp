@@ -48,6 +48,8 @@ class DriveSyncPromptViewModel(
     private val installed = MutableStateFlow<Map<MiniApp, Boolean>>(emptyMap())
     private val checking = mutableSetOf<MiniApp>()
     private var generation = 0
+    // Asks the turned-on apps again after a sign-in again, also when no answer changed.
+    private val rechecks = MutableStateFlow(0)
 
     init {
         // "Not installed" may be stale after it (installed elsewhere); "installed" stays, so its banner doesn't blink.
@@ -56,6 +58,7 @@ class DriveSyncPromptViewModel(
                 generation++
                 checking.clear()
                 installed.update { known -> known.filterValues { it } }
+                rechecks.update { it + 1 }
             }
         }
         viewModelScope.launch {
@@ -65,7 +68,8 @@ class DriveSyncPromptViewModel(
                 app.session.needsSetUp.map { needs -> (miniApp to aliases).takeIf { needs } }
             }
             val signedOut = if (perApp.isEmpty()) flowOf(emptyList()) else combine(perApp) { apps -> apps.filterNotNull() }
-            combine(driveSyncManager.driveStatuses, signedOut, installed, ::Triple).collect { (statuses, signedOutApps, known) ->
+            combine(driveSyncManager.driveStatuses, signedOut, installed, rechecks) { statuses, apps, known, _ -> Triple(statuses, apps, known) }
+                .collect { (statuses, signedOutApps, known) ->
                 val turnedOn = signedOutApps.filter { (_, aliases) -> aliases.any { it in statuses } }.map { (miniApp, _) -> miniApp }
                 installed.update { it.filterKeys { app -> app in turnedOn } }
                 // Beside the prompt, not in front of it: the own drives' prompt never waits on this request.

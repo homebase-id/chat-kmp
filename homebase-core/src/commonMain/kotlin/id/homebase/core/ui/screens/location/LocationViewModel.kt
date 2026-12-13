@@ -218,6 +218,8 @@ class LocationViewModel(
         }
 
         viewModelScope.launch { privateDriveOptIn.signedInAgain.collect { refresh() } }
+        // Location signed out or in while the screen is open: its prompt follows.
+        viewModelScope.launch { appPermissions.needsSetUp.drop(1).collect { refresh() } }
         viewModelScope.launch {
             privateDriveOptIn.state(LocationPrivateDrive).collect { state ->
                 _uiState.update { it.copy(privateDrive = state) }
@@ -400,9 +402,13 @@ class LocationViewModel(
             LocationUiAction.GrantAppPermissionsClicked ->
                 uiState.value.appPermissionPage?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
             LocationUiAction.SignInAgainClicked -> if (signingIn?.isActive != true) signingIn = viewModelScope.launch {
+                _uiState.update { it.copy(appSignInFailed = false) }
                 privateDriveOptIn.signInAgain(
                     open = { _events.tryEmit(LocationUiEvent.OpenSignIn(it)) },
-                    failed = { _events.tryEmit(LocationUiEvent.SignInAgainFailed) },
+                    failed = {
+                        _uiState.update { it.copy(appSignInFailed = true) }
+                        _events.tryEmit(LocationUiEvent.SignInAgainFailed)
+                    },
                     setUp = if (_uiState.value.appNeeds == LocationAppNeeds.SetUp) listOfNotNull(miniAppOf(LOCATION_APP)) else emptyList(),
                 )
             }

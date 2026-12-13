@@ -71,6 +71,34 @@ class OutboxNoDriveKeyTest {
         db.closeIgnoringTeardownRace()
     }
 
+    @Test
+    fun aSignInLandingDuringTheAttemptRetriesItAtOnce() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        var attempts = 0
+        lateinit var sync: OutboxSync
+        val uploader = object : OutboxUploader {
+            override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {
+                // The app signs in while the first attempt is still out; the next one still finds no sign-in.
+                if (++attempts == 1) sync.runSignInHolds(driveId)
+                throw AppNotSignedIn("location")
+            }
+        }
+        runTest {
+            sync = OutboxSync(databaseManager = db, uploader = uploader, eventBus = eventBus, scope = backgroundScope)
+            sync.setOnline(true)
+            db.outbox.insert(driveId, Uuid.random(), null, priority = 1, uploadType = DriveOutboxUploader.UploadNewFile,
+                json = byteArrayOf(), filePaths = null)
+            val completed = async { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent.Completed>().first() }
+            testScheduler.runCurrent()
+            sync.send()
+            advanceUntilIdle()
+            completed.await()
+            assertEquals(2, attempts, "retried at once, then held for its timer")
+            sync.clearCheckout(timeoutMs = 5_000)
+        }
+        db.closeIgnoringTeardownRace()
+    }
+
     private fun waitsUncharged(failure: (Outbox) -> Exception) {
         val db = DatabaseManager({ createInMemoryDatabase() })
         val page = Uuid.random()
