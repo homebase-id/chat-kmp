@@ -99,16 +99,16 @@ class PhotobaseSetupViewModel(
         viewModelScope.launch {
             // Without a sign-in its grant can't be checked: onboarding shows, and the server is asked nothing.
             combine(needsSetUp, signedIn, ::Pair).flatMapLatest { (needs, signedIn) ->
+                // Whatever the last check said was the old sign-in's.
+                if (needs || !signedIn) extendPermissionViewModel.forgetVerdict()
                 if (needs) {
                     onNotInstalled()
-                    extendPermissionViewModel.forgetVerdict()
                     setupPaused = false
-                    // A device that never backed up asks for the qualities after its Set up, as a first install does.
-                    backup?.takeIf { !it.settings.value.enabled && !it.settings.value.qualityUnconfirmed }?.update { it.copy(qualityUnconfirmed = true) }
                     _uiState.update { it.copy(installed = false, checkFailed = false, finishing = false, setupInitiated = false) }
                     emptyFlow()
                 } else if (!signedIn) {
-                    // The stored one is still being read: checking now would only fail.
+                    // Signed out of the whole app, or the stored one still being read: checking now would only fail.
+                    _uiState.update { it.copy(installed = null, finishing = false) }
                     emptyFlow()
                 } else {
                     extendPermissionViewModel.recheckPermissions()
@@ -152,7 +152,7 @@ class PhotobaseSetupViewModel(
             }
         }
         viewModelScope.launch {
-            extendPermissionViewModel.checkFailed.filter { !needsSetUp.value }.collect { failed ->
+            extendPermissionViewModel.checkFailed.filter { !needsSetUp.value && signedIn.value }.collect { failed ->
                 _uiState.update { it.copy(checkFailed = failed, finishing = it.finishing && !failed) }
             }
         }

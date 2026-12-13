@@ -153,6 +153,28 @@ class PhotobaseSetUpSignInTest {
     }
 
     @Test
+    fun aSignInAfterAWholeAppSignOutIsNeverOpenedOnTheOldOnesVerdict() = runBlocking<Unit> {
+        val viewModel = viewModel()
+        signIn(true)
+        viewModel.reaches(PhotobaseSetupStep.Installed)
+        // A whole-app sign-out reads nothing, so nothing needs setting up either.
+        signedIn.value = false
+        viewModel.reaches(PhotobaseSetupStep.Checking)
+        val checksBefore = engine.requestHistory.size
+        granted = false
+
+        val seen = mutableListOf<PhotobaseSetupStep>()
+        val watching = launch(Dispatchers.Unconfined) { viewModel.uiState.collect { seen += it.step } }
+        signedIn.value = true
+        viewModel.reaches(PhotobaseSetupStep.Onboarding)
+        withTimeout(10.seconds) { while (engine.requestHistory.size == checksBefore) delay(20) }
+        delay(300)
+        watching.cancel()
+
+        assertFalse(PhotobaseSetupStep.Installed in seen, "opened on the signed-out identity's verdict: $seen")
+    }
+
+    @Test
     fun aStoredSignInReadLateIsCheckedOnceItIsRead() = runBlocking<Unit> {
         needsSetUp.value = false
         val viewModel = viewModel()
