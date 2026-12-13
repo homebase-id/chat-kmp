@@ -477,12 +477,13 @@ fun getPermissionExtensionConfig(): PermissionExtensionConfig {
     )
 }
 
+// Vault's own registration, checked on its own sign-in: Chat has no part in Vault's drive.
 fun getVaultPermissionExtensionConfig(): PermissionExtensionConfig {
     return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
+        appId = vaultAppRegistration.appId,
+        appName = vaultAppRegistration.name,
         drives = vaultTargetDriveAccessRequest,
-        permissions = emptyList(),
+        permissions = vaultAppRegistration.permissions,
         returnUrl = ::returnUrl,
         requester = "vault",
     )
