@@ -122,6 +122,7 @@ class AppDriveKeys(
                 // A sign-out or another sign-in while the grant was read: these keys aren't the session's now.
                 if (!isCurrent(token, appKey)) throw AppNotSignedIn(session.app.slug)
                 held = Held(token, appKey, timeSource.markNow(), keys)
+                session.keysRead(token, missing = null in keys.drives.values)
                 keys
             }
         }

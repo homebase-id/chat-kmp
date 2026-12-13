@@ -88,10 +88,12 @@ class PrivateDriveOptIn(
 ) {
     private val developer get() = userPreferences.preferenceState.map { it.showDeveloperMenu }.distinctUntilChanged()
 
-    // Chat's keys may not hold an app's own drive; a missing sign-in is the app's Set up, never this drive's.
+    // Chat's keys may not hold an app's own drive; a missing sign-in is the app's Set up, and a sign-in lacking the key a sign-in again.
     private fun appDriveState(drive: PrivateDrive, app: AppClient): Flow<PrivateDriveState> =
-        combine(app.session.signIn, signedInAgain.onStart { emit(Unit) }, developer) { token, _, developer -> token to developer }
-            .mapLatest { (token, developer) ->
+        combine(app.session.signIn, app.session.keyMissing, signedInAgain.onStart { emit(Unit) }, developer) { token, keyMissing, _, developer ->
+            Triple(token, keyMissing, developer)
+        }
+            .mapLatest { (token, keyMissing, developer) ->
                 val zeroKnowledge = token == null || try {
                     app.driveKeys.isZeroKnowledgeDrive(drive.alias)
                 } catch (e: CancellationException) {
@@ -99,7 +101,7 @@ class PrivateDriveOptIn(
                 } catch (e: Exception) {
                     true
                 }
-                PrivateDriveState(offerMakePrivate = (developer || drive.offeredToEveryone) && !zeroKnowledge)
+                PrivateDriveState(needsSignIn = token != null && keyMissing, offerMakePrivate = (developer || drive.offeredToEveryone) && !zeroKnowledge)
             }
             .distinctUntilChanged()
 

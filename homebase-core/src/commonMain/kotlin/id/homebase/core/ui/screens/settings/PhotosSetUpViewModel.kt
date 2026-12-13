@@ -11,6 +11,9 @@ import id.homebase.photobase.ui.PhotosSignIn
 class PhotosSetUpViewModel(session: AppSession, optIn: PrivateDriveOptIn) : ViewModel() {
     val setUp = AppSetUp(PHOTOS_MINI_APP, session, optIn, viewModelScope)
 
+    /** Photos' sign-in has no key to its private drive: backup waits for a sign-in again. */
+    val keyMissing = session.keyMissing
+
     val signIn = object : PhotosSignIn {
         override val needsSetUp = setUp.needsSetUp
         override val signedIn = setUp.signedIn

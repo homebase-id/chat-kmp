@@ -74,6 +74,43 @@ class AppDriveKeysTest {
     }
 
     @Test
+    fun aGrantWithoutTheAppsCopyOfAPrivateDrivesKeySaysTheSignInLacksIt() = runTest {
+        signIn("location-token")
+        server = grant(key = null)
+
+        assertFailsWith<FileDecryptionException.NoDriveKey> { keys.lockingKey(location) }
+        assertTrue(session.keyMissing.value)
+
+        // The owner console gave this sign-in the key: the next read finds it.
+        server = grant()
+        clock += 61.seconds
+        keys.lockingKey(location)
+        assertFalse(session.keyMissing.value)
+    }
+
+    @Test
+    fun aNewSignInStartsWithoutTheOldOnesMissingKey() = runTest {
+        signIn("location-token")
+        server = grant(key = null)
+        keys.openingKey(location)
+        assertTrue(session.keyMissing.value)
+
+        signIn("new-token")
+
+        assertFalse(session.keyMissing.value, "only a read under the new sign-in can say it lacks a key")
+    }
+
+    @Test
+    fun aGrantWithEveryKeyLacksNone() = runTest {
+        signIn("location-token")
+        server = grant()
+
+        keys.openingKey(location)
+
+        assertFalse(session.keyMissing.value)
+    }
+
+        @Test
     fun aKeyIsReadAgainAfterAMinuteBeforeAFileIsLockedButNotForOpening() = runTest {
         signIn("location-token")
         server = grant()

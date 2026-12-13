@@ -64,6 +64,16 @@ class AppSession(val app: HomebaseApp) {
     /** No sign-in, once what's stored was read: a start with a locked keychain hasn't read it, which isn't signed out. */
     val needsSetUp: StateFlow<Boolean> = _needsSetUp.asStateFlow()
 
+    private val _keyMissing = MutableStateFlow(false)
+
+    /** The sign-in's grant has a private drive with no key for this app: only a new sign-in brings one. */
+    val keyMissing: StateFlow<Boolean> = _keyMissing.asStateFlow()
+
+    /** What a grant read under [token] found; dropped when [token] isn't the sign-in any more. */
+    internal suspend fun keysRead(token: String, missing: Boolean) = showing.withLock {
+        if (_signIn.value == token) _keyMissing.value = missing
+    }
+
     // Set by the sign-in's keeper, which alone changes what's stored.
     internal var dropStored: (suspend (refusedToken: String) -> Unit)? = null
     internal var loadAgain: (suspend () -> Unit)? = null
@@ -84,6 +94,7 @@ class AppSession(val app: HomebaseApp) {
 
     private suspend fun show(signIns: AppSignIns?, read: Boolean) {
         val signIn = signIns?.apps?.get(app.slug.lowercase())
+        if (signIn?.token != _signIn.value) _keyMissing.value = false
         // signedIn turns false before the credentials go, and true only once they're there.
         if (signIn == null) {
             appKey = null
