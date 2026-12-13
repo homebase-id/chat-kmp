@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +24,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.resources.MR
@@ -42,17 +45,14 @@ fun VaultNewSectionSheet(
     val focusRequester = remember { FocusRequester() }
 
     val title = text.trim()
+    val isDuplicate = title.isNotEmpty() && existingSectionNames.any { it.equals(title, ignoreCase = true) }
+    val isAddEnabled = title.isNotEmpty() && !isDuplicate
 
     AdaptiveSheet(onDismiss = onDismiss, expandFully = true) {
-        // While closing after Add, the name may land in the list before the sheet is gone: neither a second Add nor
-        // "already exists" for it. A close cut short gives the form back.
-        val isDuplicate = !isDismissing && title.isNotEmpty() && existingSectionNames.any { it.equals(title, ignoreCase = true) }
-        val isAddEnabled = title.isNotEmpty() && !isDuplicate && !isDismissing
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                // Only the sheet: a centred dialog padded by the keyboard's height would grow a blank band.
-                .then(if (isDialog) Modifier else Modifier.imePadding())
+                .imePadding()
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 16.dp),
         ) {
@@ -70,6 +70,9 @@ fun VaultNewSectionSheet(
                     onValueChange = { text = it },
                     label = { Text(stringResource(MR.string.vault_new_section_field_label)) },
                     singleLine = true,
+                    // On a landscape phone the keyboard leaves no room for Add: its Done key adds too.
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (isAddEnabled) onAdd(title) }),
                     isError = isDuplicate,
                     supportingText = if (isDuplicate) {
                         { Text(stringResource(MR.string.vault_new_section_name_exists)) }
@@ -85,11 +88,7 @@ fun VaultNewSectionSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             Button(
-                // Added before the sheet closes: a back press during its close would drop a pending add.
-                onClick = {
-                    onAdd(title)
-                    dismiss()
-                },
+                onClick = { onAdd(title) },
                 enabled = isAddEnabled,
                 modifier = Modifier
                     .fillMaxWidth()
