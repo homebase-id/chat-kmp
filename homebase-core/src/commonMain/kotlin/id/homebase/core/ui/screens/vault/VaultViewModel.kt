@@ -2,6 +2,10 @@
 
 package id.homebase.core.ui.screens.vault
 
+import kotlinx.coroutines.flow.filterNotNull
+import id.homebase.core.config.miniAppOf
+import id.homebase.core.config.VAULT_APP
+import id.homebase.api.youauth.AppSession
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.privatedrive.PrivateDriveState
 import id.homebase.core.privatedrive.VaultPrivateDrive
@@ -99,7 +103,14 @@ class VaultViewModel(
     private val vaultShareFlowState: VaultShareFlowState,
     private val shareContentProcessor: ShareContentProcessor,
     private val privateDriveOptIn: PrivateDriveOptIn,
+    private val vaultSession: AppSession,
 ) : ViewModel() {
+
+    // "Set it up" ran Vault's own Set up first; its sign-in carries on with the setup.
+    private var setUpPending = false
+
+    /** Vault has no sign-in: its Set up is what's asked, not Chat's permissions or a private drive's. */
+    val needsSetUp: StateFlow<Boolean> = vaultSession.needsSetUp
 
     val pendingShare: StateFlow<VaultShareDraft?> = vaultShareFlowState.pending
 
@@ -265,6 +276,15 @@ class VaultViewModel(
                 }
         }
 
+        viewModelScope.launch {
+            vaultSession.signIn.filterNotNull().collect {
+                if (setUpPending) {
+                    setUpPending = false
+                    onAction(VaultUiAction.SetupClicked)
+                }
+            }
+        }
+
         observeDriveSyncStatus()
         observeOutboxFailures()
     }
@@ -354,7 +374,17 @@ class VaultViewModel(
             }
             VaultUiAction.MakePrivate -> makePrivate()
 
-            VaultUiAction.SetupClicked -> {
+            VaultUiAction.SetupClicked -> if (vaultSession.needsSetUp.value) {
+                // Vault isn't signed in, or not installed: its Set up first, then this setup carries on.
+                setUpPending = true
+                viewModelScope.launch {
+                    privateDriveOptIn.signInAgain(
+                        open = { _events.tryEmit(VaultUiEvent.OpenSignIn(it)) },
+                        failed = { _events.tryEmit(VaultUiEvent.Error(VaultError.SignInAgainFailed)) },
+                        setUp = listOfNotNull(miniAppOf(VAULT_APP)),
+                    )
+                }
+            } else {
                 _checkingPermissions.update { true }
                 if (vaultPermissionViewModel.permissionsGranted.value) {
                     viewModelScope.launch { handleActivation() }

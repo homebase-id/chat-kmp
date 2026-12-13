@@ -156,4 +156,21 @@ class OutboxSetNextRunTimeTest {
         // in-memory DB — see closeIgnoringTeardownRace.
         db.closeIgnoringTeardownRace()
     }
+
+    @Test
+    fun anAppsSignInMakesItsDrivesHeldRowsDueAndNoOtherDrives() = runTest {
+        DatabaseManager({ createInMemoryDatabase() }).use { dbm ->
+            val appDrive = Uuid.random()
+            val otherDrive = Uuid.random()
+            insertRow(dbm, appDrive, Uuid.random())
+            insertRow(dbm, otherDrive, Uuid.random())
+            // Both held, as for want of their app's sign-in.
+            repeat(2) { dbm.outbox.checkInUncharged(dbm.outbox.checkout()!!.checkOutStamp!!, UnixTimeUtc.now().addSeconds(300).milliseconds) }
+            assertNull(dbm.outbox.checkout())
+
+            assertEquals(1L, dbm.outbox.dueNowOnDrive(appDrive, UnixTimeUtc.now().milliseconds))
+            assertEquals(appDrive, assertNotNull(dbm.outbox.checkout()).driveId)
+            assertNull(dbm.outbox.checkout(), "the other drive's row still waits")
+        }
+    }
 }

@@ -1,7 +1,9 @@
 package id.homebase.core.ui.screens.privatedrive
 
+import id.homebase.core.config.MiniApp
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -17,8 +19,12 @@ class SignInAgainAction(
     private val _open = Channel<String>(Channel.CONFLATED)
     val open: Flow<String> = _open.receiveAsFlow()
 
-    fun start() {
+    private var starting: Job? = null
+
+    /** A second press while the first is still starting is ignored. */
+    fun start(setUp: List<MiniApp> = emptyList()) {
+        if (starting?.isActive == true) return
         failed(false)
-        scope.launch { optIn.signInAgain(open = { _open.send(it) }, failed = { failed(true) }) }
+        starting = scope.launch { optIn.signInAgain(open = { _open.send(it) }, failed = { failed(true) }, setUp = setUp) }
     }
 }

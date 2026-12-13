@@ -1,5 +1,9 @@
 package id.homebase.core.ui.screens.email
 
+import kotlinx.coroutines.flow.filterNotNull
+import id.homebase.core.config.miniAppOf
+import id.homebase.core.config.EMAIL_APP
+import id.homebase.api.youauth.AppSession
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
@@ -48,7 +52,14 @@ class EmailViewModel(
     private val emailStream: EmailStream,
     private val credentialsManager: CredentialsManager,
     private val privateDriveOptIn: PrivateDriveOptIn,
+    private val emailSession: AppSession,
 ) : ViewModel() {
+
+    // "Set it up" ran Email's own Set up first; its sign-in carries on with the setup.
+    private var setUpPending = false
+
+    /** Email has no sign-in: its Set up is what's asked, not Chat's permissions or a private drive's. */
+    val needsSetUp: StateFlow<Boolean> = emailSession.needsSetUp
 
     companion object {
         private const val TAG = "EmailViewModel"
@@ -70,6 +81,14 @@ class EmailViewModel(
         get() = emailPermissionViewModel
 
     init {
+        viewModelScope.launch {
+            emailSession.signIn.filterNotNull().collect {
+                if (setUpPending) {
+                    setUpPending = false
+                    onAction(EmailUiAction.SetupClicked)
+                }
+            }
+        }
         addCloseable(emailPermissionViewModel)
         viewModelScope.launch {
             privateDriveOptIn.state(EmailPrivateDrive).collect { privateDrive -> _uiState.update { it.copy(privateDrive = privateDrive) } }
@@ -151,7 +170,17 @@ class EmailViewModel(
 
     fun onAction(action: EmailUiAction) {
         when (action) {
-            EmailUiAction.SetupClicked -> {
+            EmailUiAction.SetupClicked -> if (emailSession.needsSetUp.value) {
+                // Email isn't signed in, or not installed: its Set up first, then this setup carries on.
+                setUpPending = true
+                viewModelScope.launch {
+                    privateDriveOptIn.signInAgain(
+                        open = { _events.tryEmit(EmailUiEvent.OpenSignIn(it)) },
+                        failed = { _events.tryEmit(EmailUiEvent.SignInAgainFailed) },
+                        setUp = listOfNotNull(miniAppOf(EMAIL_APP)),
+                    )
+                }
+            } else {
                 // Straight to mounting only when the drive DEMONSTRABLY exists (a second device,
                 // or a re-entry). Granted-but-not-provisioned means the approval flow has not
                 // actually run for this identity, and mounting then just starts the InvalidDrive

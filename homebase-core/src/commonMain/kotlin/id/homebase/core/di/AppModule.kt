@@ -280,6 +280,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainViewModel
+import id.homebase.core.ui.screens.privatedrive.AppSetUpViewModel
 import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptViewModel
 import id.homebase.photobase.backup.BackupDrive
 import id.homebase.photobase.backup.BackupPauseReason
@@ -390,7 +391,9 @@ import id.homebase.core.ui.screens.contactbook.UserCircleService
 import id.homebase.core.config.getWebDropPermissionExtensionConfig
 import id.homebase.core.config.getFilesyncPermissionExtensionConfig
 import id.homebase.core.location.EmergencyCircleNotifier
-import id.homebase.core.config.ALSO_APPS
+import id.homebase.core.config.EMAIL_APP
+import id.homebase.core.config.MINI_APPS
+import id.homebase.core.config.VAULT_APP
 import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.location.LocationAppPermissions
 import id.homebase.api.youauth.AppClients
@@ -754,7 +757,7 @@ val appModule = module {
             httpClient = get(),
             driveFileProviderCached = get(),
             contactInfo = get(),
-            alsoApps = listOf(FilesyncSession.session) + ALSO_APPS.map(::AppSession),
+            alsoApps = listOf(FilesyncSession.session) + MINI_APPS.map { AppSession(it.app) },
             readOldSignIns = FilesyncSession::readOld,
             removeOldSignIns = FilesyncSession::removeOld,
             beforeLogout = { hasSession ->
@@ -829,6 +832,7 @@ val appModule = module {
         scoped { KeptArticlePage() }.onClose { dropKeptFeedWebView() }
         viewModelOf(::PhotosSignInAgainViewModel)
         viewModelOf(::DriveSyncPromptViewModel)
+        viewModel { params -> AppSetUpViewModel(params.get(), get(), get()) }
         viewModelOf(::MomentAudienceViewModel)
     }
 
@@ -1811,6 +1815,7 @@ val appModule = module {
             vaultShareFlowState = get(),
             shareContentProcessor = get(),
             privateDriveOptIn = get(),
+            vaultSession = get<AppClients>().of(VAULT_APP.slug).session,
         )
     }
     viewModel { VaultSettingsViewModel(vaultPreferences = get()) }
@@ -1824,6 +1829,7 @@ val appModule = module {
             emailStream = get(),
             credentialsManager = get(),
             privateDriveOptIn = get(),
+            emailSession = get<AppClients>().of(EMAIL_APP.slug).session,
         )
     }
     singleOf(::EmailStream)

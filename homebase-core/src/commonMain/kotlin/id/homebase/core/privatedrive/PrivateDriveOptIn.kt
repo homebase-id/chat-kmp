@@ -2,12 +2,16 @@
 
 package id.homebase.core.privatedrive
 
-import id.homebase.api.generateUuidString
+import id.homebase.api.youauth.PermissionCallback
+import id.homebase.api.common.OdinId
 import co.touchlab.kermit.Logger
+import id.homebase.api.generateUuidString
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.core.config.AppConfig
+import id.homebase.core.config.MiniApp
+import id.homebase.core.config.returnUrl
 import id.homebase.core.config.appPermissions
 import id.homebase.core.config.circleDriveTargetRequest
 import id.homebase.core.config.emailLabeledDrive
@@ -20,11 +24,11 @@ import id.homebase.core.settings.UserPreferences
 import io.ktor.http.formUrlEncode
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
-import kotlinx.coroutines.async
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -92,8 +96,8 @@ class PrivateDriveOptIn(
     private val signedInIdentity get() = (youAuthFlowManager.authState.value as? YouAuthState.Authenticated)?.identity
 
     /** Null when signed out. */
-    suspend fun signInAgainUrl(signInId: String = generateUuidString()): String? {
-        val identity = signedInIdentity ?: return null
+    suspend fun signInAgainUrl(signInId: String = generateUuidString(), identity: OdinId? = signedInIdentity): String? {
+        identity ?: return null
         return youAuthFlowManager.authorize(
             identity = identity,
             appId = AppConfig.APP_ID,
@@ -107,10 +111,16 @@ class PrivateDriveOptIn(
         )
     }
 
-    /** [signInAgainUrl], opened. Nothing happens when signed out. */
-    suspend fun signInAgain(open: suspend (url: String) -> Unit, failed: suspend () -> Unit) {
+    /** [signInAgainUrl], opened; nothing when signed out. Each of [setUp] first installs on its owner page, if missing. */
+    suspend fun signInAgain(open: suspend (url: String) -> Unit, failed: suspend () -> Unit, setUp: List<MiniApp> = emptyList()) {
         val url = try {
-            signInAgainUrl() ?: return
+            val identity = signedInIdentity ?: return
+            // Before the sign-in's URL: on desktop returnUrl() starts the callback server its redirect must name.
+            // Short: the sign-in's URL twice, wrapped once more by a login, is over the server's 8 KB request line.
+            val canceled = if (setUp.isEmpty()) "" else PermissionCallback.canceledUrl(returnUrl(), requester = SET_UP_REQUESTER)
+            val signIn = signInAgainUrl(identity = identity) ?: return
+            // An installed app's owner page only says so and goes on.
+            setUp.foldRight(signIn) { app, next -> app.registration.url(identity.domainName, returnUrl = next, cancelUrl = canceled) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -126,6 +136,8 @@ class PrivateDriveOptIn(
         signedInIdentity?.let { makePrivateUrl(it.domainName, drive, returnUrl) }
 
     fun completeSignIn(url: String) {
+        // A cancelled Set up comes back through the sign-in's session on iOS, whose scheme it shares: nothing to complete.
+        if (PermissionCallback.parse(url).requester == SET_UP_REQUESTER) return
         // Main, as every other caller: the flow's pending sign-ins aren't guarded against two threads.
         appScope.launch(Dispatchers.Main) { youAuthFlowManager.handleCallback(url) }
     }
@@ -136,3 +148,5 @@ internal fun privateDriveState(drive: PrivateDrive, locked: Set<Uuid>, zeroKnowl
 
 internal fun makePrivateUrl(domain: String, drive: PrivateDrive, returnUrl: String): String =
     "https://$domain/owner/login?" + (drive.redeal + ("returnUrl" to returnUrl)).formUrlEncode()
+
+private const val SET_UP_REQUESTER = "app-setup"

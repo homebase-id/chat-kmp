@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,8 @@ import org.jetbrains.compose.resources.stringResource
 fun VaultBiometricGate(
     vaultPreferences: VaultPreferences,
     vaultExtendPermissionViewModel: ExtendPermissionViewModel,
+    // False while Vault needs its Set up: Chat's grant on a drive Vault doesn't have yet isn't what's missing.
+    checkPermissions: Boolean,
     onExpired: () -> Unit,
     isPickerActive: Boolean,
     onPickerHandled: () -> Unit,
@@ -64,6 +67,7 @@ fun VaultBiometricGate(
     // Lifecycle observer: track backgrounding and recheck permissions on resume
     val lifecycleOwner = LocalLifecycleOwner.current
     var hasBeenBackgrounded by remember { mutableStateOf(false) }
+    val checkOnResume by rememberUpdatedState(checkPermissions)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -81,7 +85,7 @@ fun VaultBiometricGate(
                     if (isPickerActive) {
                         onPickerHandled()
                     } else {
-                        vaultExtendPermissionViewModel.recheckPermissions()
+                        if (checkOnResume) vaultExtendPermissionViewModel.recheckPermissions()
                         if (hasBeenBackgrounded &&
                             vaultPreferences.biometricsEnabled.value &&
                             !vaultPreferences.isAuthSessionValid()
@@ -97,7 +101,7 @@ fun VaultBiometricGate(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    ExtendPermissionDialog(viewModel = vaultExtendPermissionViewModel)
+    if (checkPermissions) ExtendPermissionDialog(viewModel = vaultExtendPermissionViewModel)
 
     val unlockFade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val unlockScale = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()

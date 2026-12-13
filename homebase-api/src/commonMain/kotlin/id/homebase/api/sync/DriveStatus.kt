@@ -53,15 +53,22 @@ fun computeSyncState(statuses: Map<Uuid, DriveStatus>): SyncState {
     }
 }
 
-enum class SyncPrompt { SignInAgain, FreeUpSpace }
+/** [SetUp]: an app with a drive turned on has no sign-in; its setup installs it if it's missing, then signs in. */
+enum class SyncPrompt { SignInAgain, SetUp, FreeUpSpace }
 
 /**
  * Null when no failure needs the user. While an own drive syncs again, [previous] stays: a retry or a sign-in
  * mustn't hide the prompt before it has worked. Remote drives are left out, as in [computeSyncState].
  */
-fun syncPrompt(statuses: Map<Uuid, DriveStatus>, previous: SyncPrompt? = null): SyncPrompt? {
+fun syncPrompt(statuses: Map<Uuid, DriveStatus>, previous: SyncPrompt? = null, setUp: Boolean = false): SyncPrompt? {
+    // The own drives' prompt first: an app still off after its sign-in again asks next.
+    val own = ownDrivesPrompt(statuses, previous.takeUnless { it == SyncPrompt.SetUp })
+    return if (setUp && own == null) SyncPrompt.SetUp else own
+}
+
+private fun ownDrivesPrompt(statuses: Map<Uuid, DriveStatus>, previous: SyncPrompt?): SyncPrompt? {
     val own = statuses.values.filterNot { it.isRemote }
-    // Another app's sign-in is its screen's to ask for; a full disk is everyone's.
+    // An app's own drive failing is its screen's to show, but for a full disk, which is everyone's.
     val reasons = own.mapNotNullTo(HashSet()) { status ->
         (status.state as? DriveState.Failed)?.reason?.takeUnless { status.ownedByApp && it != FailureKind.LocalDatabase }
     }

@@ -213,6 +213,11 @@ class OutboxSync(
      *   [outboxSend]) calls plain send() — so the bypass never outlives the wake. A failed
      *   attempt on a genuinely dead network takes the normal checkInFailed backoff.
      */
+    /** Sends [driveId]'s waiting rows now: its app has just signed in, after they were held for want of it. */
+    suspend fun retryNow(driveId: Uuid) {
+        if (databaseManager.outbox.dueNowOnDrive(driveId, UnixTimeUtc.now().milliseconds) > 0) send()
+    }
+
     suspend fun send(force: Boolean = false): Boolean {
         if (!isOnline && !force) {
             Logger.d("OutboxSync: send() skipped — offline")

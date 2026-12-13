@@ -6,11 +6,11 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import kotlin.concurrent.Volatile
+import kotlin.io.encoding.Base64
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
-import kotlin.io.encoding.Base64
 
 /** The other apps' sign-ins the app's own sign-in brought, kept and replaced as one. Apps by their lowercase slug. */
 @Serializable
@@ -57,6 +57,11 @@ class AppSession(val app: HomebaseApp) {
     /** The token of the sign-in in use, null when none: set only once the sign-in is whole, credentials and key both. */
     val signIn: StateFlow<String?> = _signIn.asStateFlow()
 
+    private val _needsSetUp = MutableStateFlow(false)
+
+    /** No sign-in, once what's stored was read: a start with a locked keychain hasn't read it, which isn't signed out. */
+    val needsSetUp: StateFlow<Boolean> = _needsSetUp.asStateFlow()
+
     // Set by the sign-in's keeper, which alone changes what's stored.
     internal var dropStored: (suspend (refusedToken: String) -> Unit)? = null
     internal var loadAgain: (suspend () -> Unit)? = null
@@ -67,18 +72,24 @@ class AppSession(val app: HomebaseApp) {
         return signedIn
     }
 
-    suspend fun show(signIns: AppSignIns?) {
+    suspend fun show(signIns: AppSignIns?) = show(signIns, read = true)
+
+    /** Signed out of the whole app: nothing is read any more, so nothing needs setting up either. */
+    suspend fun forget() = show(null, read = false)
+
+    private suspend fun show(signIns: AppSignIns?, read: Boolean) {
         val signIn = signIns?.apps?.get(app.slug.lowercase())
         // signedIn turns false before the credentials go, and true only once they're there.
         if (signIn == null) {
             appKey = null
             credentials.removeAllCredentials()
             _signIn.value = null
-            return
+        } else {
+            credentials.setActiveCredentials(signIn.credentials(signIns.identity))
+            appKey = Base64.decode(signIn.appKey)
+            _signIn.value = signIn.token
         }
-        credentials.setActiveCredentials(signIn.credentials(signIns.identity))
-        appKey = Base64.decode(signIn.appKey)
-        _signIn.value = signIn.token
+        _needsSetUp.value = read && signIn == null
     }
 
     /** The server refused [token]: gone until a sign-in brings a new one. False when [token] is no longer this app's. */
