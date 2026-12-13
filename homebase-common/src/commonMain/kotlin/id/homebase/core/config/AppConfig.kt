@@ -19,6 +19,7 @@ import id.homebase.resources.MR
 import id.homebase.resources.location_label
 import id.homebase.resources.email_label
 import id.homebase.resources.webdrop_label
+import id.homebase.resources.photobase_label
 import id.homebase.resources.vault_label
 import kotlin.time.Duration.Companion.days
 import kotlin.uuid.Uuid
@@ -663,6 +664,40 @@ val webDropAppRegistration = AppRegistrationParams(
     ),
 )
 
+private val photosDrive = TargetDriveAccessRequest(
+    alias = photosLabeledDrive.drive.alias.toString(),
+    type = photosLabeledDrive.drive.type.toString(),
+    name = photosLabeledDrive.label,
+    description = "Photos and videos backed up by Homebase Photos",
+    // React and Comment: the server gates reactions and comment files on them.
+    permissions = listOf(DrivePermission.Read, DrivePermission.Write, DrivePermission.React, DrivePermission.Comment),
+    driveSlug = PhotobaseProtocol.DriveSlug,
+    driveTypeSlug = PhotobaseProtocol.DriveTypeSlug,
+    sharingModel = DriveSharingModel.SelectiveShare,
+)
+
+val photobaseAppRegistration = AppRegistrationParams(
+    appId = PhotobaseProtocol.App.id.toHexString(),
+    name = "Homebase Photos",
+    appSlug = PhotobaseProtocol.App.slug,
+    drives = listOf(photosDrive),
+    circles = listOf(
+        AppCircleDeclaration(
+            slug = PhotobaseProtocol.CircleSlug,
+            name = "Photos",
+            description = "People who can see the photos you share through Homebase Photos",
+            emoji = "📷",
+            drives = listOf(
+                photosDrive.copy(
+                    permissions = listOf(DrivePermission.Read, DrivePermission.React, DrivePermission.Comment),
+                    driveTypeSlug = null,
+                    grantOnly = true,
+                ),
+            ),
+        )
+    ),
+)
+
 data class MiniApp(val app: HomebaseApp, val registration: AppRegistrationParams, val label: StringResource)
 
 // The app's own registration, checked on its own sign-in: Chat has no part in an app's drive.
@@ -683,9 +718,10 @@ val LOCATION_MINI_APP = MiniApp(LOCATION_APP, locationAppRegistration, MR.string
 val VAULT_MINI_APP = MiniApp(VAULT_APP, vaultAppRegistration, MR.string.vault_label)
 val EMAIL_MINI_APP = MiniApp(EMAIL_APP, emailAppRegistration, MR.string.email_label)
 val WEBDROP_MINI_APP = MiniApp(WEBDROP_APP, webDropAppRegistration, MR.string.webdrop_label)
+val PHOTOS_MINI_APP = MiniApp(PhotobaseProtocol.App, photobaseAppRegistration, MR.string.photobase_label)
 
 // Drive's Filesync sign-in is apart: its own session, and no Set up yet.
-val MINI_APPS = listOf(LOCATION_MINI_APP, VAULT_MINI_APP, EMAIL_MINI_APP, WEBDROP_MINI_APP)
+val MINI_APPS = listOf(LOCATION_MINI_APP, VAULT_MINI_APP, EMAIL_MINI_APP, WEBDROP_MINI_APP, PHOTOS_MINI_APP)
 
 fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == app }
 
@@ -759,54 +795,8 @@ fun getFilesyncPermissionExtensionConfig(isInstalled: suspend () -> Boolean): Pe
     )
 }
 
-private val photosDrive = TargetDriveAccessRequest(
-    alias = photosLabeledDrive.drive.alias.toString(),
-    type = photosLabeledDrive.drive.type.toString(),
-    name = photosLabeledDrive.label,
-    description = "Photos and videos backed up by Homebase Photos",
-    // React and Comment: the server gates reactions and comment files on them.
-    permissions = listOf(DrivePermission.Read, DrivePermission.Write, DrivePermission.React, DrivePermission.Comment),
-    driveSlug = PhotobaseProtocol.DriveSlug,
-    driveTypeSlug = PhotobaseProtocol.DriveTypeSlug,
-    sharingModel = DriveSharingModel.SelectiveShare,
-)
-
-// Grant only: Photobase owns the drive, and installing Photobase is what creates it.
-val photosTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(photosDrive.copy(grantOnly = true))
-
-val photobaseAppRegistration = AppRegistrationParams(
-    appId = PhotobaseProtocol.App.id.toHexString(),
-    name = "Homebase Photos",
-    appSlug = PhotobaseProtocol.App.slug,
-    drives = listOf(photosDrive),
-    circles = listOf(
-        AppCircleDeclaration(
-            slug = PhotobaseProtocol.CircleSlug,
-            name = "Photos",
-            description = "People who can see the photos you share through Homebase Photos",
-            emoji = "📷",
-            drives = listOf(
-                photosDrive.copy(
-                    permissions = listOf(DrivePermission.Read, DrivePermission.React, DrivePermission.Comment),
-                    driveTypeSlug = null,
-                    grantOnly = true,
-                ),
-            ),
-        )
-    ),
-)
-
-fun getPhotobasePermissionExtensionConfig(isInstalled: suspend () -> Boolean): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
-        drives = photosTargetDriveAccessRequest,
-        permissions = emptyList(),
-        returnUrl = ::returnUrl,
-        requester = "photobase",
-        install = AppInstall(photobaseAppRegistration, isInstalled),
-    )
-}
+fun getPhotobasePermissionExtensionConfig(): PermissionExtensionConfig =
+    PHOTOS_MINI_APP.permissionExtensionConfig(requester = "photobase")
 
 fun getWebDropPermissionExtensionConfig(): PermissionExtensionConfig =
     WEBDROP_MINI_APP.permissionExtensionConfig(requester = "webdrop")

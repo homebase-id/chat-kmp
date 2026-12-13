@@ -55,15 +55,17 @@ sealed interface PhotobaseSetupUiAction {
 }
 
 /**
- * Installing Photobase is what creates the Photos drive; the owner console does it, in a browser.
+ * Installing Photobase is what creates the Photos drive; Photos' Set up does it, in a browser.
  * [onInstalled] mounts the drive, so the drive sync keeps the gallery's copy of it current.
  * [backup] is null where this device can't back up, and then there are no qualities to confirm.
+ * [needsSetUp]: Photos has no sign-in on this device, so its own grant can't be checked and onboarding shows.
  */
 class PhotobaseSetupViewModel(
     val extendPermissionViewModel: ExtendPermissionViewModel,
     private val onNotInstalled: () -> Unit = {},
     private val onInstalled: suspend () -> Unit = {},
     private val backup: PhotoBackupController? = null,
+    private val needsSetUp: StateFlow<Boolean> = MutableStateFlow(false),
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(PhotobaseSetupUiState())
     val uiState: StateFlow<PhotobaseSetupUiState> = _uiState.asStateFlow()
@@ -78,11 +80,24 @@ class PhotobaseSetupViewModel(
     init {
         addCloseable(extendPermissionViewModel)
         viewModelScope.launch {
+            needsSetUp.collect { needs ->
+                if (needs) {
+                    onNotInstalled()
+                    _uiState.update { it.copy(installed = false, checkFailed = false) }
+                } else {
+                    extendPermissionViewModel.recheckPermissions()
+                }
+            }
+        }
+        viewModelScope.launch {
+            // With needsSetUp too: a check after a Set up can answer what it answered before, and must still count.
             combine(
                 extendPermissionViewModel.permissionsChecked,
                 extendPermissionViewModel.permissionsGranted,
-            ) { checked, granted -> if (granted) true else if (checked) false else null }
-                .collect { installed ->
+                needsSetUp,
+            ) { checked, granted, needs -> needs to if (granted) true else if (checked) false else null }
+                .filter { (needs, _) -> !needs }
+                .collect { (_, installed) ->
                     if (installed == true) {
                         setupPaused = false
                         // Not inline, so the gallery doesn't wait on the mount.
@@ -116,7 +131,7 @@ class PhotobaseSetupViewModel(
             }
         }
         viewModelScope.launch {
-            extendPermissionViewModel.checkFailed.collect { failed ->
+            extendPermissionViewModel.checkFailed.filter { !needsSetUp.value }.collect { failed ->
                 _uiState.update { it.copy(checkFailed = failed, finishing = it.finishing && !failed) }
             }
         }
