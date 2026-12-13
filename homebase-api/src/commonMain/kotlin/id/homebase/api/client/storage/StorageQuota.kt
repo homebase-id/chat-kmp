@@ -20,6 +20,10 @@ class StorageQuota(private val provider: StorageUsageProvider) {
     private val _state = MutableStateFlow(StorageQuotaState())
     val state: StateFlow<StorageQuotaState> = _state.asStateFlow()
 
+    fun reset() {
+        _state.value = StorageQuotaState()
+    }
+
     fun reportStorageFull() {
         _state.update { it.copy(isFull = true) }
     }

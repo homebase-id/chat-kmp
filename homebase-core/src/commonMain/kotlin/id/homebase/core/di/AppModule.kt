@@ -741,6 +741,7 @@ val appModule = module {
         val homebaseImageLoader: HomebaseImageLoader = get()
         val fileOps: FileOperationsProvider = get()
         val pendingUpgradeManager: PendingUpgradeManager = get()
+        val storageQuota: StorageQuota = get()
         YouAuthFlowManager(
             driveSyncManager = get(),
             credentialsManager = get(),
@@ -795,6 +796,8 @@ val appModule = module {
                         }
                     }
                 pendingUpgradeManager.reset()
+                // A singleton, and a failed refresh keeps what it had: the next identity must not see this one's plan.
+                storageQuota.reset()
             },
         )
     }
