@@ -9,6 +9,7 @@ import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.youauth.HomebaseApp
 import id.homebase.api.youauth.PermissionExtensionConfig
+import id.homebase.core.config.WEBDROP_APP
 import id.homebase.core.startup.ForegroundSession
 import id.homebase.photobase.ui.PhotoDeviceSave
 import id.homebase.photobase.ui.PhotoShareExport
@@ -1601,15 +1602,7 @@ val appModule = module {
     single<UserCircleBackend> { DefaultUserCircleBackend(get(), get()) }
     single { UserCircleService(get()) }
     viewModel { CreateCircleViewModel(get(), ExtendPermissionCircleAccess(get(CirclePermissionQualifier))) }
-    viewModel(WebDropPermissionQualifier) {
-        ExtendPermissionViewModel(
-            get(),
-            get(),
-            get(),
-            getWebDropPermissionExtensionConfig(),
-            autoCheck = false,
-        )
-    }
+    viewModel(WebDropPermissionQualifier) { ownPermissionCheck(WEBDROP_APP, getWebDropPermissionExtensionConfig(), autoCheck = false) }
     // Checked on open, unlike the other add-ons: uninstalling Photobase on the server tells the phone nothing.
     viewModel(PhotobasePermissionQualifier) {
         val drives = get<DriveQueryProvider>()
@@ -1777,6 +1770,8 @@ val appModule = module {
             optionalDriveActivation = get(),
             webDropShareFlowState = get(),
             shareContentProcessor = get(),
+            webDropSession = get<AppClients>().of(WEBDROP_APP.slug).session,
+            privateDriveOptIn = get(),
         )
     }
     viewModel {

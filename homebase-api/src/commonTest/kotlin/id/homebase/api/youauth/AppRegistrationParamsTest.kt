@@ -22,4 +22,12 @@ class AppRegistrationParamsTest {
         assertEquals(id.toString(), sent["i"]?.jsonPrimitive?.content)
         assertNull(circles(AppCircleDeclaration(slug = "other", name = "", description = "", emoji = "", drives = emptyList())).single().jsonObject["i"])
     }
+
+    @Test
+    fun blockListingIsAskedForAlsoOnADriveOnlyGranted() {
+        val drive = TargetDriveAccessRequest("a", "t", "n", "d", listOf(DrivePermission.Read), blockEnumeration = true)
+        assertEquals("true", drive.toJsonObject()["be"]?.jsonPrimitive?.content)
+        assertEquals("true", drive.copy(grantOnly = true).toJsonObject()["be"]?.jsonPrimitive?.content)
+        assertNull(drive.copy(blockEnumeration = null).toJsonObject()["be"])
+    }
 }

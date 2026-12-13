@@ -5,12 +5,15 @@ package id.homebase.core.ui.screens.webdrop
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
-import id.homebase.chat.conversationlist.ExtendPermissionUiState
+import id.homebase.api.youauth.AppSession
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.core.config.WEBDROP_MINI_APP
 import id.homebase.core.config.webDropLabeledDrive
+import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.share.ShareContentProcessor
 import id.homebase.core.share.SharedContentDescriptor
 import id.homebase.core.sync.OptionalDriveActivation
+import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.core.ui.screens.webdrop.model.WebDropTtlChoice
 import id.homebase.core.webdrop.WebDropProtocol
 import kotlin.uuid.ExperimentalUuidApi
@@ -35,7 +38,11 @@ class WebDropViewModel(
     private val optionalDriveActivation: OptionalDriveActivation,
     private val webDropShareFlowState: WebDropShareFlowState,
     private val shareContentProcessor: ShareContentProcessor,
+    private val webDropSession: AppSession,
+    privateDriveOptIn: PrivateDriveOptIn,
 ) : ViewModel() {
+
+    val setUp = AppSetUp(WEBDROP_MINI_APP, webDropSession, privateDriveOptIn, viewModelScope)
 
     private var share: SharedContentDescriptor? = null
 
@@ -67,29 +74,23 @@ class WebDropViewModel(
 
     init {
         addCloseable(webDropPermissionViewModel)
+        viewModelScope.launch { setUp.needsSetUp.collect { needs -> _uiState.update { it.copy(needsSetUp = needs) } } }
+        viewModelScope.launch { setUp.failed.collect { failed -> _uiState.update { it.copy(signInFailed = failed) } } }
         viewModelScope.launch {
             optionalDriveActivation.isActivatedFlow(webDropLabeledDrive).collect { activated ->
                 _uiState.update { it.copy(driveActivated = activated) }
             }
         }
 
-        // The owner approves the drive in a browser; mount when the grant lands rather than
-        // making the user tap again.
+        // The owner approves the drive in a browser; after a press of "Set it up", mount when the grant lands rather
+        // than making the user tap again.
         viewModelScope.launch {
             webDropPermissionViewModel.permissionsGranted.filter { it }.collect {
-                if (_uiState.value.driveActivated != true) {
-                    optionalDriveActivation.activate(webDropLabeledDrive)
-                }
-                _uiState.update { it.copy(setupInitiated = false) }
+                if (setUp.requested && _uiState.value.driveActivated != true) activate()
             }
         }
-
-        // Covers all three cancel paths of the dialog so navigating back does not re-prompt.
-        viewModelScope.launch {
-            webDropPermissionViewModel.uiState
-                .filter { it is ExtendPermissionUiState.Dismissed }
-                .collect { _uiState.update { s -> s.copy(setupInitiated = false) } }
-        }
+        // Cancelling the permission dialog takes the request back; confirming it also dismisses it, and keeps it.
+        viewModelScope.launch { webDropPermissionViewModel.cancelled.collect { setUp.withdraw() } }
 
         viewModelScope.launch {
             webDropStream.drops.collect { drops ->
@@ -110,18 +111,17 @@ class WebDropViewModel(
             WebDropUiAction.OpenCompose ->
                 _uiState.update { it.copy(composeOpen = true, createdUrl = null, error = null) }
 
-            WebDropUiAction.SetupClicked -> {
-                if (webDropPermissionViewModel.permissionsGranted.value) {
-                    // No false->true edge will reach the init collector; mount directly.
-                    viewModelScope.launch { optionalDriveActivation.activate(webDropLabeledDrive) }
-                } else {
-                    _uiState.update { it.copy(setupInitiated = true) }
-                    webDropPermissionViewModel.recheckPermissions()
-                }
+            WebDropUiAction.SetupClicked -> setUp.press {
+                // No false->true edge will reach the init collector; mount directly.
+                if (webDropPermissionViewModel.permissionsGranted.value) activate() else webDropPermissionViewModel.recheckPermissions()
             }
 
-            WebDropUiAction.DismissOnboardingClicked ->
+            WebDropUiAction.SetUp -> setUp.signInAgain()
+
+            WebDropUiAction.DismissOnboardingClicked -> {
+                setUp.withdraw()
                 _events.tryEmit(WebDropUiEvent.CloseOnboarding)
+            }
 
             is WebDropUiAction.FilesPicked -> _uiState.update { state ->
                 val merged = (state.pickedFiles + action.files).distinctBy { it.path }
@@ -238,4 +238,8 @@ class WebDropViewModel(
         }
     }
 
+    private suspend fun activate() {
+        setUp.withdraw()
+        optionalDriveActivation.activate(webDropLabeledDrive)
+    }
 }
