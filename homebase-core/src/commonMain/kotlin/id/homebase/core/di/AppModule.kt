@@ -1900,15 +1900,15 @@ private fun Scope.photoBackupController(): PhotoBackupController {
     }
     val configFile = PhotobaseConfigFile(get())
     val controller = PhotoBackupController(run, settings, BackupPushSchedule(get(), get(), now), configFile, results, platform?.triggers, scope)
-    // A Set up's or a sign-in again's sign-in brings the key after a run paused for it; a stored one read late doesn't.
-    val needsSetUp = photos.session.needsSetUp
+    // Any sign-in brings the key, a Set up's or one a locked keychain held back; only a run that paused for it waits on it.
+    val signIn = photos.session.signIn
     // Read before the launch, so a sign-in landing before the collector starts still counts.
-    var waiting = needsSetUp.value
+    var before = signIn.value
     scope.launch {
-        needsSetUp.collect { needs ->
-            val arrived = waiting && !needs && photos.session.signedIn
-            waiting = needs
-            if (!arrived) return@collect
+        signIn.collect { token ->
+            val arrived = before == null && token != null
+            before = token
+            if (!arrived || controller.status?.value?.pauseReason != BackupPauseReason.NeedsSignIn) return@collect
             try {
                 withContext(Dispatchers.Main) { controller.onDriveKeyArrived() }
             } catch (e: CancellationException) {
