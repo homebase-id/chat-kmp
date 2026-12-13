@@ -85,6 +85,8 @@ class PhotoBackupRun(
     /** On sign-out and when Photobase is gone: what was learned of the drive no longer holds. */
     private val onReset: () -> Unit = {},
 ) {
+    val signedIn: Boolean get() = drive.signedIn
+
     private val mutex = Mutex()
     private val videoPrepare = Mutex()
     private val pace = MutableStateFlow(BackupPace.Full)
