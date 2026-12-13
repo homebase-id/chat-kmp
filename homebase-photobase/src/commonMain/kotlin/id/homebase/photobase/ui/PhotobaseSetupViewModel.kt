@@ -112,12 +112,6 @@ class PhotobaseSetupViewModel(
                         // Not inline, so the gallery doesn't wait on the mount.
                         viewModelScope.launch { onInstalled() }
                     }
-                    if (installed == false) {
-                        onNotInstalled()
-                        backup?.let { controller ->
-                            if (!controller.settings.value.qualityUnconfirmed) controller.update { it.copy(qualityUnconfirmed = true) }
-                        }
-                    }
                     _uiState.update {
                         it.copy(
                             installed = installed,
