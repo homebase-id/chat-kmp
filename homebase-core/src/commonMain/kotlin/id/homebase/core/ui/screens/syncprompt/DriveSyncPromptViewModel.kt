@@ -29,7 +29,8 @@ class DriveSyncPromptViewModel(
     private val appDrives: AppDrives,
 ) : ViewModel(), IdentityScoped {
     private val _uiState = MutableStateFlow(
-        DriveSyncPromptUiState(prompt = syncPrompt(driveSyncManager.driveStatuses.value, signedOutAppDrives = signedOutAppDrives())),
+        // The apps' sign-ins are read once loaded, below: a start with a locked keychain hasn't read them yet.
+        DriveSyncPromptUiState(prompt = syncPrompt(driveSyncManager.driveStatuses.value)),
     )
     val uiState: StateFlow<DriveSyncPromptUiState> = _uiState.asStateFlow()
 
@@ -38,8 +39,11 @@ class DriveSyncPromptViewModel(
 
     init {
         viewModelScope.launch {
+            appDrives.load()
             val perApp = appDrives.apps.map { (app, drives) ->
-                app.session.signIn.map { token -> if (token == null) drives.mapTo(HashSet<Uuid>()) { it.alias } else emptySet<Uuid>() }
+                combine(app.session.signIn, app.session.notInstalled) { token, notInstalled ->
+                    if (token == null && !notInstalled) drives.mapTo(HashSet<Uuid>()) { it.alias } else emptySet<Uuid>()
+                }
             }
             val signedOut = if (perApp.isEmpty()) flowOf(emptySet<Uuid>()) else combine(perApp) { sets -> sets.flatMapTo(HashSet<Uuid>()) { it } }
             combine(driveSyncManager.driveStatuses, signedOut, ::Pair).collect { (statuses, signedOutDrives) ->
@@ -52,7 +56,6 @@ class DriveSyncPromptViewModel(
         }
     }
 
-    private fun signedOutAppDrives() = appDrives.apps.filterKeys { it.session.signIn.value == null }.values.flatten().mapTo(HashSet()) { it.alias }
 
     /** The new token, or the drive key it brings, reconnects and syncs every drive again. */
     fun signInAgain() = signIn.start()
@@ -62,4 +65,3 @@ class DriveSyncPromptViewModel(
         viewModelScope.launch { driveSyncManager.syncAll() }
     }
 }
-

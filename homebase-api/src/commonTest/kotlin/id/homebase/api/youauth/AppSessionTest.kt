@@ -32,6 +32,19 @@ class AppSessionTest {
     }
 
     @Test
+    fun anAppTheServerSaysIsntInstalledIsRememberedUntilASignInBringsIt() = runTest {
+        val gone = held.after(frodo, listOf(AppAuthResult("location", error = YouAuthAppError.NOT_REGISTERED)))
+        assertEquals(setOf("location"), gone.notInstalled)
+        assertEquals(setOf("location"), gone.after(frodo, listOf(AppAuthResult("location", error = YouAuthAppError.SERVER_ERROR))).notInstalled)
+        assertEquals(emptySet(), gone.after(frodo, listOf(answer("location", "set-up-again"))).notInstalled)
+
+        val session = AppSession(HomebaseApp("location", Uuid.random()))
+        session.show(gone)
+        assertEquals(true, session.notInstalled.value)
+        assertNull(session.signIn.value)
+    }
+
+    @Test
     fun anotherIdentitysSignInsAreNeverCarriedOver() {
         val after = held.after(sam, listOf(answer("location", "sams")))
         assertEquals(sam, after.identity)

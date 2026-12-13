@@ -63,7 +63,7 @@ fun syncPrompt(statuses: Map<Uuid, DriveStatus>, previous: SyncPrompt? = null, s
     // One sign-in again brings every app's token: an app with a drive turned on and no sign-in asks as the whole app does.
     if (signedOutAppDrives.any { it in statuses }) return SyncPrompt.SignInAgain
     val own = statuses.values.filterNot { it.isRemote }
-    // An app's drive failing for want of a sign-in asks above, by the app's sign-in; a full disk is everyone's.
+    // An app's own drive failing is its screen's to show, but for a full disk, which is everyone's.
     val reasons = own.mapNotNullTo(HashSet()) { status ->
         (status.state as? DriveState.Failed)?.reason?.takeUnless { status.ownedByApp && it != FailureKind.LocalDatabase }
     }
