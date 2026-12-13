@@ -79,7 +79,7 @@ class PermissionExtensionManagerTest {
                 sharedSecret = SecureByteArray(ByteArray(16) { 1 }),
             )
         )
-        return PermissionExtensionManager.create(
+        return PermissionExtensionManager(
             securityContextProvider = SecurityContextProvider(HttpClient(engine), credentials),
             hostIdentity = me.domainName,
         )
@@ -111,12 +111,6 @@ class PermissionExtensionManagerTest {
             listOf(AppPermissionType.SendPushNotifications),
             result.details.missingPermissions,
         )
-    }
-
-    @Test
-    fun aMissingGrantIsAskedForOnTheAppsOwnUpdatePage() = runTest {
-        val result = manager(jsonEngine(contextJson("", ""))).getMissingPermissions(config)
-        assertTrue(result is PermissionCheckResult.Missing, "expected Missing, got $result")
         assertTrue(result.details.buildExtendPermissionUrl().startsWith("https://$me/owner/appupdate?appId=${config.appId}&"))
     }
 

@@ -67,14 +67,12 @@ fun ExtendPermissionDialog(
             } else {
                 (listOf(stringResource(MR.string.permissions_missing_reasons_body, state.appName)) + reasons).joinToString("\n")
             }
-            val title = stringResource(MR.string.permissions_missing_title)
-            val confirm = stringResource(MR.string.permissions_extend)
             AlertDialog(
                 onDismissRequest = {
                     viewModel.cancelDialog()
                     onCancel?.invoke()
                 },
-                title = { Text(title) },
+                title = { Text(stringResource(MR.string.permissions_missing_title)) },
                 text = { Text(body) },
                 confirmButton = {
                     TextButton(onClick = {
@@ -84,7 +82,7 @@ fun ExtendPermissionDialog(
                         }
                         viewModel.dismissDialog()
                     }) {
-                        Text(confirm)
+                        Text(stringResource(MR.string.permissions_extend))
                     }
                 },
                 dismissButton = {

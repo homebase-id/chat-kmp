@@ -12,7 +12,6 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.HomebaseFile
-import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.client.drives.upload.UploadAppFileMetaData
 import id.homebase.api.client.drives.upload.UploadFileMetadata
@@ -74,7 +73,6 @@ private const val TAG = "LocationTrackUploader"
 class LocationTrackUploaderService(
     private val uploadService: UploadService,
     private val fileOperationsProvider: FileOperationsProvider,
-    private val driveFileProvider: DriveFileProvider,
     private val appDrives: AppDrives,
     private val databaseManager: DatabaseManager,
     private val credentialsManager: CredentialsManager,
@@ -385,7 +383,7 @@ class LocationTrackUploaderService(
                 .firstOrNull()
         }.getOrNull()
         if (local != null) return local
-        return runCatching { (appDrives.appOf(driveId)?.files ?: driveFileProvider).getFileHeaderByUid(driveId, uid) }
+        return runCatching { checkNotNull(appDrives.appOf(driveId)).files.getFileHeaderByUid(driveId, uid) }
             .onFailure {
                 // Offline probe failure: treat as miss. If the file does exist
                 // server-side the create fails permanently and the rows are

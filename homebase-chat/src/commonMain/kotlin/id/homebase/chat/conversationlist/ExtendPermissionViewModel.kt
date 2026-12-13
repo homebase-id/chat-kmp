@@ -172,7 +172,7 @@ class ExtendPermissionViewModel(
                 }
                 boundToken = activeToken
             }
-            val manager = PermissionExtensionManager.create(securityContextProvider, activeDomain)
+            val manager = PermissionExtensionManager(securityContextProvider, activeDomain)
 
             val result = manager.getMissingPermissions(config)
             if (generation != checkGeneration) return

@@ -172,19 +172,6 @@ class PermissionExtensionManager(
 
     companion object {
         private const val TAG = "PermissionExtensionManager"
-
-        /**
-         * Create a PermissionExtensionManager from an OdinClient.
-         */
-        fun create(
-            securityContextProvider: SecurityContextProvider,
-            hostIdentity: String
-        ): PermissionExtensionManager {
-            return PermissionExtensionManager(
-                securityContextProvider = securityContextProvider,
-                hostIdentity = hostIdentity
-            )
-        }
     }
 }
 
