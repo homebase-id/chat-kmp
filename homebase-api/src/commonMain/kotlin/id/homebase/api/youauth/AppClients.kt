@@ -18,7 +18,7 @@ class AppClient(
     fileOperations: FileOperationsProvider,
     driveCache: DriveFileProviderCached,
 ) {
-    private val grant = SecurityContextProvider(httpClient, session.credentials)
+    val grant = SecurityContextProvider(httpClient, session.credentials)
     val driveKeys = AppDriveKeys(session, grant::readSecurityContext)
     val uploads = DriveUploadProvider(httpClient, session.credentials, fileOperations, driveKeys)
     val files = DriveFileProvider(httpClient, session.credentials, driveCache, driveKeys)

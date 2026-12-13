@@ -730,12 +730,13 @@ fun getWebDropPermissionExtensionConfig(): PermissionExtensionConfig {
     )
 }
 
+// Location's own registration, checked on its own sign-in: Chat has no part in Location's drive.
 fun getLocationPermissionExtensionConfig(): PermissionExtensionConfig {
     return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
+        appId = locationAppRegistration.appId,
+        appName = locationAppRegistration.name,
         drives = locationTargetDriveAccessRequest,
-        permissions = emptyList(),
+        permissions = locationAppRegistration.permissions,
         returnUrl = ::returnUrl,
         requester = "location",
     )
