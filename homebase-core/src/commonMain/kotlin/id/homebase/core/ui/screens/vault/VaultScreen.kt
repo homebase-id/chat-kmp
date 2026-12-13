@@ -2,6 +2,7 @@
 
 package id.homebase.core.ui.screens.vault
 
+import id.homebase.core.privatedrive.PrivateDriveState
 import id.homebase.core.config.VAULT_APP
 import id.homebase.core.config.miniAppOf
 import id.homebase.core.ui.screens.privatedrive.AppSetUpBanner
@@ -316,9 +317,11 @@ fun VaultScreen(
         fileForAppend = null
     }
 
+    val needsSetUp by viewModel.needsSetUp.collectAsStateWithLifecycle()
     VaultBiometricGate(
         vaultPreferences = vaultPreferences,
         vaultExtendPermissionViewModel = vaultExtendPermissionViewModel,
+        checkPermissions = !needsSetUp,
         onExpired = onNavigateToChats,
         isPickerActive = isPickerActive,
         onPickerHandled = { isPickerActive = false },
@@ -386,7 +389,7 @@ fun VaultScreen(
                         Column(contentModifier) {
                             miniAppOf(VAULT_APP)?.let { AppSetUpBanner(it) }
                             PrivateDriveBanners(
-                                state = uiState.privateDrive,
+                                state = if (needsSetUp) PrivateDriveState() else uiState.privateDrive,
                                 makePrivateText = MR.string.vault_make_private,
                                 signInTitle = MR.string.vault_sign_in_again_title,
                                 signInBody = MR.string.vault_sign_in_again_body,

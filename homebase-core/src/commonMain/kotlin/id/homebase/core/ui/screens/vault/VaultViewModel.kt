@@ -109,6 +109,9 @@ class VaultViewModel(
     // "Set it up" ran Vault's own Set up first; its sign-in carries on with the setup.
     private var setUpPending = false
 
+    /** Vault has no sign-in: its Set up is what's asked, not Chat's permissions or a private drive's. */
+    val needsSetUp: StateFlow<Boolean> = vaultSession.needsSetUp
+
     val pendingShare: StateFlow<VaultShareDraft?> = vaultShareFlowState.pending
 
     private val _overlayState = MutableStateFlow<VaultOverlay?>(null)
