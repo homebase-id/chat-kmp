@@ -763,7 +763,7 @@ fun getWebDropPermissionExtensionConfig(): PermissionExtensionConfig {
 }
 
 fun getLocationPermissionExtensionConfig(): PermissionExtensionConfig =
-    // As before Vault's turn: Location's own drive request, which may make the drive.
+    // Location's drive request, not a grant: the owner page may make a missing drive.
     LOCATION_MINI_APP.permissionExtensionConfig(requester = "location", drives = locationTargetDriveAccessRequest)
 
 fun getStickerPermissionExtensionConfig(): PermissionExtensionConfig {

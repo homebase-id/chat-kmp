@@ -16,7 +16,7 @@ class SetUpEndedTest {
 
     @Test
     fun aCancelFromBeforeTheSetUpDoesNotEndIt() = runTest {
-        events.emit(BackendEvent.PermissionsExtensionCanceled(SET_UP_REQUESTER))
+        events.emit(BackendEvent.PermissionsExtensionCanceled(setUpRequester("mine")))
         val ended = async { setUpEnded("mine", results, events, signedIn = { true }) { true } }
         runCurrent()
         assertFalse(ended.isCompleted, "the replayed cancel is an earlier Set up's")
@@ -41,13 +41,24 @@ class SetUpEndedTest {
     fun itEndsCancelledOrFailedWhenItsSignInLeavesTheAppOut() = runTest {
         val cancelled = async { setUpEnded("mine", results, events, signedIn = { true }) { true } }
         runCurrent()
-        events.emit(BackendEvent.PermissionsExtensionCanceled(SET_UP_REQUESTER))
+        events.emit(BackendEvent.PermissionsExtensionCanceled(setUpRequester("someone-elses")))
+        runCurrent()
+        assertFalse(cancelled.isCompleted, "another Set up's cancel")
+        events.emit(BackendEvent.PermissionsExtensionCanceled(setUpRequester("mine")))
         assertEquals(SetUpOutcome.Cancelled, cancelled.await())
 
         val withoutTheApp = async { setUpEnded("again", results, events, signedIn = { false }) { true } }
         runCurrent()
         results.emit(SignInAgainResult("again", signedIn = true))
         assertEquals(SetUpOutcome.Failed, withoutTheApp.await(), "signed in again, but the app's sign-in isn't there")
+    }
+
+    @Test
+    fun replacedByANewerSignInItEndsQuietly() = runTest {
+        val ended = async { setUpEnded("mine", results, events, signedIn = { true }) { true } }
+        runCurrent()
+        results.emit(SignInAgainResult("mine", signedIn = false, dropped = true))
+        assertEquals(SetUpOutcome.Cancelled, ended.await())
     }
 
     @Test
