@@ -100,8 +100,9 @@ class PhotobaseSetupViewModel(
             // Without a sign-in its grant can't be checked: onboarding shows, and the server is asked nothing.
             combine(needsSetUp, signedIn, ::Pair).flatMapLatest { (needs, signedIn) ->
                 // Whatever the last check said was the old sign-in's.
-                if (needs || !signedIn) extendPermissionViewModel.forgetVerdict()
-                if (needs) {
+                if (!signedIn) extendPermissionViewModel.forgetVerdict()
+                // A sign-in wins: needsSetUp follows signedIn a moment later.
+                if (needs && !signedIn) {
                     onNotInstalled()
                     setupPaused = false
                     _uiState.update { it.copy(installed = false, checkFailed = false, finishing = false, setupInitiated = false) }

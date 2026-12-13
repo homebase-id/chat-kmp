@@ -181,6 +181,18 @@ class PhotobaseSetUpSignInTest {
     }
 
     @Test
+    fun aSignInLandingBeforeNeedsSetUpCatchesUpIsCheckedNotSentBackToOnboarding() = runBlocking<Unit> {
+        val viewModel = viewModel()
+        viewModel.reaches(PhotobaseSetupStep.Onboarding)
+
+        // needsSetUp is derived and turns false a moment after the sign-in: here it never does.
+        signedIn.value = true
+
+        viewModel.reaches(PhotobaseSetupStep.Installed)
+        assertEquals(1, notInstalled, "asked once, before the sign-in, and not again after it")
+    }
+
+    @Test
     fun aGrantMissingOnASignedInPhotosLeavesTheQualitiesAlone() = runBlocking<Unit> {
         val db = testDatabase()
         val scope = CoroutineScope(Dispatchers.Default)
