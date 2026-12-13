@@ -2,7 +2,6 @@
 
 package id.homebase.core.ui.screens.vault
 
-import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import kotlinx.coroutines.flow.Flow
 import id.homebase.core.ui.screens.privatedrive.SignInAgainAction
 import id.homebase.core.config.VAULT_MINI_APP
@@ -287,10 +286,8 @@ class VaultViewModel(
                     }
                 }
         }
-        // Cancelling the permission dialog takes the request back.
-        viewModelScope.launch {
-            vaultPermissionViewModel.uiState.filter { it is ExtendPermissionUiState.Dismissed }.collect { setupRequested = false }
-        }
+        // Cancelling the permission dialog takes the request back; confirming it also dismisses it, and keeps it.
+        viewModelScope.launch { vaultPermissionViewModel.cancelled.collect { setupRequested = false } }
 
         observeDriveSyncStatus()
         observeOutboxFailures()
