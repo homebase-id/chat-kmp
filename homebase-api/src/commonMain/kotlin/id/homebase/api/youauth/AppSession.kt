@@ -1,5 +1,7 @@
 package id.homebase.api.youauth
 
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import id.homebase.api.client.UnauthorizedException
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
@@ -72,10 +74,13 @@ class AppSession(val app: HomebaseApp) {
         return signedIn
     }
 
-    suspend fun show(signIns: AppSignIns?) = show(signIns, read = true)
+    suspend fun show(signIns: AppSignIns?) = showing.withLock { show(signIns, read = true) }
 
     /** Signed out of the whole app: nothing is read any more, so nothing needs setting up either. */
-    suspend fun forget() = show(null, read = false)
+    suspend fun forget() = showing.withLock { show(null, read = false) }
+
+    // A refusal checks and drops under it, so a sign-out between can't be undone.
+    private val showing = Mutex()
 
     private suspend fun show(signIns: AppSignIns?, read: Boolean) {
         val signIn = signIns?.apps?.get(app.slug.lowercase())
@@ -95,8 +100,10 @@ class AppSession(val app: HomebaseApp) {
     /** The server refused [token]: gone until a sign-in brings a new one. False when [token] is no longer this app's. */
     suspend fun refused(token: ApiCredentials?): Boolean {
         val refused = token?.clientAccessToken ?: return false
-        if (credentials.getActiveCredentials()?.clientAccessToken != refused) return false
-        show(null)
+        showing.withLock {
+            if (credentials.getActiveCredentials()?.clientAccessToken != refused) return false
+            show(null, read = true)
+        }
         dropStored?.invoke(refused)
         return true
     }
