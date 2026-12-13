@@ -846,8 +846,7 @@ fun ConversationListUi(
 
     val isListPaneHidden =
         scaffoldValue[ListDetailPaneScaffoldRole.List] == PaneAdaptedValue.Hidden
-    // Loading too: its pane, and soon its composer, is already up.
-    val isComposerVisible = detail !is ChatDetail.None
+    val isComposerVisible = detail is ChatDetail.Open
     val lastOpenDetail = remember { LastOpenDetail() }
 
     // Record what the user last saw at the top, so the return can tell whether the list reordered

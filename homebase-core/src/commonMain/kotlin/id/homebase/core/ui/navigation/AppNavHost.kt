@@ -37,6 +37,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.navigation.NavGraphBuilder
 import id.homebase.chat.conversationlist.chatOwnsWindow
+import id.homebase.chat.conversationlist.chatShowsConversationPane
 import id.homebase.chat.conversationlist.showsViewOnceViewer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -648,8 +649,9 @@ fun AppNavHost(
         val chromeVisible = !ownsWindow && !viewers.open
         val showUpdate = uiState.updateAvailable && chromeVisible
         val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && chromeVisible
-        // Not under an open conversation or the keyboard, where it would push the screen up.
-        val nudgeRoom = !compactHeight && chromeVisible && !isChatComposerOpen && !keyboardOpen.value
+        // Not under a conversation or the keyboard, where it would push the screen up.
+        val nudgeRoom = !compactHeight && chromeVisible && !keyboardOpen.value &&
+            !entryShowsConversationPane(entry, showNavigationRail)
         Column(
             modifier = Modifier
                 .consumeWindowInsets(PaddingValues(bottom = barPadding))
@@ -2907,6 +2909,15 @@ private fun entryOwnsWindow(
         else -> false
     }
     return ownState || (!isExpanded && viewers?.open == true)
+}
+
+@Composable
+private fun entryShowsConversationPane(entry: NavBackStackEntry, isExpanded: Boolean): Boolean {
+    if (!entry.destination.hasRoute(Route.ChatList::class)) return false
+    val chat: ConversationListViewModel = koinViewModel(viewModelStoreOwner = entry)
+    val ui = chat.uiState.collectAsStateWithLifecycle()
+    val shows by remember(chat, isExpanded) { derivedStateOf { chatShowsConversationPane(ui.value, isExpanded) } }
+    return shows
 }
 
 @Composable
