@@ -16,6 +16,8 @@ data class LocationUiState(
     val appPermissionPage: String? = null,
     /** The Location app isn't signed in on this device, or has no key for its private drive yet: emergency access and uploads wait. */
     val appNeeds: LocationAppNeeds? = null,
+    /** Location's Set up or sign-in again couldn't start. */
+    val appSignInFailed: Boolean = false,
     /** The Location app's sign-in and permissions have been checked, and it has both: making the history private can share it. */
     val appReady: Boolean = false,
     val setupInitiated: Boolean = false,
@@ -181,6 +183,4 @@ sealed interface LocationUiEvent {
     data class OpenOwnerConsole(val url: String) : LocationUiEvent
 
     data class OpenSignIn(val url: String) : LocationUiEvent
-
-    data object SignInAgainFailed : LocationUiEvent
 }
