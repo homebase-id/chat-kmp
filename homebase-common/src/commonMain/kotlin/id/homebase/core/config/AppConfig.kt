@@ -561,7 +561,7 @@ val emailAppRegistration = AppRegistrationParams(
     appId = EMAIL_APP.id.toHexString(),
     name = "Homebase - Email",
     appSlug = EMAIL_APP.slug,
-    drives = emailTargetDriveAccessRequest.map { it.copy(sharingModel = DriveSharingModel.Private) },
+    drives = emailTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE, sharingModel = DriveSharingModel.Private) },
     circles = listOf(
         AppCircleDeclaration(
             id = Uuid.parse("e210f78d-11b7-473f-9ca8-a837f7da369d"),
@@ -569,7 +569,7 @@ val emailAppRegistration = AppRegistrationParams(
             name = "Email",
             description = "Members can use your email drive",
             emoji = "✉️",
-            drives = emailTargetDriveAccessRequest.map { it.copy(grantOnly = true) },
+            drives = emailTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE, grantOnly = true) },
         ),
     ),
 )
