@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.vault.onboarding
 
+import id.homebase.resources.sign_in_again_continue
 import id.homebase.resources.sign_in_again_failed
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -99,10 +100,11 @@ fun VaultOnboardingScreen(
             )
             Spacer(modifier = Modifier.height(40.dp))
             FilledTonalButton(
-                onClick = { viewModel.onAction(VaultUiAction.SetupClicked) },
+                // A window the browser blocked opens on this fresh press, as the banners' Continue does.
+                onClick = { signIn.blockedUrl?.let(signIn::open) ?: viewModel.onAction(VaultUiAction.SetupClicked) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(stringResource(MR.string.vault_onboarding_setup))
+                Text(stringResource(if (signIn.blockedUrl != null) MR.string.sign_in_again_continue else MR.string.vault_onboarding_setup))
             }
             if (signInFailed) {
                 Text(
