@@ -600,11 +600,16 @@ class LocationViewModel(
             refreshCounts()
         }
         refreshAppStatus()
+        loadDashboard()
     }
+
+    // One at a time, the latest winning: a sign-in change and the sign-in again after it ask together.
+    private var appStatus: Job? = null
 
     // Also on the way back from the owner page.
     private fun refreshAppStatus() {
-        viewModelScope.launch {
+        appStatus?.cancel()
+        appStatus = viewModelScope.launch {
             val identity = credentialsManager.getActiveCredentials()?.domain ?: return@launch
             val needs = appPermissions.needs()
             val grant = appPermissions.check(identity)
@@ -624,7 +629,6 @@ class LocationViewModel(
             emergencyShares.upkeepIn(viewModelScope).join()
             nameWaitingContacts()
         }
-        loadDashboard()
     }
 
     /** Dashboard data: today's traces (map preview), the device list, and the

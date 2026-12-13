@@ -72,6 +72,7 @@ fun PrivateDriveBanners(
     signIn: SignInAgainLauncher,
     onMakePrivate: () -> Unit,
     onSignInAgain: () -> Unit,
+    signInFailed: Boolean = false,
 ) {
     if (state.offerMakePrivate) {
         MakePrivateBanner(text = stringResource(makePrivateText), onClick = onMakePrivate)
@@ -80,7 +81,7 @@ fun PrivateDriveBanners(
         SignInAgainPrompt(
             title = stringResource(signInTitle),
             body = stringResource(signInBody),
-            failed = false,
+            failed = signInFailed,
             signIn = signIn,
             onSignInAgain = onSignInAgain,
         )
