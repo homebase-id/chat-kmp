@@ -117,10 +117,10 @@ class PrivateDriveOptIn(
             val identity = signedInIdentity ?: return
             // Before the sign-in's URL: on desktop returnUrl() starts the callback server its redirect must name.
             // Short: the sign-in's URL twice, wrapped once more by a login, is over the server's 8 KB request line.
-            val canceled = if (setUp.isEmpty()) null else PermissionCallback.canceledUrl(returnUrl(), requester = "app-setup")
+            val canceled = if (setUp.isEmpty()) "" else PermissionCallback.canceledUrl(returnUrl(), requester = SET_UP_REQUESTER)
             val signIn = signInAgainUrl(identity = identity) ?: return
             // An installed app's owner page only says so and goes on.
-            setUp.foldRight(signIn) { app, next -> app.registration.url(identity.domainName, returnUrl = next, cancelUrl = canceled ?: next) }
+            setUp.foldRight(signIn) { app, next -> app.registration.url(identity.domainName, returnUrl = next, cancelUrl = canceled) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -136,6 +136,8 @@ class PrivateDriveOptIn(
         signedInIdentity?.let { makePrivateUrl(it.domainName, drive, returnUrl) }
 
     fun completeSignIn(url: String) {
+        // A cancelled Set up comes back through the sign-in's session on iOS, whose scheme it shares: nothing to complete.
+        if (PermissionCallback.parse(url).requester == SET_UP_REQUESTER) return
         // Main, as every other caller: the flow's pending sign-ins aren't guarded against two threads.
         appScope.launch(Dispatchers.Main) { youAuthFlowManager.handleCallback(url) }
     }
@@ -146,3 +148,5 @@ internal fun privateDriveState(drive: PrivateDrive, locked: Set<Uuid>, zeroKnowl
 
 internal fun makePrivateUrl(domain: String, drive: PrivateDrive, returnUrl: String): String =
     "https://$domain/owner/login?" + (drive.redeal + ("returnUrl" to returnUrl)).formUrlEncode()
+
+private const val SET_UP_REQUESTER = "app-setup"

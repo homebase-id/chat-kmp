@@ -54,4 +54,3 @@ fun DriveSyncPromptHost(viewModel: DriveSyncPromptViewModel = koinViewModel(), c
         content = content,
     )
 }
-

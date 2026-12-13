@@ -90,11 +90,21 @@ class AppSignInKeeperTest {
         store.locked = true
         keeper.load(frodo)
         assertFalse(drive.signedIn)
+        assertFalse(location.needsSetUp.value, "unread isn't signed out")
         assertEquals(setOf("filesync"), stored()?.apps?.keys)
 
         assertFalse(drive.ready())
         store.locked = false
         assertTrue(drive.ready())
+    }
+
+    @Test
+    fun signingOutLeavesNoAppToSetUp() = runTest {
+        keep(AppSignIns(frodo, mapOf("filesync" to signIn("drive"))))
+        keeper.load(frodo)
+        assertTrue(location.needsSetUp.value)
+        keeper.clear(deleteOnServer = false)
+        assertFalse(location.needsSetUp.value)
     }
 
     @Test
