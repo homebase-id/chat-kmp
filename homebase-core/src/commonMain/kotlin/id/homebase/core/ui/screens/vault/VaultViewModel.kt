@@ -2,6 +2,7 @@
 
 package id.homebase.core.ui.screens.vault
 
+import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import kotlinx.coroutines.flow.Flow
 import id.homebase.core.ui.screens.privatedrive.SignInAgainAction
 import id.homebase.core.config.VAULT_MINI_APP
@@ -115,7 +116,8 @@ class VaultViewModel(
     val signInFailed: StateFlow<Boolean> = _signInFailed.asStateFlow()
     private val signIn = SignInAgainAction(privateDriveOptIn, viewModelScope) { failed ->
         _signInFailed.value = failed
-        if (failed) _events.tryEmit(VaultUiEvent.Error(VaultError.SignInAgainFailed))
+        // While Vault needs Set up, its prompt and onboarding show the failure themselves.
+        if (failed && !needsSetUp.value) _events.tryEmit(VaultUiEvent.Error(VaultError.SignInAgainFailed))
     }
     // Collected by the screen showing now, VaultScreen or onboarding; kept until one does.
     val openSignIn: Flow<String> = signIn.open
@@ -285,6 +287,10 @@ class VaultViewModel(
                     }
                 }
         }
+        // Cancelling the permission dialog takes the request back.
+        viewModelScope.launch {
+            vaultPermissionViewModel.uiState.filter { it is ExtendPermissionUiState.Dismissed }.collect { setupRequested = false }
+        }
 
         observeDriveSyncStatus()
         observeOutboxFailures()
@@ -305,6 +311,7 @@ class VaultViewModel(
     }
 
     private suspend fun handleActivation() {
+        setupRequested = false
         _checkingPermissions.update { false }
         val alreadyRegistered = isVaultRegistered()
         if (!alreadyRegistered) {
@@ -388,6 +395,7 @@ class VaultViewModel(
 
             VaultUiAction.DismissOnboardingClicked -> {
                 signIn.cancelSetUp()
+                setupRequested = false
                 viewModelScope.launch {
                     vaultPreferences.setIconVisible(false)
                     _events.tryEmit(VaultUiEvent.CloseOnboarding)
