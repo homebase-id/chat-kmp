@@ -126,11 +126,8 @@ class PrivateDriveOptIn(
         ZkKeyStore.driveKey(drive.alias) != null
     }
 
-    /**
-     * [app]'s Set up and the sign-in after it: true once that sign-in ends with [session] signed in; false when it
-     * couldn't start, was cancelled, or ended without it. Ends on this sign-in's own result, not another's.
-     */
-    suspend fun setUp(app: MiniApp, session: AppSession, open: suspend (url: String) -> Unit, failed: suspend () -> Unit): Boolean {
+    /** [app]'s Set up and the sign-in after it, ended by this sign-in's own result, not another's. */
+    suspend fun setUp(app: MiniApp, session: AppSession, open: suspend (url: String) -> Unit, failed: suspend () -> Unit): SetUpOutcome {
         val signInId = generateUuidString()
         return setUpEnded(signInId, youAuthFlowManager.signInAgainResults, eventBus.events, { session.signedIn }) {
             signInAgain(open, failed, setUp = listOf(app), signInId = signInId)
@@ -196,6 +193,9 @@ class PrivateDriveOptIn(
     }
 }
 
+/** [SignedIn]: the app is signed in. [Failed]: it couldn't start, or its sign-in ended without the app. */
+enum class SetUpOutcome { SignedIn, Cancelled, Failed }
+
 /** [start]s a Set up's sign-in and waits for it: see [PrivateDriveOptIn.setUp]. [events] may replay one from before. */
 internal suspend fun setUpEnded(
     signInId: String,
@@ -203,20 +203,21 @@ internal suspend fun setUpEnded(
     events: SharedFlow<BackendEvent>,
     signedIn: () -> Boolean,
     start: suspend () -> Boolean,
-): Boolean = coroutineScope {
+): SetUpOutcome = coroutineScope {
     // Subscribed before the sign-in opens.
     val cancels = events.drop(events.replayCache.size)
     val ended = async(start = CoroutineStart.UNDISPATCHED) {
         merge(
-            results.filter { it.signInId == signInId }.map { it.signedIn },
-            cancels.filterIsInstance<BackendEvent.PermissionsExtensionCanceled>().filter { it.requester == SET_UP_REQUESTER }.map { false },
+            results.filter { it.signInId == signInId }.map { if (it.signedIn) SetUpOutcome.SignedIn else SetUpOutcome.Failed },
+            cancels.filterIsInstance<BackendEvent.PermissionsExtensionCanceled>().filter { it.requester == SET_UP_REQUESTER }
+                .map { SetUpOutcome.Cancelled },
         ).first()
     }
     if (!start()) {
         ended.cancel()
-        return@coroutineScope false
+        return@coroutineScope SetUpOutcome.Failed
     }
-    ended.await() && signedIn()
+    ended.await().let { if (it == SetUpOutcome.SignedIn && !signedIn()) SetUpOutcome.Failed else it }
 }
 
 internal fun privateDriveState(drive: PrivateDrive, locked: Set<Uuid>, zeroKnowledge: Set<Uuid>, developer: Boolean) =

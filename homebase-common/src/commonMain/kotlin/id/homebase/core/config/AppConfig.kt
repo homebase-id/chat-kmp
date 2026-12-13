@@ -598,11 +598,14 @@ val locationAppRegistration = AppRegistrationParams(
 data class MiniApp(val app: HomebaseApp, val registration: AppRegistrationParams, val label: StringResource)
 
 // The app's own registration, checked on its own sign-in: Chat has no part in an app's drive.
-fun MiniApp.permissionExtensionConfig(requester: String) = PermissionExtensionConfig(
+fun MiniApp.permissionExtensionConfig(
+    requester: String,
+    // Grants only: a drive that's missing comes back with the app's Set up, never from here.
+    drives: List<TargetDriveAccessRequest> = registration.drives.map { it.copy(grantOnly = true) },
+) = PermissionExtensionConfig(
     appId = registration.appId,
     appName = registration.name,
-    // Grants only: a drive that's missing comes back with the app's Set up, never from here.
-    drives = registration.drives.map { it.copy(grantOnly = true) },
+    drives = drives,
     permissions = registration.permissions,
     returnUrl = ::returnUrl,
     requester = requester,
@@ -760,7 +763,8 @@ fun getWebDropPermissionExtensionConfig(): PermissionExtensionConfig {
 }
 
 fun getLocationPermissionExtensionConfig(): PermissionExtensionConfig =
-    LOCATION_MINI_APP.permissionExtensionConfig(requester = "location")
+    // As before Vault's turn: Location's own drive request, which may make the drive.
+    LOCATION_MINI_APP.permissionExtensionConfig(requester = "location", drives = locationTargetDriveAccessRequest)
 
 fun getStickerPermissionExtensionConfig(): PermissionExtensionConfig {
     return PermissionExtensionConfig(

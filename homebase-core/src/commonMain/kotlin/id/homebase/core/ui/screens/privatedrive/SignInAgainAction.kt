@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.privatedrive
 
+import id.homebase.core.privatedrive.SetUpOutcome
+import kotlinx.coroutines.CoroutineStart
 import id.homebase.api.youauth.AppSession
 import id.homebase.core.config.MiniApp
 import id.homebase.core.privatedrive.PrivateDriveOptIn
@@ -41,18 +43,28 @@ class SignInAgainAction(
         settingUp?.cancel()
         failed(false)
         opening = true
-        settingUp = scope.launch {
+        lateinit var job: Job
+        job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val signedIn = optIn.setUp(
+                // A start that failed has said so already.
+                var reported = false
+                val outcome = optIn.setUp(
                     app, session,
                     open = { opening = false; _open.send(it) },
-                    failed = { opening = false; failed(true) },
+                    failed = { opening = false; reported = true; failed(true) },
                 )
-                if (signedIn) then()
+                when (outcome) {
+                    SetUpOutcome.SignedIn -> then()
+                    SetUpOutcome.Failed -> if (!reported) failed(true)
+                    SetUpOutcome.Cancelled -> Unit
+                }
             } finally {
-                opening = false
+                // A cancelled earlier one ends after this one started: only its own job clears the guard.
+                if (settingUp === job) opening = false
             }
         }
+        settingUp = job
+        job.start()
     }
 
     /** Stops waiting for a Set up: its sign-in, should it still end, carries nothing on. */
