@@ -27,6 +27,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 // Photos checks its grant on its own sign-in: without one it shows onboarding, asking nothing.
@@ -42,6 +43,23 @@ class PhotobaseSetUpSignInTest {
     private val engine = MockEngine { respond(granted, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json")) }
     private val needsSetUp = MutableStateFlow(true)
     private var notInstalled = 0
+    private var setUps = 0
+    private var withdrawn = 0
+
+    // Photos' Set up signs it in at once and carries on with the press.
+    private val signIn = object : PhotosSignIn {
+        override val needsSetUp = this@PhotobaseSetUpSignInTest.needsSetUp
+        override fun press(action: suspend () -> Unit) {
+            if (needsSetUp.value) {
+                setUps++
+                needsSetUp.value = false
+            }
+            runBlocking { action() }
+        }
+        override fun withdraw() {
+            withdrawn++
+        }
+    }
 
     @BeforeTest
     fun setUp() = Dispatchers.setMain(Dispatchers.Default)
@@ -59,7 +77,7 @@ class PhotobaseSetUpSignInTest {
             config = getPhotobasePermissionExtensionConfig(),
             autoCheck = false,
         )
-        return PhotobaseSetupViewModel(permissions, onNotInstalled = { notInstalled++ }, needsSetUp = needsSetUp)
+        return PhotobaseSetupViewModel(permissions, onNotInstalled = { notInstalled++ }, signIn = signIn)
     }
 
     private suspend fun PhotobaseSetupViewModel.reaches(step: PhotobaseSetupStep) =
@@ -74,6 +92,18 @@ class PhotobaseSetUpSignInTest {
         assertEquals(0, engine.requestHistory.size)
         assertFalse(viewModel.uiState.value.checkFailed, "no check ran, so none failed")
         assertEquals(1, notInstalled, "the uninstall check asks the server whether it was taken out")
+    }
+
+    @Test
+    fun setUpSignsPhotosInFirstThenOpensIt() = runBlocking<Unit> {
+        val viewModel = viewModel()
+        viewModel.reaches(PhotobaseSetupStep.Onboarding)
+
+        viewModel.onAction(PhotobaseSetupUiAction.SetupClicked)
+        viewModel.reaches(PhotobaseSetupStep.Installed)
+
+        assertEquals(1, setUps)
+        assertTrue(withdrawn >= 1, "a finished Set up is taken back, so a later sign-in doesn't press again")
     }
 
     @Test

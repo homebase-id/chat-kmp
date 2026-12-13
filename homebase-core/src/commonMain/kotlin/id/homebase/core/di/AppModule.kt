@@ -8,7 +8,6 @@ import id.homebase.api.coroutines.backgroundCpuDispatcher
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.youauth.AppClient
-import id.homebase.api.youauth.AppNotSignedIn
 import id.homebase.api.youauth.HomebaseApp
 import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.core.config.WEBDROP_APP
@@ -285,7 +284,6 @@ import id.homebase.core.moments.MomentsPreferences
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainViewModel
 import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptViewModel
 import id.homebase.photobase.backup.BackupDrive
 import id.homebase.photobase.backup.BackupPauseReason
@@ -834,7 +832,6 @@ val appModule = module {
         viewModelOf(::MomentComposeViewModel)
         scoped { PostComposeShareFlowState(get()) }.onClose { it?.clear() }
         scoped { KeptArticlePage() }.onClose { dropKeptFeedWebView() }
-        viewModelOf(::PhotosSignInAgainViewModel)
         viewModelOf(::DriveSyncPromptViewModel)
         viewModelOf(::MomentAudienceViewModel)
     }
@@ -1642,7 +1639,7 @@ val appModule = module {
             get<PhotobaseUninstallCleanup>()::onNotInstalled,
             onInstalled = { if (!photosMounted()) get<OptionalDriveActivation>().activate(photosLabeledDrive) },
             backup = get<PhotoBackupController>().takeIf { it.isSupported },
-            needsSetUp = params.get(),
+            signIn = params.get(),
         )
     }
     viewModel { BackupSettingsViewModel(get()) }
@@ -1659,15 +1656,12 @@ val appModule = module {
     }
     single {
         val photos = photos()
-        val files = photos.files
-        val fileUploader = photos.uploads
-        val batches = photos.fileHttp
         PhotobaseRecord(
-            getFileHeaderByUid = { driveId, uniqueId -> files.getFileHeaderByUid(driveId, uniqueId) },
-            uploadFile = { request -> fileUploader.uploadFile(request) },
-            updateFileByUniqueId = { request -> fileUploader.updateFileByUniqueId(request) },
+            getFileHeaderByUid = { driveId, uniqueId -> photos.files.getFileHeaderByUid(driveId, uniqueId) },
+            uploadFile = { request -> photos.uploads.uploadFile(request) },
+            updateFileByUniqueId = { request -> photos.uploads.updateFileByUniqueId(request) },
             softDelete = { fileId, versionTag ->
-                val answer = batches.softDeleteFiles(PhotobaseProtocol.DriveAlias, listOf(FileVersionTag(fileId, versionTag))).results.firstOrNull { it.fileId == fileId }
+                val answer = photos.fileHttp.softDeleteFiles(PhotobaseProtocol.DriveAlias, listOf(FileVersionTag(fileId, versionTag))).results.firstOrNull { it.fileId == fileId }
                 answer?.errorCode ?: if (answer == null) throw IllegalStateException("no answer for $fileId") else null
             },
         )
@@ -1677,11 +1671,10 @@ val appModule = module {
     single { PhotoCommentsService(get(), get(), get(), get(), get(), get(), photos().query, get()) }
     single { PhotoActionService(get(), get(), get(), get(), photos().reactions) }
     factory<PhotoInfoSource> {
-        val files = photos().files
-        val uploader = photos().uploads
+        val photos = photos()
         val editor = PhotoHeaderEditor(
-            header = { driveId, fileId -> files.getFileHeader(driveId, fileId) },
-            update = { request -> uploader.updateFileByFileId(request) },
+            header = { driveId, fileId -> photos.files.getFileHeader(driveId, fileId) },
+            update = { request -> photos.uploads.updateFileByFileId(request) },
             sync = { syncPhotos() },
         )
         DrivePhotoInfoSource(get(), get(), get(), editor)
@@ -1860,6 +1853,7 @@ private suspend fun recordCallEvent(
 private fun Scope.photoBackupController(): PhotoBackupController {
     val now = { UnixTimeUtc.now().milliseconds }
     val scope = supervisedScope("photo-backup", ioDispatcher)
+    val photos = photos()
     val ledger = BackupLedger(get<DatabaseManager>().deviceBackup, now)
     val settings = BackupSettingsStore(get())
     val results = BackupOutboxResults(ledger, get(), PhotobaseProtocol.DriveAlias, scope)
@@ -1883,14 +1877,14 @@ private fun Scope.photoBackupController(): PhotoBackupController {
         val folders = PhoneFolders(albums = { backup.source.albums() }, ensure = get<PhotobaseRecord>()::ensurePhoneFolder)
         val requests = BackupRequestBuilder(get(), hasher, settings = { settings.settings.value }, phoneFolders = folders)
         val outbox = OutboxBackupUploader(get(), exports, hasher, requests, get(), get(), scope)
-        val uploader = backup.uploader?.invoke(BackgroundUploaderContext(outbox, requests, exports, photos().uploads, get()) { settings.settings.value.wifiOnly }) ?: outbox
+        val uploader = backup.uploader?.invoke(BackgroundUploaderContext(outbox, requests, exports, photos.uploads, get()) { settings.settings.value.wifiOnly }) ?: outbox
         val storageQuota = get<StorageQuota>()
         PhotoBackupRun(
             settings = { settings.settings.value },
             ledger = ledger,
             source = backup.source,
             hasher = hasher,
-            dedupe = ServerBackupDedupe(photos().query),
+            dedupe = ServerBackupDedupe(photos.query),
             uploader = uploader,
             results = results,
             probe = backup.probe,
@@ -1905,7 +1899,7 @@ private fun Scope.photoBackupController(): PhotoBackupController {
                 if (refresh) storageQuota.refresh()
                 storageQuota.state.value.isFull
             },
-            drive = PhotosDrive(photos()),
+            drive = PhotosDrive(photos),
             workDispatcher = backgroundCpuDispatcher,
             onReset = folders::forget,
         )
@@ -1913,9 +1907,8 @@ private fun Scope.photoBackupController(): PhotoBackupController {
     val configFile = PhotobaseConfigFile(get())
     val controller = PhotoBackupController(run, settings, BackupPushSchedule(get(), get(), now), configFile, results, platform?.triggers, scope)
     // Photos' sign-in brings the key, after the foreground run already paused for it.
-    val session = photos().session
     scope.launch {
-        session.signIn.map { it != null }.distinctUntilChanged().drop(1)
+        photos.session.signIn.map { it != null }.distinctUntilChanged().drop(1)
             .collect { signedIn ->
                 try {
                     if (signedIn) withContext(Dispatchers.Main) { controller.onDriveKeyArrived() }
@@ -1932,12 +1925,13 @@ private fun Scope.photoBackupController(): PhotoBackupController {
 
 private fun Scope.photoDrops(): PhotoDrops {
     val storageQuota = get<StorageQuota>()
+    val photos = photos()
     return PhotoDrops(
         reader = droppedFileReader(),
         fileOps = get(),
         settings = { get<PhotoBackupController>().settings.value },
-        dedupe = ServerBackupDedupe(photos().query),
-        drive = PhotosDrive(photos()),
+        dedupe = ServerBackupDedupe(photos.query),
+        drive = PhotosDrive(photos),
         isStorageFull = { storageQuota.refresh(); storageQuota.state.value.isFull },
         outboxSync = get(),
         uploadService = get(),
@@ -1950,15 +1944,17 @@ private fun Scope.photoDrops(): PhotoDrops {
 private class PhotosDrive(private val photos: AppClient) : BackupDrive {
     override val notReady get() = BackupPauseReason.NeedsSignIn.takeIf { photos.session.needsSetUp.value }
 
-    override suspend fun notReadyNow(): BackupPauseReason? = try {
-        if (!photos.session.ready()) throw AppNotSignedIn(photos.session.app.slug)
-        photos.driveKeys.lockingKey(PhotobaseProtocol.DriveAlias)
-        null
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        // Otherwise the server couldn't say: the hand-off waits for it.
-        BackupPauseReason.NeedsSignIn.takeIf { e is AppNotSignedIn || e.isMissingDriveKey() }
+    override suspend fun notReadyNow(): BackupPauseReason? {
+        if (!photos.session.ready()) return BackupPauseReason.NeedsSignIn
+        return try {
+            photos.driveKeys.lockingKey(PhotobaseProtocol.DriveAlias)
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Otherwise the server couldn't say: the hand-off waits for it.
+            BackupPauseReason.NeedsSignIn.takeIf { e.isMissingDriveKey() }
+        }
     }
 }
 
@@ -1972,16 +1968,19 @@ private fun Scope.syncPhotos() {
     if (photosMounted()) runCatching { get<DriveSyncManager>().syncDrive(PhotobaseProtocol.DriveAlias) }
 }
 
-private fun Scope.photoAlbums(kind: AlbumKind) = PhotoAlbums(
-    store = get(),
-    record = get(),
-    mover = get(),
-    taggedOnServer = { photos().query.photosTagged(it) },
-    changes = get<EventBus>().events.newPhotoRecords(),
-    scope = get(),
-    sync = { syncPhotos() },
-    kind = kind,
-)
+private fun Scope.photoAlbums(kind: AlbumKind): PhotoAlbums {
+    val query = photos().query
+    return PhotoAlbums(
+        store = get(),
+        record = get(),
+        mover = get(),
+        taggedOnServer = { query.photosTagged(it) },
+        changes = get<EventBus>().events.newPhotoRecords(),
+        scope = get(),
+        sync = { syncPhotos() },
+        kind = kind,
+    )
+}
 
 /** Each gallery has its own store and day index. */
 private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryViewModel {
@@ -2012,8 +2011,8 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
     )
 }
 
-/** A mini-app's own permission check: on its own sign-in, against [config], its own registration. */
 private fun Scope.photos() = get<AppClients>().of(PhotobaseProtocol.App.slug)
 
+/** A mini-app's own permission check: on its own sign-in, against [config], its own registration. */
 private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true) =
     get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck) }

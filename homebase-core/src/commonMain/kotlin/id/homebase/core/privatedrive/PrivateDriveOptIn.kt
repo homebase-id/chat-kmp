@@ -35,7 +35,6 @@ import id.homebase.core.config.locationLabeledDrive
 import id.homebase.core.config.targetDriveAccessRequest
 import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.filesync.FilesyncProtocol
-import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.core.settings.UserPreferences
 import io.ktor.http.formUrlEncode
 import kotlin.uuid.ExperimentalUuidApi
@@ -74,9 +73,6 @@ val LocationPrivateDrive = PrivateDrive(
     listOf("redeal" to "drive-private", "drive" to locationLabeledDrive.drive.alias.toString(), "model" to "selectiveShare"),
     offeredToEveryone = true,
 )
-
-// Only its sign-in state is used: Photos offers no "make private".
-val PhotosPrivateDrive = PrivateDrive(PhotobaseProtocol.DriveAlias, redeal = emptyList())
 
 /** [needsSignIn]: the drive is private and this device signed in before it could get the key. [offerMakePrivate]: while it isn't private. */
 data class PrivateDriveState(val needsSignIn: Boolean = false, val offerMakePrivate: Boolean = false)

@@ -90,8 +90,9 @@ internal fun PhotobaseSettingsScreen(
 
 @Composable
 internal fun PhotobaseSetupGate(onDismiss: () -> Unit, installed: @Composable () -> Unit) {
-    val setUp = koinViewModel<PhotosSetUpViewModel>().setUp
-    val viewModel: PhotobaseSetupViewModel = koinViewModel { parametersOf(setUp.needsSetUp) }
+    val photos = koinViewModel<PhotosSetUpViewModel>()
+    val setUp = photos.setUp
+    val viewModel: PhotobaseSetupViewModel = koinViewModel { parametersOf(photos.signIn) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val signIn = rememberSignInAgainLauncher(setUp)
     val signInFailed by setUp.failed.collectAsStateWithLifecycle()
@@ -108,12 +109,12 @@ internal fun PhotobaseSetupGate(onDismiss: () -> Unit, installed: @Composable ()
             PhotobaseSetupStep.Onboarding -> PhotobaseOnboardingScreen(
                 viewModel = viewModel,
                 onDismiss = {
-                    setUp.withdraw()
+                    viewModel.onAction(PhotobaseSetupUiAction.Dismissed)
                     onDismiss()
                 },
                 setUpButton = {
                     AppSetUpButton(MR.string.photobase_onboarding_setup, signInFailed, signIn) {
-                        setUp.press { viewModel.onAction(PhotobaseSetupUiAction.SetupClicked) }
+                        viewModel.onAction(PhotobaseSetupUiAction.SetupClicked)
                     }
                 },
             )
