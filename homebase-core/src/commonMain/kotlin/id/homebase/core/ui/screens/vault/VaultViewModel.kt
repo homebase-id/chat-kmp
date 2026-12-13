@@ -107,19 +107,18 @@ class VaultViewModel(
 ) : ViewModel() {
 
     val needsSetUp: StateFlow<Boolean> = vaultSession.needsSetUp
+    // Its permissions are checked once a sign-in is there: also one a locked start read late.
+    val signedIn: StateFlow<Boolean> = vaultSession.signIn.map { it != null }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, vaultSession.signIn.value != null)
 
     private val _signInFailed = MutableStateFlow(false)
     val signInFailed: StateFlow<Boolean> = _signInFailed.asStateFlow()
     private val signIn = SignInAgainAction(privateDriveOptIn, viewModelScope) { failed ->
         _signInFailed.value = failed
-        if (failed) {
-            setupAfterSignIn?.cancel()
-            _events.tryEmit(VaultUiEvent.Error(VaultError.SignInAgainFailed))
-        }
+        if (failed) _events.tryEmit(VaultUiEvent.Error(VaultError.SignInAgainFailed))
     }
     // Collected by the screen showing now, VaultScreen or onboarding; kept until one does.
     val openSignIn: Flow<String> = signIn.open
-    private var setupAfterSignIn: Job? = null
     // Activation follows a granted check only once the user asked for it.
     private var setupRequested = false
 
@@ -368,18 +367,14 @@ class VaultViewModel(
         }
 
         when (action) {
-            VaultUiAction.SignInAgain -> signIn.start(setUp = if (needsSetUp.value) listOf(VAULT_MINI_APP) else emptyList())
+            VaultUiAction.SignInAgain -> if (needsSetUp.value) signIn.setUp(VAULT_MINI_APP, vaultSession) else signIn.start()
             VaultUiAction.MakePrivate -> makePrivate()
 
             VaultUiAction.SetupClicked -> viewModelScope.launch {
                 // Also a stored sign-in a locked start couldn't read yet.
                 if (!vaultSession.ready()) {
                     // Vault's own Set up first; its sign-in carries this setup on.
-                    onAction(VaultUiAction.SignInAgain)
-                    setupAfterSignIn?.cancel()
-                    setupAfterSignIn = viewModelScope.launch {
-                        if (privateDriveOptIn.setUpEnded(vaultSession)) onAction(VaultUiAction.SetupClicked)
-                    }
+                    signIn.setUp(VAULT_MINI_APP, vaultSession) { onAction(VaultUiAction.SetupClicked) }
                     return@launch
                 }
                 setupRequested = true
@@ -392,7 +387,7 @@ class VaultViewModel(
             }
 
             VaultUiAction.DismissOnboardingClicked -> {
-                setupAfterSignIn?.cancel()
+                signIn.cancelSetUp()
                 viewModelScope.launch {
                     vaultPreferences.setIconVisible(false)
                     _events.tryEmit(VaultUiEvent.CloseOnboarding)

@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.privatedrive
 
+import id.homebase.api.youauth.AppSession
 import id.homebase.core.config.MiniApp
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import kotlinx.coroutines.CoroutineScope
@@ -23,8 +24,39 @@ class SignInAgainAction(
 
     /** A second press while the first is still starting is ignored. */
     fun start(setUp: List<MiniApp> = emptyList()) {
-        if (starting?.isActive == true) return
+        if (starting?.isActive == true || opening) return
         failed(false)
         starting = scope.launch { optIn.signInAgain(open = { _open.send(it) }, failed = { failed(true) }, setUp = setUp) }
+    }
+
+    private var settingUp: Job? = null
+    private var opening = false
+
+    /**
+     * [app]'s Set up; [then] once it ends with [session] signed in. A press while it's opening is ignored; one after,
+     * when the owner page may have been left, starts it over.
+     */
+    fun setUp(app: MiniApp, session: AppSession, then: () -> Unit = {}) {
+        if (opening || starting?.isActive == true) return
+        settingUp?.cancel()
+        failed(false)
+        opening = true
+        settingUp = scope.launch {
+            try {
+                val signedIn = optIn.setUp(
+                    app, session,
+                    open = { opening = false; _open.send(it) },
+                    failed = { opening = false; failed(true) },
+                )
+                if (signedIn) then()
+            } finally {
+                opening = false
+            }
+        }
+    }
+
+    /** Stops waiting for a Set up: its sign-in, should it still end, carries nothing on. */
+    fun cancelSetUp() {
+        settingUp?.cancel()
     }
 }

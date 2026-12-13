@@ -2,6 +2,11 @@
 
 package id.homebase.core.privatedrive
 
+import kotlinx.coroutines.flow.SharedFlow
+import id.homebase.api.youauth.SignInAgainResult
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
@@ -121,12 +126,16 @@ class PrivateDriveOptIn(
         ZkKeyStore.driveKey(drive.alias) != null
     }
 
-    /** True once [app] signs in; false when its Set up was cancelled, or a sign-in again ended without it. */
-    suspend fun setUpEnded(app: AppSession): Boolean = merge(
-        app.needsSetUp.filter { !it }.map { true },
-        youAuthFlowManager.signInAgainResults.map { !app.needsSetUp.value },
-        eventBus.events.filterIsInstance<BackendEvent.PermissionsExtensionCanceled>().filter { it.requester == SET_UP_REQUESTER }.map { false },
-    ).first()
+    /**
+     * [app]'s Set up and the sign-in after it: true once that sign-in ends with [session] signed in; false when it
+     * couldn't start, was cancelled, or ended without it. Ends on this sign-in's own result, not another's.
+     */
+    suspend fun setUp(app: MiniApp, session: AppSession, open: suspend (url: String) -> Unit, failed: suspend () -> Unit): Boolean {
+        val signInId = generateUuidString()
+        return setUpEnded(signInId, youAuthFlowManager.signInAgainResults, eventBus.events, { session.signedIn }) {
+            signInAgain(open, failed, setUp = listOf(app), signInId = signInId)
+        }
+    }
 
     /** Each sign-in again that finished: what a screen read before may have changed. */
     val signedInAgain: Flow<Unit> = youAuthFlowManager.signInAgainResults.filter { it.signedIn }.map { }
@@ -149,14 +158,19 @@ class PrivateDriveOptIn(
         )
     }
 
-    /** [signInAgainUrl], opened; nothing when signed out. Each of [setUp] first installs on its owner page, if missing. */
-    suspend fun signInAgain(open: suspend (url: String) -> Unit, failed: suspend () -> Unit, setUp: List<MiniApp> = emptyList()) {
+    /** [signInAgainUrl], opened: false when signed out or it failed. Each of [setUp] first installs on its owner page, if missing. */
+    suspend fun signInAgain(
+        open: suspend (url: String) -> Unit,
+        failed: suspend () -> Unit,
+        setUp: List<MiniApp> = emptyList(),
+        signInId: String = generateUuidString(),
+    ): Boolean {
         val url = try {
-            val identity = signedInIdentity ?: return
+            val identity = signedInIdentity ?: return false
             // Before the sign-in's URL: on desktop returnUrl() starts the callback server its redirect must name.
             // Short: the sign-in's URL twice, wrapped once more by a login, is over the server's 8 KB request line.
             val canceled = if (setUp.isEmpty()) "" else PermissionCallback.canceledUrl(returnUrl(), requester = SET_UP_REQUESTER)
-            val signIn = signInAgainUrl(identity = identity) ?: return
+            val signIn = signInAgainUrl(signInId, identity) ?: return false
             // An installed app's owner page only says so and goes on.
             setUp.foldRight(signIn) { app, next -> app.registration.url(identity.domainName, returnUrl = next, cancelUrl = canceled) }
         } catch (e: CancellationException) {
@@ -164,9 +178,10 @@ class PrivateDriveOptIn(
         } catch (e: Exception) {
             Logger.e(e, TAG) { "Couldn't start signing in again" }
             failed()
-            return
+            return false
         }
         open(url)
+        return true
     }
 
     /** The owner console's password page, which converts [drive] and returns to [returnUrl]. Null when signed out. */
@@ -181,10 +196,33 @@ class PrivateDriveOptIn(
     }
 }
 
+/** [start]s a Set up's sign-in and waits for it: see [PrivateDriveOptIn.setUp]. [events] may replay one from before. */
+internal suspend fun setUpEnded(
+    signInId: String,
+    results: Flow<SignInAgainResult>,
+    events: SharedFlow<BackendEvent>,
+    signedIn: () -> Boolean,
+    start: suspend () -> Boolean,
+): Boolean = coroutineScope {
+    // Subscribed before the sign-in opens.
+    val cancels = events.drop(events.replayCache.size)
+    val ended = async(start = CoroutineStart.UNDISPATCHED) {
+        merge(
+            results.filter { it.signInId == signInId }.map { it.signedIn },
+            cancels.filterIsInstance<BackendEvent.PermissionsExtensionCanceled>().filter { it.requester == SET_UP_REQUESTER }.map { false },
+        ).first()
+    }
+    if (!start()) {
+        ended.cancel()
+        return@coroutineScope false
+    }
+    ended.await() && signedIn()
+}
+
 internal fun privateDriveState(drive: PrivateDrive, locked: Set<Uuid>, zeroKnowledge: Set<Uuid>, developer: Boolean) =
     PrivateDriveState(needsSignIn = drive.alias in locked, offerMakePrivate = (developer || drive.offeredToEveryone) && drive.alias !in zeroKnowledge)
 
 internal fun makePrivateUrl(domain: String, drive: PrivateDrive, returnUrl: String): String =
     "https://$domain/owner/login?" + (drive.redeal + ("returnUrl" to returnUrl)).formUrlEncode()
 
-private const val SET_UP_REQUESTER = "app-setup"
+internal const val SET_UP_REQUESTER = "app-setup"
