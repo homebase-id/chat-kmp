@@ -1431,7 +1431,8 @@ val appModule = module {
     viewModelOf(::ChatSettingsViewModel)
     viewModelOf(::FilesyncSettingsViewModel)
     viewModel(LocationPermissionQualifier) {
-        ExtendPermissionViewModel(get(), get(), get(), getLocationPermissionExtensionConfig())
+        val location = get<AppClients>().of(LOCATION_APP.slug)
+        ExtendPermissionViewModel(location.grant, location.session.credentials, get(), getLocationPermissionExtensionConfig())
     }
     viewModel {
         LocationViewModel(
