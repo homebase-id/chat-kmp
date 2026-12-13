@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import id.homebase.core.ui.screens.email.EmailUiAction
+import id.homebase.core.ui.screens.privatedrive.SignInAgainLauncher
 import id.homebase.resources.MR
 import id.homebase.resources.email_onboarding_body_1
 import id.homebase.resources.email_onboarding_body_2
@@ -30,6 +31,8 @@ import id.homebase.resources.email_onboarding_dismiss
 import id.homebase.resources.email_onboarding_dismiss_hint
 import id.homebase.resources.email_onboarding_setup
 import id.homebase.resources.email_onboarding_title
+import id.homebase.resources.sign_in_again_continue
+import id.homebase.resources.sign_in_again_failed
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -39,6 +42,8 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun EmailOnboardingContent(
     onAction: (EmailUiAction) -> Unit,
+    setUpFailed: Boolean,
+    signIn: SignInAgainLauncher,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -77,10 +82,20 @@ fun EmailOnboardingContent(
         )
         Spacer(modifier = Modifier.height(40.dp))
         FilledTonalButton(
-            onClick = { onAction(EmailUiAction.SetupClicked) },
+            // A window the browser blocked opens on this fresh press, as the banners' Continue does.
+            onClick = { signIn.blockedUrl?.let(signIn::open) ?: onAction(EmailUiAction.SetupClicked) },
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(stringResource(MR.string.email_onboarding_setup))
+            Text(stringResource(if (signIn.blockedUrl != null) MR.string.sign_in_again_continue else MR.string.email_onboarding_setup))
+        }
+        if (setUpFailed) {
+            Text(
+                text = stringResource(MR.string.sign_in_again_failed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp),
+            )
         }
         Spacer(modifier = Modifier.height(8.dp))
         TextButton(

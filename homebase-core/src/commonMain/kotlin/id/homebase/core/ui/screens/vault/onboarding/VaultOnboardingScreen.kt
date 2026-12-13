@@ -52,8 +52,8 @@ fun VaultOnboardingScreen(
     ExtendPermissionDialog(viewModel = viewModel.vaultExtendPermissionViewModel)
     // Vault's Set up starts from here when Vault has no sign-in.
     val signIn = rememberSignInAgainLauncher()
-    LaunchedEffect(viewModel, signIn) { viewModel.openSignIn.collect(signIn::open) }
-    val signInFailed by viewModel.signInFailed.collectAsStateWithLifecycle()
+    LaunchedEffect(viewModel, signIn) { viewModel.setUp.openSignIn.collect(signIn::open) }
+    val signInFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {

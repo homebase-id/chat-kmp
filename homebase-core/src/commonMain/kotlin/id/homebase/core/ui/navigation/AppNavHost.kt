@@ -466,7 +466,10 @@ fun AppNavHost(
     val serverSupportsMail by emailPreferences.serverSupportsMail.collectAsStateWithLifecycle()
     val emailViewModel = identityViewModels.identityViewModel<EmailViewModel>()
     val emailUiState = emailViewModel?.uiState?.collectAsStateWithLifecycle()?.value
-    val emailMailboxMode = emailUiState?.serverStatus?.takeIf { it.mailboxProvisioned }?.mode
+    // Its mode is set on Email's own sign-in.
+    val emailSignedIn = emailViewModel?.setUp?.signedIn?.collectAsStateWithLifecycle()?.value == true
+    val emailNeedsSetUp = emailViewModel?.setUp?.needsSetUp?.collectAsStateWithLifecycle()?.value == true
+    val emailMailboxMode = emailUiState?.serverStatus?.takeIf { it.mailboxProvisioned && emailSignedIn }?.mode
     val profileCardEnabled by koinInject<DeveloperPreferences>().profileCardEnabled.collectAsStateWithLifecycle()
     val emailUnreadCount = emailUiState?.mailboxStatus
         ?.takeIf { it.available }
@@ -2562,7 +2565,10 @@ fun AppNavHost(
                             }
 
                             composable<Route.EmailThunderbirdSetup> {
-                                if (isAuthenticated) {
+                                // Its calls go out on Email's own sign-in: with none, back to Email's screen and its Set up; one
+                                // still being read shows nothing yet.
+                                if (isAuthenticated && emailNeedsSetUp) LaunchedEffect(Unit) { navController.popBackStack() }
+                                if (isAuthenticated && emailSignedIn) {
                                     EmailBiometricGate {
                                         EmailThunderbirdSetupScreen(
                                             viewModel = koinViewModel(),
@@ -2573,7 +2579,10 @@ fun AppNavHost(
                             }
 
                             composable<Route.EmailSecrets> {
-                                if (isAuthenticated) {
+                                // Its calls go out on Email's own sign-in: with none, back to Email's screen and its Set up; one
+                                // still being read shows nothing yet.
+                                if (isAuthenticated && emailNeedsSetUp) LaunchedEffect(Unit) { navController.popBackStack() }
+                                if (isAuthenticated && emailSignedIn) {
                                     EmailBiometricGate {
                                         EmailSecretsScreen(
                                             viewModel = koinViewModel(),
@@ -2584,7 +2593,9 @@ fun AppNavHost(
                             }
 
                             composable<Route.EmailModeSwitch> {
-                                if (emailViewModel != null) {
+                                // As the secrets screen: the mode is set on Email's own sign-in.
+                                if (emailNeedsSetUp) LaunchedEffect(Unit) { navController.popBackStack() }
+                                if (emailViewModel != null && emailSignedIn) {
                                     EmailModeSwitchScreen(
                                         viewModel = koinViewModel(),
                                         status = emailUiState?.serverStatus,

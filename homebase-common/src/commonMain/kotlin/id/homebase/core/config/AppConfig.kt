@@ -17,6 +17,7 @@ import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.resources.MR
 import id.homebase.resources.location_label
+import id.homebase.resources.email_label
 import id.homebase.resources.vault_label
 import kotlin.time.Duration.Companion.days
 import kotlin.uuid.Uuid
@@ -505,16 +506,8 @@ fun getCirclePermissionExtensionConfig(): PermissionExtensionConfig {
     )
 }
 
-fun getEmailPermissionExtensionConfig(): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
-        drives = emailTargetDriveAccessRequest,
-        permissions = emptyList(),
-        returnUrl = ::returnUrl,
-        requester = "email",
-    )
-}
+fun getEmailPermissionExtensionConfig(): PermissionExtensionConfig =
+    EMAIL_MINI_APP.permissionExtensionConfig(requester = "email")
 
 // Stickers-specific permission config — drive-only, no extra app permissions.
 // Mirrors the Vault/Moments optional-drive permission shape; the Stickers drive is
@@ -531,6 +524,9 @@ val stickerTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
         driveTypeSlug = STICKER_DRIVE_TYPE_SLUG,
     )
 )
+
+/** Built in on the server: odin-core EmailApp. Its mail routes take any caller with Read and Write on its drive. */
+val EMAIL_APP = HomebaseApp("email", Uuid.parse("4027937f-8a90-4f60-a5c3-18b850398482"), listOf(emailLabeledDrive.drive))
 
 /** Built in on the server: odin-core VaultApp. */
 // odin-core's DrivePermission.ReadWrite, which its app definitions grant: an app holds what its circle hands on.
@@ -559,6 +555,24 @@ val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
 
 // Transit read: emergency reads, its circle key copies, and contacts' drive keys; older identities grant it once.
 val locationAppPermissions = listOf(AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf)
+
+/** Email as its Set up registers it, after odin-core's EmailApp. */
+val emailAppRegistration = AppRegistrationParams(
+    appId = EMAIL_APP.id.toHexString(),
+    name = "Homebase - Email",
+    appSlug = EMAIL_APP.slug,
+    drives = emailTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE, sharingModel = DriveSharingModel.Private) },
+    circles = listOf(
+        AppCircleDeclaration(
+            id = Uuid.parse("e210f78d-11b7-473f-9ca8-a837f7da369d"),
+            slug = "email",
+            name = "Email",
+            description = "Members can use your email drive",
+            emoji = "✉️",
+            drives = emailTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE, grantOnly = true) },
+        ),
+    ),
+)
 
 /** Vault as its Set up registers it, after odin-core's VaultApp. */
 val vaultAppRegistration = AppRegistrationParams(
@@ -618,9 +632,10 @@ fun MiniApp.permissionExtensionConfig(
 
 val LOCATION_MINI_APP = MiniApp(LOCATION_APP, locationAppRegistration, MR.string.location_label)
 val VAULT_MINI_APP = MiniApp(VAULT_APP, vaultAppRegistration, MR.string.vault_label)
+val EMAIL_MINI_APP = MiniApp(EMAIL_APP, emailAppRegistration, MR.string.email_label)
 
 // Drive's Filesync sign-in is apart: its own session, and no Set up yet.
-val MINI_APPS = listOf(LOCATION_MINI_APP, VAULT_MINI_APP)
+val MINI_APPS = listOf(LOCATION_MINI_APP, VAULT_MINI_APP, EMAIL_MINI_APP)
 
 fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == app }
 

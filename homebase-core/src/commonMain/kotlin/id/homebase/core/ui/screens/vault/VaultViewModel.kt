@@ -3,7 +3,7 @@
 package id.homebase.core.ui.screens.vault
 
 import kotlinx.coroutines.flow.Flow
-import id.homebase.core.ui.screens.privatedrive.SignInAgainAction
+import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.core.config.VAULT_MINI_APP
 import id.homebase.api.youauth.AppSession
 import id.homebase.core.privatedrive.PrivateDriveOptIn
@@ -106,24 +106,7 @@ class VaultViewModel(
     private val vaultSession: AppSession,
 ) : ViewModel() {
 
-    val needsSetUp: StateFlow<Boolean> = vaultSession.needsSetUp
-    // Its permissions are checked once a sign-in is there: also one a locked start read late.
-    val signedIn: StateFlow<Boolean> = vaultSession.signIn.map { it != null }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, vaultSession.signIn.value != null)
-
-    private val _signInFailed = MutableStateFlow(false)
-    val signInFailed: StateFlow<Boolean> = _signInFailed.asStateFlow()
-    private val signIn = SignInAgainAction(privateDriveOptIn, viewModelScope) { failed ->
-        _signInFailed.value = failed
-        // While Vault needs Set up, its prompt and onboarding show the failure themselves.
-        if (failed && !needsSetUp.value) _events.tryEmit(VaultUiEvent.Error(VaultError.SignInAgainFailed))
-    }
-    // Collected by the screen showing now, VaultScreen or onboarding; kept until one does.
-    val openSignIn: Flow<String> = signIn.open
-    // Activation follows a granted check only once the user asked for it.
-    private var setupRequested = false
-    // A second press while the first still reads the stored sign-in is the same press.
-    private var setupStarting: Job? = null
+    val setUp = AppSetUp(VAULT_MINI_APP, vaultSession, privateDriveOptIn, viewModelScope)
 
     val pendingShare: StateFlow<VaultShareDraft?> = vaultShareFlowState.pending
 
@@ -283,13 +266,18 @@ class VaultViewModel(
             vaultPermissionViewModel.permissionsGranted
                 .filter { it }
                 .collect {
-                    if (setupRequested && _isActivated.value != true) {
+                    if (setUp.requested && _isActivated.value != true) {
                         handleActivation()
                     }
                 }
         }
         // Cancelling the permission dialog takes the request back; confirming it also dismisses it, and keeps it.
-        viewModelScope.launch { vaultPermissionViewModel.cancelled.collect { setupRequested = false } }
+        viewModelScope.launch { vaultPermissionViewModel.cancelled.collect { setUp.withdraw() } }
+        // Onboarding and the Set up prompt show a failure themselves; anywhere else a snackbar does.
+        viewModelScope.launch {
+            setUp.failures.filter { _isActivated.value == true && !setUp.needsSetUp.value }
+                .collect { _events.tryEmit(VaultUiEvent.Error(VaultError.SignInAgainFailed)) }
+        }
 
         observeDriveSyncStatus()
         observeOutboxFailures()
@@ -310,7 +298,7 @@ class VaultViewModel(
     }
 
     private suspend fun handleActivation() {
-        setupRequested = false
+        setUp.withdraw()
         _checkingPermissions.update { false }
         val alreadyRegistered = isVaultRegistered()
         if (!alreadyRegistered) {
@@ -373,17 +361,10 @@ class VaultViewModel(
         }
 
         when (action) {
-            VaultUiAction.SignInAgain -> if (needsSetUp.value) signIn.setUp(VAULT_MINI_APP, vaultSession) else signIn.start()
+            VaultUiAction.SignInAgain -> setUp.signInAgain()
             VaultUiAction.MakePrivate -> makePrivate()
 
-            VaultUiAction.SetupClicked -> if (setupStarting?.isActive != true) setupStarting = viewModelScope.launch {
-                // Also a stored sign-in a locked start couldn't read yet.
-                if (!vaultSession.ready()) {
-                    // Vault's own Set up first; its sign-in carries this setup on.
-                    signIn.setUp(VAULT_MINI_APP, vaultSession) { onAction(VaultUiAction.SetupClicked) }
-                    return@launch
-                }
-                setupRequested = true
+            VaultUiAction.SetupClicked -> setUp.press {
                 _checkingPermissions.update { true }
                 if (vaultPermissionViewModel.permissionsGranted.value) {
                     handleActivation()
@@ -393,8 +374,7 @@ class VaultViewModel(
             }
 
             VaultUiAction.DismissOnboardingClicked -> {
-                signIn.cancelSetUp()
-                setupRequested = false
+                setUp.withdraw()
                 viewModelScope.launch {
                     vaultPreferences.setIconVisible(false)
                     _events.tryEmit(VaultUiEvent.CloseOnboarding)
