@@ -415,20 +415,20 @@ class OutboxSync(
                 // A private drive this device has no key for yet, or a mini-app not signed in here: it waits,
                 // uncharged, until the device signs in again, however long that takes. Charged, the row would drop after ~48h.
                 if (e.isMissingDriveKey() || e.causes().any { it is AppNotSignedIn }) {
-                    Logger.w(
-                        "OutboxSync: no key for drive ${outboxRecord.driveId} or no sign-in for its app yet — uniqueId=${outboxRecord.uniqueId} " +
-                            "checked back in uncharged, retry in $NO_DRIVE_KEY_RETRY_SECONDS s"
-                    )
                     recordLastUploadError(outboxRecord.driveId, outboxRecord.uniqueId, e.message)
                     // Held and checked in under one lock, so a release can't land between: a sign-in that landed while
                     // this attempt ran makes it due now, not in five minutes.
-                    val checkedIn = lastErrorMutex.withLock {
+                    val (retryAt, checkedIn) = lastErrorMutex.withLock {
                         signInHolds.add(outboxRecord.driveId to outboxRecord.uniqueId)
                         val releasedMeanwhile = (signInReleases[outboxRecord.driveId] ?: 0) > releasesBefore
-                        val retryAt = if (releasedMeanwhile) UnixTimeUtc.now().milliseconds
+                        val at = if (releasedMeanwhile) UnixTimeUtc.now().milliseconds
                         else UnixTimeUtc.now().addSeconds(NO_DRIVE_KEY_RETRY_SECONDS).milliseconds
-                        databaseManager.outbox.checkInUncharged(outboxRecord.checkOutStamp!!, retryAt)
+                        at to databaseManager.outbox.checkInUncharged(outboxRecord.checkOutStamp!!, at)
                     }
+                    Logger.w(
+                        "OutboxSync: no key for drive ${outboxRecord.driveId} or no sign-in for its app yet — uniqueId=${outboxRecord.uniqueId} " +
+                            "checked back in uncharged, retry in ${(retryAt - UnixTimeUtc.now().milliseconds).coerceAtLeast(0) / 1000} s"
+                    )
                     checkedInOrGone(outboxRecord, checkedIn)
                     emitFor(outboxRecord,BackendEvent.OutboxEvent.ItemFailed(outboxRecord.driveId, outboxRecord.uniqueId))
                     continue
@@ -742,8 +742,7 @@ class OutboxSync(
     private val lastErrorMutex = Mutex()
     private val lastUploadErrorByRow = mutableMapOf<Pair<Uuid, Uuid>, String>()
     private val storageFullRows = mutableSetOf<Pair<Uuid, Uuid>>()
-    // Rows held for a missing drive key or app sign-in, and how often each drive's holds were released: an app's sign-in
-    // releases them by [runSignInHolds]; otherwise they retry on their timer. In memory: after a restart, the timer.
+    // Released by an app's sign-in ([runSignInHolds]), else by their timer; in memory, so after a restart the timer.
     private val signInHolds = mutableSetOf<Pair<Uuid, Uuid>>()
     private val signInReleases = mutableMapOf<Uuid, Int>()
 

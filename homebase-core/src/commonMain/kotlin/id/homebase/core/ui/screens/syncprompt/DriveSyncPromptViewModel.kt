@@ -43,8 +43,7 @@ class DriveSyncPromptViewModel(
     private val signIn = SignInAgainAction(optIn, viewModelScope) { failed -> _uiState.update { it.copy(signInFailed = failed) } }
     val openSignIn: Flow<String> = signIn.open
 
-    // Whether each signed-out app is installed, asked once per sign-out; asked again after any sign-in again, which may
-    // follow its install elsewhere.
+    // Per signed-out app; asked again after a sign-in again, which may follow its install elsewhere.
     private val installed = MutableStateFlow<Map<MiniApp, Boolean>>(emptyMap())
     private val checking = mutableSetOf<MiniApp>()
     private var generation = 0
@@ -85,7 +84,7 @@ class DriveSyncPromptViewModel(
                     }
                 }
                 // A reconnect empties the statuses for a moment: the apps to set up stay as they were.
-                val toSetUp = if (statuses.isEmpty()) _uiState.value.appsToSetUp else turnedOn.filter { known[it] == true }
+                val toSetUp = if (statuses.isEmpty()) _uiState.value.appsToSetUp.filter { it in signedOutNow } else turnedOn.filter { known[it] == true }
                 _uiState.update {
                     val prompt = syncPrompt(statuses, it.prompt, setUp = toSetUp.isNotEmpty())
                     // An earlier sign-in that couldn't start says nothing about a later prompt.

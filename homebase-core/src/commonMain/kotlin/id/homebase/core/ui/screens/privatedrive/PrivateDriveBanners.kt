@@ -29,6 +29,7 @@ import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.resources.MR
 import id.homebase.resources.app_set_up_button
 import id.homebase.resources.drive_sync_app_off_body
+import id.homebase.resources.drive_sync_apps_off_body
 import id.homebase.resources.drive_sync_app_off_title
 import id.homebase.resources.drive_sync_apps_off_title
 import id.homebase.resources.sign_in_again_button
@@ -72,7 +73,6 @@ fun PrivateDriveBanners(
     signIn: SignInAgainLauncher,
     onMakePrivate: () -> Unit,
     onSignInAgain: () -> Unit,
-    signInFailed: Boolean = false,
 ) {
     if (state.offerMakePrivate) {
         MakePrivateBanner(text = stringResource(makePrivateText), onClick = onMakePrivate)
@@ -81,7 +81,7 @@ fun PrivateDriveBanners(
         SignInAgainPrompt(
             title = stringResource(signInTitle),
             body = stringResource(signInBody),
-            failed = signInFailed,
+            failed = false,
             signIn = signIn,
             onSignInAgain = onSignInAgain,
         )
@@ -144,7 +144,7 @@ fun AppSetUpPrompt(apps: List<MiniApp>, failed: Boolean, signIn: SignInAgainLaun
     SignInAgainPrompt(
         title = apps.singleOrNull()?.let { stringResource(MR.string.drive_sync_app_off_title, stringResource(it.label)) }
             ?: stringResource(MR.string.drive_sync_apps_off_title, apps.size),
-        body = stringResource(MR.string.drive_sync_app_off_body),
+        body = stringResource(if (apps.size == 1) MR.string.drive_sync_app_off_body else MR.string.drive_sync_apps_off_body),
         failed = failed,
         signIn = signIn,
         onSignInAgain = onSetUp,
