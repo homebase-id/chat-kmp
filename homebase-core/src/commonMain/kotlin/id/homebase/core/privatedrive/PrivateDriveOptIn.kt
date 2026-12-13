@@ -118,8 +118,19 @@ class PrivateDriveOptIn(
 
     /** Reads the app's grants now; whether this device then opens [drive]. On the app's scope: a screen left meanwhile mustn't cut the key store's write short. */
     fun reread(drive: PrivateDrive): Deferred<Boolean> = appScope.async(Dispatchers.Default) {
-        ZkKeyStore.reread()
-        ZkKeyStore.driveKey(drive.alias) != null
+        val app = appDrives.appOf(drive.alias) ?: run {
+            ZkKeyStore.reread()
+            return@async ZkKeyStore.driveKey(drive.alias) != null
+        }
+        // An app's own drive is in its own grant, which Chat's keys don't hold.
+        app.driveKeys.forget()
+        try {
+            app.driveKeys.openingKey(drive.alias) != null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
     }
 
     /** [app]'s Set up and the sign-in after it, ended by this sign-in's own result, not another's. */

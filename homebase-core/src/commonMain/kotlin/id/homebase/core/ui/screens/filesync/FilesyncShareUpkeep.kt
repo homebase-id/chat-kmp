@@ -44,7 +44,7 @@ class FilesyncShareUpkeep(
     internal suspend fun upkeep() {
         // A phone comes back online on every return to the foreground.
         if (lastRun?.let { it.elapsedNow() < MIN_INTERVAL } == true) return
-        // Sharing was never turned on here.
+        // Drive isn't set up here: its registration brings sharing with it.
         if (!sharing.ready()) return
         lastRun = TimeSource.Monotonic.markNow()
         step("sealing keys") { sharing.sealPending() }

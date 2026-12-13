@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.youauth.ZkKeyStore
+import id.homebase.api.youauth.DriveKeys
 import id.homebase.api.youauth.AppSession
 import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.api.client.auth.CredentialsManager
@@ -42,12 +44,13 @@ internal fun filesyncSharing(
     credentials: CredentialsManager,
     upload: DriveUploadProvider = DriveUploadProvider(http, credentials, NoFiles),
     session: AppSession = AppSession(FilesyncProtocol.App),
+    driveKeys: DriveKeys = ZkKeyStore,
 ) =
     FilesyncSharing(
         http, session, credentials,
         ConnectionNetworkProvider(http, credentials), CircleShareKeyProvider(http, credentials),
         PeerDriveQueryProvider(http, credentials), DriveQueryProvider(http, credentials),
-        upload,
+        upload, driveKeys,
     )
 
 internal class MemoryStore(val values: MutableMap<String, String> = mutableMapOf()) : KeyValueStore {

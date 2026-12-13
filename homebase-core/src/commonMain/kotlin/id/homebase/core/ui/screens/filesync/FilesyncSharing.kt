@@ -66,7 +66,7 @@ import id.homebase.api.serialization.UuidSerializer
 import id.homebase.api.util.compareStringUuId
 import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.DrivePermissionSet
-import id.homebase.api.youauth.ZkKeyStore
+import id.homebase.api.youauth.DriveKeys
 import id.homebase.core.config.filesyncAppRegistration
 import id.homebase.core.config.filesyncLabeledDrive
 import id.homebase.core.contacts.PeopleNames
@@ -198,6 +198,7 @@ class FilesyncSharing(
     private val peer: PeerDriveQueryProvider,
     private val query: DriveQueryProvider,
     private val uploads: DriveUploadProvider,
+    private val driveKeys: DriveKeys,
 ) {
     private val asFilesync = ConnectionNetworkProvider(httpClient, session.credentials)
     private val filesyncKeys = CircleShareKeyProvider(httpClient, session.credentials)
@@ -916,7 +917,7 @@ class FilesyncSharing(
     private suspend fun memberCircleKey(owner: OdinId, circleId: Uuid, self: OdinId): ByteArray = keys.withLock {
         memberKeys[owner to circleId]?.let { return@withLock it }
         val key = circleShareKeys.mySealedCircleKey(owner, circleId, self) {
-            ZkKeyStore.writeOnlyPrivateKey(FilesyncProtocol.DriveAlias) ?: error("no write-only key for the Filesync drive")
+            driveKeys.sealedOpeningKey(FilesyncProtocol.DriveAlias) ?: error("no write-only key for the Filesync drive")
         } ?: throw FilesyncSharingException.NotSealedYet(owner)
         key.also { memberKeys[owner to circleId] = it }
     }

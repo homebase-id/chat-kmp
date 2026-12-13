@@ -223,12 +223,6 @@ internal class FilesyncSharingController(
         update { it.copy(turningOn = false, pageFailed = pageFollowsPress) }
     }
 
-    /** Reads again what sharing shows, once a missing permission is granted: a read refused for want of it failed. */
-    fun retry() {
-        loadSharers()
-        if (state().on) reloadShown()
-    }
-
     private fun reloadShown() {
         if (state().shareWith != null) loadOffered()
         loadRecipients()

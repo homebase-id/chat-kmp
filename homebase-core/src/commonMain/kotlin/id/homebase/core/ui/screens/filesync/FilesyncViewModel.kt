@@ -159,7 +159,6 @@ class FilesyncViewModel(
 
     init {
         addCloseable(extendPermissionViewModel)
-        sharing.start()
         viewModelScope.launch {
             eventBus.events.collect { event ->
                 when (event) {
@@ -192,8 +191,8 @@ class FilesyncViewModel(
                         setUp.withdraw()
                         _uiState.update { it.copy(setupInitiated = false) }
                         loadCurrentFolder()
-                        // Only a grant that just arrived: on opening, start() has read it all already.
-                        if (was == false) sharing.retry()
+                        // Each new verdict: on opening, after a Set up, or a grant that just arrived. Without Drive's sign-in it reads nothing.
+                        sharing.start()
                         launch { editor.purgeOnce() }
                     }
                 }

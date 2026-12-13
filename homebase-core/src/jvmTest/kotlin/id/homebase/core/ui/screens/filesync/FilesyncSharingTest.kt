@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.youauth.DriveKeys
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.CryptoHelper
@@ -38,7 +39,6 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.headersOf
-import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.client.drives.shares.ShareRow
 import id.homebase.api.youauth.DrivePermissionSet
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -298,7 +298,15 @@ class FilesyncSharingTest {
     private val upload = DriveUploadProvider(http, appCredentials, NoFiles)
 
     private val filesyncSession = AppSession(FilesyncProtocol.App)
-    private val sharing = filesyncSharing(http, appCredentials, upload, session = filesyncSession)
+    // Drive's own keys: Chat's store doesn't hold the Filesync drive's.
+    private var writeOnlyKey: ByteArray? = null
+    private val driveKeys = object : DriveKeys {
+        override suspend fun lockingKey(alias: Uuid): ByteArray? = null
+        override suspend fun openingKey(alias: Uuid): ByteArray? = null
+        override suspend fun sealedOpeningKey(alias: Uuid): ByteArray? = writeOnlyKey.takeIf { alias == FilesyncProtocol.DriveAlias }
+        override suspend fun isZeroKnowledgeDrive(alias: Uuid) = false
+    }
+    private val sharing = filesyncSharing(http, appCredentials, upload, session = filesyncSession, driveKeys = driveKeys)
 
     @BeforeTest
     fun signIn() = runBlocking {
@@ -1060,35 +1068,30 @@ class FilesyncSharingTest {
 
     @Test
     fun aFileAddedToAFolderSharedWithUsIsLockedForEachOfOurCirclesOnItBoundToTheGlobalTransitIdWePicked() = runTest {
-        val stored = mutableMapOf("zk_drive_write_only_keys" to """{"${FilesyncProtocol.DriveAlias}":"${Base64.encode(samsPrivateKey)}"}""")
-        ZkKeyStore.storage = MemoryStore(stored)
-        try {
-            val circleKeys = mapOf(samsCircle to ShareKeys.newCircleKey(), groupCircle to ShareKeys.newCircleKey())
-            circleKeys.forEach { (circle, key) -> sealedForUs[circle] = ShareKeys.sealCircleKey(key, ShareKeys.pointOfJwk(samsJwk), circle, frodo) }
-            val folder = FilesyncHandle(
-                Uuid.random(), null, FilesyncProtocol.FolderFileType, KeyHeader.newRandom16(), JsonObject(emptyMap()), null,
-                globalTransitId = Uuid.random(),
-                shares = listOf(
-                    ShareRow(samsCircle, DrivePermissionSet(listOf(DrivePermission.Read, DrivePermission.Write)), expiresAt = 99),
-                    ShareRow(groupCircle, DrivePermissionSet(listOf(DrivePermission.Read))),
-                    ShareRow(Uuid.random(), DrivePermissionSet(emptyList())),
-                ),
-            )
-            val fileKey = KeyHeader.newRandom16()
-            val gtid = Uuid.random()
+        writeOnlyKey = samsPrivateKey
+        val circleKeys = mapOf(samsCircle to ShareKeys.newCircleKey(), groupCircle to ShareKeys.newCircleKey())
+        circleKeys.forEach { (circle, key) -> sealedForUs[circle] = ShareKeys.sealCircleKey(key, ShareKeys.pointOfJwk(samsJwk), circle, frodo) }
+        val folder = FilesyncHandle(
+            Uuid.random(), null, FilesyncProtocol.FolderFileType, KeyHeader.newRandom16(), JsonObject(emptyMap()), null,
+            globalTransitId = Uuid.random(),
+            shares = listOf(
+                ShareRow(samsCircle, DrivePermissionSet(listOf(DrivePermission.Read, DrivePermission.Write)), expiresAt = 99),
+                ShareRow(groupCircle, DrivePermissionSet(listOf(DrivePermission.Read))),
+                ShareRow(Uuid.random(), DrivePermissionSet(emptyList())),
+            ),
+        )
+        val fileKey = KeyHeader.newRandom16()
+        val gtid = Uuid.random()
 
-            val shares = sharing.sharesOfNewFileIn(sam, folder, fileKey, gtid)
+        val shares = sharing.sharesOfNewFileIn(sam, folder, fileKey, gtid)
 
-            assertEquals(listOf(samsCircle, groupCircle), shares.map { it.circleId }, "a withdrawn row gets nothing")
-            assertEquals(listOf(3, 1), shares.map { it.permissions }, "as the folder is shared with each")
-            assertEquals(listOf(99L, null), shares.map { it.expiresAt })
-            assertTrue(shares.all { it.fileId == Uuid.NIL })
-            shares.forEach { share ->
-                val opened = ShareKeys.openFileKey(circleKeys.getValue(share.circleId), share.lockedFileKey!!, FilesyncProtocol.DriveAlias, Uuid.random(), gtid, share.circleId)
-                assertContentEquals(fileKey.aesKey.toByteArray(), opened)
-            }
-        } finally {
-            ZkKeyStore.clear()
+        assertEquals(listOf(samsCircle, groupCircle), shares.map { it.circleId }, "a withdrawn row gets nothing")
+        assertEquals(listOf(3, 1), shares.map { it.permissions }, "as the folder is shared with each")
+        assertEquals(listOf(99L, null), shares.map { it.expiresAt })
+        assertTrue(shares.all { it.fileId == Uuid.NIL })
+        shares.forEach { share ->
+            val opened = ShareKeys.openFileKey(circleKeys.getValue(share.circleId), share.lockedFileKey!!, FilesyncProtocol.DriveAlias, Uuid.random(), gtid, share.circleId)
+            assertContentEquals(fileKey.aesKey.toByteArray(), opened)
         }
     }
 
