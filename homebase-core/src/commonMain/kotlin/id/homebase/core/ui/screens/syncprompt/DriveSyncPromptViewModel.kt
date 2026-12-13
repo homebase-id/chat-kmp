@@ -47,9 +47,17 @@ class DriveSyncPromptViewModel(
     // follow its install elsewhere.
     private val installed = MutableStateFlow<Map<MiniApp, Boolean>>(emptyMap())
     private val checking = mutableSetOf<MiniApp>()
+    private var generation = 0
 
     init {
-        viewModelScope.launch { optIn.signedInAgain.collect { installed.value = emptyMap() } }
+        // "Not installed" may be stale after it (installed elsewhere); "installed" stays, so its banner doesn't blink.
+        viewModelScope.launch {
+            optIn.signedInAgain.collect {
+                generation++
+                checking.clear()
+                installed.update { known -> known.filterValues { it } }
+            }
+        }
         viewModelScope.launch {
             val perApp = appDrives.apps.mapNotNull { (app, drives) ->
                 val miniApp = miniAppOf(app.session.app) ?: return@mapNotNull null
@@ -62,8 +70,10 @@ class DriveSyncPromptViewModel(
                 installed.update { it.filterKeys { app -> app in turnedOn } }
                 // Beside the prompt, not in front of it: the own drives' prompt never waits on this request.
                 turnedOn.filter { it !in known && checking.add(it) }.forEach { app ->
+                    val asked = generation
                     launch {
                         val answer = isInstalled(app)
+                        if (asked != generation) return@launch
                         checking.remove(app)
                         installed.update { it + (app to answer) }
                     }

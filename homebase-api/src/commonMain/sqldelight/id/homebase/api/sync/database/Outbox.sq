@@ -100,11 +100,6 @@ UPDATE Outbox
 SET nextRunTime = :nextRunTime
 WHERE driveId = :driveId AND uniqueId = :uniqueId AND checkOutStamp IS NULL;
 
-dueNowOnDrive:
-UPDATE Outbox
-SET nextRunTime = :now
-WHERE driveId = :driveId AND checkOutStamp IS NULL AND nextRunTime > :now;
-
 -- When the app starts, clear all checked out items
 clearCheckedOut:
 UPDATE Outbox

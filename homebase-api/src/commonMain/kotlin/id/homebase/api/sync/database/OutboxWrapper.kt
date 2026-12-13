@@ -137,9 +137,6 @@ class OutboxWrapper(
         }
     }
 
-    suspend fun dueNowOnDrive(driveId: Uuid, now: Long): Long =
-        databaseManager.withWriteValue { delegate.dueNowOnDrive(now = now, driveId = driveId).value }
-
     /** Reset a queued row's next-attempt time (ms epoch). Returns the number of
      *  rows changed: 0 when the row is missing or currently checked out — an
      *  in-flight row's nextRunTime is owned by [checkInFailed]. */
