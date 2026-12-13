@@ -104,7 +104,7 @@ class AppDriveKeysTest {
     }
 
     @Test
-    fun aGrantThatWontReadStillAnswersWithTheLastAnswer() = runTest {
+    fun aSignInWhoseGrantWontReadLocksNothing() = runTest {
         signIn("location-token")
         assertEquals(emptySet(), keys.lockedDrives.first(), "nothing read yet locks nothing")
 
@@ -112,8 +112,8 @@ class AppDriveKeysTest {
         clock += 10.minutes
         keys.openingKey(location)
         server = null
-        signIn("offline")
-        assertEquals(setOf(location), keys.lockedDrives.first())
+        signIn("another-identity-offline")
+        assertEquals(emptySet(), keys.lockedDrives.first(), "the last sign-in's answer isn't this one's")
     }
 
     @Test

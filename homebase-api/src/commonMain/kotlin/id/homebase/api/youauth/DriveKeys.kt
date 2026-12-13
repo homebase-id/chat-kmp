@@ -100,7 +100,7 @@ class AppDriveKeys(
 
     /**
      * The private drives the sign-in's grant gave this app no key for, as [ZkKeyStore.lockedDrives]: only a new sign-in
-     * brings them. A new sign-in's grant is read for it, and until that answers the last answer stands.
+     * brings them. Each sign-in's grant is read for it before it answers; one that won't read locks nothing.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     val lockedDrives: Flow<Set<Uuid>> = session.signIn.flatMapLatest { token ->
@@ -111,8 +111,8 @@ class AppDriveKeys(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Unread: the last answer stands until a read under this sign-in replaces it.
-                emit(locked.value?.drives.orEmpty())
+                // Unknown, as before any read: an earlier sign-in's answer may be another identity's, or the one this replaced.
+                emit(emptySet())
             }
             emitAll(locked.mapNotNull { read -> read?.takeIf { it.token == token }?.drives })
         }
