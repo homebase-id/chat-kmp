@@ -561,16 +561,21 @@ val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
 // Transit read: emergency reads, its circle key copies, and contacts' drive keys; older identities grant it once.
 val locationAppPermissions = listOf(AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf)
 
-/**
- * Location as its setup registers it, after odin-core's LocationApp: no circles, as the server makes the Emergency
- * circle (fixed id, time-boxed read) from its own definition once the drive is made; the drive carries its read window.
- */
+/** Location as its Set up registers it, after odin-core's LocationApp: an install is the whole definition, circles too. */
 val locationAppRegistration = AppRegistrationParams(
     appId = LOCATION_APP.id.toHexString(),
     name = "Homebase - Location",
     appSlug = LOCATION_APP.slug,
     drives = locationTargetDriveAccessRequest.map { it.copy(attributes = mapOf("temporalReadMaxAgeSeconds" to 7.days.inWholeSeconds.toString())) },
-    circles = emptyList(),
+    circles = listOf(
+        AppCircleDeclaration(
+            slug = "emergency",
+            name = "Emergency Location Access",
+            description = "Contains identities granted read access to your location in an emergency",
+            emoji = "🚨",
+            drives = locationTargetDriveAccessRequest.map { it.copy(permissions = listOf(DrivePermission.ConditionalTemporalRead), grantOnly = true) },
+        ),
+    ),
     permissions = locationAppPermissions,
 )
 
