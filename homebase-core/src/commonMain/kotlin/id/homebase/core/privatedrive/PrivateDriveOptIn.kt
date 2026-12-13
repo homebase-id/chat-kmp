@@ -10,6 +10,7 @@ import id.homebase.api.youauth.YouAuthState
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.core.config.AppConfig
 import id.homebase.core.config.MiniApp
+import id.homebase.core.config.returnUrl
 import id.homebase.core.config.appPermissions
 import id.homebase.core.config.circleDriveTargetRequest
 import id.homebase.core.config.emailLabeledDrive
@@ -114,8 +115,10 @@ class PrivateDriveOptIn(
         val url = try {
             val identity = signedInIdentity ?: return
             val signIn = signInAgainUrl(identity = identity) ?: return
-            // An installed app's owner page only says so and goes on; cancelling an install still signs in.
-            setUp.foldRight(signIn) { app, next -> app.registration.url(identity.domainName, returnUrl = next, cancelUrl = next) }
+            // An installed app's owner page only says so and goes on. Cancel is short: the sign-in's URL twice, wrapped
+            // once more by a login, is over the server's 8 KB request line.
+            val canceled = returnUrl().let { it + (if ('?' in it) "&" else "?") + "for=app-setup&status=canceled" }
+            setUp.foldRight(signIn) { app, next -> app.registration.url(identity.domainName, returnUrl = next, cancelUrl = canceled) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -574,10 +574,9 @@ val locationAppRegistration = AppRegistrationParams(
     permissions = locationAppPermissions,
 )
 
-/** An app on its own sign-in: how its Set up registers it, and its name where it's off. */
 data class MiniApp(val app: HomebaseApp, val registration: AppRegistrationParams, val label: StringResource)
 
-/** The apps Set up installs and signs in, each on its own token: one entry per app. Drive's Filesync sign-in is apart. */
+// Drive's Filesync sign-in is apart: its own session, and no Set up yet.
 val MINI_APPS = listOf(MiniApp(LOCATION_APP, locationAppRegistration, MR.string.location_label))
 
 fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == app }

@@ -72,7 +72,12 @@ class AppSession(val app: HomebaseApp) {
         return signedIn
     }
 
-    suspend fun show(signIns: AppSignIns?) {
+    suspend fun show(signIns: AppSignIns?) = show(signIns, read = true)
+
+    /** Signed out of the whole app: nothing is read any more, so nothing needs setting up either. */
+    suspend fun forget() = show(null, read = false)
+
+    private suspend fun show(signIns: AppSignIns?, read: Boolean) {
         val signIn = signIns?.apps?.get(app.slug.lowercase())
         // signedIn turns false before the credentials go, and true only once they're there.
         if (signIn == null) {
@@ -84,13 +89,7 @@ class AppSession(val app: HomebaseApp) {
             appKey = Base64.decode(signIn.appKey)
             _signIn.value = signIn.token
         }
-        _needsSetUp.value = signIn == null
-    }
-
-    /** Signed out of the whole app: nothing is read any more, so nothing needs setting up either. */
-    suspend fun forget() {
-        show(null)
-        _needsSetUp.value = false
+        _needsSetUp.value = read && signIn == null
     }
 
     /** The server refused [token]: gone until a sign-in brings a new one. False when [token] is no longer this app's. */

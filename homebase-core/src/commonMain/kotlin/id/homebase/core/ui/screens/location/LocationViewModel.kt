@@ -609,7 +609,8 @@ class LocationViewModel(
                 )
             }
             // A process that started on a background wake runs its upkeep once Location is open in the foreground.
-            if (needs != null) return@launch
+            // Also not before its sign-in is read: the upkeep runs on Location's token.
+            if (needs != null || !appPermissions.signedIn) return@launch
             // The list the upkeep finds, not the one before it.
             emergencyShares.upkeepIn(viewModelScope).join()
             nameWaitingContacts()
