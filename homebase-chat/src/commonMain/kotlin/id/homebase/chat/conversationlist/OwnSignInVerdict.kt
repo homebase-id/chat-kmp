@@ -20,19 +20,20 @@ fun ExtendPermissionViewModel.installedOnOwnSignIn(
     onNeedsSetUp: suspend () -> Unit,
     onUnsigned: () -> Unit,
 ): Flow<Boolean?> = combine(needsSetUp, signedIn, ::Pair).flatMapLatest<_, Boolean?> { (needs, signed) ->
-    if (needs || !signed) forgetVerdict()
+    if (!signed) forgetVerdict()
     when {
+        // A sign-in wins: needsSetUp follows signedIn a moment later.
+        signed -> {
+            recheckPermissions()
+            combine(permissionsChecked, permissionsGranted) { checked, granted -> if (granted) true else if (checked) false else null }
+        }
         needs -> {
             onNeedsSetUp()
             emptyFlow()
         }
-        !signed -> {
+        else -> {
             onUnsigned()
             emptyFlow()
-        }
-        else -> {
-            recheckPermissions()
-            combine(permissionsChecked, permissionsGranted) { checked, granted -> if (granted) true else if (checked) false else null }
         }
     }
 }
