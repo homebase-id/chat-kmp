@@ -15,8 +15,12 @@ import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.TargetDriveAccessRequest
 import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.photobase.PhotobaseProtocol
+import id.homebase.resources.MR
+import id.homebase.resources.location_label
+import kotlin.time.Duration.Companion.days
 import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
+import org.jetbrains.compose.resources.StringResource
 
 /**
  * A drive the app mounts for sync, paired with a human-readable label.
@@ -557,6 +561,32 @@ val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
 // Transit read: emergency reads, its circle key copies, and contacts' drive keys; older identities grant it once.
 val locationAppPermissions = listOf(AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf)
 
+/** Location as its Set up registers it, after odin-core's LocationApp: an install is the whole definition, circles too. */
+val locationAppRegistration = AppRegistrationParams(
+    appId = LOCATION_APP.id.toHexString(),
+    name = "Homebase - Location",
+    appSlug = LOCATION_APP.slug,
+    drives = locationTargetDriveAccessRequest.map { it.copy(attributes = mapOf("temporalReadMaxAgeSeconds" to 7.days.inWholeSeconds.toString())) },
+    circles = listOf(
+        AppCircleDeclaration(
+            id = Uuid.parseHex(EMERGENCY_LOCATION_CIRCLE_ID),
+            slug = "emergency",
+            name = "Emergency Location Access",
+            description = "Contains identities granted read access to your location in an emergency",
+            emoji = "🚨",
+            drives = locationTargetDriveAccessRequest.map { it.copy(permissions = listOf(DrivePermission.ConditionalTemporalRead), grantOnly = true) },
+        ),
+    ),
+    permissions = locationAppPermissions,
+)
+
+data class MiniApp(val app: HomebaseApp, val registration: AppRegistrationParams, val label: StringResource)
+
+// Drive's Filesync sign-in is apart: its own session, and no Set up yet.
+val MINI_APPS = listOf(MiniApp(LOCATION_APP, locationAppRegistration, MR.string.location_label))
+
+fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == app }
+
 /** The Location app's own registration, as against [getLocationPermissionExtensionConfig], which is Chat's grant on its drive. */
 fun getLocationAppPermissionExtensionConfig(): PermissionExtensionConfig = PermissionExtensionConfig(
     appId = LOCATION_APP.id.toHexString(),
@@ -700,12 +730,13 @@ fun getWebDropPermissionExtensionConfig(): PermissionExtensionConfig {
     )
 }
 
+// Location's own registration, checked on its own sign-in: Chat has no part in Location's drive.
 fun getLocationPermissionExtensionConfig(): PermissionExtensionConfig {
     return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
+        appId = locationAppRegistration.appId,
+        appName = locationAppRegistration.name,
         drives = locationTargetDriveAccessRequest,
-        permissions = emptyList(),
+        permissions = locationAppRegistration.permissions,
         returnUrl = ::returnUrl,
         requester = "location",
     )

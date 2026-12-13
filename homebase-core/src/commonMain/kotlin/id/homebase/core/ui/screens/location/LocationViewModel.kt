@@ -1,40 +1,45 @@
 package id.homebase.core.ui.screens.location
 
-import id.homebase.core.location.LocationAppGrant
-import id.homebase.core.location.LocationAppPermissions
-import id.homebase.core.location.LocationEmergencyShares
-import id.homebase.core.privatedrive.LocationPrivateDrive
-import id.homebase.core.privatedrive.PrivateDriveOptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.common.OdinId
 import id.homebase.api.client.contacts.ContactRepository
+import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.core.contacts.ContactUiModel
-import id.homebase.core.contacts.toContactUiModel
 import id.homebase.chat.services.convo.ConversationService
-import id.homebase.core.contacts.ConnectionService
-import id.homebase.core.contacts.ContactService
+import id.homebase.chat.services.livelocation.LiveLocationReceiveStore
 import id.homebase.chat.services.livelocation.LiveLocationShareService
 import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.config.EMERGENCY_LOCATION_CIRCLE_ID
+import id.homebase.core.config.LOCATION_APP
 import id.homebase.core.config.locationLabeledDrive
+import id.homebase.core.config.miniAppOf
 import id.homebase.core.contactbook.EmergencyContactService
 import id.homebase.core.contactbook.LOCATE_VERIFY_TTL_MS
 import id.homebase.core.contactbook.LocateVerifyStatus
+import id.homebase.core.contacts.ConnectionService
+import id.homebase.core.contacts.ContactService
+import id.homebase.core.contacts.ContactUiModel
+import id.homebase.core.contacts.toContactUiModel
+import id.homebase.core.location.LocationAppGrant
+import id.homebase.core.location.LocationAppNeeds
+import id.homebase.core.location.LocationAppPermissions
+import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.location.emergency.EmergencyLocateService
 import id.homebase.core.location.tracking.LocationPointStore
 import id.homebase.core.location.tracking.LocationTracker
 import id.homebase.core.location.tracking.LocationTrackingCoordinator
+import id.homebase.core.privatedrive.LocationPrivateDrive
+import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.location.devices.LocationDeviceDirectory
 import id.homebase.core.ui.screens.location.history.localDayStart
 import id.homebase.core.ui.screens.location.history.shiftDay
-import id.homebase.chat.services.livelocation.LiveLocationReceiveStore
+import kotlin.time.Clock
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -52,8 +57,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.time.Clock
-import kotlin.uuid.Uuid
 
 private const val TAG = "LocationViewModel"
 
@@ -215,6 +218,8 @@ class LocationViewModel(
         }
 
         viewModelScope.launch { privateDriveOptIn.signedInAgain.collect { refresh() } }
+        // Location signed out or in while the screen is open: its prompt follows.
+        viewModelScope.launch { appPermissions.needsSetUp.drop(1).collect { refreshAppStatus() } }
         viewModelScope.launch {
             privateDriveOptIn.state(LocationPrivateDrive).collect { state ->
                 _uiState.update { it.copy(privateDrive = state) }
@@ -397,9 +402,11 @@ class LocationViewModel(
             LocationUiAction.GrantAppPermissionsClicked ->
                 uiState.value.appPermissionPage?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
             LocationUiAction.SignInAgainClicked -> if (signingIn?.isActive != true) signingIn = viewModelScope.launch {
+                _uiState.update { it.copy(appSignInFailed = false) }
                 privateDriveOptIn.signInAgain(
                     open = { _events.tryEmit(LocationUiEvent.OpenSignIn(it)) },
-                    failed = { _events.tryEmit(LocationUiEvent.SignInAgainFailed) },
+                    failed = { _uiState.update { it.copy(appSignInFailed = true) } },
+                    setUp = if (_uiState.value.appNeeds == LocationAppNeeds.SetUp) listOfNotNull(miniAppOf(LOCATION_APP)) else emptyList(),
                 )
             }
             LocationUiAction.SetupClicked -> viewModelScope.launch {
@@ -592,25 +599,36 @@ class LocationViewModel(
             pointStore.refresh()
             refreshCounts()
         }
-        // Also on the way back from the owner page.
-        viewModelScope.launch {
+        refreshAppStatus()
+        loadDashboard()
+    }
+
+    // One at a time, the latest winning: a sign-in change and the sign-in again after it ask together.
+    private var appStatus: Job? = null
+
+    // Also on the way back from the owner page.
+    private fun refreshAppStatus() {
+        appStatus?.cancel()
+        appStatus = viewModelScope.launch {
             val identity = credentialsManager.getActiveCredentials()?.domain ?: return@launch
-            val signInNeeded = appPermissions.needsSignIn()
+            val needs = appPermissions.needs()
             val grant = appPermissions.check(identity)
             _uiState.update {
                 it.copy(
                     appPermissionPage = (grant as? LocationAppGrant.Missing)?.ownerPage,
-                    appSignInNeeded = signInNeeded,
-                    appReady = !signInNeeded && grant == LocationAppGrant.Granted,
+                    appNeeds = needs,
+                    // A failure to start belonged to the prompt shown then.
+                    appSignInFailed = it.appSignInFailed && needs == it.appNeeds,
+                    appReady = needs == null && grant == LocationAppGrant.Granted,
                 )
             }
             // A process that started on a background wake runs its upkeep once Location is open in the foreground.
-            if (signInNeeded) return@launch
+            // Also not before its sign-in is read: the upkeep runs on Location's token.
+            if (needs != null || !appPermissions.signedIn) return@launch
             // The list the upkeep finds, not the one before it.
             emergencyShares.upkeepIn(viewModelScope).join()
             nameWaitingContacts()
         }
-        loadDashboard()
     }
 
     /** Dashboard data: today's traces (map preview), the device list, and the

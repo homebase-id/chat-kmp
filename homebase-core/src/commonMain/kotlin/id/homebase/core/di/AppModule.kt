@@ -390,11 +390,12 @@ import id.homebase.core.ui.screens.contactbook.UserCircleService
 import id.homebase.core.config.getWebDropPermissionExtensionConfig
 import id.homebase.core.config.getFilesyncPermissionExtensionConfig
 import id.homebase.core.location.EmergencyCircleNotifier
-import id.homebase.core.location.locationAppSession
+import id.homebase.core.config.MINI_APPS
 import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.location.LocationAppPermissions
 import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.AppDrives
+import id.homebase.api.youauth.AppSession
 import id.homebase.core.ui.screens.filesync.FilesyncSession
 import id.homebase.core.location.GpsRequestReason
 import id.homebase.core.location.PushLocationCapture
@@ -753,7 +754,7 @@ val appModule = module {
             httpClient = get(),
             driveFileProviderCached = get(),
             contactInfo = get(),
-            alsoApps = listOf(FilesyncSession.session, locationAppSession),
+            alsoApps = listOf(FilesyncSession.session) + MINI_APPS.map { AppSession(it.app) },
             readOldSignIns = FilesyncSession::readOld,
             removeOldSignIns = FilesyncSession::removeOld,
             beforeLogout = { hasSession ->
@@ -1427,7 +1428,8 @@ val appModule = module {
     viewModelOf(::ChatSettingsViewModel)
     viewModelOf(::FilesyncSettingsViewModel)
     viewModel(LocationPermissionQualifier) {
-        ExtendPermissionViewModel(get(), get(), get(), getLocationPermissionExtensionConfig())
+        val location = get<AppClients>().of(LOCATION_APP.slug)
+        ExtendPermissionViewModel(location.grant, location.session.credentials, get(), getLocationPermissionExtensionConfig())
     }
     viewModel {
         LocationViewModel(

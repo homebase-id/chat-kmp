@@ -313,6 +313,8 @@ class OutboxSync(
             if (activeThreads.value < MAX_SENDING_THREADS)
                 this.send() // Try to spawn a thread for parallel outbox processing
 
+            // Releases of this row's drive so far: one more by its check-in means its sign-in landed meanwhile.
+            val releasesBefore = lastErrorMutex.withLock { signInReleases[outboxRecord.driveId] ?: 0 }
             try {
                 // This row is now genuinely in flight on this worker — record its
                 // checkout stamp as live so Message Info can tell "uploading" from
@@ -413,15 +415,21 @@ class OutboxSync(
                 // A private drive this device has no key for yet, or a mini-app not signed in here: it waits,
                 // uncharged, until the device signs in again, however long that takes. Charged, the row would drop after ~48h.
                 if (e.isMissingDriveKey() || e.causes().any { it is AppNotSignedIn }) {
+                    recordLastUploadError(outboxRecord.driveId, outboxRecord.uniqueId, e.message)
+                    // Held and checked in under one lock, so a release can't land between: a sign-in that landed while
+                    // this attempt ran makes it due now, not in five minutes.
+                    val (retryAt, checkedIn) = lastErrorMutex.withLock {
+                        signInHolds.add(outboxRecord.driveId to outboxRecord.uniqueId)
+                        val releasedMeanwhile = (signInReleases[outboxRecord.driveId] ?: 0) > releasesBefore
+                        val at = if (releasedMeanwhile) UnixTimeUtc.now().milliseconds
+                        else UnixTimeUtc.now().addSeconds(NO_DRIVE_KEY_RETRY_SECONDS).milliseconds
+                        at to databaseManager.outbox.checkInUncharged(outboxRecord.checkOutStamp!!, at)
+                    }
                     Logger.w(
                         "OutboxSync: no key for drive ${outboxRecord.driveId} or no sign-in for its app yet — uniqueId=${outboxRecord.uniqueId} " +
-                            "checked back in uncharged, retry in $NO_DRIVE_KEY_RETRY_SECONDS s"
+                            "checked back in uncharged, retry in ${(retryAt - UnixTimeUtc.now().milliseconds).coerceAtLeast(0) / 1000} s"
                     )
-                    checkedInOrGone(
-                        outboxRecord,
-                        databaseManager.outbox.checkInUncharged(outboxRecord.checkOutStamp!!, UnixTimeUtc.now().addSeconds(NO_DRIVE_KEY_RETRY_SECONDS).milliseconds),
-                    )
-                    recordLastUploadError(outboxRecord.driveId, outboxRecord.uniqueId, e.message)
+                    checkedInOrGone(outboxRecord, checkedIn)
                     emitFor(outboxRecord,BackendEvent.OutboxEvent.ItemFailed(outboxRecord.driveId, outboxRecord.uniqueId))
                     continue
                 }
@@ -734,6 +742,9 @@ class OutboxSync(
     private val lastErrorMutex = Mutex()
     private val lastUploadErrorByRow = mutableMapOf<Pair<Uuid, Uuid>, String>()
     private val storageFullRows = mutableSetOf<Pair<Uuid, Uuid>>()
+    // Released by an app's sign-in ([runSignInHolds]), else by their timer; in memory, so after a restart the timer.
+    private val signInHolds = mutableSetOf<Pair<Uuid, Uuid>>()
+    private val signInReleases = mutableMapOf<Uuid, Int>()
 
     private suspend fun recordLastUploadError(
         driveId: Uuid,
@@ -745,6 +756,8 @@ class OutboxSync(
         lastErrorMutex.withLock {
             lastUploadErrorByRow[driveId to uniqueId] = reason
             if (storageFull) storageFullRows.add(driveId to uniqueId) else storageFullRows.remove(driveId to uniqueId)
+            // Whatever it waits for now isn't a sign-in; the sign-in path adds it back after this.
+            signInHolds.remove(driveId to uniqueId)
         }
     }
 
@@ -752,6 +765,7 @@ class OutboxSync(
         lastErrorMutex.withLock {
             lastUploadErrorByRow.remove(driveId to uniqueId)
             storageFullRows.remove(driveId to uniqueId)
+            signInHolds.remove(driveId to uniqueId)
         }
     }
 
@@ -930,6 +944,16 @@ class OutboxSync(
         // Before returning, so a caller that queues again under this key can't race the cleanup.
         withContext(ioDispatcher) { deleteEndedRowFiles(seen.row) }
         if (isCreate) CancelOutcome.CancelledCreate else CancelOutcome.Cancelled
+    }
+
+    /** The rows on [driveId] held for want of a sign-in, now; a row backing off for another reason keeps its wait. */
+    suspend fun runSignInHolds(driveId: Uuid) {
+        val now = UnixTimeUtc.now().milliseconds
+        val held = lastErrorMutex.withLock {
+            signInReleases[driveId] = (signInReleases[driveId] ?: 0) + 1
+            signInHolds.filter { it.first == driveId }.also { signInHolds.removeAll(it.toSet()) }
+        }
+        if (held.count { (drive, unique) -> databaseManager.outbox.setNextRunTime(drive, unique, now) > 0 } > 0) send()
     }
 
     /**

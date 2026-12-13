@@ -3573,6 +3573,11 @@
     <string name="photobase_sign_in_again_body">Your Photos drive is private, and this device needs one more sign-in to get its key. Nothing on this device is deleted.</string>
     <string name="drive_sync_sign_in_again_title">Sign in again to keep syncing</string>
     <string name="drive_sync_sign_in_again_body">This device can't sync with your identity until you sign in again. Nothing on this device is deleted.</string>
+    <string name="drive_sync_app_off_title">%1$s is off on this device</string>
+    <string name="drive_sync_app_off_body">Set it up to use it on this device. Nothing on this device is deleted.</string>
+    <string name="drive_sync_apps_off_body">Set them up to use them on this device. Nothing on this device is deleted.</string>
+    <string name="app_set_up_button">Set up</string>
+    <string name="drive_sync_apps_off_title">%1$d apps are off on this device</string>
     <string name="drive_sync_free_up_space_title">Couldn't save to this device</string>
     <string name="drive_sync_free_up_space_body">This device couldn't save what's new from your identity. If it's low on space, free some up, then try again.</string>
     <string name="photobase_status_paused_network">Paused: no network</string>

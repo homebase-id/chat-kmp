@@ -19,7 +19,7 @@ class SyncPromptTest {
         assertEquals(SyncPrompt.SignInAgain, syncPrompt(statuses(failed(FailureKind.NoDriveKey))))
     }
 
-    // Its own app's screen shows it, and the rest of the app has synced.
+    // Its app is signed in: its own screen shows the failure, and the rest of the app has synced.
     @Test
     fun anotherAppsDriveNeitherPromptsNorHoldsBackTheApp() {
         val waiting = Uuid.random().let { it to DriveStatus(it, "Location", failed(FailureKind.SessionExpired), ownedByApp = true) }
@@ -72,5 +72,18 @@ class SyncPromptTest {
     fun aPeerOwnersDriveSyncingDoesNotKeepAPrompt() {
         val peerSyncing = statuses(DriveState.Synchronizing(), owner = OdinId("frodo.dotyou.cloud")) + statuses(DriveState.Completed())
         assertNull(syncPrompt(peerSyncing, previous = SyncPrompt.SignInAgain))
+    }
+
+    @Test
+    fun anAppToSetUpAsksForItsSetupUnlessTheOwnDrivesNeedSomething() {
+        assertEquals(SyncPrompt.SetUp, syncPrompt(statuses(DriveState.Completed()), setUp = true))
+        assertNull(syncPrompt(statuses(DriveState.Completed()), setUp = false))
+        assertEquals(SyncPrompt.SignInAgain, syncPrompt(statuses(failed(FailureKind.SessionExpired)), setUp = true))
+        assertEquals(SyncPrompt.FreeUpSpace, syncPrompt(statuses(failed(FailureKind.LocalDatabase)), setUp = true))
+    }
+
+    @Test
+    fun aSetUpDoneIsntHeldWhileTheOwnDrivesSyncAgain() {
+        assertNull(syncPrompt(statuses(DriveState.Synchronizing()), previous = SyncPrompt.SetUp))
     }
 }
