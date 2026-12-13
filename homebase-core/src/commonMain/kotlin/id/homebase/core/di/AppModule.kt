@@ -1952,6 +1952,8 @@ private class PhotosDrive(private val photos: AppClient) : BackupDrive {
 
     override val signedIn get() = photos.session.signedIn
 
+    override suspend fun signOutIfRefused() = photos.signOutIfRefused()
+
     override suspend fun notReadyNow(): BackupPauseReason? {
         if (!photos.session.ready()) return BackupPauseReason.NeedsSignIn
         return try {

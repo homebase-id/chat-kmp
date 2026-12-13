@@ -73,6 +73,9 @@ interface BackupDrive {
     /** Its sign-in is still there: one lost during a run fails every photo left the same way, so none is charged. */
     val signedIn: Boolean get() = true
 
+    /** After a 401: signs the drive's app out when the server refuses its token; whether it did. */
+    suspend fun signOutIfRefused(): Boolean = false
+
     companion object {
         val Ready = object : BackupDrive {
             override val notReady: BackupPauseReason? = null
