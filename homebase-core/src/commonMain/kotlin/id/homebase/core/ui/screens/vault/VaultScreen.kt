@@ -2,6 +2,8 @@
 
 package id.homebase.core.ui.screens.vault
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
 import id.homebase.core.config.VAULT_MINI_APP
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
@@ -23,9 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedVisibility
@@ -60,10 +60,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -110,7 +108,6 @@ import id.homebase.resources.vault_label
 import id.homebase.resources.vault_move_to_section_failed
 import id.homebase.resources.vault_permission_cancel
 import id.homebase.resources.vault_rename_action
-import id.homebase.resources.vault_rename_title
 import id.homebase.resources.vault_section_delete
 import id.homebase.resources.vault_section_delete_confirm_message
 import id.homebase.resources.vault_section_delete_confirm_title
@@ -167,8 +164,7 @@ fun VaultScreen(
 
     var pendingError by remember { mutableStateOf<VaultError?>(null) }
 
-    val signIn = rememberSignInAgainLauncher()
-    LaunchedEffect(viewModel, signIn) { viewModel.setUp.openSignIn.collect(signIn::open) }
+    val signIn = rememberSignInAgainLauncher(viewModel.setUp)
 
     pendingError?.let { error ->
         val message = resolveVaultError(error)

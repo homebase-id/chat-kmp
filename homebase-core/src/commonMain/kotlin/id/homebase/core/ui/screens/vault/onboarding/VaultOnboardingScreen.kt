@@ -1,11 +1,9 @@
 package id.homebase.core.ui.screens.vault.onboarding
 
-import id.homebase.resources.sign_in_again_continue
-import id.homebase.resources.sign_in_again_failed
+import androidx.compose.runtime.getValue
+import id.homebase.core.ui.screens.privatedrive.AppSetUpButton
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -20,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -51,8 +48,7 @@ fun VaultOnboardingScreen(
 ) {
     ExtendPermissionDialog(viewModel = viewModel.vaultExtendPermissionViewModel)
     // Vault's Set up starts from here when Vault has no sign-in.
-    val signIn = rememberSignInAgainLauncher()
-    LaunchedEffect(viewModel, signIn) { viewModel.setUp.openSignIn.collect(signIn::open) }
+    val signIn = rememberSignInAgainLauncher(viewModel.setUp)
     val signInFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
 
     Scaffold(
@@ -99,22 +95,7 @@ fun VaultOnboardingScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(40.dp))
-            FilledTonalButton(
-                // A window the browser blocked opens on this fresh press, as the banners' Continue does.
-                onClick = { signIn.blockedUrl?.let(signIn::open) ?: viewModel.onAction(VaultUiAction.SetupClicked) },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(if (signIn.blockedUrl != null) MR.string.sign_in_again_continue else MR.string.vault_onboarding_setup))
-            }
-            if (signInFailed) {
-                Text(
-                    text = stringResource(MR.string.sign_in_again_failed),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
+            AppSetUpButton(MR.string.vault_onboarding_setup, signInFailed, signIn, onSetUp = { viewModel.onAction(VaultUiAction.SetupClicked) })
             Spacer(modifier = Modifier.height(8.dp))
             TextButton(
                 onClick = { viewModel.onAction(VaultUiAction.DismissOnboardingClicked) },

@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import id.homebase.core.auth.BrowserLauncher
 import id.homebase.core.config.MiniApp
@@ -151,3 +154,32 @@ fun AppSetUpPrompt(apps: List<MiniApp>, failed: Boolean, signIn: SignInAgainLaun
         modifier = modifier,
         button = MR.string.app_set_up_button,
     )
+
+/** A mini-app screen's launcher, opening the sign-ins its [setUp] asks for. */
+@Composable
+fun rememberSignInAgainLauncher(setUp: AppSetUp): SignInAgainLauncher {
+    val signIn = rememberSignInAgainLauncher()
+    LaunchedEffect(setUp, signIn) { setUp.openSignIn.collect(signIn::open) }
+    return signIn
+}
+
+/** Onboarding's "Set it up", and its Set up's failure under it. */
+@Composable
+fun AppSetUpButton(label: StringResource, failed: Boolean, signIn: SignInAgainLauncher, onSetUp: () -> Unit) {
+    FilledTonalButton(
+        // A window the browser blocked opens on this fresh press, as the banners' Continue does.
+        onClick = { signIn.blockedUrl?.let(signIn::open) ?: onSetUp() },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(stringResource(if (signIn.blockedUrl != null) MR.string.sign_in_again_continue else label))
+    }
+    if (failed) {
+        Text(
+            text = stringResource(MR.string.sign_in_again_failed),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+}

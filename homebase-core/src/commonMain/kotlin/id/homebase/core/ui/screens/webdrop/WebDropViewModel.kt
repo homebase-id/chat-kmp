@@ -38,7 +38,7 @@ class WebDropViewModel(
     private val optionalDriveActivation: OptionalDriveActivation,
     private val webDropShareFlowState: WebDropShareFlowState,
     private val shareContentProcessor: ShareContentProcessor,
-    private val webDropSession: AppSession,
+    webDropSession: AppSession,
     privateDriveOptIn: PrivateDriveOptIn,
 ) : ViewModel() {
 
@@ -74,8 +74,6 @@ class WebDropViewModel(
 
     init {
         addCloseable(webDropPermissionViewModel)
-        viewModelScope.launch { setUp.needsSetUp.collect { needs -> _uiState.update { it.copy(needsSetUp = needs) } } }
-        viewModelScope.launch { setUp.failed.collect { failed -> _uiState.update { it.copy(signInFailed = failed) } } }
         viewModelScope.launch {
             optionalDriveActivation.isActivatedFlow(webDropLabeledDrive).collect { activated ->
                 _uiState.update { it.copy(driveActivated = activated) }
@@ -116,7 +114,7 @@ class WebDropViewModel(
                 if (webDropPermissionViewModel.permissionsGranted.value) activate() else webDropPermissionViewModel.recheckPermissions()
             }
 
-            WebDropUiAction.SetUp -> setUp.signInAgain()
+            WebDropUiAction.SignInAgain -> setUp.signInAgain()
 
             WebDropUiAction.DismissOnboardingClicked -> {
                 setUp.withdraw()
