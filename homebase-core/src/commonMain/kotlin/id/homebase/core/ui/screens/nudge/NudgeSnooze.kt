@@ -6,7 +6,6 @@ import kotlin.time.Duration.Companion.days
 
 private val REMIND_IN = 7.days
 
-/** A [FloatingNudgeCard]'s "remind me later" and "don't show again", per nudge and identity. */
 class NudgeSnooze(private val name: String, private val clock: Clock = Clock.System) {
     fun isSnoozed(identity: String): Boolean =
         SharedPreferences.getBoolean(neverKey(identity)) ||

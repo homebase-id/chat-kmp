@@ -5,18 +5,14 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import id.homebase.api.client.auth.CredentialsManager
@@ -24,6 +20,7 @@ import id.homebase.api.client.storage.HostingProvider
 import id.homebase.api.client.storage.StorageUsage
 import id.homebase.api.client.storage.StorageUsageProvider
 import id.homebase.core.session.IdentityScoped
+import id.homebase.core.session.identityViewModel
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.isCompactHeight
 import id.homebase.resources.MR
@@ -83,17 +80,11 @@ class PublicPageNudgeViewModel(
     }
 }
 
-/** [content] above the card; one [viewModel] for every tab, so acting on the card in one puts it away in all. */
+// One view model for every tab, so acting on the card in one puts it away in all; made on the first card.
 @Composable
-fun WithPublicPageNudge(viewModel: PublicPageNudgeViewModel?, enabled: Boolean, content: @Composable () -> Unit) {
-    Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) { content() }
-        if (viewModel != null && !isCompactHeight()) PublicPageNudge(enabled, viewModel)
-    }
-}
-
-@Composable
-private fun PublicPageNudge(enabled: Boolean, viewModel: PublicPageNudgeViewModel) {
+fun PublicPageNudge(identityViewModels: ViewModelStoreOwner?, enabled: Boolean, modifier: Modifier = Modifier) {
+    if (isCompactHeight()) return
+    val viewModel = identityViewModels.identityViewModel<PublicPageNudgeViewModel>() ?: return
     val provider by viewModel.provider.collectAsStateWithLifecycle()
     val shown by viewModel.shown.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
@@ -101,6 +92,7 @@ private fun PublicPageNudge(enabled: Boolean, viewModel: PublicPageNudgeViewMode
 
     AnimatedVisibility(
         visible = enabled && shown && provider != null,
+        modifier = modifier,
         enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
         exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
     ) {

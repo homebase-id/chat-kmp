@@ -283,8 +283,7 @@ import id.homebase.core.ui.screens.vault.note.VaultNoteEditorViewModel
 import id.homebase.core.ui.screens.vault.onboarding.VaultOnboardingScreen
 import id.homebase.core.ui.screens.banner.TopBannerHost
 import id.homebase.core.ui.screens.storage.StorageFullHost
-import id.homebase.core.ui.screens.nudge.PublicPageNudgeViewModel
-import id.homebase.core.ui.screens.nudge.WithPublicPageNudge
+import id.homebase.core.ui.screens.nudge.PublicPageNudge
 import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptHost
 import id.homebase.core.ui.screens.storage.StorageSettingsScreen
 import id.homebase.core.ui.screens.widget.RichTextExample
@@ -468,8 +467,6 @@ fun AppNavHost(
     // here". Hosts that do run mail cache a yes and get the icon on the first frame after that.
     val serverSupportsMail by emailPreferences.serverSupportsMail.collectAsStateWithLifecycle()
     val emailViewModel = identityViewModels.identityViewModel<EmailViewModel>()
-    val publicPageNudge = identityViewModels.identityViewModel<PublicPageNudgeViewModel>()
-    val nudgeEnabled = !uiState.updateAvailable && uiState.pendingUpgrade is PendingUpgradeState.None
     val emailUiState = emailViewModel?.uiState?.collectAsStateWithLifecycle()?.value
     val emailMailboxMode = emailUiState?.serverStatus?.takeIf { it.mailboxProvisioned }?.mode
     val profileCardEnabled by koinInject<DeveloperPreferences>().profileCardEnabled.collectAsStateWithLifecycle()
@@ -653,19 +650,29 @@ fun AppNavHost(
                 .consumeWindowInsets(PaddingValues(bottom = barPadding))
                 .padding(bottom = barPadding),
         ) {
-            TopBannerHost(
-                visible = showUpdate,
-                banner = { modifier ->
-                    UpdateAvailableBanner(
-                        modifier = modifier,
-                        versionName = uiState.updateAvailableVersion,
-                        onUpdateClick = { viewModel.triggerUpdate() },
-                    )
-                },
-            ) {
-                TopBannerHost(visible = showUpgradeRunning, banner = { modifier -> UpgradeRunningStrip(modifier = modifier) }) {
-                    CompositionLocalProvider(LocalScreenViewers provides viewers, content = content)
+            val showsNudge = entry.destination.hasRoute<Route.Feed>() || entry.destination.hasRoute<Route.Email>()
+            Box(modifier = if (showsNudge) Modifier.weight(1f) else Modifier) {
+                TopBannerHost(
+                    visible = showUpdate,
+                    banner = { modifier ->
+                        UpdateAvailableBanner(
+                            modifier = modifier,
+                            versionName = uiState.updateAvailableVersion,
+                            onUpdateClick = { viewModel.triggerUpdate() },
+                        )
+                    },
+                ) {
+                    TopBannerHost(visible = showUpgradeRunning, banner = { modifier -> UpgradeRunningStrip(modifier = modifier) }) {
+                        CompositionLocalProvider(LocalScreenViewers provides viewers, content = content)
+                    }
                 }
+            }
+            if (showsNudge) {
+                PublicPageNudge(
+                    identityViewModels = identityViewModels,
+                    enabled = !uiState.updateAvailable && pendingUpgradeState is PendingUpgradeState.None && !ownsWindow && !viewers.open,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
             }
         }
     }
@@ -1322,41 +1329,39 @@ fun AppNavHost(
 
                             tab<Route.Feed>(tabRoot) { entry ->
                                 if (isAuthenticated) {
-                                    WithPublicPageNudge(publicPageNudge, nudgeEnabled) {
-                                        // Read on each Feed entry so the Settings toggle takes effect on return.
-                                        val useNativeFeed = koinInject<UserPreferences>().useNativeFeed
-                                        if (useNativeFeed) {
-                                            val scrollFeedToTop by entry.savedStateHandle
-                                                .getStateFlow(SCROLL_TO_TOP_KEY, false)
-                                                .collectAsStateWithLifecycle()
-                                            FeedTimelineScreen(
-                                                viewModel = koinViewModel(),
-                                                onNavigateToDetail = {
-                                                    navController.navigate(Route.PostDetail(it.toString()))
-                                                },
-                                                onOpenQuoted = { navController.navigate(it) },
-                                                onNavigateToFollowing = {
-                                                    navController.navigate(Route.Following)
-                                                },
-                                                onNavigateToComposer = {
-                                                    navController.navigate(Route.PostCompose())
-                                                },
-                                                onRepost = { post ->
-                                                    val json = post.toEmbeddedPostJson()
-                                                    navController.navigate(Route.PostCompose(embeddedPostJson = json))
-                                                },
-                                                onAuthorClick = {
-                                                    navController.navigateToIdentity(it.domainName)
-                                                },
-                                                scrollToTop = scrollFeedToTop,
-                                                onScrollToTopHandled = {
-                                                    entry.savedStateHandle[SCROLL_TO_TOP_KEY] = false
-                                                },
-                                            )
-                                        } else {
-                                            // Legacy WebView feed — user opted out of the native feed.
-                                            FeedScreen(viewModel = koinViewModel())
-                                        }
+                                    // Read on each Feed entry so the Settings toggle takes effect on return.
+                                    val useNativeFeed = koinInject<UserPreferences>().useNativeFeed
+                                    if (useNativeFeed) {
+                                        val scrollFeedToTop by entry.savedStateHandle
+                                            .getStateFlow(SCROLL_TO_TOP_KEY, false)
+                                            .collectAsStateWithLifecycle()
+                                        FeedTimelineScreen(
+                                            viewModel = koinViewModel(),
+                                            onNavigateToDetail = {
+                                                navController.navigate(Route.PostDetail(it.toString()))
+                                            },
+                                            onOpenQuoted = { navController.navigate(it) },
+                                            onNavigateToFollowing = {
+                                                navController.navigate(Route.Following)
+                                            },
+                                            onNavigateToComposer = {
+                                                navController.navigate(Route.PostCompose())
+                                            },
+                                            onRepost = { post ->
+                                                val json = post.toEmbeddedPostJson()
+                                                navController.navigate(Route.PostCompose(embeddedPostJson = json))
+                                            },
+                                            onAuthorClick = {
+                                                navController.navigateToIdentity(it.domainName)
+                                            },
+                                            scrollToTop = scrollFeedToTop,
+                                            onScrollToTopHandled = {
+                                                entry.savedStateHandle[SCROLL_TO_TOP_KEY] = false
+                                            },
+                                        )
+                                    } else {
+                                        // Legacy WebView feed — user opted out of the native feed.
+                                        FeedScreen(viewModel = koinViewModel())
                                     }
                                 }
                             }
@@ -2565,15 +2570,13 @@ fun AppNavHost(
 
                             tab<Route.Email>(tabRoot) {
                                 if (emailViewModel != null) {
-                                    WithPublicPageNudge(publicPageNudge, nudgeEnabled) {
-                                        EmailScreen(
-                                            viewModel = emailViewModel,
-                                            setupViewModel = koinViewModel(),
-                                            onNavigateBack = { navController.popBackStack() },
-                                            onNavigateToSecrets = { navController.navigate(Route.EmailSecrets) },
-                                            onNavigateToThunderbirdSetup = { navController.navigate(Route.EmailThunderbirdSetup) },
-                                        )
-                                    }
+                                    EmailScreen(
+                                        viewModel = emailViewModel,
+                                        setupViewModel = koinViewModel(),
+                                        onNavigateBack = { navController.popBackStack() },
+                                        onNavigateToSecrets = { navController.navigate(Route.EmailSecrets) },
+                                        onNavigateToThunderbirdSetup = { navController.navigate(Route.EmailThunderbirdSetup) },
+                                    )
                                 }
                             }
 
