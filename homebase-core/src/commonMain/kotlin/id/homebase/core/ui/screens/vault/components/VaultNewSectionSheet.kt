@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -76,7 +77,11 @@ fun VaultNewSectionSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             Button(
-                onClick = { dismiss { onAdd(title) } },
+                // Added before the sheet closes: a back press during its close would drop a pending add.
+                onClick = {
+                    onAdd(title)
+                    dismiss()
+                },
                 enabled = isAddEnabled,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -85,9 +90,10 @@ fun VaultNewSectionSheet(
                 Text(stringResource(MR.string.vault_new_section_add))
             }
         }
-    }
-
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+        // Inside the sheet: on a wide window it's a dialog of its own, composed after this screen's frame.
+        LaunchedEffect(Unit) {
+            withFrameNanos {}
+            focusRequester.requestFocus()
+        }
     }
 }

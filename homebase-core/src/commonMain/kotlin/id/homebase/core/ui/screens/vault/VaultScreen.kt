@@ -584,10 +584,7 @@ fun VaultScreen(
     if (showNewSectionSheet) {
         VaultNewSectionSheet(
             existingSectionNames = uiState.sections.map { it.title }.toSet(),
-            onAdd = { title ->
-                viewModel.onAction(VaultUiAction.AddSection(title))
-                showNewSectionSheet = false
-            },
+            onAdd = { title -> viewModel.onAction(VaultUiAction.AddSection(title)) },
             onDismiss = { showNewSectionSheet = false },
         )
     }
