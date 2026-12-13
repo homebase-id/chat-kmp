@@ -19,6 +19,23 @@ class SyncPromptTest {
         assertEquals(SyncPrompt.SignInAgain, syncPrompt(statuses(failed(FailureKind.NoDriveKey))))
     }
 
+    // Its own app's screen shows it, and the rest of the app has synced.
+    @Test
+    fun anotherAppsDriveNeitherPromptsNorHoldsBackTheApp() {
+        val waiting = Uuid.random().let { it to DriveStatus(it, "Location", failed(FailureKind.SessionExpired), ownedByApp = true) }
+        val notStarted = Uuid.random().let { it to DriveStatus(it, "Vault", DriveState.Initialized, ownedByApp = true) }
+        val all = statuses(DriveState.Completed()) + waiting + notStarted
+
+        assertNull(syncPrompt(all))
+        assertEquals(SyncState.Completed, computeSyncState(all))
+    }
+
+    @Test
+    fun aFullDiskOnAnotherAppsDriveStillAsksToFreeUpSpace() {
+        val full = Uuid.random().let { it to DriveStatus(it, "Location", failed(FailureKind.LocalDatabase), ownedByApp = true) }
+        assertEquals(SyncPrompt.FreeUpSpace, syncPrompt(statuses(DriveState.Completed()) + full))
+    }
+
     @Test
     fun aFailedLocalWriteAsksToFreeUpSpace() {
         assertEquals(SyncPrompt.FreeUpSpace, syncPrompt(statuses(failed(FailureKind.LocalDatabase), DriveState.Completed())))

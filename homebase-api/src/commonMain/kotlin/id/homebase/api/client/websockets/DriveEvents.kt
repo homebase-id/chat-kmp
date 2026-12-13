@@ -1,5 +1,6 @@
 package id.homebase.api.client.websockets
 
+import id.homebase.api.youauth.DriveKeys
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.eventbus.EventBus
@@ -24,6 +25,7 @@ internal class DriveEvents(
     private val eventBus: EventBus,
     private val databaseManager: DatabaseManager,
     private val scope: CoroutineScope,
+    private val keysOf: (Uuid) -> DriveKeys? = { null },
 ) {
     @Volatile
     var closed = false
@@ -95,7 +97,7 @@ internal class DriveEvents(
             if (closed) return
             if (worker != null) {
                 try {
-                    val file = header.asHomebaseFile(secret)
+                    val file = keysOf(driveId)?.let { header.asHomebaseFile(secret, keys = it) } ?: header.asHomebaseFile(secret)
                     worker.submit(file)
                     return
                 } catch (e: Exception) {

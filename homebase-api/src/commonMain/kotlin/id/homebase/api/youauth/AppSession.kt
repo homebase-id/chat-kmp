@@ -6,6 +6,9 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlin.io.encoding.Base64
 
@@ -49,6 +52,11 @@ class AppSession(val app: HomebaseApp) {
 
     val signedIn: Boolean get() = appKey != null
 
+    private val _signIn = MutableStateFlow<String?>(null)
+
+    /** The token of the sign-in in use, null when none: set only once the sign-in is whole, credentials and key both. */
+    val signIn: StateFlow<String?> = _signIn.asStateFlow()
+
     // Set by the sign-in's keeper, which alone changes what's stored.
     internal var dropStored: (suspend (refusedToken: String) -> Unit)? = null
     internal var loadAgain: (suspend () -> Unit)? = null
@@ -65,10 +73,12 @@ class AppSession(val app: HomebaseApp) {
         if (signIn == null) {
             appKey = null
             credentials.removeAllCredentials()
+            _signIn.value = null
             return
         }
         credentials.setActiveCredentials(signIn.credentials(signIns.identity))
         appKey = Base64.decode(signIn.appKey)
+        _signIn.value = signIn.token
     }
 
     /** The server refused [token]: gone until a sign-in brings a new one. False when [token] is no longer this app's. */

@@ -36,7 +36,10 @@ class SocketAppSet(
         driveEvents.label = label
     }
 
-    internal val driveEvents = DriveEvents("WS", credentialsManager, driveSyncManager::syncDrive, eventBus, databaseManager, scope)
+    internal val driveEvents = DriveEvents(
+        "WS", credentialsManager, driveSyncManager::syncDrive, eventBus, databaseManager, scope,
+        keysOf = { drive -> added.firstNotNullOfOrNull { it.keysFor(drive) } },
+    )
     internal val identityEvents = IdentityEvents(eventBus, isInForeground)
 
     internal fun close() {

@@ -1,5 +1,9 @@
 package id.homebase.core.ui.screens.location.devices
 
+import id.homebase.api.youauth.AppDrives
+import id.homebase.core.ui.screens.location.model.locationHourFileUid
+import id.homebase.api.sync.database.OutboxSync
+import id.homebase.api.youauth.AppNotSignedIn
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileSystemType
@@ -53,6 +57,8 @@ class LocationDeviceDirectory(
     private val credentialsManager: CredentialsManager,
     private val deviceId: LocationDeviceId,
     private val driveFileProvider: DriveFileProvider,
+    private val appDrives: AppDrives,
+    private val outboxSync: OutboxSync,
 ) {
     private val logger = Logger.withTag("LocationDeviceDirectory")
     private val driveId = locationLabeledDrive.drive.alias
@@ -169,6 +175,17 @@ class LocationDeviceDirectory(
      */
     suspend fun deleteDayTraces(dayStartMs: Long, dayEndMs: Long) {
         val creds = credentialsManager.getActiveCredentials() ?: return
+        appDrives.appOf(driveId)?.session?.let {
+            if (!it.ready()) {
+                // The day's points not yet sent never will be, queued or buffered; its files on the server wait for the sign-in.
+                databaseManager.locationPoint.deleteByTimeRange(dayStartMs, dayEndMs)
+                // Hour files start on UTC hours, which a half-hour zone's midnight isn't.
+                for (hour in dayStartMs - dayStartMs.mod(HOUR_MS) until dayEndMs step HOUR_MS) {
+                    outboxSync.cancelPending(driveId, locationHourFileUid(deviceId.value, hour))
+                }
+                throw AppNotSignedIn(it.app.slug)
+            }
+        }
         val identityId = creds.getIdentityId()
         val result = QueryBatch(identityId).queryBatchAsync(
             dbm = databaseManager,
@@ -187,7 +204,7 @@ class LocationDeviceDirectory(
             val hour = file.fileMetadata.appData.content?.let { LocationTrackCodec.decodeHeader(it) } ?: continue
             if (hour.points.none { it.t in dayStartMs until dayEndMs }) continue
             // Personal labeled drive — no peer recipients.
-            val deleted = runCatching { driveFileProvider.softDeleteFile(driveId, file.fileId, recipients = null) }
+            val deleted = runCatching { (appDrives.appOf(driveId)?.files ?: driveFileProvider).softDeleteFile(driveId, file.fileId, recipients = null) }
                 .onFailure { logger.w(it) { "softDelete hour file ${file.fileId} failed" } }
                 .isSuccess
             if (deleted) databaseManager.driveMainIndex.deleteBy(identityId, driveId, file.fileId)
