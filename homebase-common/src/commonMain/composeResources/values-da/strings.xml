@@ -2024,7 +2024,7 @@
     <string name="webdrop_revoke_cancel">Annullér</string>
     <string name="webdrop_files_and_age">%1$s &#183; %2$s</string>
     <string name="webdrop_error_create">Kunne ikke oprette drop-linket</string>
-    <string name="webdrop_error_needs_set_up">WebDrop er ikke sat op på denne enhed endnu. Luk dette, sæt det op, og prøv igen.</string>
+    <string name="webdrop_error_needs_set_up">WebDrop er ikke sat op på denne enhed endnu. Sæt det op, og opret så droppet.</string>
     <string name="webdrop_error_source_unreadable">Kunne ikke læse %1$s — vælg den venligst igen</string>
     <string name="webdrop_error_too_many">Et drop kan højst indeholde %1$d filer</string>
     <string name="camera_close">Luk kamera</string>

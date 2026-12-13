@@ -68,6 +68,7 @@ import id.homebase.api.file.contentType
 import id.homebase.core.webdrop.WebDropProtocol
 import id.homebase.core.widget.rememberExpandedSheetState
 import id.homebase.resources.MR
+import id.homebase.resources.app_set_up_button
 import id.homebase.resources.webdrop_compose_title
 import id.homebase.resources.webdrop_condition_no_retention
 import id.homebase.resources.webdrop_condition_personal_data
@@ -100,6 +101,7 @@ import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import io.github.vinceglb.filekit.name
 import io.github.vinceglb.filekit.size
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
@@ -313,8 +315,13 @@ private fun ComposeStep(
         Reveal(visible = hasFiles) {
             CreateButton(
                 creating = uiState.isCreating,
-                retry = error == WebDropError.CreateFailed,
-                onClick = { onAction(WebDropUiAction.CreateClicked) },
+                label = when (error) {
+                    WebDropError.CreateFailed -> MR.string.webdrop_try_again
+                    // In the sheet, so a share's files stay while WebDrop's Set up runs.
+                    WebDropError.NeedsSetUp -> MR.string.app_set_up_button
+                    else -> MR.string.webdrop_create
+                },
+                onClick = { onAction(if (error == WebDropError.NeedsSetUp) WebDropUiAction.SignInAgain else WebDropUiAction.CreateClicked) },
             )
         }
     }
@@ -322,7 +329,7 @@ private fun ComposeStep(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun CreateButton(creating: Boolean, retry: Boolean, onClick: () -> Unit) {
+private fun CreateButton(creating: Boolean, label: StringResource, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Button(
         onClick = onClick,
@@ -342,7 +349,7 @@ private fun CreateButton(creating: Boolean, retry: Boolean, onClick: () -> Unit)
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text(stringResource(MR.string.webdrop_creating))
                 } else {
-                    Text(stringResource(if (retry) MR.string.webdrop_try_again else MR.string.webdrop_create))
+                    Text(stringResource(label))
                 }
             }
         }

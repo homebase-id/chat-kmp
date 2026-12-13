@@ -85,6 +85,10 @@ class WebDropViewModel(
                 if (setUp.requested && _uiState.value.driveActivated != true) activate()
             }
         }
+        // Its sign-in arriving clears the sheet's "set WebDrop up", so Create is offered again.
+        viewModelScope.launch {
+            setUp.signedIn.filter { it }.collect { _uiState.update { s -> if (s.error == WebDropError.NeedsSetUp) s.copy(error = null) else s } }
+        }
         // Cancelling the permission dialog takes the request back; confirming it also dismisses it, and keeps it.
         viewModelScope.launch { webDropPermissionViewModel.cancelled.collect { setUp.withdraw() } }
 
