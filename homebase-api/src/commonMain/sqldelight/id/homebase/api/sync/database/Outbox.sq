@@ -100,6 +100,12 @@ UPDATE Outbox
 SET nextRunTime = :nextRunTime
 WHERE driveId = :driveId AND uniqueId = :uniqueId AND checkOutStamp IS NULL;
 
+-- Every waiting row on the drive due now, as when its app has just signed in.
+dueNowOnDrive:
+UPDATE Outbox
+SET nextRunTime = :now
+WHERE driveId = :driveId AND checkOutStamp IS NULL AND nextRunTime > :now;
+
 -- When the app starts, clear all checked out items
 clearCheckedOut:
 UPDATE Outbox

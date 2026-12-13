@@ -128,6 +128,9 @@ class OutboxWrapper(
     /** Check a row back in WITHOUT incrementing checkOutCount (#987): used for
      *  connectivity-class failures so hopeless offline probes never burn the
      *  MAX_RETRIES drop budget. Same named-args caution as [checkInFailed]. */
+    suspend fun dueNowOnDrive(driveId: Uuid, now: Long): Long =
+        databaseManager.withWriteValue { delegate.dueNowOnDrive(now = now, driveId = driveId).value }
+
     suspend fun checkInUncharged(
         checkOutStamp: Long,
         nextRunTime: Long,
