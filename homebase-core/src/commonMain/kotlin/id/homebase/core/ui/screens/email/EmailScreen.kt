@@ -135,12 +135,16 @@ fun EmailScreen(
                     uiState.statusError != null -> EmailBody.StatusUnavailable
                     uiState.serverHasNoEmail -> EmailBody.NoServer
                     uiState.driveActivated == false -> EmailBody.Onboarding
+                    // Only the Set up prompt above: every mail call past the status needs Email's own sign-in.
+                    needsSetUp -> EmailBody.NeedsSetUp
                     setupStep == EmailSetupStep.Complete -> EmailBody.Home
                     else -> EmailBody.Setup
                 }
                 Crossfade(body, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) { shown ->
                     when (shown) {
                         EmailBody.Busy -> EmailBusy()
+
+                        EmailBody.NeedsSetUp -> Unit
 
                         EmailBody.StatusUnavailable -> EmailStatusUnavailable(
                             onRetry = { viewModel.onAction(EmailUiAction.RefreshStatusClicked) },
@@ -203,7 +207,7 @@ fun EmailScreen(
     }
 }
 
-private enum class EmailBody { Busy, StatusUnavailable, NoServer, Onboarding, Home, Setup }
+private enum class EmailBody { Busy, StatusUnavailable, NoServer, Onboarding, NeedsSetUp, Home, Setup }
 
 @Composable
 private fun EmailBusy() {

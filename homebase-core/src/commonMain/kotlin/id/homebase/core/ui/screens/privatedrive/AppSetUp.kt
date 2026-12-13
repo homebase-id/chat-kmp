@@ -6,8 +6,11 @@ import id.homebase.core.privatedrive.PrivateDriveOptIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
@@ -26,7 +29,14 @@ class AppSetUp(
     private val _failed = MutableStateFlow(false)
     val failed: StateFlow<Boolean> = _failed.asStateFlow()
 
-    private val signIn = SignInAgainAction(optIn, scope) { _failed.value = it }
+    // Each failure, for a snackbar: two in a row are two, where [failed] stays true.
+    private val _failures = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val failures: SharedFlow<Unit> = _failures.asSharedFlow()
+
+    private val signIn = SignInAgainAction(optIn, scope) { failed ->
+        _failed.value = failed
+        if (failed) _failures.tryEmit(Unit)
+    }
 
     /** Collected by the screen showing now; kept until one does. */
     val openSignIn: Flow<String> = signIn.open

@@ -276,9 +276,10 @@ class VaultViewModel(
         }
         // Cancelling the permission dialog takes the request back; confirming it also dismisses it, and keeps it.
         viewModelScope.launch { vaultPermissionViewModel.cancelled.collect { setUp.withdraw() } }
-        // While Vault needs Set up, its prompt and onboarding show a failure themselves.
+        // Onboarding and the Set up prompt show a failure themselves; anywhere else a snackbar does.
         viewModelScope.launch {
-            setUp.failed.filter { it && !setUp.needsSetUp.value }.collect { _events.tryEmit(VaultUiEvent.Error(VaultError.SignInAgainFailed)) }
+            setUp.failures.filter { _isActivated.value == true && !setUp.needsSetUp.value }
+                .collect { _events.tryEmit(VaultUiEvent.Error(VaultError.SignInAgainFailed)) }
         }
 
         observeDriveSyncStatus()

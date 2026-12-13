@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -87,10 +88,13 @@ class EmailViewModel(
             }
         }
 
-        // While Email needs Set up, its prompt or onboarding shows a failure itself.
+        // Onboarding and the Set up prompt show a failure themselves; anywhere else a snackbar does.
         viewModelScope.launch {
-            setUp.failed.filter { it && !setUp.needsSetUp.value }.collect { _events.tryEmit(EmailUiEvent.SignInAgainFailed) }
+            setUp.failures.filter { _uiState.value.driveActivated == true && !setUp.needsSetUp.value }
+                .collect { _events.tryEmit(EmailUiEvent.SignInAgainFailed) }
         }
+        // Email's sign-in arriving (its Set up, or a late keychain read): what was asked on it, asked again.
+        viewModelScope.launch { emailSession.signIn.filterNotNull().collect { refreshStatus() } }
         // Cancelling the permission dialog takes the request back; confirming it also dismisses it, and keeps it.
         viewModelScope.launch { emailPermissionViewModel.cancelled.collect { setUp.withdraw() } }
 
@@ -111,7 +115,7 @@ class EmailViewModel(
                 // screen stuck with no way to refresh. Observed on a real setup — the status
                 // fetched at login said drive=false, the grant landed 16s later, and nothing
                 // ever asked again.
-                runCatching { refreshStatusNow() }
+                refreshStatusNow()
                 if (setUp.requested && _uiState.value.driveActivated != true && _uiState.value.serverStatus?.driveProvisioned == true) {
                     activateDrive()
                 }
@@ -170,7 +174,7 @@ class EmailViewModel(
                 // Straight to mounting only when the drive DEMONSTRABLY exists (a second device,
                 // or a re-entry). Granted-but-not-provisioned means the approval flow has not
                 // actually run for this identity, and mounting then just starts the InvalidDrive
-                // retry loop - so fall through to the permission flow, which is what creates it.
+                // retry loop - so fall through to the permission flow, which grants it; Email's Set up made it.
                 if (emailPermissionViewModel.permissionsGranted.value &&
                     _uiState.value.serverStatus?.driveProvisioned == true
                 ) {
@@ -267,7 +271,8 @@ class EmailViewModel(
                 // and a failure here must not make the whole screen look broken.
                 // A failed call is "did not report", the same answer as a server that does not
                 // count; null stays "not asked yet".
-                if (status.activated) {
+                // On Email's own sign-in, which may not be there yet.
+                if (status.activated && emailSession.signedIn) {
                     val mailbox = runCatching { mailProvider.getMailboxStatus() }
                         .getOrElse {
                             if (it is CancellationException) throw it
