@@ -601,7 +601,8 @@ data class MiniApp(val app: HomebaseApp, val registration: AppRegistrationParams
 fun MiniApp.permissionExtensionConfig(requester: String) = PermissionExtensionConfig(
     appId = registration.appId,
     appName = registration.name,
-    drives = registration.drives,
+    // Grants only: a drive that's missing comes back with the app's Set up, never from here.
+    drives = registration.drives.map { it.copy(grantOnly = true) },
     permissions = registration.permissions,
     returnUrl = ::returnUrl,
     requester = requester,

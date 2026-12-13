@@ -45,9 +45,9 @@ class PayloadReader(
     private val peer: PeerFileByGlobalTransitProvider,
     private val fileOps: FileOperationsProvider,
     // A mini-app's own drive is read on that app's sign-in and keys, as its uploads are sent.
-    private val appFiles: (drive: Uuid) -> DriveFileProvider? = { null },
+    private val appFiles: suspend (drive: Uuid) -> DriveFileProvider? = { null },
 ) {
-    private fun ownFor(drive: Uuid): DriveFileProvider = appFiles(drive) ?: own
+    private suspend fun ownFor(drive: Uuid): DriveFileProvider = appFiles(drive) ?: own
 
     /** The payload, decrypted; null when it isn't there. [version] is [PayloadDescriptor.version]. */
     suspend fun bytes(

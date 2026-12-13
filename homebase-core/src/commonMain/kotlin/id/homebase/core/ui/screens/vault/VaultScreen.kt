@@ -316,10 +316,12 @@ fun VaultScreen(
     }
 
     val needsSetUp by viewModel.needsSetUp.collectAsStateWithLifecycle()
+    val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
+    val signInFailed by viewModel.signInFailed.collectAsStateWithLifecycle()
     VaultBiometricGate(
         vaultPreferences = vaultPreferences,
         vaultExtendPermissionViewModel = vaultExtendPermissionViewModel,
-        checkPermissions = !needsSetUp,
+        checkPermissions = signedIn,
         onExpired = onNavigateToChats,
         isPickerActive = isPickerActive,
         onPickerHandled = { isPickerActive = false },
@@ -386,7 +388,7 @@ fun VaultScreen(
                     if (overlay == null) {
                         Column(contentModifier) {
                             if (needsSetUp) {
-                                AppSetUpPrompt(listOf(VAULT_MINI_APP), failed = false, signIn = signIn, onSetUp = { viewModel.onAction(VaultUiAction.SignInAgain) })
+                                AppSetUpPrompt(listOf(VAULT_MINI_APP), failed = signInFailed, signIn = signIn, onSetUp = { viewModel.onAction(VaultUiAction.SignInAgain) })
                             }
                             PrivateDriveBanners(
                                 state = uiState.privateDrive,

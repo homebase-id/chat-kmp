@@ -39,7 +39,7 @@ import org.jetbrains.compose.resources.stringResource
 fun VaultBiometricGate(
     vaultPreferences: VaultPreferences,
     vaultExtendPermissionViewModel: ExtendPermissionViewModel,
-    // False while Vault needs its Set up: with no sign-in there is nothing to check, the Set up asks for it all.
+    // False until Vault has a sign-in: nothing to check before it, and its Set up asks for it all.
     checkPermissions: Boolean,
     onExpired: () -> Unit,
     isPickerActive: Boolean,
@@ -102,7 +102,7 @@ fun VaultBiometricGate(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // A Set up finished after this screen's resume: its first check comes now, not at the next resume.
+    // A sign-in that came after this screen's resume: its first check comes now, not at the next resume.
     var checkedBefore by remember { mutableStateOf(checkPermissions) }
     LaunchedEffect(checkPermissions) {
         if (checkPermissions && !checkedBefore) vaultExtendPermissionViewModel.recheckPermissions()
