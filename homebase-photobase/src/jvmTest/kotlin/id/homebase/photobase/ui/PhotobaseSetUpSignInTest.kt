@@ -15,7 +15,13 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import id.homebase.photobase.backup.PhotoBackupController
+import id.homebase.photobase.backup.RecordingTriggers
+import id.homebase.photobase.backup.backupController
+import id.homebase.photobase.backup.testDatabase
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -76,7 +82,7 @@ class PhotobaseSetUpSignInTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
-    private suspend fun viewModel(): PhotobaseSetupViewModel {
+    private suspend fun viewModel(backup: PhotoBackupController? = null): PhotobaseSetupViewModel {
         val credentials = CredentialsManager()
         credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.example.com"), "photos-token", SecureByteArray(ByteArray(16) { 1 })))
         val permissions = ExtendPermissionViewModel(
@@ -86,7 +92,7 @@ class PhotobaseSetUpSignInTest {
             config = getPhotobasePermissionExtensionConfig(),
             autoCheck = false,
         )
-        return PhotobaseSetupViewModel(permissions, onNotInstalled = { notInstalled++ }, signIn = signIn)
+        return PhotobaseSetupViewModel(permissions, onNotInstalled = { notInstalled++ }, backup = backup, signIn = signIn)
     }
 
     private suspend fun PhotobaseSetupViewModel.reaches(step: PhotobaseSetupStep) =
@@ -172,6 +178,27 @@ class PhotobaseSetUpSignInTest {
         watching.cancel()
 
         assertFalse(PhotobaseSetupStep.Installed in seen, "opened on the signed-out identity's verdict: $seen")
+    }
+
+    @Test
+    fun aGrantMissingOnASignedInPhotosLeavesTheQualitiesAlone() = runBlocking<Unit> {
+        val db = testDatabase()
+        val scope = CoroutineScope(Dispatchers.Default)
+        try {
+            val backup = backupController(db, RecordingTriggers(), scope)
+            granted = false
+            signIn(true)
+            val viewModel = viewModel(backup)
+
+            viewModel.reaches(PhotobaseSetupStep.Onboarding)
+            delay(300)
+
+            // Missing on Photos' own registration is a grant to extend, not an uninstall: backup off stays off after it.
+            assertFalse(backup.settings.value.qualityUnconfirmed)
+        } finally {
+            scope.cancel()
+            db.close()
+        }
     }
 
     @Test
