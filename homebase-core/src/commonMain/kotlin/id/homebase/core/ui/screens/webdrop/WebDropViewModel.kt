@@ -2,6 +2,11 @@
 
 package id.homebase.core.ui.screens.webdrop
 
+import kotlinx.coroutines.flow.Flow
+import id.homebase.core.config.WEBDROP_MINI_APP
+import id.homebase.core.ui.screens.privatedrive.SignInAgainAction
+import id.homebase.core.privatedrive.PrivateDriveOptIn
+import id.homebase.api.youauth.AppSession
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
@@ -35,7 +40,15 @@ class WebDropViewModel(
     private val optionalDriveActivation: OptionalDriveActivation,
     private val webDropShareFlowState: WebDropShareFlowState,
     private val shareContentProcessor: ShareContentProcessor,
+    private val webDropSession: AppSession,
+    privateDriveOptIn: PrivateDriveOptIn,
 ) : ViewModel() {
+
+    private val signIn = SignInAgainAction(privateDriveOptIn, viewModelScope) { failed ->
+        _uiState.update { it.copy(signInFailed = failed) }
+    }
+    // Collected by the screen showing now, WebDropScreen or onboarding; kept until one does.
+    val openSignIn: Flow<String> = signIn.open
 
     private var share: SharedContentDescriptor? = null
 
@@ -67,6 +80,7 @@ class WebDropViewModel(
 
     init {
         addCloseable(webDropPermissionViewModel)
+        viewModelScope.launch { webDropSession.needsSetUp.collect { needs -> _uiState.update { it.copy(needsSetUp = needs) } } }
         viewModelScope.launch {
             optionalDriveActivation.isActivatedFlow(webDropLabeledDrive).collect { activated ->
                 _uiState.update { it.copy(driveActivated = activated) }
@@ -77,7 +91,8 @@ class WebDropViewModel(
         // making the user tap again.
         viewModelScope.launch {
             webDropPermissionViewModel.permissionsGranted.filter { it }.collect {
-                if (_uiState.value.driveActivated != true) {
+                // Only once the user asked: the check is on WebDrop's own registration, granted whenever it's installed.
+                if (_uiState.value.setupInitiated && _uiState.value.driveActivated != true) {
                     optionalDriveActivation.activate(webDropLabeledDrive)
                 }
                 _uiState.update { it.copy(setupInitiated = false) }
@@ -110,18 +125,29 @@ class WebDropViewModel(
             WebDropUiAction.OpenCompose ->
                 _uiState.update { it.copy(composeOpen = true, createdUrl = null, error = null) }
 
-            WebDropUiAction.SetupClicked -> {
+            WebDropUiAction.SetupClicked -> viewModelScope.launch {
+                // Also a stored sign-in a locked start couldn't read yet.
+                if (!webDropSession.ready()) {
+                    // WebDrop's own Set up first; its sign-in carries this setup on.
+                    signIn.setUp(WEBDROP_MINI_APP, webDropSession) { onAction(WebDropUiAction.SetupClicked) }
+                    return@launch
+                }
                 if (webDropPermissionViewModel.permissionsGranted.value) {
                     // No false->true edge will reach the init collector; mount directly.
-                    viewModelScope.launch { optionalDriveActivation.activate(webDropLabeledDrive) }
+                    optionalDriveActivation.activate(webDropLabeledDrive)
                 } else {
                     _uiState.update { it.copy(setupInitiated = true) }
                     webDropPermissionViewModel.recheckPermissions()
                 }
             }
 
-            WebDropUiAction.DismissOnboardingClicked ->
+            WebDropUiAction.SetUp -> signIn.setUp(WEBDROP_MINI_APP, webDropSession)
+
+            WebDropUiAction.DismissOnboardingClicked -> {
+                signIn.cancelSetUp()
+                _uiState.update { it.copy(setupInitiated = false) }
                 _events.tryEmit(WebDropUiEvent.CloseOnboarding)
+            }
 
             is WebDropUiAction.FilesPicked -> _uiState.update { state ->
                 val merged = (state.pickedFiles + action.files).distinctBy { it.path }

@@ -13,6 +13,10 @@ data class WebDropUiState(
     /** null while the drive mount state is still resolving. */
     val driveActivated: Boolean? = null,
     val setupInitiated: Boolean = false,
+    /** WebDrop has no sign-in here: its Set up is what's asked. */
+    val needsSetUp: Boolean = false,
+    /** Its Set up couldn't start, or its sign-in ended without WebDrop. */
+    val signInFailed: Boolean = false,
     val drops: List<DropRow> = emptyList(),
     val isLoaded: Boolean = false,
     val composeOpen: Boolean = false,
@@ -31,6 +35,8 @@ data class WebDropUiState(
 
 sealed interface WebDropUiAction {
     data object SetupClicked : WebDropUiAction
+    /** The Set up banner's: WebDrop's Set up alone, setting nothing else up after it. */
+    data object SetUp : WebDropUiAction
     data object OpenCompose : WebDropUiAction
     data object DismissOnboardingClicked : WebDropUiAction
     data class FilesPicked(val files: List<PickedDropFile>) : WebDropUiAction

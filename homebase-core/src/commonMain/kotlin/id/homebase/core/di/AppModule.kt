@@ -2,6 +2,7 @@
 
 package id.homebase.core.di
 
+import id.homebase.core.config.WEBDROP_APP
 import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.coroutines.backgroundCpuDispatcher
@@ -1612,9 +1613,10 @@ val appModule = module {
     single { UserCircleService(get()) }
     viewModel { CreateCircleViewModel(get(), ExtendPermissionCircleAccess(get(CirclePermissionQualifier))) }
     viewModel(WebDropPermissionQualifier) {
+        val webDrop = get<AppClients>().of(WEBDROP_APP.slug)
         ExtendPermissionViewModel(
-            get(),
-            get(),
+            webDrop.grant,
+            webDrop.session.credentials,
             get(),
             getWebDropPermissionExtensionConfig(),
             autoCheck = false,
@@ -1796,6 +1798,8 @@ val appModule = module {
             optionalDriveActivation = get(),
             webDropShareFlowState = get(),
             shareContentProcessor = get(),
+            webDropSession = get<AppClients>().of(WEBDROP_APP.slug).session,
+            privateDriveOptIn = get(),
         )
     }
     viewModel {

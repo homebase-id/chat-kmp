@@ -1,5 +1,11 @@
 package id.homebase.core.ui.screens.webdrop.onboarding
 
+import id.homebase.resources.sign_in_again_continue
+import id.homebase.resources.sign_in_again_failed
+import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -44,6 +50,10 @@ fun WebDropOnboardingScreen(
     viewModel: WebDropViewModel,
 ) {
     ExtendPermissionDialog(viewModel = viewModel.extendPermissionViewModel)
+    // WebDrop's Set up starts from here when it has no sign-in.
+    val signIn = rememberSignInAgainLauncher()
+    LaunchedEffect(viewModel, signIn) { viewModel.openSignIn.collect(signIn::open) }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -90,10 +100,20 @@ fun WebDropOnboardingScreen(
             )
             Spacer(modifier = Modifier.height(40.dp))
             FilledTonalButton(
-                onClick = { viewModel.onAction(WebDropUiAction.SetupClicked) },
+                // A window the browser blocked opens on this fresh press, as the banners' Continue does.
+                onClick = { signIn.blockedUrl?.let(signIn::open) ?: viewModel.onAction(WebDropUiAction.SetupClicked) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(stringResource(MR.string.webdrop_onboarding_setup))
+                Text(stringResource(if (signIn.blockedUrl != null) MR.string.sign_in_again_continue else MR.string.webdrop_onboarding_setup))
+            }
+            if (uiState.signInFailed) {
+                Text(
+                    text = stringResource(MR.string.sign_in_again_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             }
             Spacer(modifier = Modifier.height(8.dp))
             TextButton(

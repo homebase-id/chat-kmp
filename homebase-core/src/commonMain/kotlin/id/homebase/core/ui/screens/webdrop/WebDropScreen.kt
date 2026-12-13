@@ -2,6 +2,9 @@
 
 package id.homebase.core.ui.screens.webdrop
 
+import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
+import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
+import id.homebase.core.config.WEBDROP_MINI_APP
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +69,8 @@ fun WebDropScreen(
     val uriHandler = getUriHandler()
     val scope = rememberCoroutineScope()
     val copiedMessage = stringResource(MR.string.copied_to_clipboard)
+    val signIn = rememberSignInAgainLauncher()
+    LaunchedEffect(viewModel, signIn) { viewModel.openSignIn.collect(signIn::open) }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -119,9 +124,13 @@ fun WebDropScreen(
             uiState.drops.isEmpty() -> WebDropBody.Empty
             else -> WebDropBody.Drops
         }
+        Column(Modifier.fillMaxSize().padding(innerPadding)) {
+        if (uiState.needsSetUp) {
+            AppSetUpPrompt(listOf(WEBDROP_MINI_APP), uiState.signInFailed, signIn, onSetUp = { viewModel.onAction(WebDropUiAction.SetUp) })
+        }
         Crossfade(
             targetState = body,
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
             animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         ) { shown ->
             when (shown) {
@@ -172,6 +181,7 @@ fun WebDropScreen(
                     }
                 }
             }
+        }
         }
     }
 
