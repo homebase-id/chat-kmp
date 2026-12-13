@@ -199,6 +199,8 @@ class FilesyncSharing(
     private val query: DriveQueryProvider,
     private val uploads: DriveUploadProvider,
     private val driveKeys: DriveKeys,
+    // Another identity's drive is read on Chat's sign-in, as before Drive had its own.
+    private val peerQuery: DriveQueryProvider,
 ) {
     private val asFilesync = ConnectionNetworkProvider(httpClient, session.credentials)
     private val filesyncKeys = CircleShareKeyProvider(httpClient, session.credentials)
@@ -872,7 +874,7 @@ class FilesyncSharing(
             ShareKeys.openFileKey(circleKey, locked, FilesyncProtocol.DriveAlias, fileId, globalTransitId, circleId).toSecureByteArray()
         }
         val found = mutableListOf<Pair<FilesyncNode, FilesyncHandle>>()
-        query.forEachFilesyncPage(
+        peerQuery.forEachFilesyncPage(
             params,
             QueryBatchResultOptionsRequest(maxRecords = PAGE, includeMetadataHeader = true),
             ownerOdinId = owner,
