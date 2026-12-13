@@ -2,7 +2,10 @@ package id.homebase.api.youauth
 
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
+import id.homebase.api.client.drives.files.DriveFileHttpProvider
+import id.homebase.api.client.drives.files.DriveFileOperationsProvider
 import id.homebase.api.client.drives.files.DriveFileProvider
+import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.peer.temporal.TemporalDriveReadProvider
@@ -24,6 +27,9 @@ class AppClient(
     val files = DriveFileProvider(httpClient, session.credentials, driveCache, driveKeys)
     val query = DriveQueryProvider(httpClient, session.credentials, driveKeys)
     val temporal = TemporalDriveReadProvider(httpClient, session.credentials, query, files)
+    val reactions = DriveFileGroupReactionProvider(httpClient, session.credentials)
+    val fileHttp = DriveFileHttpProvider(httpClient, session.credentials)
+    val operations = DriveFileOperationsProvider(httpClient, session.credentials)
 
     suspend fun signOutIfRefused(): Boolean = session.signOutIfRefused { grant.readSecurityContext() }
 
