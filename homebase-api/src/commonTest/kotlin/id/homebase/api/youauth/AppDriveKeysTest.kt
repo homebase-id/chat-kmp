@@ -1,5 +1,7 @@
 package id.homebase.api.youauth
 
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.NetworkException
@@ -114,6 +116,23 @@ class AppDriveKeysTest {
         server = null
         signIn("another-identity-offline")
         assertEquals(emptySet(), keys.lockedDrives.first(), "the last sign-in's answer isn't this one's")
+    }
+
+    @Test
+    fun afterAReadThatFailedTheNextReadUnderTheSameSignInAnswers() = runTest {
+        signIn("location-token")
+        val answers = mutableListOf<Set<Uuid>>()
+        val watching = backgroundScope.launch { keys.lockedDrives.collect { answers += it } }
+        runCurrent()
+        assertEquals(listOf(emptySet()), answers, "offline: nothing locked yet")
+
+        // Back online, a backup run locks a file: the read it makes answers for the screen.
+        server = grant(key = null)
+        clock += 10.minutes
+        assertFailsWith<FileDecryptionException.NoDriveKey> { keys.lockingKey(location) }
+        runCurrent()
+        assertEquals(listOf(emptySet(), setOf(location)), answers)
+        watching.cancel()
     }
 
     @Test
