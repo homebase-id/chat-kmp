@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -127,6 +128,28 @@ class PhotobaseSetUpSignInTest {
         // The check answers as it did before the sign-out.
         signIn(true)
         viewModel.reaches(PhotobaseSetupStep.Installed)
+    }
+
+    @Test
+    fun aNewSignInIsNeverOpenedOnTheOldOnesVerdict() = runBlocking<Unit> {
+        val viewModel = viewModel()
+        signIn(true)
+        viewModel.reaches(PhotobaseSetupStep.Installed)
+        signIn(false)
+        viewModel.reaches(PhotobaseSetupStep.Onboarding)
+        val checksBefore = engine.requestHistory.size
+        granted = false
+
+        val seen = mutableListOf<PhotobaseSetupStep>()
+        val watching = launch(Dispatchers.Unconfined) { viewModel.uiState.collect { seen += it.step } }
+        signIn(true)
+        viewModel.reaches(PhotobaseSetupStep.Onboarding)
+        withTimeout(10.seconds) { while (engine.requestHistory.size == checksBefore) delay(20) }
+        delay(300)
+        watching.cancel()
+
+        assertFalse(PhotobaseSetupStep.Installed in seen, "opened on the signed-out sign-in's verdict: $seen")
+        assertEquals(PhotobaseSetupStep.Onboarding, viewModel.uiState.value.step)
     }
 
     @Test

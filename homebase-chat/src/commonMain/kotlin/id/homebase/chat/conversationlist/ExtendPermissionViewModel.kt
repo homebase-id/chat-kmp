@@ -238,6 +238,14 @@ class ExtendPermissionViewModel(
         _cancelled.tryEmit(Unit)
     }
 
+    /** The app signed out: the last verdict was its old token's, and none stands until a check on the next one. */
+    fun forgetVerdict() {
+        checkGeneration++
+        boundToken = null
+        _permissionsGranted.value = false
+        _permissionsChecked.value = false
+    }
+
     fun dismissDialog() {
         checkGeneration++
         _uiState.value = ExtendPermissionUiState.Dismissed
