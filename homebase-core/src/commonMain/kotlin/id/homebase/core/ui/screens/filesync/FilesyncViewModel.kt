@@ -235,7 +235,7 @@ class FilesyncViewModel(
             privateDriveOptIn.state(FilesyncPrivateDrive).collect { privateDrive ->
                 val old = _uiState.getAndUpdate { it.copy(privateDrive = privateDrive) }
                 // The server hid the drive's files from this device until it held the key.
-                if (old.privateDrive.needsSignIn && !privateDrive.needsSignIn && old.installed == true) loadCurrentFolder()
+                if (old.privateDrive.needsSignIn && !privateDrive.needsSignIn && old.installed == true && setUp.signedIn.value) loadCurrentFolder()
             }
         }
 

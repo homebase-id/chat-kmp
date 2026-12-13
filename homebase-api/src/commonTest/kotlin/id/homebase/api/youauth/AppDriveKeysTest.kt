@@ -90,15 +90,28 @@ class AppDriveKeysTest {
     }
 
     @Test
-    fun aNewSignInStartsWithoutTheOldOnesLockedDrives() = runTest {
+    fun aNewSignInIsReadForItsOwnKeysBeforeTheOldOnesLockedDrivesGo() = runTest {
         signIn("location-token")
         server = grant(key = null)
-        keys.openingKey(location)
         assertEquals(setOf(location), keys.lockedDrives.first())
 
-        signIn("new-token")
+        signIn("still-lacking")
+        assertEquals(setOf(location), keys.lockedDrives.first(), "a sign-in again that brought no key still lacks it")
 
-        assertEquals(emptySet(), keys.lockedDrives.first(), "only a read under the new sign-in can say it lacks a key")
+        server = grant()
+        signIn("with-the-key")
+        assertEquals(emptySet(), keys.lockedDrives.first())
+    }
+
+    @Test
+    fun signedOutNothingIsLocked() = runTest {
+        signIn("location-token")
+        server = grant(key = null)
+        assertEquals(setOf(location), keys.lockedDrives.first())
+
+        session.forget()
+
+        assertEquals(emptySet(), keys.lockedDrives.first())
     }
 
     @Test

@@ -4,9 +4,14 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.FileDecryptionException
 import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.crypto.ZkLock
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -93,9 +98,24 @@ class AppDriveKeys(
 
     private val locked = MutableStateFlow<Locked?>(null)
 
-    /** The private drives the sign-in's last grant read gave this app no key for, as [ZkKeyStore.lockedDrives]: only a new sign-in brings them. */
-    val lockedDrives: Flow<Set<Uuid>> =
-        combine(session.signIn, locked) { token, read -> read?.takeIf { it.token == token }?.drives.orEmpty() }.distinctUntilChanged()
+    /**
+     * The private drives the sign-in's grant gave this app no key for, as [ZkKeyStore.lockedDrives]: only a new sign-in
+     * brings them. A new sign-in's grant is read for it, and until that answers the last answer stands.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val lockedDrives: Flow<Set<Uuid>> = session.signIn.flatMapLatest { token ->
+        if (token == null) return@flatMapLatest flowOf(emptySet())
+        flow {
+            try {
+                read(fresh = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Unread: the last answer stands until a read under this sign-in replaces it.
+            }
+            emitAll(locked.mapNotNull { read -> read?.takeIf { it.token == token }?.drives })
+        }
+    }.distinctUntilChanged()
 
     // Always fresh, also to find a drive isn't zero knowledge: one made private since keeps no file readable to the server.
     override suspend fun lockingKey(alias: Uuid): ByteArray? {
