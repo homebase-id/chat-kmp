@@ -174,14 +174,14 @@ class EmailViewModel(
                 // or a re-entry). Granted-but-not-provisioned means the approval flow has not
                 // actually run for this identity, and mounting then just starts the InvalidDrive
                 // retry loop - so fall through to the permission flow, which grants it; Email's Set up made it.
-                // Already granted, a recheck emits nothing, so the status is asked here.
-                if (emailPermissionViewModel.permissionsGranted.value) refreshStatusNow()
-                if (emailPermissionViewModel.permissionsGranted.value &&
-                    _uiState.value.serverStatus?.driveProvisioned == true
-                ) {
-                    activateDrive()
-                } else {
-                    emailPermissionViewModel.recheckPermissions()
+                // Already granted, a recheck emits nothing, so the status is asked here; granted with no drive is an
+                // install from before Email's drive, which its Set up again makes.
+                val granted = emailPermissionViewModel.permissionsGranted.value
+                if (granted) refreshStatusNow()
+                when {
+                    !granted -> emailPermissionViewModel.recheckPermissions()
+                    _uiState.value.serverStatus?.driveProvisioned == true -> activateDrive()
+                    else -> setUp.setUpAgain()
                 }
             }
 
@@ -280,6 +280,9 @@ class EmailViewModel(
                             MailboxStatusResult(available = false)
                         }
                     _uiState.update { it.copy(mailboxStatus = mailbox) }
+                } else if (!emailSession.signedIn) {
+                    // Not one from a sign-in since gone: the bar's unread badge reads it.
+                    _uiState.update { it.copy(mailboxStatus = null) }
                 }
             } catch (e: CancellationException) {
                 throw e

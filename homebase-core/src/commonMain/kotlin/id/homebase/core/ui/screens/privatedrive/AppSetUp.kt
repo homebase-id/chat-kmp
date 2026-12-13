@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -27,10 +28,15 @@ class AppSetUp(
     optIn: PrivateDriveOptIn,
     private val scope: CoroutineScope,
 ) {
-    val needsSetUp: StateFlow<Boolean> = session.needsSetUp
-
-    /** False also while a locked start hasn't read the stored sign-in yet, when [needsSetUp] is still false. */
+    /** False also while a locked start hasn't read the stored sign-in yet, when the session doesn't need a Set up. */
     val signedIn: StateFlow<Boolean> = session.signIn.map { it != null }.stateIn(scope, SharingStarted.Eagerly, session.signIn.value != null)
+
+    // A stored sign-in that reading again still didn't bring (unreadable, or its keychain still locked).
+    private val unread = MutableStateFlow(false)
+
+    /** No sign-in to wait for: none stored, or one that can't be read; a Set up brings a new one. */
+    val needsSetUp: StateFlow<Boolean> = combine(session.needsSetUp, signedIn, unread) { needs, signedIn, unread -> needs || !signedIn && unread }
+        .stateIn(scope, SharingStarted.Eagerly, session.needsSetUp.value)
 
     private val _failed = MutableStateFlow(false)
     val failed: StateFlow<Boolean> = _failed.asStateFlow()
@@ -56,6 +62,11 @@ class AppSetUp(
 
     private var pressing: Job? = null
 
+    init {
+        // Nothing else reads it again until a press: without this a screen waiting for it would wait for good.
+        scope.launch { if (!session.needsSetUp.value && !session.ready()) unread.value = true }
+    }
+
     /** The app's sign-in again: its Set up while it needs one. */
     fun signInAgain() = if (needsSetUp.value) signIn.setUp(app, session) else signIn.start()
 
@@ -74,6 +85,9 @@ class AppSetUp(
             setUp()
         }
     }
+
+    /** The app's Set up again, with nothing to carry on after it: its sign-in is there but not what it should have made. */
+    fun setUpAgain() = signIn.setUp(app, session)
 
     /** The setup was dismissed, its permission dialog cancelled, or it's done. */
     fun withdraw() {
