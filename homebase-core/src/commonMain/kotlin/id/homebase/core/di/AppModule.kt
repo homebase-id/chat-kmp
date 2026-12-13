@@ -1729,9 +1729,10 @@ val appModule = module {
         )
     }
     viewModel(EmailPermissionQualifier) {
+        val email = get<AppClients>().of(EMAIL_APP.slug)
         ExtendPermissionViewModel(
-            get(),
-            get(),
+            email.grant,
+            email.session.credentials,
             get(),
             getEmailPermissionExtensionConfig(),
             autoCheck = false,
