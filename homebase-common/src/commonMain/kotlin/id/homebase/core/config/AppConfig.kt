@@ -527,6 +527,9 @@ val stickerTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
 )
 
 /** Built in on the server: odin-core EmailApp. Its mail routes take any caller with Read and Write on its drive. */
+// odin-core's DrivePermission.ReadWrite, which its app definitions grant: an app holds what its circle hands on.
+val ODIN_READ_WRITE = listOf(DrivePermission.Read, DrivePermission.Write, DrivePermission.React, DrivePermission.Comment)
+
 val EMAIL_APP = HomebaseApp("email", Uuid.parse("4027937f-8a90-4f60-a5c3-18b850398482"), listOf(emailLabeledDrive.drive))
 
 /** Built in on the server: odin-core VaultApp. */
@@ -565,6 +568,8 @@ val webDropTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
         driveSlug = WEBDROP_DRIVE_SLUG,
         driveTypeSlug = WEBDROP_DRIVE_TYPE_SLUG,
         allowAnonymousRead = true,
+        // Anyone reads a drop by the id its link carries; nobody but the owner lists them.
+        blockEnumeration = true,
     )
 )
 
@@ -629,7 +634,7 @@ val webDropAppRegistration = AppRegistrationParams(
     appId = WEBDROP_APP.id.toHexString(),
     name = "Homebase - Webdrop",
     appSlug = WEBDROP_APP.slug,
-    drives = webDropTargetDriveAccessRequest,
+    drives = webDropTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE) },
     circles = listOf(
         AppCircleDeclaration(
             id = Uuid.parse("a510f814-c605-4a5c-8bdd-cc0fbd2f627a"),
