@@ -15,7 +15,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,15 +42,12 @@ fun VaultNewSectionSheet(
     val focusRequester = remember { FocusRequester() }
 
     val title = text.trim()
-    // The sheet stays through its close, and the section list changes only once the server answers; a close cut short
-    // (the sheet grabbed back) leaves the form open, where another name can still be added.
-    val sent = remember { mutableStateListOf<String>() }
-    val isSent = sent.any { it.equals(title, ignoreCase = true) }
-    // A name just sent lands in the list while the sheet is still closing: it isn't someone else's.
-    val isDuplicate = !isSent && title.isNotEmpty() && existingSectionNames.any { it.equals(title, ignoreCase = true) }
-    val isAddEnabled = title.isNotEmpty() && !isDuplicate && !isSent
 
     AdaptiveSheet(onDismiss = onDismiss, expandFully = true) {
+        // While closing after Add, the name may land in the list before the sheet is gone: neither a second Add nor
+        // "already exists" for it. A close cut short gives the form back.
+        val isDuplicate = !isDismissing && title.isNotEmpty() && existingSectionNames.any { it.equals(title, ignoreCase = true) }
+        val isAddEnabled = title.isNotEmpty() && !isDuplicate && !isDismissing
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -91,7 +87,6 @@ fun VaultNewSectionSheet(
             Button(
                 // Added before the sheet closes: a back press during its close would drop a pending add.
                 onClick = {
-                    sent += title
                     onAdd(title)
                     dismiss()
                 },

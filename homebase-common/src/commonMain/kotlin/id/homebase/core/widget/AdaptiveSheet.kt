@@ -62,6 +62,9 @@ class AdaptiveSheetScope internal constructor(
     /** True on the wide branch, whose dialog already insets the content's top, where the sheet's drag handle would sit. */
     val isDialog: Boolean get() = sheetState == null
 
+    /** From [dismiss] until the sheet is gone; false again if the close is cut short (the sheet grabbed back). */
+    val isDismissing: Boolean get() = dismissing.value
+
     /** To full height; a dialog already shows all of it. */
     suspend fun expand() {
         sheetState?.expand()
