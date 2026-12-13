@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,9 +45,9 @@ fun VaultNewSectionSheet(
     val title = text.trim()
     val isDuplicate = title.isNotEmpty() && existingSectionNames.any { it.equals(title, ignoreCase = true) }
     // The sheet stays through its close, and the section list changes only once the server answers; a close cut short
-    // (the sheet grabbed back) leaves the form open, where another name can be added.
-    var added by remember(title) { mutableStateOf(false) }
-    val isAddEnabled = title.isNotEmpty() && !isDuplicate && !added
+    // (the sheet grabbed back) leaves the form open, where another name can still be added.
+    val sent = remember { mutableStateListOf<String>() }
+    val isAddEnabled = title.isNotEmpty() && !isDuplicate && sent.none { it.equals(title, ignoreCase = true) }
 
     AdaptiveSheet(onDismiss = onDismiss, expandFully = true) {
         Column(
@@ -88,7 +89,7 @@ fun VaultNewSectionSheet(
             Button(
                 // Added before the sheet closes: a back press during its close would drop a pending add.
                 onClick = {
-                    added = true
+                    sent += title
                     onAdd(title)
                     dismiss()
                 },
