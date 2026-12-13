@@ -203,7 +203,6 @@ fun ConversationListScreen(
         onDismiss: () -> Unit,
         onConversationOpened: (Uuid) -> Unit,
     ) -> Unit)? = null,
-    nudge: @Composable () -> Unit = {},
 ) {
     val conversationsUiState by viewModel.uiState.collectAsStateWithLifecycle()
     val messagesUiState by viewModel.messagesUiState.collectAsStateWithLifecycle()
@@ -592,7 +591,6 @@ fun ConversationListScreen(
             showNewConversationPane = newConversationInPane,
             onNewConversationPaneDismissed = { newConversationInPane = false },
             onComposerVisibilityChanged = onComposerVisibilityChanged,
-            nudge = nudge,
         )
 
         ChatListCaptureOverlay(messagesUiState = messagesUiState, onUiAction = onAction)
@@ -819,7 +817,6 @@ fun ConversationListUi(
     showNewConversationPane: Boolean = false,
     onNewConversationPaneDismissed: () -> Unit = {},
     onComposerVisibilityChanged: (Boolean) -> Unit = {},
-    nudge: @Composable () -> Unit = {},
 ) {
     val windowAdaptiveInfo = currentWindowAdaptiveInfoV2()
     val defaultDirective = calculatePaneScaffoldDirective(windowAdaptiveInfo)
@@ -957,7 +954,6 @@ fun ConversationListUi(
                             listPaneVisible = !isListPaneHidden,
                             onProfileClick = onNavigateToSettingsScreen,
                             onUiAction = onUiAction,
-                            nudge = nudge,
                         )
                     }
                 },

@@ -28,7 +28,7 @@ class PublicPageNudgeTest {
     @AfterTest
     fun tearDown() {
         for (identity in listOf(frodo, sam)) {
-            SharedPreferences.remove("nudge_test_${identity}_dismissals")
+            SharedPreferences.remove("nudge_test_${identity}_never")
             SharedPreferences.remove("nudge_test_${identity}_snoozed_until_ms")
         }
     }
@@ -45,27 +45,25 @@ class PublicPageNudgeTest {
     }
 
     @Test
-    fun notNowPutsItOffForThirtyDays() {
+    fun remindMeLaterPutsItOffForAWeek() {
         assertFalse(snooze.isSnoozed(frodo))
-        snooze.dismiss(frodo)
-        now += 29.days
+        snooze.remindLater(frodo)
+        now += 6.days
         assertTrue(snooze.isSnoozed(frodo))
         now += 1.days
         assertFalse(snooze.isSnoozed(frodo))
     }
 
     @Test
-    fun theThirdNotNowIsForGood() {
-        repeat(3) {
-            snooze.dismiss(frodo)
-            now += 31.days
-        }
+    fun dontShowAgainIsForGood() {
+        snooze.never(frodo)
+        now += 3650.days
         assertTrue(snooze.isSnoozed(frodo))
     }
 
     @Test
     fun eachIdentityHasItsOwn() {
-        snooze.dismiss(frodo)
+        snooze.never(frodo)
         assertFalse(snooze.isSnoozed(sam))
     }
 }

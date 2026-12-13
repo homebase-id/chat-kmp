@@ -108,7 +108,6 @@ import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.OwnerAvatar
 import id.homebase.core.ui.assets.FeatherEdit
 import id.homebase.core.ui.theme.Dimens
-import id.homebase.core.util.isCompactHeight
 import id.homebase.core.util.isExpandedLayout
 import id.homebase.core.util.usesPointerUx
 import id.homebase.core.widget.HomebaseVerticalScrollbar
@@ -164,7 +163,6 @@ fun ConversationListPane(
     listPaneVisible: Boolean = true,
     onProfileClick: () -> Unit,
     onUiAction: (ConversationListUiAction) -> Unit,
-    nudge: @Composable () -> Unit = {},
 ) {
     val twoPaneWindow = isExpandedLayout()
     val persistentSearch = usesPointerUx() && !uiState.showArchived
@@ -485,10 +483,6 @@ fun ConversationListPane(
                         onNewChatClick = { onUiAction(ConversationListUiAction.NewConversationClicked) },
                     )
                 }
-            },
-            // bottomBar, so Scaffold raises the new-chat buttons above it and pads the list for it
-            bottomBar = {
-                if (!iconOnlyMode && !uiState.showArchived && !searchActive && !isCompactHeight()) nudge()
             },
             containerColor = paneContainerColor,
         ) { innerPadding ->

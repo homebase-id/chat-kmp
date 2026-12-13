@@ -77,10 +77,11 @@
     <string name="plan_title">Abonnement og lagerplads</string>
     <string name="plan_public_page_on">Offentlig forside: Til</string>
     <string name="plan_public_page_off">Offentlig forside: Fra</string>
-    <string name="public_page_nudge_title">Få din offentlige forside</string>
-    <string name="public_page_nudge_body">Din forside er slået fra. Bekræft din identitet hos %1$s for at slå den til.</string>
-    <string name="public_page_nudge_action">Bliv bekræftet</string>
-    <string name="public_page_nudge_dismiss">Ikke nu</string>
+    <string name="public_page_nudge_title">Din forside er klar til at gå live 🎉</string>
+    <string name="public_page_nudge_body">Bliv bekræftet hos %1$s og vis verden din offentlige side. Det tager kun et øjeblik.</string>
+    <string name="public_page_nudge_action">Kom i gang</string>
+    <string name="public_page_nudge_later">Mind mig om en uge</string>
+    <string name="public_page_nudge_never">Vis ikke igen</string>
     <string name="plan_public_page_title">Offentlig forside</string>
     <string name="plan_free_up_title">Frigør plads</string>
     <string name="plan_free_up_body">Billeder, videoer og filer fra alle dine Homebase-apps tæller med i din lagerplads. Når du sletter dem, frigøres pladsen inden for cirka et minut.</string>

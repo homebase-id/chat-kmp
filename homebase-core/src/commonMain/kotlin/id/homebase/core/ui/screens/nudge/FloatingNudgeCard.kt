@@ -3,6 +3,8 @@ package id.homebase.core.ui.screens.nudge
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,15 +22,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
 // Signal's BasicMegaphone
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FloatingNudgeCard(
     icon: ImageVector,
     title: String,
     body: String,
     action: String,
-    dismiss: String,
+    later: String,
+    never: String,
     onAction: () -> Unit,
-    onDismiss: () -> Unit,
+    onLater: () -> Unit,
+    onNever: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -55,8 +60,10 @@ fun FloatingNudgeCard(
                     )
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) { Text(dismiss) }
+            // Wraps on a narrow phone, the action keeping the end of the last line.
+            FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onLater) { Text(later) }
+                TextButton(onClick = onNever) { Text(never) }
                 TextButton(onClick = onAction) { Text(action) }
             }
         }
