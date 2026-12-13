@@ -107,9 +107,6 @@ class VaultViewModel(
 ) : ViewModel() {
 
     val setUp = AppSetUp(VAULT_MINI_APP, vaultSession, privateDriveOptIn, viewModelScope)
-    // Its permissions are checked once a sign-in is there: also one a locked start read late.
-    val signedIn: StateFlow<Boolean> = vaultSession.signIn.map { it != null }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, vaultSession.signIn.value != null)
 
     val pendingShare: StateFlow<VaultShareDraft?> = vaultShareFlowState.pending
 

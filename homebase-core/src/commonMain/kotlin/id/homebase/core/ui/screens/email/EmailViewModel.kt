@@ -32,8 +32,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -93,8 +93,6 @@ class EmailViewModel(
             setUp.failures.filter { _uiState.value.driveActivated == true && !setUp.needsSetUp.value }
                 .collect { _events.tryEmit(EmailUiEvent.SignInAgainFailed) }
         }
-        // Email's sign-in arriving (its Set up, or a late keychain read): what was asked on it, asked again.
-        viewModelScope.launch { emailSession.signIn.filterNotNull().collect { refreshStatus() } }
         // Cancelling the permission dialog takes the request back; confirming it also dismisses it, and keeps it.
         viewModelScope.launch { emailPermissionViewModel.cancelled.collect { setUp.withdraw() } }
 
@@ -141,9 +139,10 @@ class EmailViewModel(
             // On an identity switch, collectLatest cancels the previous identity's status call
             // and the reset drops everything it already answered, so none of it is shown (or
             // copied from) under the new identity. The drive and credential fields have their
-            // own flows. A re-emission for the same identity (a token refresh) only re-asks.
+            // own flows. A re-emission for the same identity (a token refresh), or Email's own sign-in
+            // arriving (its Set up, a late keychain read: the mailbox is asked on it), only re-asks.
             var identity = credentialsManager.credentialsFlow.value?.domain
-            credentialsManager.credentialsFlow.collectLatest { credentials ->
+            combine(credentialsManager.credentialsFlow, setUp.signedIn) { credentials, _ -> credentials }.collectLatest { credentials ->
                 if (credentials?.domain != identity) {
                     identity = credentials?.domain
                     healthJob?.cancel()
@@ -175,6 +174,8 @@ class EmailViewModel(
                 // or a re-entry). Granted-but-not-provisioned means the approval flow has not
                 // actually run for this identity, and mounting then just starts the InvalidDrive
                 // retry loop - so fall through to the permission flow, which grants it; Email's Set up made it.
+                // Already granted, a recheck emits nothing, so the status is asked here.
+                if (emailPermissionViewModel.permissionsGranted.value) refreshStatusNow()
                 if (emailPermissionViewModel.permissionsGranted.value &&
                     _uiState.value.serverStatus?.driveProvisioned == true
                 ) {

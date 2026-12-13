@@ -9,9 +9,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
@@ -25,6 +28,9 @@ class AppSetUp(
     private val scope: CoroutineScope,
 ) {
     val needsSetUp: StateFlow<Boolean> = session.needsSetUp
+
+    /** False also while a locked start hasn't read the stored sign-in yet, when [needsSetUp] is still false. */
+    val signedIn: StateFlow<Boolean> = session.signIn.map { it != null }.stateIn(scope, SharingStarted.Eagerly, session.signIn.value != null)
 
     private val _failed = MutableStateFlow(false)
     val failed: StateFlow<Boolean> = _failed.asStateFlow()

@@ -316,7 +316,8 @@ fun VaultScreen(
     }
 
     val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
-    val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
+    // Its permissions are checked once a sign-in is there: also one a locked start read late.
+    val signedIn by viewModel.setUp.signedIn.collectAsStateWithLifecycle()
     val signInFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
     VaultBiometricGate(
         vaultPreferences = vaultPreferences,
