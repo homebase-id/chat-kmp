@@ -16,25 +16,18 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import kotlin.uuid.Uuid
 
 internal suspend fun signedInCredentials() = CredentialsManager().apply {
     setActiveCredentials(ApiCredentials.create(OdinId("frodo.dotyou.cloud"), "token", SecureByteArray(ByteArray(16) { 5 })))
 }
 
 /** A real PayloadReader over [http], with its own disk cache under [fileOps]. */
-internal fun payloadReaderOver(
-    http: HttpClient,
-    credentials: CredentialsManager,
-    fileOps: FileOperationsProvider,
-    appFiles: (Uuid) -> DriveFileProvider? = { null },
-): PayloadReader {
+internal fun payloadReaderOver(http: HttpClient, credentials: CredentialsManager, fileOps: FileOperationsProvider): PayloadReader {
     val cached = DriveFileProviderCached(http, credentials, fileOps)
     return PayloadReader(
         DriveFileProvider(http, credentials, cached),
         PeerFileByGlobalTransitProvider(http, credentials, DriveFileHttpProvider(http, credentials), cached),
         fileOps,
-        appFiles,
     )
 }
 

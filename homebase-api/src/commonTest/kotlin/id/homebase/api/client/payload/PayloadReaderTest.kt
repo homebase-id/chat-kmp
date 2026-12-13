@@ -1,6 +1,7 @@
 package id.homebase.api.client.payload
 
-import id.homebase.api.client.profile.FakeFileOperationsProvider
+import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
+import id.homebase.api.client.drives.files.DriveFileHttpProvider
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.KeyHeader
@@ -51,7 +52,6 @@ class PayloadReaderTest {
     @AfterTest
     fun removeCache() {
         runCatching { systemFileSystem.deleteRecursively(cacheDir.toPath()) }
-        runCatching { systemFileSystem.deleteRecursively("$cacheDir-app".toPath()) }
     }
 
     private val fileOps = object : FileOperationsProvider {
@@ -119,10 +119,16 @@ class PayloadReaderTest {
             appRequests += request.url.toString().decodeURLQueryComponent()
             respond(body, HttpStatusCode.OK, headersOf("payloadencrypted" to listOf("false"), HttpHeaders.ContentLength to listOf("${body.size}")))
         })
-        val appCredentials = signedInCredentials()
-        val appCache = FakeFileOperationsProvider("$cacheDir-app")
-        val appFiles = DriveFileProvider(appHttp, appCredentials, DriveFileProviderCached(appHttp, appCredentials, appCache))
-        val reader = payloadReaderOver(chatHttp(), signedInCredentials(), fileOps) { drive -> appFiles.takeIf { drive == driveId } }
+        val chatHttp = chatHttp()
+        val chatCredentials = signedInCredentials()
+        // One disk cache for every sign-in, as in the app (AppClient's providers share Chat's).
+        val shared = DriveFileProviderCached(chatHttp, chatCredentials, fileOps)
+        val appFiles = DriveFileProvider(appHttp, signedInCredentials(), shared)
+        val reader = PayloadReader(
+            DriveFileProvider(chatHttp, chatCredentials, shared),
+            PeerFileByGlobalTransitProvider(chatHttp, chatCredentials, DriveFileHttpProvider(chatHttp, chatCredentials), shared),
+            fileOps,
+        ) { drive -> appFiles.takeIf { drive == driveId } }
 
         reader.readEverything(own)
 
