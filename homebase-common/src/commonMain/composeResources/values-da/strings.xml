@@ -2528,6 +2528,7 @@
     <string name="drive_sync_app_off_title">%1$s er slået fra på denne enhed</string>
     <string name="drive_sync_app_off_body">Sæt det op igen, så det bliver ved med at virke. Intet på denne enhed slettes.</string>
     <string name="app_set_up_button">Sæt op</string>
+    <string name="drive_sync_apps_off_title">%1$d apps er slået fra på denne enhed</string>
     <string name="drive_sync_free_up_space_title">Kunne ikke gemme på denne enhed</string>
     <string name="drive_sync_free_up_space_body">Denne enhed kunne ikke gemme det nye fra din identitet. Hvis der mangler plads, så frigør lidt, og prøv igen.</string>
     <string name="webdrop_settings_open">Åbn WebDrop</string>

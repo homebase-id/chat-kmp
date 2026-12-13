@@ -75,8 +75,14 @@ class SyncPromptTest {
     }
 
     @Test
-    fun anAppToSetUpAsksForItsSetupOverAnyOtherPrompt() {
+    fun anAppToSetUpAsksForItsSetupOverASignInButNotOverAFullDisk() {
         assertEquals(SyncPrompt.SetUp, syncPrompt(statuses(failed(FailureKind.SessionExpired)), setUp = true))
+        assertEquals(SyncPrompt.FreeUpSpace, syncPrompt(statuses(failed(FailureKind.LocalDatabase)), setUp = true))
         assertNull(syncPrompt(statuses(DriveState.Completed())))
+    }
+
+    @Test
+    fun aSetUpDoneIsntHeldWhileTheOwnDrivesSyncAgain() {
+        assertNull(syncPrompt(statuses(DriveState.Synchronizing()), previous = SyncPrompt.SetUp))
     }
 }

@@ -17,8 +17,7 @@ actual object BrowserLauncher {
             // Start the local callback server before browser opens
             if (!LocalCallbackServer.isRunning()) {
                 // Extract the port from the redirect URI in the URL to ensure consistency
-                val portMatch = Regex("localhost%3A(\\d+)").find(url)
-                val preferredPort = portMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                val preferredPort = callbackPort(url) ?: 0
 
                 val actualPort = LocalCallbackServer.start(onCallbackUrl, preferredPort)
                 if (actualPort < 0) {
@@ -43,3 +42,6 @@ actual object BrowserLauncher {
         }
     }
 }
+
+// Set up nests the sign-in's URL in an owner page's, which encodes its redirect a second time.
+internal fun callbackPort(url: String): Int? = Regex("localhost(?::|%(?:25)*3A)(\\d+)").find(url)?.groupValues?.get(1)?.toIntOrNull()

@@ -15,7 +15,8 @@ class LocationAppPermissions(apps: AppClients, private val shares: LocationEmerg
     /** Set up with no sign-in; sign in again when it's from before the drive went private, so brought no key. Null: nothing, or unknown. */
     suspend fun needs(): LocationAppNeeds? = try {
         when {
-            !location.session.ready() -> LocationAppNeeds.SetUp
+            // Not ready but nothing read, as with a locked keychain, is neither.
+            !location.session.ready() -> LocationAppNeeds.SetUp.takeIf { location.session.needsSetUp.value }
             shares.waitsForDriveKey() -> LocationAppNeeds.SignInAgain
             else -> null
         }

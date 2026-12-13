@@ -3576,6 +3576,7 @@
     <string name="drive_sync_app_off_title">%1$s is off on this device</string>
     <string name="drive_sync_app_off_body">Set it up again to keep it working. Nothing on this device is deleted.</string>
     <string name="app_set_up_button">Set up</string>
+    <string name="drive_sync_apps_off_title">%1$d apps are off on this device</string>
     <string name="drive_sync_free_up_space_title">Couldn't save to this device</string>
     <string name="drive_sync_free_up_space_body">This device couldn't save what's new from your identity. If it's low on space, free some up, then try again.</string>
     <string name="photobase_status_paused_network">Paused: no network</string>

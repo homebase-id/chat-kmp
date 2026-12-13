@@ -28,8 +28,9 @@ fun DriveSyncPromptHost(viewModel: DriveSyncPromptViewModel = koinViewModel(), c
     LaunchedEffect(viewModel, signIn) { viewModel.openSignIn.collect(signIn::open) }
 
     TopBannerHost(
-        value = uiState.prompt,
-        banner = { prompt, modifier ->
+        // With its apps, so a Set up banner leaving keeps its name while the next state has none.
+        value = uiState.prompt?.let { it to uiState.appsToSetUp },
+        banner = { (prompt, apps), modifier ->
             when (prompt) {
                 SyncPrompt.SignInAgain -> SignInAgainPrompt(
                     title = stringResource(MR.string.drive_sync_sign_in_again_title),
@@ -39,7 +40,7 @@ fun DriveSyncPromptHost(viewModel: DriveSyncPromptViewModel = koinViewModel(), c
                     onSignInAgain = viewModel::signInAgain,
                     modifier = modifier,
                 )
-                SyncPrompt.SetUp -> AppSetUpPrompt(uiState.appsToSetUp, uiState.signInFailed, signIn, viewModel::signInAgain, modifier)
+                SyncPrompt.SetUp -> AppSetUpPrompt(apps, uiState.signInFailed, signIn, viewModel::signInAgain, modifier)
                 SyncPrompt.FreeUpSpace -> PromptBanner(
                     icon = Icons.Outlined.Storage,
                     title = stringResource(MR.string.drive_sync_free_up_space_title),

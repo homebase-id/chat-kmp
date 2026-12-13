@@ -30,6 +30,7 @@ import id.homebase.resources.MR
 import id.homebase.resources.app_set_up_button
 import id.homebase.resources.drive_sync_app_off_body
 import id.homebase.resources.drive_sync_app_off_title
+import id.homebase.resources.drive_sync_apps_off_title
 import id.homebase.resources.sign_in_again_button
 import id.homebase.resources.sign_in_again_continue
 import id.homebase.resources.sign_in_again_failed
@@ -140,7 +141,8 @@ fun SignInAgainPrompt(
 @Composable
 fun AppSetUpPrompt(apps: List<MiniApp>, failed: Boolean, signIn: SignInAgainLauncher, onSetUp: () -> Unit, modifier: Modifier = Modifier) =
     SignInAgainPrompt(
-        title = stringResource(MR.string.drive_sync_app_off_title, apps.map { stringResource(it.label) }.joinToString(", ")),
+        title = apps.singleOrNull()?.let { stringResource(MR.string.drive_sync_app_off_title, stringResource(it.label)) }
+            ?: stringResource(MR.string.drive_sync_apps_off_title, apps.size),
         body = stringResource(MR.string.drive_sync_app_off_body),
         failed = failed,
         signIn = signIn,
