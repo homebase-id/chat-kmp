@@ -1,5 +1,8 @@
 package id.homebase.api.client.drives.files
 
+import id.homebase.api.client.drives.files.reactions.SetReactionsOutboxRequest
+import id.homebase.api.client.drives.files.reactions.ToggleReactionOutboxRequest
+import id.homebase.api.client.drives.upload.TagUntouchedFileOutboxRequest
 import id.homebase.api.youauth.HomebaseApp
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.ClientException
@@ -144,13 +147,7 @@ class AppOutboxRowTest {
             metadata = UploadFileMetadata(allowDistribution = false, isEncrypted = false, appData = UploadAppFileMetaData(uniqueId = Uuid.random(), fileType = 5610, content = "{}")),
             app = app,
         )
-        return Outbox(
-            rowId = 1L, driveId = drive, uniqueId = request.metadata.appData.uniqueId!!, dependencyUniqueId = null, priority = 0L,
-            lastAttempt = 0L, nextRunTime = 0L, checkOutCount = 1L, checkOutStamp = 1L,
-            uploadType = DriveOutboxUploader.UploadNewFile,
-            json = OdinSystemSerializer.serialize(request).encodeToByteArray(),
-            files = null,
-        )
+        return opRow(DriveOutboxUploader.UploadNewFile, request, drive, request.metadata.appData.uniqueId!!)
     }
 
     @Test
@@ -221,16 +218,54 @@ class AppOutboxRowTest {
             metadata = UploadFileMetadata(allowDistribution = false, isEncrypted = false, appData = UploadAppFileMetaData(uniqueId = uniqueId, fileType = 5610, content = "{}"), versionTag = Uuid.random()),
             app = "location",
         )
-        val row = Outbox(
-            rowId = 1L, driveId = driveId, uniqueId = uniqueId, dependencyUniqueId = null, priority = 0L,
-            lastAttempt = 0L, nextRunTime = 0L, checkOutCount = 1L, checkOutStamp = 1L,
-            uploadType = DriveOutboxUploader.UpdateFile,
-            json = OdinSystemSerializer.serialize(update).encodeToByteArray(),
-            files = null,
-        )
+        val row = opRow(DriveOutboxUploader.UpdateFile, update, driveId, uniqueId)
 
         assertFailsWith<ClientException> { uploader.upload(row, EventBus()) }
         assertEquals<List<String?>>(listOf("location-token"), tokensSent)
+    }
+
+    private inline fun <reified T> opRow(type: Long, request: T, drive: Uuid = locationDrive.alias, uniqueId: Uuid = Uuid.random()) = Outbox(
+        rowId = 1L, driveId = drive, uniqueId = uniqueId, dependencyUniqueId = null, priority = 0L,
+        lastAttempt = 0L, nextRunTime = 0L, checkOutCount = 1L, checkOutStamp = 1L,
+        uploadType = type,
+        json = OdinSystemSerializer.serialize(request).encodeToByteArray(),
+        files = null,
+    )
+
+    // Not only creates and updates: whatever is queued for an app's drive goes on that app's token.
+    private val opRowsOnLocationsDrive = run {
+        val drive = locationDrive.alias
+        val file = Uuid.random()
+        listOf(
+            opRow(DriveOutboxUploader.DeleteFile, DeleteLocalFilesByFileIdRequest(drive, listOf(file))),
+            opRow(DriveOutboxUploader.DeleteFile, DeleteLocalFilesByFileIdRequest(drive, listOf(file), hardDelete = true)),
+            opRow(DriveOutboxUploader.ToggleReaction, ToggleReactionOutboxRequest(drive, file, "{}", emptyList())),
+            opRow(DriveOutboxUploader.SetReactions, SetReactionsOutboxRequest(drive, file, add = listOf("{}"), remove = listOf("{}"), recipients = emptyList())),
+            opRow(DriveOutboxUploader.DeleteFilesByGroupId, DeleteFilesByGroupIdOutboxRequest(drive, listOf(Uuid.random()))),
+            opRow(DriveOutboxUploader.TagUntouchedFile, TagUntouchedFileOutboxRequest(drive, file, listOf(Uuid.random()))),
+        )
+    }
+
+    @Test
+    fun everyKindOfRowOnAnAppsDriveGoesOnThatAppsToken() = runTest {
+        signIn()
+
+        for (row in opRowsOnLocationsDrive) {
+            tokensSent.clear()
+            runCatching { uploader.upload(row, EventBus()) }
+            assertTrue(tokensSent.isNotEmpty(), "type ${row.uploadType} sent nothing")
+            assertEquals(listOf<String?>("location-token"), tokensSent.distinct(), "type ${row.uploadType}")
+        }
+    }
+
+    @Test
+    fun everyKindOfRowOnAnAppsDriveWaitsWhileThatAppIsSignedOut() = runTest {
+        chat.setActiveCredentials(ApiCredentials.create(frodo, "chat-token", SecureByteArray(ByteArray(16))))
+
+        for (row in opRowsOnLocationsDrive) {
+            assertFailsWith<AppNotSignedIn>("type ${row.uploadType}") { uploader.upload(row, EventBus()) }
+        }
+        assertTrue(tokensSent.isEmpty(), "nothing on Chat's token instead: $tokensSent")
     }
 
     @Test
