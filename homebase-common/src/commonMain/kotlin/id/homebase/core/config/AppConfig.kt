@@ -573,6 +573,7 @@ val vaultAppRegistration = AppRegistrationParams(
     drives = vaultTargetDriveAccessRequest.map { it.copy(sharingModel = DriveSharingModel.Private) },
     circles = listOf(
         AppCircleDeclaration(
+            id = Uuid.parse("d6529de8-b0e9-4da5-a1f6-76f272da8346"),
             slug = "vault",
             name = "Vault",
             description = "Members can use your vault",

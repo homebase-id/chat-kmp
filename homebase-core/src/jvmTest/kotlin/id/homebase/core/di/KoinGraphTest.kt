@@ -32,6 +32,7 @@ class KoinGraphTest {
                 definition<id.homebase.chat.services.calling.CallService>(kotlin.Function5::class, id.homebase.chat.services.calling.CallEngineFactory::class, kotlin.Function2::class, id.homebase.chat.services.calling.RingbackTone::class),
                 definition<id.homebase.core.location.LocationService>(id.homebase.core.location.tracking.OneShotLocationProvider::class),
                 definition<id.homebase.core.ui.screens.privatedrive.AppSetUpViewModel>(id.homebase.core.config.MiniApp::class),
+                definition<id.homebase.core.ui.screens.vault.VaultViewModel>(id.homebase.api.youauth.AppSession::class),
                 definition<id.homebase.core.sync.DriveRegistry>(kotlin.Function3::class, kotlin.Function2::class),
                 definition<id.homebase.api.sync.DriveSyncManager>(kotlin.collections.Map::class),
                 definition<id.homebase.core.session.IdentitySessionScope>(org.koin.core.Koin::class),
