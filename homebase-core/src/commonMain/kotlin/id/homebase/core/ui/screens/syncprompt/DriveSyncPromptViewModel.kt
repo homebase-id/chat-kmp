@@ -33,7 +33,7 @@ data class DriveSyncPromptUiState(
 /** One prompt, whichever of the own drives failed, or whichever app with a drive turned on has no sign-in. */
 class DriveSyncPromptViewModel(
     private val driveSyncManager: DriveSyncManager,
-    optIn: PrivateDriveOptIn,
+    private val optIn: PrivateDriveOptIn,
     private val appDrives: AppDrives,
     private val chatQuery: DriveQueryProvider,
 ) : ViewModel(), IdentityScoped {
@@ -43,11 +43,13 @@ class DriveSyncPromptViewModel(
     private val signIn = SignInAgainAction(optIn, viewModelScope) { failed -> _uiState.update { it.copy(signInFailed = failed) } }
     val openSignIn: Flow<String> = signIn.open
 
-    // Whether each signed-out app is installed, asked once per sign-out; dropped when it signs in again.
+    // Whether each signed-out app is installed, asked once per sign-out; asked again after any sign-in again, which may
+    // follow its install elsewhere.
     private val installed = MutableStateFlow<Map<MiniApp, Boolean>>(emptyMap())
     private val checking = mutableSetOf<MiniApp>()
 
     init {
+        viewModelScope.launch { optIn.signedInAgain.collect { installed.value = emptyMap() } }
         viewModelScope.launch {
             val perApp = appDrives.apps.mapNotNull { (app, drives) ->
                 val miniApp = miniAppOf(app.session.app) ?: return@mapNotNull null
