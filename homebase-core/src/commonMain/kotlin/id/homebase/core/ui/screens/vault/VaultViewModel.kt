@@ -2,9 +2,10 @@
 
 package id.homebase.core.ui.screens.vault
 
+import kotlinx.coroutines.flow.first
+import id.homebase.core.ui.screens.privatedrive.SignInAgainAction
+import id.homebase.core.config.VAULT_MINI_APP
 import kotlinx.coroutines.flow.filterNotNull
-import id.homebase.core.config.miniAppOf
-import id.homebase.core.config.VAULT_APP
 import id.homebase.api.youauth.AppSession
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.privatedrive.PrivateDriveState
@@ -106,11 +107,12 @@ class VaultViewModel(
     private val vaultSession: AppSession,
 ) : ViewModel() {
 
-    // "Set it up" ran Vault's own Set up first; its sign-in carries on with the setup.
-    private var setUpPending = false
-
-    /** Vault has no sign-in: its Set up is what's asked, not Chat's permissions or a private drive's. */
     val needsSetUp: StateFlow<Boolean> = vaultSession.needsSetUp
+
+    private val signIn = SignInAgainAction(privateDriveOptIn, viewModelScope) { failed ->
+        if (failed) _events.tryEmit(VaultUiEvent.Error(VaultError.SignInAgainFailed))
+    }
+    private var setupAfterSignIn: Job? = null
 
     val pendingShare: StateFlow<VaultShareDraft?> = vaultShareFlowState.pending
 
@@ -276,14 +278,7 @@ class VaultViewModel(
                 }
         }
 
-        viewModelScope.launch {
-            vaultSession.signIn.filterNotNull().collect {
-                if (setUpPending) {
-                    setUpPending = false
-                    onAction(VaultUiAction.SetupClicked)
-                }
-            }
-        }
+        viewModelScope.launch { signIn.open.collect { _events.tryEmit(VaultUiEvent.OpenSignIn(it)) } }
 
         observeDriveSyncStatus()
         observeOutboxFailures()
@@ -366,23 +361,16 @@ class VaultViewModel(
         }
 
         when (action) {
-            VaultUiAction.SignInAgain -> viewModelScope.launch {
-                privateDriveOptIn.signInAgain(
-                    open = { _events.tryEmit(VaultUiEvent.OpenSignIn(it)) },
-                    failed = { _events.tryEmit(VaultUiEvent.Error(VaultError.SignInAgainFailed)) },
-                )
-            }
+            VaultUiAction.SignInAgain -> signIn.start(setUp = if (needsSetUp.value) listOf(VAULT_MINI_APP) else emptyList())
             VaultUiAction.MakePrivate -> makePrivate()
 
-            VaultUiAction.SetupClicked -> if (vaultSession.needsSetUp.value) {
-                // Vault isn't signed in, or not installed: its Set up first, then this setup carries on.
-                setUpPending = true
-                viewModelScope.launch {
-                    privateDriveOptIn.signInAgain(
-                        open = { _events.tryEmit(VaultUiEvent.OpenSignIn(it)) },
-                        failed = { _events.tryEmit(VaultUiEvent.Error(VaultError.SignInAgainFailed)) },
-                        setUp = listOfNotNull(miniAppOf(VAULT_APP)),
-                    )
+            VaultUiAction.SetupClicked -> if (needsSetUp.value) {
+                // Vault's own Set up first; its sign-in carries this setup on.
+                onAction(VaultUiAction.SignInAgain)
+                setupAfterSignIn?.cancel()
+                setupAfterSignIn = viewModelScope.launch {
+                    vaultSession.signIn.filterNotNull().first()
+                    onAction(VaultUiAction.SetupClicked)
                 }
             } else {
                 _checkingPermissions.update { true }

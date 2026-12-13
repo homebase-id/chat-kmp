@@ -281,7 +281,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainViewModel
-import id.homebase.core.ui.screens.privatedrive.AppSetUpViewModel
 import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptViewModel
 import id.homebase.photobase.backup.BackupDrive
 import id.homebase.photobase.backup.BackupPauseReason
@@ -833,7 +832,6 @@ val appModule = module {
         scoped { KeptArticlePage() }.onClose { dropKeptFeedWebView() }
         viewModelOf(::PhotosSignInAgainViewModel)
         viewModelOf(::DriveSyncPromptViewModel)
-        viewModel { params -> AppSetUpViewModel(params.get(), get(), get()) }
         viewModelOf(::MomentAudienceViewModel)
     }
 
