@@ -1590,9 +1590,10 @@ val appModule = module {
         )
     }
     viewModel(VaultPermissionQualifier) {
+        val vault = get<AppClients>().of(VAULT_APP.slug)
         ExtendPermissionViewModel(
-            get(),
-            get(),
+            vault.grant,
+            vault.session.credentials,
             get(),
             getVaultPermissionExtensionConfig(),
             autoCheck = false,
