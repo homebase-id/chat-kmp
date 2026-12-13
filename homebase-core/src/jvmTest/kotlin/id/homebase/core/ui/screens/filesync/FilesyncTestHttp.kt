@@ -50,7 +50,7 @@ internal fun filesyncSharing(
         http, session, credentials,
         ConnectionNetworkProvider(http, credentials), CircleShareKeyProvider(http, credentials),
         PeerDriveQueryProvider(http, credentials), DriveQueryProvider(http, credentials),
-        upload, driveKeys,
+        upload, driveKeys, DriveQueryProvider(http, credentials),
     )
 
 internal class MemoryStore(val values: MutableMap<String, String> = mutableMapOf()) : KeyValueStore {

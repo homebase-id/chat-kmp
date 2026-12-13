@@ -115,6 +115,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import co.touchlab.kermit.Logger
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.DatabaseUpgradeState
+import id.homebase.api.youauth.AppClients
+import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
 import id.homebase.auth.login.LoginScreen
@@ -2531,7 +2533,7 @@ fun AppNavHost(
                             }
 
                             scoped<Route.FilesyncTrash> {
-                                if (isAuthenticated) {
+                                if (isAuthenticated) DriveSignedIn(onNeedsSetUp = { navController.popBackStack() }) {
                                     ProvidePeopleNames {
                                         FilesyncTrashScreen(viewModel = koinViewModel(), places = filesyncPlaces, onBack = { navController.popBackStack() })
                                     }
@@ -2539,7 +2541,7 @@ fun AppNavHost(
                             }
 
                             scoped<Route.FilesyncRecent> {
-                                if (isAuthenticated) {
+                                if (isAuthenticated) DriveSignedIn(onNeedsSetUp = { navController.popBackStack() }) {
                                     ProvidePeopleNames {
                                         FilesyncRecentScreen(
                                             viewModel = koinViewModel(),
@@ -2911,6 +2913,16 @@ private fun entryShowsViewOnceViewer(entry: NavBackStackEntry): Boolean {
     val messages = chat.messagesUiState.collectAsStateWithLifecycle()
     val shows by remember(chat) { derivedStateOf { showsViewOnceViewer(messages.value) } }
     return shows
+}
+
+// Its calls go out on Drive's own sign-in: with none, back to Drive's screen and its Set up; one still being read shows nothing yet.
+@Composable
+private fun DriveSignedIn(onNeedsSetUp: () -> Unit, content: @Composable () -> Unit) {
+    val session = koinInject<AppClients>().of(FilesyncProtocol.App.slug).session
+    val needsSetUp by session.needsSetUp.collectAsStateWithLifecycle()
+    val signIn by session.signIn.collectAsStateWithLifecycle()
+    if (needsSetUp) LaunchedEffect(Unit) { onNeedsSetUp() }
+    if (signIn != null) content()
 }
 
 @Composable
