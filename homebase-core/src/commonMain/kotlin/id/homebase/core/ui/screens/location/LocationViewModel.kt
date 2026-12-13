@@ -218,6 +218,8 @@ class LocationViewModel(
         }
 
         viewModelScope.launch { privateDriveOptIn.signedInAgain.collect { refresh() } }
+        // Location signed out or in while the screen is open: its prompt follows.
+        viewModelScope.launch { appPermissions.needsSetUp.drop(1).collect { refreshAppStatus() } }
         viewModelScope.launch {
             privateDriveOptIn.state(LocationPrivateDrive).collect { state ->
                 _uiState.update { it.copy(privateDrive = state) }
@@ -400,9 +402,10 @@ class LocationViewModel(
             LocationUiAction.GrantAppPermissionsClicked ->
                 uiState.value.appPermissionPage?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
             LocationUiAction.SignInAgainClicked -> if (signingIn?.isActive != true) signingIn = viewModelScope.launch {
+                _uiState.update { it.copy(appSignInFailed = false) }
                 privateDriveOptIn.signInAgain(
                     open = { _events.tryEmit(LocationUiEvent.OpenSignIn(it)) },
-                    failed = { _events.tryEmit(LocationUiEvent.SignInAgainFailed) },
+                    failed = { _uiState.update { it.copy(appSignInFailed = true) } },
                     setUp = if (_uiState.value.appNeeds == LocationAppNeeds.SetUp) listOfNotNull(miniAppOf(LOCATION_APP)) else emptyList(),
                 )
             }
@@ -596,7 +599,11 @@ class LocationViewModel(
             pointStore.refresh()
             refreshCounts()
         }
-        // Also on the way back from the owner page.
+        refreshAppStatus()
+    }
+
+    // Also on the way back from the owner page.
+    private fun refreshAppStatus() {
         viewModelScope.launch {
             val identity = credentialsManager.getActiveCredentials()?.domain ?: return@launch
             val needs = appPermissions.needs()
@@ -605,6 +612,8 @@ class LocationViewModel(
                 it.copy(
                     appPermissionPage = (grant as? LocationAppGrant.Missing)?.ownerPage,
                     appNeeds = needs,
+                    // A failure to start belonged to the prompt shown then.
+                    appSignInFailed = it.appSignInFailed && needs == it.appNeeds,
                     appReady = needs == null && grant == LocationAppGrant.Granted,
                 )
             }

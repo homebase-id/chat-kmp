@@ -75,7 +75,7 @@ fun LocationScreen(
                     when {
                         uiState.appNeeds == LocationAppNeeds.SetUp -> AppSetUpPrompt(
                             apps = listOfNotNull(miniAppOf(LOCATION_APP)),
-                            failed = false,
+                            failed = uiState.appSignInFailed,
                             signIn = signIn,
                             onSetUp = { viewModel.onAction(LocationUiAction.SignInAgainClicked) },
                         )
@@ -83,12 +83,12 @@ fun LocationScreen(
                         uiState.appNeeds == LocationAppNeeds.SignInAgain -> SignInAgainPrompt(
                             title = stringResource(MR.string.location_app_sign_in_title),
                             body = stringResource(MR.string.location_app_sign_in_body),
-                            failed = false,
+                            failed = uiState.appSignInFailed,
                             signIn = signIn,
                             onSignInAgain = { viewModel.onAction(LocationUiAction.SignInAgainClicked) },
                         )
                     }
-                    if (uiState.appPermissionPage != null) {
+                    if (uiState.appPermissionPage != null && uiState.appNeeds != LocationAppNeeds.SetUp) {
                         PromptBanner(
                             icon = Icons.Outlined.Lock,
                             title = stringResource(MR.string.location_app_permissions_title),
