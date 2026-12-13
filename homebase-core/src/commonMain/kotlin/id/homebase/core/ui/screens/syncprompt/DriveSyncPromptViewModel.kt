@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.syncprompt
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.SyncPrompt
 import id.homebase.api.sync.syncPrompt
@@ -11,13 +12,15 @@ import id.homebase.core.config.miniAppOf
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.session.IdentityScoped
 import id.homebase.core.ui.screens.privatedrive.SignInAgainAction
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -28,11 +31,13 @@ data class DriveSyncPromptUiState(
     val appsToSetUp: List<MiniApp> = emptyList(),
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 /** One prompt, whichever of the own drives failed, or whichever app with a drive turned on has no sign-in. */
 class DriveSyncPromptViewModel(
     private val driveSyncManager: DriveSyncManager,
     optIn: PrivateDriveOptIn,
     private val appDrives: AppDrives,
+    private val chatQuery: DriveQueryProvider,
 ) : ViewModel(), IdentityScoped {
     private val _uiState = MutableStateFlow(DriveSyncPromptUiState(prompt = syncPrompt(driveSyncManager.driveStatuses.value)))
     val uiState: StateFlow<DriveSyncPromptUiState> = _uiState.asStateFlow()
@@ -45,7 +50,7 @@ class DriveSyncPromptViewModel(
             val perApp = appDrives.apps.mapNotNull { (app, drives) ->
                 val miniApp = miniAppOf(app.session.app) ?: return@mapNotNull null
                 val aliases = drives.map { it.alias }
-                app.session.needsSetUp.map { needs -> (miniApp to aliases).takeIf { needs } }
+                app.session.needsSetUp.mapLatest { needs -> (miniApp to aliases).takeIf { needs && isInstalled(miniApp) } }
             }
             val signedOut = if (perApp.isEmpty()) flowOf(emptyList()) else combine(perApp) { apps -> apps.filterNotNull() }
             combine(driveSyncManager.driveStatuses, signedOut, ::Pair).collect { (statuses, signedOutApps) ->
@@ -57,6 +62,15 @@ class DriveSyncPromptViewModel(
                 }
             }
         }
+    }
+
+    // An app uninstalled shows its Set up on its own screen only (Michael, 2026-12-13); unknown counts as installed.
+    private suspend fun isInstalled(app: MiniApp): Boolean = try {
+        chatQuery.isAppRegistered(app.app.slug)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        true
     }
 
     /** The new token, or the drive key it brings, reconnects and syncs every drive again; on Set up its apps install first. */
