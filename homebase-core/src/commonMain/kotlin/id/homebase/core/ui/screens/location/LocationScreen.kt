@@ -108,6 +108,7 @@ fun LocationScreen(
                         signIn = signIn,
                         onMakePrivate = { viewModel.onAction(LocationUiAction.MakePrivateClicked) },
                         onSignInAgain = { viewModel.onAction(LocationUiAction.SignInAgainClicked) },
+                        signInFailed = uiState.appSignInFailed,
                     )
                 },
                 onOpenEmergency = onOpenEmergency,

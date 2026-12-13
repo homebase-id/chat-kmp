@@ -84,7 +84,8 @@ class DriveSyncPromptViewModel(
                         installed.update { it + (app to answer) }
                     }
                 }
-                val toSetUp = turnedOn.filter { known[it] == true }
+                // A reconnect empties the statuses for a moment: the apps to set up stay as they were.
+                val toSetUp = if (statuses.isEmpty()) _uiState.value.appsToSetUp else turnedOn.filter { known[it] == true }
                 _uiState.update {
                     val prompt = syncPrompt(statuses, it.prompt, setUp = toSetUp.isNotEmpty())
                     // An earlier sign-in that couldn't start says nothing about a later prompt.
