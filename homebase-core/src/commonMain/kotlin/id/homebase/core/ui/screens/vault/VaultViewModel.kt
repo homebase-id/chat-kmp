@@ -122,6 +122,8 @@ class VaultViewModel(
     val openSignIn: Flow<String> = signIn.open
     // Activation follows a granted check only once the user asked for it.
     private var setupRequested = false
+    // A second press while the first still reads the stored sign-in is the same press.
+    private var setupStarting: Job? = null
 
     val pendingShare: StateFlow<VaultShareDraft?> = vaultShareFlowState.pending
 
@@ -374,7 +376,7 @@ class VaultViewModel(
             VaultUiAction.SignInAgain -> if (needsSetUp.value) signIn.setUp(VAULT_MINI_APP, vaultSession) else signIn.start()
             VaultUiAction.MakePrivate -> makePrivate()
 
-            VaultUiAction.SetupClicked -> viewModelScope.launch {
+            VaultUiAction.SetupClicked -> if (setupStarting?.isActive != true) setupStarting = viewModelScope.launch {
                 // Also a stored sign-in a locked start couldn't read yet.
                 if (!vaultSession.ready()) {
                     // Vault's own Set up first; its sign-in carries this setup on.
