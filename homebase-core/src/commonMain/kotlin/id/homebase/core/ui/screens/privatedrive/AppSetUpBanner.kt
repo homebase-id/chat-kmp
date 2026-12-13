@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.privatedrive
 
+import id.homebase.core.session.IdentityScoped
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,7 +19,7 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 /** An app's own screen asking for its Set up while it has no sign-in, installed or not. */
-class AppSetUpViewModel(private val app: MiniApp, apps: AppClients, optIn: PrivateDriveOptIn) : ViewModel() {
+class AppSetUpViewModel(private val app: MiniApp, apps: AppClients, optIn: PrivateDriveOptIn) : ViewModel(), IdentityScoped {
     val needsSetUp: StateFlow<Boolean> = apps.of(app.app.slug).session.needsSetUp
 
     private val _failed = MutableStateFlow(false)
