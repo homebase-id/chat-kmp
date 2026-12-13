@@ -75,6 +75,11 @@ class AppSession(val app: HomebaseApp) {
     /** The last sign-in heard from the server that this app isn't installed: its setup, not a sign-in again, brings it. */
     val notInstalled: StateFlow<Boolean> = _notInstalled.asStateFlow()
 
+    private val _loaded = MutableStateFlow(false)
+
+    /** Whether what's stored has been read: a start with a locked keychain hasn't, which isn't being signed out. */
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+
     // Set by the sign-in's keeper, which alone changes what's stored.
     internal var dropStored: (suspend (refusedToken: String) -> Unit)? = null
     internal var loadAgain: (suspend () -> Unit)? = null
@@ -87,17 +92,21 @@ class AppSession(val app: HomebaseApp) {
 
     suspend fun show(signIns: AppSignIns?) {
         val signIn = signIns?.apps?.get(app.slug.lowercase())
-        _notInstalled.value = signIns?.notInstalled?.contains(app.slug.lowercase()) == true
-        // signedIn turns false before the credentials go, and true only once they're there.
+        val notInstalled = signIns?.notInstalled?.contains(app.slug.lowercase()) == true
+        // signedIn turns false before the credentials go, and true only once they're there. Not installed changes on
+        // the side where the token is still there, so no one sees "signed out but installed" in between.
         if (signIn == null) {
+            _notInstalled.value = notInstalled
             appKey = null
             credentials.removeAllCredentials()
             _signIn.value = null
-            return
+        } else {
+            credentials.setActiveCredentials(signIn.credentials(signIns.identity))
+            appKey = Base64.decode(signIn.appKey)
+            _signIn.value = signIn.token
+            _notInstalled.value = notInstalled
         }
-        credentials.setActiveCredentials(signIn.credentials(signIns.identity))
-        appKey = Base64.decode(signIn.appKey)
-        _signIn.value = signIn.token
+        _loaded.value = true
     }
 
     /** The server refused [token]: gone until a sign-in brings a new one. False when [token] is no longer this app's. */

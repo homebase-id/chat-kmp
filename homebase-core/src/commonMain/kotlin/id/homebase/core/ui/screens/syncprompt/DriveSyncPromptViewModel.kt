@@ -39,10 +39,12 @@ class DriveSyncPromptViewModel(
 
     init {
         viewModelScope.launch {
-            appDrives.load()
+            // Not awaited: the own drives' prompt goes on meanwhile, and an app counts only once its sign-in is read.
+            launch { appDrives.load() }
             val perApp = appDrives.apps.map { (app, drives) ->
-                combine(app.session.signIn, app.session.notInstalled) { token, notInstalled ->
-                    if (token == null && !notInstalled) drives.mapTo(HashSet<Uuid>()) { it.alias } else emptySet<Uuid>()
+                val session = app.session
+                combine(session.loaded, session.signIn, session.notInstalled) { loaded, token, notInstalled ->
+                    if (loaded && token == null && !notInstalled) drives.mapTo(HashSet<Uuid>()) { it.alias } else emptySet<Uuid>()
                 }
             }
             val signedOut = if (perApp.isEmpty()) flowOf(emptySet<Uuid>()) else combine(perApp) { sets -> sets.flatMapTo(HashSet<Uuid>()) { it } }

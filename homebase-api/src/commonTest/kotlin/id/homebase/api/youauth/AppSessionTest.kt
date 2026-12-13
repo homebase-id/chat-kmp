@@ -38,8 +38,12 @@ class AppSessionTest {
         assertEquals(setOf("location"), gone.after(frodo, listOf(AppAuthResult("location", error = YouAuthAppError.SERVER_ERROR))).notInstalled)
         assertEquals(emptySet(), gone.after(frodo, listOf(answer("location", "set-up-again"))).notInstalled)
 
+        assertEquals(setOf("filesync"), held.after(frodo, listOf(AppAuthResult("filesync", error = YouAuthAppError.REVOKED))).notInstalled)
+
         val session = AppSession(HomebaseApp("location", Uuid.random()))
+        assertFalse(session.loaded.value, "nothing read yet isn't signed out")
         session.show(gone)
+        assertTrue(session.loaded.value)
         assertEquals(true, session.notInstalled.value)
         assertNull(session.signIn.value)
     }
