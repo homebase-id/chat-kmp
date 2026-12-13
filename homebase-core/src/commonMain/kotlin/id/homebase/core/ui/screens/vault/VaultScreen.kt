@@ -2,10 +2,8 @@
 
 package id.homebase.core.ui.screens.vault
 
-import id.homebase.core.privatedrive.PrivateDriveState
-import id.homebase.core.config.VAULT_APP
-import id.homebase.core.config.miniAppOf
-import id.homebase.core.ui.screens.privatedrive.AppSetUpBanner
+import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
+import id.homebase.core.config.VAULT_MINI_APP
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.widget.ScreenBackHandler
@@ -387,9 +385,11 @@ fun VaultScreen(
                 ) { overlay ->
                     if (overlay == null) {
                         Column(contentModifier) {
-                            miniAppOf(VAULT_APP)?.let { AppSetUpBanner(it) }
+                            if (needsSetUp) {
+                                AppSetUpPrompt(listOf(VAULT_MINI_APP), failed = false, signIn = signIn, onSetUp = { viewModel.onAction(VaultUiAction.SignInAgain) })
+                            }
                             PrivateDriveBanners(
-                                state = if (needsSetUp) PrivateDriveState() else uiState.privateDrive,
+                                state = uiState.privateDrive,
                                 makePrivateText = MR.string.vault_make_private,
                                 signInTitle = MR.string.vault_sign_in_again_title,
                                 signInBody = MR.string.vault_sign_in_again_body,

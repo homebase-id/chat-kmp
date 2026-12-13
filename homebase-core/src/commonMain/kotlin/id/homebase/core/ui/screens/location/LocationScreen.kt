@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.location
 
+import id.homebase.core.config.LOCATION_MINI_APP
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -10,8 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import id.homebase.core.config.LOCATION_APP
-import id.homebase.core.config.miniAppOf
 import id.homebase.core.location.LocationAppNeeds
 import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
@@ -74,7 +73,7 @@ fun LocationScreen(
                     // Set up first: its sign-in also brings the drive's key, so the private drive's "Sign in again" waits.
                     when {
                         uiState.appNeeds == LocationAppNeeds.SetUp -> AppSetUpPrompt(
-                            apps = listOfNotNull(miniAppOf(LOCATION_APP)),
+                            apps = listOf(LOCATION_MINI_APP),
                             failed = uiState.appSignInFailed,
                             signIn = signIn,
                             onSetUp = { viewModel.onAction(LocationUiAction.SignInAgainClicked) },

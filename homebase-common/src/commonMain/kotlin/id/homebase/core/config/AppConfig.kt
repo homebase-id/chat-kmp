@@ -477,17 +477,8 @@ fun getPermissionExtensionConfig(): PermissionExtensionConfig {
     )
 }
 
-// Vault's own registration, checked on its own sign-in: Chat has no part in Vault's drive.
-fun getVaultPermissionExtensionConfig(): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = vaultAppRegistration.appId,
-        appName = vaultAppRegistration.name,
-        drives = vaultTargetDriveAccessRequest,
-        permissions = vaultAppRegistration.permissions,
-        returnUrl = ::returnUrl,
-        requester = "vault",
-    )
-}
+fun getVaultPermissionExtensionConfig(): PermissionExtensionConfig =
+    VAULT_MINI_APP.permissionExtensionConfig(vaultTargetDriveAccessRequest, requester = "vault")
 
 // Creating a circle grants Read on the profile drive, which the server only allows with its storage key.
 val circleCreateDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
@@ -606,11 +597,21 @@ val locationAppRegistration = AppRegistrationParams(
 
 data class MiniApp(val app: HomebaseApp, val registration: AppRegistrationParams, val label: StringResource)
 
-// Drive's Filesync sign-in is apart: its own session, and no Set up yet.
-val MINI_APPS = listOf(
-    MiniApp(LOCATION_APP, locationAppRegistration, MR.string.location_label),
-    MiniApp(VAULT_APP, vaultAppRegistration, MR.string.vault_label),
+// The app's own registration, checked on its own sign-in: Chat has no part in an app's drive.
+fun MiniApp.permissionExtensionConfig(drives: List<TargetDriveAccessRequest>, requester: String) = PermissionExtensionConfig(
+    appId = registration.appId,
+    appName = registration.name,
+    drives = drives,
+    permissions = registration.permissions,
+    returnUrl = ::returnUrl,
+    requester = requester,
 )
+
+val LOCATION_MINI_APP = MiniApp(LOCATION_APP, locationAppRegistration, MR.string.location_label)
+val VAULT_MINI_APP = MiniApp(VAULT_APP, vaultAppRegistration, MR.string.vault_label)
+
+// Drive's Filesync sign-in is apart: its own session, and no Set up yet.
+val MINI_APPS = listOf(LOCATION_MINI_APP, VAULT_MINI_APP)
 
 fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == app }
 
@@ -757,17 +758,8 @@ fun getWebDropPermissionExtensionConfig(): PermissionExtensionConfig {
     )
 }
 
-// Location's own registration, checked on its own sign-in: Chat has no part in Location's drive.
-fun getLocationPermissionExtensionConfig(): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = locationAppRegistration.appId,
-        appName = locationAppRegistration.name,
-        drives = locationTargetDriveAccessRequest,
-        permissions = locationAppRegistration.permissions,
-        returnUrl = ::returnUrl,
-        requester = "location",
-    )
-}
+fun getLocationPermissionExtensionConfig(): PermissionExtensionConfig =
+    LOCATION_MINI_APP.permissionExtensionConfig(locationTargetDriveAccessRequest, requester = "location")
 
 fun getStickerPermissionExtensionConfig(): PermissionExtensionConfig {
     return PermissionExtensionConfig(
