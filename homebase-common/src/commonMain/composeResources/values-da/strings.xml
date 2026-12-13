@@ -2527,6 +2527,7 @@
     <string name="drive_sync_sign_in_again_body">Denne enhed kan ikke synkronisere med din identitet, før du logger ind igen. Intet på denne enhed bliver slettet.</string>
     <string name="drive_sync_app_off_title">%1$s er slået fra på denne enhed</string>
     <string name="drive_sync_app_off_body">Sæt det op for at bruge det på denne enhed. Intet på denne enhed slettes.</string>
+    <string name="drive_sync_apps_off_body">Sæt dem op for at bruge dem på denne enhed. Intet på denne enhed slettes.</string>
     <string name="app_set_up_button">Sæt op</string>
     <string name="drive_sync_apps_off_title">%1$d apps er slået fra på denne enhed</string>
     <string name="drive_sync_free_up_space_title">Kunne ikke gemme på denne enhed</string>

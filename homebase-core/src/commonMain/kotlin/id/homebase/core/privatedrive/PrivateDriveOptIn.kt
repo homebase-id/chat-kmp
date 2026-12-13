@@ -80,9 +80,7 @@ class PrivateDriveOptIn(
 ) {
     private val developer get() = userPreferences.preferenceState.map { it.showDeveloperMenu }.distinctUntilChanged()
 
-    // An app's own drive, as its own keys see it, Chat's may not hold it: re-read when the app signs in or a sign-in again
-    // ends. Its sign-in is the app's Set up to ask for, so never this drive's. A drive made private later shows at the
-    // next of those.
+    // Chat's keys may not hold an app's own drive; a missing sign-in is the app's Set up, never this drive's.
     private fun appDriveState(drive: PrivateDrive, app: AppClient): Flow<PrivateDriveState> =
         combine(app.session.signIn, signedInAgain.onStart { emit(Unit) }, developer) { token, _, developer -> token to developer }
             .mapLatest { (token, developer) ->
