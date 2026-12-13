@@ -80,7 +80,6 @@ sealed interface EmailUiEvent {
     /** Thunderbird could not be launched — almost always because it is not installed. */
     data class MailClientUnavailable(val displayName: String) : EmailUiEvent
 
-    data class OpenSignIn(val url: String) : EmailUiEvent
     data class OpenOwnerConsole(val url: String) : EmailUiEvent
     data object SignInAgainFailed : EmailUiEvent
 }

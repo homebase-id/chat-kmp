@@ -1,9 +1,8 @@
 package id.homebase.core.ui.screens.email
 
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.Flow
 import id.homebase.core.ui.screens.privatedrive.SignInAgainAction
 import id.homebase.core.config.EMAIL_MINI_APP
-import kotlinx.coroutines.flow.filterNotNull
 import id.homebase.api.youauth.AppSession
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -59,9 +58,16 @@ class EmailViewModel(
     val needsSetUp: StateFlow<Boolean> = emailSession.needsSetUp
 
     private val signIn = SignInAgainAction(privateDriveOptIn, viewModelScope) { failed ->
-        if (failed) _events.tryEmit(EmailUiEvent.SignInAgainFailed)
+        if (failed) {
+            setupAfterSignIn?.cancel()
+            _events.tryEmit(EmailUiEvent.SignInAgainFailed)
+        }
     }
+    // Collected by the screen; kept until it does.
+    val openSignIn: Flow<String> = signIn.open
     private var setupAfterSignIn: Job? = null
+    // Activation follows a granted check only once the user asked for it.
+    private var setupRequested = false
 
     companion object {
         private const val TAG = "EmailViewModel"
@@ -83,7 +89,6 @@ class EmailViewModel(
         get() = emailPermissionViewModel
 
     init {
-        viewModelScope.launch { signIn.open.collect { _events.tryEmit(EmailUiEvent.OpenSignIn(it)) } }
         addCloseable(emailPermissionViewModel)
         viewModelScope.launch {
             privateDriveOptIn.state(EmailPrivateDrive).collect { privateDrive -> _uiState.update { it.copy(privateDrive = privateDrive) } }
@@ -111,7 +116,7 @@ class EmailViewModel(
                 // fetched at login said drive=false, the grant landed 16s later, and nothing
                 // ever asked again.
                 runCatching { refreshStatusNow() }
-                if (_uiState.value.driveActivated != true && _uiState.value.serverStatus?.driveProvisioned == true) {
+                if (setupRequested && _uiState.value.driveActivated != true && _uiState.value.serverStatus?.driveProvisioned == true) {
                     activateDrive()
                 }
             }
@@ -165,15 +170,18 @@ class EmailViewModel(
 
     fun onAction(action: EmailUiAction) {
         when (action) {
-            EmailUiAction.SetupClicked -> if (needsSetUp.value) {
-                // Email's own Set up first; its sign-in carries this setup on.
-                onAction(EmailUiAction.SignInAgain)
-                setupAfterSignIn?.cancel()
-                setupAfterSignIn = viewModelScope.launch {
-                    emailSession.signIn.filterNotNull().first()
-                    onAction(EmailUiAction.SetupClicked)
+            EmailUiAction.SetupClicked -> viewModelScope.launch {
+                // Also a stored sign-in a locked start couldn't read yet.
+                if (!emailSession.ready()) {
+                    // Email's own Set up first; its sign-in carries this setup on.
+                    onAction(EmailUiAction.SignInAgain)
+                    setupAfterSignIn?.cancel()
+                    setupAfterSignIn = viewModelScope.launch {
+                        if (privateDriveOptIn.setUpEnded(emailSession)) onAction(EmailUiAction.SetupClicked)
+                    }
+                    return@launch
                 }
-            } else {
+                setupRequested = true
                 // Straight to mounting only when the drive DEMONSTRABLY exists (a second device,
                 // or a re-entry). Granted-but-not-provisioned means the approval flow has not
                 // actually run for this identity, and mounting then just starts the InvalidDrive
@@ -181,13 +189,14 @@ class EmailViewModel(
                 if (emailPermissionViewModel.permissionsGranted.value &&
                     _uiState.value.serverStatus?.driveProvisioned == true
                 ) {
-                    viewModelScope.launch { activateDrive() }
+                    activateDrive()
                 } else {
                     emailPermissionViewModel.recheckPermissions()
                 }
             }
 
             EmailUiAction.DismissOnboardingClicked -> viewModelScope.launch {
+                setupAfterSignIn?.cancel()
                 emailPreferences.setIconVisible(false)
                 _events.tryEmit(EmailUiEvent.CloseOnboarding)
             }

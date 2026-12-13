@@ -507,7 +507,7 @@ fun getCirclePermissionExtensionConfig(): PermissionExtensionConfig {
 }
 
 fun getEmailPermissionExtensionConfig(): PermissionExtensionConfig =
-    EMAIL_MINI_APP.permissionExtensionConfig(emailTargetDriveAccessRequest, requester = "email")
+    EMAIL_MINI_APP.permissionExtensionConfig(requester = "email")
 
 // Stickers-specific permission config — drive-only, no extra app permissions.
 // Mirrors the Vault/Moments optional-drive permission shape; the Stickers drive is
