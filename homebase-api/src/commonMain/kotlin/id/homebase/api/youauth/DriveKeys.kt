@@ -112,6 +112,7 @@ class AppDriveKeys(
                 throw e
             } catch (e: Exception) {
                 // Unread: the last answer stands until a read under this sign-in replaces it.
+                emit(locked.value?.drives.orEmpty())
             }
             emitAll(locked.mapNotNull { read -> read?.takeIf { it.token == token }?.drives })
         }

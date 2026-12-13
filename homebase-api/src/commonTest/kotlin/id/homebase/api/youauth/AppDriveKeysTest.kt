@@ -104,6 +104,19 @@ class AppDriveKeysTest {
     }
 
     @Test
+    fun aGrantThatWontReadStillAnswersWithTheLastAnswer() = runTest {
+        signIn("location-token")
+        assertEquals(emptySet(), keys.lockedDrives.first(), "nothing read yet locks nothing")
+
+        server = grant(key = null)
+        clock += 10.minutes
+        keys.openingKey(location)
+        server = null
+        signIn("offline")
+        assertEquals(setOf(location), keys.lockedDrives.first())
+    }
+
+    @Test
     fun signedOutNothingIsLocked() = runTest {
         signIn("location-token")
         server = grant(key = null)
