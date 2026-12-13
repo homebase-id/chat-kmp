@@ -527,9 +527,6 @@ val stickerTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
 )
 
 /** Built in on the server: odin-core EmailApp. Its mail routes take any caller with Read and Write on its drive. */
-// odin-core's DrivePermission.ReadWrite, which its app definitions grant: an app holds what its circle hands on.
-val ODIN_READ_WRITE = listOf(DrivePermission.Read, DrivePermission.Write, DrivePermission.React, DrivePermission.Comment)
-
 val EMAIL_APP = HomebaseApp("email", Uuid.parse("4027937f-8a90-4f60-a5c3-18b850398482"), listOf(emailLabeledDrive.drive))
 
 /** Built in on the server: odin-core VaultApp. */
