@@ -158,8 +158,10 @@
     <string name="emoji_all">Alle・</string>
 
     <!-- Pending upgrade -->
-    <string name="pending_upgrade_snackbar_message">Din identitet kræver en dataopgradering</string>
-    <string name="pending_upgrade_snackbar_action">Opgradér</string>
+    <string name="pending_upgrade_card_title">En hurtig opgradering af din identitet ✨</string>
+    <string name="pending_upgrade_card_body">Kør den i din ejerkonsol, så nye kontakter kan nå dig, og alt bliver ved med at virke. Det tager kun et minut.</string>
+    <string name="pending_upgrade_card_action">Opgradér nu</string>
+    <string name="pending_upgrade_card_later">Senere</string>
     <string name="pending_upgrade_title">Dataopgradering påkrævet</string>
     <string name="pending_upgrade_message">Din identitet skal have en dataopgradering. Indtil du kører den, kan nye kontakter ikke skrive til dig, og andre funktioner kan holde op med at virke. Det tager et minut i din ejerkonsol.</string>
     <string name="pending_upgrade_confirm">Opgradér nu</string>

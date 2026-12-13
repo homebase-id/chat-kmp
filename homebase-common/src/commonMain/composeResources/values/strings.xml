@@ -161,8 +161,10 @@
     <string name="emoji_all">All・</string>
 
     <!-- Pending upgrade -->
-    <string name="pending_upgrade_snackbar_message">Your identity requires a data upgrade</string>
-    <string name="pending_upgrade_snackbar_action">Upgrade</string>
+    <string name="pending_upgrade_card_title">A quick upgrade for your identity ✨</string>
+    <string name="pending_upgrade_card_body">Run it in your owner console so new contacts can reach you and everything keeps working. It only takes a minute.</string>
+    <string name="pending_upgrade_card_action">Upgrade now</string>
+    <string name="pending_upgrade_card_later">Later</string>
     <string name="pending_upgrade_title">Data upgrade required</string>
     <string name="pending_upgrade_message">Your identity needs a data upgrade. Until you run it, new contacts can't message you, and other features may stop working. It takes a minute in your owner console.</string>
     <string name="pending_upgrade_confirm">Upgrade Now</string>

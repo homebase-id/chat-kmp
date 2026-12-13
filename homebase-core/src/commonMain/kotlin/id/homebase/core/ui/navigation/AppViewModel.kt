@@ -187,6 +187,8 @@ class AppViewModel(
         }
     }
 
+    fun putOffUpgrade() = pendingUpgradeManager.later()
+
     private fun checkPendingUpgrade() {
         upgradeCheckJob?.cancel()
         upgradeCheckJob = viewModelScope.launch {

@@ -283,6 +283,7 @@ import id.homebase.core.ui.screens.vault.note.VaultNoteEditorViewModel
 import id.homebase.core.ui.screens.vault.onboarding.VaultOnboardingScreen
 import id.homebase.core.ui.screens.banner.TopBannerHost
 import id.homebase.core.ui.screens.storage.StorageFullHost
+import id.homebase.core.ui.screens.nudge.DataUpgradeCard
 import id.homebase.core.ui.screens.nudge.PublicPageNudge
 import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptHost
 import id.homebase.core.ui.screens.storage.StorageSettingsScreen
@@ -339,6 +340,7 @@ import id.homebase.core.feed.services.toEmbeddedPostJson
 import id.homebase.core.util.OpenUrlFailures
 import id.homebase.core.util.showSaveFailed
 import id.homebase.core.util.getUriHandler
+import id.homebase.core.util.isCompactHeight
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.core.util.isWeb
 import id.homebase.core.util.isExpandedLayout
@@ -375,9 +377,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.TextButton
 import id.homebase.core.upgrade.PendingUpgradeState
 import androidx.compose.ui.window.DialogProperties
-import id.homebase.resources.pending_upgrade_snackbar_message
 import id.homebase.resources.profile_card_nfc_shared
-import id.homebase.resources.pending_upgrade_snackbar_action
 import id.homebase.resources.pending_upgrade_title
 import id.homebase.resources.database_upgrade_snackbar
 import id.homebase.resources.pending_upgrade_message
@@ -549,8 +549,6 @@ fun AppNavHost(
     val openChats: () -> Unit = { navController.switchTab(Route.ChatList, tabRoutes) }
     val uriHandler = getUriHandler()
     val snackbarHostState = remember { SnackbarHostState() }
-    val snackbarMessage = stringResource(MR.string.pending_upgrade_snackbar_message)
-    val snackbarAction = stringResource(MR.string.pending_upgrade_snackbar_action)
 
     var hasNotificationPermission by remember { mutableStateOf(false) }
     val permissionManager = createPermissionsManager { type, status, _ ->
@@ -651,7 +649,7 @@ fun AppNavHost(
                 .padding(bottom = barPadding),
         ) {
             val showsNudge = entry.destination.hasRoute<Route.Feed>() || entry.destination.hasRoute<Route.Email>()
-            Box(modifier = if (showsNudge) Modifier.weight(1f) else Modifier) {
+            Box(modifier = Modifier.weight(1f)) {
                 TopBannerHost(
                     visible = showUpdate,
                     banner = { modifier ->
@@ -666,6 +664,14 @@ fun AppNavHost(
                         CompositionLocalProvider(LocalScreenViewers provides viewers, content = content)
                     }
                 }
+            }
+            // Not under an open conversation, where it would push the composer up.
+            if (!isCompactHeight() && !ownsWindow && !viewers.open && !isChatComposerOpen) {
+                DataUpgradeCard(
+                    upgradeUrl = (pendingUpgradeState as? PendingUpgradeState.ShowCard)?.upgradeUrl,
+                    onLater = viewModel::putOffUpgrade,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
             }
             if (showsNudge) {
                 PublicPageNudge(
@@ -1226,19 +1232,6 @@ fun AppNavHost(
                 ) {
                     if (isOnTopLevelScreen) {
                         val pendingUpgrade = uiState.pendingUpgrade
-                        if (pendingUpgrade is PendingUpgradeState.ShowSnackbar && !isChatComposerOpen) {
-                            LaunchedEffect(pendingUpgrade) {
-                                val result = snackbarHostState.showSnackbar(
-                                    message = snackbarMessage,
-                                    actionLabel = snackbarAction,
-                                    duration = SnackbarDuration.Long,
-                                )
-                                if (result == SnackbarResult.ActionPerformed) {
-                                    uriHandler.openUrl(pendingUpgrade.upgradeUrl)
-                                }
-                            }
-                        }
-
                         // Shown once per process after DatabaseManager wipes the local DB on a
                         // schema-version bump. Tells the user why their conversations / vault /
                         // feed appear empty while DriveSync repopulates from the server.

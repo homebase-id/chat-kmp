@@ -1,13 +1,7 @@
 package id.homebase.core.ui.screens.nudge
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -88,14 +82,8 @@ fun PublicPageNudge(identityViewModels: ViewModelStoreOwner?, enabled: Boolean, 
     val provider by viewModel.provider.collectAsStateWithLifecycle()
     val shown by viewModel.shown.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
-    val motion = MaterialTheme.motionScheme
 
-    AnimatedVisibility(
-        visible = enabled && shown && provider != null,
-        modifier = modifier,
-        enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
-        exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
-    ) {
+    FloatingNudge(visible = enabled && shown && provider != null, modifier = modifier) {
         provider?.let { hosting ->
             FloatingNudgeCard(
                 icon = Icons.Outlined.Public,

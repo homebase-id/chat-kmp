@@ -1,5 +1,10 @@
 package id.homebase.core.ui.screens.nudge
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,11 +35,11 @@ fun FloatingNudgeCard(
     body: String,
     action: String,
     later: String,
-    never: String,
     onAction: () -> Unit,
     onLater: () -> Unit,
-    onNever: () -> Unit,
     modifier: Modifier = Modifier,
+    never: String? = null,
+    onNever: () -> Unit = {},
 ) {
     Surface(
         modifier = modifier.widthIn(max = 480.dp).fillMaxWidth().padding(8.dp),
@@ -63,9 +68,20 @@ fun FloatingNudgeCard(
             // Wraps on a narrow phone, the action keeping the end of the last line.
             FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onLater) { Text(later) }
-                TextButton(onClick = onNever) { Text(never) }
+                never?.let { TextButton(onClick = onNever) { Text(it) } }
                 TextButton(onClick = onAction) { Text(action) }
             }
         }
     }
+}
+
+@Composable
+fun FloatingNudge(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+        exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+    ) { content() }
 }

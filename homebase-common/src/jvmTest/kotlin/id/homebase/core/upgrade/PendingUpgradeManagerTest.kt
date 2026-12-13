@@ -57,7 +57,7 @@ class PendingUpgradeManagerTest {
         val manager = PendingUpgradeManager(cm, STUB_CHECK)
         manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
 
-        val state = assertIs<PendingUpgradeState.ShowSnackbar>(manager.state.value)
+        val state = assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
         assertTrue(state.upgradeUrl.startsWith("https://test.homebase.id/owner/data-upgrade"))
     }
 
@@ -113,7 +113,34 @@ class PendingUpgradeManagerTest {
 
         val manager = PendingUpgradeManager(cm, STUB_CHECK, clock = Clock.System)
         manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
-        assertIs<PendingUpgradeState.ShowSnackbar>(manager.state.value)
+        assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
+    }
+
+    @Test
+    fun laterPutsTheCardAwayForThisRunButNotTheDialog() = runTest {
+        val start = Clock.System.now()
+        var now = start
+        val clock = object : Clock {
+            override fun now(): Instant = now
+        }
+        val cm = createCredentialsManager()
+        val manager = PendingUpgradeManager(cm, STUB_CHECK, clock = clock)
+        manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
+
+        manager.later()
+        assertIs<PendingUpgradeState.None>(manager.state.value)
+        manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
+        assertIs<PendingUpgradeState.None>(manager.state.value)
+
+        now = start + 7.days
+        manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
+        assertIs<PendingUpgradeState.ShowDialog>(manager.state.value)
+
+        // The next app start
+        now = start
+        val restarted = PendingUpgradeManager(cm, STUB_CHECK, clock = clock)
+        restarted.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
+        assertIs<PendingUpgradeState.ShowCard>(restarted.state.value)
     }
 
     @Test
@@ -127,11 +154,11 @@ class PendingUpgradeManagerTest {
         val manager = PendingUpgradeManager(cm, STUB_CHECK, clock = clock)
 
         manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
-        assertIs<PendingUpgradeState.ShowSnackbar>(manager.state.value)
+        assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
 
         now = start + 7.days - 1.seconds
         manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
-        assertIs<PendingUpgradeState.ShowSnackbar>(manager.state.value)
+        assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
 
         now = start + 7.days
         manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
@@ -154,7 +181,7 @@ class PendingUpgradeManagerTest {
         assertIs<PendingUpgradeState.None>(manager.state.value)
 
         manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
-        val state = assertIs<PendingUpgradeState.ShowSnackbar>(manager.state.value)
+        val state = assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
         assertTrue(state.upgradeUrl.startsWith("https://test.homebase.id/owner/data-upgrade"))
     }
 
@@ -164,10 +191,10 @@ class PendingUpgradeManagerTest {
         val manager = PendingUpgradeManager(cm, STUB_CHECK)
 
         manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
-        val first = assertIs<PendingUpgradeState.ShowSnackbar>(manager.state.value)
+        val first = assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
 
         manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
-        val second = assertIs<PendingUpgradeState.ShowSnackbar>(manager.state.value)
+        val second = assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
 
         assert(first.epoch != second.epoch) { "epoch must change to break StateFlow dedup" }
     }
@@ -217,7 +244,7 @@ class PendingUpgradeManagerTest {
         )
         manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
 
-        val state = assertIs<PendingUpgradeState.ShowSnackbar>(manager.state.value)
+        val state = assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
         assertTrue(state.upgradeUrl.contains("?returnUrl=homebase-fchat"))
     }
 
@@ -227,7 +254,7 @@ class PendingUpgradeManagerTest {
         val manager = PendingUpgradeManager(cm, STUB_CHECK, dataUpgradeReturnUrl = { "" })
         manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
 
-        val state = assertIs<PendingUpgradeState.ShowSnackbar>(manager.state.value)
+        val state = assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
         assertEquals("https://test.homebase.id/owner/data-upgrade", state.upgradeUrl)
     }
 }
