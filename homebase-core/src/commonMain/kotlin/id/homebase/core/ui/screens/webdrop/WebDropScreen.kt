@@ -194,6 +194,10 @@ fun WebDropScreen(
         WebDropComposeSheet(
             uiState = uiState,
             onAction = viewModel::onAction,
+            needsSetUp = needsSetUp,
+            signedIn = signedIn,
+            setUpFailed = setUpFailed,
+            signIn = signIn,
         )
     }
 

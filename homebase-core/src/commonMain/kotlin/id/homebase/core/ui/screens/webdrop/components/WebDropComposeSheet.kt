@@ -59,6 +59,8 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.core.files.materializeForUpload
 import id.homebase.core.files.toUploadPath
+import id.homebase.core.ui.screens.privatedrive.AppSetUpButton
+import id.homebase.core.ui.screens.privatedrive.SignInAgainLauncher
 import id.homebase.core.ui.screens.webdrop.WebDropError
 import id.homebase.core.ui.screens.webdrop.WebDropUiAction
 import id.homebase.core.ui.screens.webdrop.WebDropUiState
@@ -101,7 +103,6 @@ import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import io.github.vinceglb.filekit.name
 import io.github.vinceglb.filekit.size
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
@@ -119,6 +120,11 @@ private val Themes = listOf(
 fun WebDropComposeSheet(
     uiState: WebDropUiState,
     onAction: (WebDropUiAction) -> Unit,
+    // WebDrop's own sign-in, live: a drop goes out only on it, and its Set up runs from here so a share's files stay.
+    needsSetUp: Boolean,
+    signedIn: Boolean,
+    setUpFailed: Boolean,
+    signIn: SignInAgainLauncher,
 ) {
     val fileOps = koinInject<FileOperationsProvider>()
     val scope = rememberCoroutineScope()
@@ -178,7 +184,7 @@ fun WebDropComposeSheet(
                 if (url != null) {
                     LinkReadyStep(url = url, uiState = uiState, onAction = onAction)
                 } else {
-                    ComposeStep(uiState = uiState, onAction = onAction, onAddFiles = { filePicker.launch() })
+                    ComposeStep(uiState, onAction, onAddFiles = { filePicker.launch() }, needsSetUp, signedIn, setUpFailed, signIn)
                 }
             }
         }
@@ -191,6 +197,10 @@ private fun ComposeStep(
     uiState: WebDropUiState,
     onAction: (WebDropUiAction) -> Unit,
     onAddFiles: () -> Unit,
+    needsSetUp: Boolean,
+    signedIn: Boolean,
+    setUpFailed: Boolean,
+    signIn: SignInAgainLauncher,
 ) {
     val motion = MaterialTheme.motionScheme
     val editable = !uiState.isCreating
@@ -293,7 +303,11 @@ private fun ComposeStep(
             }
         }
 
-        val error = uiState.error
+        val error = when {
+            needsSetUp -> WebDropError.NeedsSetUp
+            uiState.error == WebDropError.NeedsSetUp && signedIn -> null
+            else -> uiState.error
+        }
         Reveal(visible = error != null) {
             if (error != null) {
                 Box(Modifier.padding(top = 16.dp)) {
@@ -313,23 +327,24 @@ private fun ComposeStep(
         }
 
         Reveal(visible = hasFiles) {
-            CreateButton(
-                creating = uiState.isCreating,
-                label = when (error) {
-                    WebDropError.CreateFailed -> MR.string.webdrop_try_again
-                    // In the sheet, so a share's files stay while WebDrop's Set up runs.
-                    WebDropError.NeedsSetUp -> MR.string.app_set_up_button
-                    else -> MR.string.webdrop_create
-                },
-                onClick = { onAction(if (error == WebDropError.NeedsSetUp) WebDropUiAction.SignInAgain else WebDropUiAction.CreateClicked) },
-            )
+            if (needsSetUp) {
+                Column(Modifier.padding(top = 24.dp)) {
+                    AppSetUpButton(MR.string.app_set_up_button, setUpFailed, signIn, onSetUp = { onAction(WebDropUiAction.SignInAgain) })
+                }
+            } else {
+                CreateButton(
+                    creating = uiState.isCreating,
+                    retry = error == WebDropError.CreateFailed || error == WebDropError.NeedsSetUp,
+                    onClick = { onAction(WebDropUiAction.CreateClicked) },
+                )
+            }
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun CreateButton(creating: Boolean, label: StringResource, onClick: () -> Unit) {
+private fun CreateButton(creating: Boolean, retry: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Button(
         onClick = onClick,
@@ -349,7 +364,7 @@ private fun CreateButton(creating: Boolean, label: StringResource, onClick: () -
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text(stringResource(MR.string.webdrop_creating))
                 } else {
-                    Text(stringResource(label))
+                    Text(stringResource(if (retry) MR.string.webdrop_try_again else MR.string.webdrop_create))
                 }
             }
         }
