@@ -482,6 +482,7 @@ fun AppNavHost(
     // Above the NavHost: the picker pops right after starting, and its permission prompt must outlive it.
     val peerCallStarter = rememberPeerCallStarter()
     val showNavigationRail = isExpandedLayout()
+    val compactHeight = isCompactHeight()
     val topLevelRoutes = remember(
         momentsIconVisible,
         vaultIconVisible,
@@ -641,8 +642,11 @@ fun AppNavHost(
         val ownsWindow = entryOwnsWindow(entry, showNavigationRail, isVaultOverlayOpen, viewers)
         val barPadding = if (showNavigationRail || ownsWindow) 0.dp else bottomBarPadding
         // A viewer on a wide window keeps the rail, not the banners above it.
-        val showUpdate = uiState.updateAvailable && !ownsWindow && !viewers.open
-        val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && !ownsWindow && !viewers.open
+        val chromeVisible = !ownsWindow && !viewers.open
+        val showUpdate = uiState.updateAvailable && chromeVisible
+        val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && chromeVisible
+        // Not under an open conversation, where it would push the composer up.
+        val nudgeRoom = !compactHeight && chromeVisible && !isChatComposerOpen
         Column(
             modifier = Modifier
                 .consumeWindowInsets(PaddingValues(bottom = barPadding))
@@ -665,18 +669,16 @@ fun AppNavHost(
                     }
                 }
             }
-            // Not under an open conversation, where it would push the composer up.
-            if (!isCompactHeight() && !ownsWindow && !viewers.open && !isChatComposerOpen) {
-                DataUpgradeCard(
-                    upgradeUrl = (pendingUpgradeState as? PendingUpgradeState.ShowCard)?.upgradeUrl,
-                    onLater = viewModel::putOffUpgrade,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                )
-            }
+            DataUpgradeCard(
+                upgradeUrl = (pendingUpgradeState as? PendingUpgradeState.ShowCard)?.upgradeUrl,
+                enabled = nudgeRoom,
+                onLater = viewModel::putOffUpgrade,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
             if (showsNudge) {
                 PublicPageNudge(
                     identityViewModels = identityViewModels,
-                    enabled = !uiState.updateAvailable && pendingUpgradeState is PendingUpgradeState.None && !ownsWindow && !viewers.open,
+                    enabled = nudgeRoom && !uiState.updateAvailable && pendingUpgradeState is PendingUpgradeState.None,
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )
             }
@@ -1231,7 +1233,6 @@ fun AppNavHost(
                     modifier = Modifier.padding(top = if (railVisible || paintsUnderTitleBar) 0.dp else topInset),
                 ) {
                     if (isOnTopLevelScreen) {
-                        val pendingUpgrade = uiState.pendingUpgrade
                         // Shown once per process after DatabaseManager wipes the local DB on a
                         // schema-version bump. Tells the user why their conversations / vault /
                         // feed appear empty while DriveSync repopulates from the server.
@@ -1246,7 +1247,7 @@ fun AppNavHost(
                             }
                         }
 
-                        if (pendingUpgrade is PendingUpgradeState.ShowDialog) {
+                        if (pendingUpgradeState is PendingUpgradeState.ShowDialog) {
                             AlertDialog(
                                 onDismissRequest = {},
                                 properties = DialogProperties(
@@ -1256,7 +1257,7 @@ fun AppNavHost(
                                 title = { Text(stringResource(MR.string.pending_upgrade_title)) },
                                 text = { Text(stringResource(MR.string.pending_upgrade_message)) },
                                 confirmButton = {
-                                    TextButton(onClick = { uriHandler.openUrl(pendingUpgrade.upgradeUrl) }) {
+                                    TextButton(onClick = { uriHandler.openUrl(pendingUpgradeState.upgradeUrl) }) {
                                         Text(stringResource(MR.string.pending_upgrade_confirm))
                                     }
                                 },

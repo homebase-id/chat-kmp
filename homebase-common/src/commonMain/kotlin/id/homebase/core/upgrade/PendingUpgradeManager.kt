@@ -28,7 +28,7 @@ fun dataUpgradeUrl(domainName: String, returnUrl: String): String = buildString 
 
 sealed interface PendingUpgradeState {
     data object None : PendingUpgradeState
-    data class ShowCard(val upgradeUrl: String, val epoch: Long = 0) : PendingUpgradeState
+    data class ShowCard(val upgradeUrl: String) : PendingUpgradeState
     data class ShowDialog(val upgradeUrl: String, val epoch: Long = 0) : PendingUpgradeState
     data class UpgradeRunning(val epoch: Long = 0) : PendingUpgradeState
 }
@@ -99,8 +99,8 @@ class PendingUpgradeManager(
             }
             PendingUpgradeState.ShowDialog(upgradeUrl, nextEpoch)
         } else {
-            Logger.d(tag = TAG) { "Upgrade pending for $elapsedDays days — showing card (put off: $putOff)" }
-            if (putOff) PendingUpgradeState.None else PendingUpgradeState.ShowCard(upgradeUrl, nextEpoch)
+            Logger.d(tag = TAG) { "Upgrade pending for $elapsedDays days — ${if (putOff) "card put off" else "showing card"}" }
+            if (putOff) PendingUpgradeState.None else PendingUpgradeState.ShowCard(upgradeUrl)
         }
     }
 

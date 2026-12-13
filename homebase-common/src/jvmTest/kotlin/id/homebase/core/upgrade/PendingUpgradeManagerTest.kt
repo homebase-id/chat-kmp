@@ -186,20 +186,6 @@ class PendingUpgradeManagerTest {
     }
 
     @Test
-    fun repeatedUpgradeCheck_emitsDistinctEpochs() = runTest {
-        val cm = createCredentialsManager()
-        val manager = PendingUpgradeManager(cm, STUB_CHECK)
-
-        manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
-        val first = assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
-
-        manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
-        val second = assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
-
-        assert(first.epoch != second.epoch) { "epoch must change to break StateFlow dedup" }
-    }
-
-    @Test
     fun upgradeRunning_emitsUpgradeRunningState() = runTest {
         val cm = createCredentialsManager()
         val manager = PendingUpgradeManager(cm, STUB_CHECK)

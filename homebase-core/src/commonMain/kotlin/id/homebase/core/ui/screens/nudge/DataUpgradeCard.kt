@@ -13,9 +13,9 @@ import id.homebase.resources.pending_upgrade_card_title
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun DataUpgradeCard(upgradeUrl: String?, onLater: () -> Unit, modifier: Modifier = Modifier) {
+fun DataUpgradeCard(upgradeUrl: String?, enabled: Boolean, onLater: () -> Unit, modifier: Modifier = Modifier) {
     val uriHandler = getUriHandler()
-    FloatingNudge(visible = upgradeUrl != null, modifier = modifier) {
+    FloatingNudge(visible = enabled && upgradeUrl != null, modifier = modifier) {
         FloatingNudgeCard(
             icon = Icons.Outlined.Upgrade,
             title = stringResource(MR.string.pending_upgrade_card_title),
