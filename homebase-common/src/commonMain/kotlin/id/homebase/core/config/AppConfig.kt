@@ -649,7 +649,18 @@ val webDropAppRegistration = AppRegistrationParams(
             },
         ),
     ),
-    permissions = appPermissions,
+    // odin-core's WebDropApp's keys (its ManageContacts is left out: nothing here has it or uses it). Not Chat's list,
+    // which changes for Chat's own reasons.
+    permissions = listOf(
+        AppPermissionType.ReadConnections,
+        AppPermissionType.ReadConnectionRequests,
+        AppPermissionType.ReadCircleMembers,
+        AppPermissionType.SendDataToOtherIdentitiesOnMyBehalf,
+        AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf,
+        AppPermissionType.SendPushNotifications,
+        AppPermissionType.SendIntroductions,
+        AppPermissionType.ManageProfile,
+    ),
 )
 
 data class MiniApp(val app: HomebaseApp, val registration: AppRegistrationParams, val label: StringResource)
