@@ -14,12 +14,7 @@ import kotlinx.serialization.Serializable
 
 /** The other apps' sign-ins the app's own sign-in brought, kept and replaced as one. Apps by their lowercase slug. */
 @Serializable
-data class AppSignIns(
-    val identity: OdinId,
-    val apps: Map<String, AppSignIn> = emptyMap(),
-    // The server said these aren't installed: a sign-in again can't bring them, only their setup.
-    val notInstalled: Set<String> = emptySet(),
-)
+data class AppSignIns(val identity: OdinId, val apps: Map<String, AppSignIn> = emptyMap())
 
 @Serializable
 data class AppSignIn(val token: String, val sharedSecret: String, val appKey: String) {
@@ -28,23 +23,15 @@ data class AppSignIn(val token: String, val sharedSecret: String, val appKey: St
 
 /** An error keeps the app's token, unless the app is gone. */
 fun AppSignIns?.after(identity: OdinId, answers: List<AppAuthResult>): AppSignIns {
-    val kept = this?.takeIf { it.identity == identity }
-    val apps = kept?.apps.orEmpty().toMutableMap()
-    val notInstalled = kept?.notInstalled.orEmpty().toMutableSet()
+    val apps = this?.takeIf { it.identity == identity }?.apps.orEmpty().toMutableMap()
     answers.forEach { answer ->
         val app = answer.clientId.lowercase()
         when {
-            answer.signIn != null -> {
-                apps[app] = answer.signIn
-                notInstalled.remove(app)
-            }
-            answer.error == YouAuthAppError.REVOKED || answer.error == YouAuthAppError.NOT_REGISTERED -> {
-                apps.remove(app)
-                notInstalled.add(app)
-            }
+            answer.signIn != null -> apps[app] = answer.signIn
+            answer.error == YouAuthAppError.REVOKED || answer.error == YouAuthAppError.NOT_REGISTERED -> apps.remove(app)
         }
     }
-    return AppSignIns(identity, apps, notInstalled)
+    return AppSignIns(identity, apps)
 }
 
 /** The tokens [old] held that [new] doesn't: each to delete on the server. */
@@ -70,15 +57,10 @@ class AppSession(val app: HomebaseApp) {
     /** The token of the sign-in in use, null when none: set only once the sign-in is whole, credentials and key both. */
     val signIn: StateFlow<String?> = _signIn.asStateFlow()
 
-    private val _notInstalled = MutableStateFlow(false)
+    private val _needsSetUp = MutableStateFlow(false)
 
-    /** The last sign-in heard from the server that this app isn't installed: its setup, not a sign-in again, brings it. */
-    val notInstalled: StateFlow<Boolean> = _notInstalled.asStateFlow()
-
-    private val _loaded = MutableStateFlow(false)
-
-    /** Whether what's stored has been read: a start with a locked keychain hasn't, which isn't being signed out. */
-    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+    /** No sign-in, once what's stored was read: a start with a locked keychain hasn't read it, which isn't signed out. */
+    val needsSetUp: StateFlow<Boolean> = _needsSetUp.asStateFlow()
 
     // Set by the sign-in's keeper, which alone changes what's stored.
     internal var dropStored: (suspend (refusedToken: String) -> Unit)? = null
@@ -92,11 +74,8 @@ class AppSession(val app: HomebaseApp) {
 
     suspend fun show(signIns: AppSignIns?) {
         val signIn = signIns?.apps?.get(app.slug.lowercase())
-        val notInstalled = signIns?.notInstalled?.contains(app.slug.lowercase()) == true
-        // signedIn turns false before the credentials go, and true only once they're there. Not installed changes on
-        // the side where the token is still there, so no one sees "signed out but installed" in between.
+        // signedIn turns false before the credentials go, and true only once they're there.
         if (signIn == null) {
-            _notInstalled.value = notInstalled
             appKey = null
             credentials.removeAllCredentials()
             _signIn.value = null
@@ -104,9 +83,8 @@ class AppSession(val app: HomebaseApp) {
             credentials.setActiveCredentials(signIn.credentials(signIns.identity))
             appKey = Base64.decode(signIn.appKey)
             _signIn.value = signIn.token
-            _notInstalled.value = notInstalled
         }
-        _loaded.value = true
+        _needsSetUp.value = signIn == null
     }
 
     /** The server refused [token]: gone until a sign-in brings a new one. False when [token] is no longer this app's. */

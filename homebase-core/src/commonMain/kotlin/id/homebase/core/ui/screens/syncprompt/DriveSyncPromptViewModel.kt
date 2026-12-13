@@ -50,9 +50,7 @@ class DriveSyncPromptViewModel(
             launch { appDrives.load() }
             val perApp = appDrives.apps.map { (app, drives) ->
                 val session = app.session
-                combine(session.loaded, session.signIn, session.notInstalled) { loaded, token, notInstalled ->
-                    (session.app to drives).takeIf { loaded && token == null && !notInstalled }
-                }
+                session.needsSetUp.map { needs -> (session.app to drives).takeIf { needs } }
             }
             val signedOut = if (perApp.isEmpty()) flowOf(emptyList()) else combine(perApp) { apps -> apps.filterNotNull() }
             combine(driveSyncManager.driveStatuses, signedOut, ::Pair).collect { (statuses, signedOutApps) ->

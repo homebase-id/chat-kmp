@@ -32,20 +32,14 @@ class AppSessionTest {
     }
 
     @Test
-    fun anAppTheServerSaysIsntInstalledIsRememberedUntilASignInBringsIt() = runTest {
-        val gone = held.after(frodo, listOf(AppAuthResult("location", error = YouAuthAppError.NOT_REGISTERED)))
-        assertEquals(setOf("location"), gone.notInstalled)
-        assertEquals(setOf("location"), gone.after(frodo, listOf(AppAuthResult("location", error = YouAuthAppError.SERVER_ERROR))).notInstalled)
-        assertEquals(emptySet(), gone.after(frodo, listOf(answer("location", "set-up-again"))).notInstalled)
-
-        assertEquals(setOf("filesync"), held.after(frodo, listOf(AppAuthResult("filesync", error = YouAuthAppError.REVOKED))).notInstalled)
-
+    fun anAppWithNoSignInNeedsSetUpOnceWhatsStoredIsRead() = runTest {
         val session = AppSession(HomebaseApp("location", Uuid.random()))
-        assertFalse(session.loaded.value, "nothing read yet isn't signed out")
-        session.show(gone)
-        assertTrue(session.loaded.value)
-        assertEquals(true, session.notInstalled.value)
+        assertFalse(session.needsSetUp.value, "nothing read yet isn't signed out")
+        session.show(held.after(frodo, listOf(AppAuthResult("location", error = YouAuthAppError.NOT_REGISTERED))))
+        assertTrue(session.needsSetUp.value)
         assertNull(session.signIn.value)
+        session.show(held)
+        assertFalse(session.needsSetUp.value)
     }
 
     @Test
