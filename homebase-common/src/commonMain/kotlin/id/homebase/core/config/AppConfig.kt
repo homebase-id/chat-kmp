@@ -533,6 +533,9 @@ val ODIN_READ_WRITE = listOf(DrivePermission.Read, DrivePermission.Write, DriveP
 val EMAIL_APP = HomebaseApp("email", Uuid.parse("4027937f-8a90-4f60-a5c3-18b850398482"), listOf(emailLabeledDrive.drive))
 
 /** Built in on the server: odin-core VaultApp. */
+// odin-core's DrivePermission.ReadWrite, which its app definitions grant: an app holds what its circle hands on.
+val ODIN_READ_WRITE = listOf(DrivePermission.Read, DrivePermission.Write, DrivePermission.React, DrivePermission.Comment)
+
 val VAULT_APP = HomebaseApp("vault", Uuid.parse("6d38d41a-99f5-4f45-a591-9862d83e1fc8"), listOf(vaultLabeledDrive.drive))
 
 /** Built in on the server: odin-core LocationApp. */
@@ -578,7 +581,7 @@ val emailAppRegistration = AppRegistrationParams(
     appId = EMAIL_APP.id.toHexString(),
     name = "Homebase - Email",
     appSlug = EMAIL_APP.slug,
-    drives = emailTargetDriveAccessRequest.map { it.copy(sharingModel = DriveSharingModel.Private) },
+    drives = emailTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE, sharingModel = DriveSharingModel.Private) },
     circles = listOf(
         AppCircleDeclaration(
             id = Uuid.parse("e210f78d-11b7-473f-9ca8-a837f7da369d"),
@@ -586,7 +589,7 @@ val emailAppRegistration = AppRegistrationParams(
             name = "Email",
             description = "Members can use your email drive",
             emoji = "✉️",
-            drives = emailTargetDriveAccessRequest.map { it.copy(grantOnly = true) },
+            drives = emailTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE, grantOnly = true) },
         ),
     ),
 )
@@ -596,7 +599,7 @@ val vaultAppRegistration = AppRegistrationParams(
     appId = VAULT_APP.id.toHexString(),
     name = "Homebase - Vault",
     appSlug = VAULT_APP.slug,
-    drives = vaultTargetDriveAccessRequest.map { it.copy(sharingModel = DriveSharingModel.Private) },
+    drives = vaultTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE, sharingModel = DriveSharingModel.Private) },
     circles = listOf(
         AppCircleDeclaration(
             id = Uuid.parse("d6529de8-b0e9-4da5-a1f6-76f272da8346"),
@@ -604,7 +607,7 @@ val vaultAppRegistration = AppRegistrationParams(
             name = "Vault",
             description = "Members can use your vault",
             emoji = "🔒",
-            drives = vaultTargetDriveAccessRequest.map { it.copy(grantOnly = true) },
+            drives = vaultTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE, grantOnly = true) },
         ),
     ),
     permissions = listOf(AppPermissionType.ReadConnections, AppPermissionType.SendPushNotifications),
@@ -615,7 +618,9 @@ val locationAppRegistration = AppRegistrationParams(
     appId = LOCATION_APP.id.toHexString(),
     name = "Homebase - Location",
     appSlug = LOCATION_APP.slug,
-    drives = locationTargetDriveAccessRequest.map { it.copy(attributes = mapOf("temporalReadMaxAgeSeconds" to 7.days.inWholeSeconds.toString())) },
+    drives = locationTargetDriveAccessRequest.map {
+        it.copy(permissions = ODIN_READ_WRITE, attributes = mapOf("temporalReadMaxAgeSeconds" to 7.days.inWholeSeconds.toString()))
+    },
     circles = listOf(
         AppCircleDeclaration(
             id = Uuid.parseHex(EMERGENCY_LOCATION_CIRCLE_ID),

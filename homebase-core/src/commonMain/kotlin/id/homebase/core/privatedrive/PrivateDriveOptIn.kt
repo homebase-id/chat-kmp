@@ -204,11 +204,11 @@ internal suspend fun setUpEnded(
     signedIn: () -> Boolean,
     start: suspend () -> Boolean,
 ): SetUpOutcome = coroutineScope {
-    // Subscribed before the sign-in opens.
+    // The bus replays its last event, from before this Set up.
     val cancels = events.drop(events.replayCache.size)
     val ended = async(start = CoroutineStart.UNDISPATCHED) {
         merge(
-            // A newer sign-in again that replaced this one carries on in its place: nothing failed here.
+            // Replaced by a newer sign-in again, or ended by a sign-out: nothing failed here.
             results.filter { it.signInId == signInId }.map {
                 when {
                     it.signedIn -> SetUpOutcome.SignedIn
@@ -235,5 +235,5 @@ internal fun makePrivateUrl(domain: String, drive: PrivateDrive, returnUrl: Stri
 
 internal const val SET_UP_REQUESTER = "app-setup"
 
-// Each Set up's cancel names its own sign-in, so it ends only that one.
-internal fun setUpRequester(signInId: String) = "$SET_UP_REQUESTER:$signInId"
+// Each Set up's cancel names its own sign-in, so it ends only that one; short, as it rides in every app's install URL.
+internal fun setUpRequester(signInId: String) = "$SET_UP_REQUESTER:${signInId.take(8)}"
