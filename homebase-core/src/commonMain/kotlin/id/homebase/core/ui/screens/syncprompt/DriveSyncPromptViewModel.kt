@@ -31,8 +31,8 @@ data class DriveSyncPromptUiState(
     val appsToSetUp: List<MiniApp> = emptyList(),
 )
 
-@OptIn(ExperimentalCoroutinesApi::class)
 /** One prompt, whichever of the own drives failed, or whichever app with a drive turned on has no sign-in. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class DriveSyncPromptViewModel(
     private val driveSyncManager: DriveSyncManager,
     optIn: PrivateDriveOptIn,
@@ -64,7 +64,7 @@ class DriveSyncPromptViewModel(
         }
     }
 
-    // An app uninstalled shows its Set up on its own screen only (Michael, 2026-12-13); unknown counts as installed.
+    // An uninstalled app's Set up is on its own screen only; unknown counts as installed, so an app off isn't missed.
     private suspend fun isInstalled(app: MiniApp): Boolean = try {
         chatQuery.isAppRegistered(app.app.slug)
     } catch (e: CancellationException) {
