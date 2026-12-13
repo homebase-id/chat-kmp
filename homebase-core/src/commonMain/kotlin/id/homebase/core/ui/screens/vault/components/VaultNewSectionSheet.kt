@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -54,28 +56,31 @@ fun VaultNewSectionSheet(
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 16.dp),
         ) {
-            Text(
-                text = stringResource(MR.string.vault_new_section_title),
-                style = MaterialTheme.typography.titleLarge,
-            )
+            // The body scrolls and Add stays below it: a landscape phone's dialog over the keyboard is short.
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                Text(
+                    text = stringResource(MR.string.vault_new_section_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
 
-            Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                label = { Text(stringResource(MR.string.vault_new_section_field_label)) },
-                singleLine = true,
-                isError = isDuplicate,
-                supportingText = if (isDuplicate) {
-                    { Text(stringResource(MR.string.vault_new_section_name_exists)) }
-                } else {
-                    null
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focusRequester),
-            )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text(stringResource(MR.string.vault_new_section_field_label)) },
+                    singleLine = true,
+                    isError = isDuplicate,
+                    supportingText = if (isDuplicate) {
+                        { Text(stringResource(MR.string.vault_new_section_name_exists)) }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                )
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 
