@@ -4,13 +4,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
+import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.resources.MR
 import id.homebase.resources.vault_new_section_add
 import id.homebase.resources.vault_new_section_field_label
@@ -29,10 +28,8 @@ import id.homebase.resources.vault_new_section_name_exists
 import id.homebase.resources.vault_new_section_title
 import org.jetbrains.compose.resources.stringResource
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VaultNewSectionSheet(
-    sheetState: SheetState,
     existingSectionNames: Set<String>,
     suggestedName: String? = null,
     onAdd: (String) -> Unit,
@@ -45,13 +42,11 @@ fun VaultNewSectionSheet(
         existingSectionNames.any { it.equals(text.trim(), ignoreCase = true) }
     val isAddEnabled = text.isNotBlank() && !isDuplicate
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-    ) {
+    AdaptiveSheet(onDismiss = onDismiss, expandFully = true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 16.dp),
         ) {
@@ -81,7 +76,7 @@ fun VaultNewSectionSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             Button(
-                onClick = { onAdd(text.trim()) },
+                onClick = { text.trim().let { title -> dismiss { onAdd(title) } } },
                 enabled = isAddEnabled,
                 modifier = Modifier
                     .fillMaxWidth()

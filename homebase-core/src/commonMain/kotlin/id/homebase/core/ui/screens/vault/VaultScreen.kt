@@ -573,9 +573,7 @@ fun VaultScreen(
 
     // New Section bottom sheet
     if (showNewSectionSheet) {
-        val sheetState = rememberBottomSheetState(SheetValue.Hidden)
         VaultNewSectionSheet(
-            sheetState = sheetState,
             existingSectionNames = uiState.sections.map { it.title }.toSet(),
             onAdd = { title ->
                 viewModel.onAction(VaultUiAction.AddSection(title))
