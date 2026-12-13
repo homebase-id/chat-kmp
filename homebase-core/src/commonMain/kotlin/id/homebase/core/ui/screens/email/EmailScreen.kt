@@ -80,6 +80,7 @@ fun EmailScreen(
 ) {
     val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
     val setUpFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
+    val signedIn by viewModel.setUp.signedIn.collectAsStateWithLifecycle()
     // With no sign-in there is nothing to check: the Set up asks for it all.
     if (!needsSetUp) ExtendPermissionDialog(viewModel = viewModel.emailExtendPermissionViewModel)
 
@@ -137,6 +138,7 @@ fun EmailScreen(
                     uiState.driveActivated == false -> EmailBody.Onboarding
                     // Only the Set up prompt above: every mail call past the status needs Email's own sign-in.
                     needsSetUp -> EmailBody.NeedsSetUp
+                    !signedIn -> EmailBody.Busy
                     setupStep == EmailSetupStep.Complete -> EmailBody.Home
                     else -> EmailBody.Setup
                 }
