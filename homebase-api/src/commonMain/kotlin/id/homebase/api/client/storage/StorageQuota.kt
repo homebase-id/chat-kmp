@@ -1,6 +1,8 @@
 package id.homebase.api.client.storage
 
 import co.touchlab.kermit.Logger
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,7 +22,11 @@ class StorageQuota(private val provider: StorageUsageProvider) {
     private val _state = MutableStateFlow(StorageQuotaState())
     val state: StateFlow<StorageQuotaState> = _state.asStateFlow()
 
-    fun reset() {
+    private val lock = SynchronizedObject()
+    private var generation = 0L
+
+    fun reset() = synchronized(lock) {
+        generation++
         _state.value = StorageQuotaState()
     }
 
@@ -29,10 +35,15 @@ class StorageQuota(private val provider: StorageUsageProvider) {
     }
 
     suspend fun refresh(): StorageUsage? {
+        val started = synchronized(lock) { generation }
         val usage = runCatching { provider.getUsage() }
             .onFailure { Logger.w(tag = TAG) { "storage usage unavailable: ${it.message}" } }
             .getOrElse { return _state.value.usage }
-        _state.value = StorageQuotaState(usage = usage, isFull = usage?.isOverQuota == true)
+        synchronized(lock) {
+            // Asked for the identity that signed out since: its plan must not land on the next one.
+            if (generation != started) return null
+            _state.value = StorageQuotaState(usage = usage, isFull = usage?.isOverQuota == true)
+        }
         return usage
     }
 
