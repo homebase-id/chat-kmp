@@ -127,11 +127,12 @@ class AppViewModel(
         authConnectionCoordinator.setForeground(false)
     }
 
-    /** Visible, focused or not: a dialog, Control Center or Face ID over the app doesn't stop backup; hiding it does. */
+    /** Called when the app enters STARTED, focused or not: a dialog, Control Center or Face ID doesn't stop backup. */
     fun onVisible() {
         photoBackup.onAppForeground(runAfter = 10.seconds)
     }
 
+    /** Called when the app leaves STARTED. */
     fun onHidden() {
         photoBackup.onAppBackground()
     }
