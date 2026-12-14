@@ -15,6 +15,8 @@ import kotlinx.serialization.Serializable
 class FollowProvider(
     httpClient: HttpClient,
     credentialsManager: CredentialsManager,
+    // An app's sign-in that a start with a locked keychain couldn't read is read again here.
+    private val loadSignIn: suspend () -> Unit = {},
 ) : OdinApiProviderBase(httpClient, credentialsManager) {
 
     companion object {
@@ -22,9 +24,11 @@ class FollowProvider(
         private const val BASE = "/followers"
     }
 
+    private suspend fun creds() = loadSignIn().let { requireCreds() }
+
     /** The server treats "already followed" as success. [FollowRequest.synchronizeFeedHistoryNow] backfills their posts. */
     suspend fun follow(request: FollowRequest) {
-        val creds = requireCreds()
+        val creds = creds()
         val response = encryptedPostJson(
             url = apiUrl(creds.domain, "$BASE/follow"),
             token = creds.accessToken,
@@ -37,7 +41,7 @@ class FollowProvider(
     }
 
     suspend fun unfollow(odinId: OdinId) {
-        val creds = requireCreds()
+        val creds = creds()
         val response = encryptedPostJson(
             url = apiUrl(creds.domain, "$BASE/unfollow"),
             token = creds.accessToken,
@@ -48,7 +52,7 @@ class FollowProvider(
     }
 
     suspend fun fetchFollowing(cursor: String? = null, count: Int? = null): CursoredResult<List<String>> {
-        val creds = requireCreds()
+        val creds = creds()
         val queryString = buildQuery(cursor, count)
         val response = encryptedGet(
             url = apiUrl(creds.domain, "$BASE/identities-i-follow"),
@@ -61,7 +65,7 @@ class FollowProvider(
     }
 
     suspend fun fetchFollowers(cursor: String? = null, count: Int? = null): CursoredResult<List<String>> {
-        val creds = requireCreds()
+        val creds = creds()
         val queryString = buildQuery(cursor, count)
         val response = encryptedGet(
             url = apiUrl(creds.domain, "$BASE/following-me"),
@@ -88,7 +92,7 @@ class FollowProvider(
     // Both answer the follow definition, or 204 with no body when there is none. A 404 is a server without the
     // v2 follower routes, so it throws rather than reading as "no".
     private suspend fun fetchFollow(path: String, odinId: OdinId): FollowDefinition? {
-        val creds = requireCreds()
+        val creds = creds()
         val response = encryptedGet(
             url = apiUrl(creds.domain, path),
             token = creds.accessToken,
@@ -105,7 +109,7 @@ class FollowProvider(
      * follows (odin-core #1626). [refresh] skips the server's hour-long cache.
      */
     suspend fun fetchSuggestions(count: Int = 50, refresh: Boolean = false): FollowerSuggestions {
-        val creds = requireCreds()
+        val creds = creds()
         val response = encryptedGet(
             url = apiUrl(creds.domain, "$BASE/suggestions"),
             token = creds.accessToken,
@@ -117,7 +121,7 @@ class FollowProvider(
     }
 
     suspend fun syncFeedHistory(odinId: OdinId) {
-        val creds = requireCreds()
+        val creds = creds()
         val response = encryptedPostJson(
             url = apiUrl(creds.domain, "$BASE/sync-feed-history"),
             token = creds.accessToken,
