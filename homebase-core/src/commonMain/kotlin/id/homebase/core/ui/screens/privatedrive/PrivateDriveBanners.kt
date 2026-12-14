@@ -32,6 +32,10 @@ import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.resources.MR
 import id.homebase.resources.app_set_up_button
 import id.homebase.resources.drive_sync_app_off_body
+import id.homebase.resources.drive_sync_apps_key_body
+import id.homebase.resources.drive_sync_app_key_body
+import id.homebase.resources.drive_sync_apps_key_title
+import id.homebase.resources.drive_sync_app_key_title
 import id.homebase.resources.drive_sync_apps_off_body
 import id.homebase.resources.drive_sync_app_off_title
 import id.homebase.resources.drive_sync_apps_off_title
@@ -153,6 +157,19 @@ fun AppSetUpPrompt(apps: List<MiniApp>, failed: Boolean, signIn: SignInAgainLaun
         onSignInAgain = onSetUp,
         modifier = modifier,
         button = MR.string.app_set_up_button,
+    )
+
+/** [apps]' sign-ins lack their private drives' keys: Chat's sign-in again brings every app's. */
+@Composable
+fun AppKeyPrompt(apps: List<MiniApp>, failed: Boolean, signIn: SignInAgainLauncher, onSignInAgain: () -> Unit, modifier: Modifier = Modifier) =
+    SignInAgainPrompt(
+        title = apps.singleOrNull()?.let { stringResource(MR.string.drive_sync_app_key_title, stringResource(it.label)) }
+            ?: stringResource(MR.string.drive_sync_apps_key_title, apps.size),
+        body = stringResource(if (apps.size == 1) MR.string.drive_sync_app_key_body else MR.string.drive_sync_apps_key_body),
+        failed = failed,
+        signIn = signIn,
+        onSignInAgain = onSignInAgain,
+        modifier = modifier,
     )
 
 /** A mini-app screen's launcher, opening the sign-ins its [setUp] asks for. */
