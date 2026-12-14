@@ -101,9 +101,19 @@ class BackupStatusContentTest {
 
     @Test
     fun nothingCountedYetSaysSoInsteadOfZeros() = runComposeUiTest {
-        content(BackupStatus(pauseReason = BackupPauseReason.WaitingForWifi))
+        content(BackupStatus(pauseReason = BackupPauseReason.WaitingForWifi, countsRead = true))
         waitUntilExactlyOneExists(hasText("Your photos will be counted when backup starts."))
         onNodeWithText("Backed up").assertDoesNotExist()
+        onNodeWithText("Left to back up").assertDoesNotExist()
+    }
+
+    @Test
+    fun beforeTheCountsAreReadOrWhileTheFirstRunListsThereIsNoNote() = runComposeUiTest {
+        var status by mutableStateOf(BackupStatus())
+        setContent { MaterialTheme { BackupStatusContent(status, backupEnabled = true, onRetry = {}) } }
+        onNodeWithText("Your photos will be counted when backup starts.").assertDoesNotExist()
+        status = BackupStatus(countsRead = true, isRunning = true)
+        onNodeWithText("Your photos will be counted when backup starts.").assertDoesNotExist()
     }
 
     @Test

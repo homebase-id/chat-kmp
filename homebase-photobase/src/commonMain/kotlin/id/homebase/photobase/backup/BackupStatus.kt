@@ -41,6 +41,8 @@ data class BackupStatus(
     /** The run going was started by the user, so asking again would only restart it. */
     val userRunGoing: Boolean = false,
     val pauseReason: BackupPauseReason? = null,
+    /** False until the counts are first read from the ledger: until then they are no counts at all. */
+    val countsRead: Boolean = false,
     val lastSuccessMs: Long? = null,
     /** Not yet backed up, including [queuedCount]. */
     val pendingCount: Long = 0,
@@ -83,9 +85,9 @@ data class BackupStatus(
         get() = pendingCount == 0L && uploadingCount == 0L && failedCount == 0L &&
             (backedUpCount > 0 || lastSuccessMs != null)
 
-    /** No library check has found anything yet, so zeros here would be no count at all. */
+    /** No library check has found anything yet, and none is under way, so zeros here would be no count at all. */
     val nothingCountedYet: Boolean
-        get() = totalCount == 0L && failedCount == 0L && lastSuccessMs == null
+        get() = countsRead && !isRunning && totalCount == 0L && failedCount == 0L && lastSuccessMs == null
 }
 
 enum class BackupIndicator { Working, UpToDate, Waiting, Paused, NeedsAttention }

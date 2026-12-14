@@ -175,6 +175,7 @@ class PhotoBackupRun(
                 failedCount = counts.failed,
                 failures = failures,
                 lastSuccessMs = lastSuccess,
+                countsRead = true,
                 libraryAccess = access,
                 photoLocationsWithheld = access != LibraryAccess.None && probe.photoLocationsWithheld(),
                 backgroundRefreshOff = refreshOff,
