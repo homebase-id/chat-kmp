@@ -74,6 +74,7 @@ class DriveOutboxUploader(
         val reactions: DriveFileGroupReactionProvider,
         val fileHttp: DriveFileHttpProvider,
         val operations: DriveFileOperationsProvider,
+        val peerUploads: PeerDriveUploadProvider,
         private val app: AppSession? = null,
     ) {
         // A mini-app's send that failed for want of its sign-in, refused or gone meanwhile, waits for the next one.
@@ -88,16 +89,19 @@ class DriveOutboxUploader(
         }
     }
 
-    private val own = Sender(driveUploadProvider, fileProvider, ZkKeyStore, reactionProvider, fileHttpProvider, operationsProvider)
+    private val own = Sender(driveUploadProvider, fileProvider, ZkKeyStore, reactionProvider, fileHttpProvider, operationsProvider, peerUploadProvider)
 
     // A row goes with the app it names, else its drive's own app, else this app; an app signed out holds it.
-    private suspend fun senderOf(clientId: String?, drive: Uuid): Sender {
-        val app = clientId?.let(apps::of) ?: apps.drives.appOf(drive) ?: return own
+    private suspend fun senderOf(clientId: String?, drive: Uuid?): Sender {
+        val app = clientId?.let(apps::of) ?: drive?.let(apps.drives::appOf) ?: return own
         if (!app.session.ready()) throw AppNotSignedIn(app.session.app.slug)
-        return Sender(app.uploads, app.files, app.driveKeys, app.reactions, app.fileHttp, app.operations, app.session)
+        return Sender(app.uploads, app.files, app.driveKeys, app.reactions, app.fileHttp, app.operations, app.peerUploads, app.session)
     }
 
     private suspend fun senderOf(drive: Uuid): Sender = senderOf(null, drive)
+
+    // A row sent to another identity names the drive there, or ours by the same alias: only the app it names sends it.
+    private suspend fun senderNamed(clientId: String?): Sender = senderOf(clientId, drive = null)
 
     override suspend fun upload(
         outboxRecord: Outbox,
@@ -140,11 +144,13 @@ class DriveOutboxUploader(
         val request = OutboxSerializer.decode<UploadFileRequest>(outboxRecord)
         request.validateForUpload()
         val gate = WholePercentProgressGate()
-        val result = peerUploadProvider.uploadFileOverPeer(request, onProgress = { sent, total ->
-            gate.admit(percentOf(sent, total))?.let { pct ->
-                eventBus.emit(BackendEvent.OutboxEvent.ItemProgress(outboxRecord.driveId, outboxRecord.uniqueId, pct, sent))
-            }
-        })
+        val result = senderNamed(request.app).send {
+            peerUploads.uploadFileOverPeer(request, onProgress = { sent, total ->
+                gate.admit(percentOf(sent, total))?.let { pct ->
+                    eventBus.emit(BackendEvent.OutboxEvent.ItemProgress(outboxRecord.driveId, outboxRecord.uniqueId, pct, sent))
+                }
+            })
+        }
         Logger.i(
             "$TAG uploadNewFileOverPeer: success uniqueId=${request.metadata.appData.uniqueId} " +
                 "remoteGtid=${result?.remoteGlobalTransitIdFileIdentifier?.globalTransitId} " +
@@ -682,11 +688,13 @@ class DriveOutboxUploader(
     private suspend fun setPeerReactions(row: Uuid, peer: PeerReactionTarget, request: SetReactionsOutboxRequest) {
         try {
             val self = credentialsManager.requireActiveCredentials().domain
-            // By emoji, not raw JSON: another client may have written the same reaction in another JSON shape.
-            val held = reactionProvider.listPeerReactionsByIdentity(peer, self).groupBy(::reactionEmoji)
-            request.remove.flatMap { held[reactionEmoji(it)].orEmpty() }
-                .forEach { reactionProvider.deletePeerReaction(peer, it) }
-            request.add.filter { reactionEmoji(it) !in held }.forEach { reactionProvider.addPeerReaction(peer, it) }
+            senderNamed(request.app).send {
+                // By emoji, not raw JSON: another client may have written the same reaction in another JSON shape.
+                val held = reactions.listPeerReactionsByIdentity(peer, self).groupBy(::reactionEmoji)
+                request.remove.flatMap { held[reactionEmoji(it)].orEmpty() }
+                    .forEach { reactions.deletePeerReaction(peer, it) }
+                request.add.filter { reactionEmoji(it) !in held }.forEach { reactions.addPeerReaction(peer, it) }
+            }
             Logger.i("$TAG setReactions: row=$row applied on ${peer.odinId}")
         } catch (t: Throwable) {
             Logger.e("$TAG setReactions: row=$row FAILED on ${peer.odinId}: ${t.message}")

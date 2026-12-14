@@ -230,9 +230,9 @@ class UploadServiceTest {
         assertTrue(h.writer.newFileIds.isEmpty())
     }
 
-    // Sent to another identity's server, an upload goes on this app's own token: it can't name a mini-app.
+    // Sent to another identity's server, a mini app's upload keeps its app, so it goes on that app's token.
     @Test
-    fun aMiniAppsUploadCantGoOverPeer() = runTest {
+    fun aMiniAppsUploadOverPeerNamesItsApp() = runTest {
         val h = buildHarness(backgroundScope)
         val uid = Uuid.random()
         val spec = MediaUploadSpec(
@@ -240,8 +240,7 @@ class UploadServiceTest {
             sendNow = false, overPeer = true, app = "location",
         )
 
-        assertFailsWith<IllegalArgumentException> { h.service.prepare(spec, backgroundScope) }
-        assertEquals("location", h.service.prepare(spec.copy(overPeer = false), backgroundScope).request.app)
+        assertEquals("location", h.service.prepare(spec, backgroundScope).request.app)
     }
 
     @Test

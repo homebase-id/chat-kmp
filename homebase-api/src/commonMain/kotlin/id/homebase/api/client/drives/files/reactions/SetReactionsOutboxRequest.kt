@@ -21,6 +21,8 @@ data class SetReactionsOutboxRequest(
     /** The file on another identity the state is applied to; when set, [driveId] and [fileId] are informational. */
     val peer: PeerReactionTarget? = null,
     val fileSystemType: FileSystemType? = null,
+    /** The mini app whose sign-in sends it; null for this app. A [peer] row goes only with the app it names. */
+    val app: String? = null,
 )
 
 @Serializable
