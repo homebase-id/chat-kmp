@@ -1,5 +1,6 @@
 package id.homebase.api.sync.database
 
+import id.homebase.api.client.drives.query.WaitingOnOwnPeerSend
 import id.homebase.api.client.causes
 import id.homebase.api.client.drives.isMissingDriveKey
 import id.homebase.api.youauth.AppNotSignedIn
@@ -413,6 +414,14 @@ class OutboxSync(
                     storageQuota?.reportStorageFull()
                     emitFor(outboxRecord,BackendEvent.OutboxEvent.ItemFailed(outboxRecord.driveId, outboxRecord.uniqueId))
                     emitFor(outboxRecord, BackendEvent.OutboxEvent.Failed(e.message ?: "Storage full"))
+                    continue
+                }
+
+                // Waits on our own server delivering an earlier send of the same file, however long its owner is away.
+                e.causes().firstNotNullOfOrNull { it as? WaitingOnOwnPeerSend }?.let { waiting ->
+                    val at = maxOf(waiting.nextAttempt ?: 0L, UnixTimeUtc.now().addSeconds(BASE_DELAY_SECONDS).milliseconds)
+                    Logger.i("OutboxSync: ${e.message} — uniqueId=${outboxRecord.uniqueId} checked back in uncharged")
+                    checkedInOrGone(outboxRecord, databaseManager.outbox.checkInUncharged(outboxRecord.checkOutStamp!!, at))
                     continue
                 }
 

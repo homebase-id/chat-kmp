@@ -135,13 +135,12 @@ class DriveQueryProvider(
 
     /**
      * [owner]'s copy of a file this app sent to their drive [driveId], read once none of its sends of [globalTransitId] wait
-     * in this identity's outbox: until then a copy missing or behind may still be on its way, so that throws, to be retried.
-     * Null when it's deleted there or never landed.
+     * in this identity's outbox: until then a copy missing or behind may still be on its way, so that's a
+     * [WaitingOnOwnPeerSend]. Null when it's deleted there or never landed.
      */
     suspend fun sentFileOverPeer(owner: OdinId, driveId: Uuid, globalTransitId: Uuid, fileSystemType: FileSystemType?): HomebaseFile? {
-        check(!peerSends.sendStatus(owner, driveId, globalTransitId, sentVersionTag = null).pending) {
-            "a send of $globalTransitId to $owner is still waiting"
-        }
+        val ours = peerSends.sendStatus(owner, driveId, globalTransitId, sentVersionTag = null)
+        if (ours.pending) throw WaitingOnOwnPeerSend(globalTransitId, owner, ours.nextAttempt.takeUnless { ours.sending })
         val copy = queryBatch(
             driveId = driveId,
             request = QueryBatchRequest(
@@ -427,3 +426,7 @@ suspend fun DriveQueryProvider.forEachPage(
         cursor = page.cursorState?.takeIf { more && page.hasMoreRows && it != cursor }
     } while (cursor != null)
 }
+
+/** A send of [globalTransitId] to [owner] still waits in this identity's outbox, which tries it again at [nextAttempt] (ms). */
+class WaitingOnOwnPeerSend(globalTransitId: Uuid, owner: OdinId, val nextAttempt: Long?) :
+    IllegalStateException("a send of $globalTransitId to $owner is still waiting")

@@ -1506,6 +1506,32 @@ class OutboxSyncTest {
     }
 
     @Test
+    fun waitingOnOwnPeerSend_keepsTheRowUnchargedUntilOurServersNextAttempt() = runOutboxTest { db ->
+        val nextAttempt = id.homebase.api.common.time.UnixTimeUtc.now().milliseconds + 3_600_000
+        val uploader = TestUploader().apply {
+            failureException = id.homebase.api.client.drives.query.WaitingOnOwnPeerSend(
+                Uuid.random(), id.homebase.api.common.OdinId("author.example.com"), nextAttempt,
+            )
+        }
+        val sync = OutboxSync(databaseManager = db, uploader = uploader, eventBus = EventBus(), scope = backgroundScope)
+        val (drive, uid) = db.insertRow(priority = 0)
+
+        assertTrue(sync.send(force = true))
+        // Waiting isn't a failure, so no event says it was checked back in: watch the row.
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(5_000) {
+                while (db.outbox.selectByDriveAndUnique(drive, uid)?.nextRunTime == 0L) kotlinx.coroutines.delay(10)
+            }
+        }
+        sync.clearCheckout(timeoutMs = 5_000)
+
+        val row = db.outbox.selectByDriveAndUnique(drive, uid)
+        assertNotNull(row, "a change waiting on our own earlier send must not be dropped")
+        assertEquals(0L, row.checkOutCount, "waiting on our own send must not use up the retry budget")
+        assertEquals(nextAttempt, row.nextRunTime)
+    }
+
+    @Test
     fun storageFull_keepsTheRowUnchargedUntilRetryAfter() = runOutboxTest { db ->
         val eventBus = EventBus()
         val uploader = TestUploader().apply {
