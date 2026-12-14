@@ -48,7 +48,7 @@ class FollowGraph(
     private val followProvider: FollowProvider,
     private val eventBus: EventBus,
     private val scope: CoroutineScope,
-    feed: AppSession,
+    private val feed: AppSession,
 ) {
     // The lists are read on Feed's sign-in: none yet is "set up Feed", not "follows nobody".
     val needsSetUp: StateFlow<Boolean> = feed.needsSetUp
@@ -80,8 +80,7 @@ class FollowGraph(
         val builtWith = feed.signIn.value
         scope.launch {
             feed.signIn.dropWhile { it == builtWith }.collect { signIn ->
-                // A load still under way may have read no sign-in, so it starts again too.
-                if (signIn != null && (_state.value.errorMessage != null || _state.value.isLoading)) ensureLoaded(force = true)
+                if (signIn != null) synchronized(lock) { if (_state.value.errorMessage != null) start() }
             }
         }
     }
@@ -89,6 +88,11 @@ class FollowGraph(
     /** Loads once; later calls are no-ops unless [force]. */
     fun ensureLoaded(force: Boolean = false) = synchronized(lock) {
         if (!force && (_state.value.isLoaded || loadJob?.isActive == true)) return@synchronized
+        start()
+    }
+
+    // Under [lock].
+    private fun start() {
         loadJob?.cancel()
         loadJob = scope.launch { load() }
     }
@@ -100,21 +104,37 @@ class FollowGraph(
 
     // Fanned out together, so a failure of either surfaces one error rather than half the lists
     private suspend fun load() {
+        val self = currentCoroutineContext()[Job]
         writeIfCurrent { it.copy(isLoading = true, errorMessage = null) }
-        try {
-            val (following, followers) = coroutineScope {
-                val f = async { fetchAll { followProvider.fetchFollowing(cursor = it, count = PAGE_SIZE) } }
-                val r = async { fetchAll { followProvider.fetchFollowers(cursor = it, count = PAGE_SIZE) } }
-                f.await() to r.await()
+        var signInAtRead = feed.signIn.value
+        while (true) {
+            try {
+                val (following, followers) = coroutineScope {
+                    val f = async { fetchAll { followProvider.fetchFollowing(cursor = it, count = PAGE_SIZE) } }
+                    val r = async { fetchAll { followProvider.fetchFollowers(cursor = it, count = PAGE_SIZE) } }
+                    f.await() to r.await()
+                }
+                writeIfCurrent {
+                    it.copy(following = following, followers = followers, isLoaded = true, isLoading = false, errorMessage = null)
+                }
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                // Feed signed in while this read went without: read again. Checked with the failure's write, under
+                // the lock, so a sign-in just after is seen by the collector instead.
+                val signedInSince = synchronized(lock) {
+                    val now = feed.signIn.value
+                    (now != null && now != signInAtRead).also { again ->
+                        if (!again && loadJob === self) _state.update { it.copy(isLoading = false, errorMessage = t.message ?: "") }
+                    }
+                }
+                if (!signedInSince) {
+                    Logger.e(throwable = t, tag = TAG) { "load failed: ${t.message}" }
+                    return
+                }
+                signInAtRead = feed.signIn.value
             }
-            writeIfCurrent {
-                it.copy(following = following, followers = followers, isLoaded = true, isLoading = false, errorMessage = null)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            Logger.e(throwable = t, tag = TAG) { "load failed: ${t.message}" }
-            writeIfCurrent { it.copy(isLoading = false, errorMessage = t.message ?: "") }
         }
     }
 

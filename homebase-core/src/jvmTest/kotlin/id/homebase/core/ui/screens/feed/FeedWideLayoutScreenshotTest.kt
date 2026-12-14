@@ -591,10 +591,22 @@ class FeedWideLayoutScreenshotTest {
         val followedHere = id.homebase.core.ui.screens.feed.following.FollowingUiState(
             connections = listOf("sam.demo.rocks"),
             following = listOf("sam.demo.rocks"),
+            followsKnown = true,
             followedHere = setOf("sam.demo.rocks"),
         )
         assertEquals(listOf(SuggestedPerson("sam.demo.rocks", isFollowed = true)), followedHere.suggestedPeople())
         val unfollowed = followedHere.copy(following = emptyList())
         assertEquals(listOf(SuggestedPerson("sam.demo.rocks", isFollowed = false)), unfollowed.suggestedPeople())
+    }
+
+    // Before Feed's Set up the follow list can't be read: an empty one would make every connection "not followed".
+    @Test
+    fun noConnectionIsSuggestedUntilWhoYouFollowIsKnown() {
+        val unknown = id.homebase.core.ui.screens.feed.following.FollowingUiState(connections = listOf("sam.demo.rocks"))
+        assertEquals(emptyList(), unknown.suggestedPeople())
+        assertEquals(
+            listOf(SuggestedPerson("sam.demo.rocks", isFollowed = false)),
+            unknown.copy(followsKnown = true).suggestedPeople(),
+        )
     }
 }

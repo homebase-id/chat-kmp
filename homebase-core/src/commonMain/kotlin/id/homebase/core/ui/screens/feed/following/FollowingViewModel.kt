@@ -79,6 +79,7 @@ class FollowingViewModel(
                     it.copy(
                         following = graph.following,
                         followers = graph.followers,
+                        followsKnown = graph.isLoaded,
                         isLoading = graph.isLoading,
                         errorMessage = graph.errorMessage,
                         selectedTab = if (openOnSuggested) FollowTab.Suggested else it.selectedTab,
@@ -140,6 +141,10 @@ class FollowingViewModel(
 
     // One confirmation for the lot rather than a snackbar per person
     fun followAll(odinIds: List<String>) {
+        if (setUp.needsSetUp.value) {
+            _events.tryEmit(FollowingEvent.NeedsSetUp)
+            return
+        }
         viewModelScope.launch {
             val done = odinIds.map { async { followQuietly(it) } }.awaitAll().count { it }
             if (done > 0) _events.tryEmit(FollowingEvent.FollowedMany(done))
