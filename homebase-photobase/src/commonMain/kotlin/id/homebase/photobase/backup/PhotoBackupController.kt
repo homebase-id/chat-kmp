@@ -358,6 +358,8 @@ class PhotoBackupController(
     }.await()
 
     private suspend fun adoptSharedInterval(): BackupSettings {
+        // Read on Photos' own sign-in: without one there's nothing to ask, and no anomaly to log.
+        if (run?.signedIn == false) return settingsStore.settings.value
         try {
             loadPushInterval()
         } catch (e: CancellationException) {

@@ -57,6 +57,7 @@ class PhotoBackupControllerTest {
     private val configUploads = mutableListOf<UploadFileRequest>()
     private var configSaveFailure: Exception? = null
     private var configReads = 0
+    private var photosSignedIn = true
     private var scheduleLists = 0
     private val credentials = CredentialsManager()
     private lateinit var settingsStore: BackupSettingsStore
@@ -81,6 +82,11 @@ class PhotoBackupControllerTest {
             auth = { true },
             scheduler = triggers,
             isStorageFull = { false },
+            drive = object : BackupDrive {
+                override val notReady: BackupPauseReason? = null
+                override suspend fun notReadyNow(): BackupPauseReason? = null
+                override val signedIn get() = photosSignedIn
+            },
         )
         val push = BackupPushSchedule(
             ScheduledPushNotificationProvider(
@@ -162,6 +168,15 @@ class PhotoBackupControllerTest {
 
         assertEquals(1, scheduleChecksDuring(controller, BackupTrigger.Periodic))
         assertEquals(1, scheduleChecksDuring(controller, BackupTrigger.BackgroundRefresh))
+    }
+
+    @Test
+    fun withoutPhotosSignInTheScheduleIsNotAskedFor() = runTest {
+        val controller = controller()
+        enable(controller)
+        photosSignedIn = false
+
+        assertEquals(0, scheduleChecksDuring(controller, BackupTrigger.Periodic))
     }
 
     @Test

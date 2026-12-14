@@ -7,6 +7,9 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.FailureKind
 import id.homebase.api.client.NetworkException
 import id.homebase.api.client.drives.isMissingDriveKey
+import id.homebase.api.youauth.AppNotSignedIn
+import id.homebase.api.client.isUnauthorized
+import id.homebase.api.client.causes
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.sync.database.DeviceBackupAsset
 import kotlinx.coroutines.CancellationException
@@ -82,6 +85,8 @@ class PhotoBackupRun(
     /** On sign-out and when Photobase is gone: what was learned of the drive no longer holds. */
     private val onReset: () -> Unit = {},
 ) {
+    val signedIn: Boolean get() = drive.signedIn
+
     private val mutex = Mutex()
     private val videoPrepare = Mutex()
     private val pace = MutableStateFlow(BackupPace.Full)
@@ -593,7 +598,7 @@ class PhotoBackupRun(
     }
 
     private suspend fun hash(row: DeviceBackupAsset) {
-        guarded(row) {
+        guarded(row, server = false) {
             val hashed = hasher.hash(row.deviceAssetId, BackupMediaType.ofCode(row.mediaType))
             row.contentHash?.let { previous ->
                 Logger.i(tag = TAG) { "rehashed ${row.deviceAssetId} modifiedAt=${row.modifiedAt} unchanged=${previous == hashed.contentHash}" }
@@ -636,6 +641,7 @@ class PhotoBackupRun(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (signInLost(e)) throw DriveKeyLost()
                 // Not knowing means not uploading: a failed check can't prove the photo isn't there.
                 Logger.w(tag = TAG, throwable = e) { "dedupe check failed" }
                 val reason = e.message ?: "dedupe check failed"
@@ -744,7 +750,21 @@ class PhotoBackupRun(
         if (handedOff == HandOffResult.Queued) uploader.kick()
     }
 
-    private suspend inline fun guarded(row: DeviceBackupAsset, block: () -> Unit) {
+    // Gone, swapped mid-read, or refused by the server: every photo left would fail the same way.
+    private suspend fun signInLost(e: Exception): Boolean {
+        if (!drive.signedIn || e.causes().any { it is AppNotSignedIn }) return true
+        if (!e.isUnauthorized()) return false
+        return try {
+            drive.signOutIfRefused()
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            // Couldn't ask: the photo's own failure stands.
+            false
+        }
+    }
+
+    private suspend inline fun guarded(row: DeviceBackupAsset, server: Boolean = true, block: () -> Unit) {
         try {
             block()
         } catch (e: CancellationException) {
@@ -759,7 +779,7 @@ class PhotoBackupRun(
             ledger.deferForOtherVideoWork(row)
         } catch (e: Exception) {
             // Every other photo would fail the same way: the run stops, and the photo isn't charged.
-            if (e.isMissingDriveKey()) throw DriveKeyLost()
+            if (e.isMissingDriveKey() || (server && signInLost(e))) throw DriveKeyLost()
             Logger.w(tag = TAG, throwable = e) { "asset ${row.deviceAssetId} failed in state ${row.state}" }
             val reason = e.message ?: e::class.simpleName.orEmpty()
             // The drive key is read from the server before a photo is locked: its failure says nothing about the photo.
@@ -850,7 +870,7 @@ class PhotoBackupRun(
     }
 }
 
-private class DriveKeyLost : Exception("the Photos drive key is missing")
+private class DriveKeyLost : Exception("the Photos drive key or sign-in is missing")
 
 private fun Exception.isOutage(): Boolean = FailureKind.of(this).clearsUpByItself
 

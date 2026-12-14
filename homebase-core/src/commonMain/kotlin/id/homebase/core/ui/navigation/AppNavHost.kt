@@ -330,7 +330,7 @@ import id.homebase.core.share.ShareRouter
 import id.homebase.core.share.ShareContentProcessor
 import id.homebase.core.share.isAppShare
 import org.koin.compose.koinInject
-import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainBanner
+import id.homebase.core.ui.screens.privatedrive.PhotosSetUpBanner
 import id.homebase.core.ui.ViewerPresence
 import id.homebase.core.ui.theme.NavigationIndicatorShape
 import id.homebase.core.feed.services.toEmbeddedPostJson
@@ -2616,7 +2616,7 @@ fun AppNavHost(
 
                             composable<Route.PhotoBackupStatus> {
                                 if (isAuthenticated) {
-                                    BackupStatusScreen(viewModel = koinViewModel(), onBack = { navController.popBackStack() }, banner = { PhotosSignInAgainBanner() })
+                                    BackupStatusScreen(viewModel = koinViewModel(), onBack = { navController.popBackStack() }, banner = { PhotosSetUpBanner() })
                                 }
                             }
 
