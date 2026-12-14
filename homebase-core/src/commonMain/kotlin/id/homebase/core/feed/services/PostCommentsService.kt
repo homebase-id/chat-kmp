@@ -785,7 +785,7 @@ class PostCommentsService(
             ?.mediaPayloadKey
 
     private fun commentContent(body: String, mediaPayloadKey: String?): String =
-        OdinSystemSerializer.serialize(PostCommentContent(FeedProtocol.CommentVersion, body, mediaPayloadKey))
+        OdinSystemSerializer.serialize(PostCommentContent(body = body, mediaPayloadKey = mediaPayloadKey))
 
     private fun editedContent(existing: HomebaseFile, body: String): String = commentContent(body, existing.mediaPayloadKey)
 
