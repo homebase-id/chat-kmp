@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.syncprompt
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.homebase.api.client.drives.query.DriveQueryProvider
+import id.homebase.api.sync.DriveStatus
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.SyncPrompt
 import id.homebase.api.sync.syncPrompt
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.uuid.Uuid
 
 data class DriveSyncPromptUiState(
     val prompt: SyncPrompt? = null,
@@ -67,8 +69,13 @@ class DriveSyncPromptViewModel(
                 app.session.needsSetUp.map { needs -> (miniApp to aliases).takeIf { needs } }
             }
             val signedOut = if (perApp.isEmpty()) flowOf(emptyList()) else combine(perApp) { apps -> apps.filterNotNull() }
-            combine(driveSyncManager.driveStatuses, signedOut, installed, rechecks) { statuses, apps, known, _ -> Triple(statuses, apps, known) }
-                .collect { (statuses, signedOutApps, known) ->
+            // Chat's sign-in again brings every app's sign-in with it, and so the key such an app lacks.
+            val locked = appDrives.apps.keys.map { app -> app.driveKeys.lockedDrives.map { it.isNotEmpty() } }
+            val keyMissing = if (locked.isEmpty()) flowOf(false) else combine(locked) { apps -> true in apps }
+            combine(driveSyncManager.driveStatuses, signedOut, installed, rechecks, keyMissing) { statuses, apps, known, _, keyMissing ->
+                Prompted(statuses, apps, known, keyMissing)
+            }
+                .collect { (statuses, signedOutApps, known, keyMissing) ->
                 val turnedOn = signedOutApps.filter { (_, aliases) -> aliases.any { it in statuses } }.map { (miniApp, _) -> miniApp }
                 // Kept across a reconnect that empties the statuses for a moment; dropped once the app signs in.
                 val signedOutNow = signedOutApps.mapTo(HashSet()) { (miniApp, _) -> miniApp }
@@ -86,7 +93,7 @@ class DriveSyncPromptViewModel(
                 // A reconnect empties the statuses for a moment: the apps to set up stay as they were.
                 val toSetUp = if (statuses.isEmpty()) _uiState.value.appsToSetUp.filter { it in signedOutNow } else turnedOn.filter { known[it] == true }
                 _uiState.update {
-                    val prompt = syncPrompt(statuses, it.prompt, setUp = toSetUp.isNotEmpty())
+                    val prompt = syncPrompt(statuses, it.prompt, setUp = toSetUp.isNotEmpty(), keyMissing = keyMissing)
                     // An earlier sign-in that couldn't start says nothing about a later prompt.
                     it.copy(prompt = prompt, signInFailed = it.signInFailed && prompt == it.prompt, appsToSetUp = toSetUp)
                 }
@@ -111,3 +118,10 @@ class DriveSyncPromptViewModel(
         viewModelScope.launch { driveSyncManager.syncAll() }
     }
 }
+
+private data class Prompted(
+    val statuses: Map<Uuid, DriveStatus>,
+    val signedOutApps: List<Pair<MiniApp, List<Uuid>>>,
+    val installed: Map<MiniApp, Boolean>,
+    val keyMissing: Boolean,
+)

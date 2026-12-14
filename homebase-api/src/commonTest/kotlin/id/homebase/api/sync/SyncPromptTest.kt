@@ -83,6 +83,14 @@ class SyncPromptTest {
     }
 
     @Test
+    fun anAppWhoseSignInLacksAKeyAsksToSignInAgainAfterTheOwnDrivesAndAnySetUp() {
+        assertEquals(SyncPrompt.SignInAgain, syncPrompt(statuses(DriveState.Completed()), keyMissing = true))
+        assertEquals(SyncPrompt.SetUp, syncPrompt(statuses(DriveState.Completed()), setUp = true, keyMissing = true))
+        assertEquals(SyncPrompt.FreeUpSpace, syncPrompt(statuses(failed(FailureKind.LocalDatabase)), keyMissing = true))
+        assertNull(syncPrompt(statuses(DriveState.Completed()), keyMissing = false))
+    }
+
+    @Test
     fun aSetUpDoneIsntHeldWhileTheOwnDrivesSyncAgain() {
         assertNull(syncPrompt(statuses(DriveState.Synchronizing()), previous = SyncPrompt.SetUp))
     }
