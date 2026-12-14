@@ -204,7 +204,7 @@ fun BackupStatusScreen(
 }
 
 @Composable
-internal fun ColumnScope.BackUpNowControls(canStartBackup: Boolean, onBackUpNow: () -> Unit, onOpenKeepOpen: () -> Unit) {
+internal fun BackUpNowControls(canStartBackup: Boolean, onBackUpNow: () -> Unit, onOpenKeepOpen: () -> Unit) {
     Button(
         onClick = onBackUpNow,
         enabled = canStartBackup,
