@@ -259,6 +259,37 @@ class FeedPermissionServiceTest {
     }
 
     @Test
+    fun aFailedReadAfterReconnect_keepsTheEarlierVerdict() = runTest {
+        var fail = false
+        val f = fixture(MockEngine {
+            if (fail) respondError(HttpStatusCode.ServiceUnavailable)
+            else respond(contextJson("react,comment"), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        })
+        assertEquals(CanReact.All, f.service.canReact(post(author = peer)))
+        fail = true
+        f.eventBus.emit(BackendEvent.ConnectionOnline)
+        runCurrent()
+        assertEquals(CanReact.All, f.service.canReact(post(author = peer)))
+        assertEquals(2, f.requestCount)
+    }
+
+    @Test
+    fun aConnectionChange_doesNotFallBackToTheOldContext() = runTest {
+        var fail = false
+        val f = fixture(MockEngine {
+            if (fail) respondError(HttpStatusCode.ServiceUnavailable)
+            else respond(contextJson("react,comment"), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        })
+        f.service.canReact(post(author = peer))
+        f.eventBus.emit(BackendEvent.ConnectionOnline)
+        runCurrent()
+        fail = true
+        f.eventBus.emit(BackendEvent.CircleNetworkEvent.ConnectionChanged(peer.domainName, ConnectionChangeType.Disconnected, circleId = null))
+        runCurrent()
+        assertEquals(CanReact.Denied(DenyReason.Unknown), f.service.canReact(post(author = peer)))
+    }
+
+    @Test
     fun aForgetDuringTheFetch_keepsItsAnswerOutOfTheCache() = runTest {
         lateinit var f: Fixture
         var resetOnce = true

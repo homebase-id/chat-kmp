@@ -35,7 +35,12 @@ class FeedPermissionService(
     }
 
     // generation is bumped by every forget, so a fetch begun before one doesn't cache what it made stale.
-    private data class Cache(val generation: Int = 0, val contexts: Map<OdinId, SecurityContext> = emptyMap())
+    // stale holds contexts that may be out of date, read again on next use but kept for when that read fails.
+    private data class Cache(
+        val generation: Int = 0,
+        val contexts: Map<OdinId, SecurityContext> = emptyMap(),
+        val stale: Map<OdinId, SecurityContext> = emptyMap(),
+    )
 
     private val cache = MutableStateFlow(Cache())
     // Serialises misses so a screenful of posts can't stampede the endpoint.
@@ -54,7 +59,8 @@ class FeedPermissionService(
                     is CircleNetworkEvent.IntroductionAccepted -> forget(event.recipient)
                     is CircleNetworkEvent.ConnectionChanged -> runCatching { OdinId(event.identity) }.getOrNull()?.let(::forget)
                     // Events missed while the socket was down aren't replayed.
-                    is BackendEvent.ConnectionOnline -> reset()
+                    is BackendEvent.ConnectionOnline ->
+                        cache.update { Cache(it.generation + 1, stale = it.stale + it.contexts) }
                     else -> Unit
                 }
             }
@@ -94,7 +100,7 @@ class FeedPermissionService(
     }
 
     private fun forget(identity: OdinId) {
-        cache.update { it.copy(generation = it.generation + 1, contexts = it.contexts - identity) }
+        cache.update { Cache(it.generation + 1, it.contexts - identity, it.stale - identity) }
     }
 
     private suspend fun contextFor(identity: OdinId, self: OdinId): SecurityContext? {
@@ -108,9 +114,11 @@ class FeedPermissionService(
             else securityContextProvider.getPeerSecurityContext(identity))
                 ?.also { fetched ->
                     cache.update {
-                        if (it.generation == before.generation) it.copy(contexts = it.contexts + (identity to fetched)) else it
+                        if (it.generation != before.generation) it
+                        else Cache(it.generation, it.contexts + (identity to fetched), it.stale - identity)
                     }
                 }
+                ?: cache.value.stale[identity]
         }
     }
 }
