@@ -411,22 +411,8 @@ class PostCommentsServiceTest {
         seedFollowedPost(gtid, OdinId("author.example.com"))
         val parentId = Uuid.random()
         seedComment(parentId, groupId = gtid, body = "ours")
-        val identityId = env.credentialsManager.requireActiveCredentials().getIdentityId()
         val parentGtid = Uuid.random()
-        val parent = env.databaseManager.driveMainIndex.selectHomebaseFileByUnique(identityId, channelDrive, parentId)!!
-        MainIndexMetaHelpers.HomebaseFileProcessor(env.databaseManager).baseUpsertEntryZapZap(
-            identityId = identityId,
-            driveId = channelDrive,
-            fileHeaders = listOf(
-                parent.copy(
-                    fileMetadata = parent.fileMetadata.copy(
-                        globalTransitId = parentGtid,
-                        updated = parent.fileMetadata.updated.addMilliseconds(1),
-                    ),
-                ),
-            ),
-            cursor = null,
-        )
+        stampGlobalTransitId(parentId, parentGtid)
         advanceUntilIdle()
 
         val replyId = Uuid.random()
@@ -541,21 +527,7 @@ class PostCommentsServiceTest {
         service.postComment(postId = postGtid, body = "mine", commentUniqueId = commentId)
         advanceUntilIdle()
         env.databaseManager.outbox.removeIdle(channelDrive, commentId)
-        val identityId = env.credentialsManager.requireActiveCredentials().getIdentityId()
-        val placeholder = env.databaseManager.driveMainIndex.selectHomebaseFileByUnique(identityId, channelDrive, commentId)!!
-        MainIndexMetaHelpers.HomebaseFileProcessor(env.databaseManager).baseUpsertEntryZapZap(
-            identityId = identityId,
-            driveId = channelDrive,
-            fileHeaders = listOf(
-                placeholder.copy(
-                    fileMetadata = placeholder.fileMetadata.copy(
-                        globalTransitId = commentGtid,
-                        updated = placeholder.fileMetadata.updated.addMilliseconds(1),
-                    ),
-                ),
-            ),
-            cursor = null,
-        )
+        stampGlobalTransitId(commentId, commentGtid)
         val followed = ownPost(postGtid).copy(
             driveId = feedDrive, senderOdinId = author, originalAuthor = author, globalTransitId = postGtid,
         )
@@ -859,23 +831,9 @@ class PostCommentsServiceTest {
         val parentId = Uuid.random()
         val replyId = Uuid.random()
         seedComment(replyId, groupId = parentId, body = "mine")
-        val identityId = env.credentialsManager.requireActiveCredentials().getIdentityId()
         val versionTag = Uuid.random()
         val replyGtid = Uuid.random()
-        val local = env.databaseManager.driveMainIndex.selectHomebaseFileByUnique(identityId, channelDrive, replyId)!!
-        MainIndexMetaHelpers.HomebaseFileProcessor(env.databaseManager).baseUpsertEntryZapZap(
-            identityId = identityId,
-            driveId = channelDrive,
-            fileHeaders = listOf(
-                local.copy(
-                    fileMetadata = local.fileMetadata.copy(
-                        globalTransitId = replyGtid,
-                        updated = local.fileMetadata.updated.addMilliseconds(1),
-                    ),
-                ),
-            ),
-            cursor = null,
-        )
+        stampGlobalTransitId(replyId, replyGtid)
         advanceUntilIdle()
         val parentGtid = Uuid.random()
         val host = peerCommentHost(
@@ -908,6 +866,19 @@ class PostCommentsServiceTest {
         )
         assertEquals(author, delete.owner)
         assertEquals(replyGtid, delete.file.globalTransitId)
+    }
+
+    // What the send gives our local row once it's there.
+    private suspend fun stampGlobalTransitId(commentId: Uuid, globalTransitId: Uuid) {
+        val identityId = env.credentialsManager.requireActiveCredentials().getIdentityId()
+        val local = env.databaseManager.driveMainIndex.selectHomebaseFileByUnique(identityId, channelDrive, commentId)!!
+        val stamped = local.fileMetadata.copy(globalTransitId = globalTransitId, updated = local.fileMetadata.updated.addMilliseconds(1))
+        MainIndexMetaHelpers.HomebaseFileProcessor(env.databaseManager).baseUpsertEntryZapZap(
+            identityId = identityId,
+            driveId = channelDrive,
+            fileHeaders = listOf(local.copy(fileMetadata = stamped)),
+            cursor = null,
+        )
     }
 
     private suspend fun drainOutbox(): List<Outbox> =

@@ -121,7 +121,6 @@ data class UpdateFileByUniqueIdRequest(
 )
 
 
-/** A change to the file with [globalTransitId] on [owner]'s [remoteDriveId], sent through this identity's server; [driveId] and [uniqueId] key its outbox row. */
 @Serializable
 data class UpdateFileOverPeerRequest(
     val driveId: Uuid,
@@ -129,7 +128,6 @@ data class UpdateFileOverPeerRequest(
     val owner: OdinId,
     val remoteDriveId: Uuid,
     val globalTransitId: Uuid,
-    /** The file's own key under a new IV; null for a file kept unencrypted. */
     val keyHeader: KeyHeader?,
     val metadata: UploadFileMetadata,
     val fileSystemType: FileSystemType? = null,

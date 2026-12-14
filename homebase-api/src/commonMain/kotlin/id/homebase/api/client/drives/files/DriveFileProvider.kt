@@ -554,27 +554,21 @@ public class DriveFileProvider(
 
     }
 
-    /**
-     * Asks [owner]'s server, through this identity's, to delete [file], which this identity sent there. The answer says
-     * only that it was queued; naming [expectedVersionTag] brings how it went as a peer send result.
-     */
-    suspend fun deleteFileOverPeer(
-        owner: OdinId,
-        file: GlobalTransitIdFileIdentifier,
-        expectedVersionTag: Uuid?,
-        fileSystemType: FileSystemType? = null,
-    ) {
+    /** The answer says only that it was queued; naming the expected version brings how it went as a peer send result. */
+    suspend fun deleteFileOverPeer(request: DeleteFileOverPeerRequest) {
         val creds = requireCreds()
-        val request = PeerDeleteFileRequest(fileSystemType ?: FileSystemType.Standard, file, listOf(owner), expectedVersionTag)
+        val body = PeerDeleteFileRequest(
+            request.fileSystemType ?: FileSystemType.Standard, request.file, listOf(request.owner), request.expectedVersionTag,
+        )
         val response = encryptedPostJson(
-            url = apiUrl(creds.domain, "/peer/$owner/drives/${file.targetDrive.alias}/files/senddeleterequest"),
+            url = apiUrl(creds.domain, "/peer/${request.owner}/drives/${request.file.targetDrive.alias}/files/senddeleterequest"),
             token = creds.accessToken,
-            jsonBody = OdinSystemSerializer.serialize(request),
+            jsonBody = OdinSystemSerializer.serialize(body),
             secret = creds.secret,
         )
         throwForFailure(response)
-        val status = deserialize<Map<String, String>>(response.body)
-        check(status.values.all { it.equals("Enqueued", ignoreCase = true) }) { "delete over peer not queued: $status" }
+        val status = deserialize<Map<String, DeleteLinkedFileStatus>>(response.body)
+        check(status.values.all { it == DeleteLinkedFileStatus.Enqueued }) { "delete over peer not queued: $status" }
     }
 
     /** Deletes files from the drive by group IDs. */
@@ -689,8 +683,8 @@ enum class DeleteLinkedFileStatus(val value: String) {
     @SerialName("enqueued")
     Enqueued("enqueued"),
 
-    @SerialName("enqueuedFailed")
-    EnqueuedFailed("enqueuedFailed"),
+    @SerialName("enqueueFailed")
+    EnqueueFailed("enqueueFailed"),
 }
 
 @Serializable
@@ -766,7 +760,6 @@ private data class PeerDeleteFileRequest(
     val expectedVersionTag: Uuid?,
 )
 
-/** A [DriveFileProvider.deleteFileOverPeer] waiting in the outbox; [driveId] and [uniqueId] key its row. */
 @Serializable
 data class DeleteFileOverPeerRequest(
     val driveId: Uuid,

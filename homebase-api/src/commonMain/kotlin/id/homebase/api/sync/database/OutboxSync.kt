@@ -610,7 +610,6 @@ class OutboxSync(
         sendNow = true,
     )
 
-    /** As the [UpdateFileOverPeerRequest] one. */
     public suspend fun replaceEnqueue(request: DeleteFileOverPeerRequest): EnqueueResult = kickIfEnqueued(
         replaceEnqueue(
             driveId = request.driveId,

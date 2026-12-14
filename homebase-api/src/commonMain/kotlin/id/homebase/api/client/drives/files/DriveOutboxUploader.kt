@@ -478,7 +478,7 @@ class DriveOutboxUploader(
 
     private suspend fun deleteFileOverPeer(outboxRecord: Outbox) {
         val request = OutboxSerializer.decode<DeleteFileOverPeerRequest>(outboxRecord)
-        own.send { files.deleteFileOverPeer(request.owner, request.file, request.expectedVersionTag, request.fileSystemType) }
+        own.send { files.deleteFileOverPeer(request) }
         Logger.i("$TAG deleteFileOverPeer: queued uniqueId=${request.uniqueId} on ${request.owner}")
     }
 
