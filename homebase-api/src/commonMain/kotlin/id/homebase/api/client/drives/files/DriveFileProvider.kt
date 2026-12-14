@@ -776,4 +776,6 @@ data class DeleteFileOverPeerRequest(
     val owner: OdinId,
     val file: GlobalTransitIdFileIdentifier,
     val fileSystemType: FileSystemType? = null,
+    /** As [id.homebase.api.client.drives.upload.UploadFileRequest.app]. */
+    val app: String? = null,
 )

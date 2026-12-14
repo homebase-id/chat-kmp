@@ -13,6 +13,8 @@ import id.homebase.api.client.drives.upload.UpdateManifest
 import id.homebase.api.client.drives.upload.UpdateLocale
 import id.homebase.api.client.drives.upload.FileUpdateInstructionSet
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
+import id.homebase.api.client.drives.upload.UpdateFileOverPeerRequest
+import id.homebase.api.client.drives.GlobalTransitIdFileIdentifier
 import id.homebase.api.crypto.EncryptedKeyHeader
 import id.homebase.api.client.drives.ServerMetadata
 import id.homebase.api.client.drives.ServerFile
@@ -164,6 +166,19 @@ class AppOutboxRowTest {
         ),
     )
 
+    private fun peerEditRow(app: String?) = opRow(
+        DriveOutboxUploader.UpdateFileOverPeer,
+        UpdateFileOverPeerRequest(locationDrive.alias, Uuid.random(), sam, locationDrive.alias, Uuid.random(), "{}", app = app),
+    )
+
+    private fun peerDeleteRow(app: String?) = opRow(
+        DriveOutboxUploader.DeleteFileOverPeer,
+        DeleteFileOverPeerRequest(locationDrive.alias, Uuid.random(), sam, GlobalTransitIdFileIdentifier(Uuid.random(), locationDrive), app = app),
+    )
+
+    private fun peerRows(app: String?) =
+        listOf(row(app, locationDrive.alias, overPeerTo = sam), peerReactionRow(app), peerEditRow(app), peerDeleteRow(app))
+
     @Test
     fun anAppsRowGoesWithItsOwnTokenAndAnyOtherWithThisAppsOwn() = runTest {
         signIn()
@@ -257,9 +272,7 @@ class AppOutboxRowTest {
             opRow(DriveOutboxUploader.SetReactions, SetReactionsOutboxRequest(drive, file, add = listOf("{}"), remove = listOf("{}"), recipients = emptyList())),
             opRow(DriveOutboxUploader.DeleteFilesByGroupId, DeleteFilesByGroupIdOutboxRequest(drive, listOf(Uuid.random()))),
             opRow(DriveOutboxUploader.TagUntouchedFile, TagUntouchedFileOutboxRequest(drive, file, listOf(Uuid.random()))),
-            row(app = "location", drive = drive, overPeerTo = sam),
-            peerReactionRow(app = "location"),
-        )
+        ) + peerRows(app = "location")
     }
 
     @Test
@@ -287,7 +300,7 @@ class AppOutboxRowTest {
     fun aSendToAnotherIdentityNamingNoAppGoesOnThisAppsTokenThoughOurDriveByThatAliasIsAnApps() = runTest {
         signIn()
 
-        for (unnamed in listOf(row(app = null, drive = locationDrive.alias, overPeerTo = sam), peerReactionRow(app = null))) {
+        for (unnamed in peerRows(app = null)) {
             tokensSent.clear()
             runCatching { uploader.upload(unnamed, EventBus()) }
             assertEquals(listOf<String?>("chat-token"), tokensSent.distinct(), "type ${unnamed.uploadType}")

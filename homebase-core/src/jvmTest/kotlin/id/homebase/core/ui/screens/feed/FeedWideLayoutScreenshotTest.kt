@@ -283,6 +283,7 @@ class FeedWideLayoutScreenshotTest {
     @Composable
     private fun Thread(inDialog: Boolean = false, post: FeedPostItem = posts[1], openAtThread: Boolean = false) {
         PostDetailBody(
+            needsSetUp = false,
             inDialog = inDialog,
             openAtThread = openAtThread,
             uiState = PostDetailUiState(
