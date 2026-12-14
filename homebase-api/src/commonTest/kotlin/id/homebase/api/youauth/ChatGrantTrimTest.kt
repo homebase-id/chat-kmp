@@ -1,80 +1,35 @@
 package id.homebase.api.youauth
 
-import id.homebase.api.client.drives.TargetDrive
-import id.homebase.api.client.drives.cache.DriveFileProviderCached
-import id.homebase.api.client.profile.FakeFileOperationsProvider
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respondError
-import io.ktor.http.HttpStatusCode
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
 
 class ChatGrantTrimTest {
-    private val http = HttpClient(MockEngine { respondError(HttpStatusCode.NotImplemented) })
-    private val vault = TargetDrive(Uuid.random(), Uuid.random())
-    private val photos = TargetDrive(Uuid.random(), Uuid.random())
-    private val photosSecond = TargetDrive(Uuid.random(), Uuid.random())
+    private val vault = Uuid.random()
+    private val photos = Uuid.random()
+    private val chat = Uuid.random()
+    private val anonymous = Uuid.random()
 
-    @AfterTest
-    fun close() = http.close()
+    private fun grant(alias: Uuid, permission: List<DrivePermission> = listOf(DrivePermission.Read, DrivePermission.Write), storageKey: Boolean = true) =
+        DriveGrant(PermissionedDrive(DriveReference(alias.toString(), Uuid.random().toString()), permission), hasStorageKey = storageKey)
 
-    private fun client(slug: String, vararg drives: TargetDrive) = AppSession(HomebaseApp(slug, Uuid.random(), drives.toList())).let {
-        AppClient(it, http, FakeFileOperationsProvider(), DriveFileProviderCached(http, it.credentials, FakeFileOperationsProvider()))
-    }
-
-    private val appDrives = run {
-        val v = client("vault", vault)
-        val p = client("photos", photos, photosSecond)
-        AppDrives(listOf(vault to v, photos to p, photosSecond to p))
-    }
-
-    private val signedInAgain = MutableSharedFlow<Unit>()
-    private val dropped = mutableListOf<Set<Uuid>>()
-
-    private fun TestScope.trim(fail: Boolean = false) = ChatGrantTrim(appDrives, { ids ->
-        dropped += ids.toSet()
-        if (fail) error("refused")
-    }, signedInAgain, backgroundScope)
+    private fun read(vararg grants: DriveGrant) =
+        SecurityContext(CallerContext(securityLevel = "app"), PermissionContext(listOf(PermissionGroup(driveGrants = grants.toList()))))
 
     @Test
-    fun everyMiniAppsDriveIsDroppedAtStartAndAfterEachSignInAgain() = runTest {
-        val trim = trim()
+    fun onlyTheMiniAppsDrivesThisAppStillHoldsAreDroppedAndNothingIsSentOnceItHoldsNone() = runTest {
+        val dropped = mutableListOf<Set<Uuid>>()
+        val trim = ChatGrantTrim({ it in setOf(vault, photos, anonymous) }, { ids -> dropped += ids.toSet(); error("refused") }, backgroundScope)
+
+        trim.trim(read(grant(vault), grant(chat), grant(anonymous, listOf(DrivePermission.Read), storageKey = false)))
+        runCurrent()
+        trim.trim(read(grant(vault), grant(photos, listOf(DrivePermission.Write), storageKey = false)))
+        runCurrent()
+        trim.trim(read(grant(chat)))
         runCurrent()
 
-        trim.dropNow()
-        runCurrent()
-        signedInAgain.emit(Unit)
-        runCurrent()
-
-        val all = setOf(vault.alias, photos.alias, photosSecond.alias)
-        assertEquals(listOf(all, all), dropped)
-    }
-
-    @Test
-    fun aFailureIsTriedAgainAtTheNextSignInAgain() = runTest {
-        val trim = trim(fail = true)
-        runCurrent()
-
-        trim.dropNow()
-        runCurrent()
-        signedInAgain.emit(Unit)
-        runCurrent()
-
-        assertEquals(2, dropped.size)
-    }
-
-    @Test
-    fun withNoMiniAppsNothingIsSent() = runTest {
-        ChatGrantTrim(AppDrives(), { dropped += it.toSet() }, signedInAgain, backgroundScope).dropNow()
-        runCurrent()
-
-        assertEquals(emptyList(), dropped)
+        assertEquals(listOf(setOf(vault), setOf(vault, photos)), dropped)
     }
 }
