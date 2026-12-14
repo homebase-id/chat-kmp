@@ -1,5 +1,6 @@
 package id.homebase.core.feed
 
+import kotlin.coroutines.cancellation.CancellationException
 import id.homebase.core.ui.screens.feed.following.FollowGraphState
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.auth.ApiCredentials
@@ -50,7 +51,7 @@ class FollowGraphTest {
     }
     private val eventBus = EventBus()
 
-    private fun withGraph(body: suspend (FollowGraph) -> Unit) = runBlocking {
+    private fun withGraph(engine: MockEngine = this.engine, body: suspend (FollowGraph) -> Unit) = runBlocking {
         val credentials = CredentialsManager().apply {
             setActiveCredentials(ApiCredentials.create(OdinId("test.example.com"), "token", SecureByteArray(ByteArray(16))))
         }
@@ -72,6 +73,14 @@ class FollowGraphTest {
         delay(200)
 
         assertEquals(FollowGraphState(), graph.state.value)
+    }
+
+    @Test
+    fun aCallAbortedInsideALoadIsAFailureNotASpinner() = withGraph(MockEngine { throw CancellationException("aborted") }) { graph ->
+        graph.ensureLoaded()
+        val settled = withTimeout(5_000) { graph.state.first { !it.isLoading && it.errorMessage != null } }
+
+        assertEquals(false, settled.isLoaded)
     }
 
     @Test

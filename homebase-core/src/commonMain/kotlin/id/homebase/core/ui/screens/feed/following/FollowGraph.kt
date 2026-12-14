@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed.following
 
+import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.atomicfu.locks.synchronized
@@ -118,9 +119,9 @@ class FollowGraph(
                     it.copy(following = following, followers = followers, isLoaded = true, isLoading = false, errorMessage = null)
                 }
                 return
-            } catch (e: CancellationException) {
-                throw e
             } catch (t: Throwable) {
+                // Rethrows only this load's own cancellation; an aborted call inside it is a failure.
+                if (t is CancellationException) currentCoroutineContext().ensureActive()
                 // Feed signed in while this read went without: read again. Checked with the failure's write, under
                 // the lock, so a sign-in just after is seen by the collector instead.
                 val signedInSince = synchronized(lock) {
