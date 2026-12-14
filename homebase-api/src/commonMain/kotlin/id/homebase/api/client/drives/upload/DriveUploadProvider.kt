@@ -22,7 +22,6 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.xfstQuery
 import id.homebase.api.client.drives.HomebaseFile
-import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.drives.AccessControlList
 import id.homebase.api.client.drives.files.SecurityGroupType
 import id.homebase.api.client.drives.query.DriveQueryProvider
@@ -445,18 +444,21 @@ class DriveUploadProvider(
 
     /**
      * As [updateFileOverPeerByGlobalTransitId], reading the owner's copy first: the file's own key goes under a new IV,
-     * which the owner's server checks and locks itself. A copy that's gone is a [NotFoundException].
+     * which the owner's server checks and locks itself. A copy not there may still be on its way, so that's retried.
      */
     suspend fun updateFileOverPeer(request: UpdateFileOverPeerRequest): UpdateFileResult {
         val copy = peerQuery.fileOverPeer(request.owner, request.remoteDriveId, request.globalTransitId, request.fileSystemType)
-            ?: throw NotFoundException()
+            ?: error("${request.globalTransitId} isn't on ${request.owner}'s server yet")
         val keyHeader = if (copy.serverFileIsEncrypted) copy.keyHeader.withNewIv() else null
         val metadata = contentChangeOf(copy, request.content, request.fileSystemType)
-        return updateOverPeer(
+        val result = updateOverPeer(
             request.owner, request.remoteDriveId, request.globalTransitId,
             if (keyHeader != null) metadata.encryptContent(keyHeader) else metadata,
             emptyList(), request.fileSystemType,
         ) { secret, iv -> EncryptedKeyHeader.encryptKeyHeaderAes(keyHeader ?: KeyHeader.empty(), iv, SecureByteArray(secret)) }
+        val status = result.recipientStatus?.get(request.owner.toString())
+        check(status == TransferUploadStatus.Enqueued) { "change over peer not queued for ${request.owner}: $status" }
+        return result
     }
 
     private suspend fun updateOverPeer(

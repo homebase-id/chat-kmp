@@ -328,7 +328,7 @@ class PostDetailViewModel(
                 )
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "editComment failed: ${e.message}" }
-                _events.tryEmit(PostDetailEvent.ShowSnackbar(e.message))
+                _events.tryEmit(PostDetailEvent.ShowSnackbar(null))
             }
         }
     }
@@ -342,7 +342,7 @@ class PostDetailViewModel(
                 }
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "deleteComment failed: ${e.message}" }
-                _events.tryEmit(PostDetailEvent.ShowSnackbar(e.message))
+                _events.tryEmit(PostDetailEvent.ShowSnackbar(null))
             }
         }
     }
