@@ -99,6 +99,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -675,14 +676,10 @@ fun AppNavHost(
 
     // Lifecycle: foreground tracking, refresh, badge clear
     LaunchedEffect(lifecycleOwner) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            try {
-                viewModel.onResumed()
-                awaitCancellation()
-            } finally {
-                viewModel.onPaused()
-            }
-        }
+        lifecycleOwner.whileIn(Lifecycle.State.RESUMED, viewModel::onResumed, viewModel::onPaused)
+    }
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.whileIn(Lifecycle.State.STARTED, viewModel::onVisible, viewModel::onHidden)
     }
 
     // Keeps the Vault biometric session alive across every Vault sub-screen — owned by
@@ -3172,5 +3169,16 @@ internal fun TopLevelNavIcon(
         ) { icon() }
     } else {
         icon()
+    }
+}
+
+internal suspend fun LifecycleOwner.whileIn(state: Lifecycle.State, onEnter: () -> Unit, onLeave: () -> Unit) {
+    repeatOnLifecycle(state) {
+        try {
+            onEnter()
+            awaitCancellation()
+        } finally {
+            onLeave()
+        }
     }
 }
