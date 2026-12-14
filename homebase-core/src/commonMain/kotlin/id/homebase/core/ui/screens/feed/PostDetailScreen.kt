@@ -100,6 +100,7 @@ import id.homebase.core.widget.SnackbarAboveInput
 import id.homebase.core.widget.keepSnackbarsAbove
 import id.homebase.resources.MR
 import id.homebase.resources.feed_comment_action_failed
+import id.homebase.resources.feed_needs_set_up_to_comment
 import id.homebase.resources.feed_open_link_failed
 import id.homebase.resources.feed_post_block
 import id.homebase.resources.feed_post_report
@@ -147,6 +148,7 @@ fun PostDetailScreen(
     // Above [FeedMediaFullScreenHost]: it isn't saved, so the swap would lose it.
     val threadState = rememberCommentThreadState()
     val actionFailedMessage = stringResource(MR.string.feed_comment_action_failed)
+    val needsSetUpMessage = stringResource(MR.string.feed_needs_set_up_to_comment)
     val composerFocus = remember { ComposerFocusRequest() }
     LaunchedEffect(Unit) { ArticleOpenTrace.step("detail composed") }
 
@@ -171,6 +173,7 @@ fun PostDetailScreen(
                 }
                 // The page already reads "not found" once its post is gone.
                 PostDetailEvent.PostGone -> Unit
+                PostDetailEvent.NeedsSetUp -> scope.launch { snackbarHostState.showSnackbar(needsSetUpMessage) }
                 is PostDetailEvent.ShowSnackbar -> {
                     uriHandler.closePreparedUrl(preparedUrl); preparedUrl = null
                     scope.launch {
@@ -282,6 +285,7 @@ fun PostDetailScreen(
                 key(feedSignedIn) {
                     PostDetailBody(
                         uiState = uiState,
+                        needsSetUp = needsSetUp,
                         channels = channels,
                         listState = postListState,
                         threadState = threadState,
@@ -322,6 +326,8 @@ fun PostDetailScreen(
 @Composable
 internal fun PostDetailBody(
     uiState: PostDetailUiState,
+    // The Set up prompt shows above instead.
+    needsSetUp: Boolean,
     channels: Map<String, ChannelDefinition>,
     listState: LazyListState,
     threadState: CommentThreadState,
@@ -355,8 +361,8 @@ internal fun PostDetailBody(
     val showsArticlePage = post?.type == PostType.Article && articlePage != null
     // Permissive while the verdict resolves: showing the composer and hiding it a beat later reads worse than
     // a denied user seeing it briefly.
-    val canComment = !showsArticlePage && postAllowsComment && uiState.canReact?.allowsComment != false && !uiState.readFromAuthor
-    val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact, uiState.readFromAuthor)
+    val canComment = !needsSetUp && !showsArticlePage && postAllowsComment && uiState.canReact?.allowsComment != false && !uiState.readFromAuthor
+    val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact, uiState.readFromAuthor, needsSetUp)
     val displayNameFor: (OdinId?) -> String = uiState::displayNameFor
     val split = sideBySide && post?.splitsFromThread() == true
 
@@ -478,7 +484,7 @@ internal fun PostDetailBody(
                             state = threadState,
                             displayNameFor = displayNameFor,
                             isMine = { it.isAuthoredBy(uiState.selfOdinId) },
-                            canEditOwn = !uiState.readFromAuthor,
+                            canEditOwn = !uiState.readFromAuthor && !needsSetUp,
                             onToggleCommentReaction = actions.toggleCommentReaction,
                             onReply = { comment ->
                                 actions.startReply(comment)

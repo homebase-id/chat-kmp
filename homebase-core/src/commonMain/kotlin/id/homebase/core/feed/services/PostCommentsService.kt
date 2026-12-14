@@ -42,6 +42,7 @@ import id.homebase.api.sync.database.enqueued
 import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.MessageAttachmentBuilder
 import id.homebase.chat.services.outbox.OptimisticWriter
+import id.homebase.core.config.FEED_APP
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.settings.SendQualityApp
 import id.homebase.core.settings.UserPreferences
@@ -552,6 +553,7 @@ class PostCommentsService(
                 originalRecipientCount = recipients.size,
                 requestFileSystemType = FileSystemType.Comment,
                 overPeer = overPeer,
+                app = if (overPeer) FEED_APP.slug else null,
             ),
             scope = scope,
         )
@@ -723,6 +725,7 @@ class PostCommentsService(
             globalTransitId = gtid,
             content = commentContent(body, mediaPayloadKey),
             fileSystemType = FileSystemType.Comment,
+            app = FEED_APP.slug,
         )
         val enqueued = outboxSync.replaceEnqueue(request)
         if (!enqueued.enqueued) error("Failed to enqueue comment update (outbox: $enqueued)")
@@ -772,6 +775,7 @@ class PostCommentsService(
             owner = comment.author,
             file = GlobalTransitIdFileIdentifier(globalTransitId = globalTransitId, targetDrive = comment.channel),
             fileSystemType = FileSystemType.Comment,
+            app = FEED_APP.slug,
         )
         val enqueued = outboxSync.replaceEnqueue(request)
         if (!enqueued.enqueued) error("Failed to enqueue comment delete (outbox: $enqueued)")

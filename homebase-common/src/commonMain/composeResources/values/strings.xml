@@ -2405,6 +2405,7 @@
     <string name="feed_timeline_refresh_failed">Couldn't refresh your feed. Pull down to try again.</string>
     <string name="feed_reaction_failed">Couldn't add your reaction. Please try again.</string>
     <string name="feed_web_needs_set_up">Set up Feed first to open this here.</string>
+    <string name="feed_needs_set_up_to_comment">Set up Feed first to comment or react.</string>
     <!-- Native feed: M3 redesign additions -->
     <string name="feed_timeline_error_body">Check your connection and try again.</string>
 

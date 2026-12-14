@@ -20,6 +20,7 @@ import id.homebase.api.sync.database.enqueued
 import id.homebase.api.util.codePointCount
 import id.homebase.chat.services.outbox.MutationOutcome
 import id.homebase.chat.services.outbox.OptimisticWriter
+import id.homebase.core.config.FEED_APP
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.widget.EmojiReaction
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,7 +72,9 @@ class PostReactionService(
         fileId: Uuid,
         peer: PeerReactionTarget? = null,
         fileSystemType: FileSystemType? = null,
-    ) = SetReactionsOutboxRequest(driveId, fileId, emptyList(), emptyList(), emptyList(), peer, fileSystemType)
+    ) = SetReactionsOutboxRequest(
+        driveId, fileId, emptyList(), emptyList(), emptyList(), peer, fileSystemType, app = peer?.let { FEED_APP.slug },
+    )
 
     private suspend fun setReaction(target: SetReactionsOutboxRequest, emoji: String, reacted: Boolean): ToggleReactionResult {
         require(isValidEmoji(emoji)) { "not a reaction emoji" }

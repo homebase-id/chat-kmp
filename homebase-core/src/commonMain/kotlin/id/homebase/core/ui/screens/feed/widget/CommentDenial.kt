@@ -7,6 +7,7 @@ import id.homebase.resources.feed_comment_denied_anonymous
 import id.homebase.resources.feed_comment_read_only
 import id.homebase.resources.feed_comment_denied_no_access
 import id.homebase.resources.feed_comment_denied_unknown
+import id.homebase.resources.feed_needs_set_up_to_comment
 import id.homebase.resources.feed_post_detail_comments_disabled
 import org.jetbrains.compose.resources.StringResource
 
@@ -16,9 +17,11 @@ internal fun commentDenial(
     postAllowsComment: Boolean,
     canReact: CanReact?,
     readFromAuthor: Boolean = false,
+    needsSetUp: Boolean = false,
 ): StringResource? = when {
     !hasPost -> null
     !postAllowsComment -> MR.string.feed_post_detail_comments_disabled
+    needsSetUp -> MR.string.feed_needs_set_up_to_comment
     canReact == null || canReact.allowsComment -> if (readFromAuthor) MR.string.feed_comment_read_only else null
     canReact !is CanReact.Denied -> MR.string.feed_post_detail_comments_disabled
     else -> when (canReact.reason) {

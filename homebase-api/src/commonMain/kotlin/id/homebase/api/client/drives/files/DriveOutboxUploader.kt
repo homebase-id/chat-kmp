@@ -471,16 +471,16 @@ class DriveOutboxUploader(
         }
     }
 
-    // Over-peer rows go on this app's own token: their drive is the other identity's.
+    // Over-peer rows go on the app they name: their drive is the other identity's.
     private suspend fun updateFileOverPeer(outboxRecord: Outbox) {
         val request = OutboxSerializer.decode<UpdateFileOverPeerRequest>(outboxRecord)
-        own.send { uploads.updateFileOverPeer(request) }
+        senderOf(request.app).send { uploads.updateFileOverPeer(request) }
         Logger.i("$TAG updateFileOverPeer: queued uniqueId=${request.uniqueId} on ${request.owner}")
     }
 
     private suspend fun deleteFileOverPeer(outboxRecord: Outbox) {
         val request = OutboxSerializer.decode<DeleteFileOverPeerRequest>(outboxRecord)
-        own.send { files.deleteFileOverPeer(request) }
+        senderOf(request.app).send { files.deleteFileOverPeer(request) }
         Logger.i("$TAG deleteFileOverPeer: queued uniqueId=${request.uniqueId} on ${request.owner}")
     }
 
