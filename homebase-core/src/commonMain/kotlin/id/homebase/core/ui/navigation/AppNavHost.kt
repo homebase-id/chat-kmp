@@ -341,7 +341,6 @@ import id.homebase.core.feed.services.toEmbeddedPostJson
 import id.homebase.core.util.OpenUrlFailures
 import id.homebase.core.util.showSaveFailed
 import id.homebase.core.util.getUriHandler
-import id.homebase.core.util.isCompactHeight
 import id.homebase.core.util.keyboardAsState
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.core.util.isWeb
@@ -484,7 +483,6 @@ fun AppNavHost(
     // Above the NavHost: the picker pops right after starting, and its permission prompt must outlive it.
     val peerCallStarter = rememberPeerCallStarter()
     val showNavigationRail = isExpandedLayout()
-    val compactHeight = isCompactHeight()
     // Read in tabRoot: a State, so the keyboard's animation frames don't recompose this whole host.
     val keyboardOpen = keyboardAsState()
     val topLevelRoutes = remember(
@@ -650,8 +648,7 @@ fun AppNavHost(
         val showUpdate = uiState.updateAvailable && chromeVisible
         val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && chromeVisible
         // Not under a conversation or the keyboard, where it would push the screen up.
-        val nudgeRoom = !compactHeight && chromeVisible && !keyboardOpen.value &&
-            !entryShowsConversationPane(entry, showNavigationRail)
+        val nudgeRoom = chromeVisible && !keyboardOpen.value && !entryShowsConversationPane(entry, showNavigationRail)
         Column(
             modifier = Modifier
                 .consumeWindowInsets(PaddingValues(bottom = barPadding))
