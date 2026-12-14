@@ -38,6 +38,8 @@ data class DriveSyncPromptUiState(
     val signInFailed: Boolean = false,
     /** The apps [SyncPrompt.SetUp] is for: a drive of theirs turned on here, and no sign-in. */
     val appsToSetUp: List<MiniApp> = emptyList(),
+    /** The apps a [SyncPrompt.SignInAgain] is for, when only their missing drive keys ask; empty for the own drives'. */
+    val appsMissingKey: List<MiniApp> = emptyList(),
 )
 
 /** One prompt, whichever of the own drives failed, or whichever app with a drive turned on has no sign-in. */
@@ -60,8 +62,10 @@ class DriveSyncPromptViewModel(
     private var generation = 0
     // Asks the turned-on apps again after a sign-in again, also when no answer changed.
     private val rechecks = MutableStateFlow(0)
-    // The prompt shown came only from an app's missing key.
-    private var keyPrompt = false
+    // Each app with a turned-on drive its sign-in has no key for, with that sign-in.
+    private var lacking: List<Pair<MiniApp, String>> = emptyList()
+    // The sign-in each app had when this list's Sign in again was pressed for it; one after it still lacking is the app's screen's.
+    private val askedAgain = mutableMapOf<MiniApp, String>()
 
     init {
         // "Not installed" may be stale after it (installed elsewhere); "installed" stays, so its banner doesn't blink.
@@ -81,16 +85,22 @@ class DriveSyncPromptViewModel(
             }
             val signedOut = if (perApp.isEmpty()) flowOf(emptyList()) else combine(perApp) { apps -> apps.filterNotNull() }
             // Chat's sign-in again brings every app's sign-in with it, and so the key such an app lacks.
-            val locked = appDrives.apps.map { (app, drives) ->
+            val locked = appDrives.apps.mapNotNull { (app, drives) ->
+                val miniApp = miniAppOf(app.session.app) ?: return@mapNotNull null
                 val aliases = drives.map { it.alias }
-                // An app off here asks nothing, and reads no grant; a reconnect's empty statuses leave it as it was.
-                driveSyncManager.driveStatuses.filter { it.isNotEmpty() }.map { statuses -> aliases.any { it in statuses } }.distinctUntilChanged()
-                    .flatMapLatest { on -> if (on) app.driveKeys.lockedDrives.map { it.isNotEmpty() }.onStart { emit(false) } else flowOf(false) }
+                // A drive off here asks nothing, and an app with none on reads no grant; a reconnect's empty statuses leave it as it was.
+                val lockedHere = driveSyncManager.driveStatuses.filter { it.isNotEmpty() }
+                    .map { statuses -> aliases.filterTo(HashSet()) { it in statuses } }.distinctUntilChanged()
+                    .flatMapLatest { on ->
+                        if (on.isEmpty()) flowOf(false) else app.driveKeys.lockedDrives.map { locked -> locked.any { it in on } }.onStart { emit(false) }
+                    }
                     .onStart { emit(false) }
+                combine(lockedHere, app.session.signIn) { locked, token -> token?.takeIf { locked }?.let { miniApp to it } }
+                    .distinctUntilChanged()
                     .flowOn(Dispatchers.Default)
             }
-            val keyMissing = if (locked.isEmpty()) flowOf(false) else combine(locked) { apps -> true in apps }.distinctUntilChanged()
-            combine(driveSyncManager.driveStatuses, signedOut, installed, rechecks, keyMissing) { statuses, signedOutApps, known, _, keyMissing ->
+            val lackingKeys = if (locked.isEmpty()) flowOf(emptyList()) else combine(locked) { apps -> apps.filterNotNull() }
+            combine(driveSyncManager.driveStatuses, signedOut, installed, rechecks, lackingKeys) { statuses, signedOutApps, known, _, lackingNow ->
                 val turnedOn = signedOutApps.filter { (_, aliases) -> aliases.any { it in statuses } }.map { (miniApp, _) -> miniApp }
                 // Kept across a reconnect that empties the statuses for a moment; dropped once the app signs in.
                 val signedOutNow = signedOutApps.mapTo(HashSet()) { (miniApp, _) -> miniApp }
@@ -107,11 +117,18 @@ class DriveSyncPromptViewModel(
                 }
                 // A reconnect empties the statuses for a moment: the apps to set up stay as they were.
                 val toSetUp = if (statuses.isEmpty()) _uiState.value.appsToSetUp.filter { it in signedOutNow } else turnedOn.filter { known[it] == true }
+                lacking = lackingNow
+                askedAgain.keys.retainAll(lackingNow.mapTo(HashSet()) { (app, _) -> app })
+                val keyApps = stillToAsk(lackingNow, askedAgain)
                 _uiState.update {
-                    val (prompt, onlyKey) = promptWithKey(statuses, it.prompt, keyPrompt, setUp = toSetUp.isNotEmpty(), keyMissing)
-                    keyPrompt = onlyKey
+                    val (prompt, onlyKey) = promptWithKey(statuses, it.prompt, it.appsMissingKey.isNotEmpty(), setUp = toSetUp.isNotEmpty(), keyApps.isNotEmpty())
                     // An earlier sign-in that couldn't start says nothing about a later prompt.
-                    it.copy(prompt = prompt, signInFailed = it.signInFailed && prompt == it.prompt, appsToSetUp = toSetUp)
+                    it.copy(
+                        prompt = prompt,
+                        signInFailed = it.signInFailed && prompt == it.prompt,
+                        appsToSetUp = toSetUp,
+                        appsMissingKey = if (onlyKey) keyApps else emptyList(),
+                    )
                 }
             }.collect()
         }
@@ -127,7 +144,10 @@ class DriveSyncPromptViewModel(
     }
 
     /** The new token, or the drive key it brings, reconnects and syncs every drive again; on Set up its apps install first. */
-    fun signInAgain() = _uiState.value.let { signIn.start(setUp = if (it.prompt == SyncPrompt.SetUp) it.appsToSetUp else emptyList()) }
+    fun signInAgain() = _uiState.value.let { state ->
+        lacking.filter { (app, _) -> app in state.appsMissingKey }.forEach { (app, token) -> askedAgain[app] = token }
+        signIn.start(setUp = if (state.prompt == SyncPrompt.SetUp) state.appsToSetUp else emptyList())
+    }
 
     /** A failed local write doesn't clear up by itself: only this or the next reconnect tries it again. */
     fun tryAgain() {
@@ -150,3 +170,7 @@ internal fun promptWithKey(
     val prompt = own ?: SyncPrompt.SignInAgain.takeIf { keyMissing }
     return prompt to (own == null && prompt != null)
 }
+
+/** The apps of [lacking] still to ask: not one whose sign-in again from this list (its sign-in in [askedAgain]) still lacks the key. */
+internal fun stillToAsk(lacking: List<Pair<MiniApp, String>>, askedAgain: Map<MiniApp, String>): List<MiniApp> =
+    lacking.filter { (app, token) -> askedAgain[app]?.let { it == token } ?: true }.map { (app, _) -> app }
