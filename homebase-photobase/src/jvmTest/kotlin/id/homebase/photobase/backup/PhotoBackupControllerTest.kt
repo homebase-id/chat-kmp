@@ -32,6 +32,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.test.testTimeSource
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -306,6 +307,167 @@ class PhotoBackupControllerTest {
         } finally {
             Dispatchers.resetMain()
         }
+    }
+
+    private val recheck = 5.seconds
+
+    private fun runMainTest(body: suspend TestScope.() -> Unit) = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            body()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    /** The app is open and its run paused for [reason]. */
+    private suspend fun TestScope.pausedInTheApp(reason: BackupPauseReason): PhotoBackupController {
+        probe.state = probe.state.withPause(reason)
+        val controller = controller()
+        enable(controller)
+        BackupLedger(db.deviceBackup) { 1_000 }.apply(fullListing(asset("a")), null)
+        source.next = fullListing(asset("a"))
+        controller.onAppForeground()
+        advanceTimeBy(1.seconds)
+        runCurrent()
+        assertEquals(reason, controller.status!!.value.pauseReason)
+        return controller
+    }
+
+    private fun DeviceState.withPause(reason: BackupPauseReason): DeviceState = when (reason) {
+        BackupPauseReason.WaitingForWifi -> copy(hasNetwork = true, isUnmetered = false)
+        BackupPauseReason.NoNetwork -> copy(hasNetwork = false, isUnmetered = false)
+        BackupPauseReason.TooHot -> copy(isOverheated = true)
+        BackupPauseReason.PhoneStorageLow -> copy(freeStorageBytes = 1)
+        else -> FakeProbe().state
+    }
+
+    private val scans get() = source.checkpointsSeen.size
+
+    private fun TestScope.after(time: Duration) {
+        advanceTimeBy(time)
+        runCurrent()
+    }
+
+    @Test
+    fun theOpenAppBacksUpAgainOnceAPauseThatEndsByItselfHasEnded() = runMainTest {
+        for (reason in listOf(BackupPauseReason.WaitingForWifi, BackupPauseReason.NoNetwork, BackupPauseReason.TooHot, BackupPauseReason.PhoneStorageLow)) {
+            val controller = pausedInTheApp(reason)
+            val paused = scans
+            after(30.seconds)
+            assertEquals(paused, scans, "$reason: nothing runs while it holds")
+
+            probe.state = FakeProbe().state
+            after(recheck * 2)
+            assertTrue(scans > paused, "$reason: backs up again with no return to the app or button")
+            assertEquals(null, controller.status!!.value.pauseReason, "$reason")
+            controller.onAppBackground()
+            after(1.seconds)
+        }
+    }
+
+    @Test
+    fun aGainThatLastsOneCheckStartsNothing() = runMainTest {
+        pausedInTheApp(BackupPauseReason.TooHot)
+        val paused = scans
+        probe.state = FakeProbe().state
+        after(recheck)
+        probe.state = probe.state.withPause(BackupPauseReason.TooHot)
+        after(recheck * 3)
+        assertEquals(paused, scans)
+    }
+
+    @Test
+    fun afterLeavingTheAppNothingWaitsInIt() = runMainTest {
+        val controller = pausedInTheApp(BackupPauseReason.TooHot)
+        controller.onAppBackground()
+        val paused = scans
+        probe.state = FakeProbe().state
+        after(1.minutes)
+        assertEquals(paused, scans)
+    }
+
+    @Test
+    fun aDriveKeyDuringAWaitRunsAtOnce() = runMainTest {
+        val controller = pausedInTheApp(BackupPauseReason.TooHot)
+        val paused = scans
+        probe.state = FakeProbe().state
+        controller.onDriveKeyArrived()
+        after(1.seconds)
+        assertTrue(scans > paused)
+    }
+
+    @Test
+    fun aBackUpNowDuringAWaitLeavesNothingWaitingOnceTheAppIsLeft() = runMainTest {
+        val controller = pausedInTheApp(BackupPauseReason.TooHot)
+        triggers.takesUserRuns = false
+        controller.backUpNow()
+        after(1.seconds)
+        controller.onAppBackground()
+        val paused = scans
+        probe.state = FakeProbe().state
+        after(1.minutes)
+        assertEquals(paused, scans)
+    }
+
+    @Test
+    fun aBackUpNowThatPausesInTheAppWaitsItOutToo() = runMainTest {
+        val controller = pausedInTheApp(BackupPauseReason.WaitingForWifi)
+        triggers.takesUserRuns = false
+        controller.backUpNow()
+        after(1.seconds)
+        val paused = scans
+        probe.state = FakeProbe().state
+        after(recheck * 2)
+        assertTrue(scans > paused)
+    }
+
+    @Test
+    fun aPlatformsBackUpNowReturnsOnAPauseAndTheOpenAppWaits() = runMainTest {
+        val controller = controller()
+        enable(controller)
+        controller.onAppForeground()
+        after(1.seconds)
+        probe.state = probe.state.withPause(BackupPauseReason.WaitingForWifi)
+        controller.backUpNow()
+        val task = async { triggers.userRunInApp!!() }
+        runCurrent()
+        assertTrue(task.isCompleted, "the platform's task ends on the pause")
+        val paused = scans
+
+        probe.state = FakeProbe().state
+        after(recheck * 2)
+        assertTrue(scans > paused)
+    }
+
+    @Test
+    fun aBackgroundRunPausedWhileTheAppIsOpenIsWaitedOutByTheApp() = runMainTest {
+        val controller = controller()
+        enable(controller)
+        controller.onAppForeground()
+        after(1.seconds)
+        probe.state = probe.state.withPause(BackupPauseReason.TooHot)
+        controller.runFromBackground(BackupRunRequest(BackupTrigger.BackgroundProcessing, BackupBudget(1.minutes, testTimeSource)))
+        runCurrent()
+        val paused = scans
+
+        probe.state = FakeProbe().state
+        after(recheck * 2)
+        assertTrue(scans > paused)
+    }
+
+    @Test
+    fun aReasonAnotherRunWritesDoesntChangeWhatTheAppWaitsFor() = runMainTest {
+        val controller = pausedInTheApp(BackupPauseReason.TooHot)
+        settingsStore.update { it.copy(chargingOnly = true) }
+        probe.state = probe.state.copy(isCharging = false)
+        controller.runFromBackground(BackupRunRequest(BackupTrigger.Periodic, BackupBudget(1.minutes, testTimeSource)))
+        assertEquals(BackupPauseReason.TooHot, controller.status!!.value.pauseReason)
+        val paused = scans
+
+        probe.state = probe.state.copy(isOverheated = false)
+        after(recheck * 2)
+        assertTrue(scans > paused)
     }
 
     @Test

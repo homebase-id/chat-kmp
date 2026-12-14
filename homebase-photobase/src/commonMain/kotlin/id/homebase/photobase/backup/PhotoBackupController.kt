@@ -41,6 +41,8 @@ class PhotoBackupController(
     @Volatile private var runStarted = false
     // Waits out the run under way, so a change it read too late gets one more run.
     private var rerunJob: Job? = null
+    // While the app is open, waits for a pause that ends by itself to end, then backs up again.
+    @Volatile private var pauseWatch: Job? = null
     // Stops the run kept going after the app was left once its video is handed off.
     @Volatile private var videoWatch: Job? = null
     // The watch whose job started: offline it never does, and nothing then keeps the app running.
@@ -85,11 +87,28 @@ class PhotoBackupController(
             launch { pushSchedule.ensure(adoptSharedInterval()) }
             val fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
             heldVideoTakenBack.await()
-            run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null), forceFullScan = fullScan))
+            run.runToAPauseThatEnds(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null), forceFullScan = fullScan))
+                ?.let { watchPause(it) }
             // A photo held for video work is due in a minute, and nothing else in the app would run then.
             while (true) {
                 delay(run.videoHoldLeft() ?: break)
-                run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null)))
+                run.runToAPauseThatEnds(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null)))?.let { watchPause(it) }
+            }
+        }
+    }
+
+    /**
+     * A run paused for something that ends by itself (Wi-Fi, the network, heat, storage), whoever started it: the
+     * open app backs up again once it has. Any thread.
+     */
+    private fun watchPause(pause: BackupPauseReason) {
+        val run = run ?: return
+        scope.launch(Dispatchers.Main) {
+            if (!inForeground || !settingsStore.settings.value.enabled) return@launch
+            pauseWatch?.cancel()
+            pauseWatch = scope.launch {
+                run.awaitDevicePauseEnded(pause)
+                withContext(Dispatchers.Main) { if (inForeground) runAgainInApp() }
             }
         }
     }
@@ -151,6 +170,7 @@ class PhotoBackupController(
     fun onAppBackground() {
         inForeground = false
         rerunJob?.cancel()
+        pauseWatch?.cancel()
         if (!keepRunningForVideo()) stopInAppRun()
     }
 
@@ -232,7 +252,7 @@ class PhotoBackupController(
             scope.launch { pushSchedule.ensure(adoptSharedInterval()) }
         }
         heldVideoTakenBack.await()
-        run?.run(request)
+        run?.runToAPauseThatEnds(request)?.let { watchPause(it) }
     }
 
     /** False while the hold keeps the app running: its end arms the background again, so a window isn't spent waiting. */
@@ -265,7 +285,7 @@ class PhotoBackupController(
         val run = run ?: return
         val inApp: suspend () -> Unit = {
             heldVideoTakenBack.await()
-            run.run(BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null)))
+            run.runToAPauseThatEnds(BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null)))?.let { watchPause(it) }
         }
         val progress = run.status.map { it.progress }.distinctUntilChanged()
         if (triggers?.startUserRequestedRun(settingsStore.settings.value, progress, inApp) == true) return
@@ -303,6 +323,7 @@ class PhotoBackupController(
 
     suspend fun forgetDrive() {
         rerunJob?.cancel()
+        pauseWatch?.cancel()
         letAppGoFromAnyThread()
         foregroundJob?.cancel()
         run?.forget()
@@ -327,6 +348,7 @@ class PhotoBackupController(
                 before.enabled && !after.enabled -> {
                     pushSchedule.cancel()
                     rerunJob?.cancel()
+                    pauseWatch?.cancel()
                     letAppGoFromAnyThread()
                     foregroundJob?.cancel()
                 }
@@ -383,6 +405,7 @@ class PhotoBackupController(
     /** Runs before logout wipes anything: nothing here may outlive the identity. */
     suspend fun onBeforeLogout(hasSession: Boolean = true) {
         rerunJob?.cancel()
+        pauseWatch?.cancel()
         letAppGoFromAnyThread()
         foregroundJob?.cancel()
         run?.stop()
@@ -393,6 +416,7 @@ class PhotoBackupController(
 
     fun onPostAuthenticated() {
         rerunJob?.cancel()
+        pauseWatch?.cancel()
         letAppGo()
         foregroundJob?.cancel()
         settingsStore.reset()
