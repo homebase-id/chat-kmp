@@ -43,6 +43,7 @@ import id.homebase.core.ui.screens.feed.following.FollowingUiState
 import id.homebase.core.ui.screens.feed.following.FollowingViewModel
 import id.homebase.resources.MR
 import id.homebase.resources.feed_following_follow
+import id.homebase.resources.feed_following_needs_set_up
 import id.homebase.resources.feed_following_following
 import id.homebase.resources.feed_wide_channels_empty
 import id.homebase.resources.feed_wide_channels_title
@@ -249,9 +250,14 @@ internal fun FeedSuggestionsPane(
         uiState.suggestedPeople()
     }
 
+    val needsSetUpMessage = stringResource(MR.string.feed_following_needs_set_up)
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
-            if (event is FollowingEvent.ShowSnackbar) snackbarHostState.showSnackbar(event.message)
+            when (event) {
+                is FollowingEvent.ShowSnackbar -> snackbarHostState.showSnackbar(event.message)
+                FollowingEvent.NeedsSetUp -> snackbarHostState.showSnackbar(needsSetUpMessage)
+                else -> Unit
+            }
         }
     }
 
