@@ -1,7 +1,10 @@
 package id.homebase.core.ui.screens.feed
 
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.auth.ApiCredentials
+import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
+import id.homebase.api.common.SecureByteArray
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.AppSignIn
 import id.homebase.api.youauth.AppSignIns
@@ -21,6 +24,7 @@ import kotlin.io.encoding.Base64
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -38,6 +42,9 @@ class ArticleWebRetryTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private val feed = AppSession(FEED_APP)
+    private val chat = CredentialsManager().apply {
+        runBlocking { setActiveCredentials(ApiCredentials.create(OdinId("frodo.baggins.demo.rocks"), "chat-token", SecureByteArray(ByteArray(16)))) }
+    }
 
     private suspend fun signInFeed() = feed.show(
         AppSignIns(
@@ -48,7 +55,7 @@ class ArticleWebRetryTest {
 
     @Test
     fun beforeFeedsSetUpThePageSaysSo() = runTest(dispatcher) {
-        val viewModel = ArticleWebViewModel(feed)
+        val viewModel = ArticleWebViewModel(feed, chat, inBrowser = false)
         viewModel.load(article(), isDark = false)
         advanceUntilIdle()
         assertNull(viewModel.uiState.value.url)
@@ -56,9 +63,19 @@ class ArticleWebRetryTest {
     }
 
     @Test
+    fun inTheBrowserTheArticleOpensBeforeFeedsSetUpAndCarriesNoToken() = runTest(dispatcher) {
+        val viewModel = ArticleWebViewModel(feed, chat, inBrowser = true)
+        viewModel.load(article(), isDark = false)
+        advanceUntilIdle()
+        assertNotNull(viewModel.uiState.value.url)
+        assertNull(viewModel.uiState.value.injectionScript)
+        assertNull(viewModel.uiState.value.error)
+    }
+
+    @Test
     fun retryAfterAPageErrorClearsTheError() = runTest(dispatcher) {
         signInFeed()
-        val viewModel = ArticleWebViewModel(feed)
+        val viewModel = ArticleWebViewModel(feed, chat, inBrowser = false)
         val post = article()
         viewModel.load(post, isDark = false)
         advanceUntilIdle()

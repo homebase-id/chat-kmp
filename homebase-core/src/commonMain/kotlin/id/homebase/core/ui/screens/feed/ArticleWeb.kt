@@ -16,6 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.ApiCredentials
+import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.AppSession
 import id.homebase.core.config.FEED_APP
@@ -100,23 +101,25 @@ internal data class ArticleWebUiState(
     val isLoading: Boolean = false,
 )
 
-/** The article's page, null when the post has none, and the script that signs it in, in [isDark]'s theme. */
-internal fun articlePage(credentials: ApiCredentials, post: FeedPostItem, isDark: Boolean) =
+/** The article's page, null when the post has none, and the script that signs it in as Feed, in [isDark]'s theme. */
+internal fun articlePage(ownDomain: String, feedSignIn: ApiCredentials?, post: FeedPostItem, isDark: Boolean) =
     ArticleWebUiState(
         url = articleWebUrl(
-            ownDomain = credentials.domain.domainName,
+            ownDomain = ownDomain,
             authorDomain = post.authorOdinId?.domainName,
             type = post.type,
             channelId = post.channelId,
             slug = post.slug,
             postId = post.id.toString(),
         ),
-        injectionScript = buildFeedInjectionScript(credentials, isDark),
+        injectionScript = feedSignIn?.let { buildFeedInjectionScript(it, isDark) },
     )
 
-// Signed in as Feed itself, never as this app.
+// Signed in as Feed itself, never as this app. The browser opens the page on its own sign-in.
 class ArticleWebViewModel(
     private val feed: AppSession,
+    private val credentialsManager: CredentialsManager,
+    private val inBrowser: Boolean = !FeedWebViewAvailable,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ArticleWebUiState())
     internal val uiState: StateFlow<ArticleWebUiState> = _uiState.asStateFlow()
@@ -132,11 +135,12 @@ class ArticleWebViewModel(
         ArticleOpenTrace.step("load start")
         viewModelScope.launch {
             try {
-                val credentials = feed.readyCredentials() ?: run {
+                val feedSignIn = if (inBrowser) null else feed.readyCredentials() ?: run {
                     _uiState.update { it.copy(error = TranslationUtil.getString(MR.string.feed_web_needs_set_up)) }
                     return@launch
                 }
-                _uiState.value = articlePage(credentials, post, isDark)
+                val ownDomain = credentialsManager.requireActiveCredentials().domain.domainName
+                _uiState.value = articlePage(ownDomain, feedSignIn, post, isDark)
                 ArticleOpenTrace.step("url and credentials ready")
             } catch (e: Exception) {
                 Logger.e(e, tag = "ArticleWebViewModel") { "Failed to prepare the article page" }
@@ -177,7 +181,7 @@ internal fun WarmArticlePage(posts: List<FeedPostItem>, listState: LazyListState
             val post = currentPosts.firstOrNull { it.id == id } ?: return@collectLatest
             delay(ArticleWarmDelay)
             val credentials = feed.readyCredentials() ?: return@collectLatest
-            val page = articlePage(credentials, post, isDark)
+            val page = articlePage(credentials.domain.domainName, credentials, post, isDark)
             val url = page.url ?: return@collectLatest
             val script = page.injectionScript ?: return@collectLatest
             if (feedStartScriptSupported()) feedStartScript(url, script)?.let { warmFeedWebView(url, it) }

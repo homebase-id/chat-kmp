@@ -1362,7 +1362,7 @@ val appModule = module {
         )
     }
     viewModelOf(::HomeViewModel)
-    viewModel { FeedViewModel(feed().session, get(), get(FeedPermissionQualifier)) }
+    viewModel { FeedViewModel(feed().session, get(), get(FeedAppPermissionQualifier)) }
     // Manual `viewModel { ... }` rather than viewModelOf because the constructor
     // exceeds Koin's reified-generic helper ceiling (22 params). Adding the 23rd
     // (PostCreateIntroductionPreflightBus) overflowed the helpers; spelling the
@@ -1560,7 +1560,7 @@ val appModule = module {
     viewModel {
         FollowingViewModel(get(), get(), get(), get(), feedSession = feed().session, privateDriveOptIn = get())
     }
-    viewModel { ArticleWebViewModel(feed().session) }
+    viewModel { ArticleWebViewModel(feed().session, get()) }
     viewModel { params ->
         PostDetailViewModel(
             postId = params.get(),

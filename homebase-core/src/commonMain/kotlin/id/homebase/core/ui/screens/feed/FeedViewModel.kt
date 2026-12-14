@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -37,6 +38,8 @@ class FeedViewModel(
     init {
         addCloseable(feedExtendPermissionViewModel)
         observePermissionGrants()
+        // Feed's token changes on its sign-in again or sign-out; the page must not keep the old one.
+        viewModelScope.launch { feed.signIn.drop(1).collect { if (systemDark != null) loadFeed() } }
     }
 
     private fun observePermissionGrants() {
