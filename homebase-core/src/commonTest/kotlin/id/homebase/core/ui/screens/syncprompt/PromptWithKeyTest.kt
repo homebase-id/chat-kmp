@@ -52,7 +52,7 @@ class PromptWithKeyTest {
     }
 
     @Test
-    fun anAppSignedOutHereHoldsNothingBackAndOnlyASyncOrTurningOffEndsTheAsking() {
+    fun anAppSignedOutHereHoldsNothingBackAndTheAskingEndsOnceItsDriveSettlesWithoutTheKeyFailure() {
         val chat = Uuid.random()
         val vault = Uuid.random()
         val photos = Uuid.random()
@@ -62,11 +62,13 @@ class PromptWithKeyTest {
         // Photos signed out never syncs past Initialized; Vault turned off isn't held on its account.
         val vaultOff = on(Triple(chat, DriveState.Completed(), false), Triple(photos, DriveState.Initialized, true))
         assertEquals(emptyList(), appsLackingKey(vaultOff, apps, listOf(VAULT_MINI_APP)))
-        assertEquals(setOf(VAULT_MINI_APP), appsWithKey(vaultOff, apps))
-        // Offline isn't the key coming; a sync is.
+        assertEquals(setOf(VAULT_MINI_APP), appsNoLongerLocked(vaultOff, apps))
+        // Any other failure ends it too, so a later lock asks again; the drive still syncing doesn't.
         val offline = on(Triple(chat, DriveState.Completed(), false), Triple(vault, DriveState.Failed("x", FailureKind.Network), true))
-        assertEquals(setOf(PHOTOS_MINI_APP), appsWithKey(offline, apps))
-        assertEquals(setOf(VAULT_MINI_APP, PHOTOS_MINI_APP), appsWithKey(on(Triple(chat, DriveState.Completed(), false), Triple(vault, DriveState.Completed(), true)), apps))
-        assertEquals(emptySet(), appsWithKey(on(Triple(chat, DriveState.Initialized, false)), apps))
+        assertEquals(setOf(VAULT_MINI_APP, PHOTOS_MINI_APP), appsNoLongerLocked(offline, apps))
+        val syncing = on(Triple(chat, DriveState.Completed(), false), Triple(vault, DriveState.Synchronizing(), true))
+        assertEquals(setOf(PHOTOS_MINI_APP), appsNoLongerLocked(syncing, apps))
+        assertEquals(setOf(VAULT_MINI_APP, PHOTOS_MINI_APP), appsNoLongerLocked(on(Triple(chat, DriveState.Completed(), false), Triple(vault, DriveState.Completed(), true)), apps))
+        assertEquals(emptySet(), appsNoLongerLocked(on(Triple(chat, DriveState.Initialized, false)), apps))
     }
 }

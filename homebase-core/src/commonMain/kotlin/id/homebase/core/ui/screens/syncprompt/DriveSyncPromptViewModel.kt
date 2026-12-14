@@ -57,7 +57,7 @@ class DriveSyncPromptViewModel(
     // Asks the turned-on apps again after a sign-in again, also when no answer changed.
     private val rechecks = MutableStateFlow(0)
     // Apps that lacked their key when a sign-in again came: one still lacking it is its own screen's, until its drive
-    // syncs or is turned off here.
+    // settles without that failure (synced, another failure, or turned off here).
     private val askedAgain = mutableSetOf<MiniApp>()
     // Every app lacking its key, asked or not: held while its drive syncs again.
     private var lacking: List<MiniApp> = emptyList()
@@ -98,8 +98,9 @@ class DriveSyncPromptViewModel(
                 }
                 // A reconnect empties the statuses for a moment: the apps to set up stay as they were.
                 val toSetUp = if (statuses.isEmpty()) _uiState.value.appsToSetUp.filter { it in signedOutNow } else turnedOn.filter { known[it] == true }
-                lacking = appsLackingKey(statuses, appAliases, lacking)
-                askedAgain -= appsWithKey(statuses, appAliases)
+                // An app without its own sign-in needs its Set up, which Chat's sign-in again doesn't do.
+                lacking = appsLackingKey(statuses, appAliases, lacking).filter { it !in signedOutNow }
+                askedAgain -= appsNoLongerLocked(statuses, appAliases)
                 // Chat's sign-in again brings every app's sign-in with it, and so the key such an app lacks.
                 val keyApps = lacking.filter { it !in askedAgain }
                 _uiState.update {
@@ -171,7 +172,9 @@ internal fun appsLackingKey(statuses: Map<Uuid, DriveStatus>, apps: List<Pair<Mi
         }
     }.map { (app, _) -> app }
 
-/** The apps whose drives here all synced, so the key came, or that have none on here once mounted. */
-internal fun appsWithKey(statuses: Map<Uuid, DriveStatus>, apps: List<Pair<MiniApp, List<Uuid>>>): Set<MiniApp> =
+/** The apps whose drives here all settled without the missing key: synced, failed otherwise, or none on here once mounted. */
+internal fun appsNoLongerLocked(statuses: Map<Uuid, DriveStatus>, apps: List<Pair<MiniApp, List<Uuid>>>): Set<MiniApp> =
     if (mounting(statuses)) emptySet()
-    else apps.filter { (_, aliases) -> aliases.mapNotNull { statuses[it]?.state }.all { it is DriveState.Completed } }.mapTo(HashSet()) { (app, _) -> app }
+    else apps.filter { (_, aliases) ->
+        aliases.mapNotNull { statuses[it]?.state }.all { it is DriveState.Completed || (it is DriveState.Failed && it.reason != FailureKind.NoDriveKey) }
+    }.mapTo(HashSet()) { (app, _) -> app }
