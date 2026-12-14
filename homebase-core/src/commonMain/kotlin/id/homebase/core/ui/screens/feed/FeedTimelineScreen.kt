@@ -244,11 +244,14 @@ fun FeedTimelineScreen(
                 }
             },
             floatingActionButton = {
-                ExtendedFloatingActionButton(
-                    onClick = onNavigateToComposer,
-                    icon = { Icon(imageVector = Icons.Rounded.Edit, contentDescription = null) },
-                    text = { Text(stringResource(MR.string.feed_timeline_compose_action)) },
-                )
+                // A post written before Set up would sit held on Feed's missing sign-in.
+                if (!needsSetUp) {
+                    ExtendedFloatingActionButton(
+                        onClick = onNavigateToComposer,
+                        icon = { Icon(imageVector = Icons.Rounded.Edit, contentDescription = null) },
+                        text = { Text(stringResource(MR.string.feed_timeline_compose_action)) },
+                    )
+                }
             },
             snackbarHost = { SnackbarHost(snackbarHostState) },
         ) { innerPadding ->
