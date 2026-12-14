@@ -362,7 +362,7 @@ internal fun PostDetailBody(
     // Permissive while the verdict resolves: showing the composer and hiding it a beat later reads worse than
     // a denied user seeing it briefly.
     val canComment = !needsSetUp && !showsArticlePage && postAllowsComment && uiState.canReact?.allowsComment != false && !uiState.readFromAuthor
-    val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact, uiState.readFromAuthor)
+    val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact, uiState.readFromAuthor, needsSetUp)
     val displayNameFor: (OdinId?) -> String = uiState::displayNameFor
     val split = sideBySide && post?.splitsFromThread() == true
 
@@ -484,7 +484,7 @@ internal fun PostDetailBody(
                             state = threadState,
                             displayNameFor = displayNameFor,
                             isMine = { it.isAuthoredBy(uiState.selfOdinId) },
-                            canEditOwn = !uiState.readFromAuthor,
+                            canEditOwn = !uiState.readFromAuthor && !needsSetUp,
                             onToggleCommentReaction = actions.toggleCommentReaction,
                             onReply = { comment ->
                                 actions.startReply(comment)
