@@ -38,6 +38,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -245,6 +246,41 @@ class FeedPermissionServiceTest {
             f.service.canReact(post(author = null))
         }
         assertEquals(before + events.size, f.requestCount, "only the peer whose connection changed is read again")
+    }
+
+    @Test
+    fun socketBackOnline_dropsEveryContext() = runTest {
+        val f = fixture(peerEngine("react,comment"))
+        f.service.canReact(post(author = peer))
+        f.eventBus.emit(BackendEvent.ConnectionOnline)
+        runCurrent()
+        f.service.canReact(post(author = peer))
+        assertEquals(2, f.requestCount, "events missed while offline aren't replayed")
+    }
+
+    @Test
+    fun aForgetDuringTheFetch_keepsItsAnswerOutOfTheCache() = runTest {
+        lateinit var f: Fixture
+        var resetOnce = true
+        val engine = MockEngine {
+            if (resetOnce) { resetOnce = false; f.service.reset() }
+            respond(contextJson("react,comment"), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        }
+        f = fixture(engine)
+        f.service.canReact(post(author = peer))
+        f.service.canReact(post(author = peer))
+        assertEquals(2, f.requestCount, "an answer fetched across a forget may be stale")
+    }
+
+    @Test
+    fun forgotten_emitsWhenAContextIsDropped() = runTest {
+        val f = fixture(peerEngine("react,comment"))
+        val seen = mutableListOf<Int>()
+        backgroundScope.launch { f.service.forgotten.collect { seen += it } }
+        runCurrent()
+        f.eventBus.emit(BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted(acceptedBy = peer))
+        runCurrent()
+        assertEquals(2, seen.size, "an open post must hear that its grants may have changed")
     }
 
     @Test
