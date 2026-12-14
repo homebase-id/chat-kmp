@@ -400,6 +400,7 @@ import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.location.LocationAppPermissions
 import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.AppDrives
+import id.homebase.api.youauth.ChatGrantTrim
 import id.homebase.api.youauth.AppSession
 import id.homebase.core.ui.screens.filesync.FilesyncSession
 import id.homebase.core.location.GpsRequestReason
@@ -733,6 +734,7 @@ val appModule = module {
 
     single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
     single { get<AppClients>().drives }
+    single { ChatGrantTrim(get(), get()) }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook
     // needs platform singletons (Coil ImageLoader, FileOperationsProvider) that
