@@ -457,6 +457,16 @@ class PhotoBackupControllerTest {
     }
 
     @Test
+    fun logoutDuringAWaitLeavesNothingWaiting() = runMainTest {
+        val controller = pausedInTheApp(BackupPauseReason.TooHot)
+        controller.onBeforeLogout()
+        val paused = scans
+        probe.state = FakeProbe().state
+        after(1.minutes)
+        assertEquals(paused, scans)
+    }
+
+    @Test
     fun aReasonAnotherRunWritesDoesntChangeWhatTheAppWaitsFor() = runMainTest {
         val controller = pausedInTheApp(BackupPauseReason.TooHot)
         settingsStore.update { it.copy(chargingOnly = true) }
