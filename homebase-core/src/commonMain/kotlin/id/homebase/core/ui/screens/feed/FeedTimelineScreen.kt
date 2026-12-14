@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -61,7 +62,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.widget.ExtendPermissionDialog
+import id.homebase.core.config.FEED_MINI_APP
+import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
+import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.feed.services.ChannelDefinition
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
@@ -183,6 +188,14 @@ fun FeedTimelineScreen(
     }
 
     ExtendPermissionDialog(viewModel = viewModel.extendPermissionViewModel)
+    val signIn = rememberSignInAgainLauncher(viewModel.setUp)
+    val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
+    val setUpFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
+    val chatsDialog by viewModel.extendPermissionViewModel.uiState.collectAsStateWithLifecycle()
+    // One owner-console trip at a time: Feed's own asks once Chat's is answered.
+    if (!needsSetUp && chatsDialog !is ExtendPermissionUiState.ShowDialog) {
+        ExtendPermissionDialog(viewModel = viewModel.feedAppExtendPermissionViewModel)
+    }
 
     // Above the media host, which drops its content while a photo is open: the collector and the dialog's state
     // must outlive that, and a rejection can land after the sheet is gone.
@@ -210,22 +223,25 @@ fun FeedTimelineScreen(
         Scaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             topBar = {
-                TopAppBar(
-                    title = { Text(stringResource(MR.string.feed_timeline_title)) },
-                    actions = {
-                        // Labelled: the Group icon alone reads as groups or contacts, not who you follow
-                        TextButton(onClick = onNavigateToFollowing) {
-                            Icon(
-                                imageVector = Icons.Outlined.Group,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(MR.string.feed_timeline_following_action))
-                        }
-                    },
-                    scrollBehavior = scrollBehavior,
-                )
+                Column {
+                    TopAppBar(
+                        title = { Text(stringResource(MR.string.feed_timeline_title)) },
+                        actions = {
+                            // Labelled: the Group icon alone reads as groups or contacts, not who you follow
+                            TextButton(onClick = onNavigateToFollowing) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Group,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(MR.string.feed_timeline_following_action))
+                            }
+                        },
+                        scrollBehavior = scrollBehavior,
+                    )
+                    if (needsSetUp) AppSetUpPrompt(listOf(FEED_MINI_APP), setUpFailed, signIn, onSetUp = viewModel.setUp::signInAgain)
+                }
             },
             floatingActionButton = {
                 ExtendedFloatingActionButton(

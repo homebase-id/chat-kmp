@@ -21,6 +21,7 @@ import id.homebase.resources.webdrop_label
 import id.homebase.resources.photobase_label
 import id.homebase.resources.vault_label
 import id.homebase.resources.filesync_label
+import id.homebase.resources.nav_feed
 import kotlin.time.Duration.Companion.days
 import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
@@ -540,6 +541,9 @@ val VAULT_APP = HomebaseApp("vault", Uuid.parse("6d38d41a-99f5-4f45-a591-9862d83
 val LOCATION_APP = HomebaseApp("location", Uuid.parse("177d78f6-4084-45f3-b6d1-1f4735936fac"), listOf(locationLabeledDrive.drive))
 val WEBDROP_APP = HomebaseApp("webdrop", Uuid.parse("17bbd664-eed2-44d9-a66c-ddd310762b32"), listOf(webDropLabeledDrive.drive))
 
+/** Built in on the server: odin-core FeedApp, whose registration the web Feed app shares. */
+val FEED_APP = HomebaseApp("feed", Uuid.parse(FEED_APP_ID), listOf(feedLabeledDrive.drive, publicChannelLabeledDrive.drive))
+
 // Location-specific permission config — drive-only, no extra app permissions.
 // Mirrors the Vault/Moments optional-drive permission shape.
 val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
@@ -664,6 +668,43 @@ val webDropAppRegistration = AppRegistrationParams(
     ),
 )
 
+/** Feed as odin-core's FeedApp defines it, but its Stickers grant: Stickers is Chat's drive. */
+val feedAppRegistration = AppRegistrationParams(
+    appId = FEED_APP.id.toHexString(),
+    name = "Homebase - Feed",
+    appSlug = FEED_APP.slug,
+    drives = feedTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE) }.let { (feed, posts) ->
+        listOf(feed.copy(name = "Feed"), posts.copy(name = "Public Posts", allowAnonymousRead = true, allowSubscriptions = true))
+    },
+    circles = listOf(
+        AppCircleDeclaration(
+            id = Uuid.parse("cb29850c-d326-480b-9c91-deb0fbf061d7"),
+            slug = "feed",
+            name = "Feed",
+            description = "Members can post to your feed",
+            emoji = "📣",
+            drives = feedTargetDriveAccessRequest.let { (feed, posts) ->
+                listOf(
+                    feed.copy(permissions = listOf(DrivePermission.Write, DrivePermission.React), grantOnly = true),
+                    posts.copy(permissions = listOf(DrivePermission.Read), grantOnly = true),
+                )
+            },
+        ),
+    ),
+    permissions = listOf(
+        AppPermissionType.ReadConnections,
+        AppPermissionType.ReadConnectionRequests,
+        AppPermissionType.ReadCircleMembers,
+        AppPermissionType.ReadWhoIFollow,
+        AppPermissionType.ReadMyFollowers,
+        AppPermissionType.ManageFeed,
+        AppPermissionType.SendDataToOtherIdentitiesOnMyBehalf,
+        AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf,
+        AppPermissionType.PublishStaticContent,
+        AppPermissionType.SendPushNotifications,
+    ),
+)
+
 private val photosDrive = TargetDriveAccessRequest(
     alias = photosLabeledDrive.drive.alias.toString(),
     type = photosLabeledDrive.drive.type.toString(),
@@ -764,8 +805,9 @@ val EMAIL_MINI_APP = MiniApp(EMAIL_APP, emailAppRegistration, MR.string.email_la
 val WEBDROP_MINI_APP = MiniApp(WEBDROP_APP, webDropAppRegistration, MR.string.webdrop_label)
 val PHOTOS_MINI_APP = MiniApp(PhotobaseProtocol.App, photobaseAppRegistration, MR.string.photobase_label)
 val FILESYNC_MINI_APP = MiniApp(FilesyncProtocol.App, filesyncAppRegistration, MR.string.filesync_label)
+val FEED_MINI_APP = MiniApp(FEED_APP, feedAppRegistration, MR.string.nav_feed)
 
-val MINI_APPS = listOf(LOCATION_MINI_APP, VAULT_MINI_APP, EMAIL_MINI_APP, WEBDROP_MINI_APP, PHOTOS_MINI_APP, FILESYNC_MINI_APP)
+val MINI_APPS = listOf(LOCATION_MINI_APP, VAULT_MINI_APP, EMAIL_MINI_APP, WEBDROP_MINI_APP, PHOTOS_MINI_APP, FILESYNC_MINI_APP, FEED_MINI_APP)
 
 fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == app }
 
@@ -788,6 +830,9 @@ fun getPhotobasePermissionExtensionConfig(): PermissionExtensionConfig =
 
 fun getWebDropPermissionExtensionConfig(): PermissionExtensionConfig =
     WEBDROP_MINI_APP.permissionExtensionConfig(requester = "webdrop")
+
+fun getFeedAppPermissionExtensionConfig(): PermissionExtensionConfig =
+    FEED_MINI_APP.permissionExtensionConfig(requester = "feed-app")
 
 fun getLocationPermissionExtensionConfig(): PermissionExtensionConfig =
     // Location's drive request, not a grant: the owner page may make a missing drive.

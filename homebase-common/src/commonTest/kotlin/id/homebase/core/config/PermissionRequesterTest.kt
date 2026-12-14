@@ -17,6 +17,7 @@ class PermissionRequesterTest {
         getFilesyncPermissionExtensionConfig(),
         getPhotobasePermissionExtensionConfig(),
         getWebDropPermissionExtensionConfig(),
+        getFeedAppPermissionExtensionConfig(),
         getLocationPermissionExtensionConfig(),
         getLocationAppPermissionExtensionConfig(),
     )
@@ -41,6 +42,8 @@ class PermissionRequesterTest {
     fun chatAsksForNoMiniAppsDrive() {
         val miniAppDrives = MINI_APPS.flatMap { miniApp -> miniApp.registration.drives.map { it.alias to miniApp.app.slug } }.toMap()
         val asked = chatsRequests.flatMap { it.drives + it.circleDrives.orEmpty() }.mapNotNull { miniAppDrives[it.alias] }
+            // Chat's token still reads and writes Feed until Feed's own clients do.
+            .filterNot { it == FEED_APP.slug }
         assertEquals(emptyList(), asked, "Chat's sign-in asks for these mini apps' drives")
     }
 

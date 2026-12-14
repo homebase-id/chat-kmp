@@ -6,7 +6,10 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.common.OdinId
+import id.homebase.api.youauth.AppSession
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.conversationlist.installedOnOwnSignIn
+import id.homebase.core.config.FEED_MINI_APP
 import id.homebase.core.contacts.ContactService
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.config.publicChannelLabeledDrive
@@ -22,12 +25,15 @@ import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.feed.services.withOwnReactions
+import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.sync.OptionalDriveActivation
+import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.resources.MR
 import id.homebase.resources.feed_open_link_failed
 import id.homebase.resources.feed_post_delete_failed
 import id.homebase.resources.feed_reaction_failed
 import id.homebase.resources.feed_timeline_refresh_failed
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -35,6 +41,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -56,11 +63,19 @@ class FeedTimelineViewModel(
     private val senderService: FeedPostSenderService,
     private val reportingUrlProvider: ReportingUrlProvider,
     private val feedPermissionViewModel: ExtendPermissionViewModel,
+    private val feedAppPermissionViewModel: ExtendPermissionViewModel,
     private val optionalDriveActivation: OptionalDriveActivation,
+    feedSession: AppSession,
+    privateDriveOptIn: PrivateDriveOptIn,
 ) : ViewModel() {
 
     val extendPermissionViewModel: ExtendPermissionViewModel
         get() = feedPermissionViewModel
+
+    val feedAppExtendPermissionViewModel: ExtendPermissionViewModel
+        get() = feedAppPermissionViewModel
+
+    val setUp = AppSetUp(FEED_MINI_APP, feedSession, privateDriveOptIn, viewModelScope)
 
     private val _uiState = MutableStateFlow(FeedTimelineUiState(isLoading = true))
     val uiState: StateFlow<FeedTimelineUiState> = _uiState.asStateFlow()
@@ -103,6 +118,7 @@ class FeedTimelineViewModel(
 
     init {
         addCloseable(feedPermissionViewModel)
+        addCloseable(feedAppPermissionViewModel)
         // Idempotent. AppModule.onPostAuthenticated normally starts the service, but that hook never fires on
         // a session-restore launch, leaving a returning user with an empty feed until a full relogin.
         timelineService.start()
@@ -167,7 +183,7 @@ class FeedTimelineViewModel(
             }
         }
         viewModelScope.launch {
-            feedPermissionViewModel.permissionsGranted
+            feedDrivesGranted(feedPermissionViewModel.permissionsGranted, feedAppPermissionViewModel, setUp.needsSetUp, setUp.signedIn)
                 .filter { it }
                 .collect {
                     if (!activationKicked && !feedDrivesMounted()) {
@@ -178,6 +194,7 @@ class FeedTimelineViewModel(
                     }
                 }
         }
+        viewModelScope.launch { feedAppPermissionViewModel.cancelled.collect { setUp.withdraw() } }
     }
 
     private fun feedDrivesMounted(): Boolean =
@@ -290,3 +307,12 @@ sealed interface FeedTimelineEvent {
 
     data class OpenReport(val url: String) : FeedTimelineEvent
 }
+
+/** Feed's drives mount once both grants hold: Chat's token still reads them, Feed's own sign-in syncs and writes them. */
+internal fun feedDrivesGranted(
+    chatsGrant: Flow<Boolean>,
+    feedsGrant: ExtendPermissionViewModel,
+    needsSetUp: Flow<Boolean>,
+    signedIn: Flow<Boolean>,
+): Flow<Boolean> =
+    combine(chatsGrant, feedsGrant.installedOnOwnSignIn(needsSetUp, signedIn, onNeedsSetUp = {}, onUnsigned = {})) { chat, feed -> chat && feed == true }

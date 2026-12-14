@@ -34,6 +34,8 @@ class KoinGraphTest {
                 definition<id.homebase.core.ui.screens.vault.VaultViewModel>(id.homebase.api.youauth.AppSession::class),
                 definition<id.homebase.core.ui.screens.webdrop.WebDropViewModel>(id.homebase.api.youauth.AppSession::class),
                 definition<id.homebase.core.ui.screens.email.EmailViewModel>(id.homebase.api.youauth.AppSession::class),
+                definition<id.homebase.core.ui.screens.feed.FeedTimelineViewModel>(id.homebase.api.youauth.AppSession::class),
+                definition<id.homebase.api.youauth.ChatGrantTrim>(kotlin.collections.Set::class),
                 definition<id.homebase.core.ui.screens.webdrop.WebDropService>(id.homebase.api.youauth.AppSession::class),
                 definition<id.homebase.core.ui.screens.settings.PhotosSetUpViewModel>(id.homebase.api.youauth.AppClient::class),
                 definition<id.homebase.core.location.emergency.EmergencyLocateService>(id.homebase.api.client.peer.temporal.TemporalDriveReadProvider::class),
