@@ -3586,7 +3586,7 @@
     <string name="photobase_status_size_backed_up">Størrelse med backup</string>
     <string name="photobase_status_size_left">Tilbage at tage backup af</string>
     <string name="photobase_status_in_progress">I gang</string>
-    <string name="photobase_status_not_counted_yet">Dine billeder bliver talt op, når backuppen starter.</string>
+    <string name="photobase_status_not_counted_yet">Ingen billeder talt op endnu.</string>
     <string name="photobase_status_preparing_photo">Forbereder et billede</string>
     <string name="photobase_status_preparing_video">Forbereder en video</string>
     <string name="photobase_status_uploading_photo">Uploader et billede</string>
