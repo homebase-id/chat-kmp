@@ -52,6 +52,7 @@ class FollowGraph(
 ) {
     // The lists are read on Feed's sign-in: none yet is "set up Feed", not "follows nobody".
     val needsSetUp: StateFlow<Boolean> = feed.needsSetUp
+    val feedSignIn: StateFlow<String?> = feed.signIn
 
     private val _state = MutableStateFlow(FollowGraphState())
     val state: StateFlow<FollowGraphState> = _state.asStateFlow()

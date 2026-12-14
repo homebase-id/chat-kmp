@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.feed.following
 
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.drop
 import id.homebase.core.config.FEED_MINI_APP
 import id.homebase.api.youauth.AppSession
 import id.homebase.core.privatedrive.PrivateDriveOptIn
@@ -94,6 +96,8 @@ class FollowingViewModel(
             }
         }
         loadPeopleYouMayKnow(refresh = false)
+        // Suggestions that failed before Set up are asked again once Feed signs in.
+        viewModelScope.launch { setUp.signedIn.drop(1).filter { it }.collect { loadPeopleYouMayKnow(refresh = false) } }
     }
 
     fun selectTab(tab: FollowTab) {
