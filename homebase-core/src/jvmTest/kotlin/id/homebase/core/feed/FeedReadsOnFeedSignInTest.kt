@@ -50,7 +50,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
-/** Feed's reads of what others post, and of the grants that decide what it may do there, go on Feed's own sign-in. */
+/** Feed's reads of what others post, the grants that decide what it may do there, and following, go on Feed's own sign-in. */
 class FeedReadsOnFeedSignInTest {
 
     private val channelDrive = SystemDriveConstants.publicPostChannelDrive.alias
@@ -139,6 +139,19 @@ class FeedReadsOnFeedSignInTest {
         assertEquals(emptyList(), synchronized(chatRequests) { chatRequests.toList() }, "read on Chat's sign-in")
     }
 
+    // A start before first unlock can't read the keychain; it opens again before Feed's first read.
+    private suspend fun startWithALockedKeychain() {
+        val keychain = object : KeyValueStore {
+            var locked = true
+            override fun get(key: String) = Json.encodeToString(AppSignIns.serializer(), feedSignIns)
+            override fun put(key: String, value: String) {}
+            override fun remove(key: String) {}
+            override fun read(key: String) = if (locked) SecureRead.Unavailable(IllegalStateException("locked")) else SecureRead.Found(get(key))
+        }
+        AppSignInKeeper(listOf(feed), keychain, readOld = { null }, removeOld = {}, deleteLater = {}).load(feedSignIns.identity)
+        keychain.locked = false
+    }
+
     @Test
     fun aRemoteChannelIsReadOnFeedsSignIn() = runWithFeedReads { koin ->
         runCatching { koin.get<ChannelPostQueryService>().getPosts(channelId = channelDrive, ownerOdinId = author) }
@@ -178,19 +191,6 @@ class FeedReadsOnFeedSignInTest {
         assertOnlyFeedsToken("/followers/follow")
         assertOnlyFeedsToken("/followers/identities-i-follow")
         assertOnlyFeedsToken("/followers/follower")
-    }
-
-    // A start before first unlock can't read the keychain; it opens again before Feed's first read.
-    private suspend fun startWithALockedKeychain() {
-        val keychain = object : KeyValueStore {
-            var locked = true
-            override fun get(key: String) = Json.encodeToString(AppSignIns.serializer(), feedSignIns)
-            override fun put(key: String, value: String) {}
-            override fun remove(key: String) {}
-            override fun read(key: String) = if (locked) SecureRead.Unavailable(IllegalStateException("locked")) else SecureRead.Found(get(key))
-        }
-        AppSignInKeeper(listOf(feed), keychain, readOld = { null }, removeOld = {}, deleteLater = {}).load(feedSignIns.identity)
-        keychain.locked = false
     }
 
     @Test

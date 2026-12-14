@@ -15,7 +15,7 @@ import kotlinx.serialization.Serializable
 class FollowProvider(
     httpClient: HttpClient,
     credentialsManager: CredentialsManager,
-    // An app's sign-in that a start with a locked keychain couldn't read is read again here.
+    // The app's sign-in, read again when a start with a locked keychain couldn't.
     private val loadSignIn: suspend () -> Unit = {},
 ) : OdinApiProviderBase(httpClient, credentialsManager) {
 
@@ -24,7 +24,10 @@ class FollowProvider(
         private const val BASE = "/followers"
     }
 
-    private suspend fun creds() = loadSignIn().let { requireCreds() }
+    private suspend fun creds(): ActiveCredentials {
+        loadSignIn()
+        return requireCreds()
+    }
 
     /** The server treats "already followed" as success. [FollowRequest.synchronizeFeedHistoryNow] backfills their posts. */
     suspend fun follow(request: FollowRequest) {

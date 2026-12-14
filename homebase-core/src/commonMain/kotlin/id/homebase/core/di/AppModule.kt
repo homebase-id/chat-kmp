@@ -496,7 +496,7 @@ val appModule = module {
     singleOf(::MomentActionService)
     singleOf(::MomentGroupService)
 
-    // Native Feed services. Following is Feed's, on its own sign-in, the contact page's lines included.
+    // Native Feed services. The contact page's follow lines are Feed's too.
     factory { feed().follows }
     single { FollowGraph(followProvider = get(), eventBus = get(), scope = get()) }
     singleOf(::FeedTimelineService)
