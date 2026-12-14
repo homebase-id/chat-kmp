@@ -281,6 +281,7 @@ import id.homebase.core.config.getPermissionExtensionConfig
 import id.homebase.core.config.getStickerPermissionExtensionConfig
 import id.homebase.core.config.mandatorySyncDrives
 import id.homebase.core.moments.MomentsPreferences
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -400,6 +401,7 @@ import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.location.LocationAppPermissions
 import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.AppDrives
+import id.homebase.api.youauth.ChatGrantTrim
 import id.homebase.api.youauth.AppSession
 import id.homebase.core.ui.screens.filesync.FilesyncSession
 import id.homebase.core.location.GpsRequestReason
@@ -733,6 +735,7 @@ val appModule = module {
 
     single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
     single { get<AppClients>().drives }
+    single { ChatGrantTrim(get(), get(), get<YouAuthFlowManager>().signInAgainResults.filter { it.signedIn }.map { }) }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook
     // needs platform singletons (Coil ImageLoader, FileOperationsProvider) that
@@ -867,6 +870,7 @@ val appModule = module {
             onPostAuthenticated = {
                 // First: a reset below that throws must not leave the server without this device's token.
                 get<NotificationService>().registerCurrentToken()
+                get<ChatGrantTrim>().dropNow()
                 // Live Relay receive store: resolve it FIRST and independent of the other services
                 // so its app-lifetime init{} collector is guaranteed up — a throw in a later
                 // location reset() below can't prevent the consumer from existing when relay packets
