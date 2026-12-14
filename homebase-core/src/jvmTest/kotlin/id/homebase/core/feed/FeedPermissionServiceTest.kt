@@ -227,35 +227,24 @@ class FeedPermissionServiceTest {
     }
 
     @Test
-    fun aConnectionChange_dropsThatIdentitysContextOnly() = runTest {
-        val f = fixture(peerEngine("react,comment"))
-        f.service.canReact(post(author = peer))
-        f.service.canReact(post(author = null))
-        val before = f.requestCount
-
-        f.eventBus.emit(BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted(acceptedBy = peer))
-        runCurrent()
-        f.service.canReact(post(author = peer))
-        f.service.canReact(post(author = null))
-
-        assertEquals(before + 1, f.requestCount, "only the peer whose connection changed is read again")
-    }
-
-    @Test
-    fun everyConnectionEvent_dropsThatIdentitysContext() = runTest {
+    fun everyConnectionEvent_dropsThatIdentitysContextOnly() = runTest {
         val f = fixture(peerEngine("react,comment"))
         val events = listOf(
+            BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted(acceptedBy = peer),
             BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized(peer),
             BackendEvent.CircleNetworkEvent.IntroductionAccepted(introducerOdinId = OdinId("someone.example.com"), recipient = peer),
             BackendEvent.CircleNetworkEvent.ConnectionChanged(peer.domainName, ConnectionChangeType.CircleGranted, circleId = null),
         )
         f.service.canReact(post(author = peer))
+        f.service.canReact(post(author = null))
+        val before = f.requestCount
         for (event in events) {
             f.eventBus.emit(event)
             runCurrent()
             f.service.canReact(post(author = peer))
+            f.service.canReact(post(author = null))
         }
-        assertEquals(1 + events.size, f.requestCount)
+        assertEquals(before + events.size, f.requestCount, "only the peer whose connection changed is read again")
     }
 
     @Test
