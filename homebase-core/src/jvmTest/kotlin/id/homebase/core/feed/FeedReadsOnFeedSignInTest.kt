@@ -1,5 +1,6 @@
 package id.homebase.core.feed
 
+import id.homebase.core.ui.screens.feed.following.FollowGraph
 import id.homebase.api.client.follow.FollowNotificationType
 import id.homebase.api.client.follow.FollowProvider
 import id.homebase.api.client.follow.FollowRequest
@@ -191,6 +192,20 @@ class FeedReadsOnFeedSignInTest {
         assertOnlyFeedsToken("/followers/follow")
         assertOnlyFeedsToken("/followers/identities-i-follow")
         assertOnlyFeedsToken("/followers/follower")
+    }
+
+    @Test
+    fun followListsThatFailedBeforeSetUpLoadOnceFeedSignsIn() = runWithFeedReads(signedIn = false) { koin ->
+        val graph = koin.get<FollowGraph>()
+        graph.ensureLoaded()
+        withContext(Dispatchers.Default) { withTimeout(5_000) { graph.state.first { it.errorMessage != null } } }
+        assertTrue(graph.needsSetUp.value || !feed.signedIn)
+        assertEquals(emptyList(), synchronized(feedRequests) { feedRequests.toList() })
+
+        feed.show(feedSignIns)
+        awaitFeedRequest()
+
+        assertOnlyFeedsToken("/followers/identities-i-follow")
     }
 
     @Test

@@ -2726,6 +2726,8 @@
     <string name="contactbook_filter_following">Følger</string>
     <string name="contactbook_filter_followers">Følgere</string>
     <string name="contactbook_follow_filter_empty">Ingen kontakter her endnu.</string>
+    <string name="contactbook_follow_needs_feed">Sæt Feed op for at se, hvem du følger, og hvem der følger dig.</string>
+    <string name="contactbook_follow_load_failed">Kunne ikke hente, hvem du følger, og hvem der følger dig.</string>
     <string name="contactbook_follow_badge_mutual">I følger hinanden</string>
     <string name="contactbook_follow_badge_follows_you">Følger dig</string>
     <string name="contactbook_follow_badge_following">Følger</string>

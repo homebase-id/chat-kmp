@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.feed.following
 
+import kotlinx.coroutines.flow.dropWhile
+import id.homebase.api.youauth.AppSession
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.query.CursoredResult
 import id.homebase.api.client.eventbus.BackendEvent
@@ -42,7 +44,11 @@ class FollowGraph(
     private val followProvider: FollowProvider,
     private val eventBus: EventBus,
     private val scope: CoroutineScope,
+    feed: AppSession,
 ) {
+    // The lists are read on Feed's sign-in: none yet is "set up Feed", not "follows nobody".
+    val needsSetUp: StateFlow<Boolean> = feed.needsSetUp
+
     private val _state = MutableStateFlow(FollowGraphState())
     val state: StateFlow<FollowGraphState> = _state.asStateFlow()
 
@@ -61,6 +67,12 @@ class FollowGraph(
             eventBus.events.collect { event ->
                 // Logout: drop the previous identity's lists
                 if (event is BackendEvent.SessionEnded) reset()
+            }
+        }
+        val builtWith = feed.signIn.value
+        scope.launch {
+            feed.signIn.dropWhile { it == builtWith }.collect { signIn ->
+                if (signIn != null && _state.value.errorMessage != null) ensureLoaded(force = true)
             }
         }
     }

@@ -498,7 +498,7 @@ val appModule = module {
 
     // Native Feed services. The contact page's follow lines are Feed's too.
     factory { feed().follows }
-    single { FollowGraph(followProvider = get(), eventBus = get(), scope = get()) }
+    single { FollowGraph(followProvider = get(), eventBus = get(), scope = get(), feed = feed().session) }
     singleOf(::FeedTimelineService)
     singleOf(::ChannelDefinitionService)
     single { feed().let { feed -> ChannelPostQueryService(get(), get(), feed.query, loadFeedSignIn = { feed.session.ready() }) } }
