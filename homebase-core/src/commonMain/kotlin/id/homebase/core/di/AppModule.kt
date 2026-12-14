@@ -505,7 +505,7 @@ val appModule = module {
     single { PeerCommentsDiskCache(get<FileOperationsProvider>().getCacheDirectory()) }
     single { feed().let { feed -> PostCommentsService(get(), get(), get(), get(), get(), get(), get(), feed.query, get(), get(), get(), loadFeedSignIn = { feed.session.ready() }) } }
     single { feed().let { feed -> PostReactionService(feed.reactions, get(), get(), get(), loadFeedSignIn = { feed.session.ready() }) } }
-    single { feed().let { feed -> FeedPermissionService(feed.grant, get(), get(), get(), loadFeedSignIn = { feed.session.ready() }) } }
+    single { feed().let { feed -> FeedPermissionService(feed.grant, get(), get(), get(), loadFeedSignIn = { feed.session.ready() }, feedSignIn = feed.session.signIn) } }
     singleOf(::ReportingUrlProvider)
 
     single { VaultPreferences(get(), migrationScope = get()) }
@@ -1573,6 +1573,8 @@ val appModule = module {
             permissionService = get(),
             driveSyncManager = get(),
             channelPostQueryService = get(),
+            feedSession = feed().session,
+            privateDriveOptIn = get(),
             origin = params.getOrNull(),
         )
     }

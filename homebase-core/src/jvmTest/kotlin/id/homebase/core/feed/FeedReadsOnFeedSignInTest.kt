@@ -15,6 +15,7 @@ import id.homebase.api.youauth.AppSignInKeeper
 import id.homebase.api.storage.KeyValueStore
 import id.homebase.api.storage.SecureRead
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.flow.first
 import id.homebase.core.config.FEED_APP
 import id.homebase.core.di.allModules
 import id.homebase.core.feed.services.CanReact
@@ -182,6 +183,19 @@ class FeedReadsOnFeedSignInTest {
     }
 
     @Test
+    fun aNewFeedSignInAsksAgainWhatTheGrantsAnswered() = runWithFeedReads(signedIn = false) { koin ->
+        val permissions = koin.get<FeedPermissionService>()
+        val before = permissions.forgotten.first()
+        assertEquals(CanReact.Denied(DenyReason.Unknown), permissions.canReact(followedPost()))
+
+        feed.show(feedSignIns)
+
+        withTimeout(5_000) { permissions.forgotten.first { it != before } }
+        permissions.canReact(followedPost())
+        assertOnlyFeedsToken("/peer/${author.domainName}/")
+    }
+
+    @Test
     fun withoutFeedsSignInItsReadsFailBeforeAnyRequest() = runWithFeedReads(signedIn = false) { koin ->
         val post = followedPost()
         assertTrue(runCatching { koin.get<ChannelPostQueryService>().getPosts(channelId = channelDrive, ownerOdinId = author) }.isFailure)
@@ -190,6 +204,8 @@ class FeedReadsOnFeedSignInTest {
             CanReact.Denied(DenyReason.Unknown),
             koin.get<FeedPermissionService>().canReact(post),
         )
+        val self = OdinId("test.example.com")
+        assertEquals(CanReact.All, koin.get<FeedPermissionService>().canReact(post.copy(senderOdinId = self, originalAuthor = self)))
 
         assertEquals(emptyList(), synchronized(feedRequests) { feedRequests.toList() })
         assertEquals(emptyList(), synchronized(chatRequests) { chatRequests.toList() })

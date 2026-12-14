@@ -13,6 +13,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -30,6 +32,8 @@ class FeedPermissionService(
     scope: CoroutineScope,
     // Feed's sign-in, read again when a start with a locked keychain couldn't.
     private val loadFeedSignIn: suspend () -> Unit = {},
+    // The grants are read on it: a new sign-in asks again what the last one answered.
+    feedSignIn: StateFlow<String?> = MutableStateFlow(null),
 ) {
     private suspend fun grants(): SecurityContextProvider = securityContextProvider.also { loadFeedSignIn() }
 
@@ -69,6 +73,8 @@ class FeedPermissionService(
                 }
             }
         }
+        val builtWith = feedSignIn.value
+        scope.launch { feedSignIn.dropWhile { it == builtWith }.collect { reset() } }
     }
 
     suspend fun canReact(post: FeedPostItem): CanReact = try {
@@ -81,7 +87,14 @@ class FeedPermissionService(
         val channelDriveAlias =
             post.channelId.toUuidOrNull() ?: FeedProtocol.PublicChannelDriveAlias
 
-        val context = contextFor(author, self)
+        val context = try {
+            contextFor(author, self)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            // The user's own post is theirs to react to whatever the grants say: only a peer's needs them.
+            if (author == self) null else throw t
+        }
 
         evaluateCanReact(
             securityContext = context,

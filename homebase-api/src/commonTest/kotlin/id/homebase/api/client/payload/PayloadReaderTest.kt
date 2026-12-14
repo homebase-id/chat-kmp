@@ -30,6 +30,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertNotNull
 import kotlin.uuid.Uuid
 import okio.Path.Companion.toPath
 
@@ -172,6 +173,35 @@ class PayloadReaderTest {
         reader.readEverything(PayloadLocation.Peer(PeerFileRef(peer, Uuid.random(), app = null), driveId))
 
         assertTrue(chatTokens.isNotEmpty() && chatTokens.all { it == "Bearer token" }, "$chatTokens")
+    }
+
+    @Test
+    fun aFollowedFilesCachedCopyIsReadWithoutTheAppsSignIn() = runTest {
+        val chatHttp = chatHttp()
+        val chatCredentials = signedInCredentials()
+        val shared = DriveFileProviderCached(chatHttp, chatCredentials, fileOps)
+        val feed = AppSession(HomebaseApp("feed", Uuid.random())).apply {
+            show(AppSignIns(OdinId("frodo.dotyou.cloud"), mapOf("feed" to AppSignIn("feed-token", Base64.encode(ByteArray(16) { 6 }), Base64.encode(ByteArray(32) { 7 })))))
+        }
+        val feedPeerFiles = AppClient(feed, chatHttp(), fileOps, shared).peerFiles
+        val reader = PayloadReader(
+            DriveFileProvider(chatHttp, chatCredentials, shared),
+            PeerFileByGlobalTransitProvider(chatHttp, chatCredentials, DriveFileHttpProvider(chatHttp, chatCredentials), shared),
+            fileOps,
+            appPeerFiles = { feedPeerFiles },
+        )
+        val followed = PayloadLocation.Peer(PeerFileRef(peer, globalTransitId, app = "feed"), driveId)
+        reader.bytes(followed, key, KeyHeader.empty())
+        reader.thumb(followed, key, KeyHeader.empty(), width = 320, height = 320)
+        reader.encryptedChunk(followed, key, chunkStart = 0, chunkLength = 32)
+        val fetched = requests.size
+
+        feed.forget()
+
+        assertContentEquals(body, reader.bytes(followed, key, KeyHeader.empty())?.bytes)
+        assertNotNull(reader.thumb(followed, key, KeyHeader.empty(), width = 320, height = 320))
+        assertNotNull(reader.encryptedChunk(followed, key, chunkStart = 0, chunkLength = 32))
+        assertEquals(fetched, requests.size, "a cached copy went to the network: $requests")
     }
 
     @Test
