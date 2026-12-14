@@ -597,7 +597,6 @@ val appModule = module {
         LocationTrackUploaderService(
             uploadService = get(),
             fileOperationsProvider = get(),
-            driveFileProvider = get(),
             appDrives = get(),
             databaseManager = get(),
             credentialsManager = get(),
