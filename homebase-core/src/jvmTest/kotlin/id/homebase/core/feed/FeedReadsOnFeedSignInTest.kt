@@ -12,7 +12,7 @@ import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.AppSignIn
 import id.homebase.api.youauth.AppSignIns
 import id.homebase.core.config.FEED_APP
-import id.homebase.core.di.feedReadsModule
+import id.homebase.core.di.allModules
 import id.homebase.core.feed.services.CanReact
 import id.homebase.core.feed.services.ChannelPostQueryService
 import id.homebase.core.feed.services.DenyReason
@@ -37,7 +37,6 @@ import org.koin.core.Koin
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import kotlin.io.encoding.Base64
-import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -50,30 +49,27 @@ class FeedReadsOnFeedSignInTest {
     private val feedDrive = SystemDriveConstants.feedDrive.alias
     private val author = OdinId("sam.example.com")
 
-    private val feedRequests = mutableListOf<Pair<String, String?>>()
-    private val firstFeedRequest = CompletableDeferred<Unit>()
-    private val feedHttp = HttpClient(MockEngine { request ->
-        synchronized(feedRequests) { feedRequests += request.url.encodedPath to request.headers[HttpHeaders.Authorization] }
-        firstFeedRequest.complete(Unit)
+    private fun recording(into: MutableList<Pair<String, String?>>, onRequest: () -> Unit = {}) = HttpClient(MockEngine { request ->
+        synchronized(into) { into += request.url.encodedPath to request.headers[HttpHeaders.Authorization] }
+        onRequest()
         respondError(HttpStatusCode.InternalServerError)
     })
+
+    private val feedRequests = mutableListOf<Pair<String, String?>>()
+    private val chatRequests = mutableListOf<Pair<String, String?>>()
+    private val firstFeedRequest = CompletableDeferred<Unit>()
+    private val feedHttp = recording(feedRequests) { firstFeedRequest.complete(Unit) }
     private val feed = AppSession(FEED_APP)
 
-    private lateinit var env: FeedTestEnv
-
-    @AfterTest
-    fun teardown() {
-        if (::env.isInitialized) runCatching { env.close() }
-    }
-
     private fun runWithFeedReads(signedIn: Boolean = true, body: suspend (Koin) -> Unit) = runTest {
-        env = FeedTestEnv(this)
+        val env = FeedTestEnv(this)
         env.login()
         if (signedIn) feed.show(AppSignIns(OdinId("test.example.com"), mapOf("feed" to AppSignIn("feed-token", Base64.encode(ByteArray(16) { 2 }), Base64.encode(ByteArray(32) { 3 })))))
         val apps = AppClients(mapOf(FEED_APP.slug to AppClient(feed, feedHttp, env.fileOps, DriveFileProviderCached(feedHttp, env.credentialsManager, env.fileOps))))
-        val app = koinApplication {
+        val app = koinApplication(createEagerInstances = false) {
             modules(
-                module {
+                allModules + module {
+                    single { recording(chatRequests) }
                     single { env.databaseManager }
                     single { env.credentialsManager }
                     single { env.eventBus }
@@ -86,13 +82,11 @@ class FeedReadsOnFeedSignInTest {
                     single { env.peerCommentsDisk }
                     single { apps }
                 },
-                feedReadsModule,
             )
         }
         try {
             body(app.koin)
         } finally {
-            // The module's singletons outlive this application until it's closed.
             app.close()
             env.close()
         }
@@ -130,6 +124,7 @@ class FeedReadsOnFeedSignInTest {
         val sent = synchronized(feedRequests) { feedRequests.toList() }
         assertTrue(sent.any { route in it.first }, "no $route read on Feed's sign-in: $sent")
         assertTrue(sent.all { it.second == "Bearer feed-token" }, "$sent")
+        assertEquals(emptyList(), synchronized(chatRequests) { chatRequests.toList() }, "read on Chat's sign-in")
     }
 
     @Test
@@ -172,5 +167,6 @@ class FeedReadsOnFeedSignInTest {
         )
 
         assertEquals(emptyList(), synchronized(feedRequests) { feedRequests.toList() })
+        assertEquals(emptyList(), synchronized(chatRequests) { chatRequests.toList() })
     }
 }

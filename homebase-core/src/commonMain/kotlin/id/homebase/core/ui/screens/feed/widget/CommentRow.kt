@@ -1,6 +1,5 @@
 package id.homebase.core.ui.screens.feed.widget
 
-import id.homebase.core.config.FEED_APP
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -64,12 +63,12 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import id.homebase.api.client.drives.files.ReactionSummary
-import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.chat.widget.ChatMarkdown
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.feed.services.PostCommentItem
 import id.homebase.core.feed.services.emojiCounts
+import id.homebase.core.feed.services.feedPeerRef
 import id.homebase.core.ui.screens.moments.widget.MomentMediaGallery
 import id.homebase.core.util.formatTimestamp
 import id.homebase.core.util.onSecondaryPress
@@ -506,7 +505,7 @@ private fun CommentMedia(comment: PostCommentItem) {
         fileId = comment.fileId,
         driveId = comment.driveId,
         peer = comment.driveOwnerOdinId?.let { odinId ->
-            comment.globalTransitId?.let { gtid -> PeerFileRef(odinId, gtid, FEED_APP.slug) }
+            comment.globalTransitId?.let { gtid -> feedPeerRef(odinId, gtid) }
         },
         previewThumbnail = comment.previewThumbnail,
         keyHeader = comment.keyHeader,

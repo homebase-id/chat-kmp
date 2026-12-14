@@ -21,12 +21,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.onEach
 import kotlin.uuid.Uuid
 
-/**
- * A followed identity's file, by its author and global transit id: the two travel together or not at all. [app] is the
- * mini app whose sign-in reads it, null for this app's own.
- */
+/** A followed identity's file, by its author and global transit id: the two travel together or not at all; [app] null reads on this app's own sign-in. */
 @Immutable
-data class PeerFileRef(val odinId: OdinId, val globalTransitId: Uuid, val app: String? = null)
+data class PeerFileRef(val odinId: OdinId, val globalTransitId: Uuid, val app: String?)
 
 /** Where a payload is read from: our own drive by file id, or a followed identity's drive by global transit id. */
 sealed interface PayloadLocation {

@@ -500,8 +500,12 @@ val appModule = module {
     single { FollowGraph(followProvider = get(), eventBus = get(), scope = get()) }
     singleOf(::FeedTimelineService)
     singleOf(::ChannelDefinitionService)
+    single { ChannelPostQueryService(get(), get(), feed().query) }
     singleOf(::FeedPostSenderService)
     single { PeerCommentsDiskCache(get<FileOperationsProvider>().getCacheDirectory()) }
+    single { PostCommentsService(get(), get(), get(), get(), get(), get(), get(), feed().query, get(), get(), get()) }
+    single { PostReactionService(feed().reactions, get(), get(), get()) }
+    single { FeedPermissionService(feed().grant, get()) }
     singleOf(::ReportingUrlProvider)
 
     single { VaultPreferences(get(), migrationScope = get()) }
@@ -1548,7 +1552,7 @@ val appModule = module {
             feedPermissionViewModel = get(FeedPermissionQualifier),
             feedAppPermissionViewModel = get(FeedAppPermissionQualifier),
             optionalDriveActivation = get(),
-            feedSession = get<AppClients>().of(FEED_APP.slug).session,
+            feedSession = feed().session,
             privateDriveOptIn = get(),
         )
     }
@@ -1821,20 +1825,11 @@ val appModule = module {
  */
 expect fun platformModule(): Module
 
-/** Feed's reads of followed identities' posts, comments, reactions and grants, on Feed's own sign-in. */
-val feedReadsModule = module {
-    single { ChannelPostQueryService(get(), get(), feed().query) }
-    single { PostCommentsService(get(), get(), get(), get(), get(), get(), get(), feed().query, get(), get(), get()) }
-    single { PostReactionService(feed().reactions, get(), get(), get()) }
-    single { FeedPermissionService(feed().grant, get()) }
-}
-
 /** All Koin modules for the application. */
 val allModules = listOf(
     platformModule(),
     apiModule,
     appModule,
-    feedReadsModule,
     id.homebase.imageeditor.ui.di.imageEditorModule,
 )
 

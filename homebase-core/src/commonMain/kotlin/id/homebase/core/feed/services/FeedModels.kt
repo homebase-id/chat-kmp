@@ -1,6 +1,5 @@
 package id.homebase.core.feed.services
 
-import id.homebase.core.config.FEED_APP
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.AccessControlList
@@ -16,6 +15,7 @@ import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.core.config.FEED_APP
 import kotlin.uuid.Uuid
 
 // Envelope identity ([senderOdinId], [originalAuthor], [createdMs]) comes from the HomebaseFile, never the
@@ -265,6 +265,8 @@ fun CommentPreview.previewBody(): String {
 
 class PostMediaSource(val driveId: Uuid, val peer: PeerFileRef?)
 
+fun feedPeerRef(odinId: OdinId, globalTransitId: Uuid) = PeerFileRef(odinId, globalTransitId, FEED_APP.slug)
+
 // A followed identity's media lives on the author's channel drive, so a received post (non-null senderOdinId)
 // reads over peer by globalTransitId; our own posts stay on the local driveId.
 fun FeedPostItem.mediaSource(): PostMediaSource {
@@ -272,7 +274,7 @@ fun FeedPostItem.mediaSource(): PostMediaSource {
     val sender = senderOdinId
     val gtid = globalTransitId
     return if (sender != null && gtid != null && channelDriveAlias != null) {
-        PostMediaSource(channelDriveAlias, PeerFileRef(sender, gtid, FEED_APP.slug))
+        PostMediaSource(channelDriveAlias, feedPeerRef(sender, gtid))
     } else {
         PostMediaSource(driveId, null)
     }

@@ -5,10 +5,13 @@ import id.homebase.api.client.drives.files.DriveFileHttpProvider
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.KeyHeader
-import id.homebase.api.client.auth.ApiCredentials
-import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.OdinId
+import id.homebase.api.youauth.AppClient
+import id.homebase.api.youauth.AppSession
+import id.homebase.api.youauth.AppSignIn
+import id.homebase.api.youauth.AppSignIns
+import id.homebase.api.youauth.HomebaseApp
+import kotlin.io.encoding.Base64
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.systemFileSystem
 import id.homebase.api.video.videoAccess
@@ -44,7 +47,7 @@ class PayloadReaderTest {
     private val events = mutableListOf<String>()
 
     private val own = PayloadLocation.Own(driveId, fileId)
-    private val peers = PayloadLocation.Peer(PeerFileRef(peer, globalTransitId), driveId)
+    private val peers = PayloadLocation.Peer(PeerFileRef(peer, globalTransitId, app = null), driveId)
 
     private val requests = mutableListOf<String>()
     private val written = mutableMapOf<String, ByteArray>()
@@ -74,11 +77,12 @@ class PayloadReaderTest {
 
     private suspend fun reader(): PayloadReader = payloadReaderOver(chatHttp(), signedInCredentials(), fileOps)
 
-    private fun chatHttp(): HttpClient {
+    private fun chatHttp(authorizations: MutableList<String?> = mutableListOf()): HttpClient {
         return HttpClient(MockEngine { request ->
             val url = request.url.toString().decodeURLQueryComponent()
             requests += url
             events += "GET $url"
+            if (!request.url.host.startsWith("cdn.")) authorizations += request.headers[HttpHeaders.Authorization]
             if (request.url.host.startsWith("cdn.") && cdnStatus != HttpStatusCode.OK) {
                 val error = "{\"error\":\"no\"}".encodeToByteArray()
                 return@MockEngine respond(error, cdnStatus, headersOf(HttpHeaders.ContentLength to listOf("${error.size}")))
@@ -104,7 +108,7 @@ class PayloadReaderTest {
     @Test
     fun onlyAPostFromSomeoneWeFollowIsReadFromTheirDrive() {
         assertEquals(own, PayloadLocation.of(driveId, fileId, peer = null))
-        assertEquals(peers, PayloadLocation.of(driveId, fileId, PeerFileRef(peer, globalTransitId)))
+        assertEquals(peers, PayloadLocation.of(driveId, fileId, PeerFileRef(peer, globalTransitId, app = null)))
     }
 
     @Test
@@ -144,22 +148,15 @@ class PayloadReaderTest {
 
     @Test
     fun aPeerReadNamingAnAppGoesOnThatAppsSignInAndOneNamingNoneOnChats() = runTest {
-        val appTokens = mutableListOf<String?>()
-        val appHttp = HttpClient(MockEngine { request ->
-            if (!request.url.host.startsWith("cdn.")) appTokens += request.headers[HttpHeaders.Authorization]
-            respond(body, HttpStatusCode.OK, headersOf("payloadencrypted" to listOf("false"), HttpHeaders.ContentLength to listOf("${body.size}")))
-        })
+        val feedTokens = mutableListOf<String?>()
         val chatTokens = mutableListOf<String?>()
-        val chatHttp = HttpClient(MockEngine { request ->
-            if (!request.url.host.startsWith("cdn.")) chatTokens += request.headers[HttpHeaders.Authorization]
-            respond(body, HttpStatusCode.OK, headersOf("payloadencrypted" to listOf("false"), HttpHeaders.ContentLength to listOf("${body.size}")))
-        })
+        val chatHttp = chatHttp(chatTokens)
         val chatCredentials = signedInCredentials()
-        val feedCredentials = CredentialsManager().apply {
-            setActiveCredentials(ApiCredentials.create(OdinId("frodo.dotyou.cloud"), "feed-token", SecureByteArray(ByteArray(16) { 6 })))
-        }
         val shared = DriveFileProviderCached(chatHttp, chatCredentials, fileOps)
-        val feedPeerFiles = PeerFileByGlobalTransitProvider(appHttp, feedCredentials, DriveFileHttpProvider(appHttp, feedCredentials), shared)
+        val feed = AppSession(HomebaseApp("feed", Uuid.random())).apply {
+            show(AppSignIns(OdinId("frodo.dotyou.cloud"), mapOf("feed" to AppSignIn("feed-token", Base64.encode(ByteArray(16) { 6 }), Base64.encode(ByteArray(32) { 7 })))))
+        }
+        val feedPeerFiles = AppClient(feed, chatHttp(feedTokens), fileOps, shared).peerFiles
         val reader = PayloadReader(
             DriveFileProvider(chatHttp, chatCredentials, shared),
             PeerFileByGlobalTransitProvider(chatHttp, chatCredentials, DriveFileHttpProvider(chatHttp, chatCredentials), shared),
@@ -169,10 +166,10 @@ class PayloadReaderTest {
 
         reader.readEverything(PayloadLocation.Peer(PeerFileRef(peer, globalTransitId, app = "feed"), driveId))
 
-        assertTrue(appTokens.isNotEmpty() && appTokens.all { it == "Bearer feed-token" }, "$appTokens")
+        assertTrue(feedTokens.isNotEmpty() && feedTokens.all { it == "Bearer feed-token" }, "$feedTokens")
         assertTrue(chatTokens.isEmpty(), "Chat's connection read nothing: $chatTokens")
 
-        reader.readEverything(PayloadLocation.Peer(PeerFileRef(peer, Uuid.random()), driveId))
+        reader.readEverything(PayloadLocation.Peer(PeerFileRef(peer, Uuid.random(), app = null), driveId))
 
         assertTrue(chatTokens.isNotEmpty() && chatTokens.all { it == "Bearer token" }, "$chatTokens")
     }
