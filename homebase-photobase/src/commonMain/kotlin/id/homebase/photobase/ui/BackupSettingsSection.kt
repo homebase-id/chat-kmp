@@ -88,11 +88,11 @@ import id.homebase.resources.photobase_library_allow_all
 import id.homebase.resources.photobase_library_limited
 import id.homebase.resources.photobase_library_limited_settings
 import id.homebase.resources.photobase_library_none
-import id.homebase.resources.settings_open_settings
 import id.homebase.resources.photobase_location_allow
 import id.homebase.resources.photobase_location_included
 import id.homebase.resources.photobase_location_paused
 import id.homebase.resources.photobase_location_withheld
+import id.homebase.resources.settings_open_settings
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -267,7 +267,7 @@ internal fun LibraryAccessRow(access: LibraryAccess, canAsk: Boolean, onChanged:
     }
     ListItem(
         supportingContent = {
-            Button(onClick = { requester(true) }, modifier = Modifier.testTag("libraryAccessButton")) { Text(stringResource(button)) }
+            Button(onClick = requester) { Text(stringResource(button)) }
         },
     ) {
         Text(stringResource(text))

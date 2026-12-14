@@ -10,18 +10,11 @@ import id.homebase.core.permissions.PermissionStatus
 import id.homebase.core.permissions.PermissionType
 import id.homebase.core.permissions.createPermissionsManager
 
-internal enum class LibraryAccessTap { Ask, OpenSettings }
-
-/** Once the system won't ask again, only its settings widen access; an automatic request never opens them. */
-internal fun libraryAccessTap(canAsk: Boolean, deniedForGood: Boolean, tapped: Boolean): LibraryAccessTap? = when {
-    canAsk && !deniedForGood -> LibraryAccessTap.Ask
-    tapped -> LibraryAccessTap.OpenSettings
-    else -> null
-}
+internal fun libraryTapOpensSettings(canAsk: Boolean, deniedForGood: Boolean) = !canAsk || deniedForGood
 
 /** Asks for the photo library, then for the original-location grant; a tap after the system stops asking opens its settings. */
 @Composable
-fun rememberBackupLibraryAccess(canAsk: Boolean, onChanged: () -> Unit): (tapped: Boolean) -> Unit {
+fun rememberBackupLibraryAccess(canAsk: Boolean, onChanged: () -> Unit): () -> Unit {
     var denied by rememberSaveable { mutableStateOf(false) }
     var manager by remember { mutableStateOf<id.homebase.core.permissions.PermissionsManager?>(null) }
     val permissions = createPermissionsManager { type, status, permanentlyDenied ->
@@ -32,12 +25,8 @@ fun rememberBackupLibraryAccess(canAsk: Boolean, onChanged: () -> Unit): (tapped
         onChanged()
     }
     manager = permissions
-    return { tapped ->
-        when (libraryAccessTap(canAsk, denied, tapped)) {
-            LibraryAccessTap.Ask -> permissions.askPermission(PermissionType.GALLERY)
-            LibraryAccessTap.OpenSettings -> permissions.launchSettings()
-            null -> {}
-        }
+    return {
+        if (libraryTapOpensSettings(canAsk, denied)) permissions.launchSettings() else permissions.askPermission(PermissionType.GALLERY)
     }
 }
 

@@ -179,10 +179,7 @@ interface BackupDeviceProbe {
 
     fun libraryAccess(): LibraryAccess
 
-    /**
-     * False when the system's own prompt can't widen [libraryAccess] any more, so only its settings can. iOS asks once;
-     * Android's prompt offers all photos again until a "no" for good, which only the prompt's answer reveals.
-     */
+    /** False once only the system's settings can widen [libraryAccess]; iOS asks only once. */
     fun canAskForLibrary(): Boolean = true
 
     /** True when the OS hands backup photos with their GPS removed; Android 10+ without `ACCESS_MEDIA_LOCATION`. */

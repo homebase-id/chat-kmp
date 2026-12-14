@@ -246,7 +246,7 @@ fun PhotobaseSetupLifecycle(viewModel: PhotobaseSetupViewModel) {
     val requestLibraryAccess by rememberUpdatedState(
         rememberBackupLibraryAccess(canAsk = true) { viewModel.onAction(PhotobaseSetupUiAction.LibraryAccessChanged) },
     )
-    LaunchedEffect(viewModel) { viewModel.libraryAccessRequests.collect { requestLibraryAccess(true) } }
+    LaunchedEffect(viewModel) { viewModel.libraryAccessRequests.collect { requestLibraryAccess() } }
 }
 
 @Composable

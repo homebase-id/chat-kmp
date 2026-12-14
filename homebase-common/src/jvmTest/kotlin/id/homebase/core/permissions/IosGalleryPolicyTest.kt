@@ -26,8 +26,6 @@ class IosGalleryPolicyTest {
 
     @Test
     fun aNoIsForGoodBecauseIosNeverAsksAgain() {
-        for (answer in listOf(IosGalleryAnswer.Denied, IosGalleryAnswer.Restricted)) {
-            assertEquals(listOf(PermissionReport(PermissionType.GALLERY, PermissionStatus.DENIED, true)), iosGalleryReports(answer, PermissionType.GALLERY))
-        }
+        assertEquals(listOf(PermissionReport(PermissionType.GALLERY, PermissionStatus.DENIED, true)), iosGalleryReports(IosGalleryAnswer.Denied, PermissionType.GALLERY))
     }
 }

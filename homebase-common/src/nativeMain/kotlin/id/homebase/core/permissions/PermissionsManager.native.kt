@@ -288,9 +288,7 @@ class IOSPermissionsManager(val onPermissionResult: (PermissionType, PermissionS
             }
             PHAuthorizationStatusAuthorized -> IosGalleryAnswer.Full
             PHAuthorizationStatusLimited -> IosGalleryAnswer.Limited
-            PHAuthorizationStatusDenied -> IosGalleryAnswer.Denied
-            // Screen Time or a device profile.
-            PHAuthorizationStatusRestricted -> IosGalleryAnswer.Restricted
+            PHAuthorizationStatusDenied, PHAuthorizationStatusRestricted -> IosGalleryAnswer.Denied
             else -> error("Unknown gallery status $status")
         }
         if (answer == IosGalleryAnswer.Limited && permission == PermissionType.GALLERY_LIMITED) {

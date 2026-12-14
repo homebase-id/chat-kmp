@@ -43,10 +43,7 @@ class BackupLibraryAccessAndroidTest {
 
     @Test
     fun libraryAccessOpensSettingsOnTheFirstTapAfterRotation() {
-        denyForGoodThenRotate(Manifest.permission.READ_MEDIA_IMAGES) {
-            val request = rememberBackupLibraryAccess(canAsk = true) {}
-            return@denyForGoodThenRotate { request(true) }
-        }
+        denyForGoodThenRotate(Manifest.permission.READ_MEDIA_IMAGES) { rememberBackupLibraryAccess(canAsk = true) {} }
         tap()
         assertEquals(listOf(SETTINGS), startedActions())
     }
