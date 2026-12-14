@@ -158,12 +158,17 @@ fun HomebaseIdField(
     imeAction: ImeAction = ImeAction.Done,
 ) {
     var field by remember { mutableStateOf(TextFieldValue(homebaseId, TextRange(homebaseId.length))) }
+    // Not homebaseId: two edits in one frame both see the id from the last composition.
+    var reported by remember { mutableStateOf(homebaseId) }
     HomebaseIdField(
         value = field,
         onValueChange = { incoming ->
             field = homebaseIdFieldValue(incoming)
             val dotted = field.text.cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false)
-            if (dotted != homebaseId) onHomebaseIdChange(dotted)
+            if (dotted != reported) {
+                reported = dotted
+                onHomebaseIdChange(dotted)
+            }
         },
         modifier = modifier,
         label = label,
