@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -35,7 +36,7 @@ class PhotoBackupController(
     private val scope: CoroutineScope,
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
-    private var foregroundJob: Job? = null
+    @Volatile private var foregroundJob: Job? = null
     // Set when the app first opens: every foreground run, whoever starts it, waits out what is left.
     private var runNotBefore: TimeMark? = null
     @Volatile private var runStarted = false
@@ -77,20 +78,29 @@ class PhotoBackupController(
             return
         }
         runStarted = false
-        foregroundJob = scope.launch {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             // One still stopping would turn this run away.
             previous?.join()
             runNotBefore?.let { delay(-it.elapsedNow()) }
-            runStarted = true
             ensurePushSchedule()
+            // Back up now replaced it while it waited: that run is the user's, and this one would be out of reach.
+            if (foregroundJob !== currentCoroutineContext()[Job]) return@launch
+            runStarted = true
             val fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
             heldVideoTakenBack.await()
             run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null), forceFullScan = fullScan))
-            // A photo held for video work is due in a minute, and nothing else in the app would run then.
-            while (true) {
-                delay(run.videoHoldLeft() ?: break)
-                run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null)))
-            }
+            runHeldVideos(run)
+        }
+        foregroundJob = job
+        job.start()
+    }
+
+    // A photo held for video work is due in a minute, and nothing else in the app would run then.
+    private suspend fun runHeldVideos(run: PhotoBackupRun) {
+        val self = currentCoroutineContext()[Job]
+        while (foregroundJob === self) {
+            delay(run.videoHoldLeft() ?: break)
+            run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null)))
         }
     }
 
@@ -274,14 +284,14 @@ class PhotoBackupController(
         // Callers may be past a suspend on the backup scope, after the app was left: the background takes it then.
         scope.launch(Dispatchers.Main) {
             if (!inForeground) return@launch continueInBackground()
-            // Replaced while it waits out the first opening's delay, it would run later out of reach of leaving.
-            val replacesOneNotStarted = foregroundJob?.isActive == true && !runStarted
-            if (replacesOneNotStarted) foregroundJob?.cancel()
+            // A first opening's job still waiting out its delay sees it was replaced, and doesn't run.
             runStarted = true
-            foregroundJob = scope.launch {
-                if (replacesOneNotStarted) ensurePushSchedule()
+            val job = scope.launch(start = CoroutineStart.LAZY) {
                 inApp()
+                runHeldVideos(run)
             }
+            foregroundJob = job
+            job.start()
         }
     }
 
