@@ -314,9 +314,13 @@ class PostDetailViewModel(
     )
 
 
+    // Before Set up, Feed's writes would wait on its missing sign-in while looking done.
+    private fun heldForSetUp(): Boolean = setUp.needsSetUp.value.also { if (it) _events.tryEmit(PostDetailEvent.NeedsSetUp) }
+
     fun postComment(text: String, attachment: AttachmentInput?) {
         val body = text.trim()
         if (body.isEmpty() && attachment == null) return
+        if (heldForSetUp()) return
         // Taken now, not when the upload returns, so a Reply tapped meanwhile keeps its own target.
         val target = _replyTarget.getAndUpdate { null }
         viewModelScope.launch {
@@ -345,7 +349,7 @@ class PostDetailViewModel(
 
     fun editComment(comment: PostCommentItem, newBody: String) {
         val body = newBody.trim()
-        if (body.isEmpty()) return
+        if (body.isEmpty() || heldForSetUp()) return
         viewModelScope.launch {
             try {
                 commentsService.updateComment(
@@ -361,6 +365,7 @@ class PostDetailViewModel(
     }
 
     fun deleteComment(comment: PostCommentItem) {
+        if (heldForSetUp()) return
         viewModelScope.launch {
             try {
                 commentsService.removeComment(comment.id)
@@ -378,6 +383,7 @@ class PostDetailViewModel(
     // Local flip: the header tally only moves once the author redistributes, so nothing else would light this up.
     fun togglePostReaction(emoji: String) {
         val post = uiState.value.post ?: return
+        if (heldForSetUp()) return
         val reacted = emoji in flipOwnReaction(emoji).orEmpty()
         viewModelScope.launch {
             try {
@@ -398,6 +404,7 @@ class PostDetailViewModel(
 
     fun toggleCommentReaction(comment: PostCommentItem, emoji: String) {
         val post = uiState.value.post ?: return
+        if (heldForSetUp()) return
         viewModelScope.launch {
             try {
                 reactionService.toggleReaction(post, comment, emoji)
@@ -516,4 +523,5 @@ sealed interface PostDetailEvent {
     data class OpenReport(val url: String) : PostDetailEvent
     data object OpenReportFailed : PostDetailEvent
     data object PostGone : PostDetailEvent
+    data object NeedsSetUp : PostDetailEvent
 }

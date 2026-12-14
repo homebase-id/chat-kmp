@@ -29,6 +29,7 @@ import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.resources.MR
+import id.homebase.resources.feed_needs_set_up_to_comment
 import id.homebase.resources.feed_open_link_failed
 import id.homebase.resources.feed_post_delete_failed
 import id.homebase.resources.feed_reaction_failed
@@ -250,6 +251,10 @@ class FeedTimelineViewModel(
     // can't run (no uniqueId) and the tally only moves once the author redistributes, so nothing else would
     // light the like button up.
     fun onToggleReaction(post: FeedPostItem, emoji: String) {
+        if (setUp.needsSetUp.value) {
+            _events.tryEmit(FeedTimelineEvent.ShowSnackbar(MR.string.feed_needs_set_up_to_comment))
+            return
+        }
         val raw = rawPosts.firstOrNull { it.id == post.id } ?: post
         val reacted = ownReactionResolver.applyLocalToggle(raw, emoji)
         viewModelScope.launch {
