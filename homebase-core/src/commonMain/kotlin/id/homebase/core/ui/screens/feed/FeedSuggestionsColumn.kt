@@ -246,7 +246,7 @@ internal fun FeedSuggestionsPane(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val displayNames by viewModel.displayNames.collectAsStateWithLifecycle()
     val namesByDomain = remember(displayNames) { displayNames.mapKeys { it.key.domainName.lowercase() } }
-    val people = remember(uiState.peopleYouMayKnow, uiState.following, uiState.connections, uiState.followedHere) {
+    val people = remember(uiState.peopleYouMayKnow, uiState.following, uiState.followsKnown, uiState.connections, uiState.followedHere) {
         uiState.suggestedPeople()
     }
 
