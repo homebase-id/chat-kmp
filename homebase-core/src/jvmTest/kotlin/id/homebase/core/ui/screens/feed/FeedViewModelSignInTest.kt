@@ -22,6 +22,8 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -29,6 +31,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class FeedViewModelSignInTest {
@@ -50,10 +54,10 @@ class FeedViewModelSignInTest {
 
     @Test
     fun theOldWebFeedTakesFeedsNewSignIn() = runTest(dispatcher) {
-        var checks = 0
+        val checked = CompletableDeferred<Unit>()
         val check = ExtendPermissionViewModel(
             SecurityContextProvider(
-                HttpClient(MockEngine { checks++; respondError(HttpStatusCode.NotFound) }),
+                HttpClient(MockEngine { checked.complete(Unit); respondError(HttpStatusCode.NotFound) }),
                 feed.credentials,
             ),
             feed.credentials,
@@ -69,7 +73,8 @@ class FeedViewModelSignInTest {
         signInFeed("first-token")
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.injectionScript!!.contains("first-token"))
-        assertTrue(checks > 0, "Feed's grants checked on its sign-in")
+        // The check's request runs on the HTTP engine's own thread.
+        withContext(Dispatchers.Default) { withTimeout(5.seconds) { checked.await() } }
 
         signInFeed("second-token")
         advanceUntilIdle()
