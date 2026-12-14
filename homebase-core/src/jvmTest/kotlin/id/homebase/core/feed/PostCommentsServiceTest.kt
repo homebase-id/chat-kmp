@@ -515,6 +515,27 @@ class PostCommentsServiceTest {
         ))
     }
 
+    @Test
+    fun removeComment_onAFollowedPostComment_beingSentNow_isRefusedAndKeepsItsSend() = runFeedTest {
+        val author = OdinId("author.example.com")
+        val gtid = Uuid.random()
+        seedFollowedPost(gtid, author)
+        advanceUntilIdle()
+        val commentId = Uuid.random()
+        val service = service()
+        service.postComment(postId = gtid, body = "on its way", commentUniqueId = commentId)
+        advanceUntilIdle()
+        env.databaseManager.outbox.checkout()!!
+
+        assertFailsWith<IllegalStateException> { service.removeComment(commentId) }
+        advanceUntilIdle()
+
+        assertEquals(1L, env.outboxCount(), "the send goes on")
+        assertNotNull(env.databaseManager.driveMainIndex.selectHomebaseFileByUnique(
+            env.credentialsManager.requireActiveCredentials().getIdentityId(), channelDrive, commentId,
+        ))
+    }
+
     // Tried, and back in the queue after its connection dropped: it may have landed with the reply lost.
     @Test
     fun removeComment_onAFollowedPostComment_triedOnce_isRefusedAndKeepsItsSend() = runFeedTest {

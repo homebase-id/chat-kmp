@@ -957,11 +957,11 @@ class OutboxSync(
         return head?.toSnapshot()
     }
 
-    /** Whether the file's pending row is a create no worker has tried: none of it can have reached the server yet. */
+    /** Whether the file's pending row is a create no worker has tried or holds: none of it can have reached the server yet. */
     public suspend fun isUntriedCreate(driveId: Uuid, uniqueId: Uuid): Boolean =
         databaseManager.outbox.selectByDriveAndUnique(driveId, uniqueId)
             // A retry sets nextRunTime even when the failure isn't counted, as a lost connection's isn't.
-            ?.let { it.uploadType.isCreate() && it.checkOutCount == 0L && it.nextRunTime == 0L } == true
+            ?.let { it.uploadType.isCreate() && it.checkOutStamp == null && it.checkOutCount == 0L && it.nextRunTime == 0L } == true
 
     /**
      * Cancel the pending outbox row for (driveId, uniqueId), if any — but never

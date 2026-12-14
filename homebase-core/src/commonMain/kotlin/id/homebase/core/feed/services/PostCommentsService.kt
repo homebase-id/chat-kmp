@@ -753,8 +753,10 @@ class PostCommentsService(
             check(placeholderDrive == null || outboxSync.pendingUploadType(placeholderDrive, commentUniqueId) == null) {
                 "comment $commentUniqueId is being sent; delete it once it's there"
             }
-            // Its send is over with no gtid kept: dropped, or its answer lost. The author's copy, if any, has our uniqueId.
-            comment.globalTransitIdOnAuthorsServer(commentUniqueId) ?: run {
+            // Its send may have ended since the comment was read, keeping the gtid it got.
+            findCommentLocally(commentUniqueId)?.second?.fileMetadata?.globalTransitId
+                // Over with no gtid kept: dropped, or its answer lost. The author's copy, if any, has our uniqueId.
+                ?: comment.globalTransitIdOnAuthorsServer(commentUniqueId) ?: run {
                 if (placeholderDrive != null) optimisticWriter.removeOptimisticFile(placeholderDrive, commentUniqueId)
                 updateThreads { it.remove(commentUniqueId) }
                 return
