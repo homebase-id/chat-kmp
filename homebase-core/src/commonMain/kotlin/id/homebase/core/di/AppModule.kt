@@ -1326,6 +1326,7 @@ val appModule = module {
             credentialsManager = get(),
             databaseManager = get(),
             driveFileProvider = get<id.homebase.api.client.drives.files.DriveFileProvider>(),
+            appDrives = get(),
             conversationService = get(),
             mapToBasicProbe = mapToBasicProbe,
             decodeMessageContentProbe = decodeMessageContentProbe,
