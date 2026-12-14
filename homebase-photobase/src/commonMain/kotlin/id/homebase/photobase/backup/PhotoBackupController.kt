@@ -142,7 +142,8 @@ class PhotoBackupController(
     /** A run paused for a permission goes on once it's granted. Any thread: iOS answers on the photo library's queue. */
     fun onPermissionChanged() {
         scope.launch(Dispatchers.Main) {
-            if (inForeground) onAppForeground()
+            // A run going read the old access: one more once it ends, since a dialog no longer cuts it.
+            if (inForeground) runAgainInApp()
             refreshStatus()
         }
     }

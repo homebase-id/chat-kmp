@@ -275,6 +275,32 @@ class PhotoBackupControllerTest {
     }
 
     /** Scans after a run going ends, once Videos on cellular was turned on during it and [then] ran. */
+    @Test
+    fun aPermissionGrantedDuringARunGetsOneMoreRunOnceItEnds() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = controller()
+            enable(controller)
+            runCurrent()
+            val scan = CompletableDeferred<Unit>().also { source.scanGate = it }
+            controller.onAppForeground()
+            runCurrent()
+            assertTrue(controller.status!!.value.isRunning)
+            val during = source.checkpointsSeen.size
+
+            controller.onPermissionChanged()
+            runCurrent()
+            scan.complete(Unit)
+            source.scanGate = null
+            advanceTimeBy(30.seconds)
+            runCurrent()
+            assertTrue(source.checkpointsSeen.size > during, "the run after the grant reads the new access")
+            controller.onAppBackground()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     private suspend fun TestScope.runsAfterLooseningDuringARun(
         onWifi: Boolean,
         then: suspend (PhotoBackupController) -> Unit = {},
