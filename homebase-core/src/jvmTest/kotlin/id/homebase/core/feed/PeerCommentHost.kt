@@ -89,7 +89,7 @@ private fun peerCommentJson(author: OdinId, peerDrive: Uuid, comment: PeerCommen
     """.trimIndent()
 }
 
-/** The author's server, answering a Comment query-batch with only the comments in the groups it asks for. */
+/** The author's server, answering a Comment query-batch with only the comments in the groups or of the globalTransitIds it asks for. */
 internal fun peerCommentHost(
     credentialsManager: CredentialsManager,
     author: OdinId,
@@ -101,11 +101,11 @@ internal fun peerCommentHost(
             requests += request
             val secret = credentialsManager.requireActiveCredentials().sharedSecret.unsafeBytes
             val json = CryptoHelper.decryptContentAsString((request.body as TextContent).text, secret)
-            val asked = OdinSystemSerializer.deserialize<QueryBatchRequest>(json).queryParams.groupId.orEmpty().toSet()
-            respond(
-                peerBatchJson(author, FeedProtocol.PublicChannelDriveAlias, comments.filter { it.groupId in asked }),
-                HttpStatusCode.OK,
-            )
+            val asked = OdinSystemSerializer.deserialize<QueryBatchRequest>(json).queryParams
+            val found = comments.filter { c ->
+                asked.groupId?.contains(c.groupId) != false && asked.globalTransitId?.contains(c.globalTransitId) != false
+            }
+            respond(peerBatchJson(author, FeedProtocol.PublicChannelDriveAlias, found), HttpStatusCode.OK)
         }
     ),
     credentialsManager = credentialsManager,

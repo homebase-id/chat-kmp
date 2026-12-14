@@ -9,6 +9,7 @@ import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.client.storage.StorageQuota
 import id.homebase.api.client.storageFullOrNull
 import id.homebase.api.client.drives.files.DeleteLocalFilesByFileIdRequest
+import id.homebase.api.client.drives.files.DeleteFileOverPeerRequest
 import id.homebase.api.client.drives.files.DriveOutboxUploader
 import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.client.drives.files.SendReadReceiptByFileIdsOutboxRequest
@@ -18,6 +19,7 @@ import id.homebase.api.client.notifications.CancelScheduledPushRequest
 import id.homebase.api.client.notifications.ScheduledPushOutboxUploader
 import id.homebase.api.client.notifications.SchedulePushNotificationRequest
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
+import id.homebase.api.client.drives.upload.UpdateFileOverPeerRequest
 import id.homebase.api.client.drives.upload.UpdateLocalAppdataContentOutboxRequest
 import id.homebase.api.client.drives.upload.UpdateLocalMetadataTagsOutboxRequest
 import id.homebase.api.client.drives.upload.TagUntouchedFileOutboxRequest
@@ -79,6 +81,8 @@ private fun uploadTypeName(t: Long): String = when (t) {
     DriveOutboxUploader.SetReactions -> "SetReactions"
     DriveOutboxUploader.TransformKeyHeaders -> "TransformKeyHeaders"
     DriveOutboxUploader.TagUntouchedFile -> "TagUntouchedFile"
+    DriveOutboxUploader.UpdateFileOverPeer -> "UpdateFileOverPeer"
+    DriveOutboxUploader.DeleteFileOverPeer -> "DeleteFileOverPeer"
     else -> "Unknown"
 }
 
@@ -591,6 +595,32 @@ class OutboxSync(
             json = OutboxSerializer.serialize(request)
         ),
         sendNow,
+    )
+
+    /** Replaces a pending change or delete of the same file: only the last one need reach its owner. */
+    public suspend fun replaceEnqueue(request: UpdateFileOverPeerRequest): EnqueueResult = kickIfEnqueued(
+        replaceEnqueue(
+            driveId = request.driveId,
+            uniqueId = request.uniqueId,
+            dependencyUniqueId = null,
+            priority = 100,
+            uploadType = DriveOutboxUploader.UpdateFileOverPeer,
+            json = OutboxSerializer.serialize(request),
+        ),
+        sendNow = true,
+    )
+
+    /** As the [UpdateFileOverPeerRequest] one. */
+    public suspend fun replaceEnqueue(request: DeleteFileOverPeerRequest): EnqueueResult = kickIfEnqueued(
+        replaceEnqueue(
+            driveId = request.driveId,
+            uniqueId = request.uniqueId,
+            dependencyUniqueId = null,
+            priority = 100,
+            uploadType = DriveOutboxUploader.DeleteFileOverPeer,
+            json = OutboxSerializer.serialize(request),
+        ),
+        sendNow = true,
     )
 
     public suspend fun tryEnqueue(

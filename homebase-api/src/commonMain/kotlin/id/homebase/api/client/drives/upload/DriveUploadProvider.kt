@@ -121,6 +121,21 @@ data class UpdateFileByUniqueIdRequest(
 )
 
 
+/** A change to the file with [globalTransitId] on [owner]'s [remoteDriveId], sent through this identity's server; [driveId] and [uniqueId] key its outbox row. */
+@Serializable
+data class UpdateFileOverPeerRequest(
+    val driveId: Uuid,
+    val uniqueId: Uuid,
+    val owner: OdinId,
+    val remoteDriveId: Uuid,
+    val globalTransitId: Uuid,
+    /** The file's own key under a new IV; null for a file kept unencrypted. */
+    val keyHeader: KeyHeader?,
+    val metadata: UploadFileMetadata,
+    val fileSystemType: FileSystemType? = null,
+)
+
+
 @OptIn(ExperimentalEncodingApi::class)
 class DriveUploadProvider(
     httpClient: HttpClient,
@@ -394,9 +409,28 @@ class DriveUploadProvider(
         preflightStagedPayloads(payloads, "updateFileOverPeerByGlobalTransitId gtid=$globalTransitId")
         // Only the encrypted key header is at hand here, so descriptor content couldn't be sealed: refuse it rather than leak it.
         require(payloads.all { it.descriptorContent == null }) { "a peer update carries no descriptor content" }
+        return updateOverPeer(owner, driveId, globalTransitId, metadata, payloads, null, onProgress) { _, _ -> encryptedKeyHeader }
+    }
+
+    /** As [updateFileOverPeerByGlobalTransitId], for a file whose key the owner's server checks and locks itself. */
+    suspend fun updateFileOverPeer(request: UpdateFileOverPeerRequest): UpdateFileResult =
+        updateOverPeer(request.owner, request.remoteDriveId, request.globalTransitId, request.metadata, emptyList(), request.fileSystemType) { secret, iv ->
+            EncryptedKeyHeader.encryptKeyHeaderAes(request.keyHeader ?: KeyHeader.empty(), iv, SecureByteArray(secret))
+        }
+
+    private suspend fun updateOverPeer(
+        owner: OdinId,
+        driveId: Uuid,
+        globalTransitId: Uuid,
+        metadata: UploadFileMetadata,
+        payloads: List<PayloadFile>,
+        fileSystemType: FileSystemType?,
+        onProgress: UploadProgress? = null,
+        keyHeader: suspend (sharedSecret: ByteArray, transferIv: ByteArray) -> EncryptedKeyHeader,
+    ): UpdateFileResult {
         val sharedSecret = requireCreds().secret.unsafeBytes
         val transferIv = ByteArrayUtil.getRndByteArray(16)
-        val descriptor = buildSharedSecretEncryptedUpdateDescriptor(encryptedKeyHeader, metadata, sharedSecret, transferIv)
+        val descriptor = buildSharedSecretEncryptedUpdateDescriptor(keyHeader(sharedSecret, transferIv), metadata, sharedSecret, transferIv)
         val instructions = FileUpdateInstructionSet(
             transferIv = transferIv,
             locale = UpdateLocale.Peer,
@@ -406,7 +440,8 @@ class DriveUploadProvider(
         val data = buildUpdateFormData(instructions, descriptor, payloads, fileOperationsProvider = fileOperationsProvider)
         val total = calculateUploadSize(payloads, emptyList(), descriptor, fileOperationsProvider)
         val progress = onProgress?.let { report -> suspend { sent: Long, _: Long? -> report(sent, total) } }
-        val result = requireNotNull(pureUpdate(data, "/peer/$owner/drives/$driveId/files/by-gtid/$globalTransitId", progress))
+        val path = "/peer/$owner/drives/$driveId/files/by-gtid/$globalTransitId" + fileSystemType.xfstQuery
+        val result = requireNotNull(pureUpdate(data, path, progress))
         cleanupPayloadTempFiles(payloads)
         return result
     }

@@ -1,6 +1,9 @@
 package id.homebase.api.client.drives.files
 
+import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.GlobalTransitIdFileIdentifier
+import id.homebase.api.client.drives.upload.UpdateFileOverPeerRequest
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileState
@@ -41,6 +44,11 @@ import io.ktor.client.request.forms.InputProvider
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
+import io.ktor.http.content.TextContent
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -64,10 +72,15 @@ class DriveOutboxUploaderCommentFileTest {
     private val serverGtid = Uuid.parse("ffffffff-ffff-ffff-ffff-ffffffffffff")
 
     private val requests = mutableListOf<Pair<HttpMethod, Url>>()
+    private val bodies = mutableListOf<String>()
 
     private val mockEngine = MockEngine { request ->
         requests.add(request.method to request.url)
+        (request.body as? TextContent)?.let { bodies += CryptoHelper.decryptContentAsString(it.text, ByteArray(16)) }
         val body = when {
+            request.url.encodedPath.endsWith("/senddeleterequest") -> """{"author.example.com":"enqueued"}"""
+            request.url.encodedPath.contains("/peer/") && request.method == HttpMethod.Patch ->
+                OdinSystemSerializer.serialize(UpdateFileResult(fileId = serverFileId, driveId = peerDrive.alias, newVersionTag = Uuid.random()))
             request.url.encodedPath.contains("/peer/") ->
                 OdinSystemSerializer.serialize(
                     TransitUploadResult(
@@ -179,6 +192,8 @@ class DriveOutboxUploaderCommentFileTest {
             is UploadFileRequest -> OdinSystemSerializer.serialize(request)
             is UpdateFileByUniqueIdRequest -> OdinSystemSerializer.serialize(request)
             is DeleteLocalFilesByFileIdRequest -> OdinSystemSerializer.serialize(request)
+            is UpdateFileOverPeerRequest -> OdinSystemSerializer.serialize(request)
+            is DeleteFileOverPeerRequest -> OdinSystemSerializer.serialize(request)
             else -> error("unsupported")
         }.encodeToByteArray(),
         files = null,
@@ -279,5 +294,47 @@ class DriveOutboxUploaderCommentFileTest {
         assertNull(local?.fileMetadata?.versionTag)
         // The original's gtid is the only way a reaction can name it until the thread is read again over peer.
         assertEquals(serverGtid, local?.fileMetadata?.globalTransitId)
+    }
+
+    @Test
+    fun `an edit and a delete of a comment on someone else's post go to the author's drive by its globalTransitId`() = runTest {
+        val author = OdinId("author.example.com")
+        val update = UpdateFileOverPeerRequest(
+            driveId = driveId,
+            uniqueId = uniqueId,
+            owner = author,
+            remoteDriveId = peerDrive.alias,
+            globalTransitId = serverGtid,
+            keyHeader = null,
+            metadata = UploadFileMetadata(
+                allowDistribution = true,
+                isEncrypted = false,
+                versionTag = serverVersionTag,
+                appData = UploadAppFileMetaData(uniqueId = uniqueId, fileType = 801, content = "{}"),
+            ),
+            fileSystemType = FileSystemType.Comment,
+        )
+        val delete = DeleteFileOverPeerRequest(
+            driveId = driveId,
+            uniqueId = uniqueId,
+            owner = author,
+            file = GlobalTransitIdFileIdentifier(serverGtid, peerDrive),
+            expectedVersionTag = serverVersionTag,
+            fileSystemType = FileSystemType.Comment,
+        )
+
+        uploader().upload(outbox(DriveOutboxUploader.UpdateFileOverPeer, update), EventBus())
+        uploader().upload(outbox(DriveOutboxUploader.DeleteFileOverPeer, delete), EventBus())
+
+        val (edit, remove) = requests
+        assertEquals(HttpMethod.Patch, edit.first)
+        assertEquals("/peer/author.example.com/drives/${peerDrive.alias}/files/by-gtid/$serverGtid", edit.second.encodedPath.substringAfter("/v2"))
+        assertEquals("Comment", edit.second.parameters["xfst"])
+        assertEquals("/peer/author.example.com/drives/${peerDrive.alias}/files/senddeleterequest", remove.second.encodedPath.substringAfter("/v2"))
+        val sent = Json.parseToJsonElement(bodies.single()).jsonObject
+        assertEquals(listOf("author.example.com"), sent.getValue("recipients").jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(serverVersionTag.toString(), sent.getValue("expectedVersionTag").jsonPrimitive.content)
+        assertEquals("comment", sent.getValue("fileSystemType").jsonPrimitive.content)
+        assertEquals(serverGtid.toString(), sent.getValue("globalTransitIdFileIdentifier").jsonObject.getValue("globalTransitId").jsonPrimitive.content)
     }
 }

@@ -10,6 +10,7 @@ import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileSystemType
+import id.homebase.api.client.drives.GlobalTransitIdFileIdentifier
 import id.homebase.api.client.drives.xfstQuery
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.ServerFile
@@ -553,6 +554,29 @@ public class DriveFileProvider(
 
     }
 
+    /**
+     * Asks [owner]'s server, through this identity's, to delete [file], which this identity sent there. The answer says
+     * only that it was queued; naming [expectedVersionTag] brings how it went as a peer send result.
+     */
+    suspend fun deleteFileOverPeer(
+        owner: OdinId,
+        file: GlobalTransitIdFileIdentifier,
+        expectedVersionTag: Uuid?,
+        fileSystemType: FileSystemType? = null,
+    ) {
+        val creds = requireCreds()
+        val request = PeerDeleteFileRequest(fileSystemType ?: FileSystemType.Standard, file, listOf(owner), expectedVersionTag)
+        val response = encryptedPostJson(
+            url = apiUrl(creds.domain, "/peer/$owner/drives/${file.targetDrive.alias}/files/senddeleterequest"),
+            token = creds.accessToken,
+            jsonBody = OdinSystemSerializer.serialize(request),
+            secret = creds.secret,
+        )
+        throwForFailure(response)
+        val status = deserialize<Map<String, String>>(response.body)
+        check(status.values.all { it.equals("Enqueued", ignoreCase = true) }) { "delete over peer not queued: $status" }
+    }
+
     /** Deletes files from the drive by group IDs. */
     suspend fun deleteFilesByGroupId(
         driveId: Uuid,
@@ -733,3 +757,22 @@ data class DeleteByGroupIdRequest(
 
 @Serializable
 data class DeleteByGroupIdBatchRequest(val requests: List<DeleteByGroupIdRequest>)
+
+@Serializable
+private data class PeerDeleteFileRequest(
+    val fileSystemType: FileSystemType,
+    val globalTransitIdFileIdentifier: GlobalTransitIdFileIdentifier,
+    val recipients: List<OdinId>,
+    val expectedVersionTag: Uuid?,
+)
+
+/** A [DriveFileProvider.deleteFileOverPeer] waiting in the outbox; [driveId] and [uniqueId] key its row. */
+@Serializable
+data class DeleteFileOverPeerRequest(
+    val driveId: Uuid,
+    val uniqueId: Uuid,
+    val owner: OdinId,
+    val file: GlobalTransitIdFileIdentifier,
+    val expectedVersionTag: Uuid?,
+    val fileSystemType: FileSystemType? = null,
+)
