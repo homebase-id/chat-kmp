@@ -309,6 +309,30 @@ class PhotoBackupControllerTest {
     }
 
     @Test
+    fun backUpNowDuringTheFirstOpeningsDelayLeavesNothingToRunAfterLeaving() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = controller()
+            enable(controller)
+            runCurrent()
+            triggers.takesUserRuns = false
+            controller.onAppForeground(runAfter = 10.seconds)
+            runCurrent()
+            controller.backUpNow()
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            controller.onAppBackground()
+            runCurrent()
+            val left = source.checkpointsSeen.size
+            advanceTimeBy(1.minutes)
+            runCurrent()
+            assertEquals(left, source.checkpointsSeen.size, "the first opening's run doesn't wake after the app is left")
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun aPermissionAnswerRunsBackupOnlyWhileTheAppIsInTheForeground() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
