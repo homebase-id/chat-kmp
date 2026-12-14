@@ -74,8 +74,7 @@ class PhotoBackupController(
         letAppGo()
         if (runNotBefore == null && runAfter > Duration.ZERO) runNotBefore = timeSource.markNow() + runAfter
         val run = run ?: return
-        val previous = foregroundJob
-        if (previous?.isActive == true) return
+        if (foregroundJob?.isActive == true) return
         val settings = settingsStore.settings.value
         if (!settings.enabled) {
             scope.launch { run.refreshStatus() }
@@ -83,8 +82,7 @@ class PhotoBackupController(
         }
         runStarted = false
         val job = scope.launch(inAppRuns, start = CoroutineStart.LAZY) {
-            // One still stopping would turn this run away.
-            previous?.join()
+            awaitReplacedJobs()
             runNotBefore?.let { delay(-it.elapsedNow()) }
             runStarted = true
             ensurePushSchedule()
@@ -95,17 +93,15 @@ class PhotoBackupController(
         job.start()
     }
 
-    // A rescan owed after a background wake is put back unless this run got to scan.
     private suspend fun runInApp(run: PhotoBackupRun, trigger: BackupTrigger) {
-        val fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
         heldVideoTakenBack.await()
-        var outcome: BackupRunOutcome? = null
-        try {
-            outcome = run.run(BackupRunRequest(trigger, BackupBudget(null), forceFullScan = fullScan))
-        } finally {
-            val scanned = outcome != null && outcome != BackupRunOutcome.Superseded && outcome != BackupRunOutcome.AlreadyRunning
-            if (fullScan && !scanned) withContext(NonCancellable) { run.markWokenInBackground() }
-        }
+        run.run(BackupRunRequest(trigger, BackupBudget(null), rescanIfWoken = triggers?.rescansAfterBackgroundWake == true))
+    }
+
+    // Jobs this one replaced, the newest only last: one still stopping would turn this run away.
+    private suspend fun awaitReplacedJobs() {
+        val self = currentCoroutineContext()[Job]
+        inAppRuns.children.filter { it !== self }.forEach { it.join() }
     }
 
     // A photo held for video work is due in a minute, and nothing else in the app would run then.
@@ -301,11 +297,10 @@ class PhotoBackupController(
             if (!inForeground) return@launch continueInBackground()
             // Replaced, whatever it was doing: left alone, a job not yet at its run would run untracked after this one.
             // The user's run would supersede its run anyway.
-            val previous = foregroundJob?.also { it.cancel() }
+            foregroundJob?.cancel()
             runStarted = false
             val job = scope.launch(inAppRuns, start = CoroutineStart.LAZY) {
-                // One still stopping would turn this run away.
-                previous?.join()
+                awaitReplacedJobs()
                 // Only now: until then any video in progress is the replaced job's, and is being cut off.
                 runStarted = true
                 // What the replaced job may not have got to.
