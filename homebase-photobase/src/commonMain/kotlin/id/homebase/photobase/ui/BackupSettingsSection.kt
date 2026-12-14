@@ -86,7 +86,9 @@ import id.homebase.resources.photobase_keep_open
 import id.homebase.resources.photobase_library_allow
 import id.homebase.resources.photobase_library_allow_all
 import id.homebase.resources.photobase_library_limited
+import id.homebase.resources.photobase_library_limited_settings
 import id.homebase.resources.photobase_library_none
+import id.homebase.resources.settings_open_settings
 import id.homebase.resources.photobase_location_allow
 import id.homebase.resources.photobase_location_included
 import id.homebase.resources.photobase_location_paused
@@ -122,7 +124,7 @@ fun BackupSettingsSection(
             onCancel = { onAction(BackupSettingsUiAction.CancelQuality) },
         )
     }
-    LibraryAccessRow(uiState.status.libraryAccess, onPermissionChanged)
+    LibraryAccessRow(uiState.status.libraryAccess, uiState.status.canAskForLibrary, onPermissionChanged)
     PhotoLocationRow(uiState, onAction)
     RowGroup {
         SettingsRow(
@@ -250,19 +252,25 @@ private fun AlbumsLeftOut(albums: List<DeviceAlbum>, onlyNew: Boolean, rowColor:
 }
 
 @Composable
-private fun LibraryAccessRow(access: LibraryAccess, onChanged: () -> Unit) {
+internal fun LibraryAccessRow(access: LibraryAccess, canAsk: Boolean, onChanged: () -> Unit) {
     if (access == LibraryAccess.Full) return
-    val requester = rememberBackupLibraryAccess(onChanged)
+    val requester = rememberBackupLibraryAccess(canAsk, onChanged)
+    val button = when {
+        !canAsk -> MR.string.settings_open_settings
+        access == LibraryAccess.None -> MR.string.photobase_library_allow
+        else -> MR.string.photobase_library_allow_all
+    }
+    val text = when {
+        access == LibraryAccess.None -> MR.string.photobase_library_none
+        canAsk -> MR.string.photobase_library_limited
+        else -> MR.string.photobase_library_limited_settings
+    }
     ListItem(
         supportingContent = {
-            Button(onClick = requester) {
-                Text(stringResource(if (access == LibraryAccess.None) MR.string.photobase_library_allow else MR.string.photobase_library_allow_all))
-            }
+            Button(onClick = { requester(true) }, modifier = Modifier.testTag("libraryAccessButton")) { Text(stringResource(button)) }
         },
     ) {
-        Text(
-            stringResource(if (access == LibraryAccess.None) MR.string.photobase_library_none else MR.string.photobase_library_limited),
-        )
+        Text(stringResource(text))
     }
 }
 

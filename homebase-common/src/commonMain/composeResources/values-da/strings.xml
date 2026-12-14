@@ -3546,6 +3546,7 @@
     <string name="photobase_backup_guidance">For den mest pålidelige backup: swipe ikke appen væk, lad baggrundsopdatering være slået til, og sæt telefonen til opladning og hold appen åben under den første backup.</string>
     <string name="photobase_library_none">Homebase kan ikke se dine billeder.</string>
     <string name="photobase_library_limited">Tager kun backup af de billeder, du har valgt.</string>
+    <string name="photobase_library_limited_settings">Homebase kan kun se de billeder, du har valgt. For at tage backup af dem alle skal du åbne Indstillinger, derefter Billeder, og give fuld adgang.</string>
     <string name="photobase_library_allow">Tillad adgang</string>
     <string name="photobase_library_allow_all">Tillad alle billeder</string>
     <string name="photobase_location_withheld">Backups indeholder ikke, hvor dine billeder blev taget.</string>
