@@ -37,14 +37,16 @@ class PermissionRequesterTest {
         assertEquals(listOf(DrivePermission.Read), drive.permissions)
     }
 
-    // The mini apps' drives go with their own sign-ins: Chat's sign-in asks for none of them.
     @Test
-    fun chatAsksForNoMiniAppsDrive() {
-        val miniAppDrives = MINI_APPS.flatMap { miniApp -> miniApp.registration.drives.map { it.alias to miniApp.app.slug } }.toMap()
-        val asked = chatsRequests.flatMap { it.drives + it.circleDrives.orEmpty() }.mapNotNull { miniAppDrives[it.alias] }
-            // Chat's token still reads and writes Feed until Feed's own clients do.
-            .filterNot { it == FEED_APP.slug }
-        assertEquals(emptyList(), asked, "Chat's sign-in asks for these mini apps' drives")
+    fun chatsRequestsAreEveryRequestOnChatsId() {
+        assertEquals(chatsRequests.map { it.requester }.toSet(), chatPermissionRequests().map { it.requester }.toSet())
+    }
+
+    // The mini apps' drives go with their own sign-ins; Chat still asks for Feed's, which its token uses until Feed's clients do.
+    @Test
+    fun chatAsksForNoMiniAppsDriveButFeeds() {
+        val slugOf = MINI_APPS.flatMap { miniApp -> miniApp.app.drives.map { it.alias to miniApp.app.slug } }.toMap()
+        assertEquals(setOf(FEED_APP.slug), miniAppDrivesChatAsksFor().mapNotNull { slugOf[it] }.toSet(), "Chat's sign-in asks for these mini apps' drives")
     }
 
     @Test

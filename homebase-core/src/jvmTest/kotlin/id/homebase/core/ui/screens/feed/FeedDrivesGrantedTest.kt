@@ -7,6 +7,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.conversationlist.installedOnOwnSignIn
 import id.homebase.core.config.FEED_APP
 import id.homebase.core.config.feedAppRegistration
 import id.homebase.core.config.getFeedAppPermissionExtensionConfig
@@ -32,7 +33,6 @@ import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-// Feed's drives mount only with both grants: Chat's, and Feed's own on its own sign-in.
 class FeedDrivesGrantedTest {
     private var feedDrives = FEED_APP.drives
     private val engine = MockEngine {
@@ -51,7 +51,7 @@ class FeedDrivesGrantedTest {
     private val chatsGrant = MutableStateFlow(true)
     private val needsSetUp = MutableStateFlow(true)
     private val signedIn = MutableStateFlow(false)
-    private val granted = feedDrivesGranted(chatsGrant, feedsGrant, needsSetUp, signedIn)
+    private val granted = feedDrivesGranted(chatsGrant, feedsGrant.installedOnOwnSignIn(needsSetUp, signedIn, onNeedsSetUp = {}, onUnsigned = {}))
 
     private fun signIn() {
         signedIn.value = true

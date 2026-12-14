@@ -21,7 +21,7 @@ class ChatGrantTrimTest {
     @Test
     fun onlyTheMiniAppsDrivesThisAppStillHoldsAreDroppedAndNothingIsSentOnceItHoldsNone() = runTest {
         val dropped = mutableListOf<Set<Uuid>>()
-        val trim = ChatGrantTrim({ it in setOf(vault, photos, anonymous) }, emptySet(), { ids -> dropped += ids.toSet(); error("refused") }, backgroundScope)
+        val trim = ChatGrantTrim({ it in setOf(vault, photos, anonymous) }, { ids -> dropped += ids.toSet(); error("refused") }, backgroundScope)
 
         trim.trim(read(grant(vault), grant(chat), grant(anonymous, listOf(DrivePermission.Read), storageKey = false)))
         runCurrent()
@@ -31,19 +31,5 @@ class ChatGrantTrimTest {
         runCurrent()
 
         assertEquals(listOf(setOf(vault), setOf(vault, photos)), dropped)
-    }
-
-    @Test
-    fun aKeptMiniAppDriveIsNeverDropped() = runTest {
-        val feed = Uuid.random()
-        val dropped = mutableListOf<Set<Uuid>>()
-        val trim = ChatGrantTrim({ it in setOf(vault, feed) }, setOf(feed), { ids -> dropped += ids.toSet() }, backgroundScope)
-
-        trim.trim(read(grant(feed), grant(vault)))
-        runCurrent()
-        trim.trim(read(grant(feed)))
-        runCurrent()
-
-        assertEquals(listOf(setOf(vault)), dropped)
     }
 }

@@ -62,18 +62,12 @@ class FeedTimelineViewModel(
     private val ownerSession: OwnerSessionRepository,
     private val senderService: FeedPostSenderService,
     private val reportingUrlProvider: ReportingUrlProvider,
-    private val feedPermissionViewModel: ExtendPermissionViewModel,
-    private val feedAppPermissionViewModel: ExtendPermissionViewModel,
+    val feedPermissionViewModel: ExtendPermissionViewModel,
+    val feedAppPermissionViewModel: ExtendPermissionViewModel,
     private val optionalDriveActivation: OptionalDriveActivation,
     feedSession: AppSession,
     privateDriveOptIn: PrivateDriveOptIn,
 ) : ViewModel() {
-
-    val extendPermissionViewModel: ExtendPermissionViewModel
-        get() = feedPermissionViewModel
-
-    val feedAppExtendPermissionViewModel: ExtendPermissionViewModel
-        get() = feedAppPermissionViewModel
 
     val setUp = AppSetUp(FEED_MINI_APP, feedSession, privateDriveOptIn, viewModelScope)
 
@@ -183,12 +177,14 @@ class FeedTimelineViewModel(
             }
         }
         viewModelScope.launch {
-            feedDrivesGranted(feedPermissionViewModel.permissionsGranted, feedAppPermissionViewModel, setUp.needsSetUp, setUp.signedIn)
+            feedDrivesGranted(
+                feedPermissionViewModel.permissionsGranted,
+                feedAppPermissionViewModel.installedOnOwnSignIn(setUp.needsSetUp, setUp.signedIn, onNeedsSetUp = {}, onUnsigned = {}),
+            )
                 .filter { it }
                 .collect {
                     if (!activationKicked && !feedDrivesMounted()) {
                         activationKicked = true
-                        // One extend-permissions flow grants both source drives.
                         optionalDriveActivation.activate(feedLabeledDrive)
                         optionalDriveActivation.activate(publicChannelLabeledDrive)
                     }
@@ -309,10 +305,5 @@ sealed interface FeedTimelineEvent {
 }
 
 /** Feed's drives mount once both grants hold: Chat's token still reads them, Feed's own sign-in syncs and writes them. */
-internal fun feedDrivesGranted(
-    chatsGrant: Flow<Boolean>,
-    feedsGrant: ExtendPermissionViewModel,
-    needsSetUp: Flow<Boolean>,
-    signedIn: Flow<Boolean>,
-): Flow<Boolean> =
-    combine(chatsGrant, feedsGrant.installedOnOwnSignIn(needsSetUp, signedIn, onNeedsSetUp = {}, onUnsigned = {})) { chat, feed -> chat && feed == true }
+internal fun feedDrivesGranted(chatsGrant: Flow<Boolean>, feedsGrant: Flow<Boolean?>): Flow<Boolean> =
+    combine(chatsGrant, feedsGrant) { chat, feed -> chat && feed == true }

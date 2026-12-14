@@ -673,8 +673,11 @@ val feedAppRegistration = AppRegistrationParams(
     appId = FEED_APP.id.toHexString(),
     name = "Homebase - Feed",
     appSlug = FEED_APP.slug,
-    drives = feedTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE) }.let { (feed, posts) ->
-        listOf(feed.copy(name = "Feed"), posts.copy(name = "Public Posts", allowAnonymousRead = true, allowSubscriptions = true))
+    drives = feedTargetDriveAccessRequest.let { (feed, posts) ->
+        listOf(
+            feed.copy(permissions = ODIN_READ_WRITE, name = "Feed"),
+            posts.copy(permissions = ODIN_READ_WRITE, name = "Public Posts", allowAnonymousRead = true, allowSubscriptions = true),
+        )
     },
     circles = listOf(
         AppCircleDeclaration(
@@ -847,4 +850,20 @@ fun getStickerPermissionExtensionConfig(): PermissionExtensionConfig {
         returnUrl = ::returnUrl,
         requester = "stickers",
     )
+}
+
+/** Every request asked on Chat's own sign-in, beside the sign-in itself. */
+fun chatPermissionRequests(): List<PermissionExtensionConfig> = listOf(
+    getPermissionExtensionConfig(),
+    getFeedPermissionExtensionConfig(),
+    getMomentsPermissionExtensionConfig(),
+    getStickerPermissionExtensionConfig(),
+    getCirclePermissionExtensionConfig(),
+)
+
+/** The mini apps' drives Chat still asks for, which its token still uses: its grant trim keeps them. */
+fun miniAppDrivesChatAsksFor(): Set<Uuid> {
+    val miniAppDrives = MINI_APPS.flatMap { it.app.drives }.map { it.alias }.toSet()
+    return chatPermissionRequests().flatMap { it.drives + it.circleDrives.orEmpty() }
+        .mapNotNull { Uuid.parseOrNull(it.alias) }.filter { it in miniAppDrives }.toSet()
 }

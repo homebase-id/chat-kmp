@@ -180,21 +180,21 @@ fun FeedTimelineScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.extendPermissionViewModel.recheckPermissions()
+                viewModel.feedPermissionViewModel.recheckPermissions()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    ExtendPermissionDialog(viewModel = viewModel.extendPermissionViewModel)
+    ExtendPermissionDialog(viewModel = viewModel.feedPermissionViewModel)
     val signIn = rememberSignInAgainLauncher(viewModel.setUp)
     val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
     val setUpFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
-    val chatsDialog by viewModel.extendPermissionViewModel.uiState.collectAsStateWithLifecycle()
+    val chatsDialog by viewModel.feedPermissionViewModel.uiState.collectAsStateWithLifecycle()
     // One owner-console trip at a time: Feed's own asks once Chat's is answered.
     if (!needsSetUp && chatsDialog !is ExtendPermissionUiState.ShowDialog) {
-        ExtendPermissionDialog(viewModel = viewModel.feedAppExtendPermissionViewModel)
+        ExtendPermissionDialog(viewModel = viewModel.feedAppPermissionViewModel)
     }
 
     // Above the media host, which drops its content while a photo is open: the collector and the dialog's state
