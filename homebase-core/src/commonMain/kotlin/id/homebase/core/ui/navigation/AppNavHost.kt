@@ -785,7 +785,7 @@ fun AppNavHost(
     }
     val photoBackupLinks = PhotoBackupLinks(
         onOpenStatus = { navController.navigate(Route.PhotoBackupStatus) },
-        onOpenKeepOpen = { navController.navigate(Route.PhotoBackupKeepOpen) },
+        onOpenKeepOpen = { navController.navigate(Route.PhotoBackupKeepOpen) { launchSingleTop = true } },
     ).takeIf { photoBackupSupported }
     val appsPageLinks = AppsPageLinks(
         onOpenApp = { page -> if (page == AppsPage.Calls) openCalls() else navController.openApp(page.appRoute, tabRoutes) },
@@ -2621,7 +2621,7 @@ fun AppNavHost(
                                     BackupStatusScreen(
                                         viewModel = koinViewModel(),
                                         onBack = { navController.popBackStack() },
-                                        onOpenKeepOpen = { navController.navigate(Route.PhotoBackupKeepOpen) },
+                                        onOpenKeepOpen = { navController.navigate(Route.PhotoBackupKeepOpen) { launchSingleTop = true } },
                                         banner = { PhotosSetUpBanner() },
                                     )
                                 }
