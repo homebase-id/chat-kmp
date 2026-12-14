@@ -10,6 +10,8 @@ import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileSystemType
+import id.homebase.api.client.drives.GlobalTransitIdFileIdentifier
+import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.xfstQuery
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.ServerFile
@@ -81,6 +83,8 @@ public class DriveFileProvider(
     companion object {
         private const val TAG = "DriveFileProvider"
     }
+
+    private val peerQuery = DriveQueryProvider(httpClient, credentialsManager, driveKeys)
 
     // The cache is shared; what it fetches goes out on this provider's sign-in, an app's own when it's the app's.
     private val network = DriveFileHttpProvider(httpClient, credentialsManager)
@@ -553,6 +557,29 @@ public class DriveFileProvider(
 
     }
 
+    /**
+     * Names the owner's version, read once none of our sends of the file can still land on it: a sender's delete naming
+     * none is refused once anyone else changed the file. A copy deleted there, or that never landed, is done. The answer
+     * says only that it was queued.
+     */
+    suspend fun deleteFileOverPeer(request: DeleteFileOverPeerRequest) {
+        val drive = request.file.targetDrive.alias
+        val copy = peerQuery.sentFileOverPeer(request.owner, drive, request.file.globalTransitId, request.fileSystemType) ?: return
+        val creds = requireCreds()
+        val body = PeerDeleteFileRequest(
+            request.fileSystemType ?: FileSystemType.Standard, request.file, listOf(request.owner), copy.fileMetadata.versionTag,
+        )
+        // This route takes and answers plain JSON, not the shared-secret envelope.
+        val response = plainPostJson(
+            url = apiUrl(creds.domain, "/peer/${request.owner}/drives/$drive/files/senddeleterequest"),
+            token = creds.accessToken,
+            jsonBody = OdinSystemSerializer.serialize(body),
+        )
+        throwForFailure(response)
+        val status = deserialize<Map<String, DeleteLinkedFileStatus>>(response.body)
+        check(status.values.all { it == DeleteLinkedFileStatus.Enqueued }) { "delete over peer not queued: $status" }
+    }
+
     /** Deletes files from the drive by group IDs. */
     suspend fun deleteFilesByGroupId(
         driveId: Uuid,
@@ -665,8 +692,8 @@ enum class DeleteLinkedFileStatus(val value: String) {
     @SerialName("enqueued")
     Enqueued("enqueued"),
 
-    @SerialName("enqueuedFailed")
-    EnqueuedFailed("enqueuedFailed"),
+    @SerialName("enqueueFailed")
+    EnqueueFailed("enqueueFailed"),
 }
 
 @Serializable
@@ -733,3 +760,20 @@ data class DeleteByGroupIdRequest(
 
 @Serializable
 data class DeleteByGroupIdBatchRequest(val requests: List<DeleteByGroupIdRequest>)
+
+@Serializable
+private data class PeerDeleteFileRequest(
+    val fileSystemType: FileSystemType,
+    val globalTransitIdFileIdentifier: GlobalTransitIdFileIdentifier,
+    val recipients: List<OdinId>,
+    val expectedVersionTag: Uuid?,
+)
+
+@Serializable
+data class DeleteFileOverPeerRequest(
+    val driveId: Uuid,
+    val uniqueId: Uuid,
+    val owner: OdinId,
+    val file: GlobalTransitIdFileIdentifier,
+    val fileSystemType: FileSystemType? = null,
+)

@@ -20,6 +20,7 @@ import id.homebase.api.client.drives.upload.TagUntouchedFileOutboxRequest
 import id.homebase.api.client.drives.upload.FileUpdateInstructionSet
 import id.homebase.api.client.drives.upload.LocalAppData
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
+import id.homebase.api.client.drives.upload.UpdateFileOverPeerRequest
 import id.homebase.api.client.drives.upload.UpdateLocalAppdataContentOutboxRequest
 import id.homebase.api.client.drives.upload.UpdateLocalMetadataTagsOutboxRequest
 import id.homebase.api.client.drives.upload.UpdateLocale
@@ -116,6 +117,8 @@ class DriveOutboxUploader(
                 DeleteFilesByGroupId -> deleteFilesByGroupId(outboxRecord)
                 TransformKeyHeaders -> transformKeyHeaders(outboxRecord)
                 TagUntouchedFile -> tagUntouchedFile(outboxRecord)
+                UpdateFileOverPeer -> updateFileOverPeer(outboxRecord)
+                DeleteFileOverPeer -> deleteFileOverPeer(outboxRecord)
             }
         } catch (e: ClientException) {
             // Always rethrow — never swallow a terminal error by returning
@@ -468,6 +471,19 @@ class DriveOutboxUploader(
         }
     }
 
+    // Over-peer rows go on this app's own token: their drive is the other identity's.
+    private suspend fun updateFileOverPeer(outboxRecord: Outbox) {
+        val request = OutboxSerializer.decode<UpdateFileOverPeerRequest>(outboxRecord)
+        own.send { uploads.updateFileOverPeer(request) }
+        Logger.i("$TAG updateFileOverPeer: queued uniqueId=${request.uniqueId} on ${request.owner}")
+    }
+
+    private suspend fun deleteFileOverPeer(outboxRecord: Outbox) {
+        val request = OutboxSerializer.decode<DeleteFileOverPeerRequest>(outboxRecord)
+        own.send { files.deleteFileOverPeer(request) }
+        Logger.i("$TAG deleteFileOverPeer: queued uniqueId=${request.uniqueId} on ${request.owner}")
+    }
+
     private suspend fun deleteFile(outboxRecord: Outbox) {
         val request = OutboxSerializer.decode<DeleteLocalFilesByFileIdRequest>(outboxRecord)
         senderOf(drive = request.driveId).send {
@@ -727,6 +743,8 @@ class DriveOutboxUploader(
         const val TransformKeyHeaders = 13L
         const val UploadNewFileOverPeer = 14L
         const val TagUntouchedFile = 15L
+        const val UpdateFileOverPeer = 16L
+        const val DeleteFileOverPeer = 17L
     }
 }
 

@@ -317,23 +317,18 @@ class PostDetailViewModel(
     }
 
     fun editComment(comment: PostCommentItem, newBody: String) {
-        val versionTag = comment.versionTag ?: run {
-            Logger.w(tag = TAG) { "editComment: comment ${comment.id} has no versionTag" }
-            _events.tryEmit(PostDetailEvent.ShowSnackbar(null))
-            return
-        }
         val body = newBody.trim()
         if (body.isEmpty()) return
         viewModelScope.launch {
             try {
                 commentsService.updateComment(
                     commentUniqueId = comment.id,
-                    versionTag = versionTag,
+                    versionTag = comment.versionTag,
                     body = body,
                 )
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "editComment failed: ${e.message}" }
-                _events.tryEmit(PostDetailEvent.ShowSnackbar(e.message))
+                _events.tryEmit(PostDetailEvent.ShowSnackbar(null))
             }
         }
     }
@@ -347,7 +342,7 @@ class PostDetailViewModel(
                 }
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "deleteComment failed: ${e.message}" }
-                _events.tryEmit(PostDetailEvent.ShowSnackbar(e.message))
+                _events.tryEmit(PostDetailEvent.ShowSnackbar(null))
             }
         }
     }
