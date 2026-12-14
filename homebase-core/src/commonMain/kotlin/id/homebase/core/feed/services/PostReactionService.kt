@@ -36,7 +36,11 @@ class PostReactionService(
     private val optimisticWriter: OptimisticWriter,
     private val outboxSync: OutboxSync,
     private val credentialsManager: CredentialsManager,
+    // Feed's sign-in, read again when a start with a locked keychain couldn't.
+    private val loadFeedSignIn: suspend () -> Unit = {},
 ) {
+    private suspend fun reactions(): DriveFileGroupReactionProvider = reactionProvider.also { loadFeedSignIn() }
+
 
     companion object {
         private const val TAG = "PostReactionService"
@@ -189,11 +193,11 @@ class PostReactionService(
         val self = credentialsManager.requireActiveCredentials().domain
         val target = commentTarget(post, comment)
         target.peer?.let { return peerOwnReactions(it, self) }
-        return reactionProvider.listReactionsByIdentity(target.driveId, target.fileId, self, target.fileSystemType).emojis()
+        return reactions().listReactionsByIdentity(target.driveId, target.fileId, self, target.fileSystemType).emojis()
     }
 
     private suspend fun peerOwnReactions(target: PeerReactionTarget, self: OdinId): List<String> =
-        reactionProvider.listPeerReactionsByIdentity(target, self).emojis()
+        reactions().listPeerReactionsByIdentity(target, self).emojis()
 
     private fun List<String>.emojis() = mapNotNull(::decodeReactionEmoji).distinct()
 
@@ -230,7 +234,7 @@ class PostReactionService(
     // Read fresh rather than off the header's reactionPreview, which never reflects reactions that landed
     // after the post was aggregated into the feed.
     suspend fun liveReactionSummary(post: FeedPostItem): ReactionSummary {
-        val response = reactionProvider.getReactionSummary(post.driveId, post.fileId)
+        val response = reactions().getReactionSummary(post.driveId, post.fileId)
         return ReactionSummary(
             reactions = response.reactions.associate { (raw, count) ->
                 raw to ReactionEntry(key = raw, count = count, reactionContent = raw)
@@ -239,7 +243,7 @@ class PostReactionService(
     }
 
     private suspend fun summaryFor(driveId: Uuid, fileId: Uuid): PostReactionSummary {
-        val response = reactionProvider.getReactionSummary(driveId, fileId)
+        val response = reactions().getReactionSummary(driveId, fileId)
         // Each count names its reaction by the raw reaction JSON; decode it to its emoji glyph.
         val byEmoji = response.reactions.mapNotNull { (raw, count) ->
             decodeReactionEmoji(raw)?.let { it to count }
@@ -257,7 +261,7 @@ class PostReactionService(
 
     suspend fun listReactors(post: FeedPostItem, emoji: String? = null): List<EmojiReaction> {
         if (!isFollowedPost(post)) return reactorsFor(post.driveId, post.fileId, post.id, emoji)
-        return reactionProvider.listPeerReactions(peerTarget(post)).mapNotNull {
+        return reactions().listPeerReactions(peerTarget(post)).mapNotNull {
             val glyph = decodeReactionEmoji(it.reactionContent) ?: return@mapNotNull null
             if (emoji != null && glyph != emoji) return@mapNotNull null
             EmojiReaction(messageId = post.id, odinId = it.odinId, created = UnixTimeUtc(it.created), emoji = glyph)
@@ -273,7 +277,7 @@ class PostReactionService(
         targetUniqueId: Uuid,
         emoji: String?,
     ): List<EmojiReaction> {
-        val response = reactionProvider.listReactions(driveId, fileId)
+        val response = reactions().listReactions(driveId, fileId)
         return response.reactions.mapNotNull {
             val glyph = decodeReactionEmoji(it.reactionContent) ?: return@mapNotNull null
             if (emoji != null && glyph != emoji) return@mapNotNull null
@@ -335,12 +339,15 @@ class PostOwnReactionResolver(private val reactions: PostReactionService) {
 
     private val inFlight = mutableSetOf<Uuid>()
 
+    private val localFlips = mutableMapOf<Uuid, Int>()
+
     suspend fun resolve(posts: List<FeedPostItem>, limit: Int) {
         val pending = posts.take(limit).filter(::needsResolve)
         if (pending.isEmpty()) return
         pending.forEach { inFlight += it.fileId }
         try {
             for (post in pending) {
+                val flipsBefore = localFlips[post.fileId]
                 val own = runCatching { reactions.ownReactions(post) }
                     .onFailure {
                         Logger.w(throwable = it, tag = TAG) {
@@ -348,6 +355,8 @@ class PostOwnReactionResolver(private val reactions: PostReactionService) {
                         }
                     }
                     .getOrNull() ?: continue
+                // A toggle made during the read is newer than the server's roster, which lacks the queued send.
+                if (localFlips[post.fileId] != flipsBefore) continue
                 resolvedFrom[post.fileId] = post.reactionPreview
                 _ownReactions.update { it + (post.fileId to own) }
             }
@@ -363,6 +372,7 @@ class PostOwnReactionResolver(private val reactions: PostReactionService) {
         val reacted = emoji !in current
         val next = if (reacted) current + emoji else current - emoji
         resolvedFrom[post.fileId] = post.reactionPreview
+        localFlips[post.fileId] = (localFlips[post.fileId] ?: 0) + 1
         _ownReactions.update { it + (post.fileId to next) }
         return reacted
     }

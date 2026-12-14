@@ -219,7 +219,7 @@ class FilesyncRepository(
         onProgress: ((Float) -> Unit)? = null,
         consume: suspend (Flow<ByteArray>) -> Unit,
     ) {
-        streamVerified(PayloadLocation.Peer(PeerFileRef(owner, globalTransitId), FilesyncProtocol.DriveAlias), payload, onProgress, consume)
+        streamVerified(PayloadLocation.Peer(PeerFileRef(owner, globalTransitId, app = null), FilesyncProtocol.DriveAlias), payload, onProgress, consume)
     }
 
     private suspend fun streamVerified(

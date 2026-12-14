@@ -1,5 +1,9 @@
 package id.homebase.core.ui.screens.feed
 
+import id.homebase.core.ui.screens.privatedrive.AppSetUp
+import id.homebase.core.privatedrive.PrivateDriveOptIn
+import id.homebase.api.youauth.AppSession
+import id.homebase.core.config.FEED_MINI_APP
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
@@ -31,6 +35,9 @@ import id.homebase.core.feed.services.isAuthoredBy
 import id.homebase.core.feed.services.threadRootId
 import id.homebase.core.feed.services.threadRootIn
 import id.homebase.core.feed.services.withOwnReactions
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -77,8 +84,12 @@ class PostDetailViewModel(
     private val permissionService: FeedPermissionService,
     private val driveSyncManager: DriveSyncManager,
     private val channelPostQueryService: ChannelPostQueryService,
+    feedSession: AppSession,
+    privateDriveOptIn: PrivateDriveOptIn,
     private val origin: PostOrigin? = null,
 ) : ViewModel() {
+    val setUp = AppSetUp(FEED_MINI_APP, feedSession, privateDriveOptIn, viewModelScope)
+
 
     private val _selfOdinId = MutableStateFlow<OdinId?>(null)
     private val _replyTarget = MutableStateFlow<ReplyTarget?>(null)
@@ -157,20 +168,7 @@ class PostDetailViewModel(
         viewModelScope.launch {
             _post.filterNotNull()
                 .distinctUntilChangedBy { it.fileId }
-                .collect { post ->
-                    // Nobody reacted ⇒ neither did we; never pay for a roster read on a bare post.
-                    if (post.reactionPreview?.reactions.isNullOrEmpty()) {
-                        _ownReactions.value = emptyList()
-                        return@collect
-                    }
-                    _ownReactions.value = runCatching { reactionService.ownReactions(post) }
-                        .onFailure {
-                            Logger.w(throwable = it, tag = TAG) {
-                                "ownReactions read failed for post=$postId: ${it.message}"
-                            }
-                        }
-                        .getOrNull()
-                }
+                .collect { post -> readOwnReactions(post) }
         }
         viewModelScope.launch {
             combine(
@@ -185,6 +183,15 @@ class PostDetailViewModel(
             val self = credentialsManager.getActiveCredentials()?.domain
             _selfOdinId.value = self
         }
+        viewModelScope.launch {
+            // Reads that failed on Feed's missing sign-in; a read that worked, or a local flip, stays.
+            setUp.signedIn.drop(1).filter { it }.collect {
+                if (_authorRead.value.failure != null) retryLoad()
+                val post = _post.first() ?: return@collect
+                if (_ownReactions.value == null) readOwnReactions(post)
+                if (_liveReactionSummary.value == null && _selfOdinId.value?.let(post::isAuthoredBy) == true) loadLiveReactions(post)
+            }
+        }
     }
 
     private suspend fun lookUp() {
@@ -197,6 +204,23 @@ class PostDetailViewModel(
                 }
         }
         _storedLookupDone.value = true
+    }
+
+    private suspend fun readOwnReactions(post: FeedPostItem) {
+        // Nobody reacted ⇒ neither did we; never pay for a roster read on a bare post.
+        if (post.reactionPreview?.reactions.isNullOrEmpty()) {
+            _ownReactions.compareAndSet(null, emptyList())
+            return
+        }
+        val own = runCatching { reactionService.ownReactions(post) }
+            .onFailure {
+                Logger.w(throwable = it, tag = TAG) {
+                    "ownReactions read failed for post=$postId: ${it.message}"
+                }
+            }
+            .getOrNull()
+        // A heart tapped during the read is newer than the server's roster, which lacks the queued send.
+        _ownReactions.compareAndSet(null, own)
     }
 
     fun retryLoad() {
@@ -240,6 +264,7 @@ class PostDetailViewModel(
         .distinctUntilChangedBy {
             listOf(it.id, it.senderOdinId, it.globalTransitId, it.channelId)
         }
+        .combine(setUp.signedIn) { post, _ -> post }
         .flatMapLatest { post ->
             commentsService.commentsFor(post).onEach { it?.let { comments -> resolveCommentOwnReactions(post, comments) } }
         }
@@ -398,6 +423,7 @@ class PostDetailViewModel(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    commentOwnRequested -= comment.id
                     Logger.w(throwable = e, tag = TAG) { "comment own-reaction read failed for ${comment.id}: ${e.message}" }
                 }
             }

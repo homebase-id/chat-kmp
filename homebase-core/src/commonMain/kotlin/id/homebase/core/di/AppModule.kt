@@ -500,12 +500,12 @@ val appModule = module {
     single { FollowGraph(followProvider = get(), eventBus = get(), scope = get()) }
     singleOf(::FeedTimelineService)
     singleOf(::ChannelDefinitionService)
-    singleOf(::ChannelPostQueryService)
+    single { feed().let { feed -> ChannelPostQueryService(get(), get(), feed.query, loadFeedSignIn = { feed.session.ready() }) } }
     singleOf(::FeedPostSenderService)
     single { PeerCommentsDiskCache(get<FileOperationsProvider>().getCacheDirectory()) }
-    single { PostCommentsService(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
-    singleOf(::PostReactionService)
-    singleOf(::FeedPermissionService)
+    single { feed().let { feed -> PostCommentsService(get(), get(), get(), get(), get(), get(), get(), feed.query, get(), get(), get(), loadFeedSignIn = { feed.session.ready() }) } }
+    single { feed().let { feed -> PostReactionService(feed.reactions, get(), get(), get(), loadFeedSignIn = { feed.session.ready() }) } }
+    single { feed().let { feed -> FeedPermissionService(feed.grant, get(), get(), get(), loadFeedSignIn = { feed.session.ready() }, feedSignIn = feed.session.signIn) } }
     singleOf(::ReportingUrlProvider)
 
     single { VaultPreferences(get(), migrationScope = get()) }
@@ -1552,7 +1552,7 @@ val appModule = module {
             feedPermissionViewModel = get(FeedPermissionQualifier),
             feedAppPermissionViewModel = get(FeedAppPermissionQualifier),
             optionalDriveActivation = get(),
-            feedSession = get<AppClients>().of(FEED_APP.slug).session,
+            feedSession = feed().session,
             privateDriveOptIn = get(),
         )
     }
@@ -1573,6 +1573,8 @@ val appModule = module {
             permissionService = get(),
             driveSyncManager = get(),
             channelPostQueryService = get(),
+            feedSession = feed().session,
+            privateDriveOptIn = get(),
             origin = params.getOrNull(),
         )
     }
@@ -2020,6 +2022,8 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
 private fun Scope.photos() = get<AppClients>().of(PhotobaseProtocol.App.slug)
 
 private fun Scope.filesync() = get<AppClients>().of(FilesyncProtocol.App.slug)
+
+private fun Scope.feed() = get<AppClients>().of(FEED_APP.slug)
 
 /** A mini-app's own permission check: on its own sign-in, against [config], its own registration. */
 private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true) =

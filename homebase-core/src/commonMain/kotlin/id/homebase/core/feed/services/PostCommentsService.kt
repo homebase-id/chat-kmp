@@ -75,8 +75,12 @@ class PostCommentsService(
     private val scope: CoroutineScope,
     private val userPreferences: UserPreferences,
     private val diskCache: PeerCommentsDiskCache,
+    // Feed's sign-in, read again when a start with a locked keychain couldn't.
+    private val loadFeedSignIn: suspend () -> Unit = {},
     timeSource: TimeSource = TimeSource.Monotonic,
 ) {
+    private suspend fun query(): DriveQueryProvider = driveQueryProvider.also { loadFeedSignIn() }
+
 
     companion object {
         private const val TAG = "PostCommentsService"
@@ -360,7 +364,7 @@ class PostCommentsService(
         repeat(2) {
             if (roundGroupIds.isEmpty()) return@repeat
             val response = try {
-                driveQueryProvider.queryBatch(
+                query().queryBatch(
                     driveId = source.driveId,
                     request = QueryBatchRequest(
                         queryParams = FileQueryParams(
@@ -776,7 +780,7 @@ class PostCommentsService(
     }
 
     private suspend fun AuthorsComment.globalTransitIdOnAuthorsServer(commentUniqueId: Uuid): Uuid? =
-        driveQueryProvider.queryBatch(
+        query().queryBatch(
             driveId = channel.alias,
             request = QueryBatchRequest(
                 queryParams = FileQueryParams(fileType = listOf(FeedProtocol.CommentFileType), clientUniqueIdAtLeastOne = listOf(commentUniqueId)),

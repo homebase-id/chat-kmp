@@ -64,20 +64,20 @@ class PeerFileByGlobalTransitProvider(
         lastModified: Long?,
     ): BytesResponse? {
         require(payloadKey.isNotBlank()) { "payloadKey must be defined" }
-        val creds = requireCreds()
         val version = versionQuery(lastModified)
         val remotePath = "/drives/$driveId/files/by-gtid/$globalTransitId/payload/$payloadKey$version"
-        val peerUrl = apiUrl(creds.domain, "/peer/$peer$remotePath")
         val cacheKey = peerCacheKey("payload", peer, driveId, globalTransitId, payloadKey)
         val response = try {
+            // A cached copy needs no sign-in: only a fill asks for credentials.
             driveCache.readPayloadThrough(cacheKey, lastModified) {
+                val creds = requireCreds()
                 fetchViaCdnOrPeer(
-                    peer, remotePath, peerUrl, creds.accessToken,
+                    peer, remotePath, apiUrl(creds.domain, "/peer/$peer$remotePath"), creds.accessToken,
                     PayloadSizePolicy.RENDER_LIMIT_BYTES, onDownloadProgress,
                 )
             }
         } catch (_: NotFoundException) {
-            Logger.i(tag = TAG) { "404 (not shared / missing) url=$peerUrl" }
+            Logger.i(tag = TAG) { "404 (not shared / missing) peer=$peer path=$remotePath" }
             return null
         }
         return decrypted(response, keyHeader)
@@ -119,19 +119,19 @@ class PeerFileByGlobalTransitProvider(
     ): BytesResponse? {
         require(payloadKey.isNotBlank()) { "payloadKey must be defined" }
         require(width > 0 && height > 0) { "width/height must be positive" }
-        val creds = requireCreds()
         val base = "/drives/$driveId/files/by-gtid/$globalTransitId/payload/$payloadKey"
         // The by-gtid route takes the size as query params; the peer broker takes it as path segments.
         val remotePath = "$base/thumb?width=$width&height=$height${versionQuery(lastModified, separator = '&')}"
-        val peerUrl = apiUrl(creds.domain, "/peer/$peer$base/thumb/$width/$height${versionQuery(lastModified)}")
         val cacheKey =
             peerCacheKey("thumb", peer, driveId, globalTransitId, payloadKey, width, height, lastModified)
         val response = try {
             driveCache.readThumbThrough(cacheKey) {
+                val creds = requireCreds()
+                val peerUrl = apiUrl(creds.domain, "/peer/$peer$base/thumb/$width/$height${versionQuery(lastModified)}")
                 fetchViaCdnOrPeer(peer, remotePath, peerUrl, creds.accessToken, maxBytes = null)
             }
         } catch (_: NotFoundException) {
-            Logger.i(tag = TAG) { "404 (not shared / missing) url=$peerUrl" }
+            Logger.i(tag = TAG) { "404 (not shared / missing) peer=$peer path=$remotePath" }
             return null
         }
         return decrypted(response, keyHeader)
@@ -152,15 +152,14 @@ class PeerFileByGlobalTransitProvider(
     ): ByteApiResponse? {
         require(payloadKey.isNotBlank()) { "payloadKey must be defined" }
         require(chunkStart >= 0 && chunkLength > 0) { "chunk must be a positive range" }
-        val creds = requireCreds()
         val (remotePath, cacheKey) = chunkRoute(peer, driveId, globalTransitId, payloadKey, chunkStart, chunkLength)
-        val peerUrl = apiUrl(creds.domain, "/peer/$peer$remotePath")
         val response = try {
             driveCache.readHlsChunkThrough(cacheKey) {
-                fetchViaCdnOrPeer(peer, remotePath, peerUrl, creds.accessToken, maxBytes = null)
+                val creds = requireCreds()
+                fetchViaCdnOrPeer(peer, remotePath, apiUrl(creds.domain, "/peer/$peer$remotePath"), creds.accessToken, maxBytes = null)
             }
         } catch (_: NotFoundException) {
-            Logger.i(tag = TAG) { "404 (not shared / missing) url=$peerUrl" }
+            Logger.i(tag = TAG) { "404 (not shared / missing) peer=$peer path=$remotePath" }
             return null
         }
         return response.takeIf { it.status != 404 }
