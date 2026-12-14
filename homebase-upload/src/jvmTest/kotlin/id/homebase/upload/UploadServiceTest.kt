@@ -230,7 +230,6 @@ class UploadServiceTest {
         assertTrue(h.writer.newFileIds.isEmpty())
     }
 
-    // Sent to another identity's server, a mini app's upload keeps its app, so it goes on that app's token.
     @Test
     fun aMiniAppsUploadOverPeerNamesItsApp() = runTest {
         val h = buildHarness(backgroundScope)

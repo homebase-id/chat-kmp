@@ -143,15 +143,26 @@ class AppOutboxRowTest {
         location.show(AppSignIns(frodo, mapOf("location" to AppSignIn("location-token", Base64.encode(locationSecret), Base64.encode(ByteArray(16) { 9 })))))
     }
 
-    private suspend fun row(app: String?, drive: Uuid = driveId): Outbox {
+    // Over peer its drive is the other identity's, with the alias of one of ours.
+    private fun row(app: String?, drive: Uuid = driveId, overPeerTo: OdinId? = null): Outbox {
         val request = UploadFileRequest(
             driveId = drive,
             keyHeader = KeyHeader.newRandom16(),
-            metadata = UploadFileMetadata(allowDistribution = false, isEncrypted = false, appData = UploadAppFileMetaData(uniqueId = Uuid.random(), fileType = 5610, content = "{}")),
+            metadata = UploadFileMetadata(allowDistribution = overPeerTo != null, isEncrypted = false, appData = UploadAppFileMetaData(uniqueId = Uuid.random(), fileType = 5610, content = "{}")),
+            transitOptions = overPeerTo?.let { TransitOptions(recipients = listOf(it), remoteTargetDrive = TargetDrive(drive, Uuid.random())) },
             app = app,
         )
-        return opRow(DriveOutboxUploader.UploadNewFile, request, drive, request.metadata.appData.uniqueId!!)
+        val type = if (overPeerTo != null) DriveOutboxUploader.UploadNewFileOverPeer else DriveOutboxUploader.UploadNewFile
+        return opRow(type, request, drive, request.metadata.appData.uniqueId!!)
     }
+
+    private fun peerReactionRow(app: String?) = opRow(
+        DriveOutboxUploader.SetReactions,
+        SetReactionsOutboxRequest(
+            locationDrive.alias, Uuid.random(), add = listOf("{}"), remove = emptyList(), recipients = emptyList(),
+            peer = PeerReactionTarget(sam, locationDrive.alias, Uuid.random()), app = app,
+        ),
+    )
 
     @Test
     fun anAppsRowGoesWithItsOwnTokenAndAnyOtherWithThisAppsOwn() = runTest {
@@ -246,6 +257,8 @@ class AppOutboxRowTest {
             opRow(DriveOutboxUploader.SetReactions, SetReactionsOutboxRequest(drive, file, add = listOf("{}"), remove = listOf("{}"), recipients = emptyList())),
             opRow(DriveOutboxUploader.DeleteFilesByGroupId, DeleteFilesByGroupIdOutboxRequest(drive, listOf(Uuid.random()))),
             opRow(DriveOutboxUploader.TagUntouchedFile, TagUntouchedFileOutboxRequest(drive, file, listOf(Uuid.random()))),
+            row(app = "location", drive = drive, overPeerTo = sam),
+            peerReactionRow(app = "location"),
         )
     }
 
@@ -256,7 +269,6 @@ class AppOutboxRowTest {
         for (row in opRowsOnLocationsDrive) {
             tokensSent.clear()
             runCatching { uploader.upload(row, EventBus()) }
-            assertTrue(tokensSent.isNotEmpty(), "type ${row.uploadType} sent nothing")
             assertEquals(listOf<String?>("location-token"), tokensSent.distinct(), "type ${row.uploadType}")
         }
     }
@@ -271,51 +283,15 @@ class AppOutboxRowTest {
         assertTrue(tokensSent.isEmpty(), "nothing on Chat's token instead: $tokensSent")
     }
 
-    // Over peer the row names the drive there, which has our drive's alias: only the app it names sends it.
-    private fun peerRow(app: String?): Outbox {
-        val request = UploadFileRequest(
-            driveId = locationDrive.alias,
-            keyHeader = KeyHeader.newRandom16(),
-            metadata = UploadFileMetadata(allowDistribution = true, isEncrypted = false, appData = UploadAppFileMetaData(uniqueId = Uuid.random(), fileType = 5610, content = "{}")),
-            transitOptions = TransitOptions(recipients = listOf(sam), remoteTargetDrive = locationDrive),
-            app = app,
-        )
-        return opRow(DriveOutboxUploader.UploadNewFileOverPeer, request, locationDrive.alias, request.metadata.appData.uniqueId!!)
-    }
-
-    private fun peerReactionRow(app: String?) = opRow(
-        DriveOutboxUploader.SetReactions,
-        SetReactionsOutboxRequest(
-            locationDrive.alias, Uuid.random(), add = listOf("{}"), remove = emptyList(), recipients = emptyList(),
-            peer = PeerReactionTarget(sam, locationDrive.alias, Uuid.random()), app = app,
-        ),
-    )
-
     @Test
-    fun aSendToAnotherIdentityGoesOnlyWithTheAppItNames() = runTest {
+    fun aSendToAnotherIdentityNamingNoAppGoesOnThisAppsTokenThoughOurDriveByThatAliasIsAnApps() = runTest {
         signIn()
 
-        for (named in listOf(peerRow(app = "location"), peerReactionRow(app = "location"))) {
-            tokensSent.clear()
-            runCatching { uploader.upload(named, EventBus()) }
-            assertTrue(tokensSent.isNotEmpty(), "type ${named.uploadType} sent nothing")
-            assertEquals(listOf<String?>("location-token"), tokensSent.distinct(), "type ${named.uploadType}")
-        }
-        // Naming none, it's this app's, though our drive by that alias is Location's.
-        for (unnamed in listOf(peerRow(app = null), peerReactionRow(app = null))) {
+        for (unnamed in listOf(row(app = null, drive = locationDrive.alias, overPeerTo = sam), peerReactionRow(app = null))) {
             tokensSent.clear()
             runCatching { uploader.upload(unnamed, EventBus()) }
             assertEquals(listOf<String?>("chat-token"), tokensSent.distinct(), "type ${unnamed.uploadType}")
         }
-    }
-
-    @Test
-    fun aSendToAnotherIdentityNamingAnAppWaitsWhileItsSignedOut() = runTest {
-        chat.setActiveCredentials(ApiCredentials.create(frodo, "chat-token", SecureByteArray(ByteArray(16))))
-
-        assertFailsWith<AppNotSignedIn> { uploader.upload(peerRow(app = "location"), EventBus()) }
-        assertFailsWith<AppNotSignedIn> { uploader.upload(peerReactionRow(app = "location"), EventBus()) }
-        assertTrue(tokensSent.isEmpty(), "nothing on Chat's token instead: $tokensSent")
     }
 
     @Test
