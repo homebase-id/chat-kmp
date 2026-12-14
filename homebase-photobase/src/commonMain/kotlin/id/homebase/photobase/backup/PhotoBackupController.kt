@@ -3,6 +3,8 @@ package id.homebase.photobase.backup
 import co.touchlab.kermit.Logger
 import id.homebase.photobase.PhotobaseConfigFile
 import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -15,6 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -27,6 +30,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /** What the app and the settings screen ask of backup. Null [run] where backup doesn't exist: desktop and web. */
+@OptIn(ExperimentalAtomicApi::class)
 class PhotoBackupController(
     private val run: PhotoBackupRun?,
     private val settingsStore: BackupSettingsStore,
@@ -38,6 +42,8 @@ class PhotoBackupController(
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     @Volatile private var foregroundJob: Job? = null
+    // Claimed once, by the job reaching its run or by Back up now replacing it first: the two can't both win.
+    @Volatile private var firstStart: AtomicInt? = null
     // Every in-app job is its child, so leaving the app or a stop also reaches one Back up now replaced.
     private val inAppRuns = SupervisorJob(scope.coroutineContext[Job])
     // Set when the app first opens: every foreground run, whoever starts it, waits out what is left.
@@ -81,10 +87,12 @@ class PhotoBackupController(
             return
         }
         runStarted = false
-        foregroundJob = scope.launch(inAppRuns) {
+        val start = AtomicInt(WAITING)
+        val job = scope.launch(inAppRuns, start = CoroutineStart.LAZY) {
             // One still stopping would turn this run away.
             previous?.join()
             runNotBefore?.let { delay(-it.elapsedNow()) }
+            if (!start.compareAndSet(WAITING, STARTED)) return@launch
             runStarted = true
             ensurePushSchedule()
             val fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
@@ -92,12 +100,17 @@ class PhotoBackupController(
             run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null), forceFullScan = fullScan))
             runHeldVideos(run)
         }
+        foregroundJob = job
+        firstStart = start
+        job.start()
     }
 
     // A photo held for video work is due in a minute, and nothing else in the app would run then.
     private suspend fun runHeldVideos(run: PhotoBackupRun) {
+        val self = currentCoroutineContext()[Job]
         while (true) {
             delay(run.videoHoldLeft() ?: break)
+            if (foregroundJob !== self) break
             run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null)))
         }
     }
@@ -283,8 +296,12 @@ class PhotoBackupController(
         // Callers may be past a suspend on the backup scope, after the app was left: the background takes it then.
         scope.launch(Dispatchers.Main) {
             if (!inForeground) return@launch continueInBackground()
+            // Not at its run yet, the first opening's job would wait behind this one and run untracked after it.
+            val replacesOneNotStarted = firstStart?.compareAndSet(WAITING, REPLACED) == true
+            if (replacesOneNotStarted) foregroundJob?.cancel()
             runStarted = true
             foregroundJob = scope.launch(inAppRuns) {
+                if (replacesOneNotStarted) ensurePushSchedule()
                 inApp()
                 runHeldVideos(run)
             }
@@ -424,6 +441,9 @@ class PhotoBackupController(
     }
 
     private companion object {
+        const val WAITING = 0
+        const val STARTED = 1
+        const val REPLACED = 2
         val OTHER_PUSH_WAKE_GAP = 30.minutes
 
         const val TAG = "PhotoBackupController"
