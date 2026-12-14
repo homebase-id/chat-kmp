@@ -1,6 +1,8 @@
 package id.homebase.api.client.drives.files
 
 import id.homebase.api.client.drives.files.reactions.SetReactionsOutboxRequest
+import id.homebase.api.client.drives.files.reactions.PeerReactionTarget
+import id.homebase.api.client.drives.upload.TransitOptions
 import id.homebase.api.client.drives.files.reactions.ToggleReactionOutboxRequest
 import id.homebase.api.client.drives.upload.TagUntouchedFileOutboxRequest
 import id.homebase.api.youauth.HomebaseApp
@@ -67,6 +69,7 @@ import kotlin.uuid.Uuid
 // A row a mini-app queued goes out with that app's own token, never this app's; any other row with this app's.
 class AppOutboxRowTest {
     private val frodo = OdinId("frodo.dotyou.cloud")
+    private val sam = OdinId("sam.dotyou.cloud")
     private val driveId = Uuid.random()
     private val chat = CredentialsManager()
     private val locationDrive = TargetDrive(Uuid.random(), Uuid.random())
@@ -140,15 +143,26 @@ class AppOutboxRowTest {
         location.show(AppSignIns(frodo, mapOf("location" to AppSignIn("location-token", Base64.encode(locationSecret), Base64.encode(ByteArray(16) { 9 })))))
     }
 
-    private suspend fun row(app: String?, drive: Uuid = driveId): Outbox {
+    // Over peer its drive is the other identity's, with the alias of one of ours.
+    private fun row(app: String?, drive: Uuid = driveId, overPeerTo: OdinId? = null): Outbox {
         val request = UploadFileRequest(
             driveId = drive,
             keyHeader = KeyHeader.newRandom16(),
-            metadata = UploadFileMetadata(allowDistribution = false, isEncrypted = false, appData = UploadAppFileMetaData(uniqueId = Uuid.random(), fileType = 5610, content = "{}")),
+            metadata = UploadFileMetadata(allowDistribution = overPeerTo != null, isEncrypted = false, appData = UploadAppFileMetaData(uniqueId = Uuid.random(), fileType = 5610, content = "{}")),
+            transitOptions = overPeerTo?.let { TransitOptions(recipients = listOf(it), remoteTargetDrive = TargetDrive(drive, Uuid.random())) },
             app = app,
         )
-        return opRow(DriveOutboxUploader.UploadNewFile, request, drive, request.metadata.appData.uniqueId!!)
+        val type = if (overPeerTo != null) DriveOutboxUploader.UploadNewFileOverPeer else DriveOutboxUploader.UploadNewFile
+        return opRow(type, request, drive, request.metadata.appData.uniqueId!!)
     }
+
+    private fun peerReactionRow(app: String?) = opRow(
+        DriveOutboxUploader.SetReactions,
+        SetReactionsOutboxRequest(
+            locationDrive.alias, Uuid.random(), add = listOf("{}"), remove = emptyList(), recipients = emptyList(),
+            peer = PeerReactionTarget(sam, locationDrive.alias, Uuid.random()), app = app,
+        ),
+    )
 
     @Test
     fun anAppsRowGoesWithItsOwnTokenAndAnyOtherWithThisAppsOwn() = runTest {
@@ -243,6 +257,8 @@ class AppOutboxRowTest {
             opRow(DriveOutboxUploader.SetReactions, SetReactionsOutboxRequest(drive, file, add = listOf("{}"), remove = listOf("{}"), recipients = emptyList())),
             opRow(DriveOutboxUploader.DeleteFilesByGroupId, DeleteFilesByGroupIdOutboxRequest(drive, listOf(Uuid.random()))),
             opRow(DriveOutboxUploader.TagUntouchedFile, TagUntouchedFileOutboxRequest(drive, file, listOf(Uuid.random()))),
+            row(app = "location", drive = drive, overPeerTo = sam),
+            peerReactionRow(app = "location"),
         )
     }
 
@@ -253,7 +269,6 @@ class AppOutboxRowTest {
         for (row in opRowsOnLocationsDrive) {
             tokensSent.clear()
             runCatching { uploader.upload(row, EventBus()) }
-            assertTrue(tokensSent.isNotEmpty(), "type ${row.uploadType} sent nothing")
             assertEquals(listOf<String?>("location-token"), tokensSent.distinct(), "type ${row.uploadType}")
         }
     }
@@ -266,6 +281,17 @@ class AppOutboxRowTest {
             assertFailsWith<AppNotSignedIn>("type ${row.uploadType}") { uploader.upload(row, EventBus()) }
         }
         assertTrue(tokensSent.isEmpty(), "nothing on Chat's token instead: $tokensSent")
+    }
+
+    @Test
+    fun aSendToAnotherIdentityNamingNoAppGoesOnThisAppsTokenThoughOurDriveByThatAliasIsAnApps() = runTest {
+        signIn()
+
+        for (unnamed in listOf(row(app = null, drive = locationDrive.alias, overPeerTo = sam), peerReactionRow(app = null))) {
+            tokensSent.clear()
+            runCatching { uploader.upload(unnamed, EventBus()) }
+            assertEquals(listOf<String?>("chat-token"), tokensSent.distinct(), "type ${unnamed.uploadType}")
+        }
     }
 
     @Test
