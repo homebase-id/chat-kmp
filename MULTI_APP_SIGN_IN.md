@@ -40,7 +40,7 @@ Each app has its own app id and key. **Feed is its own app:** anyone could build
 |---|---|---|---|
 | **Chat** | *open point 1* | Chat R/W/React; Stickers R/W | UseTransitWrite (sends, calls, live relay), UseTransitRead, SendPushNotifications, SendIntroductions, ReadConnections, ReadConnectionRequests |
 | **Contacts** | system | Contacts R/W; Profile R/W, with Read carrying the storage key | ManageContacts (160), ReadConnections, ReadConnectionRequests, ReadCircleMembers, ManageProfile, UseTransitRead |
-| **Feed** | *open point 1* | Feed R/W/React; Public Posts R/W/React/Comment; every channel drive it creates; Stickers R/W (comments, owned by Chat) | ManageFeed, ReadWhoIFollow, ReadMyFollowers, UseTransitWrite, UseTransitRead, PublishStaticContent, ReadCircleMembers |
+| **Feed** | *open point 1* | Feed R/W/React; Public Posts R/W/React/Comment; every channel drive it creates; Stickers R/W (comments, owned by Chat) | ManageFeed, ReadWhoIFollow, ReadMyFollowers, ReadConnections (People you may know), UseTransitWrite, UseTransitRead, PublishStaticContent, ReadCircleMembers |
 | **Drive** (Filesync) | pre-installed | Filesync R/W/React/Comment | ReadConnections, ReadCircleMembers, UseTransitRead, UseTransitWrite |
 | **Photos** (Photobase) | pre-installed | Photos R/W/React/Comment | UseTransitWrite, UseTransitRead, SendPushNotifications, ReadConnections, ReadCircleMembers |
 | **Location** | *open point 1* | Location R/W | UseTransitRead |
@@ -85,7 +85,7 @@ Apart from Stickers, no app holds an app permission on another app's drive. Data
 
 **In chat-kmp:** an `AppSession` per app (token, shared secret, its zero-knowledge key) in one keychain entry, restored with the app's own session at every start, background ones included, and forgotten at sign-out. A refused app forgets its session; a server error keeps the old one. Every sign-in and sign-in-again names every mini app (`MINI_APPS`). Chat's own sign-in and storage are unchanged.
 
-**Feed** has its own sign-in (odin-core's built-in `FEED_APP_ID`), and its drives are on Feed's token, as are its comment, reaction, permission and channel reads and a followed post's media (`PeerFileRef.app`). Its follow reads, over-peer sends and the web feed's token stay on Chat's until later steps, so Chat still asks for Feed's drives, and `ChatGrantTrim` keeps the mini-app drives Chat still asks for.
+**Feed** has its own sign-in (odin-core's built-in `FEED_APP_ID`), and its drives are on Feed's token, as are its comment, reaction, permission and channel reads, a followed post's media (`PeerFileRef.app`) and following (`AppClient.follows`, the contact page's follow lines included). Its over-peer sends and the web feed's token stay on Chat's until later steps, so Chat still asks for Feed's drives, and `ChatGrantTrim` keeps the mini-app drives Chat still asks for.
 
 ### Built when needed: permission requests in the sign-in
 

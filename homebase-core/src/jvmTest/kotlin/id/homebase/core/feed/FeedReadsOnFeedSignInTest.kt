@@ -1,5 +1,9 @@
 package id.homebase.core.feed
 
+import id.homebase.core.ui.screens.feed.following.FollowGraph
+import id.homebase.api.client.follow.FollowNotificationType
+import id.homebase.api.client.follow.FollowProvider
+import id.homebase.api.client.follow.FollowRequest
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
@@ -47,7 +51,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
-/** Feed's reads of what others post, and of the grants that decide what it may do there, go on Feed's own sign-in. */
+/** Feed's reads of what others post, the grants that decide what it may do there, and following, go on Feed's own sign-in. */
 class FeedReadsOnFeedSignInTest {
 
     private val channelDrive = SystemDriveConstants.publicPostChannelDrive.alias
@@ -136,6 +140,19 @@ class FeedReadsOnFeedSignInTest {
         assertEquals(emptyList(), synchronized(chatRequests) { chatRequests.toList() }, "read on Chat's sign-in")
     }
 
+    // A start before first unlock can't read the keychain; it opens again before Feed's first read.
+    private suspend fun startWithALockedKeychain() {
+        val keychain = object : KeyValueStore {
+            var locked = true
+            override fun get(key: String) = Json.encodeToString(AppSignIns.serializer(), feedSignIns)
+            override fun put(key: String, value: String) {}
+            override fun remove(key: String) {}
+            override fun read(key: String) = if (locked) SecureRead.Unavailable(IllegalStateException("locked")) else SecureRead.Found(get(key))
+        }
+        AppSignInKeeper(listOf(feed), keychain, readOld = { null }, removeOld = {}, deleteLater = {}).load(feedSignIns.identity)
+        keychain.locked = false
+    }
+
     @Test
     fun aRemoteChannelIsReadOnFeedsSignIn() = runWithFeedReads { koin ->
         runCatching { koin.get<ChannelPostQueryService>().getPosts(channelId = channelDrive, ownerOdinId = author) }
@@ -166,20 +183,48 @@ class FeedReadsOnFeedSignInTest {
     }
 
     @Test
+    fun followingAndTheFollowListsAreOnFeedsSignIn() = runWithFeedReads { koin ->
+        val follows = koin.get<FollowProvider>()
+        runCatching { follows.follow(FollowRequest(odinId = author, notificationType = FollowNotificationType.AllNotifications)) }
+        runCatching { follows.fetchFollowing() }
+        runCatching { follows.getFollower(author) }
+
+        assertOnlyFeedsToken("/followers/follow")
+        assertOnlyFeedsToken("/followers/identities-i-follow")
+        assertOnlyFeedsToken("/followers/follower")
+    }
+
+    @Test
+    fun followListsThatFailedBeforeSetUpLoadOnceFeedSignsIn() = runWithFeedReads(signedIn = false) { koin ->
+        val graph = koin.get<FollowGraph>()
+        graph.ensureLoaded()
+        withContext(Dispatchers.Default) { withTimeout(5_000) { graph.state.first { it.errorMessage != null } } }
+        assertTrue(graph.needsSetUp.value || !feed.signedIn)
+        assertEquals(emptyList(), synchronized(feedRequests) { feedRequests.toList() })
+
+        feed.show(feedSignIns)
+        awaitFeedRequest()
+
+        // The two lists load together and the first failure cancels the other, so either may be the one sent.
+        assertOnlyFeedsToken("/followers/")
+    }
+
+    @Test
     fun aSignInALockedStartCouldntReadIsReadAgainByFeedsFirstRead() = runWithFeedReads(signedIn = false) { koin ->
-        val keychain = object : KeyValueStore {
-            var locked = true
-            override fun get(key: String) = Json.encodeToString(AppSignIns.serializer(), feedSignIns)
-            override fun put(key: String, value: String) {}
-            override fun remove(key: String) {}
-            override fun read(key: String) = if (locked) SecureRead.Unavailable(IllegalStateException("locked")) else SecureRead.Found(get(key))
-        }
-        AppSignInKeeper(listOf(feed), keychain, readOld = { null }, removeOld = {}, deleteLater = {}).load(feedSignIns.identity)
-        keychain.locked = false
+        startWithALockedKeychain()
 
         runCatching { koin.get<ChannelPostQueryService>().getPosts(channelId = channelDrive, ownerOdinId = author) }
 
         assertOnlyFeedsToken("/peer/${author.domainName}/drives/$channelDrive/query-batch")
+    }
+
+    @Test
+    fun aSignInALockedStartCouldntReadIsReadAgainByTheFirstFollowListRead() = runWithFeedReads(signedIn = false) { koin ->
+        startWithALockedKeychain()
+
+        runCatching { koin.get<FollowProvider>().fetchFollowing() }
+
+        assertOnlyFeedsToken("/followers/identities-i-follow")
     }
 
     @Test

@@ -496,8 +496,9 @@ val appModule = module {
     singleOf(::MomentActionService)
     singleOf(::MomentGroupService)
 
-    // Native Feed services. FollowProvider is registered in ApiModule.
-    single { FollowGraph(followProvider = get(), eventBus = get(), scope = get()) }
+    // Native Feed services. The contact page's follow lines are Feed's too.
+    factory { feed().follows }
+    single { FollowGraph(followProvider = get(), eventBus = get(), scope = get(), feed = feed().session) }
     singleOf(::FeedTimelineService)
     singleOf(::ChannelDefinitionService)
     single { feed().let { feed -> ChannelPostQueryService(get(), get(), feed.query, loadFeedSignIn = { feed.session.ready() }) } }
@@ -1556,7 +1557,9 @@ val appModule = module {
             privateDriveOptIn = get(),
         )
     }
-    viewModelOf(::FollowingViewModel)
+    viewModel {
+        FollowingViewModel(get(), get(), get(), get(), feedSession = feed().session, privateDriveOptIn = get())
+    }
     viewModelOf(::ArticleWebViewModel)
     viewModel { params ->
         PostDetailViewModel(

@@ -2091,6 +2091,8 @@
     <string name="contactbook_filter_following">Following</string>
     <string name="contactbook_filter_followers">Followers</string>
     <string name="contactbook_follow_filter_empty">No contacts here yet.</string>
+    <string name="contactbook_follow_needs_feed">Set up Feed to see who you follow and who follows you.</string>
+    <string name="contactbook_follow_load_failed">Couldn't load who you follow and who follows you.</string>
     <string name="contactbook_follow_badge_mutual">You follow each other</string>
     <string name="contactbook_follow_badge_follows_you">Follows you</string>
     <string name="contactbook_follow_badge_following">Following</string>
@@ -2480,6 +2482,7 @@
 
     <!-- Native feed: following -->
     <string name="feed_following_title">Following</string>
+    <string name="feed_following_needs_set_up">Set up Feed first to follow or unfollow.</string>
     <string name="feed_following_back">Back</string>
     <string name="feed_following_tab_following">Following</string>
     <string name="feed_following_tab_followers">Followers</string>

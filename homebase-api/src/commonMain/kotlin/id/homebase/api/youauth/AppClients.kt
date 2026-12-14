@@ -1,5 +1,6 @@
 package id.homebase.api.youauth
 
+import id.homebase.api.client.follow.FollowProvider
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.DriveFileHttpProvider
@@ -24,6 +25,7 @@ class AppClient(
     driveCache: DriveFileProviderCached,
 ) {
     val grant = SecurityContextProvider(httpClient, session.credentials)
+    val follows = FollowProvider(httpClient, session.credentials, loadSignIn = { session.ready() })
     val driveKeys = AppDriveKeys(session, grant::readSecurityContext)
     val uploads = DriveUploadProvider(httpClient, session.credentials, fileOperations, driveKeys)
     val files = DriveFileProvider(httpClient, session.credentials, driveCache, driveKeys)
