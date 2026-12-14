@@ -327,7 +327,7 @@ fun PostDetailScreen(
 internal fun PostDetailBody(
     uiState: PostDetailUiState,
     // The Set up prompt shows above instead.
-    needsSetUp: Boolean = false,
+    needsSetUp: Boolean,
     channels: Map<String, ChannelDefinition>,
     listState: LazyListState,
     threadState: CommentThreadState,
