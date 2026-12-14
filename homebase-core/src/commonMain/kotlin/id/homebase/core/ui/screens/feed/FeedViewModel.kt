@@ -3,9 +3,11 @@ package id.homebase.core.ui.screens.feed
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
-import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.settings.UserPreferences
+import id.homebase.resources.MR
+import id.homebase.resources.feed_web_needs_set_up
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -17,7 +19,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class FeedViewModel(
-    private val credentialsManager: CredentialsManager,
+    private val feedWeb: FeedWebSignIn,
     private val userPreferences: UserPreferences,
     val feedExtendPermissionViewModel: ExtendPermissionViewModel,
 ) : ViewModel() {
@@ -79,7 +81,7 @@ class FeedViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
             try {
-                val credentials = credentialsManager.requireActiveCredentials()
+                val credentials = checkNotNull(feedWeb.credentials()) { TranslationUtil.getString(MR.string.feed_web_needs_set_up) }
                 val domain = credentials.domain.domainName
                 val token = credentials.clientAccessToken
                 val sharedSecretBase64 = credentials.sharedSecret.base64Encode()
@@ -118,7 +120,7 @@ class FeedViewModel(
     private fun rebuildInjectionScript() {
         viewModelScope.launch {
             try {
-                val credentials = credentialsManager.requireActiveCredentials()
+                val credentials = feedWeb.credentials() ?: return@launch
                 val script = buildFeedInjectionScript(
                     sharedSecretBase64 = credentials.sharedSecret.base64Encode(),
                     authToken = credentials.clientAccessToken,

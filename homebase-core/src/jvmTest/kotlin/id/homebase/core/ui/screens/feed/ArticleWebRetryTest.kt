@@ -1,10 +1,11 @@
 package id.homebase.core.ui.screens.feed
 
 import id.homebase.api.client.KeyHeader
-import id.homebase.api.client.auth.ApiCredentials
-import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
-import id.homebase.api.common.SecureByteArray
+import id.homebase.api.youauth.AppSession
+import id.homebase.api.youauth.AppSignIn
+import id.homebase.api.youauth.AppSignIns
+import id.homebase.core.config.FEED_APP
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ReactAccess
@@ -15,6 +16,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.io.encoding.Base64
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -34,13 +37,33 @@ class ArticleWebRetryTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
+    private val feed = AppSession(FEED_APP)
+
+    private suspend fun signInFeed() = feed.show(
+        AppSignIns(
+            OdinId("frodo.baggins.demo.rocks"),
+            mapOf("feed" to AppSignIn("feed-token", Base64.encode(ByteArray(16) { 2 }), Base64.encode(ByteArray(32) { 3 }))),
+        ),
+    )
+
+    @Test
+    fun thePageSignsInAsFeedAndBeforeItsSetUpSaysSo() = runTest(dispatcher) {
+        val viewModel = ArticleWebViewModel(FeedWebSignIn(feed))
+        viewModel.load(article(), isDark = false)
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.url)
+        assertNotNull(viewModel.uiState.value.error)
+
+        signInFeed()
+        viewModel.load(article(), isDark = false)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.injectionScript!!.contains("feed-token"))
+    }
+
     @Test
     fun retryAfterAPageErrorClearsTheError() = runTest(dispatcher) {
-        val credentialsManager = CredentialsManager()
-        credentialsManager.setActiveCredentials(
-            ApiCredentials.create(OdinId("frodo.baggins.demo.rocks"), "token", SecureByteArray(byteArrayOf(1, 2, 3))),
-        )
-        val viewModel = ArticleWebViewModel(credentialsManager)
+        signInFeed()
+        val viewModel = ArticleWebViewModel(FeedWebSignIn(feed))
         val post = article()
         viewModel.load(post, isDark = false)
         advanceUntilIdle()
