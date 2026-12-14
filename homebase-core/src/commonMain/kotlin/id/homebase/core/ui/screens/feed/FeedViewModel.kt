@@ -39,7 +39,12 @@ class FeedViewModel(
         addCloseable(feedExtendPermissionViewModel)
         observePermissionGrants()
         // Feed's token changes on its sign-in again or sign-out; the page must not keep the old one.
-        viewModelScope.launch { feed.signIn.drop(1).collect { if (systemDark != null) loadFeed() } }
+        viewModelScope.launch {
+            feed.signIn.drop(1).collect {
+                feedExtendPermissionViewModel.recheckPermissions()
+                if (systemDark != null) loadFeed()
+            }
+        }
     }
 
     private fun observePermissionGrants() {

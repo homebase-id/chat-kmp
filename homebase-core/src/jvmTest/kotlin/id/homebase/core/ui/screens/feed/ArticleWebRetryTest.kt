@@ -46,10 +46,10 @@ class ArticleWebRetryTest {
         runBlocking { setActiveCredentials(ApiCredentials.create(OdinId("frodo.baggins.demo.rocks"), "chat-token", SecureByteArray(ByteArray(16)))) }
     }
 
-    private suspend fun signInFeed() = feed.show(
+    private suspend fun signInFeed(token: String = "feed-token") = feed.show(
         AppSignIns(
             OdinId("frodo.baggins.demo.rocks"),
-            mapOf("feed" to AppSignIn("feed-token", Base64.encode(ByteArray(16) { 2 }), Base64.encode(ByteArray(32) { 3 }))),
+            mapOf("feed" to AppSignIn(token, Base64.encode(ByteArray(16) { 2 }), Base64.encode(ByteArray(32) { 3 }))),
         ),
     )
 
@@ -60,6 +60,18 @@ class ArticleWebRetryTest {
         advanceUntilIdle()
         assertNull(viewModel.uiState.value.url)
         assertNotNull(viewModel.uiState.value.error)
+    }
+
+    @Test
+    fun theOpenPageTakesFeedsNewSignIn() = runTest(dispatcher) {
+        signInFeed()
+        val viewModel = ArticleWebViewModel(feed, chat, inBrowser = false)
+        viewModel.load(article(), isDark = false)
+        advanceUntilIdle()
+
+        signInFeed("renewed-token")
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.injectionScript!!.contains("renewed-token"))
     }
 
     @Test

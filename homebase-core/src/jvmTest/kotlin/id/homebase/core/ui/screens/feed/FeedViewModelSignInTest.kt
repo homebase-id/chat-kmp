@@ -1,6 +1,5 @@
 package id.homebase.core.ui.screens.feed
 
-import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.youauth.AppSession
@@ -51,10 +50,13 @@ class FeedViewModelSignInTest {
 
     @Test
     fun theOldWebFeedTakesFeedsNewSignIn() = runTest(dispatcher) {
-        val credentials = CredentialsManager()
+        var checks = 0
         val check = ExtendPermissionViewModel(
-            SecurityContextProvider(HttpClient(MockEngine { respondError(HttpStatusCode.NotFound) }), credentials),
-            credentials,
+            SecurityContextProvider(
+                HttpClient(MockEngine { checks++; respondError(HttpStatusCode.NotFound) }),
+                feed.credentials,
+            ),
+            feed.credentials,
             EventBus(),
             getFeedAppPermissionExtensionConfig(),
             autoCheck = false,
@@ -67,6 +69,7 @@ class FeedViewModelSignInTest {
         signInFeed("first-token")
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.injectionScript!!.contains("first-token"))
+        assertTrue(checks > 0, "Feed's grants checked on its sign-in")
 
         signInFeed("second-token")
         advanceUntilIdle()

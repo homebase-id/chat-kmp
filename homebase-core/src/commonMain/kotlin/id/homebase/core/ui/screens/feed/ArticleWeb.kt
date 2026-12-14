@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.koin.compose.currentKoinScope
@@ -123,6 +124,12 @@ class ArticleWebViewModel(
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ArticleWebUiState())
     internal val uiState: StateFlow<ArticleWebUiState> = _uiState.asStateFlow()
+    private var shown: Pair<FeedPostItem, Boolean>? = null
+
+    init {
+        // A new Feed token must reach the open page; the browser's tab has its own sign-in.
+        if (!inBrowser) viewModelScope.launch { feed.signIn.drop(1).collect { shown?.let { (post, isDark) -> load(post, isDark) } } }
+    }
 
     internal fun onPageStarted() = _uiState.update { it.copy(isLoading = true) }
 
@@ -132,6 +139,7 @@ class ArticleWebViewModel(
         _uiState.update { it.copy(isLoading = false, error = message) }
 
     internal fun load(post: FeedPostItem, isDark: Boolean) {
+        shown = post to isDark
         ArticleOpenTrace.step("load start")
         viewModelScope.launch {
             try {
