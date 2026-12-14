@@ -37,17 +37,19 @@ class OutboxNoDriveKeyTest {
         waitsUncharged { FileDecryptionException.KeyHeaderDecryptionFailed(AppNotSignedIn("location")) }
     }
 
+    // An app's row may sit on another identity's drive: its app's sign-in sends it, a drive's doesn't.
     @Test
     fun anAppsSignInSendsTheRowsHeldForItButNotOnesBackingOff() {
         val db = DatabaseManager({ createInMemoryDatabase() })
         val held = Uuid.random()
+        val keyless = Uuid.random()
         val backingOff = Uuid.random()
-        val uploader = Refusing { AppNotSignedIn("location") }
+        val uploader = Refusing { if (it.uniqueId == keyless) FileDecryptionException.NoDriveKey(it.driveId) else AppNotSignedIn("location") }
         runTest {
             val sync = OutboxSync(databaseManager = db, uploader = uploader, eventBus = eventBus, scope = backgroundScope)
             sync.setOnline(true)
-            db.outbox.insert(driveId, held, null, priority = 1, uploadType = DriveOutboxUploader.UploadNewFile,
-                json = byteArrayOf(), filePaths = null)
+            for (row in listOf(held, keyless)) db.outbox.insert(driveId, row, null, priority = 1,
+                uploadType = DriveOutboxUploader.UploadNewFile, json = byteArrayOf(), filePaths = null)
             val completed = async { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent.Completed>().first() }
             testScheduler.runCurrent()
             sync.send()
@@ -62,7 +64,10 @@ class OutboxNoDriveKeyTest {
 
             val before = UnixTimeUtc.now().milliseconds
             sync.runSignInHolds(driveId)
+            assertTrue(db.outbox.selectByUniqueId(keyless)!!.nextRunTime <= UnixTimeUtc.now().milliseconds, "due once its drive's sign-in landed")
+            assertTrue(db.outbox.selectByUniqueId(held)!!.nextRunTime > UnixTimeUtc.now().addSeconds(60).milliseconds, "not for a drive's")
 
+            sync.runAppSignInHolds("location")
             assertTrue(db.outbox.selectByUniqueId(held)!!.nextRunTime <= UnixTimeUtc.now().milliseconds, "due once its app signed in")
             assertTrue(db.outbox.selectByUniqueId(held)!!.nextRunTime >= before)
             assertEquals(later, db.outbox.selectByUniqueId(backingOff)?.nextRunTime, "its own wait kept")
@@ -82,7 +87,7 @@ class OutboxNoDriveKeyTest {
                 // The app signs in while the first attempt is still out; the next one still finds no sign-in, and going
                 // offline then keeps the test's virtual clock from running the five-minute wait out.
                 when (++attempts) {
-                    1 -> sync.runSignInHolds(driveId)
+                    1 -> sync.runAppSignInHolds("location")
                     2 -> sync.setOnline(false)
                 }
                 throw AppNotSignedIn("location")

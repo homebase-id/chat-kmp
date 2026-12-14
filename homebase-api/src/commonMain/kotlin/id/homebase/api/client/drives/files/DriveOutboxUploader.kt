@@ -57,14 +57,14 @@ internal fun UploadFileRequest.countsAsSent(failure: ClientException): Boolean =
     existingFileIsSuccess && failure.isExistingFileWithUniqueId()
 
 class DriveOutboxUploader(
-    private val driveUploadProvider: DriveUploadProvider,
+    driveUploadProvider: DriveUploadProvider,
     private val fileProvider: DriveFileProvider,
-    private val operationsProvider: DriveFileOperationsProvider,
-    private val reactionProvider: DriveFileGroupReactionProvider,
+    operationsProvider: DriveFileOperationsProvider,
+    reactionProvider: DriveFileGroupReactionProvider,
     private val databaseManager: DatabaseManager,
     private val credentialsManager: CredentialsManager,
-    private val peerUploadProvider: PeerDriveUploadProvider,
-    private val fileHttpProvider: DriveFileHttpProvider,
+    peerUploadProvider: PeerDriveUploadProvider,
+    fileHttpProvider: DriveFileHttpProvider,
     private val apps: AppClients = AppClients(),
 ) : OutboxUploader {
 
@@ -75,6 +75,7 @@ class DriveOutboxUploader(
         val reactions: DriveFileGroupReactionProvider,
         val fileHttp: DriveFileHttpProvider,
         val operations: DriveFileOperationsProvider,
+        val peerUploads: PeerDriveUploadProvider,
         private val app: AppSession? = null,
     ) {
         // A mini-app's send that failed for want of its sign-in, refused or gone meanwhile, waits for the next one.
@@ -89,16 +90,14 @@ class DriveOutboxUploader(
         }
     }
 
-    private val own = Sender(driveUploadProvider, fileProvider, ZkKeyStore, reactionProvider, fileHttpProvider, operationsProvider)
+    private val own = Sender(driveUploadProvider, fileProvider, ZkKeyStore, reactionProvider, fileHttpProvider, operationsProvider, peerUploadProvider)
 
     // A row goes with the app it names, else its drive's own app, else this app; an app signed out holds it.
-    private suspend fun senderOf(clientId: String?, drive: Uuid): Sender {
-        val app = clientId?.let(apps::of) ?: apps.drives.appOf(drive) ?: return own
+    private suspend fun senderOf(clientId: String? = null, drive: Uuid? = null): Sender {
+        val app = clientId?.let(apps::of) ?: drive?.let(apps.drives::appOf) ?: return own
         if (!app.session.ready()) throw AppNotSignedIn(app.session.app.slug)
-        return Sender(app.uploads, app.files, app.driveKeys, app.reactions, app.fileHttp, app.operations, app.session)
+        return Sender(app.uploads, app.files, app.driveKeys, app.reactions, app.fileHttp, app.operations, app.peerUploads, app.session)
     }
-
-    private suspend fun senderOf(drive: Uuid): Sender = senderOf(null, drive)
 
     override suspend fun upload(
         outboxRecord: Outbox,
@@ -143,11 +142,14 @@ class DriveOutboxUploader(
         val request = OutboxSerializer.decode<UploadFileRequest>(outboxRecord)
         request.validateForUpload()
         val gate = WholePercentProgressGate()
-        val result = peerUploadProvider.uploadFileOverPeer(request, onProgress = { sent, total ->
-            gate.admit(percentOf(sent, total))?.let { pct ->
-                eventBus.emit(BackendEvent.OutboxEvent.ItemProgress(outboxRecord.driveId, outboxRecord.uniqueId, pct, sent))
-            }
-        })
+        // Its drive is the other identity's, whose alias may be one of ours an app owns: only the app it names sends it.
+        val result = senderOf(request.app).send {
+            peerUploads.uploadFileOverPeer(request, onProgress = { sent, total ->
+                gate.admit(percentOf(sent, total))?.let { pct ->
+                    eventBus.emit(BackendEvent.OutboxEvent.ItemProgress(outboxRecord.driveId, outboxRecord.uniqueId, pct, sent))
+                }
+            })
+        }
         Logger.i(
             "$TAG uploadNewFileOverPeer: success uniqueId=${request.metadata.appData.uniqueId} " +
                 "remoteGtid=${result?.remoteGlobalTransitIdFileIdentifier?.globalTransitId} " +
@@ -484,7 +486,7 @@ class DriveOutboxUploader(
 
     private suspend fun deleteFile(outboxRecord: Outbox) {
         val request = OutboxSerializer.decode<DeleteLocalFilesByFileIdRequest>(outboxRecord)
-        senderOf(request.driveId).send {
+        senderOf(drive = request.driveId).send {
             if (request.hardDelete) {
                 request.fileIds.forEach { fileId -> files.hardDeleteFile(request.driveId, fileId, request.recipients) }
             } else {
@@ -511,7 +513,7 @@ class DriveOutboxUploader(
         // versionTag is fine — the FIRST localAppData write is treated as a create; the
         // old "null versionTag ⇒ NotFound" guard wrongly conflated a missing versionTag
         // with a missing file.
-        senderOf(driveId).send {
+        senderOf(drive = driveId).send {
             val header = if (request.uniqueId != null) {
                 files.getFileHeaderByUid(driveId, request.uniqueId)
             } else {
@@ -538,7 +540,7 @@ class DriveOutboxUploader(
         Logger.d(tag = "MarkAsRead") {
             "DriveOutboxUploader.updateLocalMetadataContent: outboxRow=${outboxRecord.uniqueId} drive=${request.driveId} fileId=${request.fileId} hasIv=${request.iv != null}"
         }
-        val sender = senderOf(request.driveId)
+        val sender = senderOf(drive = request.driveId)
         val file = sender.send { files.getFileHeader(request.driveId, request.fileId) }
             ?: run {
                 Logger.w(tag = "MarkAsRead") {
@@ -573,7 +575,7 @@ class DriveOutboxUploader(
             "DriveOutboxUploader.sendReadReceiptByFileIds: outboxRow=${outboxRecord.uniqueId} drive=${request.driveId} fileIdsCount=${request.fileIds.size}"
         }
         try {
-            senderOf(request.driveId).send {
+            senderOf(drive = request.driveId).send {
                 operations.sendReadReceiptBatch(driveId = request.driveId, fileIds = request.fileIds)
             }
             Logger.d(tag = "MarkAsRead") {
@@ -589,7 +591,7 @@ class DriveOutboxUploader(
 
     private suspend fun transformKeyHeaders(outboxRecord: Outbox) {
         val request = OutboxSerializer.decode<TransformKeyHeadersOutboxRequest>(outboxRecord)
-        val sender = senderOf(request.driveId)
+        val sender = senderOf(drive = request.driveId)
         val result = try {
             sender.send { operations.transformKeyHeaders(request.driveId, request.files) }
         } catch (e: Exception) {
@@ -605,7 +607,7 @@ class DriveOutboxUploader(
     // The file can still be on its way by a route of its own (an iOS background upload), so not there yet is retried.
     private suspend fun tagUntouchedFile(outboxRecord: Outbox) {
         val request = OutboxSerializer.decode<TagUntouchedFileOutboxRequest>(outboxRecord)
-        val answer = senderOf(request.driveId).send {
+        val answer = senderOf(drive = request.driveId).send {
             val file = files.getFileHeaderByUid(request.driveId, request.uniqueId) ?: throw FileNotThereYetException(request.uniqueId)
             fileHttp.updateLocalTags(request.driveId, listOf(file.fileId), add = request.tags, remove = emptyList(), localVersionTag = Uuid.NIL)
         }.results.single()
@@ -618,7 +620,7 @@ class DriveOutboxUploader(
 
     private suspend fun toggleReaction(outboxRecord: Outbox) {
         val request = OutboxSerializer.decode<ToggleReactionOutboxRequest>(outboxRecord)
-        senderOf(request.driveId).send {
+        senderOf(drive = request.driveId).send {
             reactions.toggleReaction(
                 driveId = request.driveId,
                 fileId = request.fileId,
@@ -647,7 +649,7 @@ class DriveOutboxUploader(
         lock.withLock {
             // A feed-drive copy: the app asks no React there, and the reaction belongs on the original.
             request.peer?.let { return@withLock setPeerReactions(row, it, request) }
-            val sender = senderOf(request.driveId)
+            val sender = senderOf(request.app, request.driveId)
             for (reaction in request.remove) {
                 try {
                     sender.send {
@@ -698,11 +700,13 @@ class DriveOutboxUploader(
     private suspend fun setPeerReactions(row: Uuid, peer: PeerReactionTarget, request: SetReactionsOutboxRequest) {
         try {
             val self = credentialsManager.requireActiveCredentials().domain
-            // By emoji, not raw JSON: another client may have written the same reaction in another JSON shape.
-            val held = reactionProvider.listPeerReactionsByIdentity(peer, self).groupBy(::reactionEmoji)
-            request.remove.flatMap { held[reactionEmoji(it)].orEmpty() }
-                .forEach { reactionProvider.deletePeerReaction(peer, it) }
-            request.add.filter { reactionEmoji(it) !in held }.forEach { reactionProvider.addPeerReaction(peer, it) }
+            senderOf(request.app).send {
+                // By emoji, not raw JSON: another client may have written the same reaction in another JSON shape.
+                val held = reactions.listPeerReactionsByIdentity(peer, self).groupBy(::reactionEmoji)
+                request.remove.flatMap { held[reactionEmoji(it)].orEmpty() }
+                    .forEach { reactions.deletePeerReaction(peer, it) }
+                request.add.filter { reactionEmoji(it) !in held }.forEach { reactions.addPeerReaction(peer, it) }
+            }
             Logger.i("$TAG setReactions: row=$row applied on ${peer.odinId}")
         } catch (t: Throwable) {
             Logger.e("$TAG setReactions: row=$row FAILED on ${peer.odinId}: ${t.message}")
@@ -718,7 +722,7 @@ class DriveOutboxUploader(
 
     private suspend fun deleteFilesByGroupId(outboxRecord: Outbox) {
         val request = OutboxSerializer.decode<DeleteFilesByGroupIdOutboxRequest>(outboxRecord)
-        senderOf(request.driveId).send { files.deleteFilesByGroupId(request.driveId, request.groupIds) }
+        senderOf(drive = request.driveId).send { files.deleteFilesByGroupId(request.driveId, request.groupIds) }
     }
 
     private fun percentOf(sent: Long, total: Long?) =

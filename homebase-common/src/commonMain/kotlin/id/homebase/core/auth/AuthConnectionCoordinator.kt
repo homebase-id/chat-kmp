@@ -1043,8 +1043,15 @@ class AuthConnectionCoordinator(
     private suspend fun appSignedIn(app: AppClient) {
         if (credentialsManager.getActiveCredentials() == null) return
         var remounted = false
+        // Rows held for want of this sign-in, as a first setup's, wait no longer than it, whatever the resync does.
+        try {
+            outboxSync.runAppSignInHolds(app.session.app.slug)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e, tag = "AuthLifecycle") { "AuthCC: ${app.session.app.slug}'s held uploads weren't released" }
+        }
         for (drive in appDrives.apps[app].orEmpty()) {
-            // Rows held for want of this sign-in, as a first setup's, wait no longer than it, whatever the resync does.
             try {
                 outboxSync.runSignInHolds(drive.alias)
             } catch (e: CancellationException) {
