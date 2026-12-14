@@ -4,6 +4,15 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.FileDecryptionException
 import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.crypto.ZkLock
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.concurrent.Volatile
@@ -85,6 +94,30 @@ class AppDriveKeys(
     @Volatile private var failedRead: Failed? = null
     private val reading = Mutex()
 
+    private class Locked(val token: String, val drives: Set<Uuid>)
+
+    private val locked = MutableStateFlow<Locked?>(null)
+
+    /**
+     * The private drives the sign-in's grant gave this app no key for, as [ZkKeyStore.lockedDrives]: only a new sign-in
+     * brings them. Each sign-in's grant is read for it before it answers; one that won't read locks nothing.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val lockedDrives: Flow<Set<Uuid>> = session.signIn.flatMapLatest { token ->
+        if (token == null) return@flatMapLatest flowOf(emptySet())
+        flow {
+            try {
+                read(fresh = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Unknown, as before any read: an earlier sign-in's answer may be another identity's, or the one this replaced.
+                emit(emptySet())
+            }
+            emitAll(locked.mapNotNull { read -> read?.takeIf { it.token == token }?.drives })
+        }
+    }.distinctUntilChanged()
+
     // Always fresh, also to find a drive isn't zero knowledge: one made private since keeps no file readable to the server.
     override suspend fun lockingKey(alias: Uuid): ByteArray? {
         val keys = read(fresh = true)
@@ -122,6 +155,7 @@ class AppDriveKeys(
                 // A sign-out or another sign-in while the grant was read: these keys aren't the session's now.
                 if (!isCurrent(token, appKey)) throw AppNotSignedIn(session.app.slug)
                 held = Held(token, appKey, timeSource.markNow(), keys)
+                locked.value = Locked(token, keys.drives.filterValues { it == null }.keys)
                 keys
             }
         }

@@ -3836,6 +3836,8 @@
     <string name="photobase_drop_folders_subtitle">Drop photos, videos or folders you can open</string>
     <string name="photobase_drop_unreadable">it couldn't be read</string>
     <string name="photobase_drop_needs_sign_in">Sign in again to add photos to your private Photos drive.</string>
+    <string name="photobase_sign_in_again_title">Sign in again to back up your photos</string>
+    <string name="photobase_sign_in_again_body">Your Photos drive is private, and this device needs one more sign-in to get its key. Nothing on this device is deleted.</string>
     <string name="webdrop_settings_open">Open WebDrop</string>
     <string name="calls_settings_open">Open Calls</string>
     <string name="location_settings_open">Open Location</string>

@@ -35,7 +35,7 @@ class KoinGraphTest {
                 definition<id.homebase.core.ui.screens.webdrop.WebDropViewModel>(id.homebase.api.youauth.AppSession::class),
                 definition<id.homebase.core.ui.screens.email.EmailViewModel>(id.homebase.api.youauth.AppSession::class),
                 definition<id.homebase.core.ui.screens.webdrop.WebDropService>(id.homebase.api.youauth.AppSession::class),
-                definition<id.homebase.core.ui.screens.settings.PhotosSetUpViewModel>(id.homebase.api.youauth.AppSession::class),
+                definition<id.homebase.core.ui.screens.settings.PhotosSetUpViewModel>(id.homebase.api.youauth.AppClient::class),
                 definition<id.homebase.core.ui.screens.filesync.FilesyncViewModel>(id.homebase.api.youauth.AppSession::class),
                 definition<id.homebase.core.ui.screens.filesync.FilesyncSharing>(id.homebase.api.youauth.AppSession::class),
                 definition<id.homebase.photobase.ui.PhotobaseSetupViewModel>(id.homebase.photobase.ui.PhotosSignIn::class),

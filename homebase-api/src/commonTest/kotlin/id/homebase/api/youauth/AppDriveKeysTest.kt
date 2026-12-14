@@ -1,5 +1,8 @@
 package id.homebase.api.youauth
 
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.NetworkException
 import id.homebase.api.client.NotFoundException
@@ -71,6 +74,86 @@ class AppDriveKeysTest {
         assertTrue(keys.isZeroKnowledgeDrive(location))
         assertFalse(keys.isZeroKnowledgeDrive(ordinary))
         assertNull(keys.lockingKey(ordinary), "an ordinary drive's files are locked with the shared secret")
+    }
+
+    @Test
+    fun aGrantWithoutTheAppsCopyOfAPrivateDrivesKeyListsItLocked() = runTest {
+        signIn("location-token")
+        server = grant(key = null)
+
+        assertFailsWith<FileDecryptionException.NoDriveKey> { keys.lockingKey(location) }
+        assertEquals(setOf(location), keys.lockedDrives.first())
+
+        // The owner console gave this sign-in the key: the next read finds it.
+        server = grant()
+        clock += 61.seconds
+        keys.lockingKey(location)
+        assertEquals(emptySet(), keys.lockedDrives.first())
+    }
+
+    @Test
+    fun aNewSignInIsReadForItsOwnKeysBeforeTheOldOnesLockedDrivesGo() = runTest {
+        signIn("location-token")
+        server = grant(key = null)
+        assertEquals(setOf(location), keys.lockedDrives.first())
+
+        signIn("still-lacking")
+        assertEquals(setOf(location), keys.lockedDrives.first(), "a sign-in again that brought no key still lacks it")
+
+        server = grant()
+        signIn("with-the-key")
+        assertEquals(emptySet(), keys.lockedDrives.first())
+    }
+
+    @Test
+    fun aSignInWhoseGrantWontReadLocksNothing() = runTest {
+        signIn("location-token")
+        assertEquals(emptySet(), keys.lockedDrives.first(), "nothing read yet locks nothing")
+
+        server = grant(key = null)
+        clock += 10.minutes
+        keys.openingKey(location)
+        server = null
+        signIn("another-identity-offline")
+        assertEquals(emptySet(), keys.lockedDrives.first(), "the last sign-in's answer isn't this one's")
+    }
+
+    @Test
+    fun afterAReadThatFailedTheNextReadUnderTheSameSignInAnswers() = runTest {
+        signIn("location-token")
+        val answers = mutableListOf<Set<Uuid>>()
+        val watching = backgroundScope.launch { keys.lockedDrives.collect { answers += it } }
+        runCurrent()
+        assertEquals(listOf(emptySet()), answers, "offline: nothing locked yet")
+
+        // Back online, a backup run locks a file: the read it makes answers for the screen.
+        server = grant(key = null)
+        clock += 10.minutes
+        assertFailsWith<FileDecryptionException.NoDriveKey> { keys.lockingKey(location) }
+        runCurrent()
+        assertEquals(listOf(emptySet(), setOf(location)), answers)
+        watching.cancel()
+    }
+
+    @Test
+    fun signedOutNothingIsLocked() = runTest {
+        signIn("location-token")
+        server = grant(key = null)
+        assertEquals(setOf(location), keys.lockedDrives.first())
+
+        session.forget()
+
+        assertEquals(emptySet(), keys.lockedDrives.first())
+    }
+
+    @Test
+    fun aGrantWithEveryKeyLocksNone() = runTest {
+        signIn("location-token")
+        server = grant()
+
+        keys.openingKey(location)
+
+        assertEquals(emptySet(), keys.lockedDrives.first())
     }
 
     @Test
