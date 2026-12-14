@@ -1,5 +1,9 @@
 package id.homebase.core.ui.screens.feed.following
 
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.atomicfu.locks.synchronized
+import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.coroutines.flow.dropWhile
 import id.homebase.api.youauth.AppSession
 import co.touchlab.kermit.Logger
@@ -54,6 +58,9 @@ class FollowGraph(
 
     private var loadJob: Job? = null
 
+    // Called from the UI and from Feed's sign-in at once; a load that was replaced or reset never writes.
+    private val lock = SynchronizedObject()
+
     companion object {
         private const val TAG = "FollowGraph"
         private const val PAGE_SIZE = 100
@@ -79,28 +86,34 @@ class FollowGraph(
     }
 
     /** Loads once; later calls are no-ops unless [force]. */
-    fun ensureLoaded(force: Boolean = false) {
-        val s = _state.value
-        if (!force && (s.isLoaded || s.isLoading)) return
+    fun ensureLoaded(force: Boolean = false) = synchronized(lock) {
+        if (!force && (_state.value.isLoaded || loadJob?.isActive == true)) return@synchronized
         loadJob?.cancel()
         loadJob = scope.launch { load() }
     }
 
+    private suspend fun writeIfCurrent(change: (FollowGraphState) -> FollowGraphState) {
+        val self = currentCoroutineContext()[Job]
+        synchronized(lock) { if (loadJob === self) _state.update(change) }
+    }
+
     // Fanned out together, so a failure of either surfaces one error rather than half the lists
     private suspend fun load() {
-        _state.update { it.copy(isLoading = true, errorMessage = null) }
+        writeIfCurrent { it.copy(isLoading = true, errorMessage = null) }
         try {
             val (following, followers) = coroutineScope {
                 val f = async { fetchAll { followProvider.fetchFollowing(cursor = it, count = PAGE_SIZE) } }
                 val r = async { fetchAll { followProvider.fetchFollowers(cursor = it, count = PAGE_SIZE) } }
                 f.await() to r.await()
             }
-            _state.update {
-                it.copy(following = following, followers = followers, isLoaded = true, isLoading = false)
+            writeIfCurrent {
+                it.copy(following = following, followers = followers, isLoaded = true, isLoading = false, errorMessage = null)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             Logger.e(throwable = t, tag = TAG) { "load failed: ${t.message}" }
-            _state.update { it.copy(isLoading = false, errorMessage = t.message ?: "") }
+            writeIfCurrent { it.copy(isLoading = false, errorMessage = t.message ?: "") }
         }
     }
 
@@ -153,8 +166,9 @@ class FollowGraph(
         it.copy(following = it.following.filterNot { id -> id.equals(odinId, ignoreCase = true) })
     }
 
-    private fun reset() {
+    private fun reset() = synchronized(lock) {
         loadJob?.cancel()
+        loadJob = null
         _state.value = FollowGraphState()
     }
 }
