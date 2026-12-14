@@ -61,7 +61,7 @@ enum class SyncPrompt { SignInAgain, SetUp, FreeUpSpace }
  * mustn't hide the prompt before it has worked. Remote drives are left out, as in [computeSyncState].
  */
 fun syncPrompt(statuses: Map<Uuid, DriveStatus>, previous: SyncPrompt? = null, setUp: Boolean = false, keyMissing: Boolean = false): SyncPrompt? {
-    // The own drives' prompt first: an app still off after its sign-in again asks next, then one whose sign-in lacks a key.
+    // The own drives' prompt first: an app still off after its sign-in again asks next.
     val own = ownDrivesPrompt(statuses, previous.takeUnless { it == SyncPrompt.SetUp })
     return own ?: when {
         setUp -> SyncPrompt.SetUp
