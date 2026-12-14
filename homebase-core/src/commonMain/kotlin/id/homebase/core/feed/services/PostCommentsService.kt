@@ -573,7 +573,7 @@ class PostCommentsService(
         // Resolve against the OWNING POST (hop a reply's groupId), never the parent commenter, so an edit to
         // a public comment stays unencrypted/Anonymous.
         val owningPost = owningPostOf(commentUniqueId, known?.second?.fileMetadata?.appData?.groupId ?: commentUniqueId)
-        if (owningPost != null && isAuthorsFile(owningPost, localRow)) {
+        if (owningPost?.first == feedDrive) {
             updateOnAuthorsServer(commentUniqueId, authorsComment(commentUniqueId, owningPost.second, localRow), body)
             return PostCommentResult(uniqueId = commentUniqueId)
         }
@@ -665,7 +665,7 @@ class PostCommentsService(
         val localRow = findCommentLocally(commentUniqueId)
         val known = localRow ?: serverCopy(commentUniqueId)
         val owningPost = owningPostOf(commentUniqueId, known?.second?.fileMetadata?.appData?.groupId ?: commentUniqueId)
-        if (owningPost != null && isAuthorsFile(owningPost, localRow)) {
+        if (owningPost?.first == feedDrive) {
             removeOnAuthorsServer(commentUniqueId, authorsComment(commentUniqueId, owningPost.second, localRow))
             return
         }
@@ -700,10 +700,6 @@ class PostCommentsService(
         val globalTransitId: Uuid?,
         val outboxDrive: Uuid,
     )
-
-    // A comment from before the Comment file system is a Standard file on our drive, sent on by transit: the local route reaches it.
-    private fun isAuthorsFile(owningPost: Pair<Uuid, HomebaseFile>, localRow: Pair<Uuid, HomebaseFile>?) =
-        owningPost.first == feedDrive && localRow?.second?.isCommentFile != false
 
     private suspend fun authorsComment(commentUniqueId: Uuid, post: HomebaseFile, localRow: Pair<Uuid, HomebaseFile>?): AuthorsComment {
         val author = recipientsFromPost(post).singleOrNull() ?: error("post of comment $commentUniqueId names no author")

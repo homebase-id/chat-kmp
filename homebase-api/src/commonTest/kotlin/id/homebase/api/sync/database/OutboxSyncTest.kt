@@ -661,6 +661,20 @@ class OutboxSyncTest {
         sync.clearCheckout(timeoutMs = 5_000)  // drain before db.close(); see file kdoc
     }
 
+    @Test
+    fun testReplaceEnqueueKeepsAPendingDeleteOverPeerAgainstAChange() = runOutboxTest { db ->
+        val sync = OutboxSync(databaseManager = db, uploader = TestUploader(), eventBus = EventBus(), scope = backgroundScope)
+        val driveId = Uuid.random()
+        val uniqueId = Uuid.random()
+        sync.replaceEnqueue(driveId, uniqueId, null, 1, DriveOutboxUploader.DeleteFileOverPeer, "delete")
+
+        val result = sync.replaceEnqueue(driveId, uniqueId, null, 1, DriveOutboxUploader.UpdateFileOverPeer, "edit")
+
+        assertEquals(EnqueueResult.AlreadyQueued, result)
+        assertEquals("delete", db.outbox.checkout()!!.json.decodeToString(), "a change after a delete would undo it")
+        sync.clearCheckout(timeoutMs = 5_000)  // drain before db.close(); see file kdoc
+    }
+
     /**
      * Regression for the fix of the above: when the caller *wants* the new request to supersede
      * the stale one (as `ChatMessageSenderService.updateMessage` does for every edit), using

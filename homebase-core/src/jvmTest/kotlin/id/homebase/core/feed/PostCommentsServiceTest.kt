@@ -889,56 +889,6 @@ class PostCommentsServiceTest {
         assertEquals(replyGtid, delete.file.globalTransitId)
     }
 
-    // From before the Comment file system: a Standard file on our drive, which transit sends on to the author.
-    @Test
-    fun followedPost_ourOlderStandardReply_isEditedAndDeletedTowardTheAuthorByTransit() = runFeedTest {
-        val author = OdinId("author.example.com")
-        val gtid = Uuid.random()
-        seedFollowedPost(gtid, author)
-        val parentId = Uuid.random()
-        val replyId = Uuid.random()
-        seedComment(replyId, groupId = parentId, body = "mine")
-        val identityId = env.credentialsManager.requireActiveCredentials().getIdentityId()
-        val versionTag = Uuid.random()
-        val local = env.databaseManager.driveMainIndex.selectHomebaseFileByUnique(identityId, channelDrive, replyId)!!
-        MainIndexMetaHelpers.HomebaseFileProcessor(env.databaseManager).baseUpsertEntryZapZap(
-            identityId = identityId,
-            driveId = channelDrive,
-            fileHeaders = listOf(
-                local.copy(
-                    fileMetadata = local.fileMetadata.copy(
-                        versionTag = versionTag,
-                        updated = local.fileMetadata.updated.addMilliseconds(1),
-                    ),
-                ),
-            ),
-            cursor = null,
-        )
-        advanceUntilIdle()
-        val host = peerCommentHost(env.credentialsManager, author, listOf(PeerComment(parentId, groupId = gtid, body = "theirs")))
-        val service = service(host)
-        val followed = ownPost(gtid).copy(
-            driveId = feedDrive, senderOdinId = author, originalAuthor = author, globalTransitId = gtid,
-        )
-        val comments = service.commentsFor(followed)
-        advanceUntilIdle()
-        assertEquals(setOf(parentId, replyId), awaitLoaded(comments).map { it.id }.toSet())
-
-        service.updateComment(replyId, versionTag, "edited")
-        advanceUntilIdle()
-        val update = OdinSystemSerializer.deserialize<UpdateFileByUniqueIdRequest>(
-            env.outboxRow(channelDrive, replyId)!!.json.decodeToString()
-        )
-        assertEquals(listOf(author), update.instructions.recipients)
-
-        service.removeComment(replyId)
-        advanceUntilIdle()
-        val delete = OdinSystemSerializer.deserialize<DeleteLocalFilesByFileIdRequest>(
-            drainOutbox().single { it.uploadType == DriveOutboxUploader.DeleteFile }.json.decodeToString()
-        )
-        assertEquals(listOf(author), delete.recipients)
-    }
-
     // What the send gives our local row once it's there.
     private suspend fun stampGlobalTransitId(commentId: Uuid, globalTransitId: Uuid) {
         val identityId = env.credentialsManager.requireActiveCredentials().getIdentityId()

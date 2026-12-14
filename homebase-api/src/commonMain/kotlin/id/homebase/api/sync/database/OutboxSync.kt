@@ -118,7 +118,7 @@ sealed interface EnqueueResult {
     /** A row for this (driveId, uniqueId) is already pending — the UNIQUE
      *  constraint rejected the insert. Usually benign: the queued request will
      *  be sent. Use [OutboxSync.replaceEnqueue] when the new request should
-     *  supersede it. */
+     *  supersede it. Also what replaceEnqueue answers a change over peer to a file whose delete is pending. */
     data object AlreadyQueued : EnqueueResult
 
     /** replaceEnqueue refused to replace a pending `UploadNewFile` with an
@@ -1228,6 +1228,10 @@ class OutboxSync(
         // (see ChatMessageSenderService.updateMessage); this guard ensures no
         // current or future caller can strand a not-yet-sent message instead.
         val existing = databaseManager.outbox.selectByDriveAndUnique(driveId, uniqueId)
+        // Only the last change need reach the owner, but a change after a delete would undo it.
+        if (uploadType == DriveOutboxUploader.UpdateFileOverPeer && existing?.uploadType == DriveOutboxUploader.DeleteFileOverPeer) {
+            return EnqueueResult.AlreadyQueued
+        }
         if (wouldStrandPendingCreate(existing?.uploadType, uploadType)) {
             Logger.w(
                 "OutboxSync: refusing to replace a pending UploadNewFile with an UpdateFile " +

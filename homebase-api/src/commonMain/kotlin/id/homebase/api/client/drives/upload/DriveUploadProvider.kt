@@ -24,11 +24,8 @@ import id.homebase.api.client.drives.xfstQuery
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.drives.AccessControlList
-import id.homebase.api.client.drives.QueryBatchRequest
-import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.files.SecurityGroupType
 import id.homebase.api.client.drives.query.DriveQueryProvider
-import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.client.drives.files.ThumbnailFile
 import id.homebase.api.client.drives.shares.ShareRequest
@@ -451,15 +448,8 @@ class DriveUploadProvider(
      * which the owner's server checks and locks itself. A copy that's gone is a [NotFoundException].
      */
     suspend fun updateFileOverPeer(request: UpdateFileOverPeerRequest): UpdateFileResult {
-        val copy = peerQuery.queryBatch(
-            driveId = request.remoteDriveId,
-            request = QueryBatchRequest(
-                queryParams = FileQueryParams(globalTransitId = listOf(request.globalTransitId)),
-                resultOptionsRequest = QueryBatchResultOptionsRequest(maxRecords = 1, includeMetadataHeader = true),
-            ),
-            ownerOdinId = request.owner,
-            fileSystemType = request.fileSystemType,
-        ).searchResults.firstOrNull() ?: throw NotFoundException()
+        val copy = peerQuery.fileOverPeer(request.owner, request.remoteDriveId, request.globalTransitId, request.fileSystemType)
+            ?: throw NotFoundException()
         val keyHeader = if (copy.serverFileIsEncrypted) copy.keyHeader.withNewIv() else null
         val metadata = contentChangeOf(copy, request.content, request.fileSystemType)
         return updateOverPeer(

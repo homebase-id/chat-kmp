@@ -11,6 +11,7 @@ import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.GlobalTransitIdFileIdentifier
+import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.xfstQuery
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.ServerFile
@@ -82,6 +83,8 @@ public class DriveFileProvider(
     companion object {
         private const val TAG = "DriveFileProvider"
     }
+
+    private val peerQuery = DriveQueryProvider(httpClient, credentialsManager, driveKeys)
 
     // The cache is shared; what it fetches goes out on this provider's sign-in, an app's own when it's the app's.
     private val network = DriveFileHttpProvider(httpClient, credentialsManager)
@@ -554,15 +557,22 @@ public class DriveFileProvider(
 
     }
 
-    /** The answer says only that it was queued. */
+    /**
+     * Names the owner's version, read first: a sender's delete naming none is refused once anyone else changed the file.
+     * A copy already gone is done. The answer says only that it was queued.
+     */
     suspend fun deleteFileOverPeer(request: DeleteFileOverPeerRequest) {
+        val drive = request.file.targetDrive.alias
+        val copy = peerQuery.fileOverPeer(request.owner, drive, request.file.globalTransitId, request.fileSystemType) ?: return
         val creds = requireCreds()
-        val body = PeerDeleteFileRequest(request.fileSystemType ?: FileSystemType.Standard, request.file, listOf(request.owner))
-        val response = encryptedPostJson(
-            url = apiUrl(creds.domain, "/peer/${request.owner}/drives/${request.file.targetDrive.alias}/files/senddeleterequest"),
+        val body = PeerDeleteFileRequest(
+            request.fileSystemType ?: FileSystemType.Standard, request.file, listOf(request.owner), copy.fileMetadata.versionTag,
+        )
+        // This route takes and answers plain JSON, not the shared-secret envelope.
+        val response = plainPostJson(
+            url = apiUrl(creds.domain, "/peer/${request.owner}/drives/$drive/files/senddeleterequest"),
             token = creds.accessToken,
             jsonBody = OdinSystemSerializer.serialize(body),
-            secret = creds.secret,
         )
         throwForFailure(response)
         val status = deserialize<Map<String, DeleteLinkedFileStatus>>(response.body)
@@ -755,6 +765,7 @@ private data class PeerDeleteFileRequest(
     val fileSystemType: FileSystemType,
     val globalTransitIdFileIdentifier: GlobalTransitIdFileIdentifier,
     val recipients: List<OdinId>,
+    val expectedVersionTag: Uuid?,
 )
 
 @Serializable

@@ -80,7 +80,10 @@ class DriveOutboxUploaderCommentFileTest {
 
     private val mockEngine = MockEngine { request ->
         requests.add(request.method to request.url)
-        (request.body as? TextContent)?.let { bodies += CryptoHelper.decryptContentAsString(it.text, ByteArray(16)) }
+        // The peer delete route takes plain JSON; every other one here the shared-secret envelope.
+        (request.body as? TextContent)?.let {
+            bodies += if (request.url.encodedPath.endsWith("/senddeleterequest")) it.text else CryptoHelper.decryptContentAsString(it.text, ByteArray(16))
+        }
         val body = when {
             request.url.encodedPath.endsWith("/senddeleterequest") -> """{"author.example.com":"enqueued"}"""
             request.url.encodedPath.endsWith("/query-batch") -> authorsCopyBatch
@@ -332,7 +335,8 @@ class DriveOutboxUploaderCommentFileTest {
         uploader().upload(outbox(DriveOutboxUploader.UpdateFileOverPeer, peerEdit(author)), EventBus())
         uploader().upload(outbox(DriveOutboxUploader.DeleteFileOverPeer, delete), EventBus())
 
-        val (read, edit, remove) = requests
+        val (read, edit, deleteRead, remove) = requests
+        assertEquals(read.second.encodedPath, deleteRead.second.encodedPath, "the delete reads the version it names")
         assertEquals("/peer/author.example.com/drives/${peerDrive.alias}/query-batch", read.second.encodedPath.substringAfter("/v2"))
         assertEquals(HttpMethod.Patch, edit.first)
         assertEquals("/peer/author.example.com/drives/${peerDrive.alias}/files/by-gtid/$serverGtid", edit.second.encodedPath.substringAfter("/v2"))
@@ -340,6 +344,7 @@ class DriveOutboxUploaderCommentFileTest {
         assertEquals("/peer/author.example.com/drives/${peerDrive.alias}/files/senddeleterequest", remove.second.encodedPath.substringAfter("/v2"))
         val sent = Json.parseToJsonElement(bodies.last()).jsonObject
         assertEquals(listOf("author.example.com"), sent.getValue("recipients").jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(serverVersionTag.toString(), sent.getValue("expectedVersionTag").jsonPrimitive.content)
         assertEquals("comment", sent.getValue("fileSystemType").jsonPrimitive.content)
         assertEquals(serverGtid.toString(), sent.getValue("globalTransitIdFileIdentifier").jsonObject.getValue("globalTransitId").jsonPrimitive.content)
     }
@@ -362,6 +367,22 @@ class DriveOutboxUploaderCommentFileTest {
             uploader().upload(outbox(DriveOutboxUploader.UpdateFileOverPeer, peerEdit(OdinId("author.example.com"))), EventBus())
         }
         assertEquals(1, requests.size, "nothing is sent after the read")
+    }
+
+    @Test
+    fun `a delete of a file already gone from its owner's server is done, nothing sent`() = runTest {
+        authorsCopyBatch = batchOf()
+        val delete = DeleteFileOverPeerRequest(
+            driveId = driveId,
+            uniqueId = uniqueId,
+            owner = OdinId("author.example.com"),
+            file = GlobalTransitIdFileIdentifier(serverGtid, peerDrive),
+            fileSystemType = FileSystemType.Comment,
+        )
+
+        uploader().upload(outbox(DriveOutboxUploader.DeleteFileOverPeer, delete), EventBus())
+
+        assertEquals(1, requests.size, "only the read")
     }
 
     @Test

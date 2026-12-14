@@ -130,6 +130,18 @@ class DriveQueryProvider(
         return mapQueryBatchResponse(apiResponse.body, creds.secret, externalFileKey, skipUnreadable)
     }
 
+    /** [owner]'s copy of the file [globalTransitId] names on their drive [driveId], or null when it's gone. */
+    suspend fun fileOverPeer(owner: OdinId, driveId: Uuid, globalTransitId: Uuid, fileSystemType: FileSystemType?): HomebaseFile? =
+        queryBatch(
+            driveId = driveId,
+            request = QueryBatchRequest(
+                queryParams = FileQueryParams(globalTransitId = listOf(globalTransitId)),
+                resultOptionsRequest = QueryBatchResultOptionsRequest(maxRecords = 1, includeMetadataHeader = true),
+            ),
+            ownerOdinId = owner,
+            fileSystemType = fileSystemType,
+        ).searchResults.firstOrNull()
+
     /**
      * Run multiple named query-batch sections against one or more drives in a single round
      * trip: POST /drives/query-batch-collection. Each section is matched back to its request by
