@@ -21,6 +21,7 @@ import androidx.compose.ui.test.waitUntilExactlyOneExists
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import id.homebase.photobase.backup.BackupFailure
+import id.homebase.photobase.backup.BackupPauseReason
 import id.homebase.photobase.backup.BackupStatus
 import id.homebase.photobase.backup.BackupWork
 import id.homebase.photobase.backup.BackupWorkStage
@@ -96,6 +97,20 @@ class BackupStatusContentTest {
         content(BackupStatus(pendingCount = 2), modifier = Modifier.requiredWidth(360.dp))
         val heights = listOf("Backed up", "Waiting", "In progress").map { onNodeWithText(it).getBoundsInRoot().height }
         assertEquals(1, heights.distinct().size, "label heights $heights")
+    }
+
+    @Test
+    fun nothingCountedYetSaysSoInsteadOfZeros() = runComposeUiTest {
+        content(BackupStatus(pauseReason = BackupPauseReason.WaitingForWifi))
+        waitUntilExactlyOneExists(hasText("Your photos will be counted when backup starts."))
+        onNodeWithText("Backed up").assertDoesNotExist()
+    }
+
+    @Test
+    fun photosAlreadyBackedUpShowTheCounts() = runComposeUiTest {
+        content(BackupStatus(backedUpCount = 3))
+        waitUntilExactlyOneExists(hasText("Backed up"))
+        onNodeWithText("Your photos will be counted when backup starts.").assertDoesNotExist()
     }
 
     @Test

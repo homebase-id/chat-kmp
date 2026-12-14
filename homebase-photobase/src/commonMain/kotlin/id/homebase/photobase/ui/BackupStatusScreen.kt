@@ -73,6 +73,7 @@ import id.homebase.resources.photobase_status_failures
 import id.homebase.resources.photobase_status_in_progress
 import id.homebase.resources.photobase_status_last_success
 import id.homebase.resources.photobase_status_never
+import id.homebase.resources.photobase_status_not_counted_yet
 import id.homebase.resources.photobase_status_paused_auth
 import id.homebase.resources.photobase_status_paused_background_refresh
 import id.homebase.resources.photobase_status_paused_battery
@@ -216,10 +217,18 @@ fun BackupStatusContent(
     ) {
         StatusHero(status, backupEnabled)
         controls()
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatTile(status.backedUpCount, stringResource(MR.string.photobase_status_backed_up), Modifier.weight(1f))
-            StatTile(status.waitingCount, stringResource(MR.string.photobase_status_pending), Modifier.weight(1f))
-            StatTile(status.inProgressCount, stringResource(MR.string.photobase_status_in_progress), Modifier.weight(1f))
+        if (status.nothingCountedYet) {
+            Text(
+                stringResource(MR.string.photobase_status_not_counted_yet),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatTile(status.backedUpCount, stringResource(MR.string.photobase_status_backed_up), Modifier.weight(1f))
+                StatTile(status.waitingCount, stringResource(MR.string.photobase_status_pending), Modifier.weight(1f))
+                StatTile(status.inProgressCount, stringResource(MR.string.photobase_status_in_progress), Modifier.weight(1f))
+            }
         }
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -241,6 +250,9 @@ fun BackupStatusContent(
         if (status.working.isNotEmpty()) WorkSection(status.working)
     }
 }
+
+internal val BackupStatus.nothingCountedYet: Boolean
+    get() = totalCount == 0L && failedCount == 0L && lastSuccessMs == null
 
 @Composable
 private fun StatusHero(status: BackupStatus, backupEnabled: Boolean) {
