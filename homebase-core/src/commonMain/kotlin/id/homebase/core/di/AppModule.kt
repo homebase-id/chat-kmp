@@ -505,7 +505,7 @@ val appModule = module {
     single { PeerCommentsDiskCache(get<FileOperationsProvider>().getCacheDirectory()) }
     single { PostCommentsService(get(), get(), get(), get(), get(), get(), get(), feed().query, get(), get(), get()) }
     single { PostReactionService(feed().reactions, get(), get(), get()) }
-    single { FeedPermissionService(feed().grant, get()) }
+    single { FeedPermissionService(feed().grant, get(), get(), get()) }
     singleOf(::ReportingUrlProvider)
 
     single { VaultPreferences(get(), migrationScope = get()) }
