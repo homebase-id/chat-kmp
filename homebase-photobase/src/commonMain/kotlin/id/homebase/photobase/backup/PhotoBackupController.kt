@@ -104,6 +104,8 @@ class PhotoBackupController(
      */
     private suspend fun PhotoBackupRun.runInApp(request: BackupRunRequest) {
         val stopsBefore = stops
+        // This run reports its own pause: one watched from before would start a run nobody needs.
+        pauseWatch?.cancel()
         runToAPauseThatEnds(request)?.let { watchPause(this, it, stopsBefore) }
     }
 

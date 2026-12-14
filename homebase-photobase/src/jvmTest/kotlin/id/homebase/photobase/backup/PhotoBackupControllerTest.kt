@@ -457,6 +457,17 @@ class PhotoBackupControllerTest {
     }
 
     @Test
+    fun aRunThatGoesThroughEndsTheWatchSoItStartsNoExtraRun() = runMainTest {
+        val controller = pausedInTheApp(BackupPauseReason.TooHot)
+        probe.state = FakeProbe().state
+        controller.onDriveKeyArrived()
+        after(1.seconds)
+        val afterKey = scans
+        after(1.minutes)
+        assertEquals(afterKey, scans)
+    }
+
+    @Test
     fun logoutDuringAWaitLeavesNothingWaiting() = runMainTest {
         val controller = pausedInTheApp(BackupPauseReason.TooHot)
         controller.onBeforeLogout()
