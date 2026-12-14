@@ -205,7 +205,8 @@ class FeedReadsOnFeedSignInTest {
         feed.show(feedSignIns)
         awaitFeedRequest()
 
-        assertOnlyFeedsToken("/followers/identities-i-follow")
+        // The two lists load together and the first failure cancels the other, so either may be the one sent.
+        assertOnlyFeedsToken("/followers/")
     }
 
     @Test

@@ -72,7 +72,8 @@ class FollowGraph(
         val builtWith = feed.signIn.value
         scope.launch {
             feed.signIn.dropWhile { it == builtWith }.collect { signIn ->
-                if (signIn != null && _state.value.errorMessage != null) ensureLoaded(force = true)
+                // A load still under way may have read no sign-in, so it starts again too.
+                if (signIn != null && (_state.value.errorMessage != null || _state.value.isLoading)) ensureLoaded(force = true)
             }
         }
     }
