@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed.widget
 
+import id.homebase.core.config.FEED_APP
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.chat.services.builder.linkPreviews
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -589,7 +590,7 @@ private fun rememberQuotedMedia(embedded: EmbeddedPost, author: OdinId?, selfOdi
         val thumb = embedded.previewThumbnail?.let { element ->
             runCatching { OdinSystemSerializer.json.decodeFromJsonElement(EmbeddedThumb.serializer(), element) }.getOrNull()
         }
-        QuotedMedia(payloads, fileId, driveId, thumb, if (author == selfOdinId) null else PeerFileRef(author, globalTransitId))
+        QuotedMedia(payloads, fileId, driveId, thumb, if (author == selfOdinId) null else PeerFileRef(author, globalTransitId, FEED_APP.slug))
     }
 
 @Composable

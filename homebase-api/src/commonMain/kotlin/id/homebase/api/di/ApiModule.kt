@@ -1,5 +1,6 @@
 package id.homebase.api.di
 
+import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.AppDrives
 import id.homebase.api.youauth.DriveKeys
 import id.homebase.api.youauth.ZkKeyStore
@@ -145,7 +146,11 @@ val apiModule = module {
         // Resolved on first read: the app clients are built after the reader's first users.
         val appDrives by lazy { koin.getOrNull<AppDrives>() }
         // An app with no sign-in here reads nothing until it's set up: this app holds no grant on its drives.
-        PayloadReader(get(), get(), get()) { drive -> appDrives?.appOf(drive)?.also { it.session.ready() }?.files }
+        PayloadReader(
+            get(), get(), get(),
+            appFiles = { drive -> appDrives?.appOf(drive)?.also { it.session.ready() }?.files },
+            appPeerFiles = { app -> koin.get<AppClients>().of(app).also { it.session.ready() }.peerFiles },
+        )
     }
     factoryOf(::DriveFileOperationsProvider)
     factoryOf(::DriveFileGroupReactionProvider)

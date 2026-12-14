@@ -9,6 +9,7 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.ResendPayloadByteSource
 import id.homebase.api.client.drives.files.decryptPayload
 import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
+import id.homebase.api.youauth.UnknownApp
 import id.homebase.api.common.OdinId
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.video.VideoCompressionService
@@ -20,9 +21,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.onEach
 import kotlin.uuid.Uuid
 
-/** A followed identity's file, by its author and global transit id: the two travel together or not at all. */
+/**
+ * A followed identity's file, by its author and global transit id: the two travel together or not at all. [app] is the
+ * mini app whose sign-in reads it, null for this app's own.
+ */
 @Immutable
-data class PeerFileRef(val odinId: OdinId, val globalTransitId: Uuid)
+data class PeerFileRef(val odinId: OdinId, val globalTransitId: Uuid, val app: String? = null)
 
 /** Where a payload is read from: our own drive by file id, or a followed identity's drive by global transit id. */
 sealed interface PayloadLocation {
@@ -46,8 +50,11 @@ class PayloadReader(
     private val fileOps: FileOperationsProvider,
     // A mini-app's own drive is read on that app's sign-in and keys, as its uploads are sent.
     private val appFiles: suspend (drive: Uuid) -> DriveFileProvider? = { null },
+    private val appPeerFiles: suspend (app: String) -> PeerFileByGlobalTransitProvider = { throw UnknownApp(it) },
 ) {
     private suspend fun ownFor(drive: Uuid): DriveFileProvider = appFiles(drive) ?: own
+
+    private suspend fun peerFor(at: PayloadLocation.Peer): PeerFileByGlobalTransitProvider = at.ref.app?.let { appPeerFiles(it) } ?: peer
 
     /** The payload, decrypted; null when it isn't there. [version] is [PayloadDescriptor.version]. */
     suspend fun bytes(
@@ -59,7 +66,7 @@ class PayloadReader(
     ): BytesResponse? = when (at) {
         is PayloadLocation.Own -> ownFor(at.driveId).getPayloadBytesDecrypted(at.driveId, at.fileId, key, keyHeader, onProgress, version)
         is PayloadLocation.Peer ->
-            peer.getPayloadOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, keyHeader, onProgress, version)
+            peerFor(at).getPayloadOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, keyHeader, onProgress, version)
     }
 
     suspend fun thumb(
@@ -71,7 +78,7 @@ class PayloadReader(
         lastModified: Long? = null,
     ): BytesResponse? = when (at) {
         is PayloadLocation.Own -> ownFor(at.driveId).getThumbBytesDecrypted(at.driveId, at.fileId, key, keyHeader, width, height, lastModified)
-        is PayloadLocation.Peer -> peer.getThumbOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, width, height, keyHeader, lastModified)
+        is PayloadLocation.Peer -> peerFor(at).getThumbOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, width, height, keyHeader, lastModified)
     }
 
     /** A video segment as stored, still encrypted, for a player that decrypts it itself; null when it isn't there. */
@@ -93,7 +100,7 @@ class PayloadReader(
     private suspend fun chunk(at: PayloadLocation, key: String, chunkStart: Long, chunkLength: Long) = when (at) {
         is PayloadLocation.Own -> ownFor(at.driveId).getPayloadChunk(at.driveId, at.fileId, key, chunkStart, chunkLength)
         is PayloadLocation.Peer ->
-            peer.getPayloadChunkOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, chunkStart, chunkLength)
+            peerFor(at).getPayloadChunkOverPeerByGlobalTransitId(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, chunkStart, chunkLength)
     }
 
     /** The whole payload, decrypted, to [consume] as it streams in, at any size; false when it isn't there. [cache] as for [toFile]. */
@@ -108,7 +115,7 @@ class PayloadReader(
         consume: suspend (Flow<ByteArray>) -> Unit,
     ): Boolean = when (at) {
         is PayloadLocation.Own -> ownFor(at.driveId).streamPayloadDecrypted(at.driveId, at.fileId, key, keyHeader, onProgress, cache, version, segments, consume)
-        is PayloadLocation.Peer -> peer.streamPayloadDecrypted(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, keyHeader, onProgress, version, segments, consume)
+        is PayloadLocation.Peer -> peerFor(at).streamPayloadDecrypted(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, keyHeader, onProgress, version, segments, consume)
     }
 
     /**
@@ -127,7 +134,7 @@ class PayloadReader(
         is PayloadLocation.Own -> ownFor(at.driveId).streamPayloadDecryptedToPath(at.driveId, at.fileId, key, keyHeader, outputPath, fileOps, onProgress, cache, version)
         is PayloadLocation.Peer -> {
             var wroteAnything = false
-            val found = peer.streamPayloadDecrypted(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, keyHeader, onProgress, version) { bytes ->
+            val found = peerFor(at).streamPayloadDecrypted(at.ref.odinId, at.driveId, at.ref.globalTransitId, key, keyHeader, onProgress, version) { bytes ->
                 fileOps.writeDownload(outputPath, bytes.onEach { if (it.isNotEmpty()) wroteAnything = true })
             }
             if (!found || !wroteAnything) {

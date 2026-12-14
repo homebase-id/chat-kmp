@@ -1,5 +1,6 @@
 package id.homebase.core.feed.services
 
+import id.homebase.core.config.FEED_APP
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.AccessControlList
@@ -271,7 +272,7 @@ fun FeedPostItem.mediaSource(): PostMediaSource {
     val sender = senderOdinId
     val gtid = globalTransitId
     return if (sender != null && gtid != null && channelDriveAlias != null) {
-        PostMediaSource(channelDriveAlias, PeerFileRef(sender, gtid))
+        PostMediaSource(channelDriveAlias, PeerFileRef(sender, gtid, FEED_APP.slug))
     } else {
         PostMediaSource(driveId, null)
     }

@@ -500,12 +500,8 @@ val appModule = module {
     single { FollowGraph(followProvider = get(), eventBus = get(), scope = get()) }
     singleOf(::FeedTimelineService)
     singleOf(::ChannelDefinitionService)
-    singleOf(::ChannelPostQueryService)
     singleOf(::FeedPostSenderService)
     single { PeerCommentsDiskCache(get<FileOperationsProvider>().getCacheDirectory()) }
-    single { PostCommentsService(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
-    singleOf(::PostReactionService)
-    singleOf(::FeedPermissionService)
     singleOf(::ReportingUrlProvider)
 
     single { VaultPreferences(get(), migrationScope = get()) }
@@ -1825,11 +1821,20 @@ val appModule = module {
  */
 expect fun platformModule(): Module
 
+/** Feed's reads of followed identities' posts, comments, reactions and grants, on Feed's own sign-in. */
+val feedReadsModule = module {
+    single { ChannelPostQueryService(get(), get(), feed().query) }
+    single { PostCommentsService(get(), get(), get(), get(), get(), get(), get(), feed().query, get(), get(), get()) }
+    single { PostReactionService(feed().reactions, get(), get(), get()) }
+    single { FeedPermissionService(feed().grant, get()) }
+}
+
 /** All Koin modules for the application. */
 val allModules = listOf(
     platformModule(),
     apiModule,
     appModule,
+    feedReadsModule,
     id.homebase.imageeditor.ui.di.imageEditorModule,
 )
 
@@ -2020,6 +2025,8 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
 private fun Scope.photos() = get<AppClients>().of(PhotobaseProtocol.App.slug)
 
 private fun Scope.filesync() = get<AppClients>().of(FilesyncProtocol.App.slug)
+
+private fun Scope.feed() = get<AppClients>().of(FEED_APP.slug)
 
 /** A mini-app's own permission check: on its own sign-in, against [config], its own registration. */
 private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true) =

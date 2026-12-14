@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed.widget
 
+import id.homebase.core.config.FEED_APP
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -505,7 +506,7 @@ private fun CommentMedia(comment: PostCommentItem) {
         fileId = comment.fileId,
         driveId = comment.driveId,
         peer = comment.driveOwnerOdinId?.let { odinId ->
-            comment.globalTransitId?.let { gtid -> PeerFileRef(odinId, gtid) }
+            comment.globalTransitId?.let { gtid -> PeerFileRef(odinId, gtid, FEED_APP.slug) }
         },
         previewThumbnail = comment.previewThumbnail,
         keyHeader = comment.keyHeader,

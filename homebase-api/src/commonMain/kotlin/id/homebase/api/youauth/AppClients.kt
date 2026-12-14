@@ -9,6 +9,7 @@ import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvi
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.peer.PeerDriveUploadProvider
+import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
 import id.homebase.api.client.peer.temporal.TemporalDriveReadProvider
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.common.OdinId
@@ -30,6 +31,7 @@ class AppClient(
     val temporal = TemporalDriveReadProvider(httpClient, session.credentials, query, files)
     val reactions = DriveFileGroupReactionProvider(httpClient, session.credentials)
     val fileHttp = DriveFileHttpProvider(httpClient, session.credentials)
+    val peerFiles = PeerFileByGlobalTransitProvider(httpClient, session.credentials, fileHttp, driveCache)
     val operations = DriveFileOperationsProvider(httpClient, session.credentials)
     val peerUploads = PeerDriveUploadProvider(httpClient, session.credentials, fileOperations)
 
