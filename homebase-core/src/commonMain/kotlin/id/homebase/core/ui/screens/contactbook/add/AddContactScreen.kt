@@ -57,9 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,7 +65,6 @@ import coil3.compose.AsyncImage
 import id.homebase.api.client.identity.PublicIdentity
 import id.homebase.api.client.identity.displayNameOrDomain
 import id.homebase.api.common.OdinId
-import id.homebase.api.util.cleanDomain
 import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.connections.ConnectRequestAction
@@ -79,7 +76,6 @@ import id.homebase.core.ui.screens.contactbook.components.PhoneNumberField
 import id.homebase.core.ui.screens.contactbook.components.PendingRequestReview
 import id.homebase.core.ui.screens.contactbook.detail.ReviewSheetState
 import id.homebase.core.widget.HomebaseIdField
-import id.homebase.core.widget.homebaseIdFieldValue
 import id.homebase.resources.MR
 import id.homebase.resources.add_contact_already_connected
 import id.homebase.resources.add_contact_already_saved
@@ -318,22 +314,9 @@ private fun ByIdentitySection(
     onSendConnectionRequest: (OdinId) -> Unit,
 ) {
     val resolution = uiState.resolution
-    // Local TextFieldValue holds the field's text (see homebaseIdFieldValue); the VM gets the dotted form.
-    var fieldValue by remember {
-        mutableStateOf(
-            TextFieldValue(
-                text = uiState.draft.odinId.replace('.', ' '),
-                selection = TextRange(uiState.draft.odinId.length),
-            )
-        )
-    }
     HomebaseIdField(
-        value = fieldValue,
-        onValueChange = { incoming ->
-            fieldValue = homebaseIdFieldValue(incoming)
-            val dotted = fieldValue.text.cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false)
-            if (dotted != uiState.draft.odinId) onAction(AddContactAction.OdinIdChanged(dotted))
-        },
+        homebaseId = uiState.draft.odinId,
+        onHomebaseIdChange = { onAction(AddContactAction.OdinIdChanged(it)) },
         label = { Text(stringResource(MR.string.add_contact_odinid_label)) },
         placeholder = { Text(stringResource(MR.string.add_contact_odinid_hint)) },
         supportingText = when (resolution) {

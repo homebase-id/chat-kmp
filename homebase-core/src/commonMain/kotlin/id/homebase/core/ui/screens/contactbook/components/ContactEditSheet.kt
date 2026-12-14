@@ -64,13 +64,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import id.homebase.api.util.cleanDomain
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.ui.screens.contactbook.ContactDraft
@@ -82,7 +79,6 @@ import id.homebase.core.ui.screens.contactbook.toDraft
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.core.widget.AdaptiveSheetScope
 import id.homebase.core.widget.HomebaseIdField
-import id.homebase.core.widget.homebaseIdFieldValue
 import id.homebase.resources.MR
 import id.homebase.resources.contactbook_edit_add_email
 import id.homebase.resources.contactbook_edit_add_phone
@@ -322,25 +318,9 @@ private fun AdaptiveSheetScope.ContactEditForm(
                 } else null
                 val odinIdErrorText = stringResource(MR.string.contactbook_error_odinid)
                 val odinIdShowError = !draft.odinIdValid && draft.odinId.isNotBlank()
-                // Local TextFieldValue stores space-encoded text; HomebaseIdField's visual
-                // transformation renders those spaces as dots. Sheet is composed fresh on each
-                // open, so `remember` re-seeding from draft.odinId is fine.
-                var odinIdField by remember {
-                    mutableStateOf(
-                        TextFieldValue(
-                            text = draft.odinId.replace('.', ' '),
-                            selection = TextRange(draft.odinId.length),
-                        )
-                    )
-                }
                 HomebaseIdField(
-                    value = odinIdField,
-                    onValueChange = { incoming ->
-                        odinIdField = homebaseIdFieldValue(incoming)
-                        draft = draft.copy(
-                            odinId = odinIdField.text.cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false),
-                        )
-                    },
+                    homebaseId = draft.odinId,
+                    onHomebaseIdChange = { draft = draft.copy(odinId = it) },
                     label = { Text(stringResource(MR.string.contactbook_edit_odinid)) },
                     supportingText = when {
                         odinIdShowError -> { { Text(odinIdErrorText) } }

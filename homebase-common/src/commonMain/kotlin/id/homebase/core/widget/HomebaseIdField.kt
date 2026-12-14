@@ -13,6 +13,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
@@ -21,6 +23,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -37,8 +40,8 @@ val HomebaseFieldShape = RoundedCornerShape(6.dp)
 
 /**
  * Shared input for a Homebase id (domain). A space shows as a dot, so a typed space works as a
- * dot and mobile IMEs behave predictably (no auto-period after double-space, etc.). Callers keep
- * [value] through [homebaseIdFieldValue] and normalize via `cleanDomain()` on submit.
+ * dot and mobile IMEs behave predictably (no auto-period after double-space, etc.). Prefer the
+ * overload over the dotted id; this one leaves keeping [value] to the caller.
  */
 @Composable
 fun HomebaseIdField(
@@ -136,10 +139,47 @@ fun HomebaseIdField(
 }
 
 /**
- * What a [HomebaseIdField] keeps for [incoming]: the text as typed when it is already clean, else the cleaned
- * text space-encoded. Rewriting a typed '.' to ' ' made the keyboard drop the next key typed quickly.
+ * [HomebaseIdField] over the dotted id: it keeps its own text, seeded once from [homebaseId], and reports the
+ * id as the user edits it.
  */
-fun homebaseIdFieldValue(incoming: TextFieldValue): TextFieldValue {
+@Composable
+fun HomebaseIdField(
+    homebaseId: String,
+    onHomebaseIdChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: @Composable (() -> Unit)? = null,
+    placeholder: @Composable (() -> Unit)? = null,
+    supportingText: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    isError: Boolean = false,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    focusRequester: FocusRequester? = null,
+    imeAction: ImeAction = ImeAction.Done,
+) {
+    var field by remember { mutableStateOf(TextFieldValue(homebaseId, TextRange(homebaseId.length))) }
+    HomebaseIdField(
+        value = field,
+        onValueChange = { incoming ->
+            field = homebaseIdFieldValue(incoming)
+            val dotted = field.text.cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false)
+            if (dotted != homebaseId) onHomebaseIdChange(dotted)
+        },
+        modifier = modifier,
+        label = label,
+        placeholder = placeholder,
+        supportingText = supportingText,
+        trailingIcon = trailingIcon,
+        isError = isError,
+        enabled = enabled,
+        readOnly = readOnly,
+        focusRequester = focusRequester,
+        imeAction = imeAction,
+    )
+}
+
+/** Clean text is kept as typed: rewriting a typed '.' to ' ' made the keyboard drop the next quick key. */
+internal fun homebaseIdFieldValue(incoming: TextFieldValue): TextFieldValue {
     val cleaned = incoming.text.cleanDomain()
     return if (cleaned == incoming.text.replace(' ', '.')) incoming
     else incoming.copy(text = cleaned.replace('.', ' '))
