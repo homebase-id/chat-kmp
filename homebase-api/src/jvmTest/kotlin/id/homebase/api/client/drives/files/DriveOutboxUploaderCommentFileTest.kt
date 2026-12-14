@@ -2,6 +2,7 @@ package id.homebase.api.client.drives.files
 
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.drives.upload.contentChangeOf
 import id.homebase.api.client.drives.GlobalTransitIdFileIdentifier
 import id.homebase.api.client.drives.upload.UpdateFileOverPeerRequest
@@ -86,6 +87,7 @@ class DriveOutboxUploaderCommentFileTest {
         val body = when {
             request.url.encodedPath.endsWith("/senddeleterequest") -> """{"author.example.com":"enqueued"}"""
             request.url.encodedPath.endsWith("/query-batch") -> authorsCopyBatch
+            request.url.encodedPath.endsWith("/send-status") -> """{"pending":$ourSendPending}"""
             request.url.encodedPath.contains("/peer/") && request.method == HttpMethod.Patch ->
                 OdinSystemSerializer.serialize(
                     UpdateFileResult(
@@ -123,13 +125,14 @@ class DriveOutboxUploaderCommentFileTest {
 
     private var authorsCopyBatch = batchOf(authorsCopyJson())
     private var peerEditStatus = TransferUploadStatus.Enqueued
+    private var ourSendPending = false
 
     private fun batchOf(vararg files: String) =
         """{"invalidDrive":false,"queryTime":0,"includeMetadataHeader":true,"hasMoreRows":false,"searchResults":[${files.joinToString(",")}]}"""
 
-    private fun authorsCopyJson() = """
+    private fun authorsCopyJson(fileState: String = "active") = """
         {
-          "fileId": "$serverFileId", "driveId": "${peerDrive.alias}", "fileState": "active", "fileSystemType": "comment",
+          "fileId": "$serverFileId", "driveId": "${peerDrive.alias}", "fileState": "$fileState", "fileSystemType": "comment",
           "sharedSecretEncryptedKeyHeader": { "encryptionVersion": 1, "iv": "AAAA", "encryptedAesKey": "AAAA" },
           "fileMetadata": {
             "globalTransitId": "$serverGtid", "versionTag": "$serverVersionTag", "created": 1, "updated": 1, "isEncrypted": false,
@@ -342,7 +345,10 @@ class DriveOutboxUploaderCommentFileTest {
         uploader().upload(outbox(DriveOutboxUploader.UpdateFileOverPeer, peerEdit(author)), EventBus())
         uploader().upload(outbox(DriveOutboxUploader.DeleteFileOverPeer, delete), EventBus())
 
-        val (read, edit, deleteRead, remove) = requests
+        val (status, read, edit) = requests
+        val (deleteStatus, deleteRead, remove) = requests.drop(3)
+        assertEquals("/peer/author.example.com/drives/${peerDrive.alias}/files/by-gtid/$serverGtid/send-status", status.second.encodedPath.substringAfter("/v2"))
+        assertEquals(status.second.encodedPath, deleteStatus.second.encodedPath, "the delete waits for our sends too")
         assertEquals(read.second.encodedPath, deleteRead.second.encodedPath, "the delete reads the version it names")
         assertEquals("/peer/author.example.com/drives/${peerDrive.alias}/query-batch", read.second.encodedPath.substringAfter("/v2"))
         assertEquals(HttpMethod.Patch, edit.first)
@@ -366,30 +372,44 @@ class DriveOutboxUploaderCommentFileTest {
         fileSystemType = FileSystemType.Comment,
     )
 
+    private fun peerDelete() = DeleteFileOverPeerRequest(
+        driveId = driveId,
+        uniqueId = uniqueId,
+        owner = OdinId("author.example.com"),
+        file = GlobalTransitIdFileIdentifier(serverGtid, peerDrive),
+        fileSystemType = FileSystemType.Comment,
+    )
+
     @Test
-    fun `an edit of a file not on its owner's server yet is retried, as it may be on its way`() = runTest {
-        authorsCopyBatch = batchOf()
+    fun `an edit or a delete waits while a send of ours to the owner is still queued on our server`() = runTest {
+        ourSendPending = true
 
         assertFailsWith<IllegalStateException> {
             uploader().upload(outbox(DriveOutboxUploader.UpdateFileOverPeer, peerEdit(OdinId("author.example.com"))), EventBus())
         }
-        assertEquals(1, requests.size, "nothing is sent after the read")
+        assertFailsWith<IllegalStateException> { uploader().upload(outbox(DriveOutboxUploader.DeleteFileOverPeer, peerDelete()), EventBus()) }
+
+        assertTrue(requests.all { it.second.encodedPath.endsWith("/send-status") }, "nothing read or sent before then")
     }
 
     @Test
-    fun `a delete of a file not on its owner's server yet is retried, as it may be on its way`() = runTest {
-        authorsCopyBatch = batchOf()
-        val delete = DeleteFileOverPeerRequest(
-            driveId = driveId,
-            uniqueId = uniqueId,
-            owner = OdinId("author.example.com"),
-            file = GlobalTransitIdFileIdentifier(serverGtid, peerDrive),
-            fileSystemType = FileSystemType.Comment,
-        )
+    fun `an edit of a file deleted on its owner's server, or never landed, is dropped`() = runTest {
+        for (copies in listOf(batchOf(authorsCopyJson(fileState = "deleted")), batchOf())) {
+            authorsCopyBatch = copies
+            assertFailsWith<NotFoundException> {
+                uploader().upload(outbox(DriveOutboxUploader.UpdateFileOverPeer, peerEdit(OdinId("author.example.com"))), EventBus())
+            }
+        }
+        assertTrue(requests.none { it.first == HttpMethod.Patch })
+    }
 
-        assertFailsWith<IllegalStateException> { uploader().upload(outbox(DriveOutboxUploader.DeleteFileOverPeer, delete), EventBus()) }
-
-        assertEquals(1, requests.size, "only the read")
+    @Test
+    fun `a delete of a file deleted on its owner's server, or never landed, is done, nothing sent`() = runTest {
+        for (copies in listOf(batchOf(authorsCopyJson(fileState = "deleted")), batchOf())) {
+            authorsCopyBatch = copies
+            uploader().upload(outbox(DriveOutboxUploader.DeleteFileOverPeer, peerDelete()), EventBus())
+        }
+        assertTrue(requests.none { it.second.encodedPath.endsWith("/senddeleterequest") })
     }
 
     @Test

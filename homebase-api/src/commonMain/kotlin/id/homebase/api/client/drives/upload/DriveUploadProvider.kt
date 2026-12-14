@@ -22,6 +22,7 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.xfstQuery
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.drives.AccessControlList
 import id.homebase.api.client.drives.files.SecurityGroupType
 import id.homebase.api.client.drives.query.DriveQueryProvider
@@ -444,11 +445,11 @@ class DriveUploadProvider(
 
     /**
      * As [updateFileOverPeerByGlobalTransitId], reading the owner's copy first: the file's own key goes under a new IV,
-     * which the owner's server checks and locks itself. A copy not there may still be on its way, so that's retried.
+     * which the owner's server checks and locks itself. A copy deleted there, or that never landed, is a [NotFoundException].
      */
     suspend fun updateFileOverPeer(request: UpdateFileOverPeerRequest): UpdateFileResult {
-        val copy = peerQuery.fileOverPeer(request.owner, request.remoteDriveId, request.globalTransitId, request.fileSystemType)
-            ?: error("${request.globalTransitId} isn't on ${request.owner}'s server yet")
+        val copy = peerQuery.sentFileOverPeer(request.owner, request.remoteDriveId, request.globalTransitId, request.fileSystemType)
+            ?: throw NotFoundException()
         val keyHeader = if (copy.serverFileIsEncrypted) copy.keyHeader.withNewIv() else null
         val metadata = contentChangeOf(copy, request.content, request.fileSystemType)
         val result = updateOverPeer(

@@ -538,23 +538,44 @@ class PostCommentsServiceTest {
         ))
     }
 
-    // Sent, but no globalTransitId came back to name it by on the author's server.
+    // Its send is over with no globalTransitId kept (dropped, or its answer lost): the author's copy has our uniqueId.
     @Test
-    fun removeComment_onAFollowedPostComment_sentWithoutItsGlobalTransitId_isRefusedAndKept() = runFeedTest {
+    fun removeComment_onAFollowedPostComment_sentWithoutItsGlobalTransitId_isDeletedByTheAuthorsCopy() = runFeedTest {
         val author = OdinId("author.example.com")
         val gtid = Uuid.random()
         seedFollowedPost(gtid, author)
         advanceUntilIdle()
         val commentId = Uuid.random()
-        val service = service()
+        val commentGtid = Uuid.random()
+        val service = service(peerCommentHost(env.credentialsManager, author, listOf(PeerComment(commentId, groupId = gtid, body = "sent", globalTransitId = commentGtid))))
         service.postComment(postId = gtid, body = "sent", commentUniqueId = commentId)
         advanceUntilIdle()
         env.databaseManager.outbox.removeIdle(channelDrive, commentId)
 
-        assertFailsWith<IllegalStateException> { service.removeComment(commentId) }
+        service.removeComment(commentId)
         advanceUntilIdle()
 
-        assertNotNull(env.databaseManager.driveMainIndex.selectHomebaseFileByUnique(
+        val delete = OdinSystemSerializer.deserialize<DeleteFileOverPeerRequest>(env.outboxRow(channelDrive, commentId)!!.json.decodeToString())
+        assertEquals(commentGtid, delete.file.globalTransitId)
+    }
+
+    @Test
+    fun removeComment_onAFollowedPostComment_whoseSendWasDropped_isRemovedHere() = runFeedTest {
+        val author = OdinId("author.example.com")
+        val gtid = Uuid.random()
+        seedFollowedPost(gtid, author)
+        advanceUntilIdle()
+        val commentId = Uuid.random()
+        val service = service(peerCommentHost(env.credentialsManager, author, emptyList()))
+        service.postComment(postId = gtid, body = "never arrived", commentUniqueId = commentId)
+        advanceUntilIdle()
+        env.databaseManager.outbox.removeIdle(channelDrive, commentId)
+
+        service.removeComment(commentId)
+        advanceUntilIdle()
+
+        assertEquals(0L, env.outboxCount())
+        assertNull(env.databaseManager.driveMainIndex.selectHomebaseFileByUnique(
             env.credentialsManager.requireActiveCredentials().getIdentityId(), channelDrive, commentId,
         ))
     }

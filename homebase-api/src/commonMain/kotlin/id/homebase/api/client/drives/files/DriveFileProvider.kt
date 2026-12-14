@@ -558,13 +558,13 @@ public class DriveFileProvider(
     }
 
     /**
-     * Names the owner's version, read first: a sender's delete naming none is refused once anyone else changed the file.
-     * A copy not there may still be on its way, so that's retried. The answer says only that it was queued.
+     * Names the owner's version, read once none of our sends of the file can still land on it: a sender's delete naming
+     * none is refused once anyone else changed the file. A copy deleted there, or that never landed, is done. The answer
+     * says only that it was queued.
      */
     suspend fun deleteFileOverPeer(request: DeleteFileOverPeerRequest) {
         val drive = request.file.targetDrive.alias
-        val copy = peerQuery.fileOverPeer(request.owner, drive, request.file.globalTransitId, request.fileSystemType)
-            ?: error("${request.file.globalTransitId} isn't on ${request.owner}'s server yet")
+        val copy = peerQuery.sentFileOverPeer(request.owner, drive, request.file.globalTransitId, request.fileSystemType) ?: return
         val creds = requireCreds()
         val body = PeerDeleteFileRequest(
             request.fileSystemType ?: FileSystemType.Standard, request.file, listOf(request.owner), copy.fileMetadata.versionTag,

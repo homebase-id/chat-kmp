@@ -34,6 +34,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlin.uuid.Uuid
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.client.drives.ServerMetadata
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.drives.shares.ShareRow
@@ -46,6 +47,8 @@ class DriveQueryProvider(
     credentialsManager: CredentialsManager,
     private val driveKeys: DriveKeys = ZkKeyStore,
 ) : OdinApiProviderBase(httpClient, credentialsManager) {
+
+    private val peerSends by lazy { PeerDriveQueryProvider(httpClient, credentialsManager) }
 
     /** GET /apps/feed/drives?type=channel — the Feed app's channel drives the caller can read. */
     suspend fun getChannelDrives(): List<ClientDriveData> {
@@ -130,17 +133,26 @@ class DriveQueryProvider(
         return mapQueryBatchResponse(apiResponse.body, creds.secret, externalFileKey, skipUnreadable)
     }
 
-    /** [owner]'s copy of the file [globalTransitId] names on their drive [driveId], or null when it's gone. */
-    suspend fun fileOverPeer(owner: OdinId, driveId: Uuid, globalTransitId: Uuid, fileSystemType: FileSystemType?): HomebaseFile? =
-        queryBatch(
+    /**
+     * [owner]'s copy of a file this app sent to their drive [driveId], read once none of its sends of [globalTransitId] wait
+     * in this identity's outbox: until then a copy missing or behind may still be on its way, so that throws, to be retried.
+     * Null when it's deleted there or never landed.
+     */
+    suspend fun sentFileOverPeer(owner: OdinId, driveId: Uuid, globalTransitId: Uuid, fileSystemType: FileSystemType?): HomebaseFile? {
+        check(!peerSends.sendStatus(owner, driveId, globalTransitId, sentVersionTag = null).pending) {
+            "a send of $globalTransitId to $owner is still waiting"
+        }
+        val copy = queryBatch(
             driveId = driveId,
             request = QueryBatchRequest(
-                queryParams = FileQueryParams(globalTransitId = listOf(globalTransitId)),
+                queryParams = FileQueryParams(globalTransitId = listOf(globalTransitId), fileState = listOf(FileState.Active, FileState.Deleted)),
                 resultOptionsRequest = QueryBatchResultOptionsRequest(maxRecords = 1, includeMetadataHeader = true),
             ),
             ownerOdinId = owner,
             fileSystemType = fileSystemType,
         ).searchResults.firstOrNull()
+        return copy?.takeIf { it.fileState == FileState.Active }
+    }
 
     /**
      * Run multiple named query-batch sections against one or more drives in a single round

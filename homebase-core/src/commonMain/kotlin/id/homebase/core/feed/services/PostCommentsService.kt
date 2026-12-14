@@ -743,21 +743,28 @@ class PostCommentsService(
 
     private suspend fun removeOnAuthorsServer(commentUniqueId: Uuid, comment: AuthorsComment) {
         val placeholderDrive = comment.placeholder?.first
-        // A send never tried is cancelled, which is the whole delete; one tried may have landed, with no gtid to delete it by yet.
-        if (comment.globalTransitId == null) {
-            check(
-                placeholderDrive != null &&
-                    outboxSync.isUntriedCreate(placeholderDrive, commentUniqueId) &&
-                    optimisticWriter.removeOptimisticFile(placeholderDrive, commentUniqueId)
-            ) { "comment $commentUniqueId may be on ${comment.author}'s server, with no globalTransitId to delete it by yet" }
-            updateThreads { it.remove(commentUniqueId) }
-            return
+        val globalTransitId = comment.globalTransitId ?: run {
+            // A send never tried is cancelled, which is the whole delete; one still queued may land, so it waits.
+            if (placeholderDrive != null && outboxSync.isUntriedCreate(placeholderDrive, commentUniqueId)) {
+                check(optimisticWriter.removeOptimisticFile(placeholderDrive, commentUniqueId)) { "comment $commentUniqueId is being sent" }
+                updateThreads { it.remove(commentUniqueId) }
+                return
+            }
+            check(placeholderDrive == null || outboxSync.pendingUploadType(placeholderDrive, commentUniqueId) == null) {
+                "comment $commentUniqueId is being sent; delete it once it's there"
+            }
+            // Its send is over with no gtid kept: dropped, or its answer lost. The author's copy, if any, has our uniqueId.
+            comment.globalTransitIdOnAuthorsServer(commentUniqueId) ?: run {
+                if (placeholderDrive != null) optimisticWriter.removeOptimisticFile(placeholderDrive, commentUniqueId)
+                updateThreads { it.remove(commentUniqueId) }
+                return
+            }
         }
         val request = DeleteFileOverPeerRequest(
             driveId = comment.outboxDrive,
             uniqueId = commentUniqueId,
             owner = comment.author,
-            file = GlobalTransitIdFileIdentifier(globalTransitId = comment.globalTransitId, targetDrive = comment.channel),
+            file = GlobalTransitIdFileIdentifier(globalTransitId = globalTransitId, targetDrive = comment.channel),
             fileSystemType = FileSystemType.Comment,
         )
         val enqueued = outboxSync.replaceEnqueue(request)
@@ -765,6 +772,17 @@ class PostCommentsService(
         if (placeholderDrive != null) optimisticWriter.writeDeleteAlreadyQueued(placeholderDrive, commentUniqueId)
         updateThreads { it.remove(commentUniqueId) }
     }
+
+    private suspend fun AuthorsComment.globalTransitIdOnAuthorsServer(commentUniqueId: Uuid): Uuid? =
+        driveQueryProvider.queryBatch(
+            driveId = channel.alias,
+            request = QueryBatchRequest(
+                queryParams = FileQueryParams(fileType = listOf(FeedProtocol.CommentFileType), clientUniqueIdAtLeastOne = listOf(commentUniqueId)),
+                resultOptionsRequest = QueryBatchResultOptionsRequest(maxRecords = 1, includeMetadataHeader = true),
+            ),
+            ownerOdinId = author,
+            fileSystemType = FileSystemType.Comment,
+        ).searchResults.firstOrNull()?.fileMetadata?.globalTransitId
 
     private fun HomebaseFile.editedAppData(body: String): UploadAppFileMetaData = with(fileMetadata.appData) {
         UploadAppFileMetaData(
