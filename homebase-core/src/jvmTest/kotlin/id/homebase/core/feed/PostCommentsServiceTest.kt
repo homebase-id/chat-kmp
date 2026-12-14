@@ -515,6 +515,29 @@ class PostCommentsServiceTest {
         ))
     }
 
+    // Tried, and back in the queue after its connection dropped: it may have landed with the reply lost.
+    @Test
+    fun removeComment_onAFollowedPostComment_triedOnce_isRefusedAndKeepsItsSend() = runFeedTest {
+        val author = OdinId("author.example.com")
+        val gtid = Uuid.random()
+        seedFollowedPost(gtid, author)
+        advanceUntilIdle()
+        val commentId = Uuid.random()
+        val service = service()
+        service.postComment(postId = gtid, body = "maybe sent", commentUniqueId = commentId)
+        advanceUntilIdle()
+        val tried = env.databaseManager.outbox.checkout()!!
+        env.databaseManager.outbox.checkInUncharged(checkOutStamp = tried.checkOutStamp!!, nextRunTime = 1L)
+
+        assertFailsWith<IllegalStateException> { service.removeComment(commentId) }
+        advanceUntilIdle()
+
+        assertEquals(1L, env.outboxCount(), "the send stays queued")
+        assertNotNull(env.databaseManager.driveMainIndex.selectHomebaseFileByUnique(
+            env.credentialsManager.requireActiveCredentials().getIdentityId(), channelDrive, commentId,
+        ))
+    }
+
     // Sent, but no globalTransitId came back to name it by on the author's server.
     @Test
     fun removeComment_onAFollowedPostComment_sentWithoutItsGlobalTransitId_isRefusedAndKept() = runFeedTest {

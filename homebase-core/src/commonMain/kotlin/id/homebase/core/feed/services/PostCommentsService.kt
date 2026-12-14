@@ -35,7 +35,6 @@ import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.serialization.OdinSystemSerializer
-import id.homebase.api.sync.database.CancelOutcome
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.database.QueryBatch
@@ -744,13 +743,13 @@ class PostCommentsService(
 
     private suspend fun removeOnAuthorsServer(commentUniqueId: Uuid, comment: AuthorsComment) {
         val placeholderDrive = comment.placeholder?.first
-        // A send still queued is cancelled, which is the whole delete; one sent without a gtid adopted has no name to delete by.
+        // A send never tried is cancelled, which is the whole delete; one tried may have landed, with no gtid to delete it by yet.
         if (comment.globalTransitId == null) {
             check(
                 placeholderDrive != null &&
-                    outboxSync.cancelPending(placeholderDrive, commentUniqueId) == CancelOutcome.CancelledCreate &&
+                    outboxSync.isUntriedCreate(placeholderDrive, commentUniqueId) &&
                     optimisticWriter.removeOptimisticFile(placeholderDrive, commentUniqueId)
-            ) { "comment $commentUniqueId has no globalTransitId to delete it by yet" }
+            ) { "comment $commentUniqueId may be on ${comment.author}'s server, with no globalTransitId to delete it by yet" }
             updateThreads { it.remove(commentUniqueId) }
             return
         }
