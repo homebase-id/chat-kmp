@@ -13,6 +13,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.Outbox
+import id.homebase.core.config.FEED_APP
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.FeedProtocol
@@ -98,7 +99,7 @@ class PostReactionFeedReferenceToggleTest {
             PeerReactionTarget(OdinId("frodo.example.com"), FeedProtocol.PublicChannelDriveAlias, post.globalTransitId!!),
             request.peer,
         )
-        assertEquals("feed", request.app, "sent on Feed's own sign-in")
+        assertEquals(FEED_APP.slug, request.app, "sent on Feed's own sign-in")
         assertEquals(emptyList(), request.recipients)
         assertEquals(post.fileId, request.fileId)
         assertEquals(listOf(OdinSystemSerializer.serialize(ReactionContent("❤️"))), request.add)

@@ -166,7 +166,6 @@ class AppOutboxRowTest {
         ),
     )
 
-    // An edit and a delete of our file on another identity: its drive is theirs.
     private fun peerEditRow(app: String?) = opRow(
         DriveOutboxUploader.UpdateFileOverPeer,
         UpdateFileOverPeerRequest(locationDrive.alias, Uuid.random(), sam, locationDrive.alias, Uuid.random(), "{}", app = app),
@@ -176,6 +175,9 @@ class AppOutboxRowTest {
         DriveOutboxUploader.DeleteFileOverPeer,
         DeleteFileOverPeerRequest(locationDrive.alias, Uuid.random(), sam, GlobalTransitIdFileIdentifier(Uuid.random(), locationDrive), app = app),
     )
+
+    private fun peerRows(app: String?) =
+        listOf(row(app, locationDrive.alias, overPeerTo = sam), peerReactionRow(app), peerEditRow(app), peerDeleteRow(app))
 
     @Test
     fun anAppsRowGoesWithItsOwnTokenAndAnyOtherWithThisAppsOwn() = runTest {
@@ -270,11 +272,7 @@ class AppOutboxRowTest {
             opRow(DriveOutboxUploader.SetReactions, SetReactionsOutboxRequest(drive, file, add = listOf("{}"), remove = listOf("{}"), recipients = emptyList())),
             opRow(DriveOutboxUploader.DeleteFilesByGroupId, DeleteFilesByGroupIdOutboxRequest(drive, listOf(Uuid.random()))),
             opRow(DriveOutboxUploader.TagUntouchedFile, TagUntouchedFileOutboxRequest(drive, file, listOf(Uuid.random()))),
-            row(app = "location", drive = drive, overPeerTo = sam),
-            peerReactionRow(app = "location"),
-            peerEditRow(app = "location"),
-            peerDeleteRow(app = "location"),
-        )
+        ) + peerRows(app = "location")
     }
 
     @Test
@@ -302,7 +300,7 @@ class AppOutboxRowTest {
     fun aSendToAnotherIdentityNamingNoAppGoesOnThisAppsTokenThoughOurDriveByThatAliasIsAnApps() = runTest {
         signIn()
 
-        for (unnamed in listOf(row(app = null, drive = locationDrive.alias, overPeerTo = sam), peerReactionRow(app = null), peerEditRow(app = null), peerDeleteRow(app = null))) {
+        for (unnamed in peerRows(app = null)) {
             tokensSent.clear()
             runCatching { uploader.upload(unnamed, EventBus()) }
             assertEquals(listOf<String?>("chat-token"), tokensSent.distinct(), "type ${unnamed.uploadType}")

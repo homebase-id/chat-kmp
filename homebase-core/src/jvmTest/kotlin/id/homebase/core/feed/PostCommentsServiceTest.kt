@@ -29,6 +29,7 @@ import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.MainIndexMetaHelpers
 import id.homebase.api.sync.database.Outbox
+import id.homebase.core.config.FEED_APP
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.PostCommentContent
@@ -392,7 +393,7 @@ class PostCommentsServiceTest {
                 listOf(author), request.transitOptions?.recipients,
                 "the post author must be a recipient or the comment never reaches them",
             )
-            assertEquals("feed", request.app, "sent on Feed's own sign-in")
+            assertEquals(FEED_APP.slug, request.app, "sent on Feed's own sign-in")
             assertTrue(request.metadata.allowDistribution)
             assertEquals(FileSystemType.Comment, request.fileSystemType)
             assertEquals(channelTarget, request.transitOptions?.remoteTargetDrive)
@@ -648,7 +649,7 @@ class PostCommentsServiceTest {
         assertEquals(channelDrive, update.remoteDriveId, "the post's channel on the author's server")
         assertEquals(commentGtid, update.globalTransitId)
         assertEquals(FileSystemType.Comment, update.fileSystemType)
-        assertEquals("feed", update.app, "sent on Feed's own sign-in")
+        assertEquals(FEED_APP.slug, update.app, "sent on Feed's own sign-in")
         assertEquals("edited", OdinSystemSerializer.deserialize<PostCommentContent>(update.content).body)
         assertEquals("edited", comments.value!!.single().body)
     }
@@ -670,7 +671,7 @@ class PostCommentsServiceTest {
         assertEquals(author, delete.owner)
         assertEquals(GlobalTransitIdFileIdentifier(commentGtid, channelTarget), delete.file)
         assertEquals(FileSystemType.Comment, delete.fileSystemType)
-        assertEquals("feed", delete.app, "sent on Feed's own sign-in")
+        assertEquals(FEED_APP.slug, delete.app, "sent on Feed's own sign-in")
         assertEquals(true, env.databaseManager.driveMainIndex.selectHomebaseFileByUnique(
             env.credentialsManager.requireActiveCredentials().getIdentityId(), channelDrive, commentId,
         )?.isSoftDeleted())

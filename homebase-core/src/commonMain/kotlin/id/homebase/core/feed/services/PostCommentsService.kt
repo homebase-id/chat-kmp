@@ -1,6 +1,5 @@
 package id.homebase.core.feed.services
 
-import id.homebase.core.config.FEED_APP
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.CredentialsManager
@@ -43,6 +42,7 @@ import id.homebase.api.sync.database.enqueued
 import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.MessageAttachmentBuilder
 import id.homebase.chat.services.outbox.OptimisticWriter
+import id.homebase.core.config.FEED_APP
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.settings.SendQualityApp
 import id.homebase.core.settings.UserPreferences
