@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.syncprompt
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.homebase.api.client.drives.query.DriveQueryProvider
+import id.homebase.api.sync.DriveStatus
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.SyncPrompt
 import id.homebase.api.sync.syncPrompt
@@ -13,6 +14,7 @@ import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.session.IdentityScoped
 import id.homebase.core.ui.screens.privatedrive.SignInAgainAction
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,11 +23,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.uuid.Uuid
 
 data class DriveSyncPromptUiState(
     val prompt: SyncPrompt? = null,
@@ -35,6 +41,7 @@ data class DriveSyncPromptUiState(
 )
 
 /** One prompt, whichever of the own drives failed, or whichever app with a drive turned on has no sign-in. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class DriveSyncPromptViewModel(
     private val driveSyncManager: DriveSyncManager,
     private val optIn: PrivateDriveOptIn,
@@ -53,6 +60,8 @@ class DriveSyncPromptViewModel(
     private var generation = 0
     // Asks the turned-on apps again after a sign-in again, also when no answer changed.
     private val rechecks = MutableStateFlow(0)
+    // The prompt shown came only from an app's missing key.
+    private var keyPrompt = false
 
     init {
         // "Not installed" may be stale after it (installed elsewhere); "installed" stays, so its banner doesn't blink.
@@ -72,7 +81,14 @@ class DriveSyncPromptViewModel(
             }
             val signedOut = if (perApp.isEmpty()) flowOf(emptyList()) else combine(perApp) { apps -> apps.filterNotNull() }
             // Chat's sign-in again brings every app's sign-in with it, and so the key such an app lacks.
-            val locked = appDrives.apps.keys.map { app -> app.driveKeys.lockedDrives.map { it.isNotEmpty() }.flowOn(Dispatchers.Default) }
+            val locked = appDrives.apps.map { (app, drives) ->
+                val aliases = drives.map { it.alias }
+                // An app off here asks nothing, and reads no grant; a reconnect's empty statuses leave it as it was.
+                driveSyncManager.driveStatuses.filter { it.isNotEmpty() }.map { statuses -> aliases.any { it in statuses } }.distinctUntilChanged()
+                    .flatMapLatest { on -> if (on) app.driveKeys.lockedDrives.map { it.isNotEmpty() }.onStart { emit(false) } else flowOf(false) }
+                    .onStart { emit(false) }
+                    .flowOn(Dispatchers.Default)
+            }
             val keyMissing = if (locked.isEmpty()) flowOf(false) else combine(locked) { apps -> true in apps }.distinctUntilChanged()
             combine(driveSyncManager.driveStatuses, signedOut, installed, rechecks, keyMissing) { statuses, signedOutApps, known, _, keyMissing ->
                 val turnedOn = signedOutApps.filter { (_, aliases) -> aliases.any { it in statuses } }.map { (miniApp, _) -> miniApp }
@@ -92,7 +108,8 @@ class DriveSyncPromptViewModel(
                 // A reconnect empties the statuses for a moment: the apps to set up stay as they were.
                 val toSetUp = if (statuses.isEmpty()) _uiState.value.appsToSetUp.filter { it in signedOutNow } else turnedOn.filter { known[it] == true }
                 _uiState.update {
-                    val prompt = syncPrompt(statuses, it.prompt, setUp = toSetUp.isNotEmpty(), keyMissing = keyMissing)
+                    val (prompt, onlyKey) = promptWithKey(statuses, it.prompt, keyPrompt, setUp = toSetUp.isNotEmpty(), keyMissing)
+                    keyPrompt = onlyKey
                     // An earlier sign-in that couldn't start says nothing about a later prompt.
                     it.copy(prompt = prompt, signInFailed = it.signInFailed && prompt == it.prompt, appsToSetUp = toSetUp)
                 }
@@ -116,4 +133,20 @@ class DriveSyncPromptViewModel(
     fun tryAgain() {
         viewModelScope.launch { driveSyncManager.syncAll() }
     }
+}
+
+/**
+ * [syncPrompt], then an app whose sign-in lacks a key; second, whether only the key asked. Such a prompt isn't held
+ * through a resync as [previous]: the key's arrival already ends it.
+ */
+internal fun promptWithKey(
+    statuses: Map<Uuid, DriveStatus>,
+    previous: SyncPrompt?,
+    previousOnlyKey: Boolean,
+    setUp: Boolean,
+    keyMissing: Boolean,
+): Pair<SyncPrompt?, Boolean> {
+    val own = syncPrompt(statuses, previous.takeUnless { previousOnlyKey }, setUp)
+    val prompt = own ?: SyncPrompt.SignInAgain.takeIf { keyMissing }
+    return prompt to (own == null && prompt != null)
 }

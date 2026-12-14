@@ -1,0 +1,31 @@
+package id.homebase.core.ui.screens.syncprompt
+
+import id.homebase.api.client.FailureKind
+import id.homebase.api.sync.DriveState
+import id.homebase.api.sync.DriveStatus
+import id.homebase.api.sync.SyncPrompt
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.uuid.Uuid
+
+class PromptWithKeyTest {
+    private fun statuses(state: DriveState) = Uuid.random().let { mapOf(it to DriveStatus(it, "Chat", state)) }
+
+    @Test
+    fun anAppsMissingKeyAsksLastAfterTheOwnDrivesAndAnySetUp() {
+        val synced = statuses(DriveState.Completed())
+        assertEquals(SyncPrompt.SignInAgain to true, promptWithKey(synced, null, false, setUp = false, keyMissing = true))
+        assertEquals(SyncPrompt.SetUp to false, promptWithKey(synced, null, false, setUp = true, keyMissing = true))
+        val full = statuses(DriveState.Failed("failed", FailureKind.LocalDatabase))
+        assertEquals(SyncPrompt.FreeUpSpace to false, promptWithKey(full, null, false, setUp = false, keyMissing = true))
+        assertEquals(null to false, promptWithKey(synced, null, false, setUp = false, keyMissing = false))
+    }
+
+    @Test
+    fun aPromptOnlyTheKeyAskedForEndsWithItsArrivalNotAfterTheResync() {
+        val resyncing = statuses(DriveState.Synchronizing())
+        assertEquals(null to false, promptWithKey(resyncing, SyncPrompt.SignInAgain, previousOnlyKey = true, setUp = false, keyMissing = false))
+        // An own drive's Sign in again is still held while that drive syncs again.
+        assertEquals(SyncPrompt.SignInAgain to false, promptWithKey(resyncing, SyncPrompt.SignInAgain, previousOnlyKey = false, setUp = false, keyMissing = false))
+    }
+}
