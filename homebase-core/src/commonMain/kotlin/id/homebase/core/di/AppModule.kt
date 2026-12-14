@@ -393,6 +393,9 @@ import id.homebase.core.config.getWebDropPermissionExtensionConfig
 import id.homebase.core.config.getFilesyncPermissionExtensionConfig
 import id.homebase.core.location.EmergencyCircleNotifier
 import id.homebase.core.config.EMAIL_APP
+import id.homebase.core.config.FEED_APP
+import id.homebase.core.config.miniAppDrivesChatAsksFor
+import id.homebase.core.config.getFeedAppPermissionExtensionConfig
 import id.homebase.core.config.MINI_APPS
 import id.homebase.core.config.FILESYNC_MINI_APP
 import id.homebase.core.config.VAULT_APP
@@ -442,6 +445,7 @@ val PhoneFoldersQualifier = named("phoneFolders")
 val EmailPermissionQualifier = named("emailPermission")
 
 val FeedPermissionQualifier = named("feedPermission")
+val FeedAppPermissionQualifier = named("feedAppPermission")
 val MomentsPermissionQualifier = named("momentsPermission")
 val StickerPermissionQualifier = named("stickerPermission")
 val LocationPermissionQualifier = named("locationPermission")
@@ -734,7 +738,7 @@ val appModule = module {
 
     single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
     single { get<AppClients>().drives }
-    single { ChatGrantTrim(get(), get()) }
+    single { ChatGrantTrim(get(), get(), keep = miniAppDrivesChatAsksFor()) }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook
     // needs platform singletons (Coil ImageLoader, FileOperationsProvider) that
@@ -1546,7 +1550,10 @@ val appModule = module {
             senderService = get(),
             reportingUrlProvider = get(),
             feedPermissionViewModel = get(FeedPermissionQualifier),
+            feedAppPermissionViewModel = get(FeedAppPermissionQualifier),
             optionalDriveActivation = get(),
+            feedSession = get<AppClients>().of(FEED_APP.slug).session,
+            privateDriveOptIn = get(),
         )
     }
     viewModelOf(::FollowingViewModel)
@@ -1694,14 +1701,7 @@ val appModule = module {
     }
     viewModel(FilesyncPermissionQualifier) { ownPermissionCheck(FilesyncProtocol.App, getFilesyncPermissionExtensionConfig(), autoCheck = false) }
     viewModel(EmailPermissionQualifier) { ownPermissionCheck(EMAIL_APP, getEmailPermissionExtensionConfig(), autoCheck = false) }
-    viewModel(FeedPermissionQualifier) {
-        ExtendPermissionViewModel(
-            get(),
-            get(),
-            get(),
-            getFeedPermissionExtensionConfig()
-        )
-    }
+    viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig(), autoCheck = false) }
     viewModelOf(::SettingsViewModel)
     viewModel {
         val cards = get<ProfileCardSource>()
