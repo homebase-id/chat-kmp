@@ -88,13 +88,24 @@ class PhotoBackupController(
             runNotBefore?.let { delay(-it.elapsedNow()) }
             runStarted = true
             ensurePushSchedule()
-            val fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
-            heldVideoTakenBack.await()
-            run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null), forceFullScan = fullScan))
+            runInApp(run, BackupTrigger.Foreground)
             runHeldVideos(run)
         }
         foregroundJob = job
         job.start()
+    }
+
+    // A rescan owed after a background wake is put back unless this run got to scan.
+    private suspend fun runInApp(run: PhotoBackupRun, trigger: BackupTrigger) {
+        val fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
+        heldVideoTakenBack.await()
+        var outcome: BackupRunOutcome? = null
+        try {
+            outcome = run.run(BackupRunRequest(trigger, BackupBudget(null), forceFullScan = fullScan))
+        } finally {
+            val scanned = outcome != null && outcome != BackupRunOutcome.Superseded && outcome != BackupRunOutcome.AlreadyRunning
+            if (fullScan && !scanned) withContext(NonCancellable) { run.markWokenInBackground() }
+        }
     }
 
     // A photo held for video work is due in a minute, and nothing else in the app would run then.
@@ -291,15 +302,15 @@ class PhotoBackupController(
             // Replaced, whatever it was doing: left alone, a job not yet at its run would run untracked after this one.
             // The user's run would supersede its run anyway.
             val previous = foregroundJob?.also { it.cancel() }
-            runStarted = true
+            runStarted = false
             val job = scope.launch(inAppRuns, start = CoroutineStart.LAZY) {
                 // One still stopping would turn this run away.
                 previous?.join()
+                // Only now: until then any video in progress is the replaced job's, and is being cut off.
+                runStarted = true
                 // What the replaced job may not have got to.
                 ensurePushSchedule()
-                val fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
-                heldVideoTakenBack.await()
-                run.run(BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null), forceFullScan = fullScan))
+                runInApp(run, BackupTrigger.UserRequested)
                 runHeldVideos(run)
             }
             foregroundJob = job

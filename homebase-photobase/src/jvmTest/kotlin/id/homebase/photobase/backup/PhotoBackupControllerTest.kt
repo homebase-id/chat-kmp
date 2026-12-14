@@ -338,6 +338,32 @@ class PhotoBackupControllerTest {
     }
 
     @Test
+    fun aRescanOwedSurvivesABackUpNowCutBeforeItsScan() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.rescans = true
+            triggers.takesUserRuns = false
+            val controller = controller()
+            enable(controller)
+            runCurrent()
+            controller.runFromBackground(BackupRunRequest(BackupTrigger.Periodic, BackupBudget(null)))
+            controller.onAppForeground(runAfter = 10.seconds)
+            runCurrent()
+            source.scanGate = CompletableDeferred()
+            controller.backUpNow()
+            runCurrent()
+            source.scanGate = null
+            controller.backUpNow()
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertTrue(source.checkpointsSeen.last().isEmpty(), "the second Back up now still rescans the whole library")
+            controller.onAppBackground()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun backUpNowDuringTheFirstOpeningsDelayLeavesNothingToRunAfterLeaving() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
