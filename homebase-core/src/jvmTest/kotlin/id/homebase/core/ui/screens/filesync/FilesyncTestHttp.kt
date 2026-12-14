@@ -1,5 +1,9 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.youauth.ZkKeyStore
+import id.homebase.api.youauth.DriveKeys
+import id.homebase.api.youauth.AppSession
+import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.connections.CircleShareKeyProvider
 import id.homebase.api.client.connections.ConnectionNetworkProvider
@@ -35,12 +39,19 @@ internal suspend fun uploadDescriptor(body: ByteArray, request: HttpRequestData,
     return Json.parseToJsonElement(AesCbc.decrypt(parts.getValue("metadata"), secret, transferIv).decodeToString()).jsonObject
 }
 
-internal fun filesyncSharing(http: HttpClient, credentials: CredentialsManager, upload: DriveUploadProvider = DriveUploadProvider(http, credentials, NoFiles)) =
+internal fun filesyncSharing(
+    http: HttpClient,
+    credentials: CredentialsManager,
+    session: AppSession = AppSession(FilesyncProtocol.App),
+    upload: DriveUploadProvider = DriveUploadProvider(http, session.credentials, NoFiles),
+    driveKeys: DriveKeys = ZkKeyStore,
+) =
+    // As in the app: Drive's own drive on Drive's sign-in, connections and another identity's drive on Chat's.
     FilesyncSharing(
-        http, credentials,
+        http, session,
         ConnectionNetworkProvider(http, credentials), CircleShareKeyProvider(http, credentials),
-        PeerDriveQueryProvider(http, credentials), DriveQueryProvider(http, credentials),
-        upload,
+        PeerDriveQueryProvider(http, credentials), DriveQueryProvider(http, session.credentials, driveKeys),
+        upload, driveKeys, DriveQueryProvider(http, credentials),
     )
 
 internal class MemoryStore(val values: MutableMap<String, String> = mutableMapOf()) : KeyValueStore {

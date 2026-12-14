@@ -5,7 +5,6 @@ import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.Md5
 import id.homebase.api.youauth.AppCircleDeclaration
-import id.homebase.api.youauth.AppInstall
 import id.homebase.api.youauth.AppPermissionType
 import id.homebase.api.youauth.AppRegistrationParams
 import id.homebase.api.youauth.DrivePermission
@@ -21,6 +20,7 @@ import id.homebase.resources.email_label
 import id.homebase.resources.webdrop_label
 import id.homebase.resources.photobase_label
 import id.homebase.resources.vault_label
+import id.homebase.resources.filesync_label
 import kotlin.time.Duration.Companion.days
 import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
@@ -698,44 +698,6 @@ val photobaseAppRegistration = AppRegistrationParams(
     ),
 )
 
-data class MiniApp(val app: HomebaseApp, val registration: AppRegistrationParams, val label: StringResource)
-
-// The app's own registration, checked on its own sign-in: Chat has no part in an app's drive.
-fun MiniApp.permissionExtensionConfig(
-    requester: String,
-    // Grants only: a drive that's missing comes back with the app's Set up, never from here.
-    drives: List<TargetDriveAccessRequest> = registration.drives.map { it.copy(grantOnly = true) },
-) = PermissionExtensionConfig(
-    appId = registration.appId,
-    appName = registration.name,
-    drives = drives,
-    permissions = registration.permissions,
-    returnUrl = ::returnUrl,
-    requester = requester,
-)
-
-val LOCATION_MINI_APP = MiniApp(LOCATION_APP, locationAppRegistration, MR.string.location_label)
-val VAULT_MINI_APP = MiniApp(VAULT_APP, vaultAppRegistration, MR.string.vault_label)
-val EMAIL_MINI_APP = MiniApp(EMAIL_APP, emailAppRegistration, MR.string.email_label)
-val WEBDROP_MINI_APP = MiniApp(WEBDROP_APP, webDropAppRegistration, MR.string.webdrop_label)
-val PHOTOS_MINI_APP = MiniApp(PhotobaseProtocol.App, photobaseAppRegistration, MR.string.photobase_label)
-
-// Drive's Filesync sign-in is apart: its own session, and no Set up yet.
-val MINI_APPS = listOf(LOCATION_MINI_APP, VAULT_MINI_APP, EMAIL_MINI_APP, WEBDROP_MINI_APP, PHOTOS_MINI_APP)
-
-fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == app }
-
-/** Location's own registration as LocationAppPermissions checks it: its drive grant only, answered to "location-app". */
-fun getLocationAppPermissionExtensionConfig(): PermissionExtensionConfig = PermissionExtensionConfig(
-    appId = LOCATION_APP.id.toHexString(),
-    appName = "Location",
-    // Its own drive, which its own sign-in syncs and writes: a grant missing there is asked for here.
-    drives = locationTargetDriveAccessRequest.map { it.copy(grantOnly = true) },
-    permissions = locationAppPermissions,
-    returnUrl = ::returnUrl,
-    requester = "location-app",
-)
-
 // Must match the desktop's own registration exactly (filesync app.rs, permission_request).
 private val filesyncDrive = TargetDriveAccessRequest(
     alias = filesyncLabeledDrive.drive.alias.toString(),
@@ -747,10 +709,6 @@ private val filesyncDrive = TargetDriveAccessRequest(
     driveTypeSlug = FilesyncProtocol.DriveTypeSlug,
     sharingModel = DriveSharingModel.SelectiveShare,
 )
-
-// Not synced: the browser lists folders over the network, so the drive is never mounted.
-// Grant only: Filesync owns the drive, and installing Filesync is what creates it.
-val filesyncTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(filesyncDrive.copy(grantOnly = true))
 
 /** What sharing needs from Drive's own grant: the connections it picks people from. */
 val filesyncSharingPermissions = listOf(AppPermissionType.ReadConnections)
@@ -783,17 +741,47 @@ val filesyncAppRegistration = AppRegistrationParams(
     ),
 )
 
-fun getFilesyncPermissionExtensionConfig(isInstalled: suspend () -> Boolean): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
-        drives = filesyncTargetDriveAccessRequest,
-        permissions = emptyList(),
-        returnUrl = ::returnUrl,
-        requester = "filesync",
-        install = AppInstall(filesyncAppRegistration, isInstalled),
-    )
-}
+data class MiniApp(val app: HomebaseApp, val registration: AppRegistrationParams, val label: StringResource)
+
+// The app's own registration, checked on its own sign-in: Chat has no part in an app's drive.
+fun MiniApp.permissionExtensionConfig(
+    requester: String,
+    // Grants only: a drive that's missing comes back with the app's Set up, never from here.
+    drives: List<TargetDriveAccessRequest> = registration.drives.map { it.copy(grantOnly = true) },
+    permissions: List<AppPermissionType> = registration.permissions,
+) = PermissionExtensionConfig(
+    appId = registration.appId,
+    appName = registration.name,
+    drives = drives,
+    permissions = permissions,
+    returnUrl = ::returnUrl,
+    requester = requester,
+)
+
+val LOCATION_MINI_APP = MiniApp(LOCATION_APP, locationAppRegistration, MR.string.location_label)
+val VAULT_MINI_APP = MiniApp(VAULT_APP, vaultAppRegistration, MR.string.vault_label)
+val EMAIL_MINI_APP = MiniApp(EMAIL_APP, emailAppRegistration, MR.string.email_label)
+val WEBDROP_MINI_APP = MiniApp(WEBDROP_APP, webDropAppRegistration, MR.string.webdrop_label)
+val PHOTOS_MINI_APP = MiniApp(PhotobaseProtocol.App, photobaseAppRegistration, MR.string.photobase_label)
+val FILESYNC_MINI_APP = MiniApp(FilesyncProtocol.App, filesyncAppRegistration, MR.string.filesync_label)
+
+val MINI_APPS = listOf(LOCATION_MINI_APP, VAULT_MINI_APP, EMAIL_MINI_APP, WEBDROP_MINI_APP, PHOTOS_MINI_APP, FILESYNC_MINI_APP)
+
+fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == app }
+
+/** Location's own registration as LocationAppPermissions checks it: its drive grant only, answered to "location-app". */
+fun getLocationAppPermissionExtensionConfig(): PermissionExtensionConfig = PermissionExtensionConfig(
+    appId = LOCATION_APP.id.toHexString(),
+    appName = "Location",
+    // Its own drive, which its own sign-in syncs and writes: a grant missing there is asked for here.
+    drives = locationTargetDriveAccessRequest.map { it.copy(grantOnly = true) },
+    permissions = locationAppPermissions,
+    returnUrl = ::returnUrl,
+    requester = "location-app",
+)
+
+// The drive only: what sharing needs besides is asked when sharing is turned on (FilesyncSharingSetup).
+fun getFilesyncPermissionExtensionConfig() = FILESYNC_MINI_APP.permissionExtensionConfig(requester = "filesync", permissions = emptyList())
 
 fun getPhotobasePermissionExtensionConfig(): PermissionExtensionConfig =
     PHOTOS_MINI_APP.permissionExtensionConfig(requester = "photobase")

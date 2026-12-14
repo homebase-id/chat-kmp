@@ -7,18 +7,16 @@ import id.homebase.api.image.MediaQuality
 import id.homebase.api.image.SendQuality
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.conversationlist.checkFailedOnOwnSignIn
+import id.homebase.chat.conversationlist.installedOnOwnSignIn
 import id.homebase.photobase.backup.BackupSettings
 import id.homebase.photobase.backup.PhotoBackupController
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -73,7 +71,6 @@ interface PhotosSignIn {
  * [backup] is null where this device can't back up, and then there are no qualities to confirm.
  * [signIn] is Photos' own, which its grant is checked on.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 class PhotobaseSetupViewModel(
     val extendPermissionViewModel: ExtendPermissionViewModel,
     private val onNotInstalled: () -> Unit = {},
@@ -98,26 +95,16 @@ class PhotobaseSetupViewModel(
         addCloseable(extendPermissionViewModel)
         viewModelScope.launch {
             // Without a sign-in its grant can't be checked: onboarding shows, and the server is asked nothing.
-            combine(needsSetUp, signedIn, ::Pair).flatMapLatest { (needs, signedIn) ->
-                // Whatever the last check said was the old sign-in's.
-                if (!signedIn) extendPermissionViewModel.forgetVerdict()
-                // A sign-in wins: needsSetUp follows signedIn a moment later.
-                if (needs && !signedIn) {
+            extendPermissionViewModel.installedOnOwnSignIn(
+                needsSetUp,
+                signedIn,
+                onNeedsSetUp = {
                     onNotInstalled()
                     setupPaused = false
                     _uiState.update { it.copy(installed = false, checkFailed = false, finishing = false, setupInitiated = false) }
-                    emptyFlow()
-                } else if (!signedIn) {
-                    // Signed out of the whole app, or the stored one still being read: checking now would only fail.
-                    _uiState.update { it.copy(installed = null, finishing = false) }
-                    emptyFlow()
-                } else {
-                    extendPermissionViewModel.recheckPermissions()
-                    combine(extendPermissionViewModel.permissionsChecked, extendPermissionViewModel.permissionsGranted) { checked, granted ->
-                        if (granted) true else if (checked) false else null
-                    }
-                }
-            }
+                },
+                onUnsigned = { _uiState.update { it.copy(installed = null, finishing = false) } },
+            )
                 .collect { installed ->
                     if (installed == true) {
                         signIn?.withdraw()
@@ -147,7 +134,7 @@ class PhotobaseSetupViewModel(
             }
         }
         viewModelScope.launch {
-            extendPermissionViewModel.checkFailed.filter { !needsSetUp.value && signedIn.value }.collect { failed ->
+            extendPermissionViewModel.checkFailedOnOwnSignIn(needsSetUp, signedIn).collect { failed ->
                 _uiState.update { it.copy(checkFailed = failed, finishing = it.finishing && !failed) }
             }
         }
