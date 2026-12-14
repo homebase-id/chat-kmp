@@ -2618,7 +2618,12 @@ fun AppNavHost(
 
                             composable<Route.PhotoBackupStatus> {
                                 if (isAuthenticated) {
-                                    BackupStatusScreen(viewModel = koinViewModel(), onBack = { navController.popBackStack() }, banner = { PhotosSetUpBanner() })
+                                    BackupStatusScreen(
+                                        viewModel = koinViewModel(),
+                                        onBack = { navController.popBackStack() },
+                                        onOpenKeepOpen = { navController.navigate(Route.PhotoBackupKeepOpen) },
+                                        banner = { PhotosSetUpBanner() },
+                                    )
                                 }
                             }
 

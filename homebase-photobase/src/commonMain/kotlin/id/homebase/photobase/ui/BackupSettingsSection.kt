@@ -82,7 +82,6 @@ import id.homebase.resources.photobase_battery_body
 import id.homebase.resources.photobase_battery_open_settings
 import id.homebase.resources.photobase_battery_phone_maker
 import id.homebase.resources.photobase_battery_title
-import id.homebase.resources.photobase_keep_open
 import id.homebase.resources.photobase_library_allow
 import id.homebase.resources.photobase_library_allow_all
 import id.homebase.resources.photobase_library_limited
@@ -139,12 +138,7 @@ fun BackupSettingsSection(
         )
     }
     if (settings.enabled) {
-        TextButton(
-            onClick = onOpenKeepOpen,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
-        ) {
-            Text(stringResource(MR.string.photobase_keep_open))
-        }
+        KeepOpenButton(onOpenKeepOpen, Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
     }
     val albumsLeftOut = uiState.albumsLeftOut
     if (canLeaveAlbumsOut && albumsLeftOut.isNotEmpty()) {
