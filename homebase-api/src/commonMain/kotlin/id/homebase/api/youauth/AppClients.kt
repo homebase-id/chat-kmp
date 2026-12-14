@@ -8,6 +8,7 @@ import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
+import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.client.peer.temporal.TemporalDriveReadProvider
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.common.OdinId
@@ -30,6 +31,7 @@ class AppClient(
     val reactions = DriveFileGroupReactionProvider(httpClient, session.credentials)
     val fileHttp = DriveFileHttpProvider(httpClient, session.credentials)
     val operations = DriveFileOperationsProvider(httpClient, session.credentials)
+    val peer = PeerDriveQueryProvider(httpClient, session.credentials)
 
     suspend fun signOutIfRefused(): Boolean = session.signOutIfRefused { grant.readSecurityContext() }
 

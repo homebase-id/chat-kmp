@@ -145,7 +145,7 @@ val apiModule = module {
         // Resolved on first read: the app clients are built after the reader's first users.
         val appDrives by lazy { koin.getOrNull<AppDrives>() }
         // An app with no sign-in here reads nothing until it's set up: this app holds no grant on its drives.
-        PayloadReader(get(), get(), get()) { drive -> appDrives?.appOf(drive)?.files }
+        PayloadReader(get(), get(), get()) { drive -> appDrives?.appOf(drive)?.also { it.session.ready() }?.files }
     }
     factoryOf(::DriveFileOperationsProvider)
     factoryOf(::DriveFileGroupReactionProvider)

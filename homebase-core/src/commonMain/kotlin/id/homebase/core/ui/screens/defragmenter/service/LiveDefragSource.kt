@@ -722,7 +722,7 @@ class LiveDefragSource(
 
     override suspend fun hardDelete(driveId: Uuid, fileId: Uuid): Boolean {
         val remoteOk = runCatching {
-            (appDrives.appOf(driveId)?.files ?: driveFileProvider).hardDeleteFile(driveId = driveId, fileId = fileId)
+            (appDrives.appOf(driveId)?.also { it.session.ready() }?.files ?: driveFileProvider).hardDeleteFile(driveId = driveId, fileId = fileId)
         }.getOrElse {
             Logger.w(tag = tag, throwable = it) {
                 "hardDeleteFile failed for drive=$driveId file=$fileId"
