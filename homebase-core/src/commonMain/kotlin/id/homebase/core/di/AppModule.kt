@@ -1557,7 +1557,9 @@ val appModule = module {
             privateDriveOptIn = get(),
         )
     }
-    viewModelOf(::FollowingViewModel)
+    viewModel {
+        FollowingViewModel(get(), get(), get(), get(), feedSession = feed().session, privateDriveOptIn = get())
+    }
     viewModelOf(::ArticleWebViewModel)
     viewModel { params ->
         PostDetailViewModel(

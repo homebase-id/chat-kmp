@@ -2482,6 +2482,7 @@
 
     <!-- Native feed: following -->
     <string name="feed_following_title">Following</string>
+    <string name="feed_following_needs_set_up">Set up Feed first to follow or unfollow.</string>
     <string name="feed_following_back">Back</string>
     <string name="feed_following_tab_following">Following</string>
     <string name="feed_following_tab_followers">Followers</string>

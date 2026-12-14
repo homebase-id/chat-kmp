@@ -1,5 +1,9 @@
 package id.homebase.core.ui.screens.feed.following
 
+import id.homebase.core.config.FEED_MINI_APP
+import id.homebase.api.youauth.AppSession
+import id.homebase.core.privatedrive.PrivateDriveOptIn
+import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
@@ -26,6 +30,7 @@ sealed interface FollowingEvent {
     data class FollowedMany(val count: Int) : FollowingEvent
     data object InvalidAddress : FollowingEvent
     data class NavigateToIdentity(val odinId: String) : FollowingEvent
+    data object NeedsSetUp : FollowingEvent
 }
 
 class FollowingViewModel(
@@ -33,7 +38,15 @@ class FollowingViewModel(
     private val followProvider: FollowProvider,
     private val contactService: ContactService,
     private val connectionService: ConnectionService,
+    feedSession: AppSession,
+    privateDriveOptIn: PrivateDriveOptIn,
 ) : ViewModel() {
+
+    val setUp = AppSetUp(FEED_MINI_APP, feedSession, privateDriveOptIn, viewModelScope)
+
+    // Following is on Feed's sign-in: without one, say so rather than the exception's text.
+    private fun failed(t: Throwable, odinId: String) =
+        _events.tryEmit(if (setUp.needsSetUp.value) FollowingEvent.NeedsSetUp else FollowingEvent.ShowSnackbar(t.message ?: odinId))
 
     private val _uiState = MutableStateFlow(FollowingUiState())
     val uiState: StateFlow<FollowingUiState> = _uiState.asStateFlow()
@@ -138,7 +151,7 @@ class FollowingViewModel(
         } catch (t: Throwable) {
             Logger.e(throwable = t, tag = TAG) { "follow $odinId failed: ${t.message}" }
             _uiState.update { it.copy(followedHere = it.followedHere - odinId.lowercase()) }
-            _events.tryEmit(FollowingEvent.ShowSnackbar(t.message ?: odinId))
+            failed(t, odinId)
             false
         }
     }
@@ -165,7 +178,7 @@ class FollowingViewModel(
                 followGraph.unfollow(odinId)
             } catch (t: Throwable) {
                 Logger.e(throwable = t, tag = TAG) { "unfollow $odinId failed: ${t.message}" }
-                _events.tryEmit(FollowingEvent.ShowSnackbar(t.message ?: odinId))
+                failed(t, odinId)
             }
         }
     }
