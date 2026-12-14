@@ -296,8 +296,6 @@ class PhotoBackupController(
         // Callers may be past a suspend on the backup scope, after the app was left: the background takes it then.
         scope.launch(Dispatchers.Main) {
             if (!inForeground) return@launch continueInBackground()
-            // Asking again would only restart the user's run going.
-            if (foregroundJob?.isActive == true && run.status.value.userRunGoing) return@launch
             // Not at its run yet, the first opening's job would wait behind this one and run untracked after it.
             val replacesOneNotStarted = firstStart?.compareAndSet(WAITING, REPLACED) == true
             if (replacesOneNotStarted) foregroundJob?.cancel()
@@ -444,7 +442,7 @@ class PhotoBackupController(
         scope.launch {
             run.resetStatus()
             triggers?.rearm(settingsStore.settings.value)
-            if (inForeground) onAppForeground()
+            withContext(Dispatchers.Main) { if (inForeground) onAppForeground() }
         }
     }
 

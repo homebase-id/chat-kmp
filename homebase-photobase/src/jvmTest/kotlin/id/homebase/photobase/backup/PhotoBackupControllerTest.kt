@@ -197,27 +197,32 @@ class PhotoBackupControllerTest {
 
     @Test
     fun theFirstOpeningWaitsBeforeItsRunEvenWhenSignInRestartsItAndLaterReturnsDoNot() = runTest {
-        val controller = controller()
-        enable(controller)
-        val scans = { source.checkpointsSeen.size }
-        val before = scans()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = controller()
+            enable(controller)
+            val scans = { source.checkpointsSeen.size }
+            val before = scans()
 
-        controller.onAppForeground(runAfter = 10.seconds)
-        runCurrent()
-        controller.onPostAuthenticated()
-        advanceTimeBy(5.seconds)
-        runCurrent()
-        assertEquals(before, scans(), "a sign-in during the wait must not start the run early")
+            controller.onAppForeground(runAfter = 10.seconds)
+            runCurrent()
+            controller.onPostAuthenticated()
+            advanceTimeBy(5.seconds)
+            runCurrent()
+            assertEquals(before, scans(), "a sign-in during the wait must not start the run early")
 
-        advanceTimeBy(6.seconds)
-        runCurrent()
-        val afterFirst = scans()
-        assertTrue(afterFirst > before, "the run starts once the wait is over")
+            advanceTimeBy(6.seconds)
+            runCurrent()
+            val afterFirst = scans()
+            assertTrue(afterFirst > before, "the run starts once the wait is over")
 
-        controller.onAppBackground()
-        controller.onAppForeground(runAfter = 10.seconds)
-        runCurrent()
-        assertTrue(scans() > afterFirst, "coming back later doesn't wait")
+            controller.onAppBackground()
+            controller.onAppForeground(runAfter = 10.seconds)
+            runCurrent()
+            assertTrue(scans() > afterFirst, "coming back later doesn't wait")
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test
