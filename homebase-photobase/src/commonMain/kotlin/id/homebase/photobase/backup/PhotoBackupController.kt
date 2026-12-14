@@ -82,7 +82,7 @@ class PhotoBackupController(
             previous?.join()
             runNotBefore?.let { delay(-it.elapsedNow()) }
             runStarted = true
-            launch { pushSchedule.ensure(adoptSharedInterval()) }
+            ensurePushSchedule()
             val fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
             heldVideoTakenBack.await()
             run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null), forceFullScan = fullScan))
@@ -93,6 +93,8 @@ class PhotoBackupController(
             }
         }
     }
+
+    private fun CoroutineScope.ensurePushSchedule() = launch { pushSchedule.ensure(adoptSharedInterval()) }
 
     /** The Photos drive key arrived with a sign-in again: a run paused for it goes on. Main thread, as the others. */
     fun onDriveKeyArrived() {
@@ -229,7 +231,7 @@ class PhotoBackupController(
         if (triggers?.rescansAfterBackgroundWake == true) run?.markWokenInBackground()
         // Another phone turning backup off or logging out cancels the identity's one schedule.
         if (settingsStore.settings.value.enabled && request.trigger.restoresPushSchedule) {
-            scope.launch { pushSchedule.ensure(adoptSharedInterval()) }
+            scope.ensurePushSchedule()
         }
         heldVideoTakenBack.await()
         run?.run(request)
@@ -273,11 +275,11 @@ class PhotoBackupController(
         scope.launch(Dispatchers.Main) {
             if (!inForeground) return@launch continueInBackground()
             // Replaced while it waits out the first opening's delay, it would run later out of reach of leaving.
-            val replacesOneNotStarted = !runStarted
+            val replacesOneNotStarted = foregroundJob?.isActive == true && !runStarted
             if (replacesOneNotStarted) foregroundJob?.cancel()
             runStarted = true
             foregroundJob = scope.launch {
-                if (replacesOneNotStarted) launch { pushSchedule.ensure(adoptSharedInterval()) }
+                if (replacesOneNotStarted) ensurePushSchedule()
                 inApp()
             }
         }
