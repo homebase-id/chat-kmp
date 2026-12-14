@@ -3,6 +3,8 @@ package id.homebase.core.ui.screens.feed
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.auth.ApiCredentials
+import id.homebase.api.youauth.AppSession
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.settings.UserPreferences
@@ -19,7 +21,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class FeedViewModel(
-    private val feedWeb: FeedWebSignIn,
+    private val feed: AppSession,
     private val userPreferences: UserPreferences,
     val feedExtendPermissionViewModel: ExtendPermissionViewModel,
 ) : ViewModel() {
@@ -81,24 +83,16 @@ class FeedViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
             try {
-                val credentials = checkNotNull(feedWeb.credentials()) { TranslationUtil.getString(MR.string.feed_web_needs_set_up) }
-                val domain = credentials.domain.domainName
-                val token = credentials.clientAccessToken
-                val sharedSecretBase64 = credentials.sharedSecret.base64Encode()
-
+                val credentials = feed.readyCredentials() ?: run {
+                    val needsSetUp = TranslationUtil.getString(MR.string.feed_web_needs_set_up)
+                    _uiState.update { it.copy(isLoading = false, credentialsReady = false, error = needsSetUp) }
+                    return@launch
+                }
                 val isDark = resolveIsDark(userPreferences.theme, systemDark == true)
-
-                val feedUrl = "https://$domain/apps/feed"
-                val script = buildFeedInjectionScript(
-                    sharedSecretBase64 = sharedSecretBase64,
-                    authToken = token,
-                    isDark = isDark,
-                )
-
                 _uiState.update {
                     it.copy(
-                        feedUrl = feedUrl,
-                        injectionScript = script,
+                        feedUrl = "https://${credentials.domain.domainName}/apps/feed",
+                        injectionScript = buildFeedInjectionScript(credentials, isDark),
                         isDarkMode = isDark,
                         credentialsReady = true,
                     )
@@ -120,13 +114,8 @@ class FeedViewModel(
     private fun rebuildInjectionScript() {
         viewModelScope.launch {
             try {
-                val credentials = feedWeb.credentials() ?: return@launch
-                val script = buildFeedInjectionScript(
-                    sharedSecretBase64 = credentials.sharedSecret.base64Encode(),
-                    authToken = credentials.clientAccessToken,
-                    isDark = _uiState.value.isDarkMode,
-                )
-                _uiState.update { it.copy(injectionScript = script) }
+                val credentials = feed.readyCredentials() ?: return@launch
+                _uiState.update { it.copy(injectionScript = buildFeedInjectionScript(credentials, it.isDarkMode)) }
             } catch (e: Exception) {
                 Logger.e(e, tag = TAG) { "Failed to rebuild injection script" }
             }
@@ -142,13 +131,9 @@ class FeedViewModel(
 private fun escapeForJs(value: String): String =
     value.replace("\\", "\\\\").replace("'", "\\'")
 
-internal fun buildFeedInjectionScript(
-    sharedSecretBase64: String,
-    authToken: String,
-    isDark: Boolean,
-): String {
-    val safeSecret = escapeForJs(sharedSecretBase64)
-    val safeToken = escapeForJs(authToken)
+internal fun buildFeedInjectionScript(credentials: ApiCredentials, isDark: Boolean): String {
+    val safeSecret = escapeForJs(credentials.sharedSecret.base64Encode())
+    val safeToken = escapeForJs(credentials.clientAccessToken)
     return """
         (function() {
             try {

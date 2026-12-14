@@ -16,7 +16,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.ApiCredentials
+import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.AppSession
+import id.homebase.core.config.FEED_APP
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.authorOdinId
@@ -109,20 +111,12 @@ internal fun articlePage(credentials: ApiCredentials, post: FeedPostItem, isDark
             slug = post.slug,
             postId = post.id.toString(),
         ),
-        injectionScript = buildFeedInjectionScript(
-            sharedSecretBase64 = credentials.sharedSecret.base64Encode(),
-            authToken = credentials.clientAccessToken,
-            isDark = isDark,
-        ),
+        injectionScript = buildFeedInjectionScript(credentials, isDark),
     )
 
-/** The web Feed pages sign in as Feed itself, never as this app; null before Feed's Set up. */
-class FeedWebSignIn(private val feed: AppSession) {
-    suspend fun credentials(): ApiCredentials? = if (feed.ready()) feed.credentials.getActiveCredentials() else null
-}
-
+// Signed in as Feed itself, never as this app.
 class ArticleWebViewModel(
-    private val feedWeb: FeedWebSignIn,
+    private val feed: AppSession,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ArticleWebUiState())
     internal val uiState: StateFlow<ArticleWebUiState> = _uiState.asStateFlow()
@@ -138,7 +132,7 @@ class ArticleWebViewModel(
         ArticleOpenTrace.step("load start")
         viewModelScope.launch {
             try {
-                val credentials = feedWeb.credentials() ?: run {
+                val credentials = feed.readyCredentials() ?: run {
                     _uiState.update { it.copy(error = TranslationUtil.getString(MR.string.feed_web_needs_set_up)) }
                     return@launch
                 }
@@ -167,7 +161,8 @@ private fun articleIsDark(): Boolean {
 @Composable
 internal fun WarmArticlePage(posts: List<FeedPostItem>, listState: LazyListState) {
     KeepArticlePagesForSession()
-    val feedWeb = koinInject<FeedWebSignIn>()
+    val apps = koinInject<AppClients>()
+    val feed = remember(apps) { apps.of(FEED_APP.slug).session }
     val isDark = articleIsDark()
     val currentPosts by rememberUpdatedState(posts)
     LaunchedEffect(listState, isDark) {
@@ -181,7 +176,7 @@ internal fun WarmArticlePage(posts: List<FeedPostItem>, listState: LazyListState
         }.collectLatest { id ->
             val post = currentPosts.firstOrNull { it.id == id } ?: return@collectLatest
             delay(ArticleWarmDelay)
-            val credentials = feedWeb.credentials() ?: return@collectLatest
+            val credentials = feed.readyCredentials() ?: return@collectLatest
             val page = articlePage(credentials, post, isDark)
             val url = page.url ?: return@collectLatest
             val script = page.injectionScript ?: return@collectLatest

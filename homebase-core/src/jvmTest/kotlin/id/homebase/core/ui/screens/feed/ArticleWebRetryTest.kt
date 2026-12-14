@@ -47,27 +47,23 @@ class ArticleWebRetryTest {
     )
 
     @Test
-    fun thePageSignsInAsFeedAndBeforeItsSetUpSaysSo() = runTest(dispatcher) {
-        val viewModel = ArticleWebViewModel(FeedWebSignIn(feed))
+    fun beforeFeedsSetUpThePageSaysSo() = runTest(dispatcher) {
+        val viewModel = ArticleWebViewModel(feed)
         viewModel.load(article(), isDark = false)
         advanceUntilIdle()
         assertNull(viewModel.uiState.value.url)
         assertNotNull(viewModel.uiState.value.error)
-
-        signInFeed()
-        viewModel.load(article(), isDark = false)
-        advanceUntilIdle()
-        assertTrue(viewModel.uiState.value.injectionScript!!.contains("feed-token"))
     }
 
     @Test
     fun retryAfterAPageErrorClearsTheError() = runTest(dispatcher) {
         signInFeed()
-        val viewModel = ArticleWebViewModel(FeedWebSignIn(feed))
+        val viewModel = ArticleWebViewModel(feed)
         val post = article()
         viewModel.load(post, isDark = false)
         advanceUntilIdle()
         val url = assertNotNull(viewModel.uiState.value.url)
+        assertTrue(viewModel.uiState.value.injectionScript!!.contains("feed-token"), "signed in as Feed")
 
         viewModel.onPageStarted()
         viewModel.onPageError("net::ERR_INTERNET_DISCONNECTED")

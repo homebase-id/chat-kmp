@@ -12,7 +12,6 @@ import id.homebase.api.youauth.HomebaseApp
 import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.core.config.WEBDROP_APP
 import id.homebase.core.startup.ForegroundSession
-import id.homebase.core.ui.screens.feed.FeedWebSignIn
 import id.homebase.core.ui.screens.settings.PhotosSetUpViewModel
 import id.homebase.photobase.ui.PhotoDeviceSave
 import id.homebase.photobase.ui.PhotoShareExport
@@ -1363,7 +1362,7 @@ val appModule = module {
         )
     }
     viewModelOf(::HomeViewModel)
-    viewModel { FeedViewModel(get(), get(), get(FeedPermissionQualifier)) }
+    viewModel { FeedViewModel(feed().session, get(), get(FeedPermissionQualifier)) }
     // Manual `viewModel { ... }` rather than viewModelOf because the constructor
     // exceeds Koin's reified-generic helper ceiling (22 params). Adding the 23rd
     // (PostCreateIntroductionPreflightBus) overflowed the helpers; spelling the
@@ -1561,8 +1560,7 @@ val appModule = module {
     viewModel {
         FollowingViewModel(get(), get(), get(), get(), feedSession = feed().session, privateDriveOptIn = get())
     }
-    viewModelOf(::ArticleWebViewModel)
-    factory { FeedWebSignIn(feed().session) }
+    viewModel { ArticleWebViewModel(feed().session) }
     viewModel { params ->
         PostDetailViewModel(
             postId = params.get(),
