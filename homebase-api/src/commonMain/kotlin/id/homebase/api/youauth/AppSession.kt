@@ -74,6 +74,9 @@ class AppSession(val app: HomebaseApp) {
         return signedIn
     }
 
+    /** The sign-in's credentials once [ready]; null while the app isn't signed in here. */
+    suspend fun readyCredentials(): ApiCredentials? = if (ready()) credentials.getActiveCredentials() else null
+
     suspend fun show(signIns: AppSignIns?) = showing.withLock { show(signIns, read = true) }
 
     /** Signed out of the whole app: nothing is read any more, so nothing needs setting up either. */

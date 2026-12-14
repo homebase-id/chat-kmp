@@ -137,7 +137,7 @@ internal class SocketRouter(
 
     // One session's failure leaves the others to be added.
     private suspend fun signedIn(session: AppSession) = try {
-        if (session.ready()) session.credentials.getActiveCredentials() else null
+        session.readyCredentials()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
