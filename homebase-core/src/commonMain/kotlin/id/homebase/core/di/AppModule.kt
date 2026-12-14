@@ -1251,6 +1251,7 @@ val appModule = module {
     single { FilesyncShareUpkeep(get(), get<AuthConnectionCoordinator>().isOnline, get(), get()) }
     single { FilesyncSharingSetup(get(), get(), filesync(), get()) }
     single { FilesyncMemberWrites(get<FilesyncSharing>(), get(), get()) }
+    // Member writes go over peer on this app's token, as a mini app can't yet: their status is asked on it too.
     single { FilesyncPeerSends(get(), get<FilesyncSharing>(), get()) }
     single { FilesyncUploadQueue(get(), get(), get(), get(), get<FilesyncSharing>()::inherit, get(), get()) }
     single { filesync().let { FilesyncEditor(get(), it.uploads, it.fileHttp, get()) } }
@@ -1326,6 +1327,7 @@ val appModule = module {
             credentialsManager = get(),
             databaseManager = get(),
             driveFileProvider = get<id.homebase.api.client.drives.files.DriveFileProvider>(),
+            appDrives = get(),
             conversationService = get(),
             mapToBasicProbe = mapToBasicProbe,
             decodeMessageContentProbe = decodeMessageContentProbe,

@@ -49,7 +49,6 @@ import id.homebase.api.client.peer.PeerDriveUploadProvider
 import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
 import id.homebase.api.client.peer.PeerNotificationProvider
 import id.homebase.api.client.peer.PeerWebSocketManager
-import id.homebase.api.client.peer.temporal.TemporalDriveReadProvider
 import id.homebase.api.client.profile.ProfileProvider
 import id.homebase.api.client.profile.ProfileRepository
 import id.homebase.api.client.profile.PublicProfileProviderCached
@@ -145,8 +144,8 @@ val apiModule = module {
         val koin = getKoin()
         // Resolved on first read: the app clients are built after the reader's first users.
         val appDrives by lazy { koin.getOrNull<AppDrives>() }
-        // An app with no sign-in here yet: its drive is read on this app's, which a drive from before it is granted to.
-        PayloadReader(get(), get(), get()) { drive -> appDrives?.appOf(drive)?.takeIf { it.session.signedIn }?.files }
+        // An app with no sign-in here reads nothing until it's set up: this app holds no grant on its drives.
+        PayloadReader(get(), get(), get()) { drive -> appDrives?.appOf(drive)?.also { it.session.ready() }?.files }
     }
     factoryOf(::DriveFileOperationsProvider)
     factoryOf(::DriveFileGroupReactionProvider)
@@ -155,7 +154,6 @@ val apiModule = module {
     factoryOf(::ConnectionNetworkProvider)
     factoryOf(::PeerDriveQueryProvider)
     factoryOf(::PeerFileByGlobalTransitProvider)
-    factoryOf(::TemporalDriveReadProvider)
     factoryOf(::PeerDriveUploadProvider)
     factoryOf(::PeerNotificationProvider)
     factoryOf(::LiveRelayProvider)
