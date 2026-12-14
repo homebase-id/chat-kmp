@@ -38,4 +38,18 @@ class PromptWithKeyTest {
         // Vault was asked under "old" and its new sign-in still lacks the key; Photos' asked sign-in hasn't changed yet.
         assertEquals(listOf(PHOTOS_MINI_APP), stillToAsk(lacking, mapOf(VAULT_MINI_APP to "old", PHOTOS_MINI_APP to "first")))
     }
+
+    @Test
+    fun whichDrivesAreOnHereIsReadOnlyFromSettledStatuses() {
+        val chat = Uuid.random()
+        val vault = Uuid.random()
+        val off = Uuid.random()
+        fun on(vararg drives: Pair<Uuid, DriveState>) = drives.associate { (id, state) -> id to DriveStatus(id, "drive", state) }
+        // A reconnect: emptied, then Chat's drives mounted unsynced before the app's.
+        assertEquals(null, settledOnHere(emptyMap(), listOf(vault, off)))
+        assertEquals(null, settledOnHere(on(chat to DriveState.Initialized), listOf(vault, off)))
+        assertEquals(null, settledOnHere(on(chat to DriveState.Completed(), vault to DriveState.Synchronizing()), listOf(vault, off)))
+        assertEquals(setOf(vault), settledOnHere(on(chat to DriveState.Completed(), vault to DriveState.Failed("locked")), listOf(vault, off)))
+        assertEquals(emptySet(), settledOnHere(on(chat to DriveState.Completed()), listOf(vault, off)))
+    }
 }

@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.syncprompt
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.homebase.api.client.drives.query.DriveQueryProvider
+import id.homebase.api.sync.DriveState
 import id.homebase.api.sync.DriveStatus
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.SyncPrompt
@@ -23,11 +24,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -64,7 +65,7 @@ class DriveSyncPromptViewModel(
     private val rechecks = MutableStateFlow(0)
     // Each app with a turned-on drive its sign-in has no key for, with that sign-in.
     private var lacking: List<Pair<MiniApp, String>> = emptyList()
-    // The sign-in each app had when this list's Sign in again was pressed for it; one after it still lacking is the app's screen's.
+    // Each app's sign-in when a Sign in again was pressed here; a later one still lacking the key is the app's screen's.
     private val askedAgain = mutableMapOf<MiniApp, String>()
 
     init {
@@ -88,11 +89,11 @@ class DriveSyncPromptViewModel(
             val locked = appDrives.apps.mapNotNull { (app, drives) ->
                 val miniApp = miniAppOf(app.session.app) ?: return@mapNotNull null
                 val aliases = drives.map { it.alias }
-                // A drive off here asks nothing, and an app with none on reads no grant; a reconnect's empty statuses leave it as it was.
-                val lockedHere = driveSyncManager.driveStatuses.filter { it.isNotEmpty() }
-                    .map { statuses -> aliases.filterTo(HashSet()) { it in statuses } }.distinctUntilChanged()
-                    .flatMapLatest { on ->
-                        if (on.isEmpty()) flowOf(false) else app.driveKeys.lockedDrives.map { locked -> locked.any { it in on } }.onStart { emit(false) }
+                // A drive off here asks nothing, and an app with none on reads no grant.
+                val on = driveSyncManager.driveStatuses.mapNotNull { settledOnHere(it, aliases) }.distinctUntilChanged()
+                val lockedHere = on.map { it.isNotEmpty() }.distinctUntilChanged()
+                    .flatMapLatest { any ->
+                        if (!any) flowOf(false) else combine(on, app.driveKeys.lockedDrives) { onHere, locked -> locked.any { it in onHere } }
                     }
                     .onStart { emit(false) }
                 combine(lockedHere, app.session.signIn) { locked, token -> token?.takeIf { locked }?.let { miniApp to it } }
@@ -118,7 +119,6 @@ class DriveSyncPromptViewModel(
                 // A reconnect empties the statuses for a moment: the apps to set up stay as they were.
                 val toSetUp = if (statuses.isEmpty()) _uiState.value.appsToSetUp.filter { it in signedOutNow } else turnedOn.filter { known[it] == true }
                 lacking = lackingNow
-                askedAgain.keys.retainAll(lackingNow.mapTo(HashSet()) { (app, _) -> app })
                 val keyApps = stillToAsk(lackingNow, askedAgain)
                 _uiState.update {
                     val (prompt, onlyKey) = promptWithKey(statuses, it.prompt, it.appsMissingKey.isNotEmpty(), setUp = toSetUp.isNotEmpty(), keyApps.isNotEmpty())
@@ -145,7 +145,8 @@ class DriveSyncPromptViewModel(
 
     /** The new token, or the drive key it brings, reconnects and syncs every drive again; on Set up its apps install first. */
     fun signInAgain() = _uiState.value.let { state ->
-        lacking.filter { (app, _) -> app in state.appsMissingKey }.forEach { (app, token) -> askedAgain[app] = token }
+        // Chat's sign-in again brings every app's, whichever banner asked.
+        lacking.forEach { (app, token) -> askedAgain[app] = token }
         signIn.start(setUp = if (state.prompt == SyncPrompt.SetUp) state.appsToSetUp else emptyList())
     }
 
@@ -174,3 +175,11 @@ internal fun promptWithKey(
 /** The apps of [lacking] still to ask: not one whose sign-in again from this list (its sign-in in [askedAgain]) still lacks the key. */
 internal fun stillToAsk(lacking: List<Pair<MiniApp, String>>, askedAgain: Map<MiniApp, String>): List<MiniApp> =
     lacking.filter { (app, token) -> askedAgain[app]?.let { it == token } ?: true }.map { (app, _) -> app }
+
+/**
+ * Which of [aliases] are turned on here, or null while the statuses are still settling: a reconnect empties them and
+ * mounts Chat's drives before the apps', each starting unsynced.
+ */
+internal fun settledOnHere(statuses: Map<Uuid, DriveStatus>, aliases: List<Uuid>): Set<Uuid>? =
+    if (statuses.isEmpty() || statuses.values.any { it.state is DriveState.Initialized || it.state is DriveState.Synchronizing }) null
+    else aliases.filterTo(HashSet()) { it in statuses }
