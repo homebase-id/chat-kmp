@@ -309,6 +309,30 @@ class PhotoBackupControllerTest {
     }
 
     @Test
+    fun backUpNowReplacingTheFirstOpeningsJobDoesTheRescanItOwed() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.rescans = true
+            triggers.takesUserRuns = false
+            val controller = controller()
+            enable(controller)
+            runCurrent()
+            controller.runFromBackground(BackupRunRequest(BackupTrigger.Periodic, BackupBudget(null)))
+            controller.onAppForeground(runAfter = 10.seconds)
+            runCurrent()
+            val before = source.checkpointsSeen.size
+            controller.backUpNow()
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertTrue(source.checkpointsSeen.size > before, "Back up now ran")
+            assertTrue(source.checkpointsSeen.last().isEmpty(), "and rescanned the whole library, as the replaced job owed")
+            controller.onAppBackground()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun backUpNowDuringTheFirstOpeningsDelayLeavesNothingToRunAfterLeaving() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
