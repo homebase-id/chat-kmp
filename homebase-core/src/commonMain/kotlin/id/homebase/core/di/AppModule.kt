@@ -500,12 +500,12 @@ val appModule = module {
     single { FollowGraph(followProvider = get(), eventBus = get(), scope = get()) }
     singleOf(::FeedTimelineService)
     singleOf(::ChannelDefinitionService)
-    single { ChannelPostQueryService(get(), get(), feed().query) }
+    single { feed().let { feed -> ChannelPostQueryService(get(), get(), feed.query, loadFeedSignIn = { feed.session.ready() }) } }
     singleOf(::FeedPostSenderService)
     single { PeerCommentsDiskCache(get<FileOperationsProvider>().getCacheDirectory()) }
-    single { PostCommentsService(get(), get(), get(), get(), get(), get(), get(), feed().query, get(), get(), get()) }
-    single { PostReactionService(feed().reactions, get(), get(), get()) }
-    single { FeedPermissionService(feed().grant, get(), get(), get()) }
+    single { feed().let { feed -> PostCommentsService(get(), get(), get(), get(), get(), get(), get(), feed.query, get(), get(), get(), loadFeedSignIn = { feed.session.ready() }) } }
+    single { feed().let { feed -> PostReactionService(feed.reactions, get(), get(), get(), loadFeedSignIn = { feed.session.ready() }) } }
+    single { feed().let { feed -> FeedPermissionService(feed.grant, get(), get(), get(), loadFeedSignIn = { feed.session.ready() }) } }
     singleOf(::ReportingUrlProvider)
 
     single { VaultPreferences(get(), migrationScope = get()) }

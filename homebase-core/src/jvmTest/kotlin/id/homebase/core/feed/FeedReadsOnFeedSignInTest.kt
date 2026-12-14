@@ -11,6 +11,10 @@ import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.AppSignIn
 import id.homebase.api.youauth.AppSignIns
+import id.homebase.api.youauth.AppSignInKeeper
+import id.homebase.api.storage.KeyValueStore
+import id.homebase.api.storage.SecureRead
+import kotlinx.serialization.json.Json
 import id.homebase.core.config.FEED_APP
 import id.homebase.core.di.allModules
 import id.homebase.core.feed.services.CanReact
@@ -60,11 +64,15 @@ class FeedReadsOnFeedSignInTest {
     private val firstFeedRequest = CompletableDeferred<Unit>()
     private val feedHttp = recording(feedRequests) { firstFeedRequest.complete(Unit) }
     private val feed = AppSession(FEED_APP)
+    private val feedSignIns = AppSignIns(
+        OdinId("test.example.com"),
+        mapOf("feed" to AppSignIn("feed-token", Base64.encode(ByteArray(16) { 2 }), Base64.encode(ByteArray(32) { 3 }))),
+    )
 
     private fun runWithFeedReads(signedIn: Boolean = true, body: suspend (Koin) -> Unit) = runTest {
         val env = FeedTestEnv(this)
         env.login()
-        if (signedIn) feed.show(AppSignIns(OdinId("test.example.com"), mapOf("feed" to AppSignIn("feed-token", Base64.encode(ByteArray(16) { 2 }), Base64.encode(ByteArray(32) { 3 })))))
+        if (signedIn) feed.show(feedSignIns)
         val apps = AppClients(mapOf(FEED_APP.slug to AppClient(feed, feedHttp, env.fileOps, DriveFileProviderCached(feedHttp, env.credentialsManager, env.fileOps))))
         val app = koinApplication(createEagerInstances = false) {
             modules(
@@ -154,6 +162,23 @@ class FeedReadsOnFeedSignInTest {
         koin.get<FeedPermissionService>().canReact(followedPost())
 
         assertOnlyFeedsToken("/peer/${author.domainName}/")
+    }
+
+    @Test
+    fun aSignInALockedStartCouldntReadIsReadAgainByFeedsFirstRead() = runWithFeedReads(signedIn = false) { koin ->
+        val keychain = object : KeyValueStore {
+            var locked = true
+            override fun get(key: String) = Json.encodeToString(AppSignIns.serializer(), feedSignIns)
+            override fun put(key: String, value: String) {}
+            override fun remove(key: String) {}
+            override fun read(key: String) = if (locked) SecureRead.Unavailable(IllegalStateException("locked")) else SecureRead.Found(get(key))
+        }
+        AppSignInKeeper(listOf(feed), keychain, readOld = { null }, removeOld = {}, deleteLater = {}).load(feedSignIns.identity)
+        keychain.locked = false
+
+        runCatching { koin.get<ChannelPostQueryService>().getPosts(channelId = channelDrive, ownerOdinId = author) }
+
+        assertOnlyFeedsToken("/peer/${author.domainName}/drives/$channelDrive/query-batch")
     }
 
     @Test

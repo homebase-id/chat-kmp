@@ -28,7 +28,11 @@ class FeedPermissionService(
     private val credentialsManager: CredentialsManager,
     eventBus: EventBus,
     scope: CoroutineScope,
+    // Feed's sign-in, read again when a start with a locked keychain couldn't.
+    private val loadFeedSignIn: suspend () -> Unit = {},
 ) {
+    private suspend fun grants(): SecurityContextProvider = securityContextProvider.also { loadFeedSignIn() }
+
 
     companion object {
         private const val TAG = "FeedPermissionService"
@@ -110,8 +114,8 @@ class FeedPermissionService(
         return fetchLock.withLock {
             val before = cache.value
             before.contexts[identity]?.let { return@withLock it }
-            (if (identity == self) securityContextProvider.getSecurityContext()
-            else securityContextProvider.getPeerSecurityContext(identity))
+            (if (identity == self) grants().getSecurityContext()
+            else grants().getPeerSecurityContext(identity))
                 ?.also { fetched ->
                     cache.update {
                         if (it.generation != before.generation) it
