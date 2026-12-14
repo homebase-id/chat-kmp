@@ -217,13 +217,7 @@ fun BackupStatusContent(
     ) {
         StatusHero(status, backupEnabled)
         controls()
-        if (status.nothingCountedYet) {
-            Text(
-                stringResource(MR.string.photobase_status_not_counted_yet),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
+        if (!status.nothingCountedYet) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatTile(status.backedUpCount, stringResource(MR.string.photobase_status_backed_up), Modifier.weight(1f))
                 StatTile(status.waitingCount, stringResource(MR.string.photobase_status_pending), Modifier.weight(1f))
@@ -250,9 +244,6 @@ fun BackupStatusContent(
         if (status.working.isNotEmpty()) WorkSection(status.working)
     }
 }
-
-internal val BackupStatus.nothingCountedYet: Boolean
-    get() = totalCount == 0L && failedCount == 0L && lastSuccessMs == null
 
 @Composable
 private fun StatusHero(status: BackupStatus, backupEnabled: Boolean) {
@@ -405,6 +396,7 @@ internal fun backupStatusSummary(status: BackupStatus, backupEnabled: Boolean): 
 
 @Composable
 private fun backupStatusNotes(status: BackupStatus, phase: BackupPhase): List<String> = buildList {
+    if (status.nothingCountedYet) add(stringResource(MR.string.photobase_status_not_counted_yet))
     if (showsBackgroundRefreshCaveat(status, phase)) add(stringResource(MR.string.photobase_status_background_refresh_caveat))
     if (phase is BackupPhase.Retrying) {
         add(stringResource(MR.string.photobase_status_retry_after, formatUntilTime(Instant.fromEpochMilliseconds(phase.atMs))))

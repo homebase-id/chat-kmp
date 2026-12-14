@@ -82,6 +82,10 @@ data class BackupStatus(
     val isAllBackedUp: Boolean
         get() = pendingCount == 0L && uploadingCount == 0L && failedCount == 0L &&
             (backedUpCount > 0 || lastSuccessMs != null)
+
+    /** No library check has found anything yet, so zeros here would be no count at all. */
+    val nothingCountedYet: Boolean
+        get() = totalCount == 0L && failedCount == 0L && lastSuccessMs == null
 }
 
 enum class BackupIndicator { Working, UpToDate, Waiting, Paused, NeedsAttention }
