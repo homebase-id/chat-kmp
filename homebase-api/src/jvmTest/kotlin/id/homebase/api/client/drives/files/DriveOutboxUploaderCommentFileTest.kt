@@ -2,6 +2,8 @@ package id.homebase.api.client.drives.files
 
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.NotFoundException
+import id.homebase.api.client.drives.upload.contentChangeOf
 import id.homebase.api.client.drives.GlobalTransitIdFileIdentifier
 import id.homebase.api.client.drives.upload.UpdateFileOverPeerRequest
 import id.homebase.api.client.auth.ApiCredentials
@@ -57,7 +59,9 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 // Feed comments live in the Comment file system, which sync never reads: the outbox is the only place the
@@ -79,6 +83,7 @@ class DriveOutboxUploaderCommentFileTest {
         (request.body as? TextContent)?.let { bodies += CryptoHelper.decryptContentAsString(it.text, ByteArray(16)) }
         val body = when {
             request.url.encodedPath.endsWith("/senddeleterequest") -> """{"author.example.com":"enqueued"}"""
+            request.url.encodedPath.endsWith("/query-batch") -> authorsCopyBatch
             request.url.encodedPath.contains("/peer/") && request.method == HttpMethod.Patch ->
                 OdinSystemSerializer.serialize(UpdateFileResult(fileId = serverFileId, driveId = peerDrive.alias, newVersionTag = Uuid.random()))
             request.url.encodedPath.contains("/peer/") ->
@@ -106,6 +111,23 @@ class DriveOutboxUploaderCommentFileTest {
     }
 
     private val peerDrive = TargetDrive(alias = Uuid.random(), type = Uuid.random())
+
+    private var authorsCopyBatch = batchOf(authorsCopyJson())
+
+    private fun batchOf(vararg files: String) =
+        """{"invalidDrive":false,"queryTime":0,"includeMetadataHeader":true,"hasMoreRows":false,"searchResults":[${files.joinToString(",")}]}"""
+
+    private fun authorsCopyJson() = """
+        {
+          "fileId": "$serverFileId", "driveId": "${peerDrive.alias}", "fileState": "active", "fileSystemType": "comment",
+          "sharedSecretEncryptedKeyHeader": { "encryptionVersion": 1, "iv": "AAAA", "encryptedAesKey": "AAAA" },
+          "fileMetadata": {
+            "globalTransitId": "$serverGtid", "versionTag": "$serverVersionTag", "created": 1, "updated": 1, "isEncrypted": false,
+            "appData": { "uniqueId": "$uniqueId", "groupId": "${Uuid.random()}", "fileType": 801, "userDate": 5, "content": "{}" }
+          },
+          "serverMetadata": {}
+        }
+    """.trimIndent()
 
     private val httpClient = HttpClient(mockEngine)
     private val credentialsManager = CredentialsManager()
@@ -299,42 +321,73 @@ class DriveOutboxUploaderCommentFileTest {
     @Test
     fun `an edit and a delete of a comment on someone else's post go to the author's drive by its globalTransitId`() = runTest {
         val author = OdinId("author.example.com")
-        val update = UpdateFileOverPeerRequest(
-            driveId = driveId,
-            uniqueId = uniqueId,
-            owner = author,
-            remoteDriveId = peerDrive.alias,
-            globalTransitId = serverGtid,
-            keyHeader = null,
-            metadata = UploadFileMetadata(
-                allowDistribution = true,
-                isEncrypted = false,
-                versionTag = serverVersionTag,
-                appData = UploadAppFileMetaData(uniqueId = uniqueId, fileType = 801, content = "{}"),
-            ),
-            fileSystemType = FileSystemType.Comment,
-        )
         val delete = DeleteFileOverPeerRequest(
             driveId = driveId,
             uniqueId = uniqueId,
             owner = author,
             file = GlobalTransitIdFileIdentifier(serverGtid, peerDrive),
-            expectedVersionTag = serverVersionTag,
             fileSystemType = FileSystemType.Comment,
         )
 
-        uploader().upload(outbox(DriveOutboxUploader.UpdateFileOverPeer, update), EventBus())
+        uploader().upload(outbox(DriveOutboxUploader.UpdateFileOverPeer, peerEdit(author)), EventBus())
         uploader().upload(outbox(DriveOutboxUploader.DeleteFileOverPeer, delete), EventBus())
 
-        val (edit, remove) = requests
+        val (read, edit, remove) = requests
+        assertEquals("/peer/author.example.com/drives/${peerDrive.alias}/query-batch", read.second.encodedPath.substringAfter("/v2"))
         assertEquals(HttpMethod.Patch, edit.first)
         assertEquals("/peer/author.example.com/drives/${peerDrive.alias}/files/by-gtid/$serverGtid", edit.second.encodedPath.substringAfter("/v2"))
         assertEquals("Comment", edit.second.parameters["xfst"])
         assertEquals("/peer/author.example.com/drives/${peerDrive.alias}/files/senddeleterequest", remove.second.encodedPath.substringAfter("/v2"))
-        val sent = Json.parseToJsonElement(bodies.single()).jsonObject
+        val sent = Json.parseToJsonElement(bodies.last()).jsonObject
         assertEquals(listOf("author.example.com"), sent.getValue("recipients").jsonArray.map { it.jsonPrimitive.content })
-        assertEquals(serverVersionTag.toString(), sent.getValue("expectedVersionTag").jsonPrimitive.content)
         assertEquals("comment", sent.getValue("fileSystemType").jsonPrimitive.content)
         assertEquals(serverGtid.toString(), sent.getValue("globalTransitIdFileIdentifier").jsonObject.getValue("globalTransitId").jsonPrimitive.content)
+    }
+
+    private fun peerEdit(author: OdinId) = UpdateFileOverPeerRequest(
+        driveId = driveId,
+        uniqueId = uniqueId,
+        owner = author,
+        remoteDriveId = peerDrive.alias,
+        globalTransitId = serverGtid,
+        content = "{\"body\":\"edited\"}",
+        fileSystemType = FileSystemType.Comment,
+    )
+
+    @Test
+    fun `an edit of a file gone from its owner's server is dropped, not retried`() = runTest {
+        authorsCopyBatch = batchOf()
+
+        assertFailsWith<NotFoundException> {
+            uploader().upload(outbox(DriveOutboxUploader.UpdateFileOverPeer, peerEdit(OdinId("author.example.com"))), EventBus())
+        }
+        assertEquals(1, requests.size, "nothing is sent after the read")
+    }
+
+    @Test
+    fun `a content change repeats the owner's header as it stands, naming its version`() = runTest {
+        val copy = HomebaseFile(
+            fileId = serverFileId,
+            driveId = peerDrive.alias,
+            fileState = FileState.Active,
+            fileSystemType = FileSystemType.Comment,
+            keyHeader = KeyHeader.empty(),
+            fileMetadata = FileMetadata(
+                globalTransitId = serverGtid,
+                versionTag = serverVersionTag,
+                appData = AppFileMetaData(uniqueId = uniqueId, groupId = Uuid.random(), fileType = 801, userDate = 5, content = "{}"),
+            ),
+            serverMetadata = ServerMetadata(),
+        )
+
+        val change = contentChangeOf(copy, "{\"body\":\"edited\"}", FileSystemType.Comment)
+
+        assertEquals(serverVersionTag, change.versionTag)
+        assertEquals(uniqueId, change.appData.uniqueId)
+        assertEquals(801, change.appData.fileType)
+        assertEquals(5L, change.appData.userDate)
+        assertEquals("{\"body\":\"edited\"}", change.appData.content)
+        assertNull(change.appData.groupId, "the Comment writer refuses a groupId")
+        assertTrue(change.allowDistribution)
     }
 }

@@ -707,40 +707,17 @@ class PostCommentsService(
         return AuthorsComment(author, channelOf(post), localRow, globalTransitId, localRow?.first ?: channelDrive)
     }
 
-    // Read as it stands now: the change names its version and repeats the whole header, which the author's server replaces.
-    private suspend fun AuthorsComment.currentCopy(globalTransitId: Uuid): HomebaseFile? =
-        driveQueryProvider.queryBatch(
-            driveId = channel.alias,
-            request = QueryBatchRequest(
-                queryParams = FileQueryParams(fileType = listOf(FeedProtocol.CommentFileType), globalTransitId = listOf(globalTransitId)),
-                resultOptionsRequest = QueryBatchResultOptionsRequest(maxRecords = 1, includeMetadataHeader = true),
-            ),
-            ownerOdinId = author,
-            fileSystemType = FileSystemType.Comment,
-        ).searchResults.firstOrNull()
-
     private suspend fun updateOnAuthorsServer(commentUniqueId: Uuid, comment: AuthorsComment, body: String) {
         val gtid = comment.globalTransitId ?: error("comment $commentUniqueId hasn't reached ${comment.author} yet")
-        val copy = comment.currentCopy(gtid) ?: error("comment $commentUniqueId isn't on ${comment.author}'s server")
-        val keyHeader = if (copy.serverFileIsEncrypted) copy.keyHeader.withNewIv() else null
-        val metadata = UploadFileMetadata(
-            allowDistribution = true,
-            isEncrypted = keyHeader != null,
-            // The author's server gives a comment its post's ACL, but refuses a header without one.
-            accessControlList = copy.serverMetadata.accessControlList
-                ?: AccessControlList(requiredSecurityGroup = SecurityGroupType.Anonymous.value),
-            versionTag = copy.fileMetadata.versionTag,
-            appData = copy.editedAppData(body).copy(groupId = null),
-            referencedFile = copy.fileMetadata.referencedFile,
-        )
+        val mediaPayloadKey = comment.placeholder?.second?.mediaPayloadKey
+            ?: synchronized(lock) { perPost.values.firstNotNullOfOrNull { it.peer[commentUniqueId] } }?.mediaPayloadKey
         val request = UpdateFileOverPeerRequest(
             driveId = comment.outboxDrive,
             uniqueId = commentUniqueId,
             owner = comment.author,
             remoteDriveId = comment.channel.alias,
             globalTransitId = gtid,
-            keyHeader = keyHeader,
-            metadata = if (keyHeader != null) metadata.encryptContent(keyHeader) else metadata,
+            content = commentContent(body, mediaPayloadKey),
             fileSystemType = FileSystemType.Comment,
         )
         val enqueued = outboxSync.replaceEnqueue(request)
@@ -779,8 +756,6 @@ class PostCommentsService(
             uniqueId = commentUniqueId,
             owner = comment.author,
             file = GlobalTransitIdFileIdentifier(globalTransitId = comment.globalTransitId, targetDrive = comment.channel),
-            // Names the version so its result comes back; a delete of one another wrote since is refused.
-            expectedVersionTag = comment.currentCopy(comment.globalTransitId)?.fileMetadata?.versionTag,
             fileSystemType = FileSystemType.Comment,
         )
         val enqueued = outboxSync.replaceEnqueue(request)
@@ -802,12 +777,15 @@ class PostCommentsService(
         )
     }
 
-    private fun editedContent(existing: HomebaseFile, body: String): String {
-        val mediaPayloadKey = existing.fileMetadata.appData.content
+    private val HomebaseFile.mediaPayloadKey: String?
+        get() = fileMetadata.appData.content
             ?.let { runCatching { OdinSystemSerializer.deserialize<PostCommentContent>(it) }.getOrNull() }
             ?.mediaPayloadKey
-        return OdinSystemSerializer.serialize(PostCommentContent(FeedProtocol.CommentVersion, body, mediaPayloadKey))
-    }
+
+    private fun commentContent(body: String, mediaPayloadKey: String?): String =
+        OdinSystemSerializer.serialize(PostCommentContent(FeedProtocol.CommentVersion, body, mediaPayloadKey))
+
+    private fun editedContent(existing: HomebaseFile, body: String): String = commentContent(body, existing.mediaPayloadKey)
 
     private fun serverCopy(commentUniqueId: Uuid): Pair<Uuid, HomebaseFile>? =
         synchronized(lock) { perPost.values.firstNotNullOfOrNull { it.serverFiles[commentUniqueId] } }

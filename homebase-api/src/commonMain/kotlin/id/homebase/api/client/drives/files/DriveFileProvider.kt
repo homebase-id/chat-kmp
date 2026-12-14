@@ -554,12 +554,10 @@ public class DriveFileProvider(
 
     }
 
-    /** The answer says only that it was queued; naming the expected version brings how it went as a peer send result. */
+    /** The answer says only that it was queued. */
     suspend fun deleteFileOverPeer(request: DeleteFileOverPeerRequest) {
         val creds = requireCreds()
-        val body = PeerDeleteFileRequest(
-            request.fileSystemType ?: FileSystemType.Standard, request.file, listOf(request.owner), request.expectedVersionTag,
-        )
+        val body = PeerDeleteFileRequest(request.fileSystemType ?: FileSystemType.Standard, request.file, listOf(request.owner))
         val response = encryptedPostJson(
             url = apiUrl(creds.domain, "/peer/${request.owner}/drives/${request.file.targetDrive.alias}/files/senddeleterequest"),
             token = creds.accessToken,
@@ -757,7 +755,6 @@ private data class PeerDeleteFileRequest(
     val fileSystemType: FileSystemType,
     val globalTransitIdFileIdentifier: GlobalTransitIdFileIdentifier,
     val recipients: List<OdinId>,
-    val expectedVersionTag: Uuid?,
 )
 
 @Serializable
@@ -766,6 +763,5 @@ data class DeleteFileOverPeerRequest(
     val uniqueId: Uuid,
     val owner: OdinId,
     val file: GlobalTransitIdFileIdentifier,
-    val expectedVersionTag: Uuid?,
     val fileSystemType: FileSystemType? = null,
 )

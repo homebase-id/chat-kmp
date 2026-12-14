@@ -555,17 +555,12 @@ class PostCommentsServiceTest {
         assertEquals(channelDrive, update.remoteDriveId, "the post's channel on the author's server")
         assertEquals(commentGtid, update.globalTransitId)
         assertEquals(FileSystemType.Comment, update.fileSystemType)
-        assertEquals(versionTag, update.metadata.versionTag, "the author's current version, which our placeholder never has")
-        assertEquals(commentId, update.metadata.appData.uniqueId)
-        assertNull(update.metadata.appData.groupId, "the Comment writer refuses a groupId")
-        assertTrue(update.metadata.allowDistribution)
-        assertNull(update.keyHeader, "a comment on a public post stays unencrypted")
-        assertEquals("edited", OdinSystemSerializer.deserialize<PostCommentContent>(update.metadata.appData.content!!).body)
+        assertEquals("edited", OdinSystemSerializer.deserialize<PostCommentContent>(update.content).body)
         assertEquals("edited", comments.value!!.single().body)
     }
 
     @Test
-    fun followedPost_ourComment_isDeletedOnTheAuthorsServerNamingItsVersion() = runFeedTest {
+    fun followedPost_ourComment_isDeletedOnTheAuthorsServer() = runFeedTest {
         val author = OdinId("author.example.com")
         val commentId = Uuid.random()
         val commentGtid = Uuid.random()
@@ -580,7 +575,6 @@ class PostCommentsServiceTest {
         val delete = OdinSystemSerializer.deserialize<DeleteFileOverPeerRequest>(row.json.decodeToString())
         assertEquals(author, delete.owner)
         assertEquals(GlobalTransitIdFileIdentifier(commentGtid, channelTarget), delete.file)
-        assertEquals(versionTag, delete.expectedVersionTag)
         assertEquals(FileSystemType.Comment, delete.fileSystemType)
         assertEquals(true, env.databaseManager.driveMainIndex.selectHomebaseFileByUnique(
             env.credentialsManager.requireActiveCredentials().getIdentityId(), channelDrive, commentId,

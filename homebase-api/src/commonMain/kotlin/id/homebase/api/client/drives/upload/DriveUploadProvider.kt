@@ -22,6 +22,13 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.xfstQuery
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.NotFoundException
+import id.homebase.api.client.drives.AccessControlList
+import id.homebase.api.client.drives.QueryBatchRequest
+import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
+import id.homebase.api.client.drives.files.SecurityGroupType
+import id.homebase.api.client.drives.query.DriveQueryProvider
+import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.client.drives.files.ThumbnailFile
 import id.homebase.api.client.drives.shares.ShareRequest
@@ -121,6 +128,7 @@ data class UpdateFileByUniqueIdRequest(
 )
 
 
+/** [driveId] and [uniqueId] key the outbox row; the rest of the header is the owner's copy as it stands when it's sent. */
 @Serializable
 data class UpdateFileOverPeerRequest(
     val driveId: Uuid,
@@ -128,10 +136,36 @@ data class UpdateFileOverPeerRequest(
     val owner: OdinId,
     val remoteDriveId: Uuid,
     val globalTransitId: Uuid,
-    val keyHeader: KeyHeader?,
-    val metadata: UploadFileMetadata,
+    val content: String,
     val fileSystemType: FileSystemType? = null,
 )
+
+/**
+ * The owner's server replaces the whole header, so the change repeats [copy]'s as it stands, naming its version, with
+ * only the content new. A Comment file's groupId is the server's, set from its referencedFile.
+ */
+internal fun contentChangeOf(copy: HomebaseFile, content: String, fileSystemType: FileSystemType?): UploadFileMetadata {
+    val appData = copy.fileMetadata.appData
+    return UploadFileMetadata(
+        allowDistribution = true,
+        isEncrypted = copy.serverFileIsEncrypted,
+        // Refused when missing, though a Comment file takes its post's.
+        accessControlList = copy.serverMetadata.accessControlList ?: AccessControlList(SecurityGroupType.Owner.value),
+        versionTag = copy.fileMetadata.versionTag,
+        appData = UploadAppFileMetaData(
+            uniqueId = appData.uniqueId,
+            tags = appData.tags,
+            fileType = appData.fileType,
+            dataType = appData.dataType,
+            userDate = appData.userDate,
+            groupId = appData.groupId.takeIf { fileSystemType != FileSystemType.Comment },
+            archivalStatus = appData.archivalStatus,
+            content = content,
+            previewThumbnail = appData.previewThumbnail,
+        ),
+        referencedFile = copy.fileMetadata.referencedFile,
+    )
+}
 
 
 @OptIn(ExperimentalEncodingApi::class)
@@ -141,6 +175,8 @@ class DriveUploadProvider(
     private val fileOperationsProvider: FileOperationsProvider,
     private val driveKeys: DriveKeys = ZkKeyStore,
 ) : OdinApiProviderBase(httpClient, credentialsManager) {
+
+    private val peerQuery = DriveQueryProvider(httpClient, credentialsManager, driveKeys)
 
     companion object {
         const val TAG = "DriveUploadProvider"
@@ -410,11 +446,28 @@ class DriveUploadProvider(
         return updateOverPeer(owner, driveId, globalTransitId, metadata, payloads, null, onProgress) { _, _ -> encryptedKeyHeader }
     }
 
-    /** As [updateFileOverPeerByGlobalTransitId], for a file whose key the owner's server checks and locks itself. */
-    suspend fun updateFileOverPeer(request: UpdateFileOverPeerRequest): UpdateFileResult =
-        updateOverPeer(request.owner, request.remoteDriveId, request.globalTransitId, request.metadata, emptyList(), request.fileSystemType) { secret, iv ->
-            EncryptedKeyHeader.encryptKeyHeaderAes(request.keyHeader ?: KeyHeader.empty(), iv, SecureByteArray(secret))
-        }
+    /**
+     * As [updateFileOverPeerByGlobalTransitId], reading the owner's copy first: the file's own key goes under a new IV,
+     * which the owner's server checks and locks itself. A copy that's gone is a [NotFoundException].
+     */
+    suspend fun updateFileOverPeer(request: UpdateFileOverPeerRequest): UpdateFileResult {
+        val copy = peerQuery.queryBatch(
+            driveId = request.remoteDriveId,
+            request = QueryBatchRequest(
+                queryParams = FileQueryParams(globalTransitId = listOf(request.globalTransitId)),
+                resultOptionsRequest = QueryBatchResultOptionsRequest(maxRecords = 1, includeMetadataHeader = true),
+            ),
+            ownerOdinId = request.owner,
+            fileSystemType = request.fileSystemType,
+        ).searchResults.firstOrNull() ?: throw NotFoundException()
+        val keyHeader = if (copy.serverFileIsEncrypted) copy.keyHeader.withNewIv() else null
+        val metadata = contentChangeOf(copy, request.content, request.fileSystemType)
+        return updateOverPeer(
+            request.owner, request.remoteDriveId, request.globalTransitId,
+            if (keyHeader != null) metadata.encryptContent(keyHeader) else metadata,
+            emptyList(), request.fileSystemType,
+        ) { secret, iv -> EncryptedKeyHeader.encryptKeyHeaderAes(keyHeader ?: KeyHeader.empty(), iv, SecureByteArray(secret)) }
+    }
 
     private suspend fun updateOverPeer(
         owner: OdinId,
