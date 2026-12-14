@@ -35,6 +35,8 @@ import id.homebase.core.feed.services.isAuthoredBy
 import id.homebase.core.feed.services.threadRootId
 import id.homebase.core.feed.services.threadRootIn
 import id.homebase.core.feed.services.withOwnReactions
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -163,8 +165,8 @@ class PostDetailViewModel(
         // Keyed on fileId so it runs once per post: re-reading on every header bump would race the
         // outbox send and flick the heart back off before it lands.
         viewModelScope.launch {
-            _post.filterNotNull()
-                .distinctUntilChangedBy { it.fileId }
+            // Again once Feed signs in: a read on its missing sign-in found nothing.
+            combine(_post.filterNotNull().distinctUntilChangedBy { it.fileId }, setUp.signedIn) { post, _ -> post }
                 .collect { post ->
                     // Nobody reacted ⇒ neither did we; never pay for a roster read on a bare post.
                     if (post.reactionPreview?.reactions.isNullOrEmpty()) {
@@ -192,6 +194,9 @@ class PostDetailViewModel(
         viewModelScope.launch {
             val self = credentialsManager.getActiveCredentials()?.domain
             _selfOdinId.value = self
+        }
+        viewModelScope.launch {
+            setUp.signedIn.drop(1).filter { it }.collect { if (_authorRead.value.failure != null) retryLoad() }
         }
     }
 
@@ -248,6 +253,7 @@ class PostDetailViewModel(
         .distinctUntilChangedBy {
             listOf(it.id, it.senderOdinId, it.globalTransitId, it.channelId)
         }
+        .combine(setUp.signedIn) { post, _ -> post }
         .flatMapLatest { post ->
             commentsService.commentsFor(post).onEach { it?.let { comments -> resolveCommentOwnReactions(post, comments) } }
         }

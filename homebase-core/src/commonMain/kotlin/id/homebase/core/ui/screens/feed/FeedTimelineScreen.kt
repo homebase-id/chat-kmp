@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed
 
+import androidx.compose.runtime.key
 import id.homebase.core.ui.navigation.Route
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -190,6 +191,8 @@ fun FeedTimelineScreen(
     ExtendPermissionDialog(viewModel = viewModel.feedPermissionViewModel)
     val signIn = rememberSignInAgainLauncher(viewModel.setUp)
     val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
+    // Media that failed on Feed's missing sign-in loads again once it has one.
+    val feedSignedIn by viewModel.setUp.signedIn.collectAsStateWithLifecycle()
     val setUpFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
     val chatsDialog by viewModel.feedPermissionViewModel.uiState.collectAsStateWithLifecycle()
     // One owner-console trip at a time: Feed's own asks once Chat's is answered.
@@ -312,44 +315,46 @@ fun FeedTimelineScreen(
                         onAction = onNavigateToFollowing,
                     )
 
-                    FeedBody.Posts -> FeedTimelineList(
-                        uiState = uiState,
-                        wide = wide,
-                        listState = listState,
-                        onRefresh = viewModel::refresh,
-                        onLoadMore = viewModel::loadMore,
-                        onPostClick = { ArticleOpenTrace.tap(); viewModel.onPostClick(it) },
-                        onOpenComments = { id, atThread ->
-                            commentsPostId = id
-                            lastCommentsPostId = id
-                            commentsAtThread = atThread
-                        },
-                        onOpenMedia = { post, index, title ->
-                            feedMediaOverlay(post, index, title)?.let { overlay = it; overlayPost = post }
-                        },
-                        onShowReactors = viewModel::showReactors,
-                        onToggleReaction = viewModel::onToggleReaction,
-                        onRepost = onRepost,
-                        shareLink = shareLink,
-                        onAuthorClick = onAuthorClick,
-                        onOpenQuoted = onOpenQuoted,
-                        onDeletePost = viewModel::deletePost,
-                        onReportPost = { post ->
-                            preparedUrl = uriHandler.prepareOpenUrl()
-                            viewModel.reportPost(post)
-                        },
-                        onBlockAuthor = { author ->
-                            uiState.selfOdinId?.let { uriHandler.openUrl(it.buildBlockUrl(author)) }
-                        },
-                        selfOdinId = uiState.selfOdinId,
-                        channels = channels,
-                        channelNameFor = viewModel::channelNameFor,
-                        isPublicChannel = viewModel::isPublicChannel,
-                        sharedTransitionScope = sharedScope,
-                        animatedVisibilityScope = visibilityScope,
-                        displayNames = displayNames,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    FeedBody.Posts -> key(feedSignedIn) {
+                        FeedTimelineList(
+                            uiState = uiState,
+                            wide = wide,
+                            listState = listState,
+                            onRefresh = viewModel::refresh,
+                            onLoadMore = viewModel::loadMore,
+                            onPostClick = { ArticleOpenTrace.tap(); viewModel.onPostClick(it) },
+                            onOpenComments = { id, atThread ->
+                                commentsPostId = id
+                                lastCommentsPostId = id
+                                commentsAtThread = atThread
+                            },
+                            onOpenMedia = { post, index, title ->
+                                feedMediaOverlay(post, index, title)?.let { overlay = it; overlayPost = post }
+                            },
+                            onShowReactors = viewModel::showReactors,
+                            onToggleReaction = viewModel::onToggleReaction,
+                            onRepost = onRepost,
+                            shareLink = shareLink,
+                            onAuthorClick = onAuthorClick,
+                            onOpenQuoted = onOpenQuoted,
+                            onDeletePost = viewModel::deletePost,
+                            onReportPost = { post ->
+                                preparedUrl = uriHandler.prepareOpenUrl()
+                                viewModel.reportPost(post)
+                            },
+                            onBlockAuthor = { author ->
+                                uiState.selfOdinId?.let { uriHandler.openUrl(it.buildBlockUrl(author)) }
+                            },
+                            selfOdinId = uiState.selfOdinId,
+                            channels = channels,
+                            channelNameFor = viewModel::channelNameFor,
+                            isPublicChannel = viewModel::isPublicChannel,
+                            sharedTransitionScope = sharedScope,
+                            animatedVisibilityScope = visibilityScope,
+                            displayNames = displayNames,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
             }
