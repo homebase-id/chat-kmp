@@ -1251,8 +1251,8 @@ val appModule = module {
     single { FilesyncShareUpkeep(get(), get<AuthConnectionCoordinator>().isOnline, get(), get()) }
     single { FilesyncSharingSetup(get(), get(), filesync(), get()) }
     single { FilesyncMemberWrites(get<FilesyncSharing>(), get(), get()) }
-    // The server answers a send's status only to the app that sent it.
-    single { FilesyncPeerSends(get(), get<FilesyncSharing>(), filesync().peer) }
+    // Member writes go over peer on this app's token, as a mini app can't yet: their status is asked on it too.
+    single { FilesyncPeerSends(get(), get<FilesyncSharing>(), get()) }
     single { FilesyncUploadQueue(get(), get(), get(), get(), get<FilesyncSharing>()::inherit, get(), get()) }
     single { filesync().let { FilesyncEditor(get(), it.uploads, it.fileHttp, get()) } }
     single { WebDropService(get(), get(), get(), get<AppClients>().of(WEBDROP_APP.slug).session) }
