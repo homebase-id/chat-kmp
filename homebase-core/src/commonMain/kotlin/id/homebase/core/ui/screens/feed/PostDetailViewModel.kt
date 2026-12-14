@@ -187,7 +187,9 @@ class PostDetailViewModel(
             // Reads that failed on Feed's missing sign-in; a read that worked, or a local flip, stays.
             setUp.signedIn.drop(1).filter { it }.collect {
                 if (_authorRead.value.failure != null) retryLoad()
-                if (_ownReactions.value == null) _post.first()?.let { readOwnReactions(it) }
+                val post = _post.first() ?: return@collect
+                if (_ownReactions.value == null) readOwnReactions(post)
+                if (_liveReactionSummary.value == null && _selfOdinId.value?.let(post::isAuthoredBy) == true) loadLiveReactions(post)
             }
         }
     }
@@ -207,16 +209,18 @@ class PostDetailViewModel(
     private suspend fun readOwnReactions(post: FeedPostItem) {
         // Nobody reacted ⇒ neither did we; never pay for a roster read on a bare post.
         if (post.reactionPreview?.reactions.isNullOrEmpty()) {
-            _ownReactions.value = emptyList()
+            _ownReactions.compareAndSet(null, emptyList())
             return
         }
-        _ownReactions.value = runCatching { reactionService.ownReactions(post) }
+        val own = runCatching { reactionService.ownReactions(post) }
             .onFailure {
                 Logger.w(throwable = it, tag = TAG) {
                     "ownReactions read failed for post=$postId: ${it.message}"
                 }
             }
             .getOrNull()
+        // A heart tapped during the read is newer than the server's roster, which lacks the queued send.
+        _ownReactions.compareAndSet(null, own)
     }
 
     fun retryLoad() {

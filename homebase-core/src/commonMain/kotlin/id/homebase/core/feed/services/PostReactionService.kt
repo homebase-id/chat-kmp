@@ -339,12 +339,15 @@ class PostOwnReactionResolver(private val reactions: PostReactionService) {
 
     private val inFlight = mutableSetOf<Uuid>()
 
+    private val localFlips = mutableMapOf<Uuid, Int>()
+
     suspend fun resolve(posts: List<FeedPostItem>, limit: Int) {
         val pending = posts.take(limit).filter(::needsResolve)
         if (pending.isEmpty()) return
         pending.forEach { inFlight += it.fileId }
         try {
             for (post in pending) {
+                val flipsBefore = localFlips[post.fileId]
                 val own = runCatching { reactions.ownReactions(post) }
                     .onFailure {
                         Logger.w(throwable = it, tag = TAG) {
@@ -352,6 +355,8 @@ class PostOwnReactionResolver(private val reactions: PostReactionService) {
                         }
                     }
                     .getOrNull() ?: continue
+                // A toggle made during the read is newer than the server's roster, which lacks the queued send.
+                if (localFlips[post.fileId] != flipsBefore) continue
                 resolvedFrom[post.fileId] = post.reactionPreview
                 _ownReactions.update { it + (post.fileId to own) }
             }
@@ -367,6 +372,7 @@ class PostOwnReactionResolver(private val reactions: PostReactionService) {
         val reacted = emoji !in current
         val next = if (reacted) current + emoji else current - emoji
         resolvedFrom[post.fileId] = post.reactionPreview
+        localFlips[post.fileId] = (localFlips[post.fileId] ?: 0) + 1
         _ownReactions.update { it + (post.fileId to next) }
         return reacted
     }
