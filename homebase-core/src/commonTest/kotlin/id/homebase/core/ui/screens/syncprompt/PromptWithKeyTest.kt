@@ -32,24 +32,22 @@ class PromptWithKeyTest {
     }
 
     @Test
-    fun anAppStillLackingItsKeyAfterASignInAgainFromTheListIsLeftToItsOwnScreen() {
-        val lacking = listOf(VAULT_MINI_APP to "new", PHOTOS_MINI_APP to "first")
-        assertEquals(listOf(VAULT_MINI_APP, PHOTOS_MINI_APP), stillToAsk(lacking, emptyMap()))
-        // Vault was asked under "old" and its new sign-in still lacks the key; Photos' asked sign-in hasn't changed yet.
-        assertEquals(listOf(PHOTOS_MINI_APP), stillToAsk(lacking, mapOf(VAULT_MINI_APP to "old", PHOTOS_MINI_APP to "first")))
-    }
-
-    @Test
-    fun whichDrivesAreOnHereIsReadOnlyFromSettledStatuses() {
+    fun anAppLacksItsKeyWhenADriveOfItsOnHereFailedForWantOfIt() {
         val chat = Uuid.random()
         val vault = Uuid.random()
-        val off = Uuid.random()
+        val photos = Uuid.random()
+        val apps = listOf(VAULT_MINI_APP to listOf(vault), PHOTOS_MINI_APP to listOf(photos))
         fun on(vararg drives: Pair<Uuid, DriveState>) = drives.associate { (id, state) -> id to DriveStatus(id, "drive", state) }
-        // A reconnect: emptied, then Chat's drives mounted unsynced before the app's.
-        assertEquals(null, settledOnHere(emptyMap(), listOf(vault, off)))
-        assertEquals(null, settledOnHere(on(chat to DriveState.Initialized), listOf(vault, off)))
-        assertEquals(null, settledOnHere(on(chat to DriveState.Completed(), vault to DriveState.Synchronizing()), listOf(vault, off)))
-        assertEquals(setOf(vault), settledOnHere(on(chat to DriveState.Completed(), vault to DriveState.Failed("locked")), listOf(vault, off)))
-        assertEquals(emptySet(), settledOnHere(on(chat to DriveState.Completed()), listOf(vault, off)))
+        val noKey = DriveState.Failed("locked", FailureKind.NoDriveKey)
+        assertEquals(listOf(VAULT_MINI_APP), appsLackingKey(on(chat to DriveState.Completed(), vault to noKey, photos to DriveState.Completed()), apps, emptyList()))
+        // Another failure, or a drive off here, asks nothing.
+        assertEquals(emptyList(), appsLackingKey(on(chat to DriveState.Completed(), vault to DriveState.Failed("x", FailureKind.Network)), apps, emptyList()))
+        assertEquals(emptyList(), appsLackingKey(on(chat to DriveState.Completed()), apps, listOf(VAULT_MINI_APP)))
+        // Its drive syncing again, or a reconnect still mounting Chat's drives first, keeps what it was.
+        assertEquals(listOf(VAULT_MINI_APP), appsLackingKey(on(chat to DriveState.Completed(), vault to DriveState.Synchronizing()), apps, listOf(VAULT_MINI_APP)))
+        assertEquals(listOf(VAULT_MINI_APP), appsLackingKey(emptyMap(), apps, listOf(VAULT_MINI_APP)))
+        assertEquals(listOf(VAULT_MINI_APP), appsLackingKey(on(chat to DriveState.Initialized), apps, listOf(VAULT_MINI_APP)))
+        // A slow drive elsewhere holds nothing back: the key's own failure shows at once.
+        assertEquals(listOf(PHOTOS_MINI_APP), appsLackingKey(on(chat to DriveState.Synchronizing(), vault to DriveState.Completed(), photos to noKey), apps, listOf(VAULT_MINI_APP)))
     }
 }
