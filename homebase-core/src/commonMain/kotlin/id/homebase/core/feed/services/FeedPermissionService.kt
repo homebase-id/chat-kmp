@@ -2,11 +2,20 @@ package id.homebase.core.feed.services
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.eventbus.BackendEvent
+import id.homebase.api.client.eventbus.BackendEvent.CircleNetworkEvent
+import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.youauth.SecurityContext
 import id.homebase.api.youauth.SecurityContextProvider
-import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -17,17 +26,46 @@ import kotlinx.coroutines.sync.withLock
 class FeedPermissionService(
     private val securityContextProvider: SecurityContextProvider,
     private val credentialsManager: CredentialsManager,
+    eventBus: EventBus,
+    scope: CoroutineScope,
 ) {
 
     companion object {
         private const val TAG = "FeedPermissionService"
     }
 
-    // Immutable map, always replaced — @Volatile makes the lock-free hit path safe; fetchLock only serialises
-    // misses so a screenful of posts can't stampede the endpoint. Keyed by identity: the context is identity-scoped.
-    @Volatile
-    private var contexts: Map<OdinId, SecurityContext> = emptyMap()
+    // generation is bumped by every forget, so a fetch begun before one doesn't cache what it made stale.
+    // stale holds contexts that may be out of date, read again on next use but kept for when that read fails.
+    private data class Cache(
+        val generation: Int = 0,
+        val contexts: Map<OdinId, SecurityContext> = emptyMap(),
+        val stale: Map<OdinId, SecurityContext> = emptyMap(),
+    )
+
+    private val cache = MutableStateFlow(Cache())
+    // Serialises misses so a screenful of posts can't stampede the endpoint.
     private val fetchLock = Mutex()
+
+    /** Emits each time cached grants are dropped; a verdict already shown should be asked for again. */
+    val forgotten: Flow<Int> = cache.map { it.generation }.distinctUntilChanged()
+
+    init {
+        // What we may do on someone's posts is what they grant us, which a connection or circle change can change.
+        scope.launch {
+            eventBus.events.collect { event ->
+                when (event) {
+                    is CircleNetworkEvent.ConnectionRequestAccepted -> forget(event.acceptedBy)
+                    is CircleNetworkEvent.ConnectionRequestFinalized -> forget(event.identity)
+                    is CircleNetworkEvent.IntroductionAccepted -> forget(event.recipient)
+                    is CircleNetworkEvent.ConnectionChanged -> runCatching { OdinId(event.identity) }.getOrNull()?.let(::forget)
+                    // Events missed while the socket was down aren't replayed.
+                    is BackendEvent.ConnectionOnline ->
+                        cache.update { Cache(it.generation + 1, stale = it.stale + it.contexts) }
+                    else -> Unit
+                }
+            }
+        }
+    }
 
     suspend fun canReact(post: FeedPostItem): CanReact = try {
         val self = credentialsManager.getActiveCredentials()?.domain
@@ -58,18 +96,29 @@ class FeedPermissionService(
     }
 
     fun reset() {
-        contexts = emptyMap()
+        cache.update { Cache(it.generation + 1) }
+    }
+
+    private fun forget(identity: OdinId) {
+        cache.update { Cache(it.generation + 1, it.contexts - identity, it.stale - identity) }
     }
 
     private suspend fun contextFor(identity: OdinId, self: OdinId): SecurityContext? {
-        contexts[identity]?.let { return it }
+        cache.value.contexts[identity]?.let { return it }
         // A failed fetch is deliberately not cached — it is transient, and caching it would pin
         // DenyReason.Unknown for the rest of the session.
         return fetchLock.withLock {
-            contexts[identity]
-                ?: (if (identity == self) securityContextProvider.getSecurityContext()
-                else securityContextProvider.getPeerSecurityContext(identity))
-                    ?.also { contexts = contexts + (identity to it) }
+            val before = cache.value
+            before.contexts[identity]?.let { return@withLock it }
+            (if (identity == self) securityContextProvider.getSecurityContext()
+            else securityContextProvider.getPeerSecurityContext(identity))
+                ?.also { fetched ->
+                    cache.update {
+                        if (it.generation != before.generation) it
+                        else Cache(it.generation, it.contexts + (identity to fetched), it.stale - identity)
+                    }
+                }
+                ?: cache.value.stale[identity]
         }
     }
 }

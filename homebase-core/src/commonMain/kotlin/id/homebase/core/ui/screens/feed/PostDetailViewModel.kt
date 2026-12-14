@@ -173,10 +173,12 @@ class PostDetailViewModel(
                 }
         }
         viewModelScope.launch {
-            _post.filterNotNull()
-                .distinctUntilChangedBy {
+            combine(
+                _post.filterNotNull().distinctUntilChangedBy {
                     listOf(it.driveId, it.channelId, it.authorOdinId, it.reactAccess)
-                }
+                },
+                permissionService.forgotten,
+            ) { post, _ -> post }
                 .collect { post -> _canReact.value = permissionService.canReact(post) }
         }
         viewModelScope.launch {
