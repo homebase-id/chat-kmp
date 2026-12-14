@@ -56,9 +56,8 @@ class DriveSyncPromptViewModel(
     private var generation = 0
     // Asks the turned-on apps again after a sign-in again, also when no answer changed.
     private val rechecks = MutableStateFlow(0)
-    // The apps lacking a key when Sign in again was pressed, and those whose sign-in again has since come: one still
-    // lacking it after that is its own screen's, until its drive syncs.
-    private var pressedFor: Set<MiniApp> = emptySet()
+    // Apps that lacked their key when a sign-in again came: one still lacking it is its own screen's, until its drive
+    // syncs or is turned off here.
     private val askedAgain = mutableSetOf<MiniApp>()
     // Every app lacking its key, asked or not: held while its drive syncs again.
     private var lacking: List<MiniApp> = emptyList()
@@ -68,8 +67,7 @@ class DriveSyncPromptViewModel(
         viewModelScope.launch {
             optIn.signedInAgain.collect {
                 generation++
-                askedAgain += pressedFor
-                pressedFor = emptySet()
+                askedAgain += lacking
                 checking.clear()
                 installed.update { known -> known.filterValues { it } }
                 rechecks.update { it + 1 }
@@ -101,7 +99,7 @@ class DriveSyncPromptViewModel(
                 // A reconnect empties the statuses for a moment: the apps to set up stay as they were.
                 val toSetUp = if (statuses.isEmpty()) _uiState.value.appsToSetUp.filter { it in signedOutNow } else turnedOn.filter { known[it] == true }
                 lacking = appsLackingKey(statuses, appAliases, lacking)
-                askedAgain.retainAll(lacking.toSet())
+                askedAgain -= appsWithKey(statuses, appAliases)
                 // Chat's sign-in again brings every app's sign-in with it, and so the key such an app lacks.
                 val keyApps = lacking.filter { it !in askedAgain }
                 _uiState.update {
@@ -129,8 +127,6 @@ class DriveSyncPromptViewModel(
 
     /** The new token, or the drive key it brings, reconnects and syncs every drive again; on Set up its apps install first. */
     fun signInAgain() = _uiState.value.let { state ->
-        // Chat's sign-in again brings every app's, whichever banner asked.
-        pressedFor = lacking.toSet()
         signIn.start(setUp = if (state.prompt == SyncPrompt.SetUp) state.appsToSetUp else emptyList())
     }
 
@@ -156,17 +152,26 @@ internal fun promptWithKey(
     return prompt to (own == null && prompt != null)
 }
 
+/** A reconnect is still mounting the drives: emptied, then Chat's own first, each starting Initialized. */
+private fun mounting(statuses: Map<Uuid, DriveStatus>): Boolean =
+    statuses.isEmpty() || statuses.values.any { !it.isRemote && !it.ownedByApp && it.state is DriveState.Initialized }
+
 /**
  * The apps with a drive on here that failed for want of its key. While one of an app's drives syncs again, or a
- * reconnect is still mounting the drives (each starts Initialized, Chat's first), it stays as in [previous].
+ * reconnect is still mounting, it stays as in [previous].
  */
 internal fun appsLackingKey(statuses: Map<Uuid, DriveStatus>, apps: List<Pair<MiniApp, List<Uuid>>>, previous: List<MiniApp>): List<MiniApp> =
     apps.filter { (app, aliases) ->
         val mine = aliases.mapNotNull { statuses[it]?.state }
         when {
             mine.any { (it as? DriveState.Failed)?.reason == FailureKind.NoDriveKey } -> true
-            mine.isEmpty() && (statuses.isEmpty() || statuses.values.any { it.state is DriveState.Initialized }) -> app in previous
+            mine.isEmpty() && mounting(statuses) -> app in previous
             mine.any { it is DriveState.Initialized || it is DriveState.Synchronizing } -> app in previous
             else -> false
         }
     }.map { (app, _) -> app }
+
+/** The apps whose drives here all synced, so the key came, or that have none on here once mounted. */
+internal fun appsWithKey(statuses: Map<Uuid, DriveStatus>, apps: List<Pair<MiniApp, List<Uuid>>>): Set<MiniApp> =
+    if (mounting(statuses)) emptySet()
+    else apps.filter { (_, aliases) -> aliases.mapNotNull { statuses[it]?.state }.all { it is DriveState.Completed } }.mapTo(HashSet()) { (app, _) -> app }

@@ -50,4 +50,23 @@ class PromptWithKeyTest {
         // A slow drive elsewhere holds nothing back: the key's own failure shows at once.
         assertEquals(listOf(PHOTOS_MINI_APP), appsLackingKey(on(chat to DriveState.Synchronizing(), vault to DriveState.Completed(), photos to noKey), apps, listOf(VAULT_MINI_APP)))
     }
+
+    @Test
+    fun anAppSignedOutHereHoldsNothingBackAndOnlyASyncOrTurningOffEndsTheAsking() {
+        val chat = Uuid.random()
+        val vault = Uuid.random()
+        val photos = Uuid.random()
+        val apps = listOf(VAULT_MINI_APP to listOf(vault), PHOTOS_MINI_APP to listOf(photos))
+        fun on(vararg drives: Triple<Uuid, DriveState, Boolean>) =
+            drives.associate { (id, state, app) -> id to DriveStatus(id, "drive", state, ownedByApp = app) }
+        // Photos signed out never syncs past Initialized; Vault turned off isn't held on its account.
+        val vaultOff = on(Triple(chat, DriveState.Completed(), false), Triple(photos, DriveState.Initialized, true))
+        assertEquals(emptyList(), appsLackingKey(vaultOff, apps, listOf(VAULT_MINI_APP)))
+        assertEquals(setOf(VAULT_MINI_APP), appsWithKey(vaultOff, apps))
+        // Offline isn't the key coming; a sync is.
+        val offline = on(Triple(chat, DriveState.Completed(), false), Triple(vault, DriveState.Failed("x", FailureKind.Network), true))
+        assertEquals(setOf(PHOTOS_MINI_APP), appsWithKey(offline, apps))
+        assertEquals(setOf(VAULT_MINI_APP, PHOTOS_MINI_APP), appsWithKey(on(Triple(chat, DriveState.Completed(), false), Triple(vault, DriveState.Completed(), true)), apps))
+        assertEquals(emptySet(), appsWithKey(on(Triple(chat, DriveState.Initialized, false)), apps))
+    }
 }
