@@ -50,6 +50,7 @@ import id.homebase.core.ui.screens.contactbook.components.ReviewConnectionConten
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.core.widget.HomebaseIdField
+import id.homebase.core.widget.homebaseIdFieldValue
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
 import id.homebase.resources.connections_already_sent_text
@@ -235,9 +236,8 @@ private fun ComposeRequestSheetContent(
         HomebaseIdField(
             value = fieldValue,
             onValueChange = { incoming ->
-                val normalizedSpaces = incoming.text.cleanDomain().replace('.', ' ')
-                fieldValue = incoming.copy(text = normalizedSpaces)
-                val dotted = normalizedSpaces.cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false)
+                fieldValue = homebaseIdFieldValue(incoming)
+                val dotted = fieldValue.text.cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false)
                 if (dotted != recipient) onRecipientChange(dotted)
             },
             label = { Text(stringResource(MR.string.connections_recipient_label)) },

@@ -82,6 +82,7 @@ import id.homebase.core.ui.screens.contactbook.toDraft
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.core.widget.AdaptiveSheetScope
 import id.homebase.core.widget.HomebaseIdField
+import id.homebase.core.widget.homebaseIdFieldValue
 import id.homebase.resources.MR
 import id.homebase.resources.contactbook_edit_add_email
 import id.homebase.resources.contactbook_edit_add_phone
@@ -335,10 +336,9 @@ private fun AdaptiveSheetScope.ContactEditForm(
                 HomebaseIdField(
                     value = odinIdField,
                     onValueChange = { incoming ->
-                        val normalizedSpaces = incoming.text.cleanDomain().replace('.', ' ')
-                        odinIdField = incoming.copy(text = normalizedSpaces)
+                        odinIdField = homebaseIdFieldValue(incoming)
                         draft = draft.copy(
-                            odinId = normalizedSpaces.cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false),
+                            odinId = odinIdField.text.cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false),
                         )
                     },
                     label = { Text(stringResource(MR.string.contactbook_edit_odinid)) },

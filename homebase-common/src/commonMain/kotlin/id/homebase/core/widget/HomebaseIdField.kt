@@ -30,15 +30,15 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import id.homebase.api.util.cleanDomain
 
 // No theme token lands on 6dp (small is 8, extraSmall is 4) and the radius was picked by hand.
 val HomebaseFieldShape = RoundedCornerShape(6.dp)
 
 /**
- * Shared input for a Homebase id (domain). Stores the text with spaces internally — the visual
- * transformation renders them as dots — which lets mobile IMEs behave predictably (no auto-period
- * after double-space, etc.). Callers should feed [value] with the space-encoded form and normalize
- * via `cleanDomain()` on submit.
+ * Shared input for a Homebase id (domain). A space shows as a dot, so a typed space works as a
+ * dot and mobile IMEs behave predictably (no auto-period after double-space, etc.). Callers keep
+ * [value] through [homebaseIdFieldValue] and normalize via `cleanDomain()` on submit.
  */
 @Composable
 fun HomebaseIdField(
@@ -133,4 +133,14 @@ fun HomebaseIdField(
             onSearch = { onImeAction?.invoke() },
         ),
     )
+}
+
+/**
+ * What a [HomebaseIdField] keeps for [incoming]: the text as typed when it is already clean, else the cleaned
+ * text space-encoded. Rewriting a typed '.' to ' ' made the keyboard drop the next key typed quickly.
+ */
+fun homebaseIdFieldValue(incoming: TextFieldValue): TextFieldValue {
+    val cleaned = incoming.text.cleanDomain()
+    return if (cleaned == incoming.text.replace(' ', '.')) incoming
+    else incoming.copy(text = cleaned.replace('.', ' '))
 }

@@ -79,6 +79,7 @@ import id.homebase.core.ui.screens.contactbook.components.PhoneNumberField
 import id.homebase.core.ui.screens.contactbook.components.PendingRequestReview
 import id.homebase.core.ui.screens.contactbook.detail.ReviewSheetState
 import id.homebase.core.widget.HomebaseIdField
+import id.homebase.core.widget.homebaseIdFieldValue
 import id.homebase.resources.MR
 import id.homebase.resources.add_contact_already_connected
 import id.homebase.resources.add_contact_already_saved
@@ -317,9 +318,7 @@ private fun ByIdentitySection(
     onSendConnectionRequest: (OdinId) -> Unit,
 ) {
     val resolution = uiState.resolution
-    // Local TextFieldValue stores space-encoded text; HomebaseIdField's visual transformation
-    // renders those spaces as dots. The VM's canonical draft.odinId is the dotted form. This
-    // mirrors ConnectRequestBottomSheet's recipient field.
+    // Local TextFieldValue holds the field's text (see homebaseIdFieldValue); the VM gets the dotted form.
     var fieldValue by remember {
         mutableStateOf(
             TextFieldValue(
@@ -331,9 +330,8 @@ private fun ByIdentitySection(
     HomebaseIdField(
         value = fieldValue,
         onValueChange = { incoming ->
-            val normalizedSpaces = incoming.text.cleanDomain().replace('.', ' ')
-            fieldValue = incoming.copy(text = normalizedSpaces)
-            val dotted = normalizedSpaces.cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false)
+            fieldValue = homebaseIdFieldValue(incoming)
+            val dotted = fieldValue.text.cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false)
             if (dotted != uiState.draft.odinId) onAction(AddContactAction.OdinIdChanged(dotted))
         },
         label = { Text(stringResource(MR.string.add_contact_odinid_label)) },
