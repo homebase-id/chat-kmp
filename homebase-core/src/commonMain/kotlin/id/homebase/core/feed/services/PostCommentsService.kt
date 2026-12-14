@@ -1,5 +1,6 @@
 package id.homebase.core.feed.services
 
+import id.homebase.core.config.FEED_APP
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.CredentialsManager
@@ -552,6 +553,7 @@ class PostCommentsService(
                 originalRecipientCount = recipients.size,
                 requestFileSystemType = FileSystemType.Comment,
                 overPeer = overPeer,
+                app = if (overPeer) FEED_APP.slug else null,
             ),
             scope = scope,
         )
@@ -723,6 +725,7 @@ class PostCommentsService(
             globalTransitId = gtid,
             content = commentContent(body, mediaPayloadKey),
             fileSystemType = FileSystemType.Comment,
+            app = FEED_APP.slug,
         )
         val enqueued = outboxSync.replaceEnqueue(request)
         if (!enqueued.enqueued) error("Failed to enqueue comment update (outbox: $enqueued)")
@@ -772,6 +775,7 @@ class PostCommentsService(
             owner = comment.author,
             file = GlobalTransitIdFileIdentifier(globalTransitId = globalTransitId, targetDrive = comment.channel),
             fileSystemType = FileSystemType.Comment,
+            app = FEED_APP.slug,
         )
         val enqueued = outboxSync.replaceEnqueue(request)
         if (!enqueued.enqueued) error("Failed to enqueue comment delete (outbox: $enqueued)")

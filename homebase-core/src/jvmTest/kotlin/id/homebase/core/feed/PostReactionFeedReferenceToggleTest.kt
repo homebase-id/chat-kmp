@@ -98,6 +98,7 @@ class PostReactionFeedReferenceToggleTest {
             PeerReactionTarget(OdinId("frodo.example.com"), FeedProtocol.PublicChannelDriveAlias, post.globalTransitId!!),
             request.peer,
         )
+        assertEquals("feed", request.app, "sent on Feed's own sign-in")
         assertEquals(emptyList(), request.recipients)
         assertEquals(post.fileId, request.fileId)
         assertEquals(listOf(OdinSystemSerializer.serialize(ReactionContent("❤️"))), request.add)
@@ -285,6 +286,7 @@ class PostReactionFeedReferenceToggleTest {
 
         val request = drainAllRows().single().decodeSetReactions()
         assertNull(request.peer)
+        assertNull(request.app, "our own drive picks its app itself")
         assertEquals(comment.driveId, request.driveId)
         assertEquals(comment.fileId, request.fileId)
         assertEquals(FileSystemType.Comment, request.fileSystemType)

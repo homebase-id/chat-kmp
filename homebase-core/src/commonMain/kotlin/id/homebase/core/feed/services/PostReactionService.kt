@@ -1,5 +1,6 @@
 package id.homebase.core.feed.services
 
+import id.homebase.core.config.FEED_APP
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileSystemType
@@ -71,7 +72,9 @@ class PostReactionService(
         fileId: Uuid,
         peer: PeerReactionTarget? = null,
         fileSystemType: FileSystemType? = null,
-    ) = SetReactionsOutboxRequest(driveId, fileId, emptyList(), emptyList(), emptyList(), peer, fileSystemType)
+    ) = SetReactionsOutboxRequest(
+        driveId, fileId, emptyList(), emptyList(), emptyList(), peer, fileSystemType, app = peer?.let { FEED_APP.slug },
+    )
 
     private suspend fun setReaction(target: SetReactionsOutboxRequest, emoji: String, reacted: Boolean): ToggleReactionResult {
         require(isValidEmoji(emoji)) { "not a reaction emoji" }

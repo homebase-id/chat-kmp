@@ -13,6 +13,8 @@ import id.homebase.api.client.drives.upload.UpdateManifest
 import id.homebase.api.client.drives.upload.UpdateLocale
 import id.homebase.api.client.drives.upload.FileUpdateInstructionSet
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
+import id.homebase.api.client.drives.upload.UpdateFileOverPeerRequest
+import id.homebase.api.client.drives.GlobalTransitIdFileIdentifier
 import id.homebase.api.crypto.EncryptedKeyHeader
 import id.homebase.api.client.drives.ServerMetadata
 import id.homebase.api.client.drives.ServerFile
@@ -164,6 +166,17 @@ class AppOutboxRowTest {
         ),
     )
 
+    // An edit and a delete of our file on another identity: its drive is theirs.
+    private fun peerEditRow(app: String?) = opRow(
+        DriveOutboxUploader.UpdateFileOverPeer,
+        UpdateFileOverPeerRequest(locationDrive.alias, Uuid.random(), sam, locationDrive.alias, Uuid.random(), "{}", app = app),
+    )
+
+    private fun peerDeleteRow(app: String?) = opRow(
+        DriveOutboxUploader.DeleteFileOverPeer,
+        DeleteFileOverPeerRequest(locationDrive.alias, Uuid.random(), sam, GlobalTransitIdFileIdentifier(Uuid.random(), locationDrive), app = app),
+    )
+
     @Test
     fun anAppsRowGoesWithItsOwnTokenAndAnyOtherWithThisAppsOwn() = runTest {
         signIn()
@@ -259,6 +272,8 @@ class AppOutboxRowTest {
             opRow(DriveOutboxUploader.TagUntouchedFile, TagUntouchedFileOutboxRequest(drive, file, listOf(Uuid.random()))),
             row(app = "location", drive = drive, overPeerTo = sam),
             peerReactionRow(app = "location"),
+            peerEditRow(app = "location"),
+            peerDeleteRow(app = "location"),
         )
     }
 
@@ -287,7 +302,7 @@ class AppOutboxRowTest {
     fun aSendToAnotherIdentityNamingNoAppGoesOnThisAppsTokenThoughOurDriveByThatAliasIsAnApps() = runTest {
         signIn()
 
-        for (unnamed in listOf(row(app = null, drive = locationDrive.alias, overPeerTo = sam), peerReactionRow(app = null))) {
+        for (unnamed in listOf(row(app = null, drive = locationDrive.alias, overPeerTo = sam), peerReactionRow(app = null), peerEditRow(app = null), peerDeleteRow(app = null))) {
             tokensSent.clear()
             runCatching { uploader.upload(unnamed, EventBus()) }
             assertEquals(listOf<String?>("chat-token"), tokensSent.distinct(), "type ${unnamed.uploadType}")

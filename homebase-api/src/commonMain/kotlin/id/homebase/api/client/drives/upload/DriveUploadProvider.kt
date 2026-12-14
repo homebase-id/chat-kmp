@@ -135,6 +135,8 @@ data class UpdateFileOverPeerRequest(
     val globalTransitId: Uuid,
     val content: String,
     val fileSystemType: FileSystemType? = null,
+    /** As [UploadFileRequest.app]. */
+    val app: String? = null,
 )
 
 /**
