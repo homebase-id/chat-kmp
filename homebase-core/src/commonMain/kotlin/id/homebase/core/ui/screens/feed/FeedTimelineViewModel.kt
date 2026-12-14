@@ -33,6 +33,7 @@ import id.homebase.resources.feed_open_link_failed
 import id.homebase.resources.feed_post_delete_failed
 import id.homebase.resources.feed_reaction_failed
 import id.homebase.resources.feed_timeline_refresh_failed
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -135,6 +136,10 @@ class FeedTimelineViewModel(
                 // Off the collector: a roster read must not hold up the next timeline emission.
                 launch { ownReactionResolver.resolve(posts, reactionWindow) }
             }
+        }
+        // Own-reaction reads that failed on Feed's missing sign-in aren't pinned, so they run again.
+        viewModelScope.launch {
+            setUp.signedIn.drop(1).filter { it }.collect { ownReactionResolver.resolve(rawPosts, reactionWindow) }
         }
         viewModelScope.launch {
             ownReactionResolver.ownReactions.collect {
