@@ -4,6 +4,9 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileState
+import id.homebase.api.client.eventbus.BackendEvent
+import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.client.websockets.ConnectionChangeType
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.ServerMetadata
@@ -34,6 +37,9 @@ import io.ktor.http.HttpHeaders
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 class FeedPermissionServiceTest {
@@ -101,15 +107,18 @@ class FeedPermissionServiceTest {
         ).toFeedPostItem()!!
     }
 
-    private class Fixture(private val engine: MockEngine, credentials: CredentialsManager) {
+    private class Fixture(private val engine: MockEngine, credentials: CredentialsManager, scope: CoroutineScope) {
+        val eventBus = EventBus()
         val service = FeedPermissionService(
             securityContextProvider = SecurityContextProvider(HttpClient(engine), credentials),
             credentialsManager = credentials,
+            eventBus = eventBus,
+            scope = scope,
         )
         val requestCount: Int get() = engine.requestHistory.size
     }
 
-    private suspend fun fixture(engine: MockEngine, signedIn: Boolean = true): Fixture {
+    private suspend fun TestScope.fixture(engine: MockEngine, signedIn: Boolean = true): Fixture {
         val credentials = CredentialsManager()
         if (signedIn) {
             credentials.setActiveCredentials(
@@ -120,7 +129,7 @@ class FeedPermissionServiceTest {
                 )
             )
         }
-        return Fixture(engine, credentials)
+        return Fixture(engine, credentials, backgroundScope).also { runCurrent() }
     }
 
     private fun okEngine(permission: String = "readwrite") = MockEngine {
@@ -215,6 +224,38 @@ class FeedPermissionServiceTest {
         assertEquals(CanReact.Denied(DenyReason.Unknown), f.service.canReact(post(author = peer)))
         f.service.canReact(post(author = peer))
         assertEquals(2, f.requestCount)
+    }
+
+    @Test
+    fun aConnectionChange_dropsThatIdentitysContextOnly() = runTest {
+        val f = fixture(peerEngine("react,comment"))
+        f.service.canReact(post(author = peer))
+        f.service.canReact(post(author = null))
+        val before = f.requestCount
+
+        f.eventBus.emit(BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted(acceptedBy = peer))
+        runCurrent()
+        f.service.canReact(post(author = peer))
+        f.service.canReact(post(author = null))
+
+        assertEquals(before + 1, f.requestCount, "only the peer whose connection changed is read again")
+    }
+
+    @Test
+    fun everyConnectionEvent_dropsThatIdentitysContext() = runTest {
+        val f = fixture(peerEngine("react,comment"))
+        val events = listOf(
+            BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized(peer),
+            BackendEvent.CircleNetworkEvent.IntroductionAccepted(introducerOdinId = OdinId("someone.example.com"), recipient = peer),
+            BackendEvent.CircleNetworkEvent.ConnectionChanged(peer.domainName, ConnectionChangeType.CircleGranted, circleId = null),
+        )
+        f.service.canReact(post(author = peer))
+        for (event in events) {
+            f.eventBus.emit(event)
+            runCurrent()
+            f.service.canReact(post(author = peer))
+        }
+        assertEquals(1 + events.size, f.requestCount)
     }
 
     @Test

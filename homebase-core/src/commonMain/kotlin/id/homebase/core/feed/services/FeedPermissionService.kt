@@ -2,11 +2,15 @@ package id.homebase.core.feed.services
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.eventbus.BackendEvent.CircleNetworkEvent
+import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.youauth.SecurityContext
 import id.homebase.api.youauth.SecurityContextProvider
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -17,6 +21,8 @@ import kotlinx.coroutines.sync.withLock
 class FeedPermissionService(
     private val securityContextProvider: SecurityContextProvider,
     private val credentialsManager: CredentialsManager,
+    eventBus: EventBus,
+    scope: CoroutineScope,
 ) {
 
     companion object {
@@ -28,6 +34,24 @@ class FeedPermissionService(
     @Volatile
     private var contexts: Map<OdinId, SecurityContext> = emptyMap()
     private val fetchLock = Mutex()
+    // Bumped by each forget, so a fetch that began before it doesn't cache what the change made stale.
+    @Volatile
+    private var forgets = 0
+
+    init {
+        // What we may do on someone's posts is what they grant us, which a connection or circle change can change.
+        scope.launch {
+            eventBus.events.collect { event ->
+                when (event) {
+                    is CircleNetworkEvent.ConnectionRequestAccepted -> forget(event.acceptedBy)
+                    is CircleNetworkEvent.ConnectionRequestFinalized -> forget(event.identity)
+                    is CircleNetworkEvent.IntroductionAccepted -> forget(event.recipient)
+                    is CircleNetworkEvent.ConnectionChanged -> runCatching { OdinId(event.identity) }.getOrNull()?.let(::forget)
+                    else -> Unit
+                }
+            }
+        }
+    }
 
     suspend fun canReact(post: FeedPostItem): CanReact = try {
         val self = credentialsManager.getActiveCredentials()?.domain
@@ -58,7 +82,13 @@ class FeedPermissionService(
     }
 
     fun reset() {
+        forgets++
         contexts = emptyMap()
+    }
+
+    private fun forget(identity: OdinId) {
+        forgets++
+        contexts = contexts - identity
     }
 
     private suspend fun contextFor(identity: OdinId, self: OdinId): SecurityContext? {
@@ -66,10 +96,11 @@ class FeedPermissionService(
         // A failed fetch is deliberately not cached — it is transient, and caching it would pin
         // DenyReason.Unknown for the rest of the session.
         return fetchLock.withLock {
-            contexts[identity]
-                ?: (if (identity == self) securityContextProvider.getSecurityContext()
-                else securityContextProvider.getPeerSecurityContext(identity))
-                    ?.also { contexts = contexts + (identity to it) }
+            contexts[identity]?.let { return@withLock it }
+            val before = forgets
+            (if (identity == self) securityContextProvider.getSecurityContext()
+            else securityContextProvider.getPeerSecurityContext(identity))
+                ?.also { if (forgets == before) contexts = contexts + (identity to it) }
         }
     }
 }
