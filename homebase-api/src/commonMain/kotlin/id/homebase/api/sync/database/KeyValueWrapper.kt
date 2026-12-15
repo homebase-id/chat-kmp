@@ -38,7 +38,7 @@ class KeyValueWrapper(
      * non-bootstrap path; prefer the suspend [selectByKey] variants which route
      * through `readValue` and show up in `SlowDbRead`. Audited callers:
      *  - `VaultPreferences.readBoolean` (icon-visible, biometrics — 2 reads/cold-start)
-     *  - `MomentsPreferences.readBoolean / readViewMode` (3 reads/cold-start)
+     *  - `MomentsPreferences.readViewMode / readFeedPaneWidthDp` (2 reads/cold-start)
      *  - `DiceRollPreferences.readInt / readMode` (3 reads/cold-start)
      *  - `CursorStorage.loadCursor` (called from `DriveSync.init`, `MainIndexMeta`)
      *

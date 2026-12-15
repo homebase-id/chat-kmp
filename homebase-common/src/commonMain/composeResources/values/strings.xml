@@ -404,22 +404,8 @@
 
     <!-- Moments add-on -->
     <string name="moments_label">Moments</string>
-    <string name="moments_home_subtitle">Photos, clips and notes worth keeping</string>
-    <string name="moments_onboarding_title">Moments worth remembering</string>
-    <string name="moments_onboarding_body_1">Moments is your private space for the photos, clips and notes you want to keep close.</string>
-    <string name="moments_onboarding_body_2">Set it up to mount the Moments drive on this device and start saving memories.</string>
-    <string name="moments_onboarding_setup">Set it up</string>
-    <string name="moments_onboarding_dismiss">Not now</string>
     <string name="moments_welcome">Moments worth remembering</string>
-    <string name="moments_empty_body">Photos, videos and notes you post appear here.</string>
-    <string name="moments_empty_action">Add a moment</string>
-    <string name="moments_settings_section">Moments</string>
-    <string name="moments_settings_open">Open Moments</string>
-    <string name="moments_settings_show_icon">Show Moments in the navigation bar</string>
-    <string name="moments_create_action">Create a new moment</string>
     <string name="moments_post_open">Open moment</string>
-    <string name="moments_push_new_post">A moment has been shared with you...</string>
-    <string name="moments_push_new_comment">Commented on a moment you're in</string>
     <string name="moments_view_menu">Change view</string>
     <string name="moments_view_timeline">Timeline</string>
     <string name="moments_view_album">Album</string>
@@ -439,9 +425,6 @@
     <string name="moments_detail_metadata_device">Device</string>
     <string name="moments_detail_comments_section">Comments</string>
     <string name="moments_detail_no_comments">No comments yet</string>
-    <string name="moments_detail_first_comment">Be the first to say something</string>
-    <string name="moments_detail_add_comment_hint">Add a comment</string>
-    <string name="moments_detail_send_comment">Send comment</string>
     <string name="moments_detail_comment_you">You</string>
     <string name="moments_detail_comment_edit">Edit</string>
     <string name="moments_detail_comment_save">Save</string>
@@ -451,24 +434,14 @@
     <string name="moments_detail_menu_save_current">Save current</string>
     <string name="moments_detail_menu_share">Share</string>
     <string name="moments_detail_menu_info">Info</string>
-    <string name="moments_detail_menu_add_people">Add people</string>
-    <string name="moments_add_people_title">Add people</string>
-    <string name="moments_add_people_confirm">Add</string>
-    <string name="moments_add_people_already_shared">Already shared</string>
     <string name="moments_add_people_added">Shared with %1$d more</string>
     <string name="moments_add_people_failed">Couldn't add people. Please try again.</string>
     <string name="moments_add_people_still_posting">Moment is still being posted — try again in a moment.</string>
     <string name="moments_detail_delete_dialog_title">Delete this moment?</string>
     <string name="moments_detail_comment_delete">Delete</string>
     <string name="moments_detail_delete_comment_dialog_title">Delete this comment?</string>
-    <string name="moments_detail_shared_with">Shared with</string>
-    <string name="moments_detail_shared_with_conversation_fallback">Conversation</string>
     <string name="moments_detail_shared_with_more">+%1$d</string>
     <string name="moments_resize_panes">Resize the feed and moment panes</string>
-    <string name="moments_detail_shared_with_show">Show recipients</string>
-    <string name="moments_detail_shared_with_hide">Hide recipients</string>
-    <string name="moments_detail_shared_with_private">Private</string>
-    <string name="moments_detail_shared_with_just_you">Just you</string>
     <string name="moments_chat_shared_by">Shared by %1$s</string>
     <string name="moments_chat_shared_by_you">Shared by you</string>
     <string name="moments_chat_sent_by">Sent by %1$s</string>
@@ -478,9 +451,7 @@
     <string name="moments_detail_reactions_see_who">See who reacted</string>
     <string name="moments_detail_reactions_sheet_empty">No reactions yet</string>
     <string name="moments_detail_reactions_filter_all">All %1$d</string>
-    <string name="moments_feed_indicator_private">Private moment</string>
     <string name="moments_create_title">Send to</string>
-    <string name="moments_create_search_hint">Search contacts and groups</string>
     <string name="moments_create_section_recent">Recent</string>
     <string name="moments_create_section_quick">Quick options</string>
     <string name="moments_create_section_groups">Groups</string>
@@ -489,36 +460,8 @@
     <string name="moments_create_one_off">One-off</string>
     <string name="moments_create_continue">Next</string>
     <string name="moments_create_chat_group_label">Chat group</string>
-    <string name="moments_create_selected_count">%1$d selected</string>
-    <string name="moments_compose_title">New moment</string>
     <string name="moments_compose_add_media">Add photo or video</string>
-    <string name="moments_compose_empty_hero">Tap to add a photo or video</string>
     <string name="moments_compose_remove_media">Remove</string>
-    <string name="moments_compose_description_hint">Add a description</string>
-    <string name="moments_compose_comments_enabled">Allow reactions and comments</string>
-    <string name="moments_compose_continue">Next</string>
-    <string name="moments_chip_add_location">Add location</string>
-    <string name="moments_chip_location_included">Location</string>
-    <string name="cd_moment_photo_info_chip">Photo info</string>
-    <string name="cd_moment_toggle_include_location">Toggle including this photo's location</string>
-    <string name="moments_chip_pick_date">Pick a date</string>
-    <string name="moments_chip_use_photo_date">Use photo date</string>
-    <string name="cd_moment_date_chip">Moment date</string>
-    <string name="moments_audience_title">Send to</string>
-    <string name="moments_audience_to_myself_only">To myself only</string>
-    <string name="moments_audience_section_recent">Recent</string>
-    <string name="moments_audience_section_groups">Groups</string>
-    <string name="moments_audience_section_circles">Circles</string>
-    <string name="moments_audience_view_circle_members">View circle members</string>
-    <string name="moments_audience_section_contacts">Contacts</string>
-    <string name="moments_audience_post">Post</string>
-    <string name="moments_audience_save_privately">Save privately</string>
-    <string name="moments_audience_create_group">Create new group</string>
-    <string name="moments_audience_post_failed">Couldn't post moment. Please try again.</string>
-    <string name="moments_create_group_title">New group</string>
-    <string name="moments_create_group_name_hint">Group name</string>
-    <string name="moments_create_group_section_members">Members</string>
-    <string name="moments_create_group_create">Create</string>
 
     <!-- System messages -->
     <string name="system_conversation_title_updated">%1$s updated the conversation title</string>
@@ -823,8 +766,6 @@
     <string name="share_picker_new_webdrop_subtitle">Share as a self-destructing link</string>
     <string name="share_picker_add_to_vault">Add to Vault</string>
     <string name="share_picker_add_to_vault_subtitle">Keep the files in a Vault section</string>
-    <string name="share_picker_new_moment">New Moment</string>
-    <string name="share_picker_new_moment_subtitle">Share to your Moments</string>
     <string name="share_picker_new_post">New post</string>
     <string name="share_picker_new_post_subtitle">Share to your Feed</string>
     <string name="chat_message_emoji_options">Emoji options</string>
@@ -1262,12 +1203,6 @@
     <string name="upload_percent">%1$d%</string>
     <string name="upload_finalizing">Finalizing\u2026</string>
     <string name="upload_done">Done</string>
-    <string name="upload_retrying">Retrying\u2026</string>
-    <string name="upload_failed">Upload failed</string>
-    <string name="upload_failed_sheet_title">Upload failed</string>
-    <string name="upload_failed_sheet_body">This moment couldn't be uploaded. Recipients didn't receive it.</string>
-    <string name="upload_failed_action_delete">Delete moment</string>
-    <string name="upload_failed_action_dismiss">Dismiss</string>
 
     <!-- Email setup — the add-on that turns email on for this identity and manages its
          keys. Not a mail reader: reading happens in Thunderbird-class clients. -->
@@ -1729,7 +1664,6 @@
     <string name="cd_gallery_thumbnail">Gallery thumbnail</string>
     <string name="cd_send_to">Send to %1$s</string>
     <string name="cd_upload_complete">Upload complete</string>
-    <string name="cd_upload_failed">Upload failed</string>
     <string name="cd_location_pin">Location</string>
     <string name="cd_link_preview_image">Link preview image</string>
     <string name="cd_link_preview_loading">Loading link preview</string>
@@ -1778,7 +1712,6 @@
     <string name="settings_notifications_status_allowed">Notifications are on</string>
     <string name="settings_notifications_status_denied">Notifications are off in system settings</string>
     <string name="settings_appearance_theme">Theme: %1$s</string>
-    <string name="settings_moments_desc">Photos, clips and notes</string>
     <string name="settings_vault_desc">Encrypted document storage</string>
     <string name="settings_feed_desc">Posts from the people you follow</string>
     <string name="settings_location_desc">Private location history</string>
@@ -1803,7 +1736,6 @@
     <!-- Bottom navigation -->
     <string name="nav_chats">Chat</string>
     <string name="nav_feed">Feed</string>
-    <string name="nav_moments">Moments</string>
     <string name="nav_calls">Calls</string>
     <string name="contactbook_tab_calls">Calls</string>
     <string name="calls_empty_find_contact">Find someone to call</string>

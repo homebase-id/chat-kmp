@@ -53,12 +53,9 @@ import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.forGridTile
 import id.homebase.core.moments.MomentsAlbumZoom
-import coil3.compose.AsyncImage
 import id.homebase.core.moments.services.MomentFeedItem
 import id.homebase.core.util.formatMomentDate
 import id.homebase.core.widget.connectedButtonShapes
-import kotlinx.collections.immutable.ImmutableMap
-import kotlinx.collections.immutable.persistentMapOf
 import kotlin.uuid.Uuid
 import id.homebase.resources.MR
 import id.homebase.resources.moments_album_extra_count
@@ -92,7 +89,6 @@ fun MomentsAlbumGrid(
     zoom: MomentsAlbumZoom,
     onZoomChange: (MomentsAlbumZoom) -> Unit,
     onOpenMoment: (momentId: String, payloadKey: String?) -> Unit,
-    pendingLocalPreviews: ImmutableMap<Uuid, Any> = persistentMapOf(),
     selectedMomentId: Uuid? = null,
     wide: Boolean = false,
     modifier: Modifier = Modifier,
@@ -147,7 +143,6 @@ fun MomentsAlbumGrid(
                     ) { moment ->
                         AlbumMomentCell(
                             moment = moment,
-                            pendingLocalPreviewModel = pendingLocalPreviews[moment.id],
                             isSelected = moment.id == selectedMomentId,
                             wide = wide,
                             onClick = { onOpenMoment(moment.id.toString(), null) },
@@ -221,7 +216,6 @@ private fun AlbumDateHeader(
 @Composable
 private fun AlbumMomentCell(
     moment: MomentFeedItem,
-    pendingLocalPreviewModel: Any?,
     isSelected: Boolean,
     wide: Boolean,
     onClick: () -> Unit,
@@ -250,18 +244,7 @@ private fun AlbumMomentCell(
             .clickable(onClick = onClick)
             .semantics { if (isSelected) selected = true },
     ) {
-        if (firstImagePayload == null && pendingLocalPreviewModel != null) {
-            // Placeholder window: row exists locally but thumbnails haven't
-            // been generated yet. Render the local preview model (photo file
-            // path, or a video's poster-frame JPEG bytes) so the album cell
-            // shows the picked media immediately.
-            AsyncImage(
-                model = pendingLocalPreviewModel,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        } else if (firstImagePayload != null) {
+        if (firstImagePayload != null) {
             // Coil + HomebaseImage handle the encrypted-thumbnail fetch. We
             // pass `previewThumbnail` so the embedded tiny thumb shows
             // immediately while the higher-res server thumb loads.

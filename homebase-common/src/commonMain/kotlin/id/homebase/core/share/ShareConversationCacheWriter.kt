@@ -39,7 +39,6 @@ class ShareConversationCacheWriter(
     fun updateCache(
         conversations: List<ShareableConversation>,
         userDomain: String,
-        momentsActivated: Boolean,
         activatedDestinations: List<ShareDestination>,
         ownerDisplayName: String? = null,
     ) {
@@ -48,7 +47,6 @@ class ShareConversationCacheWriter(
                 conversations = conversations.sortedByDescending { it.lastMessageTimestamp },
                 updatedAt = kotlin.time.Clock.System.now().toEpochMilliseconds(),
                 userDomain = userDomain,
-                momentsActivated = momentsActivated,
                 ownerDisplayName = ownerDisplayName,
                 activatedDestinations = activatedDestinations,
             )

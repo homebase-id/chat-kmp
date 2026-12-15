@@ -10,7 +10,6 @@ class PermissionRequesterTest {
         val requesters = listOf(
             getPermissionExtensionConfig(),
             getFeedPermissionExtensionConfig(),
-            getMomentsPermissionExtensionConfig(),
             getVaultPermissionExtensionConfig(),
             getEmailPermissionExtensionConfig(),
             getFilesyncPermissionExtensionConfig(isInstalled = { true }),

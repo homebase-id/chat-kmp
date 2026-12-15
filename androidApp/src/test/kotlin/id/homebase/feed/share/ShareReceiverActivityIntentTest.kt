@@ -91,15 +91,15 @@ class ShareReceiverActivityIntentTest {
 
     @Test
     fun `openShareToIntent targets MainActivity with the share-to link`() {
-        val intent = activity.openShareToIntent(ShareDestination.Moments)
+        val intent = activity.openShareToIntent(ShareDestination.Vault)
 
         assertEquals(
             MainActivity::class.java.name,
             intent.component?.className,
-            "The New-Moment hand-off intent must land in MainActivity.",
+            "The app hand-off intent must land in MainActivity.",
         )
         assertEquals(
-            "homebase-fchat://share-to/moments",
+            "homebase-fchat://share-to/vault",
             intent.data?.toString(),
             "IncomingLinks parses the host as the destination the ShareRouter claims the share for.",
         )

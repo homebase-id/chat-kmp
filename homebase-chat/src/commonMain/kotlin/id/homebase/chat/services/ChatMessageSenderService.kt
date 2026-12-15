@@ -37,7 +37,6 @@ import id.homebase.api.sync.database.enqueued
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.chat.ChatMessageSizer
-import id.homebase.chat.moments.MomentDescriptor
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.content.MessageContentParser
 import id.homebase.chat.services.convo.ConversationParticipantLookup
@@ -137,8 +136,6 @@ class ChatMessageSenderService(
         payloadBundle: PayloadBundle?,
         userDate: UnixTimeUtc? = null,
         dataType: Int = 0,
-        pushNotification: Boolean = true,
-        existingFileIsSuccess: Boolean = false,
     ): SendMessageResult {
         val messageData = MessageAppData(
             replyPreview = replyTo,
@@ -159,10 +156,8 @@ class ChatMessageSenderService(
             notificationText = "You have a new reply",
             previousMessageUniqueId = previousMessageUniqueId,
             payloadBundle = built.payloadBundle,
-            pushNotification = pushNotification,
             dataType = dataType,
             userDate = userDate,
-            existingFileIsSuccess = existingFileIsSuccess,
         )
     }
 
@@ -277,7 +272,6 @@ class ChatMessageSenderService(
         userDate: UnixTimeUtc? = null,
         recipientOverride: List<OdinId>? = null,
         keyHeader: KeyHeader = KeyHeader.newRandom16(),
-        existingFileIsSuccess: Boolean = false,
     ): SendMessageResult {
         Logger.d(tag = TAG) { "sendMessageInternal: starting message=$messageUniqueId conversation=$conversationId" }
 
@@ -382,7 +376,6 @@ class ChatMessageSenderService(
                 // View-once bytes must not land in the payload cache or carry any thumbnail.
                 seedCache = !isViewOnce,
                 omitThumbnails = isViewOnce,
-                existingFileIsSuccess = existingFileIsSuccess,
             ),
             scope = scope,
         )
@@ -948,40 +941,6 @@ class ChatMessageSenderService(
             }
         } finally {
             if (!originalTried) media?.deleteStored(fileOperationsProvider)
-        }
-    }
-
-    /** Shares [source]'s photos and videos as stored (UPLOADS.md section 3.3) as one moment in each of [targets] (message id to chat). */
-    suspend fun carryOverMoment(
-        source: HomebaseFile,
-        description: String,
-        targets: List<Pair<Uuid, Uuid>>,
-        userDate: UnixTimeUtc,
-    ) {
-        if (targets.isEmpty()) return
-        val media = storedPayloadBundle(source, payloadDownloadService, payloadReader, fileOperationsProvider) {
-            !it.isInternalDescriptor()
-        } ?: error("No payload of ${source.fileMetadata.appData.uniqueId} could be read")
-        val content = MessageContent.Moment(MomentDescriptor.shared(description, emptyMap()))
-        var originalTried = false
-        try {
-            sendToEach(media, targets, { originalTried = true }) { messageId, conversationId, own ->
-                sendMessageInternal(
-                    messageUniqueId = messageId,
-                    conversationId = conversationId,
-                    content = MessageContentParser.serialize(content),
-                    notificationText = content.notificationLabel,
-                    pushNotification = false,
-                    previousMessageUniqueId = null,
-                    payloadBundle = own,
-                    dataType = MessageContentParser.dataTypeFor(content),
-                    userDate = userDate,
-                    keyHeader = source.keyHeader.withNewIv(),
-                    existingFileIsSuccess = true,
-                )
-            }
-        } finally {
-            if (!originalTried) media.deleteStored(fileOperationsProvider)
         }
     }
 

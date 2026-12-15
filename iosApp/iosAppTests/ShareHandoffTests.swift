@@ -38,9 +38,9 @@ final class ShareHandoffTests: XCTestCase {
 
     func testANewShareDropsAnEarlierRefusedHandoff() {
         _ = open(url, succeeds: false)
-        let moment = URL(string: "homebase-share://moment")!
+        let vault = URL(string: "homebase-share://vault")!
 
-        XCTAssertEqual(open(moment, succeeds: true), true)
+        XCTAssertEqual(open(vault, succeeds: true), true)
 
         XCTAssertNil(ShareHandoff.takeDeferred(from: defaults))
     }

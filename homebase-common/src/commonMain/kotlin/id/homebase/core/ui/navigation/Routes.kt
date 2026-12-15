@@ -253,57 +253,22 @@ sealed class Route {
     @SerialName("feed_following")
     data object Following : Route() { @JvmField internal val Companion = this }
 
-    @Serializable
-    @SerialName("moments")
-    data object Moments : Route() { @JvmField internal val Companion = this }
-
-    @Serializable
-    @SerialName("moment-detail")
-    data class MomentDetail(
-        val momentId: String,
-        /**
-         * Optional payload-key to land the detail screen's carousel on a
-         * specific media item — e.g. when the user tapped one cell of a
-         * multi-image post in the feed. `null` (or unmatched) starts at
-         * page 0.
-         */
-        val initialPayloadKey: String? = null,
-        /**
-         * When true, the detail screen opens with its comments sheet already
-         * expanded — used by the timeline card's comment button so a tap
-         * lands the user straight in the comment thread. Only honoured on the
-         * initial page; vertically-swiped neighbours start with comments
-         * collapsed.
-         */
-        val openComments: Boolean = false,
-    ) : Route()
-
     /** One chat's moments in the Moments viewer, opened at the first of [momentIds] that is among them. */
     @Serializable
     @SerialName("chat-moments")
     data class ChatMoments(val conversationId: String, val momentIds: List<String> = emptyList()) : Route()
 
-    /** [MomentDetail] for [ChatMoments]: pages through the same chat's moments. */
+    /** One moment of [ChatMoments], paging through the same chat's moments. */
     @Serializable
     @SerialName("chat-moment-detail")
     data class ChatMomentDetail(
         val conversationId: String,
         val momentId: String,
+        /** The media item to open on; null or unmatched starts at the first. */
         val initialPayloadKey: String? = null,
+        /** Opens with the comments sheet up; only the first page honours it. */
         val openComments: Boolean = false,
     ) : Route()
-
-    @Serializable
-    @SerialName("moment-compose")
-    data object MomentCompose : Route() { @JvmField internal val Companion = this }
-
-    @Serializable
-    @SerialName("moment-audience")
-    data object MomentAudience : Route() { @JvmField internal val Companion = this }
-
-    @Serializable
-    @SerialName("create-moment-group")
-    data object CreateMomentGroup : Route() { @JvmField internal val Companion = this }
 
     @Serializable
     @SerialName("apps-settings")

@@ -2,30 +2,16 @@ package id.homebase.core.ui.screens.moments
 
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.FullScreenOverlay
-import id.homebase.chat.services.ChatDeliveryStatus
 import id.homebase.core.moments.services.MomentCommentItem
 import id.homebase.core.moments.services.MomentFeedItem
-import id.homebase.core.moments.services.MomentsRecipientId
 import id.homebase.core.moments.services.MomentRemoval
-import id.homebase.core.moments.services.MomentsSourceOffers
-import id.homebase.core.moments.services.MomentsRecipientsSnapshot
 import id.homebase.core.util.AlbumSaveResult
 import kotlin.uuid.Uuid
-import org.jetbrains.compose.resources.StringResource
 
 data class MomentDetailUiState(
     val moment: MomentFeedItem? = null,
-    val offers: MomentsSourceOffers = MomentsSourceOffers(),
     val removal: MomentRemoval? = null,
     val isLoading: Boolean = true,
-    /**
-     * Coil model for a just-posted moment whose payloads haven't landed yet
-     * (photo file path, or a video's poster-frame JPEG bytes). Lets the
-     * reels/detail media area show the picked media + a spinner during the
-     * "Preparing…" window instead of a black backdrop — mirrors the timeline
-     * card's placeholder behaviour. Null once real payloads arrive.
-     */
-    val pendingLocalPreviewModel: Any? = null,
     val fullScreenOverlay: FullScreenOverlay? = null,
     /**
      * Payload key the detail carousel should land on when first opened —
@@ -42,8 +28,6 @@ data class MomentDetailUiState(
      * until it lands.
      */
     val selfOdinId: OdinId? = null,
-    val commentDraft: String = "",
-    val isPostingComment: Boolean = false,
     /**
      * Comment currently being edited inline. Null when no edit is active.
      * Tap an own comment's "edit" affordance to enter edit mode; cancel or
@@ -122,47 +106,12 @@ data class MomentDetailUiState(
      */
     val deleteCommentDialogTarget: Uuid? = null,
 
-    /**
-     * Audience the moment was shared with — group titles and individual
-     * domains, resolved by the VM from the moment's `MomentSource`. Null when
-     * the moment has no recorded source (legacy posts, local-only) or when
-     * the lookup tables haven't loaded yet. Empty list inside the wrapper is
-     * not a valid state — the VM emits null in that case.
-     */
-    val sharedWith: SharedWithDisplay? = null,
-
-    /**
-     * Whether the "Shared with" row is expanded. Hoisted into the VM (vs. a
-     * local rememberSaveable) because the first expansion triggers an
-     * on-demand `getTransferHistory` fetch — keeping the toggle next to the
-     * loader lets the VM scope the network call to the open state and avoid
-     * doing it on cold load.
-     */
-    val sharedWithExpanded: Boolean = false,
-
-    /** True while a transfer-history fetch is in flight. */
-    val isTransferHistoryLoading: Boolean = false,
-
-    /**
-     * Per-recipient delivery state for the author's own moment. Empty for
-     * received moments (the server only returns history to the sender) and
-     * before the first expansion. Reuses chat's status/error-text mappings
-     * so the UI presentation matches the chat MessageInfo screen.
-     */
-    val recipientDeliveries: List<RecipientDeliveryUiModel> = emptyList(),
-
-    /**
-     * Flat list of individual recipients (OdinId + resolved display name)
-     * derived from the moment's recipients list, minus the active user.
-     * Drives the collapsed avatar stack and the expanded recipient list for
-     * received (non-authored) moments. For [SharedWithDisplay.Private] this
-     * is empty.
-     */
-    val recipientAvatars: List<RecipientBaseUiModel> = emptyList(),
+    /** Who made it a moment in the chat, and when; null while the moment hasn't loaded. */
+    val sharedWith: SharedWithDisplay.InChat? = null,
 
     /**
      * Whether the "who reacted" bottom sheet is open. Opening it triggers
-     * an on-demand fetch via `MomentActionService.getReactionsForMoment` so
+     * an on-demand fetch via `MomentsSource.getReactionsForMoment` so
      * the sheet only pays the round-trip when the user actually asks. The
      * chips above the sheet keep using `moment.reactionPreview`, which is
      * already live-updated by the feed.
@@ -179,32 +128,6 @@ data class MomentDetailUiState(
      * section visually and semantically.
      */
     val reactions: List<MomentReactionUiModel> = emptyList(),
-
-    /**
-     * Whether the "Add people" recipient picker sheet is open. Author-only
-     * (gated on [isMine]); lets the author widen an already-posted moment's
-     * audience without re-composing.
-     */
-    val showAddRecipientsSheet: Boolean = false,
-
-    /**
-     * Recipient candidates for the "Add people" sheet — the same MRU /
-     * groups / contacts snapshot the compose-time audience picker uses,
-     * mirrored from `MomentsRecipientLookupService`.
-     */
-    val addRecipientsSnapshot: MomentsRecipientsSnapshot = MomentsRecipientsSnapshot.empty(),
-
-    /** Search query inside the "Add people" sheet. */
-    val addRecipientsQuery: String = "",
-
-    /**
-     * Newly-picked recipients in the "Add people" sheet (the additions only —
-     * recipients already on the moment render as locked and aren't selectable).
-     */
-    val addRecipientsSelected: Set<MomentsRecipientId> = emptySet(),
-
-    /** True while the add-recipients update is being enqueued. */
-    val isAddingRecipients: Boolean = false,
 )
 
 /**
@@ -218,62 +141,9 @@ data class MomentReactionUiModel(
     val emoji: String,
 )
 
-/**
- * Lightweight recipient row data — OdinId for the avatar lookup, displayName
- * for the row label. Distinct from [RecipientDeliveryUiModel] (which also
- * carries delivery state) so the collapsed avatar stack and the !isMine
- * expanded list don't drag along loading/status fields they don't use.
- */
-data class RecipientBaseUiModel(
-    val odinId: OdinId,
-    val displayName: String,
-)
-
-/**
- * Per-recipient delivery row for the moment's expanded "Shared with" surface.
- * Shape mirrors `RecipientStatusUiModel` from MessageInfoUiState — same fields,
- * same chat mappings — but lives in the moments namespace so the two screens
- * can evolve independently.
- */
-data class RecipientDeliveryUiModel(
-    val odinId: String,
-    val displayName: String,
-    val deliveryStatus: ChatDeliveryStatus,
-    val errorDetailRes: StringResource? = null,
-)
-
-/**
- * Already-resolved audience presentation for the detail screen. Group titles
- * and individual domains are pre-resolved by the VM so the composable can
- * render synchronously — the only thing left to the screen is layout +
- * localisation of the row label and any +N suffix.
- *
- * [Private] is author-side: the user kept this moment with no recipients.
- *   Covers two indistinguishable cases — no recorded source (legacy posts),
- *   or an explicitly empty audience (saved-just-for-me post).
- * [JustYou] is receiver-side: an inbound 1:1 share where the active user is
- *   the only recipient. Distinct from Private so the receiver isn't told
- *   their own inbound post is "private" (it isn't — it was shared with them).
- * [Recipients.entries] is non-empty by construction — the VM emits null
- *   instead of an empty Recipients while a lookup is still loading.
- */
 sealed interface SharedWithDisplay {
-    data object Private : SharedWithDisplay
-    data object JustYou : SharedWithDisplay
-    data class Recipients(val entries: List<SharedWithEntry>) : SharedWithDisplay
     /** A chat's moment: who made it one (null: me), and for a mark who sent the photos (null: me). */
     data class InChat(val sharedBy: String?, val sentBy: String?, val isMarked: Boolean, val sharedAtMs: Long) : SharedWithDisplay
-}
-
-sealed interface SharedWithEntry {
-    data class Group(val name: String, val memberCount: Int) : SharedWithEntry
-    data class Individual(val name: String) : SharedWithEntry
-    /**
-     * Conversation-sourced moment. `name` is null when the conversation list
-     * hasn't loaded yet (cold start) so the composable can fall back to a
-     * generic localised label rather than showing a blank row.
-     */
-    data class Conversation(val name: String?) : SharedWithEntry
 }
 
 sealed interface MomentDetailUiAction {
@@ -287,9 +157,6 @@ sealed interface MomentDetailUiAction {
 
     /** Dismiss whichever full-screen viewer is showing. */
     data object CloseFullScreenOverlay : MomentDetailUiAction
-
-    data class CommentDraftChanged(val text: String) : MomentDetailUiAction
-    data object PostComment : MomentDetailUiAction
 
     data class StartEditComment(val commentId: Uuid) : MomentDetailUiAction
     data class EditCommentDraftChanged(val text: String) : MomentDetailUiAction
@@ -338,13 +205,6 @@ sealed interface MomentDetailUiAction {
     ) : MomentDetailUiAction
 
     /**
-     * Open / close the recipient list under the "Shared with" row. The first
-     * expand on an authored moment triggers a transfer-history fetch so the
-     * delivery rows can populate; subsequent toggles just flip visibility.
-     */
-    data class ToggleSharedWithExpansion(val expanded: Boolean) : MomentDetailUiAction
-
-    /**
      * Share-button tap in the full-screen image viewer. Decrypts the payload,
      * writes a cleartext copy into the share_outbound sweep dir, and emits
      * [MomentDetailUiEvent.ShareFileReady] for the screen to hand to the
@@ -365,33 +225,11 @@ sealed interface MomentDetailUiAction {
     /** Dismiss the "who reacted" bottom sheet. */
     data object DismissReactionsSheet : MomentDetailUiAction
 
-    /**
-     * Overflow-menu "Add people" tapped — open the recipient picker sheet to
-     * widen the moment's audience. Author-only; the VM re-checks [isMine].
-     */
-    data object RequestAddRecipients : MomentDetailUiAction
-
-    /** Dismiss the "Add people" sheet without sending. */
-    data object DismissAddRecipientsSheet : MomentDetailUiAction
-
-    /** Search query changed inside the "Add people" sheet. */
-    data class AddRecipientsQueryChanged(val text: String) : MomentDetailUiAction
-
-    /** Toggle a candidate recipient's selection in the "Add people" sheet. */
-    data class ToggleAddRecipient(val id: MomentsRecipientId) : MomentDetailUiAction
-
-    /**
-     * Confirm the additions — re-distributes the existing media to the newly
-     * picked recipients via `MomentsPostSenderService.addRecipientsToMoment`.
-     */
-    data object ConfirmAddRecipients : MomentDetailUiAction
-
     /** Back to the chat, at the moment's message or status line. */
     data object ShowInChat : MomentDetailUiAction
 }
 
 sealed interface MomentDetailUiEvent {
-    data class CommentPostFailed(val message: String?) : MomentDetailUiEvent
     data class CommentEditFailed(val message: String?) : MomentDetailUiEvent
     data class DescriptionEditFailed(val message: String?) : MomentDetailUiEvent
     data class ReactionFailed(val message: String?) : MomentDetailUiEvent
@@ -419,8 +257,4 @@ sealed interface MomentDetailUiEvent {
 
     /** Already saved, at [location] (a folder name or a path). */
     data class MediaSaved(val location: String) : MomentDetailUiEvent
-
-    /** Audience successfully widened by [count] new recipients. */
-    data class RecipientsAdded(val count: Int) : MomentDetailUiEvent
-    data class AddRecipientsFailed(val message: String?) : MomentDetailUiEvent
 }

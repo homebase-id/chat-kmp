@@ -26,7 +26,6 @@ class KoinGraphTest {
                 definition<io.ktor.client.HttpClient>(io.ktor.client.engine.HttpClientEngine::class),
                 definition<id.homebase.api.client.contacts.AvatarResolver>(kotlinx.coroutines.flow.StateFlow::class),
                 definition<id.homebase.api.client.websockets.StunUrlStore>(kotlinx.coroutines.flow.Flow::class),
-                definition<id.homebase.core.moments.services.MomentsUserStateStore>(kotlin.Function3::class, kotlin.Function2::class),
                 definition<id.homebase.core.location.tracking.LocationFixRouter>(kotlin.Function0::class, kotlin.Function3::class, kotlin.Function2::class),
                 definition<id.homebase.chat.services.livelocation.LiveLocationShareService>(kotlin.Function4::class),
                 definition<id.homebase.chat.services.calling.CallService>(kotlin.Function5::class, id.homebase.chat.services.calling.CallEngineFactory::class, kotlin.Function2::class, id.homebase.chat.services.calling.RingbackTone::class),

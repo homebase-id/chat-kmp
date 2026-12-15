@@ -181,7 +181,7 @@ Two kinds of caller, and the helper serves both without conflating them:
 > Do NOT keep a device-local `activated` preference flag. It diverges across devices
 > (activated on Device A, but Device B's local flag stays `false`), and a feature gating on
 > it re-mounts at login and races the pre-mount loop — the exact bug `OptionalDriveActivation`
-> exists to prevent. Vault, Moments, Location, and Stickers all derive activation from the
+> exists to prevent. Vault, Location, and Stickers all derive activation from the
 > drive; copy that, not a flag.
 
 `activate()` is `AuthConnectionCoordinator.mountDrive(drive, persist = true)` under the hood —

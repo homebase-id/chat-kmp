@@ -217,19 +217,14 @@ class MomentsWideScreenshotTest {
         val items = source.value
         HomebaseTheme(darkTheme = dark, followsSystemTheme = false) {
             Surface(modifier = if (width != null) Modifier.width(width.value) else Modifier) {
-                val mode = remember { mutableStateOf(viewMode) }
                 MomentsAdaptiveContent(
                     uiState = MomentsFeedUiState(moments = items),
-                    viewMode = mode.value,
-                    onViewModeChange = { mode.value = it },
+                    viewMode = viewMode,
                     onAlbumZoomChange = {},
-                    onCreateMoment = {},
-                    onProfileClick = {},
                     onOpenMoment = { _, _ -> },
                     onAddReaction = { _, _ -> },
-                    onDeleteFailedMoment = {},
-                    onDismissUpload = {},
                     momentsSource = FakeMomentsSource(items),
+                    header = {},
                     onFeedPaneWidthChange = onFeedPaneWidthChange,
                     detailPane = { id ->
                         onDetail(id)

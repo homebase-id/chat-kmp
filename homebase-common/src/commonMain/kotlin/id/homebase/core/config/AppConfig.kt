@@ -142,10 +142,6 @@ private const val EMAIL_DRIVE_SLUG = "email"
 private const val EMAIL_DRIVE_TYPE_SLUG = "email"
 private const val LOCATION_DRIVE_SLUG = "location"
 private const val LOCATION_DRIVE_TYPE_SLUG = "location"
-private const val MOMENTS_DRIVE_SLUG = "moments"
-
-/** Moments shares the Lists drive type, so its type slug is "list", not "moments". */
-private const val LIST_DRIVE_TYPE_SLUG = "list"
 private const val VAULT_DRIVE_SLUG = "vault"
 private const val VAULT_DRIVE_TYPE_SLUG = "vault"
 private const val WEBDROP_DRIVE_SLUG = "webdrop"
@@ -198,7 +194,7 @@ val emailLabeledDrive = LabeledDrive(
 // Stickers drive — modeled exactly on [vaultLabeledDrive] (alias + distinct type
 // GUID). The user's saved "My Stickers" tray is one HomebaseFile per sticker on this
 // dedicated, synced drive, so the library follows the user across devices via the
-// existing sync engine. Like Vault/Moments this is an optional drive (not in
+// existing sync engine. Like Vault this is an optional drive (not in
 // [mandatorySyncDrives]); it is requested via the extend-permissions flow and mounted
 // on demand the first time the user opens the sticker tray or saves a sticker.
 //
@@ -359,7 +355,7 @@ val emailTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
 // [feedTargetDriveAccessRequest] extend-permissions flow, so listing them here puts an ungranted drive on the
 // WebSocket subscription — the server then closes the socket and the whole session loses live chat. They
 // activate through
-// OptionalDriveActivation like Moments/Vault instead; once registered, the login pre-mount
+// OptionalDriveActivation like Vault instead; once registered, the login pre-mount
 // loop mounts them on every device and the sync engine drains the transit inbox as before.
 val mandatorySyncDrives: List<LabeledDrive> =
     listOf(
@@ -411,36 +407,6 @@ fun getFeedPermissionExtensionConfig(): PermissionExtensionConfig {
         permissions = feedAppPermissions,
         returnUrl = ::returnUrl,
         requester = "feed",
-    )
-}
-
-// Moments-specific permission config — drive-only, no extra app permissions.
-// React is required for the moment + comment reaction toggle endpoint
-// (`/group-reactions/toggle`), which the server gates on DrivePermission.React.
-val momentsTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
-    TargetDriveAccessRequest(
-        alias = momentsLabeledDrive.drive.alias.toString(),
-        type = momentsLabeledDrive.drive.type.toString(),
-        name = "Moments Drive",
-        description = "Drive which contains your saved moments",
-        permissions = listOf(
-            DrivePermission.Read,
-            DrivePermission.Write,
-            DrivePermission.React,
-        ),
-        driveSlug = MOMENTS_DRIVE_SLUG,
-        driveTypeSlug = LIST_DRIVE_TYPE_SLUG,
-    ),
-)
-
-fun getMomentsPermissionExtensionConfig(): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
-        drives = momentsTargetDriveAccessRequest,
-        permissions = emptyList(),
-        returnUrl = ::returnUrl,
-        requester = "moments",
     )
 }
 
@@ -522,7 +488,7 @@ fun getEmailPermissionExtensionConfig(): PermissionExtensionConfig {
 }
 
 // Stickers-specific permission config — drive-only, no extra app permissions.
-// Mirrors the Vault/Moments optional-drive permission shape; the Stickers drive is
+// Mirrors the Vault optional-drive permission shape; the Stickers drive is
 // mounted on demand (not in [mandatorySyncDrives]) the first time the user opens the
 // sticker tray or saves a sticker.
 val stickerTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
@@ -538,7 +504,7 @@ val stickerTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
 )
 
 // Location-specific permission config — drive-only, no extra app permissions.
-// Mirrors the Vault/Moments optional-drive permission shape.
+// Mirrors the Vault optional-drive permission shape.
 val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     TargetDriveAccessRequest(
         alias = locationLabeledDrive.drive.alias.toString(),

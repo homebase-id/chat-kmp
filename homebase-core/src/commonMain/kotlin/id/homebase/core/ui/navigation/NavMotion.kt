@@ -33,7 +33,6 @@ internal enum class RouteMotion { Push, Tab, Modal, Fade, Redirect }
 internal fun NavDestination?.isTopLevelRoute(): Boolean {
     return this?.hasRoute(Route.ChatList::class) == true ||
             this?.hasRoute(Route.Feed::class) == true ||
-            this?.hasRoute(Route.Moments::class) == true ||
             this?.hasRoute(Route.Home::class) == true ||
             this?.hasRoute(Route.Vault::class) == true ||
             this?.hasRoute(Route.Filesync::class) == true ||

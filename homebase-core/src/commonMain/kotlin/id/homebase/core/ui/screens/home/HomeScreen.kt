@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Redeem
@@ -71,8 +70,6 @@ import id.homebase.resources.homebase_logo
 import id.homebase.resources.location_attention_cd
 import id.homebase.resources.location_home_subtitle
 import id.homebase.resources.location_label
-import id.homebase.resources.moments_home_subtitle
-import id.homebase.resources.moments_label
 import id.homebase.resources.vault_home_subtitle
 import id.homebase.resources.vault_label
 import id.homebase.resources.webdrop_home_subtitle
@@ -95,7 +92,6 @@ fun HomeScreen(
     onNavigateToWebDrop: () -> Unit,
     onNavigateToFilesync: () -> Unit,
     onNavigateToPhotobase: () -> Unit,
-    onNavigateToMoments: () -> Unit,
     onNavigateToLocation: () -> Unit,
     onNavigateToContacts: () -> Unit,
     onNavigateToCalls: (() -> Unit)?,
@@ -156,7 +152,6 @@ fun HomeScreen(
         onNavigateToWebDrop = onNavigateToWebDrop,
         onNavigateToFilesync = onNavigateToFilesync,
         onNavigateToPhotobase = onNavigateToPhotobase,
-        onNavigateToMoments = onNavigateToMoments,
         onNavigateToLocation = onNavigateToLocation,
         onNavigateToContacts = onNavigateToContacts,
         onNavigateToCalls = onNavigateToCalls,
@@ -175,7 +170,6 @@ fun HomeUi(
     onNavigateToWebDrop: () -> Unit = {},
     onNavigateToFilesync: () -> Unit = {},
     onNavigateToPhotobase: () -> Unit = {},
-    onNavigateToMoments: () -> Unit = {},
     onNavigateToLocation: () -> Unit = {},
     onNavigateToContacts: () -> Unit = {},
     onNavigateToCalls: (() -> Unit)? = null,
@@ -217,7 +211,6 @@ fun HomeUi(
                     AppsPage.Filesync -> onNavigateToFilesync
                     AppsPage.Location -> onNavigateToLocation
                     AppsPage.Email -> onNavigateToEmail
-                    AppsPage.Moments -> onNavigateToMoments
                     AppsPage.Calls -> onNavigateToCalls
                     AppsPage.Contacts -> onNavigateToContacts
                     AppsPage.WebDrop -> onNavigateToWebDrop
@@ -277,12 +270,6 @@ private fun AppCard(page: AppsPage, onClick: () -> Unit, locationAttention: Bool
         subtitle = stringResource(MR.string.email_home_subtitle),
         onClick = onClick,
         modifier = Modifier.testTag("homeEmailCard"),
-    )
-    AppsPage.Moments -> FeatureCard(
-        icon = Icons.Outlined.AutoAwesome,
-        label = stringResource(MR.string.moments_label),
-        subtitle = stringResource(MR.string.moments_home_subtitle),
-        onClick = onClick,
     )
     AppsPage.Calls -> FeatureCard(
         icon = Icons.Outlined.Call,

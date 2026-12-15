@@ -271,7 +271,6 @@ import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import id.homebase.core.config.getFeedPermissionExtensionConfig
-import id.homebase.core.config.getMomentsPermissionExtensionConfig
 import id.homebase.core.config.getPermissionExtensionConfig
 import id.homebase.core.config.getStickerPermissionExtensionConfig
 import id.homebase.core.config.mandatorySyncDrives
@@ -288,18 +287,7 @@ import id.homebase.api.youauth.ZkKeyStore
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import id.homebase.core.moments.services.MomentActionService
-import id.homebase.core.moments.services.MomentCreateFlowState
-import id.homebase.core.moments.services.MomentCommentsService
-import id.homebase.core.moments.services.MomentGroupService
-import id.homebase.core.moments.services.MomentsDriveSource
-import id.homebase.core.moments.services.MomentsFeedService
-import id.homebase.core.moments.services.MomentsMigration
-import id.homebase.core.moments.services.MomentsSource
-import id.homebase.core.ui.screens.moments.CreateMomentGroupViewModel
 import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
-import id.homebase.core.moments.services.MomentsPostSenderService
-import id.homebase.core.moments.services.MomentsRecipientLookupService
 import id.homebase.core.moments.services.MomentsVideoSession
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.core.feed.services.ChannelDefinitionService
@@ -325,8 +313,6 @@ import id.homebase.api.sync.database.enqueued
 import id.homebase.api.sync.database.KeyHeaderTransformQueue
 import id.homebase.core.config.chatLabeledDrive
 import id.homebase.core.config.feedLabeledDrive
-import id.homebase.core.config.momentsLabeledDrive
-import id.homebase.core.moments.services.MomentsUserStateStore
 import id.homebase.core.sync.DriveRegistry
 import id.homebase.core.sync.RegistryDriveFileType
 import id.homebase.core.sync.OptionalDriveActivation
@@ -355,15 +341,11 @@ import id.homebase.core.ui.screens.home.HomeViewModel
 import id.homebase.core.ui.screens.loading.AppLoadingViewModel
 import id.homebase.core.ui.screens.keyboard.KeyboardSettingsViewModel
 import id.homebase.core.ui.screens.media.MediaSettingsViewModel
-import id.homebase.core.ui.screens.moments.MomentAudienceViewModel
-import id.homebase.core.ui.screens.moments.MomentComposeViewModel
 import id.homebase.core.ui.screens.moments.MomentDetailViewModel
 import id.homebase.core.ui.screens.moments.MomentsFeedViewModel
-import id.homebase.core.ui.screens.moments.MomentsSettingsViewModel
 import id.homebase.core.ui.screens.feed.settings.FeedSettingsViewModel
 import id.homebase.core.ui.screens.settings.ChatSettingsViewModel
 import id.homebase.core.ui.screens.filesync.settings.FilesyncSettingsViewModel
-import id.homebase.core.ui.screens.moments.MomentsViewModel
 import id.homebase.core.ui.screens.notifications.NotificationSettingsViewModel
 import id.homebase.core.ui.screens.profile.OwnerSessionAvatar
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditViewModel
@@ -434,7 +416,6 @@ val PhoneFoldersQualifier = named("phoneFolders")
 val EmailPermissionQualifier = named("emailPermission")
 
 val FeedPermissionQualifier = named("feedPermission")
-val MomentsPermissionQualifier = named("momentsPermission")
 val StickerPermissionQualifier = named("stickerPermission")
 val LocationPermissionQualifier = named("locationPermission")
 
@@ -447,44 +428,7 @@ val appModule = module {
         DefaultVoiceNotePlayback(player = get(), proximityRouter = get(), scope = get())
     }
     single { MomentsPreferences(get()) }
-    singleOf(::MomentsPostSenderService)
-    // User-state store mirrors DriveRegistry's wiring — narrow lambda deps for
-    // the write path (DriveFileProvider.getFileHeaderByUid + DriveUploadProvider
-    // for the MRU lane; OptimisticWriter + OutboxSync for the watermark lane) so
-    // tests can swap in fakes.
-    single {
-        val files = get<id.homebase.api.client.drives.files.DriveFileProvider>()
-        val uploader = get<id.homebase.api.client.drives.upload.DriveUploadProvider>()
-        val optimisticWriter = get<OptimisticWriter>()
-        val outboxSync = get<OutboxSync>()
-        MomentsUserStateStore(
-            credentialsManager = get(),
-            databaseManager = get(),
-            getFileHeaderByUid = { driveId, uniqueId ->
-                files.getFileHeaderByUid(driveId, uniqueId)
-            },
-            uploadFile = { request -> uploader.uploadFile(request) },
-            updateFileByUniqueId = { request -> uploader.updateFileByUniqueId(request) },
-            stampLocalAppData = { uniqueId, content ->
-                optimisticWriter.stampLocalAppDataContent(
-                    driveId = momentsLabeledDrive.drive.alias,
-                    uniqueId = uniqueId,
-                    content = content,
-                )
-            },
-            enqueueOutbox = { request -> outboxSync.enqueueLatest(request).enqueued },
-            eventBus = get(),
-            scope = get(),
-        )
-    }
-    singleOf(::MomentsRecipientLookupService)
-    singleOf(::MomentsFeedService)
     singleOf(::MomentsVideoSession)
-    singleOf(::MomentCommentsService)
-    singleOf(::MomentActionService)
-    singleOf(::MomentsDriveSource)
-    singleOf(::MomentGroupService)
-    singleOf(::MomentsMigration)
 
     // Native Feed services. FollowProvider is registered in ApiModule.
     single { FollowGraph(followProvider = get(), eventBus = get(), scope = get()) }
@@ -704,17 +648,16 @@ val appModule = module {
                 ),
             ),
             // Chat is the landing screen (and web's first paint): first claim on the greedy budget.
-            // Feed, Moments and Photos are large and not visible on first paint: after every small drive.
+            // Feed and Photos are large and not visible on first paint: after every small drive.
             collectionHead = listOf(chatLabeledDrive.drive.alias),
             collectionTail = listOf(
                 feedLabeledDrive.drive.alias,
-                momentsLabeledDrive.drive.alias,
                 photosLabeledDrive.drive.alias,
             ),
         )
     }
 
-    // Shared activation primitive for optional add-on drives (Vault, Moments, Location,
+    // Shared activation primitive for optional add-on drives (Vault, Location,
     // Stickers) — see OptionalDriveActivation.
     single { OptionalDriveActivation(get(), get()) }
 
@@ -804,17 +747,10 @@ val appModule = module {
     // ViewModel injecting a scoped service fails at runtime. ScopeResolutionMechanicsTest pins
     // that behaviour; IdentityScopeProvider is what makes koinViewModel() resolve from here.
     scope(IdentitySessionQualifier) {
-        // The moment draft: the user's photos and description, held while they hop from the
-        // composer to the audience picker. Cleared on a successful post — but abandoning the
-        // flow and logging out used to leave it in memory for the next identity, whose composer
-        // reads it on construction. See MomentDraftSurvivesLogoutTest.
-        scoped { MomentCreateFlowState(get()) }.onClose { it?.clear() }
-        viewModelOf(::MomentComposeViewModel)
         scoped { PostComposeShareFlowState(get()) }.onClose { it?.clear() }
         scoped { KeptArticlePage() }.onClose { dropKeptFeedWebView() }
         viewModelOf(::PhotosSignInAgainViewModel)
         viewModelOf(::DriveSyncPromptViewModel)
-        viewModelOf(::MomentAudienceViewModel)
     }
 
     single {
@@ -884,14 +820,6 @@ val appModule = module {
                 conversationStream.start()
                 get<ContactService>().start()
                 get<CallHistoryService>()
-                // MRU store before lookup: lookup's combine() reads
-                // mruStore.stableKeys, and started-first means the cold-load
-                // emits before the lookup builds its first list.
-                get<MomentsUserStateStore>().start()
-                get<MomentsRecipientLookupService>().start()
-                get<MomentsFeedService>().start()
-                get<MomentGroupService>().start()
-                get<MomentsMigration>().start()
                 // Notify peers when our emergency-location circle membership changes (grant/revoke).
                 get<EmergencyCircleNotifier>().start()
                 get<FilesyncShareUpkeep>().start()
@@ -1006,7 +934,7 @@ val appModule = module {
     // The one shared, feature-agnostic upload pipeline (#844 Deliverable B).
     // Not singleOf: a constructor reference would ask Koin for the defaulted window factory.
     single { UploadService(get(), get(), get(), get()) }
-    // Shared optimistic-send cache seeder — used by Chat, Moments, Vault, Stickers
+    // Shared optimistic-send cache seeder — used by Chat, Vault, Stickers
     // so a just-sent image shows its sharp thumbnail through "finalizing".
     singleOf(::PayloadCacheSeeder)
 
@@ -1396,7 +1324,6 @@ val appModule = module {
     viewModelOf(::EditConversationGroupViewModel)
     viewModel { ExtendPermissionViewModel(get(), get(), get(), getPermissionExtensionConfig()) }
     viewModel(FeedPermissionQualifier) { ExtendPermissionViewModel(get(), get(), get(), getFeedPermissionExtensionConfig()) }
-    viewModel(MomentsPermissionQualifier) { ExtendPermissionViewModel(get(), get(), get(), getMomentsPermissionExtensionConfig()) }
     // Stickers permission VM — autoCheck=false so the missing-permissions dialog only
     // surfaces once the user actively enters the sticker feature (opens the tray or
     // saves/imports a sticker), mirroring Vault's lazy extend-permissions gate rather
@@ -1410,8 +1337,6 @@ val appModule = module {
             autoCheck = false,
         )
     }
-    viewModel { MomentsViewModel(get(), get(MomentsPermissionQualifier), get()) }
-    viewModelOf(::MomentsSettingsViewModel)
     viewModelOf(::FeedSettingsViewModel)
     viewModelOf(::ChatSettingsViewModel)
     viewModelOf(::FilesyncSettingsViewModel)
@@ -1508,7 +1433,6 @@ val appModule = module {
             locationPreferences = get(),
         )
     }
-    viewModelOf(::CreateMomentGroupViewModel)
     viewModel { params ->
         ChatMomentsViewModel(
             conversationId = params.get(),
@@ -1524,10 +1448,8 @@ val appModule = module {
     }
     viewModel { params ->
         MomentsFeedViewModel(
-            momentsSource = params.getOrNull<MomentsSource>() ?: get<MomentsDriveSource>(),
+            momentsSource = params.get(),
             ownerSessionRepository = get(),
-            authConnectionCoordinator = get(),
-            eventBus = get(),
             momentsPreferences = get(),
         )
     }
@@ -1574,16 +1496,11 @@ val appModule = module {
             momentId = params.get(),
             initialPayloadKey = params.getOrNull(),
             momentsSource = params.get(),
-            postSender = get(),
             credentialsManager = get(),
             userPreferences = get(),
-            momentGroupService = get(),
-            conversationStream = get(),
             contactService = get(),
-            driveFileProvider = get(),
             payloadReader = get(),
             fileOperationsProvider = get(),
-            recipientLookup = get(),
             payloadDownloadService = get(),
             albumSaver = get(),
         )

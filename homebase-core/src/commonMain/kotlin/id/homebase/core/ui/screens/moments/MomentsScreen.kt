@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
@@ -43,9 +42,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -56,30 +53,22 @@ import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,7 +83,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -104,39 +92,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
-import coil3.compose.AsyncImage
-import id.homebase.api.client.auth.OwnerSession
-import id.homebase.api.client.auth.initials
 import id.homebase.api.common.OdinId
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.chat.widget.ExtendPermissionDialog
-import id.homebase.core.avatars.AppConnectionStatus
-import id.homebase.core.avatars.AvatarOptions
-import id.homebase.core.avatars.OwnerAvatar
 import id.homebase.core.moments.MomentsAlbumZoom
 import id.homebase.core.moments.MomentsViewMode
 import id.homebase.core.moments.services.MomentFeedItem
-import id.homebase.core.moments.services.MomentSource
 import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.moments.services.MomentsVideoSession
 import id.homebase.core.ui.screens.moments.widget.MomentDatePill
 import id.homebase.core.ui.screens.moments.widget.MomentInlineVideoTile
 import id.homebase.core.ui.screens.moments.widget.MomentMediaGallery
-import id.homebase.core.ui.screens.moments.widget.MomentUploadProgressOverlay
 import id.homebase.core.ui.screens.moments.widget.SenderAvatarBadge
 import id.homebase.core.ui.screens.moments.widget.MaxFeedMediaAspect
 import id.homebase.core.ui.screens.moments.widget.aspectRatioFor
 import id.homebase.core.ui.screens.moments.widget.feedMediaMaxHeight
 import id.homebase.core.widget.rememberExpandedSheetState
-import kotlinx.collections.immutable.ImmutableMap
-import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -151,10 +124,6 @@ import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.resources.MR
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
-import id.homebase.resources.moments_create_action
-import id.homebase.resources.moments_empty_action
-import id.homebase.resources.moments_empty_body
-import id.homebase.resources.moments_feed_indicator_private
 import id.homebase.resources.moments_label
 import id.homebase.resources.moments_empty_none
 import id.homebase.resources.you
@@ -165,119 +134,22 @@ import id.homebase.resources.moments_view_menu
 import id.homebase.resources.moments_view_reels
 import id.homebase.resources.moments_view_timeline
 import id.homebase.resources.moments_welcome
-import id.homebase.resources.upload_failed_action_delete
-import id.homebase.resources.upload_failed_action_dismiss
-import id.homebase.resources.upload_failed_sheet_body
-import id.homebase.resources.upload_failed_sheet_title
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
-/**
- * Page 1 — Main Feed / Timeline.
- *
- * Subscribes to [MomentsFeedViewModel] for the live moment list and renders
- * each post via [MomentMediaGallery] (which delegates to MomentMediaItem for
- * the single-payload case). Empty state shows a placeholder + the FAB.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun MomentsScreen(
-    viewModel: MomentsFeedViewModel,
-    extendPermissionViewModel: ExtendPermissionViewModel,
-    onCreateMoment: () -> Unit = {},
-    onProfileClick: () -> Unit = {},
-    /**
-     * Open the detail view for a moment. `payloadKey` is the specific media
-     * item the user tapped (so the detail carousel can land on that page);
-     * `null` for taps that aren't on a specific cell (e.g. the indicator
-     * row), which fall back to page 0.
-     *
-     * Only invoked on compact layouts. On wide desktop the screen renders an
-     * embedded detail pane and updates internal selection state instead of
-     * navigating.
-     */
-    onOpenMoment: (momentId: String, payloadKey: String?) -> Unit = { _, _ -> },
-) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-
-    // Clear the unseen-moments nav badge: while this screen is composed (i.e.
-    // the user is on the Moments tab), advance the "last viewed" watermark to
-    // the newest moment received from someone else. Re-runs when a newer one
-    // arrives mid-view; cancels when the user leaves the tab (composition
-    // exits), so it never clears the badge for moments seen on another screen.
-    val newestReceived = remember(uiState.moments) {
-        uiState.moments.filter { it.senderOdinId != null }.maxByOrNull { it.createdMs }
-    }
-    LaunchedEffect(newestReceived?.createdMs) {
-        newestReceived?.let { viewModel.markFeedViewed(it) }
-    }
-
-    // Permission-drift detection: re-check on every screen entry. The
-    // moments-qualified ExtendPermissionViewModel runs an initial check on
-    // construction, but its result is cached for the lifetime of the VM.
-    // When a new permission is added to the requested set (e.g.
-    // DrivePermission.React) for an already-activated user, the cached
-    // verdict misses it and the new operation 403s silently. Hooking ON_RESUME
-    // forces a fresh check each time the user enters the moments tab so the
-    // dialog surfaces the missing grant.
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                extendPermissionViewModel.recheckPermissions()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    // Self-renders only when the VM transitions to ShowDialog. No-op otherwise.
-    ExtendPermissionDialog(viewModel = extendPermissionViewModel)
-
-
-    // Reels has no menu entry on pointer targets, so a persisted/synced Reels
-    // preference must be coerced or the user lands there with no way back out.
-    val effectiveViewMode = if (isDesktopOrWeb() && uiState.viewMode == MomentsViewMode.Reels) {
-        MomentsViewMode.Timeline
-    } else {
-        uiState.viewMode
-    }
-
-    MomentsAdaptiveContent(
-        uiState = uiState,
-        viewMode = effectiveViewMode,
-        onViewModeChange = viewModel::setViewMode,
-        onAlbumZoomChange = viewModel::setAlbumZoom,
-        onFeedPaneWidthChange = viewModel::setFeedPaneWidth,
-        onCreateMoment = onCreateMoment,
-        onProfileClick = onProfileClick,
-        onOpenMoment = onOpenMoment,
-        onAddReaction = viewModel::addReaction,
-        onDeleteFailedMoment = viewModel::deleteFailedMoment,
-        onDismissUpload = viewModel::dismissUpload,
-        momentsSource = viewModel.momentsSource,
-        detailPane = { momentId -> MomentDetailPaneHost(momentId, viewModel.momentsSource) },
-    )
-}
-
 @Composable
 internal fun MomentsAdaptiveContent(
     uiState: MomentsFeedUiState,
     viewMode: MomentsViewMode,
-    onViewModeChange: (MomentsViewMode) -> Unit,
     onAlbumZoomChange: (MomentsAlbumZoom) -> Unit,
-    onCreateMoment: () -> Unit,
-    onProfileClick: () -> Unit,
     onOpenMoment: (momentId: String, payloadKey: String?) -> Unit,
     onAddReaction: (Uuid, String) -> Unit,
-    onDeleteFailedMoment: (Uuid) -> Unit,
-    onDismissUpload: (Uuid) -> Unit,
     momentsSource: MomentsSource,
     detailPane: @Composable (Uuid) -> Unit,
+    header: @Composable (Modifier) -> Unit,
     onFeedPaneWidthChange: (Dp) -> Unit = {},
-    header: (@Composable (Modifier) -> Unit)? = null,
     initialMomentIds: List<Uuid> = emptyList(),
     onInitialMomentMissing: () -> Unit = {},
 ) {
@@ -318,32 +190,21 @@ internal fun MomentsAdaptiveContent(
             CompactMomentsLayout(
                 moments = uiState.moments,
                 isLoading = uiState.isLoading,
-                uploadProgress = uiState.uploadProgress,
-                pendingLocalPreviews = uiState.pendingLocalPreviews,
-                ownerSession = uiState.ownerSession,
-                connectionStatus = uiState.connectionStatus,
-                driveIsSyncing = uiState.driveIsSyncing,
-                hasDriveError = uiState.hasDriveError,
+                selfOdinId = uiState.selfOdinId,
                 viewMode = viewMode,
-                onViewModeChange = onViewModeChange,
                 albumZoom = uiState.albumZoom,
                 onAlbumZoomChange = onAlbumZoomChange,
-                onCreateMoment = onCreateMoment,
-                onProfileClick = onProfileClick,
                 onOpenMoment = if (showPane) {
                     { id, _ -> selectedMomentId = Uuid.parse(id) }
                 } else {
                     onOpenMoment
                 },
                 onAddReaction = onAddReaction,
-                onDeleteFailedMoment = onDeleteFailedMoment,
-                onDismissUpload = onDismissUpload,
                 momentsSource = momentsSource,
                 listState = listState,
                 selectedMomentId = if (showPane) effectiveSelectedId else null,
                 commentsSheetOnTap = !showPane,
                 wide = wide,
-                createInTopBar = showPane,
                 header = header,
                 columnInset = if (showPane || viewMode == MomentsViewMode.Reels) {
                     0.dp
@@ -443,65 +304,25 @@ private fun MomentDetailPaneHost(momentId: Uuid, momentsSource: MomentsSource) {
 private fun CompactMomentsLayout(
     moments: List<MomentFeedItem>,
     isLoading: Boolean,
-    uploadProgress: ImmutableMap<Uuid, UploadStatus>,
-    pendingLocalPreviews: ImmutableMap<Uuid, Any>,
-    ownerSession: OwnerSession?,
-    connectionStatus: AppConnectionStatus,
-    driveIsSyncing: Boolean,
-    hasDriveError: Boolean,
+    selfOdinId: OdinId?,
     viewMode: MomentsViewMode,
-    onViewModeChange: (MomentsViewMode) -> Unit,
     albumZoom: MomentsAlbumZoom,
     onAlbumZoomChange: (MomentsAlbumZoom) -> Unit,
-    onCreateMoment: () -> Unit,
-    onProfileClick: () -> Unit,
     onOpenMoment: (momentId: String, payloadKey: String?) -> Unit,
     onAddReaction: (Uuid, String) -> Unit,
-    onDeleteFailedMoment: (Uuid) -> Unit,
-    onDismissUpload: (Uuid) -> Unit,
     momentsSource: MomentsSource,
     listState: LazyListState,
     selectedMomentId: Uuid?,
     commentsSheetOnTap: Boolean,
     wide: Boolean,
-    createInTopBar: Boolean,
-    header: (@Composable (Modifier) -> Unit)?,
+    header: @Composable (Modifier) -> Unit,
     columnInset: Dp,
     modifier: Modifier = Modifier,
 ) {
     val openLabel = stringResource(MR.string.moments_post_open)
     Scaffold(
         modifier = modifier,
-        topBar = {
-            if (header != null) header(Modifier.padding(horizontal = columnInset)) else MomentsTopAppBar(
-                ownerSession = ownerSession,
-                connectionStatus = connectionStatus,
-                driveIsSyncing = driveIsSyncing,
-                hasDriveError = hasDriveError,
-                viewMode = viewMode,
-                onViewModeChange = onViewModeChange,
-                onProfileClick = onProfileClick,
-                wide = wide,
-                onCreateMoment = if (createInTopBar && momentsSource.offers.create) onCreateMoment else null,
-                modifier = Modifier.padding(horizontal = columnInset),
-            )
-        },
-        floatingActionButton = {
-            // The empty state carries its own add button.
-            if (momentsSource.offers.create && !createInTopBar && (!wide || moments.isNotEmpty() || isLoading)) {
-                FloatingActionButton(
-                    onClick = onCreateMoment,
-                    // Lifted off the bottom edge a touch so it doesn't sit on top
-                    // of whatever's at the bottom of the content under it.
-                    modifier = Modifier.padding(end = columnInset, bottom = 16.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = stringResource(MR.string.moments_create_action),
-                    )
-                }
-            }
-        },
+        topBar = { header(Modifier.padding(horizontal = columnInset)) },
     ) { innerPadding ->
         val contentModifier = Modifier
             .fillMaxSize()
@@ -511,11 +332,7 @@ private fun CompactMomentsLayout(
             if (isLoading) {
                 Box(modifier = contentModifier, contentAlignment = Alignment.Center) { LoadingIndicator() }
             } else {
-                EmptyMomentsState(
-                    wide = wide,
-                    onCreateMoment = onCreateMoment.takeIf { momentsSource.offers.create },
-                    modifier = contentModifier,
-                )
+                EmptyMomentsState(wide = wide, modifier = contentModifier)
             }
         } else {
             val motion = MaterialTheme.motionScheme
@@ -530,9 +347,7 @@ private fun CompactMomentsLayout(
                 when (mode) {
                     MomentsViewMode.Timeline -> FeedColumn { columnModifier -> MomentsFeedList(
                         moments = moments,
-                        uploadProgress = uploadProgress,
-                        pendingLocalPreviews = pendingLocalPreviews,
-                        selfOdinId = ownerSession?.odinId,
+                        selfOdinId = selfOdinId,
                         onOpenMoment = onOpenMoment,
                         onAddReaction = onAddReaction,
                         openLabel = openLabel,
@@ -540,8 +355,6 @@ private fun CompactMomentsLayout(
                         commentsSheetOnTap = commentsSheetOnTap,
                         capMediaHeight = wide,
                         listState = listState,
-                        onDeleteFailedMoment = onDeleteFailedMoment,
-                        onDismissUpload = onDismissUpload,
                         momentsSource = momentsSource,
                         modifier = columnModifier,
                     ) }
@@ -550,7 +363,6 @@ private fun CompactMomentsLayout(
                         zoom = albumZoom,
                         onZoomChange = onAlbumZoomChange,
                         onOpenMoment = onOpenMoment,
-                        pendingLocalPreviews = pendingLocalPreviews,
                         selectedMomentId = selectedMomentId,
                         wide = wide,
                         modifier = columnModifier,
@@ -578,8 +390,6 @@ private fun FeedColumn(content: @Composable (Modifier) -> Unit) {
 @Composable
 private fun MomentsFeedList(
     moments: List<MomentFeedItem>,
-    uploadProgress: ImmutableMap<Uuid, UploadStatus> = persistentMapOf(),
-    pendingLocalPreviews: ImmutableMap<Uuid, Any> = persistentMapOf(),
     selfOdinId: OdinId?,
     onOpenMoment: (momentId: String, payloadKey: String?) -> Unit,
     onAddReaction: (Uuid, String) -> Unit,
@@ -591,8 +401,6 @@ private fun MomentsFeedList(
     // selects the moment for the docked detail pane.
     commentsSheetOnTap: Boolean = false,
     capMediaHeight: Boolean = false,
-    onDeleteFailedMoment: (Uuid) -> Unit = {},
-    onDismissUpload: (Uuid) -> Unit = {},
     momentsSource: MomentsSource,
     listState: LazyListState,
     modifier: Modifier = Modifier,
@@ -685,8 +493,6 @@ private fun MomentsFeedList(
             val isActive = playingMomentId == moment.id
             MomentPostCard(
                 moment = moment,
-                uploadStatus = uploadProgress[moment.id],
-                pendingLocalPreviewModel = pendingLocalPreviews[moment.id],
                 selfOdinId = selfOdinId,
                 isSelected = !commentsSheetOnTap &&
                     selectedMomentId != null && moment.id == selectedMomentId,
@@ -700,8 +506,6 @@ private fun MomentsFeedList(
                 },
                 onShowReactors = { reactionsMomentId = moment.id },
                 onClickLabel = openLabel,
-                onDeleteFailedMoment = { onDeleteFailedMoment(moment.id) },
-                onDismissUpload = { onDismissUpload(moment.id) },
                 // playingMomentId is now visibility-driven (see snapshotFlow
                 // above), so a single-video card autoplays as soon as it
                 // becomes the most-centred video moment in the viewport.
@@ -994,8 +798,6 @@ private fun DisposableViewModelStoreOwner(
 @Composable
 private fun MomentPostCard(
     moment: MomentFeedItem,
-    uploadStatus: UploadStatus?,
-    pendingLocalPreviewModel: Any?,
     selfOdinId: OdinId?,
     isSelected: Boolean,
     // Carries the payload key of whichever carousel page was visible at tap
@@ -1017,8 +819,6 @@ private fun MomentPostCard(
     // roster for this moment — same sheet the detail screen uses.
     onShowReactors: () -> Unit,
     onClickLabel: String,
-    onDeleteFailedMoment: () -> Unit,
-    onDismissUpload: () -> Unit,
     isVideoPlaying: Boolean = false,
     onToggleVideoPlay: () -> Unit = {},
     autoplayActive: Boolean = false,
@@ -1026,13 +826,6 @@ private fun MomentPostCard(
     onToggleMute: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    // Local sheet state — only one moment's failed-upload sheet can be open
-    // at a time per card, and the sheet's lifetime tracks the card. No need
-    // to lift this to the VM (it's pure presentation, no cross-screen
-    // implications, no need to survive process death).
-    var failedSheetOpen by remember { mutableStateOf(false) }
-    val failedSheetState = rememberBottomSheetState(SheetValue.Hidden)
-
     val selectionMotion = MaterialTheme.motionScheme
     val selectionRing by animateColorAsState(
         targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
@@ -1049,8 +842,7 @@ private fun MomentPostCard(
     // The expressive spring overshoots past zero on the way out.
     val cardInset = selectionInset.coerceAtLeast(0.dp)
     val avatarOdinId = moment.originalAuthor ?: moment.senderOdinId ?: selfOdinId
-    val hasMedia = moment.payloads.isNotEmpty() || pendingLocalPreviewModel != null
-    val showOverlays = hasMedia || !capMediaHeight
+    val showOverlays = moment.payloads.isNotEmpty() || !capMediaHeight
     val overlayPadding = if (capMediaHeight) 12.dp else 8.dp
     // Narrowing the card, not letterboxing it, keeps the overlays on the photo.
     val maxCardWidth = if (capMediaHeight) {
@@ -1150,63 +942,28 @@ private fun MomentPostCard(
             },
     ) {
         if (moment.payloads.isEmpty()) {
-            if (pendingLocalPreviewModel != null) {
-                // Placeholder window after postMomentAsync: the optimistic row
-                // exists but thumbnail generation / encryption are still
-                // running on the post sender's background scope. Render the
-                // local preview model (photo file path, or the extracted poster
-                // JPEG bytes for a video — a raw video path can't be decoded by
-                // the image loader, so it would otherwise render black) so the
-                // tile shows the picked media immediately, with the upload
-                // overlay (Preparing → Sending → …) on top. Once writeUpdate
-                // lands real payload descriptors, this branch stops firing and
-                // the normal MomentMediaGallery path takes over.
-                Box {
-                    AsyncImage(
-                        model = pendingLocalPreviewModel,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxWidth(),
-                        contentScale = ContentScale.Crop,
-                    )
-                    // Always surface a spinner while we're in the placeholder
-                    // window: being here means payloads haven't landed yet, so
-                    // the moment is still preparing even in the brief beat
-                    // before the first PayloadBundlingEvent.Preparing arrives
-                    // (which is when `uploadStatus` first becomes non-null).
-                    MomentUploadProgressOverlay(
-                        status = uploadStatus ?: UploadStatus.Preparing,
-                        modifier = Modifier.matchParentSize(),
-                        onPermanentFailureTap = { failedSheetOpen = true },
-                    )
-                }
+            // Description-only / corrupt-payload moment — still render a tile so
+            // the user sees something tappable.
+            if (capMediaHeight) {
+                MomentTextTile(
+                    moment = moment,
+                    avatarOdinId = avatarOdinId,
+                    isSelected = isSelected,
+                )
             } else {
-                // Description-only / corrupt-payload moment — still render a tile so
-                // the user sees something tappable.
-                if (capMediaHeight) {
-                    MomentTextTile(
-                        moment = moment,
-                        avatarOdinId = avatarOdinId,
-                        isSelected = isSelected,
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .padding(24.dp),
+                ) {
+                    Text(
+                        text = moment.description.ifBlank { "—" },
+                        style = MaterialTheme.typography.bodyMedium,
                     )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .padding(24.dp),
-                    ) {
-                        Text(
-                            text = moment.description.ifBlank { "—" },
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
                 }
             }
         } else {
-            // Wrap the gallery so the upload-progress overlay can size to the
-            // media only (matchParentSize) — date pill / sender avatar / info
-            // chips below stay readable through the scrim because they sit
-            // outside this Box on the outer card.
             Box {
                 val onMediaTap: (PayloadDescriptor) -> Unit = { tapped ->
                     if (commentsSheetOnTap) onOpenComments(tapped.key) else onCardClick(tapped.key)
@@ -1230,7 +987,7 @@ private fun MomentPostCard(
                         keyHeader = moment.keyHeader,
                         isEncrypted = moment.isEncrypted,
                         previewThumbnail = moment.previewThumbnail,
-                        isUploading = uploadStatus != null,
+                        isUploading = false,
                         isPlaying = isVideoPlaying,
                         onPlayTap = if (commentsSheetOnTap) {
                             onToggleVideoPlay
@@ -1270,7 +1027,7 @@ private fun MomentPostCard(
                         // the card still react). Video tiles keep their own play
                         // tap and double-tap-heart via the onDoubleTap callback.
                         onMediaClick = onMediaTap,
-                        isUploading = uploadStatus != null,
+                        isUploading = false,
                         isMuted = isMuted,
                         onToggleMute = onToggleMute,
                         onDoubleTap = { toggleWithFeedback(HeartEmoji) },
@@ -1279,23 +1036,10 @@ private fun MomentPostCard(
                         onVisiblePayloadChanged = { visiblePayloadKey = it },
                     )
                 }
-
-                if (uploadStatus != null) {
-                    MomentUploadProgressOverlay(
-                        status = uploadStatus,
-                        modifier = Modifier.matchParentSize(),
-                        onPermanentFailureTap = { failedSheetOpen = true },
-                    )
-                }
             }
         }
 
-        // Bottom-left: localized capture date pill, matching the reel detail's
-        // bottom-left date. Sourced from the moment's userDate (which is set
-        // from EXIF if any photo had it, else the post-time clock — see
-        // MomentComposeViewModel.deriveMomentInstant). The video duration chip
-        // moved to bottom-right (see MomentInlineVideoTile) so this corner is
-        // clear.
+        // Bottom-left: capture date pill, matching the reel detail's; the video duration chip sits bottom-right.
         if (showOverlays) {
             MomentDatePill(
                 timestamp = Instant.fromEpochMilliseconds(moment.userDateMs),
@@ -1368,56 +1112,6 @@ private fun MomentPostCard(
             display = floatingController.display,
             modifier = Modifier.align(Alignment.Center),
         )
-
-        // Action sheet for a permanently-failed upload. Only the
-        // permanent-Failed overlay surfaces the tap that flips
-        // `failedSheetOpen` to true, so this never opens for in-progress or
-        // transient-retry states. Delete removes the local optimistic write
-        // (the upload never reached the server, so nothing remote to
-        // delete); Dismiss just clears the overlay and leaves the local
-        // copy in the feed.
-        if (failedSheetOpen) {
-            ModalBottomSheet(
-                onDismissRequest = { failedSheetOpen = false },
-                sheetState = failedSheetState,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        text = stringResource(MR.string.upload_failed_sheet_title),
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    Text(
-                        text = stringResource(MR.string.upload_failed_sheet_body),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            failedSheetOpen = false
-                            onDeleteFailedMoment()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(text = stringResource(MR.string.upload_failed_action_delete))
-                    }
-                    TextButton(
-                        onClick = {
-                            failedSheetOpen = false
-                            onDismissUpload()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(text = stringResource(MR.string.upload_failed_action_dismiss))
-                    }
-                    Spacer(modifier = Modifier.padding(bottom = 8.dp))
-                }
-            }
-        }
     }
 }
 
@@ -1460,32 +1154,9 @@ private fun MomentTextTile(
     }
 }
 
-/**
- * True when this is one of the active user's own moments and no recipients
- * were recorded — either the audience picker selected nobody, or the post
- * pre-dates the source field and the flat recipients list is empty.
- *
- * `senderOdinId` is null on the server-side copy of the sender's own file
- * but the optimistic writer stamps it with the active user's domain on the
- * local copy — same convention as the detail VM's "isMine" check. We accept
- * either null or a match on [self] for "this is mine."
- */
-private fun MomentFeedItem.isPrivate(self: OdinId?): Boolean {
-    val isMine = senderOdinId == null || (self != null && senderOdinId == self)
-    if (!isMine) return false
-    val src = source
-    return when (src) {
-        null -> recipients.isEmpty()
-        is MomentSource.Conversation -> false
-        is MomentSource.Audience ->
-            src.groupIds.isEmpty() && src.individuals.isEmpty() && recipients.isEmpty()
-    }
-}
-
 @Composable
 private fun EmptyMomentsState(
     wide: Boolean,
-    onCreateMoment: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     if (!wide) {
@@ -1538,113 +1209,14 @@ private fun EmptyMomentsState(
                 modifier = Modifier.padding(top = 32.dp),
             )
             Text(
-                text = stringResource(if (onCreateMoment != null) MR.string.moments_empty_body else MR.string.moments_empty_none),
+                text = stringResource(MR.string.moments_empty_none),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp),
             )
-            if (onCreateMoment != null) {
-                FilledTonalButton(
-                    onClick = onCreateMoment,
-                    modifier = Modifier.padding(top = 24.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
-                    Text(text = stringResource(MR.string.moments_empty_action))
-                }
-            }
         }
     }
-}
-
-/**
- * Header for the Moments feed. Mirrors the visual language of
- * `ConversationListPane`: owner avatar (with connection/sync status indicator)
- * on the left, then a bold "Moments" title that auto-sizes the same way the
- * chat title does. No actions on the right — search and overflow are
- * chat-specific.
- *
- * The avatar fades in once an owner session has loaded; the title is always
- * present so the header is never empty during cold start.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun MomentsTopAppBar(
-    ownerSession: OwnerSession?,
-    connectionStatus: AppConnectionStatus,
-    driveIsSyncing: Boolean,
-    hasDriveError: Boolean,
-    viewMode: MomentsViewMode,
-    onViewModeChange: (MomentsViewMode) -> Unit,
-    onProfileClick: () -> Unit,
-    wide: Boolean,
-    onCreateMoment: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    TopAppBar(
-        modifier = modifier,
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                if (!wide) Spacer(modifier = Modifier.width(20.dp))
-                AnimatedVisibility(
-                    visible = ownerSession != null,
-                    enter = fadeIn(animationSpec = tween(300, delayMillis = 200)),
-                    exit = fadeOut(animationSpec = tween(150)),
-                ) {
-                    ownerSession?.let { session ->
-                        OwnerAvatar(
-                            odinId = session.odinId,
-                            profileImageData = null,
-                            initials = session.initials(),
-                            connectionStatus = connectionStatus,
-                            driveIsSyncing = driveIsSyncing,
-                            hasDriveError = hasDriveError,
-                            options = AvatarOptions(
-                                size = 32.dp,
-                                fontSize = 12.sp,
-                                onClick = onProfileClick,
-                            ),
-                            animatedVisibilityScope = this@AnimatedVisibility,
-                            sharedTransitionScope = null,
-                        )
-                    }
-                }
-                if (!wide || ownerSession != null) Spacer(modifier = Modifier.width(16.dp))
-                Text(
-                    text = stringResource(MR.string.moments_label),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(
-                        minFontSize = 14.sp,
-                        maxFontSize = 22.sp,
-                    ),
-                )
-                Spacer(modifier = Modifier.width(16.dp))
-            }
-        },
-        actions = {
-            MomentsViewModeMenu(
-                selected = viewMode,
-                onSelect = onViewModeChange,
-            )
-            if (onCreateMoment != null) {
-                FilledTonalIconButton(onClick = onCreateMoment) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = stringResource(MR.string.moments_create_action),
-                    )
-                }
-            }
-        },
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1717,15 +1289,10 @@ fun ChatMomentsScreen(
         MomentsAdaptiveContent(
             uiState = uiState,
             viewMode = viewMode,
-            onViewModeChange = feedViewModel::setViewMode,
             onAlbumZoomChange = feedViewModel::setAlbumZoom,
             onFeedPaneWidthChange = feedViewModel::setFeedPaneWidth,
-            onCreateMoment = {},
-            onProfileClick = {},
             onOpenMoment = onOpenMoment,
             onAddReaction = feedViewModel::addReaction,
-            onDeleteFailedMoment = {},
-            onDismissUpload = {},
             momentsSource = viewModel.source,
             detailPane = { momentId -> MomentDetailPaneHost(momentId, viewModel.source) },
             header = { modifier -> ChatMomentsTopAppBar(title, onNavigateBack, viewMode, feedViewModel::setViewMode, modifier) },

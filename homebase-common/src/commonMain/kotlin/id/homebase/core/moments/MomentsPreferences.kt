@@ -10,28 +10,12 @@ class MomentsPreferences(private val databaseManager: DatabaseManager) {
 
     private val keyValue get() = databaseManager.keyValue
 
-    // Activation is no longer a local preference flag — it's derived from the mounted
-    // drive (see MomentsViewModel.isActivated), which reflects the cross-device
-    // DriveRegistry. The old 0a0201 key is abandoned (no migration needed).
-
-    // Visible by default — Moments shows in the bottom nav out of the box; tapping
-    // it before onboarding routes to the activation flow (see AppNavHost.openMoments).
-    // Users can still hide it from Settings (persists false, overriding this default).
-    private val _iconVisible = MutableStateFlow(readBoolean(ICON_VISIBLE_KEY, default = true))
-    val iconVisible: StateFlow<Boolean> = _iconVisible.asStateFlow()
-
     private val _viewMode = MutableStateFlow(readViewMode())
     val viewMode: StateFlow<MomentsViewMode> = _viewMode.asStateFlow()
 
     // Wide layouts only; null until the user drags the divider, so the default tracks the window.
     private val _feedPaneWidthDp = MutableStateFlow(readFeedPaneWidthDp())
     val feedPaneWidthDp: StateFlow<Float?> = _feedPaneWidthDp.asStateFlow()
-
-    suspend fun setIconVisible(value: Boolean) {
-        if (_iconVisible.value == value) return
-        keyValue.upsertValue(ICON_VISIBLE_KEY, encode(value))
-        _iconVisible.value = value
-    }
 
     suspend fun setViewMode(value: MomentsViewMode) {
         if (_viewMode.value == value) return
@@ -49,16 +33,6 @@ class MomentsPreferences(private val databaseManager: DatabaseManager) {
         keyValue.selectByKeyBootstrapSync(FEED_PANE_WIDTH_KEY) { _, data -> data }
     }.getOrNull()?.decodeToString()?.toFloatOrNull()
 
-    private fun readBoolean(key: Uuid, default: Boolean): Boolean {
-        // Bootstrap-only sync read — seeds the StateFlow at construction. See
-        // KeyValueWrapper.selectByKeyBootstrapSync for the rationale (commonMain
-        // has no runBlocking on wasmJs).
-        val bytes: ByteArray = runCatching {
-            keyValue.selectByKeyBootstrapSync(key) { _, data -> data }
-        }.getOrNull() ?: return default
-        return if (bytes.isEmpty()) default else bytes[0].toInt() != 0
-    }
-
     private fun readViewMode(): MomentsViewMode {
         val bytes: ByteArray = runCatching {
             keyValue.selectByKeyBootstrapSync(VIEW_MODE_KEY) { _, data -> data }
@@ -69,12 +43,9 @@ class MomentsPreferences(private val databaseManager: DatabaseManager) {
             ?: MomentsViewMode.Timeline
     }
 
-    private fun encode(value: Boolean): ByteArray = byteArrayOf(if (value) 1 else 0)
-
     companion object {
         // Stable namespace for Moments. Vault owns 0a01xx; Moments is the next free slot.
-        // 0a0201 (former ACTIVATED_KEY) is retired — activation now derives from the drive.
-        val ICON_VISIBLE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0202")
+        // 0a0201 (former activation) and 0a0202 (former icon visibility) are retired: don't reuse them.
         val VIEW_MODE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0203")
         val FEED_PANE_WIDTH_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0204")
     }

@@ -13,12 +13,11 @@ import id.homebase.core.ui.screens.feed.settings.FeedSettingsScreen
 import id.homebase.core.ui.screens.filesync.settings.FilesyncSettingsScreen
 import id.homebase.core.ui.screens.location.LocationSettingsScreen
 import id.homebase.core.ui.screens.location.LocationViewModel
-import id.homebase.core.ui.screens.moments.MomentsSettingsScreen
 import id.homebase.core.ui.screens.vault.settings.VaultSettingsScreen
 import org.koin.compose.viewmodel.koinViewModel
 
 internal enum class AppsPage {
-    Chat, Photobase, Feed, Vault, Filesync, Location, Email, Moments, Calls, Contacts, WebDrop;
+    Chat, Photobase, Feed, Vault, Filesync, Location, Email, Calls, Contacts, WebDrop;
 
     companion object {
         /** The page of the app whose screen [destination] is, if it's one's main screen. */
@@ -42,7 +41,6 @@ internal val AppsPage.appRoute: Route
         AppsPage.Feed -> Route.Feed
         AppsPage.Vault -> Route.Vault
         AppsPage.Location -> Route.Location
-        AppsPage.Moments -> Route.Moments
         AppsPage.Calls -> Route.ContactBook
         AppsPage.Contacts -> Route.ContactBook
         AppsPage.WebDrop -> Route.WebDrop
@@ -77,12 +75,6 @@ internal fun AppsPageContent(
         AppsPage.Chat -> ChatSettingsScreen(viewModel = koinViewModel(), onBack = onBack, onOpenChat = open)
 
         AppsPage.Feed -> FeedSettingsScreen(viewModel = koinViewModel(), onBackClick = onBack, onOpenFeed = open)
-
-        AppsPage.Moments -> MomentsSettingsScreen(
-            viewModel = koinViewModel(),
-            onBackClick = onBack,
-            onOpenMoments = open,
-        )
 
         AppsPage.Vault -> VaultSettingsScreen(
             viewModel = koinViewModel(),

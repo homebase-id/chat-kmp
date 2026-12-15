@@ -7,7 +7,6 @@ import id.homebase.core.contactbook.ContactBookPreferences
 import id.homebase.core.email.EmailPreferences
 import id.homebase.core.feed.newInMemoryJdbcDriver
 import id.homebase.core.location.LocationPreferences
-import id.homebase.core.moments.MomentsPreferences
 import id.homebase.core.vault.VaultPreferences
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -28,7 +27,6 @@ class BottomBarDefaultsTest {
     private fun routes(db: DatabaseManager) = tabs(db).map { it.route }
 
     private fun tabs(db: DatabaseManager) = topLevelRoutesFor(
-        momentsVisible = MomentsPreferences(db).iconVisible.value,
         vaultVisible = VaultPreferences(db).iconVisible.value,
         locationVisible = LocationPreferences(db).iconVisible.value,
         contactBookVisible = ContactBookPreferences(db).iconVisible.value,
@@ -38,11 +36,11 @@ class BottomBarDefaultsTest {
     )
 
     @Test
-    fun freshInstallBarIsChatFeedMomentsContactsApps() = runTest {
+    fun freshInstallBarIsChatFeedContactsApps() = runTest {
         val db = db()
         BottomBarDefaultsMigration.run(db)
         assertEquals(
-            listOf(Route.ChatList, Route.Feed, Route.Moments, Route.ContactBook, Route.Home),
+            listOf(Route.ChatList, Route.Feed, Route.ContactBook, Route.Home),
             routes(db),
         )
         assertEquals(TopLevelRoute.Apps, tabs(db).last())

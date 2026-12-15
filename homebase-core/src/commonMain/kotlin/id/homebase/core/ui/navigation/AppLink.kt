@@ -7,7 +7,6 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 enum class AppLink(val slug: String, val route: Route) {
     Chat("conversation", Route.ChatList),
     Feed("feed", Route.Feed),
-    Moments("moments", Route.Moments),
     Vault("vault", Route.Vault),
     WebDrop("webdrop", Route.WebDrop),
     Filesync("filesync", Route.Filesync),

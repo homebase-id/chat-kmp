@@ -23,16 +23,12 @@ import id.homebase.resources.chat_error_moment_remove
 import id.homebase.resources.chat_moment_hide
 import id.homebase.resources.chat_moment_others_marks_kept
 import id.homebase.resources.chat_moment_remove
-import kotlinx.collections.immutable.ImmutableMap
-import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.emitAll
@@ -57,8 +53,8 @@ data class MomentInChat(
 /**
  * One chat's moments ([MomentStream.momentsFlow]: my stream), for the Moments viewer. A moment's reactions and
  * comments are the chat message's own: the shared moment's, or the marked message's. Comments are its replies
- * in the chat, read-only, since a new one would be a chat reply in the conversation. Nothing here uploads, so
- * there are no pending previews. Seen state is the chat's seen-up-to, by the server time of the moment opened.
+ * in the chat, read-only, since a new one would be a chat reply in the conversation. Seen state is the chat's
+ * seen-up-to, by the server time of the moment opened.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatMomentsSource(
@@ -70,8 +66,6 @@ class ChatMomentsSource(
     private val scope: CoroutineScope,
     private val markSeen: suspend (conversationId: Uuid, upTo: Instant) -> Unit,
 ) : MomentsSource {
-    override val offers = MomentsSourceOffers(audienceTools = false, newComments = false, create = false, uploads = false)
-
     private class Read(val moments: Map<Uuid, ChatMoment>, val load: MomentsLoad)
 
     private val read: StateFlow<Read> = flow {
@@ -98,9 +92,6 @@ class ChatMomentsSource(
     /** The message each [showInChat] asks for: the marked one, or a shared moment's status line. */
     val shownInChat: Flow<Uuid> = shownInChatAt.receiveAsFlow()
 
-    override val pendingLocalPreviews: StateFlow<ImmutableMap<Uuid, Any>> =
-        MutableStateFlow(persistentMapOf<Uuid, Any>()).asStateFlow()
-
     // One read of the conversation for every moment's replies, while any page shows comments.
     private val replies: StateFlow<Map<Uuid, List<MessageUiModel>>> = moments
         .map { stream -> stream.values.map { it.source }.distinctBy { it.id } }
@@ -125,7 +116,6 @@ class ChatMomentsSource(
     override suspend fun toggleReactionOnComment(commentId: Uuid, emoji: String): ToggleReactionResult =
         actions.toggleReaction(conversationId, commentId, emoji)
 
-    override suspend fun postComment(momentId: Uuid, body: String) = readOnly()
     override suspend fun editComment(commentId: Uuid, versionTag: Uuid, body: String) = readOnly()
     override suspend fun deleteComment(commentId: Uuid, deleteForEveryone: Boolean) = readOnly()
 
@@ -136,10 +126,6 @@ class ChatMomentsSource(
         val result = sender.removeFromViewer(moment(momentId), momentStream, actions, credentialsManager.getActiveDomain())
         if (result == ViewerRemovalResult.OthersMarksKept) noticesSent.trySend(MR.string.chat_moment_others_marks_kept)
     }
-
-    override suspend fun discardFailedMoment(momentId: Uuid) = Unit
-
-    override suspend fun markViewed(upTo: MomentFeedItem) = Unit
 
     override suspend fun markShown(moment: MomentFeedItem) {
         val shown = moments.value[moment.id]?.takeIf { it.canBeUnseen(credentialsManager.getActiveDomain()) } ?: return

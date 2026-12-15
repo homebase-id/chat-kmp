@@ -87,7 +87,6 @@ import id.homebase.resources.app_version
 import id.homebase.resources.cd_profile_avatar_change_photo
 import id.homebase.resources.contactbook_settings_section
 import id.homebase.resources.location_settings_section
-import id.homebase.resources.moments_settings_section
 import id.homebase.resources.settings
 import id.homebase.resources.settings_appearance
 import id.homebase.resources.settings_appearance_theme
@@ -107,7 +106,6 @@ import id.homebase.resources.settings_keyboard_desc
 import id.homebase.resources.settings_location_desc
 import id.homebase.resources.settings_media
 import id.homebase.resources.settings_media_desc
-import id.homebase.resources.settings_moments_desc
 import id.homebase.resources.settings_notifications
 import id.homebase.resources.settings_notifications_status_checking
 import id.homebase.resources.settings_notifications_status_allowed

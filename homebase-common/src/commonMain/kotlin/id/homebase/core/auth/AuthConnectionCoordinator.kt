@@ -22,6 +22,7 @@ import id.homebase.api.youauth.YouAuthState
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.core.config.LabeledDrive
 import id.homebase.core.config.mandatorySyncDrives
+import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.sync.DriveRegistry
 import id.homebase.core.avatars.AppConnectionStatus
 import id.homebase.core.session.IdentitySessionScope
@@ -308,7 +309,7 @@ class AuthConnectionCoordinator(
                 // onConnected fires start() + syncAll(). mountDrive() defers the network kick
                 // while isRunning is false; syncAll() picks them up alongside the mandatory drives.
                 // ownerOdinId is set for owner-hosted (peer/community) drives, null for own drives.
-                for (drive in initialDrives.retainGrantedDrives()) {
+                for (drive in initialDrives.mountable()) {
                     driveSyncManager.mountDrive(drive.drive.alias, drive.label, drive.ownerOdinId)
                 }
                 logLifecycleSnapshot("drives mounted")
@@ -546,7 +547,7 @@ class AuthConnectionCoordinator(
         // Filter to drives this app token can read — covers reconnects (extraDrives == null →
         // loadDrives()) and the login/promote paths, so an ungranted drive is never put on the
         // WebSocket subscription where it would make the server close the socket.
-        val optionalDrives = (extraDrives ?: driveRegistry.loadDrives()).retainGrantedDrives()
+        val optionalDrives = (extraDrives ?: driveRegistry.loadDrives()).mountable()
         _connectionState.update { it.copy(isConnecting = true) }
         wsClient =
             OdinWebSocketClient(
@@ -726,6 +727,7 @@ class AuthConnectionCoordinator(
      * it locally) — persisting again would just churn the file with the same content.
      */
     suspend fun mountDrive(drive: LabeledDrive, persist: Boolean = true) {
+        if (drive.drive.alias in retiredDriveIds) return
         // Must not throw: callers activate add-ons from a viewModelScope with no handler.
         if (persist) driveRegistry.addDriveBestEffort(drive)
         val owner = drive.ownerOdinId
@@ -986,6 +988,9 @@ class AuthConnectionCoordinator(
         }
     }
 
+    private fun List<LabeledDrive>.mountable(): List<LabeledDrive> =
+        filterNot { it.drive.alias in retiredDriveIds }.retainGrantedDrives()
+
 
     /**
      * #1349: the client token is dead — the registration was revoked server-side. Tear the session
@@ -1132,3 +1137,6 @@ class WebSocketHolds {
         }
     }
 }
+
+// Still listed in the cross-device registry for older app versions; this one no longer reads them.
+private val retiredDriveIds = setOf(momentsLabeledDrive.drive.alias)

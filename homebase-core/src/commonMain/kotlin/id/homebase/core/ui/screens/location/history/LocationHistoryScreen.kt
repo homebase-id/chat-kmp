@@ -222,8 +222,7 @@ fun LocationHistoryScreen(
     }
 
     if (showPicker) {
-        // DatePicker thinks in UTC midnight (see MomentDateChip for the full
-        // rationale); seed from the shown local day and translate the pick
+        // DatePicker thinks in UTC midnight; seed from the shown local day and translate the pick
         // back through local noon so tz boundaries can't flip the day.
         val initialMs = remember(uiState.dayStartMs) {
             val d = Instant.fromEpochMilliseconds(uiState.dayStartMs).toLocalDateTime(deviceTz)

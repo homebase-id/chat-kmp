@@ -37,7 +37,6 @@ import id.homebase.api.client.drives.files.ThumbnailDescriptor
 import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.common.BatchResult
 import id.homebase.api.common.SecureByteArray
-import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.Base64Bytes
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
@@ -469,43 +468,6 @@ class ChatMessageSenderServiceForwardTest {
         }
 
         assertFalse(keys.single().aesKey.unsafeBytes.contentEquals(media.sourceKey.aesKey.unsafeBytes))
-    }
-
-    @Test
-    fun `a moment carried over from the Moments app goes to each chat as stored, quietly, under its given ids`() = runTest {
-        val media = MediaForwardFixture(20_000)
-        val momentsDrive = Uuid.random()
-        val content = OdinSystemSerializer.serialize(MessageAppData(message = JsonPrimitive("")))
-        val ids = listOf(Uuid.random(), Uuid.random())
-        var requests = emptyList<UploadFileRequest>()
-        var contents = emptyList<String?>()
-
-        media.fileOps.use {
-            ChatMessageSenderServiceTestFixture().use { fixture ->
-                val service = fixture.build(encryptorOverride = media.encryptor, engineHandler = media.handler, fileOps = media.fileOps)
-                val chats = listOf(fixture.seedConversation(others = listOf("carol.test")), fixture.seedConversation(others = listOf("dave.test")))
-
-                service.carryOverMoment(media.sourceFile(momentsDrive, withThumb = false, content), "Kyoto", ids.zip(chats), UnixTimeUtc(1_000))
-
-                requests = fixture.drainOutbox().map { OdinSystemSerializer.deserialize<UploadFileRequest>(it.json.decodeToString()) }
-                contents = ids.map { fixture.headerContentOf(it) }
-            }
-        }
-
-        assertEquals(ids.toSet(), requests.map { it.metadata.appData.uniqueId }.toSet())
-        requests.forEach { request ->
-            assertContentEquals(media.sourceKey.aesKey.unsafeBytes, request.keyHeader.aesKey.unsafeBytes)
-            assertTrue(request.existingFileIsSuccess, "another device's carry of the same moment counts as sent")
-            assertEquals(false, request.transitOptions?.useAppNotification)
-            assertEquals(1_000L, request.metadata.appData.userDate)
-            assertEquals(ChatProtocol.ChatMomentMessageDataType, request.metadata.appData.dataType)
-        }
-        contents.forEach { content ->
-            val moment = assertIs<MessageContent.Moment>(MessageContentParser.parse(ChatProtocol.ChatMomentMessageDataType, assertNotNull(content)))
-            assertEquals("Kyoto", moment.descriptor?.description)
-            assertTrue(moment.descriptor?.isShared == true)
-        }
-        media.encryptor.seen.forEach { assertTrue(media.body().contentEquals(it.getValue("chat_web0")), "every chat gets the payload as stored") }
     }
 
     @Test

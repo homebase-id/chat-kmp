@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 /**
- * The single primitive for an optional add-on drive's activation lifecycle (Vault, Moments,
+ * The single primitive for an optional add-on drive's activation lifecycle (Vault,
  * Location, Stickers). Centralizes the two operations every add-on otherwise hand-rolls:
  *
  *  - **read** "is this app activated" = the drive is currently mounted, and
