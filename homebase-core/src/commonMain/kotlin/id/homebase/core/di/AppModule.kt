@@ -395,7 +395,7 @@ import id.homebase.core.config.EMAIL_APP
 import id.homebase.core.config.FEED_APP
 import id.homebase.core.config.getFeedAppPermissionExtensionConfig
 import id.homebase.core.config.MINI_APPS
-import id.homebase.core.config.miniAppDrivesChatAsksFor
+import id.homebase.core.config.drivesChatAsksFor
 import id.homebase.core.config.FILESYNC_MINI_APP
 import id.homebase.core.config.VAULT_APP
 import id.homebase.core.location.LocationEmergencyShares
@@ -737,7 +737,7 @@ val appModule = module {
 
     single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
     single { get<AppClients>().drives }
-    single { ChatGrantTrim(get(), get(), keep = miniAppDrivesChatAsksFor()) }
+    single { ChatGrantTrim(get(), get(), keep = drivesChatAsksFor()) }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook
     // needs platform singletons (Coil ImageLoader, FileOperationsProvider) that

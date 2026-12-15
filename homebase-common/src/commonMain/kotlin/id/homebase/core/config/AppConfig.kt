@@ -130,6 +130,11 @@ const val COMMUNITY_APP_ID = "77ed6136-6b33-4654-8088-3d89c91e6065"
  */
 const val CONTACTS_APP_ID = "a1a7bd26-7f52-461f-98cf-1f0ec969d97a"
 
+// Contacts' and the owner's well-known circles, the same on every identity.
+const val FAMILY_CIRCLE_ID = "cefc4f7cbc8c34762e0f76703e7e174e"
+const val FRIENDS_CIRCLE_ID = "3d594614f445f6b00014e9b77730b833"
+const val WORK_CIRCLE_ID = "0f9263536b9fc61ada745644735bfd8f"
+
 // Drive slugs and drive type slugs. Every drive named in a permission request must carry both: the
 // server requires them rather than deriving them. These are the names odin-core already holds for
 // the built-in drives this app asks for — see `BuiltinDrives` (`DriveSlug` / `DriveTypeSlug`) in
@@ -286,6 +291,26 @@ val appPermissions: List<AppPermissionType> =
         AppPermissionType.ManageProfile,
     )
 
+// Contacts' two drives: alias, type and slugs. Each request sets what it asks for on them.
+private val contactDriveRequest = TargetDriveAccessRequest(
+    alias = contactTargetDrive.alias.toString(),
+    type = contactTargetDrive.type.toString(),
+    name = " ",
+    description = " ",
+    permissions = emptyList(),
+    driveSlug = CONTACT_DRIVE_SLUG,
+    driveTypeSlug = CONTACT_DRIVE_TYPE_SLUG,
+)
+private val profileDriveRequest = TargetDriveAccessRequest(
+    alias = profileLabeledDrive.drive.alias.toString(),
+    type = profileLabeledDrive.drive.type.toString(),
+    name = "Profile Drive",
+    description = "Drive which contains your profile information",
+    permissions = emptyList(),
+    driveSlug = PROFILE_DRIVE_SLUG,
+    driveTypeSlug = PROFILE_DRIVE_TYPE_SLUG,
+)
+
 // Target drive access requests (general — excludes feed drive)
 val targetDriveAccessRequest: List<TargetDriveAccessRequest> =
     listOf(
@@ -303,28 +328,12 @@ val targetDriveAccessRequest: List<TargetDriveAccessRequest> =
             driveSlug = CHAT_DRIVE_SLUG,
             driveTypeSlug = CHAT_DRIVE_TYPE_SLUG,
         ),
-        TargetDriveAccessRequest(
-            alias = contactTargetDrive.alias.toString(),
-            type = contactTargetDrive.type.toString(),
-            name = " ",
-            description = " ",
-            permissions = listOf(DrivePermission.Read, DrivePermission.Write),
-            driveSlug = CONTACT_DRIVE_SLUG,
-            driveTypeSlug = CONTACT_DRIVE_TYPE_SLUG,
-        ),
+        contactDriveRequest.copy(permissions = listOf(DrivePermission.Read, DrivePermission.Write)),
         // Read-only grant on the ProfileDrive so the in-app profile editor can read the owner's
         // current standard-profile attributes (id + versionTag + values) to prefill the form.
         // Writes don't need drive Write here — they go through the ManageProfile-gated
         // /api/v2/profile/attributes endpoint, not a direct drive upload.
-        TargetDriveAccessRequest(
-            alias = profileLabeledDrive.drive.alias.toString(),
-            type = profileLabeledDrive.drive.type.toString(),
-            name = "Profile Drive",
-            description = "Drive which contains your profile information",
-            permissions = listOf(DrivePermission.Read),
-            driveSlug = PROFILE_DRIVE_SLUG,
-            driveTypeSlug = PROFILE_DRIVE_TYPE_SLUG,
-        ),
+        profileDriveRequest.copy(permissions = listOf(DrivePermission.Read)),
     )
 
 val vaultTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
@@ -353,16 +362,8 @@ val emailTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     )
 )
 
-// Mandatory drives — always mounted; required for the chat app to function.
-// Chat and Contacts power messaging.
-// See ADDING_ADDON_APPS.md §"Mandatory vs Optional Drives" for the full model.
-//
-// Profile drive is synced like Chat/Contacts so the owner's standard-profile attributes
-// (fileType=77) are indexed locally and available offline (#1105). Display name / avatar
-// continue to come from the public `https://{odinId}/pub/profile` endpoint
-// (PublicProfileProviderCached) — that's a separate, cache-backed path.
-// The feed + public-channel drives are deliberately NOT here: they are Feed's, on its own sign-in, and activate
-// through OptionalDriveActivation like Moments/Vault.
+// Mounted on every device: names and avatars come from Contacts' drives, which sync on Contacts' own sign-in.
+// See ADDING_ADDON_APPS.md §"Mandatory vs Optional Drives".
 val mandatorySyncDrives: List<LabeledDrive> =
     listOf(
         chatLabeledDrive,
@@ -462,16 +463,7 @@ fun getVaultPermissionExtensionConfig(): PermissionExtensionConfig =
 
 // Creating a circle grants Read on the profile drive, which the server only allows with its storage key.
 val circleCreateDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
-    TargetDriveAccessRequest(
-        alias = profileLabeledDrive.drive.alias.toString(),
-        type = profileLabeledDrive.drive.type.toString(),
-        name = "Profile Drive",
-        description = "Drive which contains your profile information",
-        permissions = listOf(DrivePermission.Read),
-        driveSlug = PROFILE_DRIVE_SLUG,
-        driveTypeSlug = PROFILE_DRIVE_TYPE_SLUG,
-        requireStorageKey = true,
-    ),
+    profileDriveRequest.copy(permissions = listOf(DrivePermission.Read), requireStorageKey = true),
 )
 
 fun getCirclePermissionExtensionConfig(): PermissionExtensionConfig {
@@ -770,45 +762,17 @@ val contactsAppRegistration = AppRegistrationParams(
     name = "Homebase - Contacts",
     appSlug = CONTACTS_APP.slug,
     drives = listOf(
-        TargetDriveAccessRequest(
-            alias = contactTargetDrive.alias.toString(),
-            type = contactTargetDrive.type.toString(),
-            name = "Contacts",
-            description = "",
-            permissions = ODIN_READ_WRITE,
-            driveSlug = CONTACT_DRIVE_SLUG,
-            driveTypeSlug = CONTACT_DRIVE_TYPE_SLUG,
-        ),
-        TargetDriveAccessRequest(
-            alias = profileLabeledDrive.drive.alias.toString(),
-            type = profileLabeledDrive.drive.type.toString(),
-            name = "Standard Profile Info",
-            description = "",
-            permissions = ODIN_READ_WRITE,
-            driveSlug = PROFILE_DRIVE_SLUG,
-            driveTypeSlug = PROFILE_DRIVE_TYPE_SLUG,
-            allowAnonymousRead = true,
-        ),
+        contactDriveRequest.copy(permissions = ODIN_READ_WRITE, name = "Contacts"),
+        profileDriveRequest.copy(permissions = ODIN_READ_WRITE, name = "Standard Profile Info", allowAnonymousRead = true),
     ),
     circles = listOf(
         AppCircleDeclaration(
-            id = Uuid.parse("3d594614-f445-f6b0-0014-e9b77730b833"),
+            id = Uuid.parse(FRIENDS_CIRCLE_ID),
             slug = "friends",
             name = "Friends",
             description = "Your friends",
             emoji = "🤝",
-            drives = listOf(
-                TargetDriveAccessRequest(
-                    alias = profileLabeledDrive.drive.alias.toString(),
-                    type = profileLabeledDrive.drive.type.toString(),
-                    name = "",
-                    description = "",
-                    permissions = listOf(DrivePermission.Read),
-                    driveSlug = PROFILE_DRIVE_SLUG,
-                    driveTypeSlug = PROFILE_DRIVE_TYPE_SLUG,
-                    grantOnly = true,
-                ),
-            ),
+            drives = listOf(profileDriveRequest.copy(permissions = listOf(DrivePermission.Read), grantOnly = true)),
         ),
     ),
     permissions = listOf(
@@ -862,12 +826,8 @@ fun chatPermissionRequests(): List<PermissionExtensionConfig> = listOf(
     getCirclePermissionExtensionConfig(),
 )
 
-/** The mini apps' drives Chat still asks for, which its token still uses: its grant trim keeps them. */
-fun miniAppDrivesChatAsksFor(): Set<Uuid> {
-    val miniAppDrives = MINI_APPS.flatMap { it.app.drives }.map { it.alias }.toSet()
-    return chatPermissionRequests().flatMap { it.drives + it.circleDrives.orEmpty() }
-        .mapNotNull { Uuid.parseOrNull(it.alias) }.filter { it in miniAppDrives }.toSet()
-}
+fun drivesChatAsksFor(): Set<Uuid> =
+    chatPermissionRequests().flatMap { it.drives + it.circleDrives.orEmpty() }.mapNotNull { Uuid.parseOrNull(it.alias) }.toSet()
 
 /** Location's own registration as LocationAppPermissions checks it: its drive grant only, answered to "location-app". */
 fun getLocationAppPermissionExtensionConfig(): PermissionExtensionConfig = PermissionExtensionConfig(

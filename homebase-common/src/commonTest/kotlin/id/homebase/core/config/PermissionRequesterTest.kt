@@ -6,11 +6,7 @@ import kotlin.test.assertEquals
 
 class PermissionRequesterTest {
 
-    private val everyRequest = listOf(
-        getPermissionExtensionConfig(),
-        getMomentsPermissionExtensionConfig(),
-        getStickerPermissionExtensionConfig(),
-        getCirclePermissionExtensionConfig(),
+    private val everyRequest = chatPermissionRequests() + listOf(
         getVaultPermissionExtensionConfig(),
         getEmailPermissionExtensionConfig(),
         getFilesyncPermissionExtensionConfig(),
@@ -21,8 +17,6 @@ class PermissionRequesterTest {
         getLocationPermissionExtensionConfig(),
         getLocationAppPermissionExtensionConfig(),
     )
-
-    private val chatsRequests = everyRequest.filter { it.appId == AppConfig.APP_ID }
 
     @Test
     fun everyMiniAppAnswersOnlyToItsOwnReturn() {
@@ -37,17 +31,11 @@ class PermissionRequesterTest {
         assertEquals(listOf(DrivePermission.Read), drive.permissions)
     }
 
-
-    @Test
-    fun chatsRequestsAreEveryRequestOnChatsId() {
-        assertEquals(chatsRequests.map { it.requester }.toSet(), chatPermissionRequests().map { it.requester }.toSet())
-    }
-
     // The mini apps' drives go with their own sign-ins; Chat still asks for Contacts', which its token uses until Contacts' do.
     @Test
     fun chatAsksForNoMiniAppsDriveButContacts() {
-        val slugOf = MINI_APPS.flatMap { miniApp -> miniApp.app.drives.map { it.alias to miniApp.app.slug } }.toMap()
-        assertEquals(setOf(CONTACTS_APP.slug), miniAppDrivesChatAsksFor().mapNotNull { slugOf[it] }.toSet(), "Chat's sign-in asks for these mini apps' drives")
+        val miniAppDrives = MINI_APPS.flatMap { it.app.drives }.map { it.alias }.toSet()
+        assertEquals(CONTACTS_APP.drives.map { it.alias }.toSet(), drivesChatAsksFor().filter { it in miniAppDrives }.toSet(), "Chat's sign-in asks for these mini apps' drives")
     }
 
     @Test
