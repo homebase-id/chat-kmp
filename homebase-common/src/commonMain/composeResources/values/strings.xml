@@ -398,9 +398,6 @@
     <string name="permissions_missing_reasons_body">%1$s needs more access:</string>
     <string name="permissions_reason_photos">Photos: to back up your photos and videos, and to comment and react on them</string>
     <string name="permissions_extend">Extend Permissions</string>
-    <string name="permissions_install_title">Install %1$s</string>
-    <string name="permissions_install_body">%1$s isn't installed yet. Install it first, then %2$s can ask for access to it.</string>
-    <string name="permissions_install">Install</string>
 
     <!-- Moments add-on -->
     <string name="moments_label">Moments</string>
@@ -1952,6 +1949,10 @@
     <string name="location_locate_ambush_label">Ambush</string>
     <string name="location_locate_ambush_explainer">If you believe the person might be held hostage, check this box to delay the notification to the person for 24 hours.</string>
     <string name="location_locate_confirm">Request location data</string>
+    <string name="location_locate_not_shared_yet">%1$s hasn't shared their location key with you yet. It comes once both your location histories are private and they've opened Homebase since. The request notice was still sent.</string>
+    <string name="location_names_join">%1$s, %2$s</string>
+    <string name="location_contacts_need_update">Can't read your location in an emergency yet: %1$s. Help them update Homebase and make their own location history private.</string>
+    <string name="location_locate_partly_shared">Some of %1$s's positions couldn't be opened yet, so the history shown may be incomplete.</string>
     <string name="location_locate_fetch_failed">Couldn't retrieve their location data. The request notice was still sent.</string>
     <string name="location_emergency_access_section">Who can locate you</string>
     <string name="location_emergency_access_manage">Add emergency contacts</string>
@@ -1973,7 +1974,7 @@
     <string name="location_device_unnamed">Device %1$s</string>
     <string name="location_find_title">Find device</string>
     <string name="location_find_last_seen">Last seen %1$s</string>
-    <string name="location_find_battery">🔋 %1$s</string>
+    <string name="location_find_battery">🔋 %1$d%</string>
     <string name="location_find_no_location">No known location for this device</string>
     <string name="location_find_freshness">Position is as of the device's last upload and this device's last sync.</string>
     <string name="location_find_refresh">Refresh</string>
@@ -2090,6 +2091,8 @@
     <string name="contactbook_filter_following">Following</string>
     <string name="contactbook_filter_followers">Followers</string>
     <string name="contactbook_follow_filter_empty">No contacts here yet.</string>
+    <string name="contactbook_follow_needs_feed">Set up Feed to see who you follow and who follows you.</string>
+    <string name="contactbook_follow_load_failed">Couldn't load who you follow and who follows you.</string>
     <string name="contactbook_follow_badge_mutual">You follow each other</string>
     <string name="contactbook_follow_badge_follows_you">Follows you</string>
     <string name="contactbook_follow_badge_following">Following</string>
@@ -2374,8 +2377,6 @@
     <string name="feed_post_react">React</string>
     <string name="feed_post_show_reactors">See who reacted</string>
     <string name="feed_channel_locked">Restricted channel</string>
-    <string name="feed_compose_channel">Channel</string>
-    <string name="feed_compose_channel_public">Public</string>
     <string name="feed_comment_hint">Write a comment…</string>
     <string name="feed_comment_emoji">Emoji</string>
     <string name="feed_comment_attach_image">Attach image</string>
@@ -2401,6 +2402,8 @@
     <string name="feed_timeline_error_retry">Retry</string>
     <string name="feed_timeline_refresh_failed">Couldn't refresh your feed. Pull down to try again.</string>
     <string name="feed_reaction_failed">Couldn't add your reaction. Please try again.</string>
+    <string name="feed_web_needs_set_up">Set up Feed first to open this here.</string>
+    <string name="feed_needs_set_up_to_comment">Set up Feed first to comment or react.</string>
     <!-- Native feed: M3 redesign additions -->
     <string name="feed_timeline_error_body">Check your connection and try again.</string>
 
@@ -2479,6 +2482,7 @@
 
     <!-- Native feed: following -->
     <string name="feed_following_title">Following</string>
+    <string name="feed_following_needs_set_up">Set up Feed first to follow or unfollow.</string>
     <string name="feed_following_back">Back</string>
     <string name="feed_following_tab_following">Following</string>
     <string name="feed_following_tab_followers">Followers</string>
@@ -3008,6 +3012,7 @@
     <string name="webdrop_revoke_cancel">Cancel</string>
     <string name="webdrop_files_and_age">%1$s &#183; %2$s</string>
     <string name="webdrop_error_create">Couldn't create the drop link</string>
+    <string name="webdrop_error_needs_set_up">WebDrop isn't set up on this device yet. Set it up, then create the drop.</string>
     <string name="webdrop_error_source_unreadable">Couldn't read %1$s — please pick it again</string>
     <string name="webdrop_error_too_many">A drop can hold at most %1$d files</string>
     <string name="webdrop_add_files_hint">Any file type, up to %1$d files. Encrypted on this device before it leaves.</string>
@@ -3526,6 +3531,14 @@
     <string name="call_report_problem">Report a problem</string>
     <string name="call_report_unavailable">No log found for this call</string>
     <string name="vault_make_private">Click to change your Vault Drive to true zero knowledge encryption</string>
+    <string name="location_make_private">Make your location history private, so that only you and your emergency contacts can read it</string>
+    <string name="location_app_sign_in_title">Sign in again to use emergency access</string>
+    <string name="location_app_sign_in_body">Location needs one more sign-in on this device to share your history with your emergency contacts and read theirs. Nothing on this device is deleted.</string>
+    <string name="location_app_permissions_title">Let Location reach your emergency contacts</string>
+    <string name="location_app_permissions_body">Location needs your OK, once, to exchange keys with your emergency contacts and to read their history when they need help.</string>
+    <string name="location_app_permissions_action">Allow</string>
+    <string name="location_sign_in_again_title">Sign in again to keep your location history</string>
+    <string name="location_sign_in_again_body">Your location history is now private, and this device needs one more sign-in to get its key. Until then, new positions stay on this device.</string>
     <string name="file_preview_docx_simplified">Simplified preview</string>
     <string name="file_preview_markdown_raw">Show raw text</string>
     <string name="file_preview_markdown_formatted">Show formatted</string>
@@ -3626,6 +3639,7 @@
     <string name="photobase_backup_guidance">For the most reliable backup: don't swipe the app away, keep background refresh on, and for the first backup plug in and keep the app open.</string>
     <string name="photobase_library_none">Homebase can't see your photos.</string>
     <string name="photobase_library_limited">Backing up only the photos you selected.</string>
+    <string name="photobase_library_limited_settings">Homebase can see only the photos you picked. To back up all of them, open Settings, then Photos, and allow full access.</string>
     <string name="photobase_library_allow">Allow access</string>
     <string name="photobase_library_allow_all">Allow all photos</string>
     <string name="photobase_location_withheld">Backups don't include where your photos were taken.</string>
@@ -3645,10 +3659,17 @@
     <string name="photobase_status_paused_locations">Paused: Android withholds where your photos were taken</string>
     <string name="photobase_status_paused_auth">Paused: signed out</string>
     <string name="photobase_status_paused_sign_in">Paused: sign in again to back up to your private Photos drive</string>
-    <string name="photobase_sign_in_again_title">Sign in again to back up your photos</string>
-    <string name="photobase_sign_in_again_body">Your Photos drive is private, and this device needs one more sign-in to get its key. Nothing on this device is deleted.</string>
     <string name="drive_sync_sign_in_again_title">Sign in again to keep syncing</string>
     <string name="drive_sync_sign_in_again_body">This device can't sync with your identity until you sign in again. Nothing on this device is deleted.</string>
+    <string name="drive_sync_app_off_title">%1$s is off on this device</string>
+    <string name="drive_sync_app_off_body">Set it up to use it on this device. Nothing on this device is deleted.</string>
+    <string name="drive_sync_apps_off_body">Set them up to use them on this device. Nothing on this device is deleted.</string>
+    <string name="app_set_up_button">Set up</string>
+    <string name="drive_sync_apps_off_title">%1$d apps are off on this device</string>
+    <string name="drive_sync_app_key_title">Sign in again to open %1$s</string>
+    <string name="drive_sync_apps_key_title">Sign in again to open %1$d apps</string>
+    <string name="drive_sync_app_key_body">Its drive is now private, and this device needs one more sign-in to get the key. Nothing on this device is deleted.</string>
+    <string name="drive_sync_apps_key_body">Their drives are now private, and this device needs one more sign-in to get the keys. Nothing on this device is deleted.</string>
     <string name="drive_sync_free_up_space_title">Couldn't save to this device</string>
     <string name="drive_sync_free_up_space_body">This device couldn't save what's new from your identity. If it's low on space, free some up, then try again.</string>
     <string name="photobase_status_paused_network">Paused: no network</string>
@@ -3673,6 +3694,7 @@
     <string name="photobase_status_size_backed_up">Size backed up</string>
     <string name="photobase_status_size_left">Left to back up</string>
     <string name="photobase_status_in_progress">In progress</string>
+    <string name="photobase_status_not_counted_yet">No photos counted yet.</string>
     <string name="photobase_status_preparing_photo">Preparing a photo</string>
     <string name="photobase_status_preparing_video">Preparing a video</string>
     <string name="photobase_status_uploading_photo">Uploading a photo</string>
@@ -3911,6 +3933,8 @@
     <string name="photobase_drop_folders_subtitle">Drop photos, videos or folders you can open</string>
     <string name="photobase_drop_unreadable">it couldn't be read</string>
     <string name="photobase_drop_needs_sign_in">Sign in again to add photos to your private Photos drive.</string>
+    <string name="photobase_sign_in_again_title">Sign in again to back up your photos</string>
+    <string name="photobase_sign_in_again_body">Your Photos drive is private, and this device needs one more sign-in to get its key. Nothing on this device is deleted.</string>
     <string name="webdrop_settings_open">Open WebDrop</string>
     <string name="calls_settings_open">Open Calls</string>
     <string name="location_settings_open">Open Location</string>

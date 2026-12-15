@@ -1,7 +1,17 @@
 package id.homebase.api.client.payload
 
+import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
+import id.homebase.api.client.drives.files.DriveFileHttpProvider
+import id.homebase.api.client.drives.cache.DriveFileProviderCached
+import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.common.OdinId
+import id.homebase.api.youauth.AppClient
+import id.homebase.api.youauth.AppSession
+import id.homebase.api.youauth.AppSignIn
+import id.homebase.api.youauth.AppSignIns
+import id.homebase.api.youauth.HomebaseApp
+import kotlin.io.encoding.Base64
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.systemFileSystem
 import id.homebase.api.video.videoAccess
@@ -20,6 +30,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertNotNull
 import kotlin.uuid.Uuid
 import okio.Path.Companion.toPath
 
@@ -37,7 +48,7 @@ class PayloadReaderTest {
     private val events = mutableListOf<String>()
 
     private val own = PayloadLocation.Own(driveId, fileId)
-    private val peers = PayloadLocation.Peer(PeerFileRef(peer, globalTransitId), driveId)
+    private val peers = PayloadLocation.Peer(PeerFileRef(peer, globalTransitId, app = null), driveId)
 
     private val requests = mutableListOf<String>()
     private val written = mutableMapOf<String, ByteArray>()
@@ -65,12 +76,14 @@ class PayloadReaderTest {
         }
     }
 
-    private suspend fun reader(): PayloadReader {
-        val credentials = signedInCredentials()
-        val http = HttpClient(MockEngine { request ->
+    private suspend fun reader(): PayloadReader = payloadReaderOver(chatHttp(), signedInCredentials(), fileOps)
+
+    private fun chatHttp(authorizations: MutableList<String?> = mutableListOf()): HttpClient {
+        return HttpClient(MockEngine { request ->
             val url = request.url.toString().decodeURLQueryComponent()
             requests += url
             events += "GET $url"
+            if (!request.url.host.startsWith("cdn.")) authorizations += request.headers[HttpHeaders.Authorization]
             if (request.url.host.startsWith("cdn.") && cdnStatus != HttpStatusCode.OK) {
                 val error = "{\"error\":\"no\"}".encodeToByteArray()
                 return@MockEngine respond(error, cdnStatus, headersOf(HttpHeaders.ContentLength to listOf("${error.size}")))
@@ -81,7 +94,6 @@ class PayloadReaderTest {
                 headersOf("payloadencrypted" to listOf("false"), HttpHeaders.ContentLength to listOf("${served.size}")),
             )
         })
-        return payloadReaderOver(http, credentials, fileOps)
     }
 
     private suspend fun PayloadReader.readEverything(at: PayloadLocation) {
@@ -97,7 +109,7 @@ class PayloadReaderTest {
     @Test
     fun onlyAPostFromSomeoneWeFollowIsReadFromTheirDrive() {
         assertEquals(own, PayloadLocation.of(driveId, fileId, peer = null))
-        assertEquals(peers, PayloadLocation.of(driveId, fileId, PeerFileRef(peer, globalTransitId)))
+        assertEquals(peers, PayloadLocation.of(driveId, fileId, PeerFileRef(peer, globalTransitId, app = null)))
     }
 
     @Test
@@ -106,6 +118,90 @@ class PayloadReaderTest {
 
         assertTrue(requests.all { "/drives/$driveId/files/$fileId/payload/$key" in it }, "$requests")
         assertTrue(requests.none { "by-gtid" in it || "/peer/" in it }, "$requests")
+    }
+
+    @Test
+    fun aMiniAppsOwnDriveIsReadOnTheAppsSignInNotChats() = runTest {
+        val appRequests = mutableListOf<String>()
+        val appHttp = HttpClient(MockEngine { request ->
+            appRequests += request.url.toString().decodeURLQueryComponent()
+            respond(body, HttpStatusCode.OK, headersOf("payloadencrypted" to listOf("false"), HttpHeaders.ContentLength to listOf("${body.size}")))
+        })
+        val chatHttp = chatHttp()
+        val chatCredentials = signedInCredentials()
+        // One disk cache for every sign-in, as in the app (AppClient's providers share Chat's).
+        val shared = DriveFileProviderCached(chatHttp, chatCredentials, fileOps)
+        val appFiles = DriveFileProvider(appHttp, signedInCredentials(), shared)
+        val reader = PayloadReader(
+            DriveFileProvider(chatHttp, chatCredentials, shared),
+            PeerFileByGlobalTransitProvider(chatHttp, chatCredentials, DriveFileHttpProvider(chatHttp, chatCredentials), shared),
+            fileOps,
+            appFiles = { drive -> appFiles.takeIf { drive == driveId } },
+        )
+
+        reader.readEverything(own)
+
+        assertTrue(appRequests.isNotEmpty() && appRequests.all { "/drives/$driveId/files/$fileId/payload/$key" in it }, "$appRequests")
+        assertTrue(requests.isEmpty(), "Chat's connection read nothing: $requests")
+        reader.readEverything(PayloadLocation.Own(Uuid.random(), fileId))
+        assertTrue(requests.isNotEmpty(), "another drive still reads on Chat's")
+    }
+
+    @Test
+    fun aPeerReadNamingAnAppGoesOnThatAppsSignInAndOneNamingNoneOnChats() = runTest {
+        val feedTokens = mutableListOf<String?>()
+        val chatTokens = mutableListOf<String?>()
+        val chatHttp = chatHttp(chatTokens)
+        val chatCredentials = signedInCredentials()
+        val shared = DriveFileProviderCached(chatHttp, chatCredentials, fileOps)
+        val feed = AppSession(HomebaseApp("feed", Uuid.random())).apply {
+            show(AppSignIns(OdinId("frodo.dotyou.cloud"), mapOf("feed" to AppSignIn("feed-token", Base64.encode(ByteArray(16) { 6 }), Base64.encode(ByteArray(32) { 7 })))))
+        }
+        val feedPeerFiles = AppClient(feed, chatHttp(feedTokens), fileOps, shared).peerFiles
+        val reader = PayloadReader(
+            DriveFileProvider(chatHttp, chatCredentials, shared),
+            PeerFileByGlobalTransitProvider(chatHttp, chatCredentials, DriveFileHttpProvider(chatHttp, chatCredentials), shared),
+            fileOps,
+            appPeerFiles = { app -> feedPeerFiles.takeIf { app == "feed" } ?: error("no app $app") },
+        )
+
+        reader.readEverything(PayloadLocation.Peer(PeerFileRef(peer, globalTransitId, app = "feed"), driveId))
+
+        assertTrue(feedTokens.isNotEmpty() && feedTokens.all { it == "Bearer feed-token" }, "$feedTokens")
+        assertTrue(chatTokens.isEmpty(), "Chat's connection read nothing: $chatTokens")
+
+        reader.readEverything(PayloadLocation.Peer(PeerFileRef(peer, Uuid.random(), app = null), driveId))
+
+        assertTrue(chatTokens.isNotEmpty() && chatTokens.all { it == "Bearer token" }, "$chatTokens")
+    }
+
+    @Test
+    fun aFollowedFilesCachedCopyIsReadWithoutTheAppsSignIn() = runTest {
+        val chatHttp = chatHttp()
+        val chatCredentials = signedInCredentials()
+        val shared = DriveFileProviderCached(chatHttp, chatCredentials, fileOps)
+        val feed = AppSession(HomebaseApp("feed", Uuid.random())).apply {
+            show(AppSignIns(OdinId("frodo.dotyou.cloud"), mapOf("feed" to AppSignIn("feed-token", Base64.encode(ByteArray(16) { 6 }), Base64.encode(ByteArray(32) { 7 })))))
+        }
+        val feedPeerFiles = AppClient(feed, chatHttp(), fileOps, shared).peerFiles
+        val reader = PayloadReader(
+            DriveFileProvider(chatHttp, chatCredentials, shared),
+            PeerFileByGlobalTransitProvider(chatHttp, chatCredentials, DriveFileHttpProvider(chatHttp, chatCredentials), shared),
+            fileOps,
+            appPeerFiles = { feedPeerFiles },
+        )
+        val followed = PayloadLocation.Peer(PeerFileRef(peer, globalTransitId, app = "feed"), driveId)
+        reader.bytes(followed, key, KeyHeader.empty())
+        reader.thumb(followed, key, KeyHeader.empty(), width = 320, height = 320)
+        reader.encryptedChunk(followed, key, chunkStart = 0, chunkLength = 32)
+        val fetched = requests.size
+
+        feed.forget()
+
+        assertContentEquals(body, reader.bytes(followed, key, KeyHeader.empty())?.bytes)
+        assertNotNull(reader.thumb(followed, key, KeyHeader.empty(), width = 320, height = 320))
+        assertNotNull(reader.encryptedChunk(followed, key, chunkStart = 0, chunkLength = 32))
+        assertEquals(fetched, requests.size, "a cached copy went to the network: $requests")
     }
 
     @Test

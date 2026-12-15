@@ -3,6 +3,7 @@ package id.homebase.core.feed
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.payload.PeerFileRef
+import id.homebase.core.config.FEED_APP
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.serialization.Base64Bytes
@@ -97,7 +98,7 @@ class FeedMediaOverlayTest {
         )
 
         val overlay = assertIs<FullScreenOverlay.ViewMessageData>(feedMediaOverlay(item, 1, "Frodo"))
-        assertEquals(PeerFileRef(author, gtid), overlay.peer)
+        assertEquals(PeerFileRef(author, gtid, FEED_APP.slug), overlay.peer)
         // The peer read addresses the author's CHANNEL drive, not our feed drive.
         assertEquals(channelDrive, overlay.driveId)
         assertEquals(FeedProtocol.mediaPayloadKey(1), overlay.selectedPayloadKey)

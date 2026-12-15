@@ -55,7 +55,7 @@ class PhotobaseSetupViewModelTest {
             securityContextProvider = SecurityContextProvider(http, credentials),
             credentialsManager = credentials,
             eventBus = EventBus(),
-            config = getPhotobasePermissionExtensionConfig { false },
+            config = getPhotobasePermissionExtensionConfig(),
             autoCheck = false,
         )
     }

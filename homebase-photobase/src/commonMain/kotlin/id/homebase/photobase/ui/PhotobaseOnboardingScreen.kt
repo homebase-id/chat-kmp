@@ -16,7 +16,6 @@ import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.assets.Photos
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -53,7 +52,6 @@ import id.homebase.resources.photobase_label
 import id.homebase.resources.photobase_onboarding_body_1
 import id.homebase.resources.photobase_onboarding_body_2
 import id.homebase.resources.photobase_onboarding_dismiss
-import id.homebase.resources.photobase_onboarding_setup
 import id.homebase.resources.photobase_onboarding_title
 import id.homebase.resources.photobase_quality_confirm_body
 import id.homebase.resources.photobase_quality_confirm_change_later
@@ -65,7 +63,7 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun PhotobaseOnboardingScreen(viewModel: PhotobaseSetupViewModel, onDismiss: () -> Unit) {
+fun PhotobaseOnboardingScreen(viewModel: PhotobaseSetupViewModel, onDismiss: () -> Unit, setUpButton: @Composable () -> Unit) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     // The grant is checked silently on open; the dialog only appears once the user asks to set up.
     if (uiState.setupInitiated) {
@@ -124,12 +122,7 @@ fun PhotobaseOnboardingScreen(viewModel: PhotobaseSetupViewModel, onDismiss: () 
                 )
                 Spacer(Modifier.height(12.dp))
             }
-            FilledTonalButton(
-                onClick = { viewModel.onAction(PhotobaseSetupUiAction.SetupClicked) },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(MR.string.photobase_onboarding_setup))
-            }
+            setUpButton()
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(MR.string.photobase_onboarding_dismiss))
@@ -251,7 +244,7 @@ fun PhotobaseSetupLifecycle(viewModel: PhotobaseSetupViewModel) {
     DisposableEffect(viewModel) { onDispose { viewModel.onAction(PhotobaseSetupUiAction.SetupLeft) } }
     // Not on the quality screen: it's gone before the system answers the library request.
     val requestLibraryAccess by rememberUpdatedState(
-        rememberBackupLibraryAccess { viewModel.onAction(PhotobaseSetupUiAction.LibraryAccessChanged) },
+        rememberBackupLibraryAccess(canAsk = true) { viewModel.onAction(PhotobaseSetupUiAction.LibraryAccessChanged) },
     )
     LaunchedEffect(viewModel) { viewModel.libraryAccessRequests.collect { requestLibraryAccess() } }
 }

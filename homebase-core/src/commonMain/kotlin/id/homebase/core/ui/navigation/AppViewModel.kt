@@ -16,7 +16,6 @@ import id.homebase.core.notifications.ClearReason
 import id.homebase.core.notifications.NotificationNavigationEvent
 import id.homebase.core.notifications.ReadNotificationClearer
 import id.homebase.core.notifications.NotificationService
-import id.homebase.core.notifications.RichNotificationData
 import id.homebase.core.updater.AppUpdates
 import id.homebase.core.updater.canOfferUpdate
 import id.homebase.core.upgrade.PendingUpgradeManager
@@ -112,7 +111,6 @@ class AppViewModel(
         val took = measureTime {
             notificationService.isAppInForeground = true
             authConnectionCoordinator.setForeground(true)
-            photoBackup.onAppForeground(runAfter = 10.seconds)
             refreshData()
             checkForUpdate()
             // Re-assert the real total rather than zeroing: the iOS extension has been counting
@@ -126,6 +124,15 @@ class AppViewModel(
     fun onPaused() {
         notificationService.isAppInForeground = false
         authConnectionCoordinator.setForeground(false)
+    }
+
+    /** Called when the app enters STARTED, focused or not: a dialog, Control Center or Face ID doesn't stop backup. */
+    fun onVisible() {
+        photoBackup.onAppForeground(runAfter = 10.seconds)
+    }
+
+    /** Called when the app leaves STARTED. */
+    fun onHidden() {
         photoBackup.onAppBackground()
     }
 
@@ -153,15 +160,6 @@ class AppViewModel(
                 _navigationEvents.trySend(event)
             }
         }
-        viewModelScope.launch {
-            notificationService.inAppNotificationEvents.collect { event ->
-                _uiState.update { it.copy(inAppNotification = event) }
-            }
-        }
-    }
-
-    fun dismissInAppBanner() {
-        _uiState.update { it.copy(inAppNotification = null) }
     }
 
     fun triggerUpdate() {
@@ -194,12 +192,6 @@ class AppViewModel(
         }
     }
 
-    /** Routes an in-app banner tap through NotificationService's click handler. */
-    fun onInAppBannerTapped(payloadData: Map<String, String>) {
-        dismissInAppBanner()
-        notificationService.handleNotificationClicked(payloadData)
-    }
-
     private companion object {
         // Main-thread only (ViewModel construction / clearing), so plain vars.
         var instancesCreated = 0
@@ -210,7 +202,6 @@ class AppViewModel(
 @Immutable
 data class AppUiState(
     val currentOdinId: OdinId? = null,
-    val inAppNotification: RichNotificationData? = null,
     val updateAvailable: Boolean = false,
     val updateAvailableVersion: String = "",
     val pendingUpgrade: PendingUpgradeState = PendingUpgradeState.None,

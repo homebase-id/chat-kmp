@@ -375,9 +375,6 @@
     <string name="permissions_missing_title">Manglende tilladelser</string>
     <string name="permissions_missing_body">%1$s-appen mangler tilladelser. Uden de nødvendige tilladelser vil funktionaliteten af %1$s være begrænset.</string>
     <string name="permissions_extend">Udvid tilladelser</string>
-    <string name="permissions_install_title">Installer %1$s</string>
-    <string name="permissions_install_body">%1$s er ikke installeret endnu. Installer den først, så kan %2$s bede om adgang til den.</string>
-    <string name="permissions_install">Installer</string>
 
     <!-- Moments add-on -->
     <string name="moments_label">Moments</string>
@@ -1484,6 +1481,10 @@
     <string name="location_locate_ambush_label">Baghold</string>
     <string name="location_locate_ambush_explainer">Hvis du tror, at personen kan blive holdt som gidsel, så markér dette felt for at forsinke notifikationen til personen i 24 timer.</string>
     <string name="location_locate_confirm">Anmod om placeringsdata</string>
+    <string name="location_locate_not_shared_yet">%1$s har ikke delt sin placeringsnøgle med dig endnu. Den kommer, når begge jeres placeringshistorikker er private, og de har åbnet Homebase siden. Meddelelsen om anmodningen blev stadig sendt.</string>
+    <string name="location_names_join">%1$s, %2$s</string>
+    <string name="location_contacts_need_update">Kan endnu ikke se din placering i en nødsituation: %1$s. Hjælp dem med at opdatere Homebase og gøre deres egen placeringshistorik privat.</string>
+    <string name="location_locate_partly_shared">Nogle af %1$s' positioner kunne ikke åbnes endnu, så den viste historik kan være ufuldstændig.</string>
     <string name="location_locate_fetch_failed">Kunne ikke hente deres placeringsdata. Meddelelsen om anmodningen blev stadig sendt.</string>
     <string name="location_emergency_access_section">Hvem kan lokalisere dig</string>
     <string name="location_emergency_access_manage">Tilføj nødkontakter</string>
@@ -1494,7 +1495,7 @@
     <string name="location_device_unnamed">Enhed %1$s</string>
     <string name="location_find_title">Find enhed</string>
     <string name="location_find_last_seen">Sidst set %1$s</string>
-    <string name="location_find_battery">🔋 %1$s</string>
+    <string name="location_find_battery">🔋 %1$d\u00a0%</string>
     <string name="location_find_no_location">Ingen kendt placering for denne enhed</string>
     <string name="location_find_freshness">Positionen er fra enhedens seneste upload og denne enheds seneste synkronisering.</string>
     <string name="location_find_refresh">Opdater</string>
@@ -2020,6 +2021,7 @@
     <string name="webdrop_revoke_cancel">Annullér</string>
     <string name="webdrop_files_and_age">%1$s &#183; %2$s</string>
     <string name="webdrop_error_create">Kunne ikke oprette drop-linket</string>
+    <string name="webdrop_error_needs_set_up">WebDrop er ikke sat op på denne enhed endnu. Sæt det op, og opret så droppet.</string>
     <string name="webdrop_error_source_unreadable">Kunne ikke læse %1$s — vælg den venligst igen</string>
     <string name="webdrop_error_too_many">Et drop kan højst indeholde %1$d filer</string>
     <string name="camera_close">Luk kamera</string>
@@ -2367,6 +2369,14 @@
     <string name="call_report_unavailable">Ingen log fundet for dette opkald</string>
     <string name="vault_make_private">Klik for at ændre dit Vault-drev til ægte zero knowledge-kryptering</string>
     <string name="filesync_make_private">Klik for at ændre dit Filesync-drev til ægte zero knowledge-kryptering</string>
+    <string name="location_make_private">Gør din placeringshistorik privat, så kun du og dine nødkontakter kan læse den</string>
+    <string name="location_app_sign_in_title">Log ind igen for at bruge nødadgang</string>
+    <string name="location_app_sign_in_body">Placering skal logge ind én gang til på denne enhed for at dele din historik med dine nødkontakter og læse deres. Intet på denne enhed slettes.</string>
+    <string name="location_app_permissions_title">Lad Placering nå dine nødkontakter</string>
+    <string name="location_app_permissions_body">Placering skal have dit OK én gang for at udveksle nøgler med dine nødkontakter og læse deres historik, når de har brug for hjælp.</string>
+    <string name="location_app_permissions_action">Tillad</string>
+    <string name="location_sign_in_again_title">Log ind igen for at beholde din placeringshistorik</string>
+    <string name="location_sign_in_again_body">Din placeringshistorik er nu privat, og denne enhed skal logge ind én gang til for at få nøglen. Indtil da bliver nye positioner på denne enhed.</string>
     <string name="keystore_unavailable_title">Kan ikke åbne din sikre lagring</string>
     <string name="keystore_unavailable_message">Homebase kan ikke nå systemets nøglelager lige nu (det kan være låst, eller adgangen blev afvist). Dine data er urørte. Lås det op eller giv adgang, og prøv igen. Hvis nøglen er væk for altid, for eksempel efter en nulstilling af nøgleringen eller på en ny computer, kan du nulstille og logge ind igen.</string>
     <string name="keystore_unavailable_retry">Prøv igen</string>
@@ -2530,8 +2540,6 @@
     <string name="feed_compose_attachment_image">Vedhæftning</string>
     <string name="feed_compose_attachment_video">Videovedhæftning</string>
     <string name="feed_compose_remove_attachment">Fjern vedhæftning</string>
-    <string name="feed_compose_channel">Kanal</string>
-    <string name="feed_compose_channel_public">Offentlig</string>
     <string name="feed_compose_article">Artikel</string>
     <string name="feed_compose_article_title">Opret en artikel</string>
     <string name="feed_compose_article_journal">Journal</string>
@@ -2559,6 +2567,15 @@
     <string name="photobase_sign_in_again_body">Dit Photos-drev er privat, og denne enhed skal logge ind én gang til for at få nøglen. Intet på denne enhed bliver slettet.</string>
     <string name="drive_sync_sign_in_again_title">Log ind igen for at fortsætte synkroniseringen</string>
     <string name="drive_sync_sign_in_again_body">Denne enhed kan ikke synkronisere med din identitet, før du logger ind igen. Intet på denne enhed bliver slettet.</string>
+    <string name="drive_sync_app_off_title">%1$s er slået fra på denne enhed</string>
+    <string name="drive_sync_app_off_body">Sæt det op for at bruge det på denne enhed. Intet på denne enhed slettes.</string>
+    <string name="drive_sync_apps_off_body">Sæt dem op for at bruge dem på denne enhed. Intet på denne enhed slettes.</string>
+    <string name="app_set_up_button">Sæt op</string>
+    <string name="drive_sync_apps_off_title">%1$d apps er slået fra på denne enhed</string>
+    <string name="drive_sync_app_key_title">Log ind igen for at åbne %1$s</string>
+    <string name="drive_sync_apps_key_title">Log ind igen for at åbne %1$d apps</string>
+    <string name="drive_sync_app_key_body">Dets drev er nu privat, og denne enhed skal logge ind én gang til for at få nøglen. Intet på denne enhed slettes.</string>
+    <string name="drive_sync_apps_key_body">Deres drev er nu private, og denne enhed skal logge ind én gang til for at få nøglerne. Intet på denne enhed slettes.</string>
     <string name="drive_sync_free_up_space_title">Kunne ikke gemme på denne enhed</string>
     <string name="drive_sync_free_up_space_body">Denne enhed kunne ikke gemme det nye fra din identitet. Hvis der mangler plads, så frigør lidt, og prøv igen.</string>
     <string name="webdrop_settings_open">Åbn WebDrop</string>
@@ -2753,6 +2770,8 @@
     <string name="contactbook_filter_following">Følger</string>
     <string name="contactbook_filter_followers">Følgere</string>
     <string name="contactbook_follow_filter_empty">Ingen kontakter her endnu.</string>
+    <string name="contactbook_follow_needs_feed">Sæt Feed op for at se, hvem du følger, og hvem der følger dig.</string>
+    <string name="contactbook_follow_load_failed">Kunne ikke hente, hvem du følger, og hvem der følger dig.</string>
     <string name="contactbook_follow_badge_mutual">I følger hinanden</string>
     <string name="contactbook_follow_badge_follows_you">Følger dig</string>
     <string name="contactbook_follow_badge_following">Følger</string>
@@ -2825,6 +2844,8 @@
     <string name="feed_timeline_error_retry">Prøv igen</string>
     <string name="feed_timeline_refresh_failed">Kunne ikke opdatere dit feed. Træk ned for at prøve igen.</string>
     <string name="feed_reaction_failed">Din reaktion kunne ikke tilføjes. Prøv igen.</string>
+    <string name="feed_web_needs_set_up">Sæt Feed op først for at åbne det her.</string>
+    <string name="feed_needs_set_up_to_comment">Sæt Feed op først for at kommentere eller reagere.</string>
     <string name="feed_timeline_error_body">Tjek din forbindelse, og prøv igen.</string>
     <string name="feed_compose_edit_title">Redigér opslag</string>
     <string name="feed_compose_caption_placeholder_repost">Tilføj en kommentar?</string>
@@ -2876,6 +2897,7 @@
     <string name="feed_open_link_failed">Kunne ikke åbne linket.</string>
     <string name="feed_comment_action_failed">Noget gik galt. Prøv igen.</string>
     <string name="feed_following_title">Følger</string>
+    <string name="feed_following_needs_set_up">Sæt Feed op først for at følge eller stoppe med at følge.</string>
     <string name="feed_following_back">Tilbage</string>
     <string name="feed_following_tab_following">Følger</string>
     <string name="feed_following_tab_followers">Følgere</string>
@@ -3615,6 +3637,7 @@
     <string name="photobase_backup_guidance">For den mest pålidelige backup: swipe ikke appen væk, lad baggrundsopdatering være slået til, og sæt telefonen til opladning og hold appen åben under den første backup.</string>
     <string name="photobase_library_none">Homebase kan ikke se dine billeder.</string>
     <string name="photobase_library_limited">Tager kun backup af de billeder, du har valgt.</string>
+    <string name="photobase_library_limited_settings">Homebase kan kun se de billeder, du har valgt. For at tage backup af dem alle skal du åbne Indstillinger, derefter Billeder, og give fuld adgang.</string>
     <string name="photobase_library_allow">Tillad adgang</string>
     <string name="photobase_library_allow_all">Tillad alle billeder</string>
     <string name="photobase_location_withheld">Backups indeholder ikke, hvor dine billeder blev taget.</string>
@@ -3655,6 +3678,7 @@
     <string name="photobase_status_size_backed_up">Størrelse med backup</string>
     <string name="photobase_status_size_left">Tilbage at tage backup af</string>
     <string name="photobase_status_in_progress">I gang</string>
+    <string name="photobase_status_not_counted_yet">Ingen billeder talt op endnu.</string>
     <string name="photobase_status_preparing_photo">Forbereder et billede</string>
     <string name="photobase_status_preparing_video">Forbereder en video</string>
     <string name="photobase_status_uploading_photo">Uploader et billede</string>
