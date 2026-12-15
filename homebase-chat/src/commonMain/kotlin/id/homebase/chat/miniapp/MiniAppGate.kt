@@ -45,8 +45,8 @@ data class MiniAppGateState(
 
 /**
  * Every mini app's gate between its set-up screen and its content, on the app's own sign-in.
- * [onNotInstalled] runs each time it has no sign-in; [onGranted] each time its whole grant is newly there, not inline,
- * so the content doesn't wait on it.
+ * [onNotInstalled] runs each time it has no sign-in; [onInstalled] each time it's newly installed or its whole grant
+ * newly there, not inline, so the content doesn't wait on it: it only does what the grant allows.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MiniAppGate(
@@ -54,12 +54,12 @@ class MiniAppGate(
     private val signIn: MiniAppSignIn,
     private val scope: CoroutineScope,
     private val onNotInstalled: () -> Unit = {},
-    private val onGranted: suspend () -> Unit = {},
+    private val onInstalled: suspend () -> Unit = {},
 ) {
     private val _state = MutableStateFlow(MiniAppGateState())
     val state: StateFlow<MiniAppGateState> = _state.asStateFlow()
 
-    // The user said no to the dialog: coming back doesn't ask again until the screen is left or the sign-in changes.
+    // The user said no to the dialog: coming back doesn't ask again while its owner lives, until the sign-in changes.
     private var declined = false
 
     init {
@@ -89,9 +89,9 @@ class MiniAppGate(
             }.collect { verdict ->
                 val was = _state.value
                 _state.update { it.copy(installed = verdict.installed, granted = verdict.granted) }
-                if (verdict.granted && !was.granted) {
+                if (verdict.installed == true && (was.installed != true || verdict.granted && !was.granted)) {
                     signIn.withdraw()
-                    scope.launch { onGranted() }
+                    scope.launch { onInstalled() }
                 }
             }
         }
@@ -119,10 +119,6 @@ class MiniAppGate(
         if (now.installed == true && !now.granted && !declined && permissions.uiState.value !is ExtendPermissionUiState.ShowDialog) {
             permissions.recheckPermissions()
         }
-    }
-
-    fun left() {
-        declined = false
     }
 
     /** The set-up screen was dismissed. */

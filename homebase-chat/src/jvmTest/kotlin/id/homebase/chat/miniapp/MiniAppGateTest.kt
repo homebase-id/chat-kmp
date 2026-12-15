@@ -109,7 +109,7 @@ class MiniAppGateTest {
             config = config,
             autoCheck = false,
         )
-        return MiniAppGate(permissions, signIn, scope, onNotInstalled = { notInstalled.incrementAndFetch() }, onGranted = { mounts.incrementAndFetch() })
+        return MiniAppGate(permissions, signIn, scope, onNotInstalled = { notInstalled.incrementAndFetch() }, onInstalled = { mounts.incrementAndFetch() })
     }
 
     private suspend fun MiniAppGate.reaches(check: (MiniAppGateState) -> Boolean) = withTimeout(10.seconds) { state.first(check) }
@@ -155,7 +155,7 @@ class MiniAppGateTest {
     }
 
     @Test
-    fun installedWithAPermissionMissingShowsTheContentWithTheDialog() = runBlocking<Unit> {
+    fun installedWithAPermissionMissingShowsTheContentWithTheDialogAndMounts() = runBlocking<Unit> {
         answer = Answer.Missing
         signIn(true)
         val gate = gate()
@@ -166,7 +166,7 @@ class MiniAppGateTest {
 
         assertFalse(gate.state.value.granted)
         assertEquals(MiniAppStep.Installed, gate.state.value.step)
-        assertEquals(0, mounts.load(), "nothing mounts without the grant")
+        assertEquals(1, mounts.load(), "installed runs the hook; it does what the grant allows")
     }
 
     @Test
@@ -200,7 +200,7 @@ class MiniAppGateTest {
     }
 
     @Test
-    fun aResumeWhileAPermissionIsMissingChecksAgainAndMountsOnceItLands() = runBlocking<Unit> {
+    fun aResumeWhileAPermissionIsMissingChecksAgainAndRunsTheHookAgainOnceItLands() = runBlocking<Unit> {
         answer = Answer.Missing
         signIn(true)
         val gate = gate()
@@ -215,7 +215,7 @@ class MiniAppGateTest {
 
         gate.reaches { it.granted }
         assertTrue(checks > before)
-        waitFor("mounted once granted") { mounts.load() == 1 }
+        waitFor("once installed, again once granted") { mounts.load() == 2 }
     }
 
     @Test
@@ -250,7 +250,7 @@ class MiniAppGateTest {
         gate.reaches { it.step == MiniAppStep.Installed }
         delay(300)
         assertFalse(gate.state.value.granted, "the new sign-in is checked, not opened on the old grant")
-        assertEquals(1, mounts.load())
+        waitFor("each new install runs the hook") { mounts.load() == 2 }
     }
 
     @Test
@@ -264,5 +264,31 @@ class MiniAppGateTest {
 
         gate.reaches { it.step == MiniAppStep.SetUp }
         assertFalse(gate.permissions.uiState.value is ExtendPermissionUiState.ShowDialog, "the old sign-in's dialog over the set-up")
+    }
+
+    @Test
+    fun aNoLastsUntilTheSignInChanges() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val gate = gate()
+        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+        gate.permissions.cancelDialog()
+        delay(100)
+        val before = checks
+
+        // Back from a sub-screen, and back to the app, as many times as it takes.
+        repeat(3) { gate.resumed() }
+        delay(300)
+        assertEquals(before, checks)
+
+        signIn(false)
+        gate.reaches { it.step == MiniAppStep.SetUp }
+        signIn(true)
+        gate.reaches { it.step == MiniAppStep.Installed }
+        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+        gate.permissions.dismissDialog()
+        val afterSignIn = checks
+        gate.resumed()
+        withTimeout(10.seconds) { while (checks == afterSignIn) delay(20) }
     }
 }

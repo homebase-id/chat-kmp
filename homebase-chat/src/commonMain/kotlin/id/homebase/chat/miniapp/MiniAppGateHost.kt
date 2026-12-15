@@ -12,7 +12,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +40,6 @@ fun MiniAppGateHost(
 ) {
     val state by gate.state.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { gate.resumed() }
-    DisposableEffect(gate) { onDispose { gate.left() } }
     ExtendPermissionDialog(viewModel = gate.permissions, onOpenedOwnerConsole = onOpenedOwnerConsole)
     Crossfade(
         targetState = state.step,

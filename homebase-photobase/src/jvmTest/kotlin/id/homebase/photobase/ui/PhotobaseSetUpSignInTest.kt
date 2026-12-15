@@ -56,7 +56,7 @@ class PhotobaseSetUpSignInTest {
     private var notInstalled = 0
     private var setUps = 0
     private var withdrawn = 0
-    private var mounts = 0
+    @Volatile private var mounts = 0
 
     // Photos' Set up signs it in at once and carries on with the press.
     private val signIn = object : MiniAppSignIn {
@@ -150,7 +150,6 @@ class PhotobaseSetUpSignInTest {
         val checksBefore = engine.requestHistory.size
         granted = false
 
-        val mountsBefore = mounts
         val seen = mutableListOf<Boolean>()
         val watching = launch(Dispatchers.Unconfined) { viewModel.uiState.collect { seen += it.gate.granted } }
         signIn(true)
@@ -160,7 +159,6 @@ class PhotobaseSetUpSignInTest {
         watching.cancel()
 
         assertFalse(true in seen, "granted on the signed-out sign-in's verdict: $seen")
-        assertEquals(mountsBefore, mounts, "mounted on the signed-out sign-in's verdict")
     }
 
     @Test
@@ -174,7 +172,6 @@ class PhotobaseSetUpSignInTest {
         val checksBefore = engine.requestHistory.size
         granted = false
 
-        val mountsBefore = mounts
         val seen = mutableListOf<Boolean>()
         val watching = launch(Dispatchers.Unconfined) { viewModel.uiState.collect { seen += it.gate.granted } }
         signedIn.value = true
@@ -184,7 +181,6 @@ class PhotobaseSetUpSignInTest {
         watching.cancel()
 
         assertFalse(true in seen, "granted on the signed-out identity's verdict: $seen")
-        assertEquals(mountsBefore, mounts, "mounted on the signed-out identity's verdict")
     }
 
     @Test
@@ -200,7 +196,7 @@ class PhotobaseSetUpSignInTest {
     }
 
     @Test
-    fun aGrantMissingOnASignedInPhotosShowsItWithTheDialogAndLeavesTheQualitiesAlone() = runBlocking<Unit> {
+    fun aGrantMissingOnASignedInPhotosShowsItWithTheDialogMountsAndLeavesTheQualitiesAlone() = runBlocking<Unit> {
         val db = testDatabase()
         val scope = CoroutineScope(Dispatchers.Default)
         try {
@@ -215,7 +211,7 @@ class PhotobaseSetUpSignInTest {
 
             // Missing on Photos' own registration is a grant to extend, not an uninstall: backup off stays off after it.
             assertFalse(backup.settings.value.qualityUnconfirmed)
-            assertEquals(0, mounts, "nothing mounts without the drive's grant")
+            withTimeout(10.seconds) { while (mounts == 0) delay(20) }
         } finally {
             scope.cancel()
             db.close()

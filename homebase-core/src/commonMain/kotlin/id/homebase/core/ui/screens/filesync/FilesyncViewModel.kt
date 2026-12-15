@@ -33,7 +33,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -115,7 +114,7 @@ class FilesyncViewModel(
     // Collected only while the screen is started, and once Filesync is installed: onboarding comes first.
     suspend fun receiveSharedFiles() {
         filesyncShareFlowState.pending.filterNotNull().collect {
-            gate.state.first { it.granted }
+            gate.state.first { it.installed == true }
             val shared = filesyncShareFlowState.consume() ?: return@collect
             releaseIncomingShare()
             incomingShare = shared.share
@@ -156,8 +155,9 @@ class FilesyncViewModel(
     // In the order asked: a quick add-then-remove must reach the server in that order.
     private val reactionWrites = Mutex()
 
-    // Each new grant: on opening, after a Set up, or one that just arrived. Without Drive's sign-in sharing reads nothing.
+    // On opening, after a Set up, or a grant that just arrived: a drive it can't read says so. Without Drive's sign-in sharing reads nothing.
     val gate = MiniAppGate(extendPermissionViewModel, setUp, viewModelScope) {
+        loadCurrentFolder()
         sharing.start()
         editor.purgeOnce()
     }
@@ -176,12 +176,6 @@ class FilesyncViewModel(
         }
         viewModelScope.launch {
             snapshotFlow { search.text.toString() }.collect { text -> arrange { it.copy(query = text) } }
-        }
-
-        viewModelScope.launch {
-            // Listed once installed, missing permission or not, and again once the grant lands: a drive it can't read says so.
-            gate.state.map { (it.installed == true) to it.granted }.distinctUntilChanged()
-                .collect { (installed, _) -> if (installed) loadCurrentFolder() }
         }
 
         viewModelScope.launch {
@@ -221,7 +215,7 @@ class FilesyncViewModel(
             privateDriveOptIn.state(FilesyncPrivateDrive).collect { privateDrive ->
                 val old = _uiState.getAndUpdate { it.copy(privateDrive = privateDrive) }
                 // The server hid the drive's files from this device until it held the key.
-                if (old.privateDrive.needsSignIn && !privateDrive.needsSignIn && gate.state.value.granted && setUp.signedIn.value) loadCurrentFolder()
+                if (old.privateDrive.needsSignIn && !privateDrive.needsSignIn && gate.state.value.installed == true && setUp.signedIn.value) loadCurrentFolder()
             }
         }
 
