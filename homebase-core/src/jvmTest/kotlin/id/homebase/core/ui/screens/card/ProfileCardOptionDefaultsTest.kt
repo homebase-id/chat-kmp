@@ -228,6 +228,17 @@ class ProfileCardOptionDefaultsTest {
     }
 
     @Test
+    fun afterAShuffleOnlyShuffleIsMarked() {
+        val orchard = CARD_THEMES.first { it.id == "orchard" }
+        val rolled = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides.EMPTY.withTheme(orchard), shuffled = true)
+        panel(CardDesign.LINKS, uiState = rolled) {
+            pickTab(DESIGN_TAB)
+            onNodeWithText("Shuffle").assertIsSelected()
+            assertTrue(onAllNodes(isSelectedPreset).fetchSemanticsNodes().isEmpty())
+        }
+    }
+
+    @Test
     fun backgroundOffersOnlyWhatTheWebOverrideListAcceptsBesideThePreset() {
         val web = setOf("none", "circles", "blobs", "dots", "waves", "lines", "rings", "grid", "checker", "zigzag", "confetti", "contours", "halftone", "sparkles", "gradient", "photo", "wallpaper")
         for (design in listOf(CardDesign.BOARD, CardDesign.COLLAGE, CardDesign.POSTER, CardDesign.DOSSIER, CardDesign.LINKS)) {

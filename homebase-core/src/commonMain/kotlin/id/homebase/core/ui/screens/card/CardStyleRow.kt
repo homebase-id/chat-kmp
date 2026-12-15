@@ -3,6 +3,9 @@ package id.homebase.core.ui.screens.card
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -149,12 +152,13 @@ private fun StyleTile(
     val corner by animateDpAsState(if (selected) STYLE_CORNER_SELECTED else STYLE_CORNER, spatial)
     val ring by animateColorAsState(if (selected) colors.primary else Color.Transparent, MaterialTheme.motionScheme.fastEffectsSpec())
     val shape = RoundedCornerShape(corner)
+    val interactions = remember { MutableInteractionSource() }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(width)
             .revealWhenSelected(selected)
-            .selectable(selected = selected, enabled = enabled, role = role, onClick = onClick)
+            .selectable(selected, interactions, null, enabled, role, onClick)
             .handCursor(enabled),
     ) {
         Box(
@@ -162,7 +166,8 @@ private fun StyleTile(
                 .border(STYLE_RING, ring, RoundedCornerShape(corner + STYLE_RING_GAP))
                 .padding(STYLE_RING_GAP),
         ) {
-            thumbnail(Modifier.size(STYLE_THUMB_WIDTH, STYLE_THUMB_HEIGHT).clip(shape).border(1.dp, colors.outlineVariant, shape))
+            // The press and hover layer stays on the tile's shape, not the tile and its name.
+            thumbnail(Modifier.size(STYLE_THUMB_WIDTH, STYLE_THUMB_HEIGHT).clip(shape).indication(interactions, LocalIndication.current).border(1.dp, colors.outlineVariant, shape))
         }
         Text(
             text = label,

@@ -25,6 +25,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -1040,6 +1041,7 @@ private fun EditorPanel(
             CardOptionsPanel(
                 design = design,
                 overrides = uiState.overrides,
+                shuffled = uiState.shuffled,
                 enabled = !isSaving,
                 onOption = onOption,
                 onBlockOrder = onBlockOrder,
@@ -1136,11 +1138,12 @@ internal fun DesignStrip(
     overrides: CardOverrides = CardOverrides(),
     onTheme: (CardTheme) -> Unit = {},
     onShuffle: () -> Unit = {},
+    shuffled: Boolean = false,
 ) {
     val designs = CardDesign.all
-    // Shuffle, the layouts, then the themes; a theme in use is marked instead of its layout.
+    // Shuffle, the layouts, then the themes; a theme in use is marked instead of its layout, and after a roll only Shuffle is.
     val theme = remember(selected, overrides) { CARD_THEMES.firstOrNull { overrides.isTheme(it, selected) } }
-    val selectedIndex = 1 + (theme?.let { designs.size + CARD_THEMES.indexOf(it) } ?: designs.indexOf(selected))
+    val selectedIndex = if (shuffled) 0 else 1 + (theme?.let { designs.size + CARD_THEMES.indexOf(it) } ?: designs.indexOf(selected))
     val count = 1 + designs.size + CARD_THEMES.size
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (selectedIndex - PEEK_LEAD).coerceAtLeast(0))
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -1235,7 +1238,7 @@ private fun DesignTile(
     val focused by interactions.collectIsFocusedAsState()
     Column(
         modifier = modifier
-            .selectable(selected, interactions, LocalIndication.current, enabled, role, onClick)
+            .selectable(selected, interactions, null, enabled, role, onClick)
             .handCursor(enabled)
             .semantics { contentDescription = label },
     ) {
@@ -1249,6 +1252,7 @@ private fun DesignTile(
                     alpha = dim
                 }
                 .clip(shape)
+                .indication(interactions, LocalIndication.current)
                 .border(BorderStroke(ring, if (selected) colors.primary else colors.outlineVariant), shape)
                 .focusRing(focused, shape, colors.secondary),
         ) {

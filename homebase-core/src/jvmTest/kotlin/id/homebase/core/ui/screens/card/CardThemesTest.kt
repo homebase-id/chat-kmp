@@ -72,33 +72,39 @@ class CardThemesTest {
     }
 
     @Test
-    fun shuffleRollsOnlyTheLookAndEveryRollReads() {
+    fun shuffleRollsEveryLookButKeepsTheContentAndEveryRollReads() {
         val card = CardOverrides(fields = CardFields(hidden = listOf("bio")), socials = "bar", header = CardHeader(CardHeaders.BANNER, CardHeaders.COVER))
-            .with(CardOption.PORTRAIT_SIZE, "large").with(CardOption.PORTRAIT_SHAPE, "ellipse").with(CardOption.BLOCK_STYLE, "button")
+            .withBlockOrder(listOf("links", "chat", "moments"))
+        val designs = mutableSetOf<String>()
         for (design in CardDesign.all) {
             val start = card.prunedFor(design)
             val random = Random(design.hashCode())
             repeat(200) {
-                val shuffled = start.shuffled(design, random)
-                assertTrue(shuffled.isReadable(design), "$design $shuffled")
-                assertEquals(shuffled, shuffled.prunedFor(design), design)
-                assertEquals(shuffled, CardOverrides.fromJson(shuffled.toJson()), design)
-                assertEquals(start.fields, shuffled.fields, design)
-                assertEquals(start.socials, shuffled.socials, design)
-                assertEquals(start.header, shuffled.header, design)
-                assertEquals(start.portraits, shuffled.portraits, design)
-                assertEquals(start.valueOf(CardOption.BLOCK_STYLE), shuffled.valueOf(CardOption.BLOCK_STYLE), design)
-                assertTrue(shuffled != start, design)
+                val (rolled, shuffled) = start.shuffled(design, random)
+                designs += rolled
+                assertTrue(shuffled.isReadable(rolled), "$rolled $shuffled")
+                assertEquals(shuffled, shuffled.prunedFor(rolled), rolled)
+                assertEquals(shuffled, CardOverrides.fromJson(shuffled.toJson()), rolled)
+                assertEquals(start.fields, shuffled.fields, rolled)
+                assertEquals(start.socials, shuffled.socials, rolled)
+                assertEquals(start.blockOrder(), shuffled.blockOrder(), rolled)
+                shuffled.header?.source?.let { assertEquals(CardHeaders.COVER, it, rolled) }
+                assertTrue(rolled to shuffled != design to start, rolled)
             }
         }
+        assertEquals(CardDesign.all.toSet(), designs)
     }
 
     @Test
     fun shuffleKeepsTheOwnersPhotoBackdrop() {
         val photo = CardOverrides.EMPTY.withBackdrop(CardBackgrounds.PHOTO, CardBackdrop(source = CardBackgrounds.PHOTO)).prunedFor(CardDesign.LINKS)
         assertEquals(CardBackgrounds.PHOTO, photo.background)
-        val shuffled = photo.shuffled(CardDesign.LINKS, Random(1))
-        assertEquals(photo.background, shuffled.background)
-        assertEquals(photo.backdrop, shuffled.backdrop)
+        val random = Random(1)
+        repeat(50) {
+            val (rolled, shuffled) = photo.shuffled(CardDesign.LINKS, random)
+            assertTrue(CardBackgrounds.PHOTO in CardBackgrounds.variantsFor(rolled), rolled)
+            assertEquals(photo.background, shuffled.background, rolled)
+            assertEquals(photo.backdrop, shuffled.backdrop, rolled)
+        }
     }
 }

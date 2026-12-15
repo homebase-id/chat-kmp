@@ -216,39 +216,45 @@ private val SHUFFLE_STRENGTHS = CardBackgrounds.STRENGTHS - "bold"
 private fun CardOverrides.withBackground(kind: String, design: String) =
     with(CardOption.BACKGROUND, kind.takeIf { it != CardBackgrounds.presetFor(design) })
 
-/** Rolls the look for [design]: colours, background, fonts and button looks. The layout, content and photo choices stay; every roll reads. */
-internal fun CardOverrides.shuffled(design: String, random: Random = Random): CardOverrides {
-    val spec = CardDesignSpecs.of(design) ?: return this
-    fun has(option: CardOption) = option in spec.options
-    val styles = cardStylesFor(spec)
-    // The owner's own photo backdrop stays; a preset's own art (Collage's speckle) isn't a value the web accepts back.
+/** Rolls every visual choice, the layout included; only the content and an own photo already in use as the backdrop stay. Every roll reads. */
+internal fun CardOverrides.shuffled(design: String, random: Random = Random): Pair<String, CardOverrides> {
+    // The owner's own photo stays the backdrop; a preset's own art (Collage's speckle) isn't a value the web accepts back.
     val keepsPhoto = background == CardBackgrounds.PHOTO
-    val backgrounds = CardBackgrounds.variantsFor(design).filter { CardBackgrounds.known(it) != null } - CardBackgrounds.PHOTO
-    val drawsButtons = showsButtons(design, this)
     repeat(SHUFFLE_TRIES) {
-        var next = styles.randomOrNull(random)?.let { withStyle(it, design) } ?: this
+        val rolled = CardDesign.all.filter { !keepsPhoto || CardBackgrounds.PHOTO in CardBackgrounds.variantsFor(it) }.random(random)
+        val spec = CardDesignSpecs.of(rolled) ?: return@repeat
+        fun has(option: CardOption) = option in spec.options
+        var next = CardOverrides(fields = fields, socials = socials, blocks = blocks, header = header?.takeIf { has(CardOption.HEADER_LAYOUT) })
+        if (keepsPhoto) next = next.withBackdrop(CardBackgrounds.PHOTO, backdrop ?: CardBackdrop())
+        next = cardStylesFor(spec).randomOrNull(random)?.let { next.withStyle(it, rolled) } ?: next
+        val backgrounds = CardBackgrounds.variantsFor(rolled).filter { CardBackgrounds.known(it) != null } - CardBackgrounds.PHOTO
         if (has(CardOption.BACKGROUND) && !keepsPhoto) {
             val kind = backgrounds.random(random)
             next = when {
                 kind == CardBackgrounds.GRADIENT -> {
-                    val colours = next.pickedColours(design)
+                    val colours = next.pickedColours(rolled)
                     val accent = (next.palette?.accent ?: spec.accent).takeIf { it.isNotEmpty() }?.let { Color(hexToArgb(it)) }
                     val gradient = gradientsReadableWith(Color(hexToArgb(colours.ink!!)), accent).randomOrNull(random)
-                    if (gradient == null) next.withBackground(CardBackgrounds.NONE, design)
+                    if (gradient == null) next.withBackground(CardBackgrounds.NONE, rolled)
                     else next.withBackdrop(kind, CardBackdrop(from = gradient.first, to = gradient.second, direction = CardBackgrounds.DIRECTIONS.random(random)))
                 }
                 kind == CardBackgrounds.WALLPAPER -> CARD_WALLPAPERS.random(random).let { next.withBackdrop(kind, it.backdrop(it.readableDims.randomOrNull(random))) }
-                CardBackgrounds.isPattern(kind) && kind != CardBackgrounds.presetFor(design) -> next.withBackdrop(kind, CardBackdrop(strength = SHUFFLE_STRENGTHS.random(random)))
-                else -> next.withBackground(kind, design)
+                CardBackgrounds.isPattern(kind) && kind != CardBackgrounds.presetFor(rolled) -> next.withBackdrop(kind, CardBackdrop(strength = SHUFFLE_STRENGTHS.random(random)))
+                else -> next.withBackground(kind, rolled)
             }
         }
         val (display, text) = FONT_PAIRS.random(random)
         next = next.with(CardOption.DISPLAY_FONT, display).with(CardOption.TEXT_FONT, text)
-        if (drawsButtons) next = next.with(CardOption.BUTTON_FILL, CardDesignSpecs.BUTTON_FILLS.random(random))
+        // The banner image stays the owner's choice, so a roll never picks a source the card can't show.
+        if (has(CardOption.HEADER_LAYOUT)) next = next.with(CardOption.HEADER_LAYOUT, CardHeaders.LAYOUTS.random(random)).with(CardOption.HEADER_SOURCE, header?.source)
+        if (has(CardOption.PORTRAIT_SIZE)) next = next.with(CardOption.PORTRAIT_SIZE, CardDesignSpecs.PORTRAIT_SIZES.random(random))
+        if (has(CardOption.PORTRAIT_SHAPE)) next = next.with(CardOption.PORTRAIT_SHAPE, CardDesignSpecs.PORTRAIT_SHAPES.random(random))
+        if (has(CardOption.BLOCK_STYLE)) next = next.with(CardOption.BLOCK_STYLE, CardDesignSpecs.BUTTON_PRESENTATIONS.random(random), spec.presetOrder, rolled)
+        if (showsButtons(rolled, next)) next = next.with(CardOption.BUTTON_FILL, CardDesignSpecs.BUTTON_FILLS.random(random))
             .with(CardOption.BUTTON_CORNERS, CardDesignSpecs.BUTTON_CORNERS.random(random))
             .with(CardOption.BUTTON_SHADOW, CardDesignSpecs.BUTTON_SHADOWS.random(random))
-        next = next.prunedFor(design)
-        if (next != this && next.isReadable(design)) return next
+        next = next.prunedFor(rolled)
+        if ((rolled to next) != (design to this) && next.isReadable(rolled)) return rolled to next
     }
-    return this
+    return design to this
 }
