@@ -40,14 +40,11 @@ internal fun CardOverrides.withStyle(style: ResolvedCardStyle, design: String): 
     return (style.accent?.let { coloured.with(CardOption.ACCENT, it) } ?: coloured).prunedFor(design)
 }
 
-// A scheme with no accent picked is still that preset: audience templates and cards saved from them carry none.
+// The accent is its own chip, so a colour set stays the one in use whatever accent is picked over it.
 internal fun ResolvedCardStyle.matches(overrides: CardOverrides): Boolean {
-    val accent = overrides.valueOf(CardOption.ACCENT)
     val palette = overrides.palette ?: CardPalette()
-    if (preset != null) {
-        return accent == null && palette.agreesWith(preset, withMuted = false)
-    }
-    return palette.scheme()?.ground.equals(ground, ignoreCase = true) && (accent == null || accent.equals(this.accent, ignoreCase = true))
+    if (preset != null) return palette.agreesWith(preset, withMuted = false)
+    return palette.scheme()?.ground.equals(ground, ignoreCase = true)
 }
 
 /** The card's own colours as a tile, when a colour or accent is set but no style in [styles] matches them, so the row shows why none is chosen. */

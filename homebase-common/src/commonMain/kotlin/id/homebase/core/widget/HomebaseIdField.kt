@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -75,21 +76,6 @@ fun HomebaseIdField(
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
 
-    val containerTarget = when {
-        !enabled -> MaterialTheme.colorScheme.surfaceContainerLow
-        // Not solid errorContainer: it is (147,0,6) in the dark scheme, and a 400x56 block of it
-        // makes a recoverable typo read as a system failure.
-        isError -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)
-        focused -> MaterialTheme.colorScheme.surfaceContainerHighest
-        else -> MaterialTheme.colorScheme.surfaceContainer
-    }
-    // The tonal fill carries the state change; a 1dp-to-2dp outline on its own is near invisible
-    // against a pale surface.
-    val containerColor by animateColorAsState(
-        targetValue = containerTarget,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-    )
-
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -105,12 +91,7 @@ fun HomebaseIdField(
         readOnly = readOnly,
         interactionSource = interactionSource,
         shape = HomebaseFieldShape,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = containerColor,
-            unfocusedContainerColor = containerColor,
-            disabledContainerColor = containerColor,
-            errorContainerColor = containerColor,
-        ),
+        colors = homebaseFieldColors(enabled, isError, focused),
         visualTransformation = remember {
             VisualTransformation { text ->
                 TransformedText(
@@ -132,5 +113,31 @@ fun HomebaseIdField(
             onSend = { onImeAction?.invoke() },
             onSearch = { onImeAction?.invoke() },
         ),
+    )
+}
+
+/** The tonal fill every Homebase text field uses, from colour roles, animated between enabled, error and focus. */
+@Composable
+fun homebaseFieldColors(enabled: Boolean, isError: Boolean, focused: Boolean): TextFieldColors {
+    val containerTarget = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceContainerLow
+        // Not solid errorContainer: it is (147,0,6) in the dark scheme, and a 400x56 block of it
+        // makes a recoverable typo read as a system failure.
+        isError -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)
+        focused -> MaterialTheme.colorScheme.surfaceContainerHighest
+        else -> MaterialTheme.colorScheme.surfaceContainer
+    }
+    // The tonal fill carries the state change; a 1dp-to-2dp outline on its own is near invisible
+    // against a pale surface.
+    val containerColor by animateColorAsState(
+        targetValue = containerTarget,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+    )
+
+    return OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = containerColor,
+        unfocusedContainerColor = containerColor,
+        disabledContainerColor = containerColor,
+        errorContainerColor = containerColor,
     )
 }
