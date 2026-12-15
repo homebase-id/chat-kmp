@@ -328,9 +328,6 @@ val targetDriveAccessRequest: List<TargetDriveAccessRequest> =
         ),
     )
 
-// Contacts' drives, which Chat held before Contacts had its own sign-in: an identity from then still reaches them on Chat's until Contacts is signed in.
-val contactsDrivesOnChatUntilSignedIn: Set<Uuid> = setOf(contactTargetDrive.alias, profileLabeledDrive.drive.alias)
-
 val vaultTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     TargetDriveAccessRequest(
         alias = vaultLabeledDrive.drive.alias.toString(),
@@ -819,6 +816,9 @@ fun chatPermissionRequests(): List<PermissionExtensionConfig> = listOf(
     getMomentsPermissionExtensionConfig(),
     getStickerPermissionExtensionConfig(),
 )
+
+// An older identity reaches these on Chat's sign-in until its Contacts is signed in.
+fun contactsDrivesOnChatUntilSignedIn(): Set<Uuid> = CONTACTS_APP.drives.map { it.alias }.toSet()
 
 fun drivesChatAsksFor(): Set<Uuid> =
     chatPermissionRequests().flatMap { it.drives + it.circleDrives.orEmpty() }.mapNotNull { Uuid.parseOrNull(it.alias) }.toSet()

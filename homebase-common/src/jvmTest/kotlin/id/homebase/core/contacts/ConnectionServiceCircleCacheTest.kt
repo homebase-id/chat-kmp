@@ -5,12 +5,14 @@ import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.connections.CircleWithMembers
 import id.homebase.api.client.connections.ConnectionNetworkProvider
+import id.homebase.api.client.connections.CreateAppCircleRequest
 import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.OdinDatabase
+import id.homebase.core.config.CONTACTS_APP
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -30,6 +32,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.uuid.Uuid
 
 class ConnectionServiceCircleCacheTest {
 
@@ -97,28 +100,59 @@ class ConnectionServiceCircleCacheTest {
         assertNull(h.cache.hydrateCircles())
     }
 
+    @Test
+    fun aCircleChangesOnItsOwningAppsSignInAndANewCircleOrAReviewOnContacts() = withHarness { h ->
+        val contactsCircle = Uuid.random()
+        val momentsCircle = Uuid.random()
+        val onChat = mutableListOf<String>()
+        val onContacts = mutableListOf<String>()
+        val service = h.service(
+            online = """[
+                {"circle":{"id":"${contactsCircle.toHexString()}","name":"Friends","appId":"${CONTACTS_APP.id}"},"members":[]},
+                {"circle":{"id":"${momentsCircle.toHexString()}","name":"Moments","appId":"${Uuid.random()}"},"members":[]}
+            ]""",
+            onChat = onChat,
+            onContacts = onContacts,
+        )
+        service.refresh()
+
+        runCatching { service.addToCircle(contactsCircle, sam) }
+        runCatching { service.removeFromCircle(contactsCircle, sam) }
+        runCatching { service.addToCircle(momentsCircle, sam) }
+        runCatching { service.removeFromCircle(momentsCircle, sam) }
+        runCatching { service.createCircle(CreateAppCircleRequest(name = "Book club", slug = "book-club")) }
+        runCatching { service.reviewConnection(sam, listOf(contactsCircle, momentsCircle)) }
+
+        assertEquals(listOf("/circles/add", "/circles/revoke", "/circles/create", "/review"), onContacts)
+        assertEquals(listOf("/circles/add", "/circles/revoke"), onChat)
+    }
+
     private class Harness(
         val dbm: DatabaseManager,
         val cache: ConnectionCacheRepository,
         private val credentialsManager: CredentialsManager,
         private val scope: CoroutineScope,
     ) {
-        /** [online] is the circles response body; null makes every connections call fail. */
-        fun service(online: String?): ConnectionService {
-            val http = HttpClient(MockEngine { req ->
+        /** [online] is the circles response body; null makes every connections call fail. Each sign-in's other calls land in its list. */
+        fun service(online: String?, onChat: MutableList<String> = mutableListOf(), onContacts: MutableList<String> = mutableListOf()): ConnectionService {
+            fun http(calls: MutableList<String>) = HttpClient(MockEngine { req ->
                 val json = headersOf("Content-Type", ContentType.Application.Json.toString())
+                val path = req.url.encodedPath
                 when {
                     online == null -> respondError(HttpStatusCode.InternalServerError)
-                    req.url.encodedPath.endsWith("/circles/with-members") ->
-                        respond(online, HttpStatusCode.OK, json)
-                    else -> respond("""{"results":[]}""", HttpStatusCode.OK, json)
+                    path.endsWith("/circles/with-members") -> respond(online, HttpStatusCode.OK, json)
+                    else -> {
+                        if (!path.endsWith("/connected") && !path.endsWith("/blocked")) calls += path.substringAfter("/connections")
+                        respond("""{"results":[]}""", HttpStatusCode.OK, json)
+                    }
                 }
             })
             return ConnectionService(
-                provider = ConnectionNetworkProvider(http, credentialsManager),
+                provider = ConnectionNetworkProvider(http(onChat), credentialsManager),
                 eventBus = EventBus(),
                 scope = scope,
                 cache = cache,
+                asContacts = ConnectionNetworkProvider(http(onContacts), credentialsManager),
             )
         }
     }

@@ -176,6 +176,7 @@ val apiModule = module {
         )
     }
     factory { ConnectionRequestProvider(get(), get(ContactsCredentials)) }
+    factory(ContactsCredentials) { ConnectionNetworkProvider(get(), get(ContactsCredentials)) }
     factory { ConnectionIntroductionProvider(get(), get(ContactsCredentials)) } bind IntroductionSender::class
     // Single so the per-contact AES-key cache used by setContactImage survives across calls.
     // ContactHeaderReader adapts DriveFileProvider's header-by-uid read so ContactsProvider stays

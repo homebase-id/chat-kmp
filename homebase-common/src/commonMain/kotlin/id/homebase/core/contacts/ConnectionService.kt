@@ -71,15 +71,14 @@ data class CircleMembershipState(
     val isLoaded: Boolean = false,
     val circles: List<CircleWithMembers> = emptyList(),
 ) {
-    /** Pending deposits on the circle whose id matches [circleId], never merged into members. */
-    fun pendingMembersOf(circleId: String): List<PendingCircleMember> =
-        circles.firstOrNull { it.circle.id.equals(circleId, ignoreCase = true) }
-            ?.pendingMembers
-            .orEmpty()
+    fun circle(circleId: String): CircleWithMembers? = circles.firstOrNull { compareStringUuId(it.circle.id, circleId) }
 
-    /** Lowercased member domains of the circle whose id matches [circleId] (32-char N-format). */
+    /** Pending deposits on the circle whose id matches [circleId], never merged into members. */
+    fun pendingMembersOf(circleId: String): List<PendingCircleMember> = circle(circleId)?.pendingMembers.orEmpty()
+
+    /** Lowercased member domains of the circle whose id matches [circleId]. */
     fun membersOf(circleId: String): Set<String> =
-        circles.firstOrNull { it.circle.id.equals(circleId, ignoreCase = true) }
+        circle(circleId)
             ?.members?.map { it.domainName.lowercase() }?.toSet()
             ?: emptySet()
 
@@ -128,10 +127,10 @@ class ConnectionService(
     private var debouncedRefreshJob: Job? = null
 
     // A circle changes on the sign-in of the app that owns it; this app keeps the rest, as it may change any circle's members.
-    private fun forCircle(circleId: String): ConnectionNetworkProvider {
-        val owner = _circles.value.circles.firstOrNull { compareStringUuId(it.circle.id, circleId) }?.circle?.appId
-        return if (owner == CONTACTS_APP.id) asContacts else provider
-    }
+    private fun forCircle(circleId: String): ConnectionNetworkProvider =
+        if (_circles.value.circle(circleId)?.circle?.appId == CONTACTS_APP.id) asContacts else provider
+
+    private fun forCircle(circleId: Uuid) = forCircle(circleId.toHexString())
 
     private fun launchRefresh() {
         if (refreshJob?.isActive == true) return
@@ -323,7 +322,7 @@ class ConnectionService(
      * [circles] reflects a landed grant without waiting on the debounced websocket refresh.
      */
     suspend fun addToCircle(circleId: Uuid, odinId: OdinId) {
-        forCircle(circleId.toString()).addToCircle(circleId, odinId)
+        forCircle(circleId).addToCircle(circleId, odinId)
         refresh()
     }
 
@@ -350,19 +349,19 @@ class ConnectionService(
     }
 
     suspend fun deleteCircle(circleId: Uuid, removeMembers: Boolean) {
-        forCircle(circleId.toString()).deleteCircle(circleId, removeMembers)
+        forCircle(circleId).deleteCircle(circleId, removeMembers)
         refresh()
     }
 
     /** Revoke [odinId]'s membership in [circleId] — also drops any still-pending deposit. */
     suspend fun removeFromCircle(circleId: Uuid, odinId: OdinId) {
-        forCircle(circleId.toString()).removeFromCircle(circleId, odinId)
+        forCircle(circleId).removeFromCircle(circleId, odinId)
         refresh()
     }
 
     /** Re-reads rather than patching [circles]: older servers returned 200 without persisting. */
     suspend fun setCircleEnabled(circleId: Uuid, enabled: Boolean) {
-        val owner = forCircle(circleId.toString())
+        val owner = forCircle(circleId)
         if (enabled) owner.enableCircle(circleId) else owner.disableCircle(circleId)
         refresh()
     }
