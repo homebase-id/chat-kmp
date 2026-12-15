@@ -33,7 +33,6 @@ import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.auth.toConnectionStatus
 import id.homebase.core.avatars.AppConnectionStatus
 import id.homebase.core.config.contactTargetDrive
-import id.homebase.core.contactbook.ContactBookPreferences
 import id.homebase.core.contactbook.ContactOverrideStore
 import id.homebase.core.ui.screens.contactbook.model.ContactBookEntry
 import id.homebase.core.ui.screens.contactbook.model.ContactBookSource
@@ -68,12 +67,10 @@ import kotlin.uuid.Uuid
  * re-mount at login, rely on the drive already being mounted by the login pre-mount path —
  * the only difference being mandatory-pre-mount here vs. registry-pre-mount there. The
  * post-login "0 records" race that fix addressed therefore cannot occur for Contacts.
- * See also [id.homebase.core.contactbook.ContactBookPreferences] (no `activated` flag).
  */
 class ContactBookViewModel(
     private val repo: ContactRepository,
     private val contactInfo: ContactInfoGateway,
-    private val preferences: ContactBookPreferences,
     private val conversationService: ConversationService,
     private val connectionService: ConnectionService,
     private val connectionRequestService: ConnectionRequestService,
@@ -473,13 +470,6 @@ class ContactBookViewModel(
             ContactBookUiAction.CloseOverlay -> _overlay.value = null
             is ContactBookUiAction.ReviewClicked -> openReview(action.entry)
             is ContactBookUiAction.ReviewSubmitted -> handleReview(action.entry, action.circleIds)
-
-            ContactBookUiAction.OnboardingGetStarted ->
-                viewModelScope.launch { preferences.setOnboardingComplete(true) }
-            ContactBookUiAction.OnboardingSkip -> viewModelScope.launch {
-                preferences.setOnboardingComplete(true)
-                _events.tryEmit(ContactBookUiEvent.CloseOnboarding)
-            }
         }
     }
 

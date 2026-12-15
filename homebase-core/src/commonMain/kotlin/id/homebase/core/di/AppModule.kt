@@ -1516,7 +1516,6 @@ val appModule = module {
         ContactBookViewModel(
             repo = get(),
             contactInfo = get(),
-            preferences = get(),
             conversationService = get(),
             connectionService = get(),
             connectionRequestService = get(),

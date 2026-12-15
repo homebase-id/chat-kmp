@@ -458,7 +458,6 @@ fun AppNavHost(
     val locationAttention by koinInject<EmergencyContactService>().hasStale.collectAsStateWithLifecycle()
     val contactBookPreferences = koinInject<ContactBookPreferences>()
     val contactBookIconVisible by contactBookPreferences.iconVisible.collectAsStateWithLifecycle()
-    val contactBookOnboardingComplete by contactBookPreferences.onboardingComplete.collectAsStateWithLifecycle()
     val contactBookViewModel = identityViewModels.identityViewModel<ContactBookViewModel>()
     val emailPreferences = koinInject<EmailPreferences>()
     val emailIconVisible by emailPreferences.iconVisible.collectAsStateWithLifecycle()
@@ -742,8 +741,7 @@ fun AppNavHost(
     }
 
     // Contact Book events → navigation. OpenConversation lands the chat list on
-    // the (created-if-needed) 1:1 conversation; CloseOnboarding pops back out of
-    // the contacts tab after a skip.
+    // the (created-if-needed) 1:1 conversation.
     LaunchedEffect(contactBookViewModel) {
         contactBookViewModel?.events?.collect { event ->
             when (event) {
@@ -760,7 +758,6 @@ fun AppNavHost(
 
                 ContactBookUiEvent.OpenEnrollmentCandidates ->
                     navController.navigate(Route.EnrollmentCandidates)
-                ContactBookUiEvent.CloseOnboarding -> navController.popBackStack()
                 else -> { /* Error handled by ContactBookScreen */ }
             }
         }
@@ -1393,7 +1390,6 @@ fun AppNavHost(
                                     ContactBookScreen(
                                         viewModel = contactBookViewModel,
                                         connectRequestViewModel = koinViewModel(),
-                                        onboardingComplete = contactBookOnboardingComplete,
                                         calls = if (callsAvailable) {
                                             CallsTabSlot(
                                                 missedCount = callsMissedCount,
