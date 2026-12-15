@@ -186,7 +186,7 @@ internal fun CardOverrides.isReadable(design: String): Boolean {
     }
     val grounds = when (background) {
         CardBackgrounds.GRADIENT -> listOfNotNull(backdrop?.from, backdrop?.to)
-        // The web veils a statement pattern under text that can't read on its shade; a roll only picks one drawn whole.
+        // A roll only picks a statement pattern the web draws unveiled.
         in CardBackgrounds.STATEMENTS -> listOf(colours.ground!!, statementShade(colours.ground!!))
         else -> listOf(colours.ground!!)
     }
@@ -244,7 +244,7 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random): Pa
                     else next.withBackdrop(kind, CardBackdrop(from = gradient.first, to = gradient.second, direction = CardBackgrounds.DIRECTIONS.random(random)))
                 }
                 kind == CardBackgrounds.WALLPAPER -> CARD_WALLPAPERS.random(random).let { next.withBackdrop(kind, it.backdrop(it.readableDims.randomOrNull(random))) }
-                CardBackgrounds.isPattern(kind) && kind != CardBackgrounds.presetFor(rolled) && kind !in CardBackgrounds.STATEMENTS -> next.withBackdrop(kind, CardBackdrop(strength = SHUFFLE_STRENGTHS.random(random)))
+                CardBackgrounds.takesStrength(kind, rolled) -> next.withBackdrop(kind, CardBackdrop(strength = SHUFFLE_STRENGTHS.random(random)))
                 else -> next.withBackground(kind, rolled)
             }
         }

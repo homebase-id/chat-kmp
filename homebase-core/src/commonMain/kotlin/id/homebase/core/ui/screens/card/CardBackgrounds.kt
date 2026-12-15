@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -72,8 +74,10 @@ object CardBackgrounds {
 
     fun isPattern(id: String?): Boolean = id != null && id != NONE && id !in BACKDROPS
 
-    /** Drawn whole and always bold on the web, in the ground and its [statementShade]; they take no strength. */
+    /** Always bold, in the ground and its [statementShade]. */
     val STATEMENTS = listOf("soft-dots", "halftone-camo", "bold-blobs")
+
+    fun takesStrength(id: String?, design: String): Boolean = isPattern(id) && id != presetFor(design) && id !in STATEMENTS
     private val SHARED = listOf("dots", "waves", "lines", "rings", "grid", "checker", "zigzag", "confetti", "contours", "halftone", "sparkles")
     private val EXTRA = mapOf(
         CardDesign.BOARD to "circles",
@@ -253,31 +257,19 @@ private fun DrawScope.statementPattern(id: String, shade: Color) {
     when (id) {
         "soft-dots" -> {
             val step = w / 8f
-            val dot = Brush.radialGradient(0.3f to shade, 1f to shade.copy(alpha = 0f), center = Offset(step / 2, step / 2), radius = step * 0.45f)
-            var y = 0f
-            while (y < size.height) {
-                var x = 0f
-                while (x < w) {
-                    translate(x, y) { drawCircle(dot, radius = step * 0.45f, center = Offset(step / 2, step / 2)) }
-                    x += step
-                }
-                y += step
+            val centre = Offset(step / 2, step / 2)
+            val dot = Brush.radialGradient(0.3f to shade, 1f to shade.copy(alpha = 0f), center = centre, radius = step * 0.45f)
+            for (c in 0 until 8) for (r in 0..(size.height / step).toInt()) {
+                translate(c * step, r * step) { drawCircle(dot, radius = step * 0.45f, center = centre) }
             }
         }
-        "halftone-camo" -> CAMO.forEach { blob ->
+        "halftone-camo" -> {
             val step = w / 25f
-            clipPath(blobPath(blob)) {
-                var y = step / 2
-                while (y < size.height) {
-                    var x = step / 2
-                    while (x < w) {
-                        drawCircle(shade, radius = step * 0.32f, center = Offset(x, y))
-                        x += step
-                    }
-                    y += step
-                }
+            val dots = List(25 * ((size.height / step).toInt() + 1)) { Offset(step * (it % 25 + 0.5f), step * (it / 25 + 0.5f)) }
+            CAMO.forEach { blob ->
+                clipPath(blobPath(blob)) { drawPoints(dots, PointMode.Points, shade, strokeWidth = step * 0.64f, cap = StrokeCap.Round) }
+                drawPath(blobPath(blob, CAMO_CORE), shade)
             }
-            drawPath(blobPath(blob, CAMO_CORE), shade)
         }
         "bold-blobs" -> BOLD_BLOBS.forEach { drawPath(blobPath(it), shade) }
     }
@@ -395,10 +387,11 @@ internal fun BackgroundTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) = BackgroundTileFrame(selected, enabled, description, onClick, modifier) {
+    val shade = remember(ground) { Color(hexToArgb(statementShade(argbToHex(ground.toArgb())))) }
     Canvas(Modifier.fillMaxSize()) {
         drawRect(ground)
         when (id) {
-            in CardBackgrounds.STATEMENTS -> statementPattern(id, Color(hexToArgb(statementShade(argbToHex(ground.toArgb())))))
+            in CardBackgrounds.STATEMENTS -> statementPattern(id, shade)
             CardBackgrounds.NONE -> drawLine(ink.copy(alpha = 0.5f), Offset(size.width * 0.2f, size.height * 0.8f), Offset(size.width * 0.8f, size.height * 0.2f), strokeWidth = 3f)
             else -> backgroundPattern(id, ink.copy(alpha = PATTERN_PREVIEW_ALPHA[strength] ?: 0.22f))
         }

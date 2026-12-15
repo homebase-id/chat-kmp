@@ -928,7 +928,7 @@ private fun BackgroundRow(
                 }
             }
         }
-        if (CardBackgrounds.isPattern(selected) && selected != preset && selected !in CardBackgrounds.STATEMENTS) {
+        if (CardBackgrounds.takesStrength(selected, design)) {
             PatternStrength(saved.strength, enabled) { onBackdrop(selected!!, CardBackdrop(strength = it)) }
         }
         val tune: (@Composable RowScope.() -> Unit)? = when {
