@@ -90,7 +90,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -1141,7 +1140,6 @@ internal fun DesignStrip(
     val selectedIndex = theme?.let { designs.size + CARD_THEMES.indexOf(it) } ?: designs.indexOf(selected)
     val count = designs.size + CARD_THEMES.size
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (selectedIndex - PEEK_LEAD).coerceAtLeast(0))
-    val scope = rememberCoroutineScope()
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val labelHeight = DESIGN_LABEL_HEIGHT * fontScale
     // Large text widens the tiles rather than cutting their names; the strip then scrolls with a peek.
@@ -1169,7 +1167,6 @@ internal fun DesignStrip(
                 labelHeight = labelHeight,
                 onClick = {
                     if (design != null) onSelect(design) else onTheme(itemTheme!!)
-                    scope.launch { state.animateScrollToItem((index - PEEK_LEAD).coerceAtLeast(0)) }
                 },
                 modifier = tileModifier,
             ) {

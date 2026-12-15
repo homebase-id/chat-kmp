@@ -1297,13 +1297,14 @@ private fun BlockTile(name: String) {
     }
 }
 
-// Scrolls a picked item into view with some of its neighbours, both on first show and when picked.
+// Scrolls the item picked when its row first shows into view, with some neighbours; a pick made in the row never moves it from under the finger.
 @Composable
 internal fun Modifier.revealWhenSelected(selected: Boolean): Modifier {
     val requester = remember { BringIntoViewRequester() }
+    val pickedAtOpen = remember { selected }
     var width by remember { mutableIntStateOf(0) }
-    LaunchedEffect(selected, width) {
-        if (selected && width > 0) requester.bringIntoView(Rect(-width * REVEAL_MARGIN, 0f, width * (1 + REVEAL_MARGIN), 1f))
+    LaunchedEffect(pickedAtOpen && width > 0) {
+        if (pickedAtOpen && width > 0) requester.bringIntoView(Rect(-width * REVEAL_MARGIN, 0f, width * (1 + REVEAL_MARGIN), 1f))
     }
     return bringIntoViewRequester(requester).onSizeChanged { width = it.width }
 }
