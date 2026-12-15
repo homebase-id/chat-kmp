@@ -2,6 +2,7 @@
 
 package id.homebase.core.ui.screens.card
 
+import id.homebase.resources.profile_card_theme_shuffle
 import id.homebase.resources.storage_full_upload_failed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -63,6 +64,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -1133,12 +1135,13 @@ internal fun DesignStrip(
     modifier: Modifier = Modifier,
     overrides: CardOverrides = CardOverrides(),
     onTheme: (CardTheme) -> Unit = {},
+    onShuffle: () -> Unit = {},
 ) {
     val designs = CardDesign.all
-    // The layouts, then the themes; a theme in use is marked instead of its layout.
+    // Shuffle, the layouts, then the themes; a theme in use is marked instead of its layout.
     val theme = remember(selected, overrides) { CARD_THEMES.firstOrNull { overrides.isTheme(it, selected) } }
-    val selectedIndex = theme?.let { designs.size + CARD_THEMES.indexOf(it) } ?: designs.indexOf(selected)
-    val count = designs.size + CARD_THEMES.size
+    val selectedIndex = 1 + (theme?.let { designs.size + CARD_THEMES.indexOf(it) } ?: designs.indexOf(selected))
+    val count = 1 + designs.size + CARD_THEMES.size
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (selectedIndex - PEEK_LEAD).coerceAtLeast(0))
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val labelHeight = DESIGN_LABEL_HEIGHT * fontScale
@@ -1156,21 +1159,33 @@ internal fun DesignStrip(
         }
         val itemWidth = minOf(byHeight, byWidth, DESIGN_TILE_MAX_WIDTH)
         val itemHeight = itemWidth / CARD_THUMB_ASPECT + labelHeight
+        val colors = MaterialTheme.colorScheme
         val tile: @Composable (Int, Modifier) -> Unit = { index, tileModifier ->
-            val design = designs.getOrNull(index)
-            val itemTheme = if (design == null) CARD_THEMES[index - designs.size] else null
+            val design = designs.getOrNull(index - 1)
+            val itemTheme = CARD_THEMES.getOrNull(index - 1 - designs.size)
             DesignTile(
-                label = stringResource(if (design != null) designLabel(design) else itemTheme!!.label),
+                label = stringResource(design?.let(::designLabel) ?: itemTheme?.label ?: MR.string.profile_card_theme_shuffle),
                 selected = index == selectedIndex,
                 enabled = enabled,
                 dimmed = dimmed,
                 labelHeight = labelHeight,
                 onClick = {
-                    if (design != null) onSelect(design) else onTheme(itemTheme!!)
+                    when {
+                        design != null -> onSelect(design)
+                        itemTheme != null -> onTheme(itemTheme)
+                        else -> onShuffle()
+                    }
                 },
                 modifier = tileModifier,
+                role = if (index == 0) Role.Button else Role.RadioButton,
             ) {
-                if (design != null) CardDesignThumbnail(design = design, modifier = it) else CardThemeThumbnail(itemTheme!!, it)
+                when {
+                    design != null -> CardDesignThumbnail(design = design, modifier = it)
+                    itemTheme != null -> CardThemeThumbnail(itemTheme, it)
+                    else -> Box(it.background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer)
+                    }
+                }
             }
         }
         if (fitAll >= minTile) {
@@ -1187,7 +1202,7 @@ internal fun DesignStrip(
                 contentPadding = PaddingValues(horizontal = DESIGN_STRIP_INSET),
                 modifier = Modifier.align(Alignment.Center).fillMaxWidth().height(itemHeight).wheelScrollsRow(state).selectableGroup(),
             ) {
-                items(count, key = { designs.getOrNull(it) ?: CARD_THEMES[it - designs.size].id }) { index -> tile(index, Modifier.size(itemWidth, itemHeight)) }
+                items(count, key = { designs.getOrNull(it - 1) ?: CARD_THEMES.getOrNull(it - 1 - designs.size)?.id ?: "shuffle" }) { index -> tile(index, Modifier.size(itemWidth, itemHeight)) }
             }
         }
     }
@@ -1202,6 +1217,7 @@ private fun DesignTile(
     labelHeight: Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    role: Role = Role.RadioButton,
     thumbnail: @Composable (Modifier) -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
@@ -1219,7 +1235,7 @@ private fun DesignTile(
     val focused by interactions.collectIsFocusedAsState()
     Column(
         modifier = modifier
-            .selectable(selected, interactions, LocalIndication.current, enabled, Role.RadioButton, onClick)
+            .selectable(selected, interactions, LocalIndication.current, enabled, role, onClick)
             .handCursor(enabled)
             .semantics { contentDescription = label },
     ) {

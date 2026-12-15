@@ -371,9 +371,9 @@ internal fun CardOptionsPanel(
             // The picked tool names itself in the group below, so the control stands alone here.
             Box(modifier = Modifier.fillMaxWidth().animateContentSize(motion.defaultSpatialSpec()), contentAlignment = Alignment.Center) {
                 val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
-                if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, overrides = overrides, onTheme = onTheme, modifier = Modifier.fillMaxWidth().height(designHeight))
+                if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, overrides = overrides, onTheme = onTheme, onShuffle = onShuffle, modifier = Modifier.fillMaxWidth().height(designHeight))
                 else if (group.isEmpty()) CardStyleRow(
-                    styles, overrides, design, enabled, onStyle, onShuffle,
+                    styles, overrides, design, enabled, onStyle,
                     custom = custom,
                     onCustom = { picking = ColourTarget.GROUND },
                 )
@@ -778,7 +778,7 @@ private fun LabelledGroup(label: StringResource, content: @Composable () -> Unit
     }
 }
 
-private fun showsButtons(design: String, overrides: CardOverrides): Boolean =
+internal fun showsButtons(design: String, overrides: CardOverrides): Boolean =
     CardDesignSpecs.selectedValue(design, CardOption.BLOCK_STYLE, overrides.valueOf(CardOption.BLOCK_STYLE)) in CardDesignSpecs.BUTTON_PRESENTATIONS
 
 @Composable

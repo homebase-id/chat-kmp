@@ -424,14 +424,15 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun theSameOldCloudCardWithAnAccentResolvesToCustom() = runTest(dispatcher) {
+    fun theSameOldCloudCardWithAnAccentStillShowsTheDefaultColours() = runTest(dispatcher) {
         val vm = openCardSavedWith("""$oldCloudPalette,"accent":"#2E6FB5"""")
 
         val overrides = vm.uiState.value.overrides
         assertEquals(CardDesign.LINKS, vm.uiState.value.design)
         val styles = cardStylesFor(CardDesign.LINKS)
-        assertTrue(styles.none { it.matches(overrides) })
-        assertEquals(CUSTOM_STYLE_ID, customStyle(styles, overrides, CardDesign.LINKS)?.id)
+        assertEquals("#2E6FB5", overrides.valueOf(CardOption.ACCENT))
+        assertEquals(DEFAULT_STYLE_ID, styles.single { it.matches(overrides) }.id)
+        assertNull(customStyle(styles, overrides, CardDesign.LINKS))
     }
 
     @Test
@@ -591,7 +592,8 @@ class ProfileCardViewModelTest {
         host.send(CardEvent.Edges(topArgb = 0xFF111111.toInt(), bottomArgb = 0xFF222222.toInt()))
         assertEquals(0xFF222222.toInt(), vm.uiState.value.cardBottomArgb)
 
-        vm.onDesignSelected(CardDesign.COLLAGE)
+        // Poster drops the light colours, so its edges are unknown until it paints.
+        vm.onDesignSelected(CardDesign.POSTER)
         assertNull(vm.uiState.value.cardBottomArgb)
         vm.onDesignSelected(CardDesign.LINKS)
         assertEquals(0xFF111111.toInt(), vm.uiState.value.cardTopArgb)

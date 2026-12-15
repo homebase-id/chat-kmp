@@ -216,20 +216,18 @@ private val SHUFFLE_STRENGTHS = CardBackgrounds.STRENGTHS - "bold"
 private fun CardOverrides.withBackground(kind: String, design: String) =
     with(CardOption.BACKGROUND, kind.takeIf { it != CardBackgrounds.presetFor(design) })
 
+/** Rolls the look for [design]: colours, background, fonts and button looks. The layout, content and photo choices stay; every roll reads. */
 internal fun CardOverrides.shuffled(design: String, random: Random = Random): CardOverrides {
     val spec = CardDesignSpecs.of(design) ?: return this
     fun has(option: CardOption) = option in spec.options
-    // A photo backdrop and a hero are left out: the card may have no photo to show.
-    // A preset's own art (Collage's speckle) isn't a value the web accepts back.
+    val styles = cardStylesFor(spec)
+    // The owner's own photo backdrop stays; a preset's own art (Collage's speckle) isn't a value the web accepts back.
+    val keepsPhoto = background == CardBackgrounds.PHOTO
     val backgrounds = CardBackgrounds.variantsFor(design).filter { CardBackgrounds.known(it) != null } - CardBackgrounds.PHOTO
+    val drawsButtons = showsButtons(design, this)
     repeat(SHUFFLE_TRIES) {
-        var next = CardOverrides(fields = fields, socials = socials, blocks = blocks).with(CardOption.PORTRAIT_SIZE, valueOf(CardOption.PORTRAIT_SIZE))
-        if (has(CardOption.COLOURS)) {
-            val scheme = spec.schemes.random(random)
-            next = next.with(CardOption.COLOURS, scheme.ground, design = design)
-            if (has(CardOption.ACCENT)) next = next.with(CardOption.ACCENT, scheme.accents.random(random))
-        }
-        if (has(CardOption.BACKGROUND)) {
+        var next = styles.randomOrNull(random)?.let { withStyle(it, design) } ?: this
+        if (has(CardOption.BACKGROUND) && !keepsPhoto) {
             val kind = backgrounds.random(random)
             next = when {
                 kind == CardBackgrounds.GRADIENT -> {
@@ -239,21 +237,17 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random): Ca
                     if (gradient == null) next.withBackground(CardBackgrounds.NONE, design)
                     else next.withBackdrop(kind, CardBackdrop(from = gradient.first, to = gradient.second, direction = CardBackgrounds.DIRECTIONS.random(random)))
                 }
-                kind == CardBackgrounds.WALLPAPER -> next.withBackdrop(kind, CARD_WALLPAPERS.random(random).backdrop(null))
+                kind == CardBackgrounds.WALLPAPER -> CARD_WALLPAPERS.random(random).let { next.withBackdrop(kind, it.backdrop(it.readableDims.randomOrNull(random))) }
                 CardBackgrounds.isPattern(kind) && kind != CardBackgrounds.presetFor(design) -> next.withBackdrop(kind, CardBackdrop(strength = SHUFFLE_STRENGTHS.random(random)))
                 else -> next.withBackground(kind, design)
             }
         }
         val (display, text) = FONT_PAIRS.random(random)
         next = next.with(CardOption.DISPLAY_FONT, display).with(CardOption.TEXT_FONT, text)
-        if (has(CardOption.PORTRAIT_SHAPE)) next = next.with(CardOption.PORTRAIT_SHAPE, CardDesignSpecs.PORTRAIT_SHAPES.random(random))
-        if (has(CardOption.HEADER_LAYOUT)) next = next.with(CardOption.HEADER_LAYOUT, (CardHeaders.LAYOUTS - CardHeaders.HERO).random(random))
-            .with(CardOption.HEADER_SOURCE, header?.source)
-        if (has(CardOption.BLOCK_STYLE)) next = next.with(CardOption.BLOCK_STYLE, CardDesignSpecs.BUTTON_PRESENTATIONS.random(random), spec.presetOrder, design)
-        next = next.with(CardOption.BUTTON_FILL, CardDesignSpecs.BUTTON_FILLS.random(random))
+        if (drawsButtons) next = next.with(CardOption.BUTTON_FILL, CardDesignSpecs.BUTTON_FILLS.random(random))
             .with(CardOption.BUTTON_CORNERS, CardDesignSpecs.BUTTON_CORNERS.random(random))
             .with(CardOption.BUTTON_SHADOW, CardDesignSpecs.BUTTON_SHADOWS.random(random))
-            .prunedFor(design)
+        next = next.prunedFor(design)
         if (next != this && next.isReadable(design)) return next
     }
     return this

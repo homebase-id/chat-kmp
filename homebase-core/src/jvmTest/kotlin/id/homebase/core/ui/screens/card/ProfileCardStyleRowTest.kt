@@ -37,7 +37,7 @@ class ProfileCardStyleRowTest {
             setContent {
                 CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
                     HomebaseTheme(darkTheme = dark, updatesSystemChrome = false) {
-                        CardStyleRow(cardStylesFor(design), CardOverrides(), design, enabled = true, onStyle = {}, onShuffle = {}, custom = null, onCustom = {})
+                        CardStyleRow(cardStylesFor(design), CardOverrides(), design, enabled = true, onStyle = {}, custom = null, onCustom = {})
                     }
                 }
             }
@@ -55,11 +55,11 @@ class ProfileCardStyleRowTest {
             check(still)
         }
 
-    // Eight to eleven tiles outgrow 360dp, so the row scrolls rather than squeezing a name.
+    // The design's own sets lead, then every other design's that reads on it, so the row scrolls rather than squeezing a name.
     @Test
     fun everyDesignsTilesAreDefaultThenItsSchemesInOneScrollingRowAt360dp() {
         for (design in CardDesign.all) for (dark in listOf(false, true)) {
-            assertEquals(labels.getValue(design).size, cardStylesFor(design).size, design)
+            assertTrue(cardStylesFor(design).size >= labels.getValue(design).size, design)
             row(design, 1f, dark) { still -> assertTrue(!still, "$design should scroll at 360dp") }
         }
     }

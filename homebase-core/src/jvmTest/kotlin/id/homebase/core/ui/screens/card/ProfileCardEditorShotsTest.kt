@@ -143,7 +143,7 @@ class ProfileCardEditorShotsTest {
 
     private val pickingColours: ComposeUiTest.() -> Unit = {
         tool("Ready-made styles")(this)
-        onNodeWithContentDescription("Pick your own colours").performSemanticsAction(SemanticsActions.OnClick)
+        onNodeWithText("Custom").performSemanticsAction(SemanticsActions.OnClick)
         mainClock.advanceTimeBy(SETTLE_MS)
     }
 
@@ -773,7 +773,7 @@ class ProfileCardEditorShotsTest {
     fun onAWideWindowYourColoursOpenInThePanelBesideTheCard() {
         editorPanel(ownColours, EditorMode.Design, widthDp = 1280, heightDp = 820) {
             onNodeWithContentDescription("Ready-made styles").performClick()
-            onNodeWithContentDescription("Pick your own colours").performScrollTo().performClick()
+            onNodeWithText("Custom").performScrollTo().performClick()
             waitForIdle()
             onNodeWithText("Your colours").assertExists()
             onNodeWithText("Ocean").assertDoesNotExist()
