@@ -4,19 +4,18 @@ import id.homebase.api.common.OdinId
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-/** What a chat's Moments button shows. */
-data class MomentsStrip(
+data class UnseenMoments(
     val unseenCount: Int,
     /** Where a tap opens the viewer: the oldest unseen moment, else the newest. */
     val openAt: Uuid,
 )
 
 /** The button for my stream [moments] against the chat's [seenUpTo]; null when there are none. */
-fun momentsStrip(moments: List<ChatMoment>, seenUpTo: Instant?, self: OdinId?): MomentsStrip? {
+fun unseenMoments(moments: List<ChatMoment>, seenUpTo: Instant?, self: OdinId?): UnseenMoments? {
     val newest = moments.maxByOrNull { it.message.created } ?: return null
     val unseen = moments.filter { it.isUnseen(seenUpTo, self) }
     val oldestUnseen = unseen.minByOrNull { it.message.created }
-    return MomentsStrip(unseen.size, (oldestUnseen ?: newest).momentMessageId)
+    return UnseenMoments(unseen.size, (oldestUnseen ?: newest).momentMessageId)
 }
 
 /** Someone else's moment the server stamped after [seenUpTo]; the sender can't set `created`. */

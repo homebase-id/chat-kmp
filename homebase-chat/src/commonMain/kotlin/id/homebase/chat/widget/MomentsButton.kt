@@ -9,18 +9,18 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import id.homebase.chat.moments.MomentsStrip
+import id.homebase.chat.moments.UnseenMoments
 import id.homebase.resources.MR
-import id.homebase.resources.chat_moments_strip_new
+import id.homebase.resources.chat_moments_new
 import id.homebase.resources.moments_label
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun MomentsButton(strip: MomentsStrip, onOpen: () -> Unit) {
-    val unseen = strip.unseenCount > 0
+internal fun MomentsButton(moments: UnseenMoments, onOpen: () -> Unit) {
+    val unseen = moments.unseenCount > 0
     val label = if (unseen) {
-        pluralStringResource(MR.plurals.chat_moments_strip_new, strip.unseenCount, strip.unseenCount)
+        pluralStringResource(MR.plurals.chat_moments_new, moments.unseenCount, moments.unseenCount)
     } else {
         stringResource(MR.string.moments_label)
     }

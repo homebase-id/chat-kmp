@@ -14,7 +14,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-class MomentsStripTest {
+class UnseenMomentsTest {
 
     private val me = OdinId("me.test")
     private val anna = OdinId("anna.test")
@@ -52,8 +52,8 @@ class MomentsStripTest {
     }
 
     @Test
-    fun noMomentsNoStrip() {
-        assertNull(momentsStrip(emptyList(), seenUpTo = null, self = me))
+    fun noMomentsNoButton() {
+        assertNull(unseenMoments(emptyList(), seenUpTo = null, self = me))
     }
 
     @Test
@@ -61,36 +61,36 @@ class MomentsStripTest {
         val seen = moment(anna, 1)
         val mine = moment(me, 5)
         val unseen = listOf(moment(anna, 3), moment(ben, 4))
-        val strip = momentsStrip(listOf(seen, mine) + unseen, seenUpTo = at(2), self = me)!!
-        assertEquals(2, strip.unseenCount)
+        val button = unseenMoments(listOf(seen, mine) + unseen, seenUpTo = at(2), self = me)!!
+        assertEquals(2, button.unseenCount)
     }
 
     @Test
     fun aMomentAtTheWatermarkIsSeen() {
-        val strip = momentsStrip(listOf(moment(anna, 2)), seenUpTo = at(2), self = me)!!
-        assertEquals(0, strip.unseenCount)
+        val button = unseenMoments(listOf(moment(anna, 2)), seenUpTo = at(2), self = me)!!
+        assertEquals(0, button.unseenCount)
     }
 
     @Test
     fun nothingSeenYetMakesEveryReceivedMomentUnseen() {
-        val strip = momentsStrip(listOf(moment(anna, 1), moment(me, 2), moment(anna, 3)), seenUpTo = null, self = me)!!
-        assertEquals(2, strip.unseenCount)
+        val button = unseenMoments(listOf(moment(anna, 1), moment(me, 2), moment(anna, 3)), seenUpTo = null, self = me)!!
+        assertEquals(2, button.unseenCount)
     }
 
     @Test
     fun opensAtTheOldestUnseen() {
         val oldestUnseen = moment(ben, 3)
         val moments = listOf(moment(anna, 5), moment(anna, 1), oldestUnseen, moment(carl, 4))
-        assertEquals(oldestUnseen.momentMessageId, momentsStrip(moments, seenUpTo = at(2), self = me)!!.openAt)
+        assertEquals(oldestUnseen.momentMessageId, unseenMoments(moments, seenUpTo = at(2), self = me)!!.openAt)
     }
 
     @Test
     fun opensAtTheNewestWhenAllAreSeen() {
         val newest = moment(me, 9)
         val moments = listOf(moment(anna, 1), newest, moment(ben, 4))
-        val strip = momentsStrip(moments, seenUpTo = at(8), self = me)!!
-        assertEquals(0, strip.unseenCount)
-        assertEquals(newest.momentMessageId, strip.openAt)
+        val button = unseenMoments(moments, seenUpTo = at(8), self = me)!!
+        assertEquals(0, button.unseenCount)
+        assertEquals(newest.momentMessageId, button.openAt)
     }
 
     @Test

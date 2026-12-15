@@ -584,7 +584,7 @@ class ConversationListViewModel(
                     }
                 }
                 .collect { inChat ->
-                    _messagesUiState.update { it.copy(moments = inChat?.moments, momentsStrip = inChat?.strip) }
+                    _messagesUiState.update { it.copy(moments = inChat?.moments, unseenMoments = inChat?.unseen) }
                 }
         }
         // This view model lives as long as the Chats tab: follow the setting, which Settings → Apps → Chats also writes.
