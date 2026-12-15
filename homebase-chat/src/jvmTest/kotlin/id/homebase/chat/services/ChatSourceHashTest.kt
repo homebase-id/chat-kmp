@@ -50,6 +50,15 @@ class ChatSourceHashTest {
     }
 
     @Test
+    fun aHashFoundAtEncryptionIsAddedToTheMessagesOwn() {
+        val video = Uuid.random()
+        val sent = MessageAppData(message = JsonPrimitive("hi"), version = 1, sourceHashesJson = MessageAppData.sourceHashesJson(mapOf("chat_web0" to photosId)))
+        val written = MessageAppData.contentWithSourceHashes(OdinSystemSerializer.serialize(sent), mapOf("chat_web1" to video))
+        val read = OdinSystemSerializer.deserialize<MessageAppData>(written)
+        assertEquals(sent.copy(sourceHashesJson = MessageAppData.sourceHashesJson(mapOf("chat_web0" to photosId, "chat_web1" to video))), read)
+    }
+
+    @Test
     fun aLongReplyWithAHashOnEveryPayloadTheServerTakesStillFitsTheHeader() = runTest {
         ChatMessageSenderServiceTestFixture().use { fixture -> DiskFileOperationsProvider().use { fileOps ->
             val service = fixture.build(fileOps = fileOps)

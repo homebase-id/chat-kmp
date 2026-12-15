@@ -40,6 +40,8 @@ data class PayloadFile(
     val stripMetadata: Boolean = true,
     /** Video-only: a Live or motion photo's motion, one MP4 with no poster of its own (UPLOADS.md section 3.7). */
     val photoClip: Boolean = false,
+    /** Video-only: its source hash is taken from the copy the encryption step resolves (UPLOADS.md section 3.8). */
+    val sourceHashWhenResolved: Boolean = false,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

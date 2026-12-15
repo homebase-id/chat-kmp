@@ -9,8 +9,7 @@ import id.homebase.api.client.drives.files.DescriptorContent
 import id.homebase.api.client.drives.files.DescriptorContentSeal
 import id.homebase.api.client.drives.files.DescriptorContentV1
 import id.homebase.api.client.drives.files.PayloadFile
-import id.homebase.api.crypto.PhotoUniqueId
-import id.homebase.api.crypto.blake3Digest
+import id.homebase.api.crypto.sourceHashOrNull
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.withResolvedFile
 import id.homebase.api.image.ImageSize
@@ -160,7 +159,7 @@ object UserUploadBuilder {
         source.sticker -> false
         contentType.startsWith("image/") || source.libraryKind == LibraryKind.IMAGE -> true
         contentType.startsWith("audio/") || source.appContent != null -> false
-        // Hashing an iOS library video here exports it whole before the send is queued, and the encryption step exports it again.
+        // Hashing an iOS library video here would export it whole; the encryption step hashes the copy it exports anyway.
         fileOps.isPhotoLibraryAsset(source.path) -> false
         else -> source.libraryKind == LibraryKind.VIDEO || canReadVideo(contentType)
     }
@@ -235,6 +234,7 @@ object UserUploadBuilder {
                     stripMetadata = options.metadata == MetadataPolicy.STRIP || (source.photoClip && original == null),
                     skipVideoProcessing = original != null || kind == DescriptorContentV1.Kind.FILE,
                     photoClip = source.photoClip,
+                    sourceHashWhenResolved = options.sourceHashes && isVideo && original == null && source.sourceHash == null && fileOps.isPhotoLibraryAsset(source.path),
                 )
                 Built(
                     payload,
@@ -318,9 +318,7 @@ object UserUploadBuilder {
     // A Photos asset is hashed from the file it resolves to, not from PhotoKit's whole-asset read.
     private suspend fun sourceHash(path: String, fileOps: FileOperationsProvider): Uuid? =
         try {
-            fileOps.withResolvedFile(path, resolve = fileOps.isPhotoLibraryAsset(path)) {
-                PhotoUniqueId.fromContentDigests(listOf(fileOps.blake3Digest(it)))
-            }
+            fileOps.withResolvedFile(path, resolve = fileOps.isPhotoLibraryAsset(path)) { fileOps.sourceHashOrNull(it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

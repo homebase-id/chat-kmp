@@ -8,6 +8,7 @@ import id.homebase.api.image.MediaQuality
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -51,7 +52,7 @@ class UserUploadBuilderSourceHashTest {
     }
 
     @Test
-    fun anIosLibraryVideoIsNotHashedButALibraryPhotoIs() = runTest {
+    fun anIosLibraryVideoIsLeftToTheEncryptionStepButALibraryPhotoIsHashed() = runTest {
         val video = temp(ByteArray(200_000) { (it % 251).toByte() }, ".mov")
         val image = temp(photo, ".jpg")
         val library = object : FileOperationsProvider by fileOps {
@@ -64,6 +65,23 @@ class UserUploadBuilderSourceHashTest {
             canReadVideo = { true },
         ) { "chat_web$it" }
         assertEquals(mapOf("chat_web1" to photosId(photo)), bundle.sourceHashes)
+        assertTrue(bundle.payloads.single { it.key == "chat_web0" }.sourceHashWhenResolved)
+        assertFalse(bundle.payloads.single { it.key == "chat_web1" }.sourceHashWhenResolved)
+    }
+
+    @Test
+    fun onlyAnAppThatAsksHasALibraryVideoHashedWhenResolved() = runTest {
+        val video = temp(ByteArray(200_000) { (it % 251).toByte() }, ".mov")
+        val library = object : FileOperationsProvider by fileOps {
+            override fun isPhotoLibraryAsset(path: String) = path == video
+        }
+        val bundle = UserUploadBuilder.build(
+            listOf(UploadSource(video, "video/quicktime", libraryKind = LibraryKind.VIDEO)),
+            UploadOptions(),
+            library,
+            canReadVideo = { true },
+        ) { "chat_web$it" }
+        assertFalse(bundle.payloads.single().sourceHashWhenResolved)
     }
 
     @Test
