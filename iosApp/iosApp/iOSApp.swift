@@ -112,9 +112,19 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
       willPresent notification: UNNotification,
       withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-      // Don't present system notification in foreground — NotificationService
-      // will show an in-app banner via Compose instead.
-      completionHandler([])
+      let shown: UNNotificationPresentationOptions = [.banner, .list, .sound]
+      // No .badge: in the foreground the app sets the badge to the real unread total.
+      guard MainViewControllerKt.isDatabaseOpen() else {
+          completionHandler(shown)
+          return
+      }
+      var data: [String: Any] = [:]
+      for (k, v) in notification.request.content.userInfo {
+          guard let key = k as? String, key != "aps" else { continue }
+          if let str = v as? String { data[key] = str }
+      }
+      let present = NotificationEntry.companion.fromKoin().shouldPresentInForeground(payload: data)
+      completionHandler(present ? shown : [])
   }
 
   // Handle notification action responses (reply, mark as read)
