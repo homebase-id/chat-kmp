@@ -198,27 +198,32 @@ class PhotoBackupControllerTest {
 
     @Test
     fun theFirstOpeningWaitsBeforeItsRunEvenWhenSignInRestartsItAndLaterReturnsDoNot() = runTest {
-        val controller = controller()
-        enable(controller)
-        val scans = { source.checkpointsSeen.size }
-        val before = scans()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = controller()
+            enable(controller)
+            val scans = { source.checkpointsSeen.size }
+            val before = scans()
 
-        controller.onAppForeground(runAfter = 10.seconds)
-        runCurrent()
-        controller.onPostAuthenticated()
-        advanceTimeBy(5.seconds)
-        runCurrent()
-        assertEquals(before, scans(), "a sign-in during the wait must not start the run early")
+            controller.onAppForeground(runAfter = 10.seconds)
+            runCurrent()
+            controller.onPostAuthenticated()
+            advanceTimeBy(5.seconds)
+            runCurrent()
+            assertEquals(before, scans(), "a sign-in during the wait must not start the run early")
 
-        advanceTimeBy(6.seconds)
-        runCurrent()
-        val afterFirst = scans()
-        assertTrue(afterFirst > before, "the run starts once the wait is over")
+            advanceTimeBy(6.seconds)
+            runCurrent()
+            val afterFirst = scans()
+            assertTrue(afterFirst > before, "the run starts once the wait is over")
 
-        controller.onAppBackground()
-        controller.onAppForeground(runAfter = 10.seconds)
-        runCurrent()
-        assertTrue(scans() > afterFirst, "coming back later doesn't wait")
+            controller.onAppBackground()
+            controller.onAppForeground(runAfter = 10.seconds)
+            runCurrent()
+            assertTrue(scans() > afterFirst, "coming back later doesn't wait")
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test
@@ -489,6 +494,80 @@ class PhotoBackupControllerTest {
         probe.state = probe.state.copy(isOverheated = false)
         after(recheck * 2)
         assertTrue(scans > paused)
+    }
+
+    @Test
+    fun backUpNowReplacingTheFirstOpeningsJobDoesTheRescanItOwed() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.rescans = true
+            triggers.takesUserRuns = false
+            val controller = controller()
+            enable(controller)
+            runCurrent()
+            controller.runFromBackground(BackupRunRequest(BackupTrigger.Periodic, BackupBudget(null)))
+            controller.onAppForeground(runAfter = 10.seconds)
+            runCurrent()
+            val before = source.checkpointsSeen.size
+            controller.backUpNow()
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertTrue(source.checkpointsSeen.size > before, "Back up now ran")
+            assertTrue(source.checkpointsSeen.last().isEmpty(), "and rescanned the whole library, as the replaced job owed")
+            controller.onAppBackground()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun aRescanOwedSurvivesABackUpNowCutBeforeItsScan() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            triggers.rescans = true
+            triggers.takesUserRuns = false
+            val controller = controller()
+            enable(controller)
+            runCurrent()
+            controller.runFromBackground(BackupRunRequest(BackupTrigger.Periodic, BackupBudget(null)))
+            controller.onAppForeground(runAfter = 10.seconds)
+            runCurrent()
+            source.scanGate = CompletableDeferred()
+            controller.backUpNow()
+            runCurrent()
+            source.scanGate = null
+            controller.backUpNow()
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertTrue(source.checkpointsSeen.last().isEmpty(), "the second Back up now still rescans the whole library")
+            controller.onAppBackground()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun backUpNowDuringTheFirstOpeningsDelayLeavesNothingToRunAfterLeaving() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = controller()
+            enable(controller)
+            runCurrent()
+            triggers.takesUserRuns = false
+            controller.onAppForeground(runAfter = 10.seconds)
+            runCurrent()
+            controller.backUpNow()
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            controller.onAppBackground()
+            runCurrent()
+            val left = source.checkpointsSeen.size
+            advanceTimeBy(1.minutes)
+            runCurrent()
+            assertEquals(left, source.checkpointsSeen.size, "the first opening's run doesn't wake after the app is left")
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test

@@ -11,8 +11,11 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -35,7 +38,9 @@ class PhotoBackupController(
     private val scope: CoroutineScope,
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
-    private var foregroundJob: Job? = null
+    @Volatile private var foregroundJob: Job? = null
+    // Every in-app job is its child, so leaving the app or a stop also reaches one Back up now replaced.
+    private val inAppRuns = SupervisorJob(scope.coroutineContext[Job])
     // Set when the app first opens: every foreground run, whoever starts it, waits out what is left.
     private var runNotBefore: TimeMark? = null
     @Volatile private var runStarted = false
@@ -73,36 +78,53 @@ class PhotoBackupController(
         letAppGo()
         if (runNotBefore == null && runAfter > Duration.ZERO) runNotBefore = timeSource.markNow() + runAfter
         val run = run ?: return
-        val previous = foregroundJob
-        if (previous?.isActive == true) return
+        if (foregroundJob?.isActive == true) return
         val settings = settingsStore.settings.value
         if (!settings.enabled) {
             scope.launch { run.refreshStatus() }
             return
         }
         runStarted = false
-        foregroundJob = scope.launch {
-            // One still stopping would turn this run away.
-            previous?.join()
+        val job = scope.launch(inAppRuns, start = CoroutineStart.LAZY) {
+            awaitReplacedJobs()
             runNotBefore?.let { delay(-it.elapsedNow()) }
             runStarted = true
-            launch { pushSchedule.ensure(adoptSharedInterval()) }
-            val fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
-            heldVideoTakenBack.await()
-            run.runInApp(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null), forceFullScan = fullScan))
-            // A photo held for video work is due in a minute, and nothing else in the app would run then.
-            while (true) {
-                delay(run.videoHoldLeft() ?: break)
-                run.runInApp(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null)))
-            }
+            ensurePushSchedule()
+            runInApp(run, BackupTrigger.Foreground)
+            runHeldVideos(run)
+        }
+        foregroundJob = job
+        job.start()
+    }
+
+    private suspend fun runInApp(run: PhotoBackupRun, trigger: BackupTrigger) {
+        heldVideoTakenBack.await()
+        run.runAndWatchPause(BackupRunRequest(trigger, BackupBudget(null), rescanIfWoken = triggers?.rescansAfterBackgroundWake == true))
+    }
+
+    // Jobs this one replaced, the newest only last: one still stopping would turn this run away.
+    private suspend fun awaitReplacedJobs() {
+        val self = currentCoroutineContext()[Job]
+        inAppRuns.children.filter { it !== self }.forEach { it.join() }
+    }
+
+    // A photo held for video work is due in a minute, and nothing else in the app would run then.
+    private suspend fun runHeldVideos(run: PhotoBackupRun) {
+        val self = currentCoroutineContext()[Job]
+        while (true) {
+            delay(run.videoHoldLeft() ?: break)
+            if (foregroundJob !== self) break
+            run.runAndWatchPause(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null)))
         }
     }
+
+    private fun CoroutineScope.ensurePushSchedule() = launch { pushSchedule.ensure(adoptSharedInterval()) }
 
     /**
      * A run paused for something that ends by itself (Wi-Fi, the network, heat, storage), whoever started it: the
      * open app backs up again once it has. Any thread.
      */
-    private suspend fun PhotoBackupRun.runInApp(request: BackupRunRequest) {
+    private suspend fun PhotoBackupRun.runAndWatchPause(request: BackupRunRequest) {
         val stopsBefore = stops
         // This run reports its own pause: one watched from before would start a run nobody needs.
         pauseWatch?.cancel()
@@ -194,7 +216,7 @@ class PhotoBackupController(
     }
 
     private fun stopInAppRun() {
-        foregroundJob?.cancel()
+        inAppRuns.cancelChildren()
         continueInBackground()
     }
 
@@ -211,6 +233,7 @@ class PhotoBackupController(
             false
         }
         if (!kept) return false
+        inAppRuns.children.filter { it !== running }.forEach { it.cancel() }
         Logger.i(tag = TAG) { "left the app mid-transcode: the run goes on until the video is handed off" }
         // Armed now: the job may never start, and the process can die before the video is handed off.
         continueInBackground()
@@ -268,10 +291,10 @@ class PhotoBackupController(
         if (triggers?.rescansAfterBackgroundWake == true) run?.markWokenInBackground()
         // Another phone turning backup off or logging out cancels the identity's one schedule.
         if (settingsStore.settings.value.enabled && request.trigger.restoresPushSchedule) {
-            scope.launch { pushSchedule.ensure(adoptSharedInterval()) }
+            scope.ensurePushSchedule()
         }
         heldVideoTakenBack.await()
-        run?.runInApp(request)
+        run?.runAndWatchPause(request)
     }
 
     /** False while the hold keeps the app running: its end arms the background again, so a window isn't spent waiting. */
@@ -282,9 +305,9 @@ class PhotoBackupController(
             held = watch === heldWatch
             if (held) return@withContext null
             letAppGo()
-            foregroundJob?.also { it.cancel() }
+            inAppRuns.children.toList().onEach { it.cancel() }
         }
-        stopping?.join()
+        stopping?.forEach { it.join() }
         return !held
     }
 
@@ -304,13 +327,28 @@ class PhotoBackupController(
         val run = run ?: return
         val inApp: suspend () -> Unit = {
             heldVideoTakenBack.await()
-            run.runInApp(BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null)))
+            run.runAndWatchPause(BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null)))
         }
         val progress = run.status.map { it.progress }.distinctUntilChanged()
         if (triggers?.startUserRequestedRun(settingsStore.settings.value, progress, inApp) == true) return
         // Callers may be past a suspend on the backup scope, after the app was left: the background takes it then.
         scope.launch(Dispatchers.Main) {
-            if (inForeground) foregroundJob = scope.launch { inApp() } else continueInBackground()
+            if (!inForeground) return@launch continueInBackground()
+            // Replaced, whatever it was doing: left alone, a job not yet at its run would run untracked after this one.
+            // The user's run would supersede its run anyway.
+            foregroundJob?.cancel()
+            runStarted = false
+            val job = scope.launch(inAppRuns, start = CoroutineStart.LAZY) {
+                awaitReplacedJobs()
+                // Only now: until then any video in progress is the replaced job's, and is being cut off.
+                runStarted = true
+                // What the replaced job may not have got to.
+                ensurePushSchedule()
+                runInApp(run, BackupTrigger.UserRequested)
+                runHeldVideos(run)
+            }
+            foregroundJob = job
+            job.start()
         }
     }
 
@@ -343,7 +381,7 @@ class PhotoBackupController(
     suspend fun forgetDrive() {
         stopPendingRuns()
         letAppGoFromAnyThread()
-        foregroundJob?.cancel()
+        inAppRuns.cancelChildren()
         run?.forget()
     }
 
@@ -367,7 +405,7 @@ class PhotoBackupController(
                     pushSchedule.cancel()
                     stopPendingRuns()
                     letAppGoFromAnyThread()
-                    foregroundJob?.cancel()
+                    inAppRuns.cancelChildren()
                 }
                 !before.enabled && after.enabled -> {
                     pushSchedule.schedule(adoptSharedInterval())
@@ -423,7 +461,7 @@ class PhotoBackupController(
     suspend fun onBeforeLogout(hasSession: Boolean = true) {
         stopPendingRuns()
         letAppGoFromAnyThread()
-        foregroundJob?.cancel()
+        inAppRuns.cancelChildren()
         run?.stop()
         triggers?.rearm(BackupSettings(enabled = false))
         // Without a session the schedule can't be cancelled, so it keeps firing until another phone or login replaces it.
@@ -433,7 +471,7 @@ class PhotoBackupController(
     fun onPostAuthenticated() {
         stopPendingRuns()
         letAppGo()
-        foregroundJob?.cancel()
+        inAppRuns.cancelChildren()
         settingsStore.reset()
         results.reset()
         Logger.d(tag = TAG) { "reset for the signed-in identity" }
@@ -442,7 +480,7 @@ class PhotoBackupController(
         scope.launch {
             run.resetStatus()
             triggers?.rearm(settingsStore.settings.value)
-            if (inForeground) onAppForeground()
+            withContext(Dispatchers.Main) { if (inForeground) onAppForeground() }
         }
     }
 

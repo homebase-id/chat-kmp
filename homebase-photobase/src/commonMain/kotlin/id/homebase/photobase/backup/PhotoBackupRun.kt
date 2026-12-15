@@ -151,7 +151,6 @@ class PhotoBackupRun(
 
     suspend fun markWokenInBackground() = ledger.markWokenInBackground()
 
-    suspend fun takeWokenInBackground(): Boolean = ledger.takeWokenInBackground()
 
     suspend fun hasUnsentWork(): Boolean = ledger.counts().unsent > 0
 
@@ -425,7 +424,9 @@ class PhotoBackupRun(
         }
 
         // Limited access can grow without the change counters saying so, and a new album scope brings in old assets.
-        val fullScan = request.forceFullScan || probe.libraryAccess() == LibraryAccess.Limited
+        // Cleared only once listed: a run cut before then leaves the rescan for the next.
+        val owedRescan = request.rescanIfWoken && ledger.wokenInBackground()
+        val fullScan = request.forceFullScan || owedRescan || probe.libraryAccess() == LibraryAccess.Limited
         timed(BackupStage.Scan) {
             // Read once, before listing: a press during the listing stays for the next run.
             val pendingRequest = ledger.deletionCheckRequest()
@@ -433,6 +434,7 @@ class PhotoBackupRun(
             val changes = source.changes(ledger.deviceCheckpoint(current.albumIds, fullScan), current.albumIds, findDeletions || fullScan)
             ledger.apply(changes, current.onlyNewFromMs)
             ledger.saveDeviceCheckpoint(changes.newCheckpoint, current.albumIds)
+            if (owedRescan) ledger.clearWokenInBackground()
             // A pass that lists the whole device anyway counts as the day's check.
             val listing = changes.listing
             if (listing?.onDevice != null) {
