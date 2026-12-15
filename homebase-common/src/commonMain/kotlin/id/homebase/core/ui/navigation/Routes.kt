@@ -291,6 +291,8 @@ sealed class Route {
         val momentId: String,
         val initialPayloadKey: String? = null,
         val openComments: Boolean = false,
+        /** Opened from the chat: Back skips the moments list it came through. */
+        val backToChat: Boolean = false,
     ) : Route()
 
     @Serializable
