@@ -314,6 +314,16 @@ private fun StickerMenuItems(actions: StickerMenuActions) {
 }
 
 @Composable
+private fun PinMenuItem(isPinned: Boolean, onTogglePin: () -> Unit) {
+    ListItemActionNormalIcon(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onTogglePin,
+        text = stringResource(if (isPinned) MR.string.chat_unpin_message else MR.string.chat_pin_message),
+        imageVector = Icons.Filled.PushPin,
+    )
+}
+
+@Composable
 internal fun ReceivedMessagePopup(
     transition: Transition<MessagePopupMode>,
     handback: BubbleHandback,
@@ -423,15 +433,7 @@ internal fun ReceivedMessagePopup(
                             imageVector = Icons.Filled.Image,
                         )
                     }
-                    ListItemActionNormalIcon(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = onTogglePin,
-                        text = stringResource(
-                            if (message.isPinned) MR.string.chat_unpin_message
-                            else MR.string.chat_pin_message
-                        ),
-                        imageVector = Icons.Filled.PushPin,
-                    )
+                    if (policy.allowPin) PinMenuItem(message.isPinned, onTogglePin)
                     ListItemActionNormalIcon(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onDelete,
@@ -626,15 +628,7 @@ internal fun SentMessagePopup(
                             imageVector = Icons.Filled.Edit,
                         )
                     }
-                    ListItemActionNormalIcon(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = onTogglePin,
-                        text = stringResource(
-                            if (message.isPinned) MR.string.chat_unpin_message
-                            else MR.string.chat_pin_message
-                        ),
-                        imageVector = Icons.Filled.PushPin,
-                    )
+                    if (policy.allowPin) PinMenuItem(message.isPinned, onTogglePin)
                     ListItemActionNormalIcon(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onDelete,
