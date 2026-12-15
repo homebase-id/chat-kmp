@@ -52,6 +52,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.ui.semantics.stateDescription
 import kotlin.math.roundToInt
 import id.homebase.resources.profile_card_pattern_strength
+import id.homebase.resources.profile_card_group_banner_image
+import id.homebase.resources.profile_card_group_header
+import id.homebase.resources.profile_card_group_photo_shape
 import id.homebase.resources.profile_card_style_corners
 import id.homebase.resources.profile_card_style_custom
 import id.homebase.resources.profile_card_style_fill
@@ -297,7 +300,7 @@ private val STYLE_ROWS_GAP = 8.dp
 private val BUTTON_GLYPH_WIDTH = 26.dp
 private val BUTTON_GLYPH_HEIGHT = 14.dp
 private const val SOLID_FILL = "solid"
-private val STYLE_TARGET = 48.dp
+private val GROUP_TARGET = 48.dp
 private val STYLE_CHIP_PADDING = 4.dp
 private val BUTTON_FILL_ORDER = listOf(SOLID_FILL, "outline", "glass")
 private val SIZE_GLYPH_GAP = 6.dp
@@ -417,102 +420,110 @@ private fun OptionControl(
             onBlockOrder(overrides.withShownBlockOrder(orderable, it).blockOrder())
         }
         // Shapes read as glyphs, so the group stays one row of icons; the name is spoken, not printed.
-        CardOption.PORTRAIT_SHAPE -> SegmentedChoices(
-            values = CardDesignSpecs.presetFirst(design, option, CardDesignSpecs.PORTRAIT_SHAPES),
-            selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
-            enabled = enabled,
-            chipHeight = chipHeight,
-            minSegmentWidth = SHAPE_SEGMENT_MIN_WIDTH,
-            description = { stringResource(shapeLabel(it.orEmpty())) },
-            onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
-        ) { shape ->
-            ShapeGlyph(shape.orEmpty())
+        CardOption.PORTRAIT_SHAPE -> LabelledGroup(MR.string.profile_card_group_photo_shape) {
+            SegmentedChoices(
+                values = CardDesignSpecs.presetFirst(design, option, CardDesignSpecs.PORTRAIT_SHAPES),
+                selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
+                enabled = enabled,
+                chipHeight = GROUP_TARGET,
+                minSegmentWidth = SHAPE_SEGMENT_MIN_WIDTH,
+                description = { stringResource(shapeLabel(it.orEmpty())) },
+                onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
+            ) { shape ->
+                ShapeGlyph(shape.orEmpty())
+            }
         }
         CardOption.PORTRAIT_SIZE -> {
             val portraitShape = CardDesignSpecs.selectedValue(design, CardOption.PORTRAIT_SHAPE, overrides.valueOf(CardOption.PORTRAIT_SHAPE)).orEmpty()
             // Large text needs the room; the words alone still name each size.
             val sizeGlyphs = LocalDensity.current.fontScale <= LARGE_TEXT_SCALE
-            SegmentedChoices(
-                values = CardDesignSpecs.PORTRAIT_SIZES,
-                selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
-                enabled = enabled,
-                chipHeight = chipHeight,
-                onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
-            ) { size ->
-                if (sizeGlyphs) {
-                    SizeGlyph(portraitShape, size.orEmpty())
-                    Spacer(Modifier.width(SIZE_GLYPH_GAP))
+            LabelledGroup(MR.string.profile_card_option_portrait_size) {
+                SegmentedChoices(
+                    values = CardDesignSpecs.PORTRAIT_SIZES,
+                    selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
+                    enabled = enabled,
+                    chipHeight = GROUP_TARGET,
+                    onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
+                ) { size ->
+                    if (sizeGlyphs) {
+                        SizeGlyph(portraitShape, size.orEmpty())
+                        Spacer(Modifier.width(SIZE_GLYPH_GAP))
+                    }
+                    SegmentLabel(stringResource(sizeLabel(size.orEmpty())))
                 }
-                SegmentLabel(stringResource(sizeLabel(size.orEmpty())))
             }
         }
         CardOption.HEADER_LAYOUT -> {
             val glyphs = LocalDensity.current.fontScale <= LARGE_TEXT_SCALE
-            SegmentedChoices(
-                values = CardHeaders.LAYOUTS,
-                selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
-                enabled = enabled,
-                chipHeight = chipHeight,
-                onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
-            ) { layout ->
-                if (glyphs) {
-                    HeaderLayoutGlyph(layout.orEmpty())
-                    Spacer(Modifier.width(SIZE_GLYPH_GAP))
+            LabelledGroup(MR.string.profile_card_group_header) {
+                SegmentedChoices(
+                    values = CardHeaders.LAYOUTS,
+                    selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
+                    enabled = enabled,
+                    chipHeight = GROUP_TARGET,
+                    onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
+                ) { layout ->
+                    if (glyphs) {
+                        HeaderLayoutGlyph(layout.orEmpty())
+                        Spacer(Modifier.width(SIZE_GLYPH_GAP))
+                    }
+                    SegmentLabel(stringResource(headerLayoutLabel(layout.orEmpty())))
                 }
-                SegmentLabel(stringResource(headerLayoutLabel(layout.orEmpty())))
             }
         }
-        CardOption.HEADER_SOURCE -> SegmentedChoices(
-            values = CardHeaders.SOURCES,
-            selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
-            enabled = enabled,
-            chipHeight = chipHeight,
-            onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
-        ) { source ->
-            SegmentLabel(stringResource(headerSourceLabel(source.orEmpty())))
+        CardOption.HEADER_SOURCE -> LabelledGroup(MR.string.profile_card_group_banner_image) {
+            SegmentedChoices(
+                values = CardHeaders.SOURCES,
+                selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
+                enabled = enabled,
+                chipHeight = GROUP_TARGET,
+                onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
+            ) { source ->
+                SegmentLabel(stringResource(headerSourceLabel(source.orEmpty())))
+            }
         }
-        CardOption.BLOCK_STYLE -> StyleGroup(MR.string.profile_card_style_layout) {
+        CardOption.BLOCK_STYLE -> LabelledGroup(MR.string.profile_card_style_layout) {
             SegmentedChoices(
                 values = CardDesignSpecs.presetFirst(design, option, CardDesignSpecs.PRESENTATIONS),
                 selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
                 enabled = enabled,
-                chipHeight = STYLE_TARGET,
+                chipHeight = GROUP_TARGET,
                 horizontalPadding = STYLE_CHIP_PADDING,
                 onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
             ) { SegmentLabel(stringResource(presentationLabel(it.orEmpty()))) }
         }
-        CardOption.BUTTON_FILL -> if (showsButtons(design, overrides)) StyleGroup(MR.string.profile_card_style_fill) {
+        CardOption.BUTTON_FILL -> if (showsButtons(design, overrides)) LabelledGroup(MR.string.profile_card_style_fill) {
             // Solid is what a button draws with no fill set (the web's SOLID is the surface), so it stands for both.
             val fill = overrides.valueOf(option) ?: SOLID_FILL
             SegmentedChoices(
                 values = BUTTON_FILL_ORDER,
                 selected = fill,
                 enabled = enabled,
-                chipHeight = STYLE_TARGET,
+                chipHeight = GROUP_TARGET,
                 horizontalPadding = STYLE_CHIP_PADDING,
                 // A tap on the fill in use keeps a theme's explicit "solid", so the theme stays marked.
                 onSelect = { if (it != fill) onOption(option, it.takeUnless { v -> v == SOLID_FILL }) },
             ) { SegmentLabel(stringResource(buttonFillLabel(it.orEmpty()))) }
         }
-        CardOption.BUTTON_CORNERS -> if (showsButtons(design, overrides)) StyleGroup(MR.string.profile_card_style_corners) {
+        CardOption.BUTTON_CORNERS -> if (showsButtons(design, overrides)) LabelledGroup(MR.string.profile_card_style_corners) {
             val corners = overrides.valueOf(option)
             SegmentedChoices(
                 values = CardDesignSpecs.BUTTON_CORNERS,
                 selected = corners,
                 enabled = enabled,
-                chipHeight = STYLE_TARGET,
+                chipHeight = GROUP_TARGET,
                 description = { stringResource(buttonCornersLabel(it.orEmpty())) },
                 onSelect = { onOption(option, it.takeUnless { v -> v == corners }) },
             ) { CornerGlyph(it.orEmpty()) }
         }
-        CardOption.BUTTON_SHADOW -> if (showsButtons(design, overrides)) StyleGroup(MR.string.profile_card_style_shadow) {
+        CardOption.BUTTON_SHADOW -> if (showsButtons(design, overrides)) LabelledGroup(MR.string.profile_card_style_shadow) {
             val shadow = overrides.valueOf(option)
             val colors = MaterialTheme.colorScheme
             SegmentedChoices(
                 values = CardDesignSpecs.BUTTON_SHADOWS,
                 selected = shadow,
                 enabled = enabled,
-                chipHeight = STYLE_TARGET,
+                chipHeight = GROUP_TARGET,
                 description = { stringResource(buttonShadowLabel(it.orEmpty())) },
                 onSelect = { onOption(option, it.takeUnless { v -> v == shadow }) },
             ) { ShadowGlyph(it.orEmpty(), face = if (it == shadow && enabled) colors.primary else colors.surfaceContainerHighest) }
@@ -737,7 +748,7 @@ private fun ChoiceToggle(
 }
 
 @Composable
-private fun StyleGroup(label: StringResource, content: @Composable () -> Unit) {
+private fun LabelledGroup(label: StringResource, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = stringResource(label),

@@ -2384,6 +2384,9 @@
     <string name="profile_card_presentation_row">Rækker</string>
     <string name="profile_card_presentation_button">Knap</string>
     <string name="profile_card_presentation_label">Centreret</string>
+    <string name="profile_card_group_header">Header</string>
+    <string name="profile_card_group_banner_image">Bannerbillede</string>
+    <string name="profile_card_group_photo_shape">Billedform</string>
     <string name="profile_card_style_layout">Layout</string>
     <string name="profile_card_style_fill">Fyld</string>
     <string name="profile_card_style_corners">Hjørner</string>

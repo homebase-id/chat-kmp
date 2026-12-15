@@ -2813,6 +2813,9 @@
     <string name="profile_card_presentation_row">Rows</string>
     <string name="profile_card_presentation_button">Button</string>
     <string name="profile_card_presentation_label">Centred</string>
+    <string name="profile_card_group_header">Header</string>
+    <string name="profile_card_group_banner_image">Banner image</string>
+    <string name="profile_card_group_photo_shape">Photo shape</string>
     <string name="profile_card_style_layout">Layout</string>
     <string name="profile_card_style_fill">Fill</string>
     <string name="profile_card_style_corners">Corners</string>
