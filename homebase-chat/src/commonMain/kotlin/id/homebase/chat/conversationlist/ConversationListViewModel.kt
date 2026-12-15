@@ -591,7 +591,7 @@ class ConversationListViewModel(
                     _messagesUiState.update {
                         it.copy(
                             moments = inChat?.moments,
-                            momentsStrip = inChat?.strip,
+                            unseenMoments = inChat?.unseen,
                             messages = it.messages.withMomentThumbnails(momentThumbnails).toPersistentList(),
                         )
                     }
