@@ -45,7 +45,6 @@ import kotlin.test.assertEquals
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-// Right-click on a message's text opens the message menu, not the text selection menu.
 @OptIn(ExperimentalTestApi::class, ExperimentalFoundationApi::class)
 class MessageBubbleTextRightClickTest {
 

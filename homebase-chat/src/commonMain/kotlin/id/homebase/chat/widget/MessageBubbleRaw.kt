@@ -1437,7 +1437,6 @@ private fun BoxScope.MediaTimestampOverlay(
 
 internal class MessageTextMenu(val positionInRoot: Offset, val link: String?)
 
-/** The bubble's message menu, for a right-click on its text; null where the bubble has none. */
 internal val LocalMessageTextMenu = compositionLocalOf<((MessageTextMenu) -> Unit)?> { null }
 
 @Composable
@@ -1458,12 +1457,13 @@ internal fun SelectableOnDesktop(
     }
 }
 
-/** The link under [position], else the text's first link. */
+// Off a link, Copy link still offers the message's first link.
 internal fun TextLayoutResult.linkAt(position: Offset): String? {
     val text = layoutInput.text
+    val offset = getOffsetForPosition(position)
     val links = text.getLinkAnnotations(0, text.length).filter { it.item is LinkAnnotation.Url }
-    val hit = links.firstOrNull { link -> (link.start until link.end).any { getBoundingBox(it).contains(position) } }
-    return ((hit ?: links.firstOrNull())?.item as? LinkAnnotation.Url)?.url
+    val link = links.firstOrNull { offset in it.start until it.end } ?: links.firstOrNull()
+    return (link?.item as? LinkAnnotation.Url)?.url
 }
 
 /**

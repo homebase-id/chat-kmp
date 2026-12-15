@@ -659,8 +659,7 @@ private fun MenuPopup(at: Offset?, onDismissRequest: () -> Unit, content: @Compo
     }
 }
 
-/** Opens at [point] (window coordinates), towards the reading direction, kept inside the window. */
-internal class AtPointerPositionProvider(private val point: IntOffset) : PopupPositionProvider {
+private class AtPointerPositionProvider(private val point: IntOffset) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,

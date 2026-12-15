@@ -12,12 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 
 /**
- * [SelectionContainer] whose right-click calls [onContextMenu] with the pointer position, in the content's own
- * and in root coordinates, in place of the platform text menu; the same on all four platforms. Needs
- * `ComposeFoundationFlags.isNewContextMenuEnabled`, which the desktop, web and iOS entry points set.
+ * [SelectionContainer] whose right-click calls [onContextMenu] in place of the text menu, on all four platforms.
+ * Needs `ComposeFoundationFlags.isNewContextMenuEnabled`, which the desktop, web and iOS entry points set.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -29,7 +28,7 @@ fun SelectionContainerWithMenu(
     val router = remember { MenuRouter() }
     router.onContextMenu = onContextMenu
     CompositionLocalProvider(LocalTextContextMenuDropdownProvider provides router) {
-        SelectionContainer(modifier.onGloballyPositioned { router.coordinates = it }, content)
+        SelectionContainer(modifier.onPlaced { router.coordinates = it }, content)
     }
 }
 
