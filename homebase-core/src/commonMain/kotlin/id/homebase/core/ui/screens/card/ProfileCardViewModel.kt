@@ -538,7 +538,9 @@ class ProfileCardViewModel(
     private fun discardOwnPhoto(photo: CardOwnPhoto) {
         val photos = photos ?: return
         // Outlives the screen: an abandoned upload must not stay on the drive.
-        ownPhotoCleanup.launch { attempt("deleting the card photo ${photo.fileId}") { photos.delete(photo) } }
+        ownPhotoCleanup.launch {
+            attempt("deleting the card photo ${photo.fileId}") { photos.delete(photo) }?.let { Logger.i(tag = TAG) { "card own photo deleted: ${photo.fileId}" } }
+        }
     }
 
     private fun editOverrides(edit: (CardOverrides) -> CardOverrides) {
