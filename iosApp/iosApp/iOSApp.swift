@@ -112,15 +112,15 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
       willPresent notification: UNNotification,
       withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-      let shown: UNNotificationPresentationOptions = [.banner, .list, .sound]
-      // No .badge: in the foreground the app sets the badge to the real unread total.
+      // Nothing behind the crash-recovery screen: Koin isn't up to tell a chat push from a call.
       guard MainViewControllerKt.isDatabaseOpen() else {
-          completionHandler(shown)
+          completionHandler([])
           return
       }
       let data = pushPayload(from: notification.request.content.userInfo)
       let present = NotificationEntry.companion.fromKoin().shouldPresentInForeground(payload: data)
-      completionHandler(present ? shown : [])
+      // No .badge: in the foreground the app sets the badge to the real unread total.
+      completionHandler(present ? [.banner, .list, .sound] : [])
   }
 
   // Handle notification action responses (reply, mark as read)
