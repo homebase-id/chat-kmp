@@ -24,6 +24,7 @@ import platform.Network.nw_path_status_satisfied
 import platform.Photos.PHAccessLevelReadWrite
 import platform.Photos.PHAuthorizationStatusAuthorized
 import platform.Photos.PHAuthorizationStatusLimited
+import platform.Photos.PHAuthorizationStatusNotDetermined
 import platform.Photos.PHPhotoLibrary
 import platform.UIKit.UIDevice
 import platform.UIKit.UIDeviceBatteryState
@@ -67,6 +68,9 @@ class IosBackupDeviceProbe : BackupDeviceProbe {
         PHAuthorizationStatusLimited -> LibraryAccess.Limited
         else -> LibraryAccess.None
     }
+
+    override fun canAskForLibrary(): Boolean =
+        PHPhotoLibrary.authorizationStatusForAccessLevel(PHAccessLevelReadWrite) == PHAuthorizationStatusNotDetermined
 
     override suspend fun isBackgroundRefreshOff(): Boolean = withContext(Dispatchers.Main) {
         UIApplication.sharedApplication.backgroundRefreshStatus != UIBackgroundRefreshStatus.UIBackgroundRefreshStatusAvailable

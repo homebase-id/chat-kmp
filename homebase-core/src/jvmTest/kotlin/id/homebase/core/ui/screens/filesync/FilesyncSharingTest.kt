@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.youauth.DriveKeys
+import id.homebase.api.youauth.AppSession
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
@@ -37,7 +39,6 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.headersOf
-import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.client.drives.shares.ShareRow
 import id.homebase.api.youauth.DrivePermissionSet
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -68,6 +69,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -78,6 +80,8 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import id.homebase.api.youauth.AppSignIn
+import id.homebase.api.youauth.AppSignIns
 
 class FilesyncSharingTest {
 
@@ -171,7 +175,7 @@ class FilesyncSharingTest {
     private val sealedForUs = mutableMapOf<Uuid, ByteArray>()
     private var refusedByAddMany = emptyList<String>()
     private var depositedByAddMany = emptyList<String>()
-    private var circles = """[{"circle":{"id":"$samsCircle","name":"sam.test","designation":"individual","appId":"${Uuid.parseHex(filesyncAppRegistration.appId)}"},"members":["sam.test"]}]"""
+    private var circles = """[{"circle":{"id":"$samsCircle","name":"sam.test","designation":"individual","appId":"${FilesyncProtocol.App.id}"},"members":["sam.test"]}]"""
 
     // The server's ceiling: a Write row on Sam's own circle only while the editors circle gives him Write, and on a
     // group's circle only while that circle grants Write itself.
@@ -282,7 +286,7 @@ class FilesyncSharingTest {
                 if (markerConflicts.getAndDecrement() > 0) return@MockEngine respond("""{"title":"changed","errorCode":"versionTagMismatch"}""", io.ktor.http.HttpStatusCode.BadRequest, json)
                 else """{"fileId":"${path.substringAfterLast('/')}","driveId":"${FilesyncProtocol.DriveAlias}","newVersionTag":"${Uuid.random()}"}"""
             path.endsWith("/drives/${FilesyncProtocol.DriveAlias}/files/soft-delete-batch") ->
-                """{"results":[{"fileId":"${decrypted(call, appSecret).jsonObject["files"]!!.jsonArray.single().jsonObject["fileId"]!!.jsonPrimitive.content}"}]}"""
+                """{"results":[{"fileId":"${decrypted(call, filesyncSecret).jsonObject["files"]!!.jsonArray.single().jsonObject["fileId"]!!.jsonPrimitive.content}"}]}"""
             else -> error("unexpected ${request.method} $path")
         }
         respond(body, headers = json)
@@ -291,21 +295,27 @@ class FilesyncSharingTest {
     private val json = headersOf(HttpHeaders.ContentType, "application/json")
     private val appCredentials = CredentialsManager()
     private val http = HttpClient(engine)
-    private val upload = DriveUploadProvider(http, appCredentials, NoFiles)
 
-    private val sharing = filesyncSharing(http, appCredentials, upload)
-
-    @BeforeTest
-    fun keepTheSignInInMemory() = keepFilesyncSignInInMemory()
+    private val filesyncSession = AppSession(FilesyncProtocol.App)
+    private val upload = DriveUploadProvider(http, filesyncSession.credentials, NoFiles)
+    // Drive's own keys: Chat's store doesn't hold the Filesync drive's.
+    private var writeOnlyKey: ByteArray? = null
+    private val driveKeys = object : DriveKeys {
+        override suspend fun lockingKey(alias: Uuid): ByteArray? = null
+        override suspend fun openingKey(alias: Uuid): ByteArray? = null
+        override suspend fun sealedOpeningKey(alias: Uuid): ByteArray? = writeOnlyKey.takeIf { alias == FilesyncProtocol.DriveAlias }
+        override suspend fun isZeroKnowledgeDrive(alias: Uuid) = false
+    }
+    private val sharing = filesyncSharing(http, appCredentials, filesyncSession, upload, driveKeys)
 
     @BeforeTest
     fun signIn() = runBlocking {
         appCredentials.setActiveCredentials(ApiCredentials.create(frodo, "app-token", SecureByteArray(appSecret)))
-        FilesyncSession.use(ApiCredentials.create(frodo, "filesync-token", SecureByteArray(filesyncSecret)), filesyncAppKey)
+        filesyncSession.show(AppSignIns(frodo, mapOf("filesync" to AppSignIn("filesync-token", Base64.encode(filesyncSecret), Base64.encode(filesyncAppKey)))))
     }
 
     @AfterTest
-    fun signOut() = runBlocking { FilesyncSession.forget() }
+    fun signOut() = runBlocking { filesyncSession.show(null) }
 
     @Test
     fun sharingAFileGivesSamACircleOfHisOwnWhoseKeyHeAloneCanOpenAndWritesNothingOnHisDrive() = runTest {
@@ -752,7 +762,7 @@ class FilesyncSharingTest {
 
     @Test
     fun comingOnlineSealsToWhoeverIsReadyThenWaitsBeforeAskingAgain() = runTest {
-        val upkeep = FilesyncShareUpkeep(sharing, appCredentials, MutableStateFlow(true), EventBus(), backgroundScope)
+        val upkeep = FilesyncShareUpkeep(sharing, MutableStateFlow(true), EventBus(), backgroundScope)
         sharedPages += """{"searchResults":[],"hasMoreRows":false}"""
 
         upkeep.upkeep()
@@ -787,11 +797,11 @@ class FilesyncSharingTest {
     @Test
     fun aRefusalOfTheAppsOwnTokenLeavesFilesyncSignedIn() = runTest {
         assertEquals(false, sharing.signOutIfRefused(UnauthorizedException()))
-        assertTrue(FilesyncSession.signedIn.value)
+        assertTrue(filesyncSession.signedIn)
 
         filesyncRefused = true
         assertEquals(true, sharing.signOutIfRefused(UnauthorizedException()))
-        assertEquals(false, FilesyncSession.signedIn.value)
+        assertEquals(false, filesyncSession.signedIn)
     }
 
     @Test
@@ -855,7 +865,7 @@ class FilesyncSharingTest {
                 driveId = FilesyncProtocol.DriveAlias,
                 fileState = FileState.Active,
                 fileSystemType = FileSystemType.Standard,
-                sharedSecretEncryptedKeyHeader = runBlocking { EncryptedKeyHeader.encryptKeyHeaderAes(key, ByteArray(16) { 9 }, SecureByteArray(appSecret)) },
+                sharedSecretEncryptedKeyHeader = runBlocking { EncryptedKeyHeader.encryptKeyHeaderAes(key, ByteArray(16) { 9 }, SecureByteArray(filesyncSecret)) },
                 fileMetadata = FileMetadata(
                     isEncrypted = true,
                     senderOdinId = sender,
@@ -905,7 +915,7 @@ class FilesyncSharingTest {
 
         sharing.setSync(sam, true)
 
-        val asked = decrypted(calls.single { it.path.endsWith("/query-batch") }, appSecret).jsonObject["queryParams"]!!.jsonObject
+        val asked = decrypted(calls.single { it.path.endsWith("/query-batch") }, filesyncSecret).jsonObject["queryParams"]!!.jsonObject
         assertEquals(listOf(id.toString()), asked["clientUniqueIdAtLeastOne"]!!.jsonArray.map { it.jsonPrimitive.content })
         assertTrue(calls.none { it.path.endsWith("/files") || it.path.endsWith("soft-delete-batch") })
         val update = calls.single { it.request.method == HttpMethod.Patch }
@@ -945,7 +955,7 @@ class FilesyncSharingTest {
         sharedPages += """{"searchResults":[${marker("sam.test", sam, fileId = foreign, versionTag = foreignVersion, uniqueId = id)}],"hasMoreRows":false}"""
         sharing.setSync(sam, true)
 
-        val deleted = decrypted(calls.single { it.path.endsWith("soft-delete-batch") }, appSecret).jsonObject["files"]!!.jsonArray.single().jsonObject
+        val deleted = decrypted(calls.single { it.path.endsWith("soft-delete-batch") }, filesyncSecret).jsonObject["files"]!!.jsonArray.single().jsonObject
         assertEquals(foreign.toString(), deleted["fileId"]!!.jsonPrimitive.content)
         assertEquals(foreignVersion.toString(), deleted["versionTag"]!!.jsonPrimitive.content)
         assertTrue(calls.none { it.request.method == HttpMethod.Patch }, "an update would keep Sam as its sender")
@@ -1001,9 +1011,9 @@ class FilesyncSharingTest {
 
     // The fileMetadata a marker write sent and its content, opened with the key it was sent under ([key]: the marker's own).
     private suspend fun sentMarker(write: Call, key: KeyHeader? = null): Pair<JsonObject, JsonElement> {
-        val descriptor = uploadDescriptor(write.body, write.request, appSecret)
+        val descriptor = uploadDescriptor(write.body, write.request, filesyncSecret)
         val sentKey = OdinSystemSerializer.json.decodeFromJsonElement(EncryptedKeyHeader.serializer(), descriptor["encryptedKeyHeader"]!!)
-            .decryptAesToKeyHeader(SecureByteArray(appSecret))
+            .decryptAesToKeyHeader(SecureByteArray(filesyncSecret))
         if (key != null) assertTrue(sentKey.aesKey.toByteArray().contentEquals(key.aesKey.toByteArray()), "the marker keeps its key")
         val metadata = descriptor["fileMetadata"]!!.jsonObject
         val content = sentKey.decrypt(Base64.decode(metadata["appData"]!!.jsonObject["content"]!!.jsonPrimitive.content)).decodeToString()
@@ -1017,8 +1027,8 @@ class FilesyncSharingTest {
 
         val kept = calls.single { it.path.endsWith("/files") }
         assertEquals("/api/v2/drives/${FilesyncProtocol.DriveAlias}/files", kept.path)
-        assertTrue(!kept.asFilesync)
-        val descriptor = uploadDescriptor(kept.body, kept.request, appSecret)
+        assertTrue(kept.asFilesync, "on Drive's own sign-in")
+        val descriptor = uploadDescriptor(kept.body, kept.request, filesyncSecret)
         val appData = descriptor["fileMetadata"]!!.jsonObject["appData"]!!.jsonObject
         assertEquals(FilesyncSharing.markerId(sam, frodo).toString(), appData["uniqueId"]!!.jsonPrimitive.content)
         assertEquals(FilesyncProtocol.MarkerFileType, appData["fileType"]!!.jsonPrimitive.int)
@@ -1058,50 +1068,43 @@ class FilesyncSharingTest {
 
     @Test
     fun aFileAddedToAFolderSharedWithUsIsLockedForEachOfOurCirclesOnItBoundToTheGlobalTransitIdWePicked() = runTest {
-        val stored = mutableMapOf("zk_drive_write_only_keys" to """{"${FilesyncProtocol.DriveAlias}":"${Base64.encode(samsPrivateKey)}"}""")
-        ZkKeyStore.storage = object : ZkKeyStore.Storage {
-            override fun get(key: String) = stored[key]
-            override fun put(key: String, value: String) { stored[key] = value }
-            override fun remove(key: String) { stored.remove(key) }
-        }
-        try {
-            val circleKeys = mapOf(samsCircle to ShareKeys.newCircleKey(), groupCircle to ShareKeys.newCircleKey())
-            circleKeys.forEach { (circle, key) -> sealedForUs[circle] = ShareKeys.sealCircleKey(key, ShareKeys.pointOfJwk(samsJwk), circle, frodo) }
-            val folder = FilesyncHandle(
-                Uuid.random(), null, FilesyncProtocol.FolderFileType, KeyHeader.newRandom16(), JsonObject(emptyMap()), null,
-                globalTransitId = Uuid.random(),
-                shares = listOf(
-                    ShareRow(samsCircle, DrivePermissionSet(listOf(DrivePermission.Read, DrivePermission.Write)), expiresAt = 99),
-                    ShareRow(groupCircle, DrivePermissionSet(listOf(DrivePermission.Read))),
-                    ShareRow(Uuid.random(), DrivePermissionSet(emptyList())),
-                ),
-            )
-            val fileKey = KeyHeader.newRandom16()
-            val gtid = Uuid.random()
+        writeOnlyKey = samsPrivateKey
+        val circleKeys = mapOf(samsCircle to ShareKeys.newCircleKey(), groupCircle to ShareKeys.newCircleKey())
+        circleKeys.forEach { (circle, key) -> sealedForUs[circle] = ShareKeys.sealCircleKey(key, ShareKeys.pointOfJwk(samsJwk), circle, frodo) }
+        val folder = FilesyncHandle(
+            Uuid.random(), null, FilesyncProtocol.FolderFileType, KeyHeader.newRandom16(), JsonObject(emptyMap()), null,
+            globalTransitId = Uuid.random(),
+            shares = listOf(
+                ShareRow(samsCircle, DrivePermissionSet(listOf(DrivePermission.Read, DrivePermission.Write)), expiresAt = 99),
+                ShareRow(groupCircle, DrivePermissionSet(listOf(DrivePermission.Read))),
+                ShareRow(Uuid.random(), DrivePermissionSet(emptyList())),
+            ),
+        )
+        val fileKey = KeyHeader.newRandom16()
+        val gtid = Uuid.random()
 
-            val shares = sharing.sharesOfNewFileIn(sam, folder, fileKey, gtid)
+        val shares = sharing.sharesOfNewFileIn(sam, folder, fileKey, gtid)
 
-            assertEquals(listOf(samsCircle, groupCircle), shares.map { it.circleId }, "a withdrawn row gets nothing")
-            assertEquals(listOf(3, 1), shares.map { it.permissions }, "as the folder is shared with each")
-            assertEquals(listOf(99L, null), shares.map { it.expiresAt })
-            assertTrue(shares.all { it.fileId == Uuid.NIL })
-            shares.forEach { share ->
-                val opened = ShareKeys.openFileKey(circleKeys.getValue(share.circleId), share.lockedFileKey!!, FilesyncProtocol.DriveAlias, Uuid.random(), gtid, share.circleId)
-                assertContentEquals(fileKey.aesKey.toByteArray(), opened)
-            }
-        } finally {
-            ZkKeyStore.clear()
+        assertEquals(listOf(samsCircle, groupCircle), shares.map { it.circleId }, "a withdrawn row gets nothing")
+        assertEquals(listOf(3, 1), shares.map { it.permissions }, "as the folder is shared with each")
+        assertEquals(listOf(99L, null), shares.map { it.expiresAt })
+        assertTrue(shares.all { it.fileId == Uuid.NIL })
+        shares.forEach { share ->
+            val opened = ShareKeys.openFileKey(circleKeys.getValue(share.circleId), share.lockedFileKey!!, FilesyncProtocol.DriveAlias, Uuid.random(), gtid, share.circleId)
+            assertContentEquals(fileKey.aesKey.toByteArray(), opened)
         }
     }
 
     @Test
-    fun loggingOutSignsFilesyncOutAndForgetsTheCircleKeys() = runTest {
+    fun loggingOutForgetsTheCircleKeys() = runTest {
         val events = EventBus()
-        FilesyncShareUpkeep(sharing, appCredentials, MutableStateFlow(false), events, backgroundScope)
+        FilesyncShareUpkeep(sharing, MutableStateFlow(false), events, backgroundScope)
         sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null)
 
+        // The sign-out's own step signs Filesync out; its end forgets the keys that sign-in unlocked.
+        filesyncSession.show(null)
         events.emit(BackendEvent.SessionEnded)
-        withContext(Dispatchers.Default) { withTimeout(5_000) { while (FilesyncSession.signedIn.value) delay(10) } }
+        advanceUntilIdle()
         signIn()
         sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null)
 
@@ -1114,7 +1117,7 @@ class FilesyncSharingTest {
 
         sharing.sharers()
 
-        val options = decrypted(calls.single { it.path.endsWith("/query-batch") }, appSecret).jsonObject["resultOptionsRequest"]!!.jsonObject
+        val options = decrypted(calls.single { it.path.endsWith("/query-batch") }, filesyncSecret).jsonObject["resultOptionsRequest"]!!.jsonObject
         assertEquals("newestFirst", options["ordering"]!!.jsonPrimitive.content)
         assertEquals("createdDate", options["sorting"]!!.jsonPrimitive.content)
     }
@@ -1255,7 +1258,7 @@ class FilesyncSharingTest {
         assertEquals(1, calls.count { it.path.endsWith("/query-batch") })
     }
 
-    private val appId = Uuid.parseHex(filesyncAppRegistration.appId)
+    private val appId = FilesyncProtocol.App.id
 
     @Test
     fun aGroupIsACircleOfTheAppsGrantingWhatRecipientsAreGrantedWithItsMembersInIt() = runTest {

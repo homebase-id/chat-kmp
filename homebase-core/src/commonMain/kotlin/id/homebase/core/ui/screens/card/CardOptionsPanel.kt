@@ -16,6 +16,7 @@ import androidx.compose.material.icons.outlined.Texture
 import androidx.compose.ui.layout.ContentScale
 import id.homebase.core.image.HomebaseImage
 import androidx.compose.foundation.Image
+import id.homebase.core.widget.AdaptiveSheetEdge
 import org.jetbrains.compose.resources.painterResource
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.resources.profile_card_gradient_across
@@ -330,6 +331,7 @@ internal fun CardOptionsPanel(
     images: Map<String, HomebaseImageData> = emptyMap(),
     onBackdrop: (String, CardBackdrop) -> Unit = { _, _ -> },
     coverAvailable: Boolean = false,
+    colourSheet: AdaptiveSheetEdge? = null,
 ) {
     val spec = CardDesignSpecs.of(design)
     val orderable = spec?.reorderable(hasLinks).orEmpty()
@@ -348,52 +350,57 @@ internal fun CardOptionsPanel(
     val onAccent = { hex: String -> onOption(CardOption.ACCENT, hex) }
     // Wider than a phone, a dialog would cover the card being coloured.
     val pickInPanel = adaptiveSheetIsWide()
-    picking?.takeIf { !pickInPanel }?.let { CardColourSheet(design, overrides, enabled, onCustomColours, onAccent, it, onDismiss = { picking = null }) }
+    picking?.takeIf { !pickInPanel }?.let { CardColourSheet(design, overrides, enabled, onCustomColours, onAccent, it, colourSheet, onDismiss = { picking = null }) }
     val current = tools.firstOrNull { it.key == picked } ?: tools.firstOrNull() ?: return
-    picking?.takeIf { pickInPanel }?.let {
-        @OptIn(ExperimentalComposeUiApi::class) @Suppress("DEPRECATION") BackHandler { picking = null }
-        CardColourPicker(design, overrides, enabled, onCustomColours, onAccent, it, modifier.padding(horizontal = 24.dp), onDone = { picking = null })
-        return
-    }
     val motion = MaterialTheme.motionScheme
     val chipHeight = CHIP_HEIGHT * LocalDensity.current.fontScale.coerceIn(1f, LARGE_TEXT_SCALE)
-    // The panel is as tall as the open tool's rows, so the card above takes the rest; a change of height animates.
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
-        AnimatedContent(
-            targetState = current.key,
-            transitionSpec = {
-                (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.96f))
-                    .togetherWith(fadeOut(motion.fastEffectsSpec()))
-            },
-            // Capped by the screen, so a tall tool scrolls rather than squeezing the card above or the toolbar below.
-            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-            contentAlignment = Alignment.BottomCenter,
-        ) { shown ->
-            // The picked tool names itself in the group below, so the control stands alone here.
-            Box(modifier = Modifier.fillMaxWidth().animateContentSize(motion.defaultSpatialSpec()), contentAlignment = Alignment.Center) {
-                val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
-                if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, overrides = overrides, onTheme = onTheme, onShuffle = onShuffle, shuffled = shuffled, modifier = Modifier.fillMaxWidth().height(designHeight))
-                else if (group.isEmpty()) CardStyleRow(
-                    styles, overrides, design, enabled, onStyle,
-                    custom = custom,
-                    onCustom = { picking = ColourTarget.GROUND },
-                )
-                else Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
-                ) {
-                    for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, coverAvailable) }) {
-                        OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable) { picking = ColourTarget.ACCENT }
+    AnimatedContent(
+        targetState = picking?.takeIf { pickInPanel },
+        transitionSpec = { fadeIn(motion.defaultEffectsSpec()).togetherWith(fadeOut(motion.fastEffectsSpec())) },
+    ) { panelPick ->
+        if (panelPick != null) {
+            @OptIn(ExperimentalComposeUiApi::class) @Suppress("DEPRECATION") BackHandler { picking = null }
+            CardColourPicker(design, overrides, enabled, onCustomColours, onAccent, panelPick, modifier.padding(horizontal = 24.dp), onDone = { picking = null })
+            return@AnimatedContent
+        }
+        // The panel is as tall as the open tool's rows, so the card above takes the rest; a change of height animates.
+        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
+            AnimatedContent(
+                targetState = current.key,
+                transitionSpec = {
+                    (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.96f))
+                        .togetherWith(fadeOut(motion.fastEffectsSpec()))
+                },
+                // Capped by the screen, so a tall tool scrolls rather than squeezing the card above or the toolbar below.
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                contentAlignment = Alignment.BottomCenter,
+            ) { shown ->
+                // The picked tool names itself in the group below, so the control stands alone here.
+                Box(modifier = Modifier.fillMaxWidth().animateContentSize(motion.defaultSpatialSpec()), contentAlignment = Alignment.Center) {
+                    val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
+                    if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, overrides = overrides, onTheme = onTheme, onShuffle = onShuffle, shuffled = shuffled, modifier = Modifier.fillMaxWidth().height(designHeight))
+                    else if (group.isEmpty()) CardStyleRow(
+                        styles, overrides, design, enabled, onStyle,
+                        custom = custom,
+                        onCustom = { picking = ColourTarget.GROUND },
+                    )
+                    else Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
+                    ) {
+                        for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, coverAvailable) }) {
+                            OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable) { picking = ColourTarget.ACCENT }
+                        }
                     }
                 }
             }
+            OptionToolbar(
+                tools = tools,
+                current = current,
+                onPick = { picked = it.key },
+                modifier = Modifier.fillMaxWidth().height(TOOLBAR_HEIGHT).padding(horizontal = TOOLBAR_SIDE_INSET),
+            )
         }
-        OptionToolbar(
-            tools = tools,
-            current = current,
-            onPick = { picked = it.key },
-            modifier = Modifier.fillMaxWidth().height(TOOLBAR_HEIGHT).padding(horizontal = TOOLBAR_SIDE_INSET),
-        )
     }
 }
 
@@ -1225,6 +1232,9 @@ private fun DrawScope.drawPortraitShape(shape: String, color: Color) {
 
 // The card's sections as tiles in the order they appear, dragged along the row; move up/down stay as accessibility actions.
 // Tiles keep their full label at a fixed size; when they don't fit, the row scrolls instead of shrinking them.
+// A scroll clips to its bounds, so the row leaves room inside it for a tile's shadow and its lift while dragged.
+private val BLOCK_LIFT_ROOM = 8.dp
+
 @Composable
 private fun BlockOrderRow(order: List<String>, enabled: Boolean, tileHeight: Dp, onChange: (List<String>) -> Unit) {
     val scroll = rememberScrollState()
@@ -1233,7 +1243,7 @@ private fun BlockOrderRow(order: List<String>, enabled: Boolean, tileHeight: Dp,
         ReorderableRow(
             list = order,
             onSettle = { from, to -> if (from != to) onChange(order.toMutableList().apply { add(to, removeAt(from)) }) },
-            modifier = Modifier.fillMaxWidth().fadingEdges(scroll).wheelScrollsRow(scroll).horizontalScroll(scroll).padding(horizontal = OPTION_SIDE_INSET),
+            modifier = Modifier.fillMaxWidth().fadingEdges(scroll).wheelScrollsRow(scroll).horizontalScroll(scroll).padding(horizontal = OPTION_SIDE_INSET, vertical = BLOCK_LIFT_ROOM),
             horizontalArrangement = Arrangement.spacedBy(BLOCK_TILE_SPACING, Alignment.CenterHorizontally),
         ) { index, kind, dragging ->
             key(kind) {

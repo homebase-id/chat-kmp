@@ -213,7 +213,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
     val uploads by viewModel.uploads.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val signIn = rememberSignInAgainLauncher()
+    val signIn = rememberSignInAgainLauncher(viewModel.setUp)
     val openSharingPage = rememberSharingPageOpener(signIn) { viewModel.onAction(FilesyncUiAction.SharingPageBlocked(it)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onAction(FilesyncUiAction.Resumed) }
     val lifecycle = LocalLifecycleOwner.current
@@ -226,7 +226,6 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
         onOpenWebDrop,
         onSendToChat,
         onUndoRemove = { viewModel.onAction(FilesyncUiAction.Restore(it)) },
-        onOpenSignIn = signIn::open,
         onOpenSharingPage = openSharingPage,
     ) { viewModel.onAction(FilesyncUiAction.PreviewGone(it)) }
 

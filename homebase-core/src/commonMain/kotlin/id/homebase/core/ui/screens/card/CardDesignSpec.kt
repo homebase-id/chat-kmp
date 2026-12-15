@@ -273,6 +273,14 @@ internal fun cardTemplateFor(audience: CardAudience): CardTemplate? = when (audi
 }
 
 /** A design switch: like [prunedFor], but an accent left on a preset ground must be one that preset offers. */
+/** [design]'s own look over this card's content; an own photo stays the backdrop only where [design] can show it. */
+internal fun CardOverrides.withDefaultLook(design: String): CardOverrides {
+    val presetOrder = CardDesignSpecs.of(design)?.presetOrder ?: CardDesignSpecs.ORDERED_KINDS
+    val content = CardOverrides(fields = fields, socials = socials, blocks = blocks).with(CardOption.BLOCK_STYLE, null, presetOrder, design)
+    val photo = background == CardBackgrounds.PHOTO && CardBackgrounds.PHOTO in CardBackgrounds.variantsFor(design)
+    return (if (photo) content.withBackdrop(CardBackgrounds.PHOTO, backdrop ?: CardBackdrop()) else content).prunedFor(design)
+}
+
 fun CardOverrides.switchedTo(design: String): CardOverrides {
     val pruned = prunedFor(design)
     val accent = pruned.palette?.accent ?: return pruned

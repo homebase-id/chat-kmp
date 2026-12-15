@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.core.ui.screens.privatedrive.SignInAgainLauncher
 import id.homebase.core.ui.screens.webdrop.components.WebDropComposeSheet
 import id.homebase.core.ui.screens.webdrop.components.WebDropRowCard
 import id.homebase.core.ui.screens.webdrop.model.DropRow
@@ -109,7 +110,14 @@ class WebDropViewOnlyShotsTest {
     @Composable
     private fun Sheet(state: WebDropUiState) {
         var s by remember { mutableStateOf(state) }
-        WebDropComposeSheet(uiState = s, onAction = { if (it is WebDropUiAction.ViewOnlyToggled) s = s.copy(viewOnly = it.enabled) })
+        WebDropComposeSheet(
+            uiState = s,
+            onAction = { if (it is WebDropUiAction.ViewOnlyToggled) s = s.copy(viewOnly = it.enabled) },
+            needsSetUp = false,
+            signedIn = true,
+            setUpFailed = false,
+            signIn = SignInAgainLauncher(launch = { false }, onCallback = {}),
+        )
     }
 
     private val rowSet

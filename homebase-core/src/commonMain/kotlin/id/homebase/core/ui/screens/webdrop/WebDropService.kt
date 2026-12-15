@@ -22,6 +22,7 @@ import id.homebase.api.image.convertHeicToJpeg
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.database.enqueued
+import id.homebase.api.youauth.AppSession
 import id.homebase.core.config.webDropLabeledDrive
 import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
 import id.homebase.core.ui.screens.webdrop.model.WebDropTtlChoice
@@ -42,6 +43,8 @@ private const val TAG = "WebDropService"
 
 data class CreatedDrop(val dropId: Uuid, val url: String)
 
+class WebDropNotSignedIn : IllegalStateException("WebDrop has no sign-in")
+
 /**
  * The WebDrop writer. Builds the two files of a drop and enqueues them through the outbox:
  * the anonymous drop file (server-unencrypted, payloads pre-encrypted here under the link key)
@@ -53,6 +56,8 @@ class WebDropService(
     private val outboxSync: OutboxSync,
     private val fileOps: FileOperationsProvider,
     private val credentialsManager: CredentialsManager,
+    // Drops go out, and are deleted, on WebDrop's own sign-in: without it the outbox only holds them.
+    private val session: AppSession,
 ) {
     private val driveId = webDropLabeledDrive.drive.alias
 
@@ -63,6 +68,8 @@ class WebDropService(
         theme: String? = null,
         viewOnly: Boolean,
     ): Result<CreatedDrop> = runCatching {
+        // Else the link would be handed out while nothing it points at can be sent.
+        if (!session.ready()) throw WebDropNotSignedIn()
         val domain = credentialsManager.getActiveCredentials()?.domain
             ?: error("not authenticated")
 
@@ -77,7 +84,7 @@ class WebDropService(
         if (!receiptEnqueued.enqueued) error("failed to enqueue receipt upload")
 
         CreatedDrop(dropId = built.dropId, url = built.url)
-    }.onFailure { e -> Logger.e(e, TAG) { "createDrop failed" } }
+    }.onFailure { e -> if (e !is WebDropNotSignedIn) Logger.e(e, TAG) { "createDrop failed" } }
 
     /**
      * Kills the link by deleting the drop file only. The receipt stays so the list can show the
@@ -88,6 +95,8 @@ class WebDropService(
     suspend fun clear(receiptFileId: Uuid): Boolean = enqueueDelete(receiptFileId)
 
     private suspend fun enqueueDelete(fileId: Uuid): Boolean {
+        // A held delete would show the link gone while it still serves the drop.
+        if (!session.ready()) return false
         return try {
             outboxSync.tryEnqueue(
                 request = DeleteLocalFilesByFileIdRequest(

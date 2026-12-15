@@ -42,7 +42,7 @@ class VideoSegmentReadTest {
         payloadReaderServing(video.stored, "$cacheDir/${Uuid.random()}", storedFrom = video.ranges.first().first, encrypted = encrypted)
 
     private val own = PayloadLocation.Own(Uuid.random(), Uuid.random())
-    private val peers = PayloadLocation.Peer(PeerFileRef(OdinId("sam.dotyou.cloud"), Uuid.random()), Uuid.random())
+    private val peers = PayloadLocation.Peer(PeerFileRef(OdinId("sam.dotyou.cloud"), Uuid.random(), app = null), Uuid.random())
 
     // Twice each: the second read comes from the chunk cache.
     private val everywhereTwice = listOf(own, peers, own, peers)

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasScrollToKeyAction
@@ -228,12 +229,12 @@ class ProfileCardOptionDefaultsTest {
     }
 
     @Test
-    fun afterAShuffleOnlyShuffleIsMarked() {
+    fun afterAShuffleNothingIsMarked() {
         val orchard = CARD_THEMES.first { it.id == "orchard" }
         val rolled = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides.EMPTY.withTheme(orchard), shuffled = true)
         panel(CardDesign.LINKS, uiState = rolled) {
             pickTab(DESIGN_TAB)
-            onNodeWithText("Shuffle").assertIsSelected()
+            onNodeWithText("Shuffle").assertIsNotSelected()
             assertTrue(onAllNodes(isSelectedPreset).fetchSemanticsNodes().isEmpty())
         }
     }

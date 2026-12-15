@@ -7,6 +7,8 @@ import id.homebase.api.image.MediaQuality
 import id.homebase.api.image.SendQuality
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.conversationlist.checkFailedOnOwnSignIn
+import id.homebase.chat.conversationlist.installedOnOwnSignIn
 import id.homebase.photobase.backup.BackupSettings
 import id.homebase.photobase.backup.PhotoBackupController
 import kotlinx.coroutines.channels.Channel
@@ -14,7 +16,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -52,19 +53,34 @@ sealed interface PhotobaseSetupUiAction {
     data class SetVideoQuality(val quality: MediaQuality) : PhotobaseSetupUiAction
     data object QualityConfirmed : PhotobaseSetupUiAction
     data object LibraryAccessChanged : PhotobaseSetupUiAction
+    data object Dismissed : PhotobaseSetupUiAction
+}
+
+/** Photos' own sign-in, as its setup uses it: whether it needs a Set up, running one before [press]'s action, and taking one back. */
+interface PhotosSignIn {
+    val needsSetUp: StateFlow<Boolean>
+    /** False also while a locked start hasn't read the stored one yet. */
+    val signedIn: StateFlow<Boolean>
+    fun press(action: suspend () -> Unit)
+    fun withdraw()
 }
 
 /**
- * Installing Photobase is what creates the Photos drive; the owner console does it, in a browser.
+ * Installing Photobase is what creates the Photos drive; Photos' Set up does it, in a browser.
  * [onInstalled] mounts the drive, so the drive sync keeps the gallery's copy of it current.
  * [backup] is null where this device can't back up, and then there are no qualities to confirm.
+ * [signIn] is Photos' own, which its grant is checked on.
  */
 class PhotobaseSetupViewModel(
     val extendPermissionViewModel: ExtendPermissionViewModel,
     private val onNotInstalled: () -> Unit = {},
     private val onInstalled: suspend () -> Unit = {},
     private val backup: PhotoBackupController? = null,
+    private val signIn: PhotosSignIn? = null,
 ) : ViewModel() {
+    private val needsSetUp = signIn?.needsSetUp ?: MutableStateFlow(false)
+    private val signedIn = signIn?.signedIn ?: MutableStateFlow(true)
+
     private val _uiState = MutableStateFlow(PhotobaseSetupUiState())
     val uiState: StateFlow<PhotobaseSetupUiState> = _uiState.asStateFlow()
 
@@ -78,21 +94,23 @@ class PhotobaseSetupViewModel(
     init {
         addCloseable(extendPermissionViewModel)
         viewModelScope.launch {
-            combine(
-                extendPermissionViewModel.permissionsChecked,
-                extendPermissionViewModel.permissionsGranted,
-            ) { checked, granted -> if (granted) true else if (checked) false else null }
+            // Without a sign-in its grant can't be checked: onboarding shows, and the server is asked nothing.
+            extendPermissionViewModel.installedOnOwnSignIn(
+                needsSetUp,
+                signedIn,
+                onNeedsSetUp = {
+                    onNotInstalled()
+                    setupPaused = false
+                    _uiState.update { it.copy(installed = false, checkFailed = false, finishing = false, setupInitiated = false) }
+                },
+                onUnsigned = { _uiState.update { it.copy(installed = null, finishing = false) } },
+            )
                 .collect { installed ->
                     if (installed == true) {
+                        signIn?.withdraw()
                         setupPaused = false
                         // Not inline, so the gallery doesn't wait on the mount.
                         viewModelScope.launch { onInstalled() }
-                    }
-                    if (installed == false) {
-                        onNotInstalled()
-                        backup?.let { controller ->
-                            if (!controller.settings.value.qualityUnconfirmed) controller.update { it.copy(qualityUnconfirmed = true) }
-                        }
                     }
                     _uiState.update {
                         it.copy(
@@ -116,10 +134,11 @@ class PhotobaseSetupViewModel(
             }
         }
         viewModelScope.launch {
-            extendPermissionViewModel.checkFailed.collect { failed ->
+            extendPermissionViewModel.checkFailedOnOwnSignIn(needsSetUp, signedIn).collect { failed ->
                 _uiState.update { it.copy(checkFailed = failed, finishing = it.finishing && !failed) }
             }
         }
+        viewModelScope.launch { extendPermissionViewModel.cancelled.collect { signIn?.withdraw() } }
         viewModelScope.launch {
             // Cancelled in the owner console while away: coming back must not ask again.
             extendPermissionViewModel.navigateAwayRequest.collect {
@@ -142,10 +161,8 @@ class PhotobaseSetupViewModel(
 
     fun onAction(action: PhotobaseSetupUiAction) {
         when (action) {
-            PhotobaseSetupUiAction.SetupClicked -> {
-                _uiState.update { it.copy(setupInitiated = true) }
-                extendPermissionViewModel.recheckPermissions()
-            }
+            // Photos' Set up first when it has no sign-in, whose sign-in presses again.
+            PhotobaseSetupUiAction.SetupClicked -> signIn?.press(::checkForSetup) ?: checkForSetup()
             // Leaving Chat makes setup's verdict stale: recheck on return.
             PhotobaseSetupUiAction.Paused -> if (_uiState.value.setupInitiated) {
                 setupPaused = true
@@ -193,7 +210,13 @@ class PhotobaseSetupViewModel(
                 }
             }
             PhotobaseSetupUiAction.LibraryAccessChanged -> backup?.onPermissionChanged()
+            PhotobaseSetupUiAction.Dismissed -> signIn?.withdraw()
         }
+    }
+
+    private fun checkForSetup() {
+        _uiState.update { it.copy(setupInitiated = true) }
+        extendPermissionViewModel.recheckPermissions()
     }
 }
 

@@ -2,6 +2,13 @@
 
 package id.homebase.core.ui.screens.card
 
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.composed
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.Constraints
+import id.homebase.core.widget.AdaptiveSheetEdge
 import id.homebase.resources.profile_card_theme_shuffle
 import id.homebase.resources.storage_full_upload_failed
 import androidx.compose.foundation.rememberScrollState
@@ -87,6 +94,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.DisposableEffect
@@ -156,6 +164,7 @@ import id.homebase.resources.profile_card_discard_title
 import id.homebase.resources.profile_card_circle_unsupported
 import id.homebase.resources.profile_card_error
 import id.homebase.resources.save
+import kotlin.math.roundToInt
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
@@ -538,6 +547,7 @@ internal fun ProfileCardEditorContent(
                 heroPulse.animateTo(1f, pulseOut)
             }
             val previewEdge by cardEdgeColor(uiState.cardBottomArgb, uiState.design)
+            val colourSheet = remember { AdaptiveSheetEdge() }
             val panel: @Composable (Modifier, Shape) -> Unit = { modifier, shape ->
                 EditorPanel(
                     uiState = uiState,
@@ -564,6 +574,7 @@ internal fun ProfileCardEditorContent(
                     onRemovePhoto = onRemovePhoto,
                     metrics = metrics,
                     shape = shape,
+                    colourSheet = colourSheet,
                     modifier = modifier,
                 )
             }
@@ -736,7 +747,8 @@ internal fun ProfileCardEditorContent(
                             .graphicsLayer {
                                 scaleX = heroPulse.value
                                 scaleY = heroPulse.value
-                            },
+                            }
+                            .fitAbove(colourSheet),
                     ) { preview(cardWidth) }
                     panel(
                         Modifier.widthIn(max = WIDE_SHEET_MAX_WIDTH).fillMaxWidth().heightIn(max = panelMaxHeight),
@@ -772,6 +784,22 @@ private fun ContentPage(
         }
     }
 }
+
+// The colour sheet covers the lower half, so the card shrinks into the space above it, following the sheet as it moves.
+// Resized rather than scaled: the card is a native view, which ignores a graphicsLayer and lays its page out at the preview's width.
+private fun Modifier.fitAbove(sheet: AdaptiveSheetEdge): Modifier = composed {
+    var windowTop by remember { mutableFloatStateOf(0f) }
+    onGloballyPositioned { windowTop = it.positionInWindow().y }.layout { measurable, constraints ->
+        val room = sheet.top?.let { it - windowTop - FIT_ABOVE_GAP.toPx() }
+        val fit = room?.let { (it / constraints.maxHeight).coerceIn(MIN_FIT_ABOVE, 1f) } ?: 1f
+        val width = (constraints.maxWidth * fit).roundToInt()
+        val placeable = measurable.measure(Constraints.fixed(width, (constraints.maxHeight * fit).roundToInt()))
+        layout(constraints.maxWidth, constraints.maxHeight) { placeable.place((constraints.maxWidth - width) / 2, 0) }
+    }
+}
+
+private val FIT_ABOVE_GAP = 8.dp
+private const val MIN_FIT_ABOVE = 0.4f
 
 private class PanelMetrics(val body: Dp, val gap: Dp, val edge: Dp) {
     companion object {
@@ -976,6 +1004,7 @@ private fun EditorPanel(
     onRemovePhoto: () -> Unit,
     metrics: PanelMetrics,
     shape: Shape,
+    colourSheet: AdaptiveSheetEdge,
     modifier: Modifier = Modifier,
 ) {
     val fontScale = LocalDensity.current.fontScale
@@ -983,7 +1012,6 @@ private fun EditorPanel(
     val isSaving = uiState.isSavingDesign
     val styles = remember(design) { cardStylesFor(design) }
     val custom = remember(styles, uiState.overrides, design) { customStyle(styles, uiState.overrides, design) }
-    val coverAvailable = uiState.headerImage != null && uiState.selectedAudience == CardAudience.Public
     val designHeight = maxOf(DESIGN_STRIP_HEIGHT * fontScale.coerceAtLeast(1f), metrics.body - TOOLBAR_HEIGHT - metrics.gap * 2)
     val items = remember(uiState.attributes, uiState.circles, uiState.selectedAudience, uiState.cards) { uiState.contentItems }
     val backdropImages = remember(uiState.attributes, uiState.selectedAudience, uiState.headerImage) {
@@ -1055,10 +1083,11 @@ private fun EditorPanel(
                 designsEnabled = !uiState.loadFailed,
                 onTheme = onTheme,
                 onShuffle = onShuffle,
-                coverAvailable = coverAvailable,
+                coverAvailable = uiState.coverAvailable,
                 gap = metrics.gap,
                 hasLinks = uiState.contentItems.any { it.type == ProfileAttributeTypes.LINK && it.shown },
                 designHeight = designHeight,
+                colourSheet = colourSheet,
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
             )
         }
@@ -1141,9 +1170,11 @@ internal fun DesignStrip(
     shuffled: Boolean = false,
 ) {
     val designs = CardDesign.all
-    // Shuffle, the layouts, then the themes; a theme in use is marked instead of its layout, and after a roll only Shuffle is.
+    // Shuffle, the layouts, then the themes; a theme in use is marked instead of its layout. Shuffle is an action, so after a roll nothing is.
     val theme = remember(selected, overrides) { CARD_THEMES.firstOrNull { overrides.isTheme(it, selected) } }
-    val selectedIndex = if (shuffled) 0 else 1 + (theme?.let { designs.size + CARD_THEMES.indexOf(it) } ?: designs.indexOf(selected))
+    val selectedIndex = if (shuffled) -1 else 1 + (theme?.let { designs.size + CARD_THEMES.indexOf(it) } ?: designs.indexOf(selected))
+    var spins by remember { mutableIntStateOf(0) }
+    val spin by animateFloatAsState(spins * 180f, MaterialTheme.motionScheme.fastSpatialSpec())
     val count = 1 + designs.size + CARD_THEMES.size
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (selectedIndex - PEEK_LEAD).coerceAtLeast(0))
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -1176,7 +1207,10 @@ internal fun DesignStrip(
                     when {
                         design != null -> onSelect(design)
                         itemTheme != null -> onTheme(itemTheme)
-                        else -> onShuffle()
+                        else -> {
+                            spins++
+                            onShuffle()
+                        }
                     }
                 },
                 modifier = tileModifier,
@@ -1186,7 +1220,7 @@ internal fun DesignStrip(
                     design != null -> CardDesignThumbnail(design = design, modifier = it)
                     itemTheme != null -> CardThemeThumbnail(itemTheme, it)
                     else -> Box(it.background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer)
+                        Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer, modifier = Modifier.graphicsLayer { rotationZ = spin })
                     }
                 }
             }

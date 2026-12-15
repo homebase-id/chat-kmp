@@ -1,5 +1,9 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.youauth.ZkKeyStore
+import id.homebase.api.youauth.DriveKeys
+import id.homebase.api.youauth.AppSession
+import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.connections.CircleShareKeyProvider
 import id.homebase.api.client.connections.ConnectionNetworkProvider
@@ -8,6 +12,7 @@ import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.storage.KeyValueStore
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.forms.InputProvider
@@ -34,22 +39,25 @@ internal suspend fun uploadDescriptor(body: ByteArray, request: HttpRequestData,
     return Json.parseToJsonElement(AesCbc.decrypt(parts.getValue("metadata"), secret, transferIv).decodeToString()).jsonObject
 }
 
-internal fun filesyncSharing(http: HttpClient, credentials: CredentialsManager, upload: DriveUploadProvider = DriveUploadProvider(http, credentials, NoFiles)) =
+internal fun filesyncSharing(
+    http: HttpClient,
+    credentials: CredentialsManager,
+    session: AppSession = AppSession(FilesyncProtocol.App),
+    upload: DriveUploadProvider = DriveUploadProvider(http, session.credentials, NoFiles),
+    driveKeys: DriveKeys = ZkKeyStore,
+) =
+    // As in the app: Drive's own drive on Drive's sign-in, connections and another identity's drive on Chat's.
     FilesyncSharing(
-        http, credentials,
+        http, session,
         ConnectionNetworkProvider(http, credentials), CircleShareKeyProvider(http, credentials),
-        PeerDriveQueryProvider(http, credentials), DriveQueryProvider(http, credentials),
-        upload,
+        PeerDriveQueryProvider(http, credentials), DriveQueryProvider(http, session.credentials, driveKeys),
+        upload, driveKeys, DriveQueryProvider(http, credentials),
     )
 
-// Never the machine's real secure storage: a dev app's Filesync sign-in lives there.
-internal fun keepFilesyncSignInInMemory() {
-    val stored = mutableMapOf<String, String>()
-    FilesyncSession.store = object : FilesyncSession.Store {
-        override fun get(key: String) = stored[key]
-        override fun put(key: String, value: String) { stored[key] = value }
-        override fun remove(key: String) { stored.remove(key) }
-    }
+internal class MemoryStore(val values: MutableMap<String, String> = mutableMapOf()) : KeyValueStore {
+    override fun get(key: String) = values[key]
+    override fun put(key: String, value: String) { values[key] = value }
+    override fun remove(key: String) { values.remove(key) }
 }
 
 internal object NoFiles : FileOperationsProvider {

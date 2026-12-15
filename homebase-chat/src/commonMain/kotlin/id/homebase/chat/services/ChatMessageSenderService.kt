@@ -1,5 +1,6 @@
 package id.homebase.chat.services
 import id.homebase.api.client.payload.PayloadReader
+import id.homebase.core.config.AppConfig
 import id.homebase.upload.PayloadCacheSeeder
 import id.homebase.upload.PayloadBundleEncryptor
 import id.homebase.upload.deleteStored
@@ -362,7 +363,7 @@ class ChatMessageSenderService(
                     sendContents = SendContents.All,
                     useAppNotification = pushNotification && !isStatusMessage && !isLocalOnly,
                     appNotificationOptions = PushNotificationOptions(
-                        appId = ChatProtocol.ChatAppId.toString(),
+                        appId = AppConfig.APP.id.toString(),
                         typeId = conversationId.toString(),
                         tagId = messageUniqueId.toString(),
                         silent = false,
@@ -776,7 +777,7 @@ class ChatMessageSenderService(
                 sendContents = SendContents.All,
                 useAppNotification = !isLocalOnly && msg.messageContent?.pushesToRecipient != false,
                 appNotificationOptions = PushNotificationOptions(
-                    appId = ChatProtocol.ChatAppId.toString(),
+                    appId = AppConfig.APP.id.toString(),
                     typeId = msg.conversationId.toString(),
                     tagId = messageId.toString(),
                     silent = false,

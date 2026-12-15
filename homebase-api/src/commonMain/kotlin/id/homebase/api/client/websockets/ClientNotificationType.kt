@@ -29,6 +29,8 @@ enum class ClientNotificationType {
     publicProfileContentPublished,
     pendingEnrollmentsAwaiting,
     peerSendResult,
+    appTokensAdded,
+    appGrantsChanged,
     unused,
     error,
     authenticationError

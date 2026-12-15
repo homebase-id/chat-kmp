@@ -2,6 +2,13 @@
 
 package id.homebase.core.ui.screens.card
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +24,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import id.homebase.core.widget.AdaptiveSheetEdge
 import id.homebase.core.widget.homebaseFieldColors
 import id.homebase.core.widget.HomebaseFieldShape
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -34,7 +45,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
@@ -52,7 +62,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,8 +77,11 @@ import id.homebase.resources.profile_card_colours_custom_title
 import id.homebase.resources.profile_card_colours_fix
 import id.homebase.resources.profile_card_colours_hex
 import id.homebase.resources.profile_card_colours_hex_invalid
-import id.homebase.resources.profile_card_colours_low_button
-import id.homebase.resources.profile_card_colours_low_ink
+import id.homebase.resources.profile_card_colours_contrast_description
+import id.homebase.resources.profile_card_colours_contrast_status
+import id.homebase.resources.profile_card_colours_fix_short
+import id.homebase.resources.profile_card_colours_readable
+import id.homebase.resources.profile_card_colours_too_faint
 import id.homebase.resources.profile_card_colours_poster_dark
 import id.homebase.resources.profile_card_colours_swatch
 import id.homebase.resources.profile_card_colours_target_ground
@@ -108,7 +120,7 @@ private fun CardPalette.with(target: ColourTarget, hex: String): CardPalette = w
 // Floored, so a ratio just short of the bar never reads as reaching it.
 @Composable
 private fun ratioText(ratio: Double): String =
-    formatDecimal(floor(ratio * 10) / 10, 1).replace(".", stringResource(MR.string.decimal_separator))
+    formatDecimal(floor(ratio * 10) / 10, 1).let { if ('.' in it) it else "$it.0" }.replace(".", stringResource(MR.string.decimal_separator))
 
 @Composable
 internal fun CardColourSheet(
@@ -118,13 +130,16 @@ internal fun CardColourSheet(
     onColours: (CardPalette) -> Unit,
     onAccent: (String) -> Unit,
     initial: ColourTarget,
+    edge: AdaptiveSheetEdge?,
     onDismiss: () -> Unit,
 ) {
-    // Scrim-free on a phone, so the card above stays in view while its colours change.
-    AdaptiveSheet(onDismiss = onDismiss, scrimColor = Color.Transparent) {
+    // Scrim-free and a fixed height, so the top of the card stays in view above it while its colours change.
+    val height = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * SHEET_HEIGHT_FRACTION).toDp() }
+    AdaptiveSheet(onDismiss = onDismiss, expandFully = true, scrimColor = Color.Transparent, edge = edge) {
         CardColourPicker(
             design, overrides, enabled, onColours, onAccent, initial,
-            modifier = Modifier.verticalScroll(rememberScrollState()).imePadding().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            modifier = Modifier.height(height).padding(start = 24.dp, end = 24.dp),
+            scrollBody = true,
         )
     }
 }
@@ -140,6 +155,7 @@ internal fun CardColourPicker(
     initial: ColourTarget,
     modifier: Modifier = Modifier,
     onDone: (() -> Unit)? = null,
+    scrollBody: Boolean = false,
 ) {
     val spec = CardDesignSpecs.of(design)
     val accent = overrides.shownAccent(design) ?: CardDesignSpecs.accentsFor(design, overrides.valueOf(CardOption.COLOURS)).firstOrNull()
@@ -181,29 +197,38 @@ internal fun CardColourPicker(
                 }
             }
         }
-        HsvColourPicker(value, enabled, onHex = { pick(colours.with(target, it)) })
-        ScrollableChoiceRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            swatches.forEach { hex ->
-                Swatch(
-                    fill = Color(hexToArgb(hex)),
-                    selected = hex.equals(value, ignoreCase = true),
-                    enabled = enabled,
-                    description = stringResource(MR.string.profile_card_colours_swatch, hex),
-                    onClick = { pick(colours.with(target, hex)) },
+        Column(
+            modifier = if (scrollBody) Modifier.weight(1f).verticalScroll(rememberScrollState()).imePadding().padding(bottom = 24.dp) else Modifier,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            var dragging by remember { mutableStateOf(false) }
+            HsvColourPicker(value, enabled, onHex = { pick(colours.with(target, it)) }, onDragging = { dragging = it })
+            ScrollableChoiceRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                swatches.forEach { hex ->
+                    Swatch(
+                        fill = Color(hexToArgb(hex)),
+                        selected = hex.equals(value, ignoreCase = true),
+                        enabled = enabled,
+                        description = stringResource(MR.string.profile_card_colours_swatch, hex),
+                        onClick = { pick(colours.with(target, hex)) },
+                    )
+                }
+            }
+            if (design == CardDesign.POSTER && target == ColourTarget.GROUND) {
+                Text(
+                    text = stringResource(MR.string.profile_card_colours_poster_dark),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            // Fixed lines, not cards that come and go, so nothing below moves while a colour is dragged or typed.
+            Column {
+                ContrastLine(ColourTarget.INK.label, colours.ink!!, colours.ground!!, dragging, enabled) { pick(colours.copy(ink = it)) }
+                ContrastLine(ColourTarget.SURFACE_INK.label, colours.surfaceInk!!, colours.surface!!, dragging, enabled) { pick(colours.copy(surfaceInk = it)) }
+            }
+            // Last, under the contrast lines: the focused field is scrolled above the keyboard, and the lines with it.
+            key(target) { HexField(value, enabled) { pick(colours.with(target, it)) } }
         }
-        if (design == CardDesign.POSTER && target == ColourTarget.GROUND) {
-            Text(
-                text = stringResource(MR.string.profile_card_colours_poster_dark),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        ContrastWarning(colours.ink!!, colours.ground!!, MR.string.profile_card_colours_low_ink, enabled) { pick(colours.copy(ink = it)) }
-        ContrastWarning(colours.surfaceInk!!, colours.surface!!, MR.string.profile_card_colours_low_button, enabled) { pick(colours.copy(surfaceInk = it)) }
-        // Last, under the warnings: the focused field is scrolled above the keyboard, and the warnings with it.
-        key(target) { HexField(value, enabled) { pick(colours.with(target, it)) } }
     }
 }
 
@@ -252,7 +277,10 @@ private fun HexField(value: String, enabled: Boolean, onHex: (String) -> Unit) {
                 InkDot(Color(hexToArgb(value)), HEX_DOT_SIZE, edge = MaterialTheme.colorScheme.outline)
             }
         },
-        supportingText = if (complete) null else ({ Text(stringResource(MR.string.profile_card_colours_hex_invalid)) }),
+        // The line is always there, so the field keeps its height as digits are typed.
+        supportingText = {
+            Text(stringResource(MR.string.profile_card_colours_hex_invalid), modifier = if (complete) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier)
+        },
         isError = !complete,
         singleLine = true,
         enabled = enabled,
@@ -274,24 +302,43 @@ private fun HexField(value: String, enabled: Boolean, onHex: (String) -> Unit) {
     )
 }
 
+// The style settles when the finger lifts, so a drag across 4.5:1 changes only the ratio, not the look.
 @Composable
-private fun ContrastWarning(text: String, under: String, message: StringResource, enabled: Boolean, onFix: (String) -> Unit) {
+private fun ContrastLine(pair: StringResource, text: String, under: String, dragging: Boolean, enabled: Boolean, onFix: (String) -> Unit) {
     val ratio = contrastRatio(text, under)
-    if (ratio >= READABLE_CONTRAST) return
-    Surface(color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer, shape = MaterialTheme.shapes.large) {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Icon(Icons.Outlined.ErrorOutline, contentDescription = null)
-                Spacer(Modifier.width(12.dp))
-                Text(stringResource(message, ratioText(ratio), ratioText(READABLE_CONTRAST)), style = MaterialTheme.typography.bodyMedium)
-            }
-            TextButton(
-                onClick = { nearestShade(text) { contrastRatio(it, under) >= READABLE_CONTRAST }?.let(onFix) },
-                enabled = enabled,
-                modifier = Modifier.align(Alignment.End),
-            ) { Text(stringResource(MR.string.profile_card_colours_fix)) }
+    val readable = ratio >= READABLE_CONTRAST
+    var shownReadable by remember { mutableStateOf(readable) }
+    LaunchedEffect(readable, dragging) { if (!dragging) shownReadable = readable }
+    val colors = MaterialTheme.colorScheme
+    val tint = if (shownReadable) colors.onSurfaceVariant else colors.error
+    val label = stringResource(pair)
+    val status = stringResource(if (shownReadable) MR.string.profile_card_colours_readable else MR.string.profile_card_colours_too_faint)
+    val description = stringResource(MR.string.profile_card_colours_contrast_description, label, ratioText(ratio), status, ratioText(READABLE_CONTRAST))
+    Row(Modifier.fillMaxWidth().height(CONTRAST_LINE_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).clearAndSetSemantics { contentDescription = description }, verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (shownReadable) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = tint, maxLines = 1)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = stringResource(MR.string.profile_card_colours_contrast_status, ratioText(ratio), status),
+                style = MaterialTheme.typography.bodyMedium,
+                color = tint,
+                maxLines = 1,
+            )
         }
+        // Always laid out, so the line keeps its width whether or not it can be fixed.
+        val fix = stringResource(MR.string.profile_card_colours_fix)
+        TextButton(
+            onClick = { nearestShade(text) { contrastRatio(it, under) >= READABLE_CONTRAST }?.let(onFix) },
+            enabled = enabled && !shownReadable,
+            colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+            modifier = if (shownReadable) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier.semantics { contentDescription = "$fix, $description" },
+        ) { Text(stringResource(MR.string.profile_card_colours_fix_short), maxLines = 1) }
     }
 }
+
+private const val SHEET_HEIGHT_FRACTION = 0.45f
+private val CONTRAST_LINE_HEIGHT = 56.dp
 
 private const val HEX_PREFIX = "#"

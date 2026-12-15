@@ -221,7 +221,7 @@ private fun CardOverrides.withBackground(kind: String, design: String) =
     with(CardOption.BACKGROUND, kind.takeIf { it != CardBackgrounds.presetFor(design) })
 
 /** Rolls every visual choice, the layout included; only the content and an own photo already in use as the backdrop stay. Every roll reads. */
-internal fun CardOverrides.shuffled(design: String, random: Random = Random): Pair<String, CardOverrides> {
+internal fun CardOverrides.shuffled(design: String, random: Random = Random, coverAvailable: Boolean = false): Pair<String, CardOverrides> {
     // The owner's own photo stays the backdrop; a preset's own art (Collage's speckle) isn't a value the web accepts back.
     val keepsPhoto = background == CardBackgrounds.PHOTO
     repeat(SHUFFLE_TRIES) {
@@ -249,8 +249,9 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random): Pa
         }
         val (display, text) = FONT_PAIRS.random(random)
         next = next.with(CardOption.DISPLAY_FONT, display).with(CardOption.TEXT_FONT, text)
-        // The banner image stays the owner's choice, so a roll never picks a source the card can't show.
-        if (has(CardOption.HEADER_LAYOUT)) next = next.with(CardOption.HEADER_LAYOUT, CardHeaders.LAYOUTS.random(random)).with(CardOption.HEADER_SOURCE, header?.source)
+        // The owner's banner image stays; without one, a banner takes the one a first banner would.
+        if (has(CardOption.HEADER_LAYOUT)) next = next.with(CardOption.HEADER_LAYOUT, CardHeaders.LAYOUTS.random(random))
+            .with(CardOption.HEADER_SOURCE, header?.source ?: CardHeaders.COVER.takeIf { coverAvailable })
         if (has(CardOption.PORTRAIT_SIZE)) next = next.with(CardOption.PORTRAIT_SIZE, CardDesignSpecs.PORTRAIT_SIZES.random(random))
         if (has(CardOption.PORTRAIT_SHAPE)) next = next.with(CardOption.PORTRAIT_SHAPE, CardDesignSpecs.PORTRAIT_SHAPES.random(random))
         if (has(CardOption.BLOCK_STYLE)) next = next.with(CardOption.BLOCK_STYLE, CardDesignSpecs.BUTTON_PRESENTATIONS.random(random), spec.presetOrder, rolled)

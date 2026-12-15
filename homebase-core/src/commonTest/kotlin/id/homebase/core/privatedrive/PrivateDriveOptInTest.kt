@@ -41,17 +41,35 @@ class PrivateDriveOptInTest {
 
     @Test
     fun makingPrivateIsOfferedOnlyWithTheDeveloperMenuAndOnlyUntilTheDriveIsPrivate() {
-        val drive = Uuid.random()
+        val alias = Uuid.random()
+        val drive = PrivateDrive(alias, emptyList())
         assertEquals(PrivateDriveState(offerMakePrivate = true), privateDriveState(drive, emptySet(), emptySet(), developer = true))
         assertEquals(PrivateDriveState(), privateDriveState(drive, emptySet(), emptySet(), developer = false))
-        assertEquals(PrivateDriveState(), privateDriveState(drive, emptySet(), setOf(drive), developer = true))
+        assertEquals(PrivateDriveState(), privateDriveState(drive, emptySet(), setOf(alias), developer = true))
         assertEquals(PrivateDriveState(offerMakePrivate = true), privateDriveState(drive, emptySet(), setOf(Uuid.random()), developer = true))
     }
 
     @Test
+    fun locationOffersMakingPrivateToEveryoneUntilItIsPrivate() {
+        val alias = LocationPrivateDrive.alias
+        assertEquals(PrivateDriveState(offerMakePrivate = true), privateDriveState(LocationPrivateDrive, emptySet(), emptySet(), developer = false))
+        assertEquals(PrivateDriveState(), privateDriveState(LocationPrivateDrive, emptySet(), setOf(alias), developer = false))
+    }
+
+    @Test
+    fun locationIsConvertedToPrivateShare() {
+        assertEquals(
+            "https://frodo.dotyou.cloud/owner/login?redeal=drive-private&drive=${LocationPrivateDrive.alias}&model=selectiveShare" +
+                "&returnUrl=http%3A%2F%2Flocalhost%2Fpermission-callback%3Ffor%3Dlocation",
+            makePrivateUrl("frodo.dotyou.cloud", LocationPrivateDrive, "http://localhost/permission-callback?for=location"),
+        )
+    }
+
+    @Test
     fun aPrivateDriveWithoutItsKeyAsksForASignIn() {
-        val drive = Uuid.random()
-        assertEquals(PrivateDriveState(needsSignIn = true), privateDriveState(drive, setOf(drive), setOf(drive), developer = false))
-        assertEquals(PrivateDriveState(), privateDriveState(drive, setOf(Uuid.random()), setOf(drive), developer = false))
+        val alias = Uuid.random()
+        val drive = PrivateDrive(alias, emptyList())
+        assertEquals(PrivateDriveState(needsSignIn = true), privateDriveState(drive, setOf(alias), setOf(alias), developer = false))
+        assertEquals(PrivateDriveState(), privateDriveState(drive, setOf(Uuid.random()), setOf(alias), developer = false))
     }
 }

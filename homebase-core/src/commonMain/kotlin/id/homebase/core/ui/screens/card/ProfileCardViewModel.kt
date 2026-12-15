@@ -104,6 +104,7 @@ data class ProfileCardUiState(
     internal val contentItems: List<CardContentItem> get() = cardContentItems(attributes, circles, selectedAudience, selectedCard?.overrides?.fields)
 
     val selectedCard: ProfileCard? get() = cards.firstOrNull { it.audience == selectedAudience }
+    val coverAvailable: Boolean get() = headerImage != null && selectedAudience == CardAudience.Public
     private val baseDesign: String get() = selectedCard?.takeIf { it.audience is CardAudience.Circle }?.design ?: savedDesign
     val design: String get() = previewDesign ?: baseDesign
     val savedOverrides: CardOverrides get() = selectedCard?.overrides ?: CardOverrides.EMPTY
@@ -365,8 +366,9 @@ class ProfileCardViewModel(
 
     fun onDesignSelected(design: String) {
         val state = _uiState.value
-        if (design == state.design) return _uiState.update { it.copy(shuffled = false) }
-        switchDesign(design, if (state.overrides.isEmpty() && state.previewOverrides == null) null else state.overrides.switchedTo(design))
+        // A layout tile always gives that layout's own look, even the one in use, so editing starts clean.
+        if (design == state.design) return editOverrides { it.withDefaultLook(design) }
+        switchDesign(design, if (state.overrides.isEmpty() && state.previewOverrides == null) null else state.overrides.withDefaultLook(design))
     }
 
     internal fun onThemeSelected(theme: CardTheme) {
@@ -379,7 +381,7 @@ class ProfileCardViewModel(
     fun onShuffle() {
         val state = _uiState.value
         if (state.isSavingDesign) return
-        val (design, overrides) = state.overrides.shuffled(state.design)
+        val (design, overrides) = state.overrides.shuffled(state.design, coverAvailable = state.coverAvailable)
         if (design == state.design) editOverrides { overrides } else switchDesign(design, overrides)
         _uiState.update { it.copy(shuffled = true) }
     }

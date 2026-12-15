@@ -25,6 +25,8 @@ import kotlinx.serialization.serializer
  * @param requireStorageKey Read counts as granted only with the drive's storage key; client-side, never sent
  * @param grantOnly Another app owns the drive: send only its address, which the owner console grants but never creates, adopts or changes
  * @param sharingModel How the drive is created when it doesn't exist yet; an existing drive keeps its own. Null means collaborative
+ * @param blockEnumeration Only the owner and its apps list the drive's files; sent also with [grantOnly], as asking for it
+ *   is how an existing drive gets it
  */
 data class TargetDriveAccessRequest(
     val alias: String,
@@ -40,6 +42,7 @@ data class TargetDriveAccessRequest(
     val requireStorageKey: Boolean = false,
     val grantOnly: Boolean = false,
     val sharingModel: DriveSharingModel? = null,
+    val blockEnumeration: Boolean? = null,
 ) {
     /** Convert to JsonObject for proper serialization. */
     fun toJsonObject(): JsonObject = buildJsonObject {
@@ -60,6 +63,7 @@ data class TargetDriveAccessRequest(
             }
             sharingModel?.let { put("sm", JsonPrimitive(it.wire)) }
         }
+        blockEnumeration?.let { put("be", JsonPrimitive(it)) }
     }
 
     /** Convert to JSON string for embedding in request parameters. */

@@ -105,7 +105,7 @@ fun LocationEmergencyScreen(
     var locateClosing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
-            if (event is LocationUiEvent.OpenPeerHistory || event is LocationUiEvent.LocateFetchFailed) {
+            if (event is LocationUiEvent.OpenPeerHistory || event is LocationUiEvent.LocateFetchFailed || event is LocationUiEvent.LocateNotSharedYet) {
                 locateClosing = true
             }
         }

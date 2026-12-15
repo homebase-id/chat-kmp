@@ -10,9 +10,11 @@ import id.homebase.core.permissions.PermissionStatus
 import id.homebase.core.permissions.PermissionType
 import id.homebase.core.permissions.createPermissionsManager
 
-/** Asks for the photo library, then for the original-location grant; a permanent "no" opens system settings. */
+internal fun libraryTapOpensSettings(canAsk: Boolean, deniedForGood: Boolean) = !canAsk || deniedForGood
+
+/** Asks for the photo library, then for the original-location grant; a tap after the system stops asking opens its settings. */
 @Composable
-fun rememberBackupLibraryAccess(onChanged: () -> Unit): () -> Unit {
+fun rememberBackupLibraryAccess(canAsk: Boolean, onChanged: () -> Unit): () -> Unit {
     var denied by rememberSaveable { mutableStateOf(false) }
     var manager by remember { mutableStateOf<id.homebase.core.permissions.PermissionsManager?>(null) }
     val permissions = createPermissionsManager { type, status, permanentlyDenied ->
@@ -24,7 +26,7 @@ fun rememberBackupLibraryAccess(onChanged: () -> Unit): () -> Unit {
     }
     manager = permissions
     return {
-        if (denied) permissions.launchSettings() else permissions.askPermission(PermissionType.GALLERY)
+        if (libraryTapOpensSettings(canAsk, denied)) permissions.launchSettings() else permissions.askPermission(PermissionType.GALLERY)
     }
 }
 
