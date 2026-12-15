@@ -10,10 +10,9 @@ import kotlin.uuid.Uuid
 /** The chat message a Moments app moment becomes in [conversationId]: the same id on every device and every member's. */
 fun carriedMomentId(momentId: Uuid, conversationId: Uuid): Uuid = Md5.toGuidId("moment-carry:$momentId:$conversationId")
 
-/** The reply a Moments app comment becomes in [conversationId]. */
 fun carriedCommentId(commentId: Uuid, conversationId: Uuid): Uuid = Md5.toGuidId("moment-comment-carry:$commentId:$conversationId")
 
-/** Posts [text], a comment from the Moments app, as a reply to [moment] with id [messageId], quietly and dated [userDate]. */
+// Quiet, and dated as written, so an old comment lands in the chat's history rather than as news.
 suspend fun ChatMessageSenderService.carryOverComment(
     messageId: Uuid,
     moment: MessageUiModel,

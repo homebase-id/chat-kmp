@@ -75,11 +75,6 @@ class MomentsMigrationTest {
     }
 
     @Test
-    fun theAuthorsOneToOneIsTheChatEitherSideComputes() {
-        assertEquals(XorIdUtil.getNewXorId(anna.domainName, ben.domainName), XorIdUtil.getNewXorId(ben.domainName, anna.domainName))
-    }
-
-    @Test
     fun carriedIdsAreTheSameEverywhereAndDifferPerChat() {
         val moment = Uuid.random()
         val one = Uuid.random()

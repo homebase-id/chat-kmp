@@ -46,7 +46,6 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
-/** Where a moment from the Moments app goes in chat, as its author decides. */
 internal sealed interface MomentChats {
     data class In(val conversationId: Uuid) : MomentChats
     data class OneOnOnes(val people: List<OdinId>) : MomentChats
@@ -85,10 +84,8 @@ private fun groupsOf(audience: Set<OdinId>, conversations: List<ConversationUiMo
         .map { it.id }
 
 /**
- * Carries the Moments app's moments into chat (M1): each moment I posted becomes a moment message in its chats
- * ([momentChats]), and my reactions and comments on any moment follow it there once it has arrived. Every message
- * id is derived from the moment's, so a run on another device, or a second run, makes nothing twice. Runs while
- * moments in chat is on and the moments drive is mounted, at start and after each sync of either drive.
+ * Carries the Moments app's moments into chat, with my reactions and comments. Every id is derived from the moment's,
+ * so another device's run, or a second one, makes nothing twice.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MomentsMigration(
@@ -107,11 +104,17 @@ class MomentsMigration(
     private val momentsDrive = momentsLabeledDrive.drive.alias
     private var started = false
 
+    // A chat sync only matters while a moment of someone else's waits for its message to arrive.
+    private var waiting = true
+
     fun start() {
         if (started) return
         started = true
         val drivesSynced = eventBus.events
-            .filter { it is BackendEvent.DriveEvent.Stopped && it.totalCount > 0 && it.driveId in setOf(momentsDrive, chatTargetDrive.alias) }
+            .filter {
+                it is BackendEvent.DriveEvent.Stopped && it.totalCount > 0 &&
+                    (it.driveId == momentsDrive || (waiting && it.driveId == chatTargetDrive.alias))
+            }
             .map { }
         scope.launch {
             combine(
@@ -122,74 +125,63 @@ class MomentsMigration(
                 .distinctUntilChanged()
                 .flatMapLatest { runs -> if (runs) merge(flowOf(Unit), drivesSynced) else emptyFlow() }
                 .conflate()
-                .collect {
-                    try {
-                        run()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Logger.w(tag = TAG, throwable = e) { "Moments migration run failed" }
-                    }
-                }
+                .collect { attempt("run") { waiting = run() } }
         }
     }
 
-    internal suspend fun run() {
-        val self = credentialsManager.getActiveDomain() ?: return
+    /** Carries what it can; true when something still waits for a message to arrive. */
+    internal suspend fun run(): Boolean {
+        val self = credentialsManager.getActiveDomain() ?: return false
         val conversations = conversationStream.conversations.value.items
             .filter { it.conversationState == ConversationState.Active || it.conversationState == ConversationState.Archived }
         val moments = read(MomentsProtocol.MomentPostFileType).sortedBy { it.fileMetadata.created.milliseconds }
         val myComments = read(MomentsProtocol.MomentCommentFileType)
             .filter { it.fileMetadata.senderOdinId == null }
             .groupBy { it.fileMetadata.appData.groupId }
-        val reactionsCarried = reactionsCarried()
-        var carried = 0
+        val reactionsCarried = reactionsCarried().toMutableSet()
+        val reactionsBefore = reactionsCarried.size
+        var anyWaiting = false
         for (file in moments) {
             val moment = file.toFeedItem() ?: continue
-            val content = file.momentContent()
-            val sharedFrom = (content?.source as? MomentSource.Conversation)?.conversationId
             val author = moment.senderOdinId
-            val chats = try {
-                if (author == null) {
-                    carry(file, moment, content, sharedFrom, conversations, self)
-                } else {
-                    val audience = content?.recipients.orEmpty().toSet() + author - self
-                    chatsOfOthersMoment(author, audience, sharedFrom, conversations, self)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.w(tag = TAG, throwable = e) { "Couldn't carry moment ${moment.id} into chat" }
-                continue
-            }
+            val sharedFrom = (moment.source as? MomentSource.Conversation)?.conversationId
+            val audience = moment.recipients.toSet() + listOfNotNull(author) - self
+            val chats = attempt("carrying moment ${moment.id}") {
+                if (author == null) carry(file, moment, audience, sharedFrom, conversations, self)
+                else chatsOfOthersMoment(author, audience, sharedFrom, conversations, self)
+            } ?: continue
             val arrived = chats.flatMap { chatMessageStream.getMessages(listOf(carriedMomentId(moment.id, it)), it).records }
                 .filterNot { it.isDeleted }
-            if (arrived.isEmpty()) continue
-            carried++
+            if (arrived.isEmpty()) {
+                anyWaiting = true
+                continue
+            }
             if (moment.id !in reactionsCarried && moment.ownReactions.isNotEmpty()) {
-                if (carryReactions(moment.ownReactions.toSet(), arrived)) markReactionsCarried(moment.id)
+                if (carryReactions(moment.ownReactions.toSet(), arrived)) reactionsCarried += moment.id
             }
             myComments[moment.id].orEmpty().forEach { comment -> carryComment(comment, arrived) }
         }
-        Logger.i(tag = TAG) { "Moments migration: ${moments.size} moments read, $carried in chat" }
+        if (reactionsCarried.size != reactionsBefore) {
+            databaseManager.keyValue.upsertValue(REACTIONS_CARRIED_KEY, reactionsCarried.joinToString("\n").encodeToByteArray())
+        }
+        return anyWaiting
     }
 
-    /** Sends my [moment] to each of its chats that doesn't have it yet; gives those chats. */
     private suspend fun carry(
         file: HomebaseFile,
         moment: MomentFeedItem,
-        content: MomentPostContent?,
+        audience: Set<OdinId>,
         sharedFrom: Uuid?,
         conversations: List<ConversationUiModel>,
         self: OdinId,
     ): List<Uuid> {
-        val audience = content?.recipients.orEmpty().toSet() - self
         val chats = when (val home = momentChats(audience, sharedFrom, conversations, self)) {
             is MomentChats.In -> listOf(home.conversationId)
             MomentChats.NoteToSelf -> {
                 conversationService.ensureNoteToSelfExists()
                 listOf(ChatProtocol.ConversationWithYourselfId)
             }
+            // Looked up first: creating one asks the server.
             is MomentChats.OneOnOnes -> home.people.map { person ->
                 XorIdUtil.getNewXorId(self.domainName, person.domainName).takeIf { id -> conversations.any { it.id == id } }
                     ?: conversationService.oneOnOneConversationId(person)
@@ -205,10 +197,10 @@ class MomentsMigration(
     }
 
     private suspend fun carryReactions(emojis: Set<String>, arrived: List<MessageUiModel>): Boolean = arrived.all { message ->
-        val add = emojis - message.ownReactions.toSet()
-        add.isEmpty() || runStep("reactions on ${message.id}") {
+        val add = emojis - message.ownReactions
+        add.isEmpty() || attempt("reactions on ${message.id}") {
             actions.setReactions(message.conversationId, message.id, ReactionSetChange(scope = REACTION_SCOPE, add = add, remove = emptySet()))
-        }
+        } != null
     }
 
     private suspend fun carryComment(comment: HomebaseFile, arrived: List<MessageUiModel>) {
@@ -216,23 +208,23 @@ class MomentsMigration(
         val text = comment.fileMetadata.appData.content?.let {
             runCatching { OdinSystemSerializer.deserialize<MomentCommentContent>(it) }.getOrNull()
         }?.body?.takeIf { it.isNotBlank() } ?: return
+        // A reply I deleted keeps its row, so it isn't sent again.
         for (moment in arrived) {
             val messageId = carriedCommentId(commentId, moment.conversationId)
             if (chatMessageStream.getMessageFile(messageId) != null) continue
-            runStep("comment $commentId") {
+            attempt("comment $commentId") {
                 sender.carryOverComment(messageId, moment, text, UnixTimeUtc(comment.fileMetadata.appData.userDate ?: comment.fileMetadata.created.milliseconds))
             }
         }
     }
 
-    private suspend fun runStep(what: String, block: suspend () -> Unit): Boolean = try {
+    private suspend fun <T> attempt(what: String, block: suspend () -> T): T? = try {
         block()
-        true
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Logger.w(tag = TAG, throwable = e) { "Moments migration: $what failed" }
-        false
+        null
     }
 
     private suspend fun read(fileType: Int): List<HomebaseFile> {
@@ -260,20 +252,11 @@ class MomentsMigration(
         databaseManager.keyValue.selectByKey(REACTIONS_CARRIED_KEY) { _, data -> data }?.decodeToString()
             ?.lineSequence()?.mapNotNull { Uuid.parseOrNull(it) }?.toSet().orEmpty()
 
-    private suspend fun markReactionsCarried(momentId: Uuid) {
-        val ids = reactionsCarried() + momentId
-        databaseManager.keyValue.upsertValue(REACTIONS_CARRIED_KEY, ids.joinToString("\n").encodeToByteArray())
-    }
-
     private companion object {
         const val TAG = "MomentsMigration"
         const val PAGE = 500
         const val REACTION_SCOPE = "moment-carry"
-        // The Moments namespace (MomentsPreferences): moments whose reactions of mine went into chat, on this device.
+        // In the Moments namespace (MomentsPreferences): moments whose reactions of mine went into chat, on this device.
         val REACTIONS_CARRIED_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0205")
     }
-}
-
-private fun HomebaseFile.momentContent(): MomentPostContent? = fileMetadata.appData.content?.let { raw ->
-    runCatching { OdinSystemSerializer.deserialize<MomentPostContent>(raw) }.getOrNull()
 }

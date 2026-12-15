@@ -930,45 +930,28 @@ class ChatMessageSenderService(
                 )
             }
 
-            // The outbox deletes a sent row's files, so every target but the last sends its own copy.
             val bundle = built.payloadBundle
             // Stored payloads only decrypt under the source's key; anything else gets a key of its own.
             val reusesSourceKey = bundle?.payloads.orEmpty().any { it.isPreEncrypted }
-            return targetConversationIds.mapIndexed { index, conversationId ->
-                val messageId = Uuid.random()
-                val last = index == targetConversationIds.lastIndex
-                val own = if (last) bundle.also { originalTried = true } else bundle?.withStoredCopies(fileOperationsProvider)
-                try {
-                    sendMessageInternal(
-                        messageUniqueId = messageId,
-                        conversationId = conversationId,
-                        content = built.headerContent,
-                        notificationText = typed?.notificationLabel ?: "You have a new message",
-                        pushNotification = typed?.pushesToRecipient ?: true,
-                        previousMessageUniqueId = null,
-                        payloadBundle = own,
-                        dataType = forwardedDataType,
-                        keyHeader = if (reusesSourceKey) sourceFile.keyHeader.withNewIv() else KeyHeader.newRandom16(),
-                    )
-                } catch (e: Throwable) {
-                    // Once queued, the outbox row owns the files.
-                    runCatching {
-                        withContext(NonCancellable) {
-                            if (outboxSync.pendingUploadType(chatDrive, messageId) == null) own?.deleteStored(fileOperationsProvider)
-                        }
-                    }.onFailure(e::addSuppressed)
-                    throw e
-                }
+            return sendToEach(bundle, targetConversationIds.map { Uuid.random() to it }, { originalTried = true }) { messageId, conversationId, own ->
+                sendMessageInternal(
+                    messageUniqueId = messageId,
+                    conversationId = conversationId,
+                    content = built.headerContent,
+                    notificationText = typed?.notificationLabel ?: "You have a new message",
+                    pushNotification = typed?.pushesToRecipient ?: true,
+                    previousMessageUniqueId = null,
+                    payloadBundle = own,
+                    dataType = forwardedDataType,
+                    keyHeader = if (reusesSourceKey) sourceFile.keyHeader.withNewIv() else KeyHeader.newRandom16(),
+                )
             }
         } finally {
             if (!originalTried) media?.deleteStored(fileOperationsProvider)
         }
     }
 
-    /**
-     * Shares [source]'s photos and videos, as stored and under its key (UPLOADS.md section 3.3), as one moment in each
-     * of [targets] (message id to conversation), dated [userDate]. A message id the server already has counts as sent.
-     */
+    /** Shares [source]'s photos and videos as stored (UPLOADS.md section 3.3) as one moment in each of [targets] (message id to chat). */
     suspend fun carryOverMoment(
         source: HomebaseFile,
         description: String,
@@ -982,34 +965,43 @@ class ChatMessageSenderService(
         val content = MessageContent.Moment(MomentDescriptor.shared(description, emptyMap()))
         var originalTried = false
         try {
-            targets.forEachIndexed { index, (messageId, conversationId) ->
-                val last = index == targets.lastIndex
-                val own = if (last) media.also { originalTried = true } else media.withStoredCopies(fileOperationsProvider)
-                try {
-                    sendMessageInternal(
-                        messageUniqueId = messageId,
-                        conversationId = conversationId,
-                        content = MessageContentParser.serialize(content),
-                        notificationText = content.notificationLabel,
-                        pushNotification = false,
-                        previousMessageUniqueId = null,
-                        payloadBundle = own,
-                        dataType = MessageContentParser.dataTypeFor(content),
-                        userDate = userDate,
-                        keyHeader = source.keyHeader.withNewIv(),
-                        existingFileIsSuccess = true,
-                    )
-                } catch (e: Throwable) {
-                    runCatching {
-                        withContext(NonCancellable) {
-                            if (outboxSync.pendingUploadType(chatDrive, messageId) == null) own.deleteStored(fileOperationsProvider)
-                        }
-                    }.onFailure(e::addSuppressed)
-                    throw e
-                }
+            sendToEach(media, targets, { originalTried = true }) { messageId, conversationId, own ->
+                sendMessageInternal(
+                    messageUniqueId = messageId,
+                    conversationId = conversationId,
+                    content = MessageContentParser.serialize(content),
+                    notificationText = content.notificationLabel,
+                    pushNotification = false,
+                    previousMessageUniqueId = null,
+                    payloadBundle = own,
+                    dataType = MessageContentParser.dataTypeFor(content),
+                    userDate = userDate,
+                    keyHeader = source.keyHeader.withNewIv(),
+                    existingFileIsSuccess = true,
+                )
             }
         } finally {
             if (!originalTried) media.deleteStored(fileOperationsProvider)
+        }
+    }
+
+    // The outbox deletes a sent row's files, so every target but the last sends its own copy; once queued, the row owns them.
+    private suspend fun <T> sendToEach(
+        bundle: PayloadBundle?,
+        targets: List<Pair<Uuid, Uuid>>,
+        onOriginalTaken: () -> Unit,
+        send: suspend (messageId: Uuid, conversationId: Uuid, own: PayloadBundle?) -> T,
+    ): List<T> = targets.mapIndexed { index, (messageId, conversationId) ->
+        val own = if (index == targets.lastIndex) bundle.also { onOriginalTaken() } else bundle?.withStoredCopies(fileOperationsProvider)
+        try {
+            send(messageId, conversationId, own)
+        } catch (e: Throwable) {
+            runCatching {
+                withContext(NonCancellable) {
+                    if (outboxSync.pendingUploadType(chatDrive, messageId) == null) own?.deleteStored(fileOperationsProvider)
+                }
+            }.onFailure(e::addSuppressed)
+            throw e
         }
     }
 
