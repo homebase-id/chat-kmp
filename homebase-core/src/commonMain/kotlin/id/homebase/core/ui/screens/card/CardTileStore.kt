@@ -9,11 +9,11 @@ import id.homebase.api.file.systemFileSystem
 import id.homebase.api.image.ArgbImage
 import id.homebase.api.image.ImageUtils
 import id.homebase.api.image.toImageBitmap
+import id.homebase.api.serialization.OdinSystemSerializer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import okio.ByteString.Companion.encodeUtf8
 import okio.FileSystem
 import okio.Path
@@ -23,7 +23,7 @@ class StoredTile(val payloadHash: String, val image: ImageBitmap)
 
 internal fun CardPayload.tileHash(): String = toJson().encodeUtf8().sha256().hex()
 
-/** The overview's tile stills, so a new visit shows them at once; on web the file system is in memory. */
+// On web the file system is in memory, so there the tiles last as long as the page.
 class CardTileStore(
     directory: Path,
     private val fileSystem: FileSystem = systemFileSystem,
@@ -60,9 +60,9 @@ class CardTileStore(
 
     private fun readIndex(): Map<String, String> =
         disk.openSnapshot(INDEX_KEY)?.use { fileSystem.read(it.data) { readUtf8() } }
-            ?.let { Json.decodeFromString<Map<String, String>>(it) }.orEmpty()
+            ?.let { OdinSystemSerializer.deserialize<Map<String, String>>(it) }.orEmpty()
 
-    private fun saveIndex(index: Map<String, String>) = put(INDEX_KEY, Json.encodeToString(index).encodeToByteArray())
+    private fun saveIndex(index: Map<String, String>) = put(INDEX_KEY, OdinSystemSerializer.serialize(index).encodeToByteArray())
 
     private fun put(key: String, bytes: ByteArray) {
         val editor = disk.openEditor(key) ?: return

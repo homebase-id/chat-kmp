@@ -452,9 +452,7 @@ class ProfileCardViewModel(
         // A tile captured before the posts land would be stored without them.
         storedTilesJob?.join()
         postsJob?.join()
-        val cards = _uiState.value.cards
-        attempt("pruning the stored tiles") { source.retainTiles(cards.mapTo(mutableSetOf()) { audienceKey(it.audience) }) }
-        val stale = cards.mapNotNull { card ->
+        val stale = _uiState.value.cards.mapNotNull { card ->
             val key = audienceKey(card.audience)
             val design = if (card.audience == CardAudience.Public) _uiState.value.savedDesign else card.design
             val payload = payloadFor(design, card.audience) ?: return
@@ -1063,6 +1061,7 @@ class ProfileCardViewModel(
         ))
             .let { card -> if (pendingOverrides != null) card.copy(overrides = pendingOverrides) else card }
         val cards = (listOf(publicCard) + circleCards(stored, publicCard)).sortedCards()
+        viewModelScope.launch { attempt("pruning the stored tiles") { source.retainTiles(cards.mapTo(mutableSetOf()) { audienceKey(it.audience) }) } }
         _uiState.update {
             val selected = cards.firstOrNull { card -> card.audience.isSameAs(it.selectedAudience) }?.audience
             it.copy(
