@@ -128,6 +128,7 @@ fun ContactBookScreen(
         stringResource(MR.string.contactbook_invite_message, CREATE_ACCOUNT_URL, it.odinId.domainName)
     }
     ExtendPermissionDialog(viewModel = viewModel.contactsPermission)
+    LaunchedEffect(viewModel) { viewModel.checkOwnPermissions() }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->

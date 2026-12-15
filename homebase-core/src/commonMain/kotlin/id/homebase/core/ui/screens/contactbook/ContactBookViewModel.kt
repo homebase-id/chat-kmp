@@ -4,8 +4,6 @@ package id.homebase.core.ui.screens.contactbook
 
 import id.homebase.api.youauth.AppSession
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.chat.conversationlist.installedOnOwnSignIn
-import kotlinx.coroutines.flow.collect
 import id.homebase.core.config.AppConfig
 import id.homebase.core.contacts.RequestDirection
 import id.homebase.core.contacts.pendingRequestDirection
@@ -49,6 +47,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -83,7 +82,7 @@ class ContactBookViewModel(
     ownerSessionRepository: OwnerSessionRepository,
     authConnectionCoordinator: AuthConnectionCoordinator,
     eventBus: EventBus,
-    contacts: AppSession,
+    private val contacts: AppSession,
     val contactsPermission: ExtendPermissionViewModel,
 ) : ViewModel() {
 
@@ -114,11 +113,15 @@ class ContactBookViewModel(
 
     private val _header = MutableStateFlow(HeaderBundle())
 
+    /** Contacts' own permission check, while the tab is shown: this view model lives for the whole session. */
+    suspend fun checkOwnPermissions() {
+        contacts.signIn.map { it != null }.distinctUntilChanged().collect { signedIn ->
+            if (signedIn) contactsPermission.recheckPermissions() else contactsPermission.forgetVerdict()
+        }
+    }
+
     init {
         addCloseable(contactsPermission)
-        viewModelScope.launch {
-            contactsPermission.installedOnOwnSignIn(contacts.needsSetUp, contacts.signIn.map { it != null }, onNeedsSetUp = {}, onUnsigned = {}).collect()
-        }
         // Make the screen self-sufficient: load the contact list on entry rather than
         // relying on the post-auth bootstrap (onPostAuthenticated -> start()), which can be
         // skipped by the headless/foreground promotion race and leave the list spinning.
