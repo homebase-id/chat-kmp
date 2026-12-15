@@ -163,7 +163,9 @@ import id.homebase.core.ui.screens.card.CardPreferences
 import id.homebase.core.ui.screens.card.CardRepository
 import id.homebase.core.ui.screens.card.ProfileRepositoryCardStore
 import id.homebase.core.ui.screens.card.CardTapShare
+import id.homebase.core.ui.screens.card.CardPhotoStore
 import id.homebase.core.ui.screens.card.DefaultProfileCardSource
+import id.homebase.core.ui.screens.card.DriveCardPhotoStore
 import id.homebase.core.ui.screens.card.ProfileCardSource
 import id.homebase.core.ui.screens.card.ProfileCardViewModel
 import id.homebase.core.ui.screens.card.createCardHost
@@ -1096,6 +1098,7 @@ val appModule = module {
     singleOf(::ChatMessageSenderService) bind StatusMessageSender::class
     singleOf(::HomebaseImageLoader)
     factoryOf(::DefaultProfileCardSource) bind ProfileCardSource::class
+    factoryOf(::DriveCardPhotoStore) bind CardPhotoStore::class
     singleOf(::CardPreferences)
     single { CardRepository(ProfileRepositoryCardStore(get())) }
     single { CardTapShare(get<DeveloperPreferences>(), get<CardPreferences>(), get<OwnerSessionRepository>()) }
@@ -1715,7 +1718,7 @@ val appModule = module {
         val cards = get<ProfileCardSource>()
         ProfileAvatarEditViewModel(OwnerSessionAvatar(get()), get(), get(), get(), storageQuota = get()) { cards.circles() }
     }
-    viewModel { ProfileCardViewModel(get(), ::createCardHost) }
+    viewModel { ProfileCardViewModel(get(), get(), get(), ::createCardHost) }
     viewModelOf(::NotificationSettingsViewModel)
     viewModelOf(::DeveloperMenuViewModel)
     viewModelOf(::EnrollmentCandidatesViewModel)

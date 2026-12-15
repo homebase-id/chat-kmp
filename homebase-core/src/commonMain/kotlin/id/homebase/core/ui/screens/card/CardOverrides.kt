@@ -26,6 +26,7 @@ data class CardOverrides(
     val backdrop: CardBackdrop? = null,
     val buttons: CardButtons? = null,
     val header: CardHeader? = null,
+    val ownPhoto: CardOwnPhoto? = null,
 ) {
     fun isEmpty(): Boolean = this == EMPTY
 
@@ -83,6 +84,7 @@ data class CardOverrides(
                     )
                 }?.orNull(),
                 header = json.field("header") { o -> CardHeader.of(o.strictString("layout"), o.strictString("source")) },
+                ownPhoto = json.field("ownPhoto") { o -> o.strictString("fileId")?.let { id -> o.strictString("key")?.let { CardOwnPhoto(id, it) } } },
             )
 
         // The web's colour(): anything but #RRGGBB is dropped, and the app's hexToArgb would throw on it.
@@ -164,9 +166,14 @@ object CardHeaders {
     const val BANNER = "banner"
     const val PHOTO = "photo"
     const val COVER = "header"
+    const val OWN = "own"
     val LAYOUTS = listOf(CLASSIC, HERO, BANNER)
-    val SOURCES = listOf(PHOTO, COVER)
+    val SOURCES = listOf(PHOTO, COVER, OWN)
 }
+
+/** The card's own photo, a file on the profile drive with the card's access rules; see [CardPhotoStore]. */
+@Serializable
+data class CardOwnPhoto(val fileId: String, val key: String)
 
 @Serializable
 data class CardFields(val order: List<String>? = null, val hidden: List<String>? = null, val hiddenSections: List<String>? = null)

@@ -57,7 +57,8 @@ object CardBackgrounds {
     val BACKDROPS = listOf(GRADIENT, PHOTO, WALLPAPER)
     val DIRECTIONS = listOf("down", "diagonal", "across", "glow")
     const val HEADER = "header"
-    val SOURCES = listOf(PHOTO, HEADER)
+    const val OWN = CardHeaders.OWN
+    val SOURCES = listOf(PHOTO, HEADER, OWN)
     val DIMS get() = PHOTO_DIM.keys.toList()
     const val DEFAULT_DIRECTION = "down"
     const val DEFAULT_DIM = "medium"

@@ -31,6 +31,8 @@ import id.homebase.resources.profile_card_photo_dim_sample
 import id.homebase.resources.profile_card_photo_dim_strong
 import id.homebase.resources.profile_card_photo_source_header
 import id.homebase.resources.profile_card_photo_source_photo
+import id.homebase.resources.profile_card_own_photo
+import id.homebase.resources.profile_card_own_photo_upload
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -132,6 +134,7 @@ import androidx.compose.material.icons.outlined.Title
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -323,6 +326,7 @@ internal fun CardOptionsPanel(
     images: Map<String, HomebaseImageData> = emptyMap(),
     onBackdrop: (String, CardBackdrop) -> Unit = { _, _ -> },
     coverAvailable: Boolean = false,
+    ownPhoto: OwnPhotoUi? = null,
 ) {
     val spec = CardDesignSpecs.of(design)
     val orderable = spec?.reorderable(hasLinks).orEmpty()
@@ -373,8 +377,8 @@ internal fun CardOptionsPanel(
                 else Column(
                     verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
                 ) {
-                    for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, coverAvailable) }) {
-                        OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop) { picking = ColourTarget.ACCENT }
+                    for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, coverAvailable || ownPhoto != null) }) {
+                        OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, ownPhoto) { picking = ColourTarget.ACCENT }
                     }
                 }
             }
@@ -400,13 +404,15 @@ private fun OptionControl(
     onBlockOrder: (List<String>) -> Unit,
     images: Map<String, HomebaseImageData>,
     onBackdrop: (String, CardBackdrop) -> Unit,
+    coverAvailable: Boolean,
+    ownPhoto: OwnPhotoUi?,
     onCustomAccent: () -> Unit,
 ) {
     val preset = CardDesignSpecs.of(design)?.defaults?.get(option)
     when (option) {
         // Colours are the Palette tab; a design without COLOURS has no such tool.
         CardOption.COLOURS -> Unit
-        CardOption.BACKGROUND -> BackgroundRow(design, overrides, enabled, images, { onOption(option, it) }, onBackdrop)
+        CardOption.BACKGROUND -> BackgroundRow(design, overrides, enabled, images, ownPhoto, { onOption(option, it) }, onBackdrop)
         CardOption.ACCENT -> SwatchRow(design, overrides, enabled, onCustomAccent) { onOption(option, it) }
         CardOption.BLOCK_ORDER -> BlockOrderRow(overrides.blockOrder().filter { it in orderable }, enabled, chipHeight) {
             onBlockOrder(overrides.withShownBlockOrder(orderable, it).blockOrder())
@@ -457,14 +463,38 @@ private fun OptionControl(
                 SegmentLabel(stringResource(headerLayoutLabel(layout.orEmpty())))
             }
         }
-        CardOption.HEADER_SOURCE -> SegmentedChoices(
-            values = CardHeaders.SOURCES,
-            selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
-            enabled = enabled,
-            chipHeight = chipHeight,
-            onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
-        ) { source ->
-            SegmentLabel(stringResource(headerSourceLabel(source.orEmpty())))
+        CardOption.HEADER_SOURCE -> {
+            val current = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option))
+            var ownMenu by remember { mutableStateOf(false) }
+            Box {
+                SegmentedChoices(
+                    values = CardHeaders.SOURCES.filter {
+                        it == current || when (it) {
+                            CardHeaders.COVER -> coverAvailable
+                            CardHeaders.OWN -> ownPhoto != null
+                            else -> true
+                        }
+                    },
+                    selected = current,
+                    enabled = enabled && ownPhoto?.uploading != true,
+                    chipHeight = chipHeight,
+                    onSelect = {
+                        when {
+                            it != CardHeaders.OWN -> onOption(option, it.takeIf { v -> v != preset })
+                            ownPhoto?.uploaded != true -> ownPhoto?.onUpload(OwnPhotoUse.BANNER)
+                            current == CardHeaders.OWN -> ownMenu = true
+                            else -> onOption(option, it)
+                        }
+                    },
+                ) { source ->
+                    if (source == CardHeaders.OWN && ownPhoto?.uploading == true) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+                        Spacer(Modifier.width(SIZE_GLYPH_GAP))
+                    }
+                    SegmentLabel(stringResource(headerSourceLabel(source.orEmpty())))
+                }
+                ownPhoto?.let { OwnPhotoMenu(it, expanded = ownMenu, onDismiss = { ownMenu = false }, use = OwnPhotoUse.BANNER) }
+            }
         }
         // Block styles and the button looks share one row; corners and shadow sit under it.
         CardOption.BLOCK_STYLE -> GlyphRow {
@@ -880,10 +910,12 @@ private fun BackgroundRow(
     design: String,
     overrides: CardOverrides,
     enabled: Boolean,
-    images: Map<String, HomebaseImageData>,
+    shared: Map<String, HomebaseImageData>,
+    ownPhoto: OwnPhotoUi?,
     onSelect: (String?) -> Unit,
     onBackdrop: (String, CardBackdrop) -> Unit,
 ) {
+    val images = shared + listOfNotNull(ownPhoto?.image?.let { CardBackgrounds.OWN to it })
     val colours = overrides.pickedColours(design)
     val ground = Color(hexToArgb(colours.ground!!))
     val ink = Color(hexToArgb(colours.ink!!))
@@ -898,9 +930,11 @@ private fun BackgroundRow(
         (listOfNotNull(saved.from?.let { from -> saved.to?.let { from to it } }) + gradients).distinctBy { (f, t) -> f.uppercase() to t.uppercase() }
     }
     // A saved photo stays shown, with its own source, even when that image is missing: the card draws it bare too.
-    val photo = (images.keys.firstOrNull() ?: CardBackgrounds.PHOTO.takeIf { selected == CardBackgrounds.PHOTO })?.let { first ->
-        CardBackdrop(source = saved.source ?: first, dim = saved.dim ?: CardBackgrounds.DEFAULT_DIM)
+    val ownPicked = selected == CardBackgrounds.PHOTO && saved.source == CardBackgrounds.OWN
+    val photo = (shared.keys.firstOrNull() ?: CardBackgrounds.PHOTO.takeIf { selected == CardBackgrounds.PHOTO && !ownPicked })?.let { first ->
+        CardBackdrop(source = saved.source.takeUnless { ownPicked } ?: first, dim = saved.dim ?: CardBackgrounds.DEFAULT_DIM)
     }.takeIf { CardBackgrounds.PHOTO in variants }
+    val ownBackdrop = CardBackdrop(source = CardBackgrounds.OWN, dim = saved.dim ?: CardBackgrounds.DEFAULT_DIM)
     val wallpaper = wallpaperOf(saved.id).takeIf { selected == CardBackgrounds.WALLPAPER }
     Column(verticalArrangement = Arrangement.spacedBy(STYLE_ROWS_GAP)) {
         ScrollableChoiceRow(
@@ -929,9 +963,14 @@ private fun BackgroundRow(
                 }
             }
             if (photo != null) {
-                val picked = selected == CardBackgrounds.PHOTO
+                val picked = selected == CardBackgrounds.PHOTO && !ownPicked
                 BackdropTile(CardBackgrounds.PHOTO, photo, images, picked, enabled, stringResource(backgroundLabel(CardBackgrounds.PHOTO))) {
                     if (!picked) onBackdrop(CardBackgrounds.PHOTO, photo)
+                }
+            }
+            if (ownPhoto != null && CardBackgrounds.PHOTO in variants) {
+                OwnPhotoTile(ownPhoto, ownPicked, enabled, ownBackdrop.dim, modifier = Modifier.revealWhenSelected(ownPicked)) {
+                    onBackdrop(CardBackgrounds.PHOTO, ownBackdrop)
                 }
             }
         }
@@ -944,6 +983,9 @@ private fun BackgroundRow(
             }
             wallpaper != null -> {
                 { DimChoices(CardBackgrounds.WALLPAPER, saved, wallpaper.readableDims, wallpaper.shownDim(saved.dim), wallpaper.veil, wallpaper.ink, emptyMap(), enabled) { onBackdrop(CardBackgrounds.WALLPAPER, it) } }
+            }
+            ownPicked -> {
+                { PhotoChoices(ownBackdrop, images, enabled) { onBackdrop(CardBackgrounds.PHOTO, it) } }
             }
             selected == CardBackgrounds.PHOTO && photo != null -> {
                 { PhotoChoices(photo, images, enabled) { onBackdrop(CardBackgrounds.PHOTO, it) } }
@@ -1040,7 +1082,13 @@ private fun PhotoChoices(current: CardBackdrop, images: Map<String, HomebaseImag
                 fill = Color.Black,
                 selected = source == current.source,
                 enabled = enabled,
-                description = stringResource(if (source == CardBackgrounds.HEADER) MR.string.profile_card_photo_source_header else MR.string.profile_card_photo_source_photo),
+                description = stringResource(
+                    when (source) {
+                        CardBackgrounds.HEADER -> MR.string.profile_card_photo_source_header
+                        CardBackgrounds.OWN -> MR.string.profile_card_own_photo
+                        else -> MR.string.profile_card_photo_source_photo
+                    },
+                ),
                 onClick = { onPick(current.copy(source = source)) },
             ) { BackdropPreview(CardBackgrounds.PHOTO, current.copy(source = source), images) }
         }
@@ -1387,8 +1435,8 @@ private val TAB_GROUPS = listOf(
 private val HEADER_ROWS = setOf(CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE)
 
 // A hero draws no portrait to size or shape.
-private fun CardOverrides.showsRow(option: CardOption, coverAvailable: Boolean): Boolean = when (option) {
-    CardOption.HEADER_SOURCE -> header != null && (coverAvailable || header.source == CardHeaders.COVER)
+private fun CardOverrides.showsRow(option: CardOption, otherSource: Boolean): Boolean = when (option) {
+    CardOption.HEADER_SOURCE -> header != null && (otherSource || header.source != CardHeaders.PHOTO)
     CardOption.PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE -> header?.layout != CardHeaders.HERO
     else -> true
 }
@@ -1399,8 +1447,11 @@ private fun headerLayoutLabel(layout: String): StringResource = when (layout) {
     else -> MR.string.profile_card_header_classic
 }
 
-private fun headerSourceLabel(source: String): StringResource =
-    if (source == CardHeaders.COVER) MR.string.profile_card_header_source_cover else MR.string.profile_card_header_source_photo
+private fun headerSourceLabel(source: String): StringResource = when (source) {
+    CardHeaders.COVER -> MR.string.profile_card_header_source_cover
+    CardHeaders.OWN -> MR.string.profile_card_own_photo_upload
+    else -> MR.string.profile_card_header_source_photo
+}
 
 private fun optionLabel(option: CardOption): StringResource = when (option) {
     CardOption.COLOURS -> MR.string.profile_card_option_colours

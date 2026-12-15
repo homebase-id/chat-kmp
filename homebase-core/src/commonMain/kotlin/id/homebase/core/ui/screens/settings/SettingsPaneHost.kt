@@ -53,7 +53,7 @@ import kotlin.uuid.Uuid
 
 internal data class SettingsPaneActions(
     val appsPageLinks: AppsPageLinks,
-    val onNavigateToCropper: (Uuid) -> Unit,
+    val onNavigateToCropper: (requestId: Uuid, square: Boolean) -> Unit,
     val onNavigateToDeveloperMenu: () -> Unit,
     val onNavigateToDefragmenter: () -> Unit,
 )
@@ -161,7 +161,7 @@ internal fun SettingsPaneHost(
                             ProfilePage.Avatar -> ProfileAvatarEditScreen(
                                 viewModel = koinViewModel(),
                                 onBack = { profilePage = null },
-                                onNavigateToCropper = actions.onNavigateToCropper,
+                                onNavigateToCropper = { actions.onNavigateToCropper(it, true) },
                             )
 
                             ProfilePage.Card -> cardViewModel?.let {

@@ -248,6 +248,7 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
             shadow = buttons?.shadow?.takeIf { has(CardOption.BUTTON_SHADOW) },
         ).orNull(),
         header = header?.takeIf { has(CardOption.HEADER_LAYOUT) },
+        ownPhoto = ownPhoto,
     )
 }
 

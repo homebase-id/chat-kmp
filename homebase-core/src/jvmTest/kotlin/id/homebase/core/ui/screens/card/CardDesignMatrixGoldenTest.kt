@@ -202,7 +202,7 @@ class CardDesignMatrixGoldenTest {
     @Test
     fun headers() {
         val samples = listOf("hero", "banner").flatMap { layout ->
-            CardHeaders.SOURCES.map { source -> CardOverrides().with(CardOption.HEADER_LAYOUT, layout).with(CardOption.HEADER_SOURCE, source) }
+            listOf(CardHeaders.PHOTO, CardHeaders.COVER).map { source -> CardOverrides().with(CardOption.HEADER_LAYOUT, layout).with(CardOption.HEADER_SOURCE, source) }
         }
         val json = buildJsonObject {
             put("layouts", buildJsonObject {

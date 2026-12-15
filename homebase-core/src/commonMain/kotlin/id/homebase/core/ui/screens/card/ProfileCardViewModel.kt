@@ -3,6 +3,10 @@ package id.homebase.core.ui.screens.card
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.file.contentTypeFromBytes
+import id.homebase.api.client.FailureKind
+import id.homebase.imageeditor.ui.CropResultBus
+import io.github.vinceglb.filekit.PlatformFile
+import io.github.vinceglb.filekit.readBytes
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -40,7 +44,9 @@ import kotlin.uuid.Uuid
 import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -98,7 +104,11 @@ data class ProfileCardUiState(
     val contentFailures: Int = 0,
     val pendingPublic: ContentWrite? = null,
     val pendingNameless: ContentWrite? = null,
+    val ownPhotoImages: Map<String, HomebaseImageData> = emptyMap(),
+    val isUploadingOwnPhoto: Boolean = false,
 ) {
+    val ownPhotoImage: HomebaseImageData? get() = overrides.ownPhoto?.let { ownPhotoImages[it.fileId] }
+
     internal val contentItems: List<CardContentItem> get() = cardContentItems(attributes, circles, selectedAudience, selectedCard?.overrides?.fields)
 
     val selectedCard: ProfileCard? get() = cards.firstOrNull { it.audience == selectedAudience }
@@ -160,7 +170,12 @@ sealed interface ProfileCardEvent {
     data object ImportUndoExpired : ProfileCardEvent
     data class AudienceChanged(val itemLabel: String, val nowPublic: Boolean) : ProfileCardEvent
     data object ContentRemovedFromCard : ProfileCardEvent
+    data class NavigateToCropper(val requestId: Uuid) : ProfileCardEvent
+    data class OwnPhotoFailed(val kind: FailureKind, val reason: String) : ProfileCardEvent
 }
+
+/** What a newly uploaded own photo is put to at once. */
+enum class OwnPhotoUse { BACKGROUND, BANNER }
 
 interface ProfileCardSource {
     suspend fun odinId(): OdinId
@@ -277,7 +292,7 @@ internal fun contactsCircles(circles: List<CircleWithMembers>): List<CardCircle>
         .distinctBy { it.id.lowercase() }
         .sortedBy { it.name.lowercase() }
 
-private data class UnsavedCard(val design: String, val overrides: CardOverrides?)
+private data class UnsavedCard(val design: String, val overrides: CardOverrides?, val replaced: Set<CardOwnPhoto> = emptySet())
 
 private data class CardContent(
     val odinId: OdinId,
@@ -301,6 +316,8 @@ private data class ImageKey(
  */
 class ProfileCardViewModel(
     private val source: ProfileCardSource,
+    private val photos: CardPhotoStore? = null,
+    private val cropResultBus: CropResultBus? = null,
     private val hostFactory: (odinId: String) -> CardHost,
 ) : ViewModel() {
 
@@ -346,6 +363,8 @@ class ProfileCardViewModel(
     private var loadJob: Job? = null
     private var postsJob: Job? = null
     private var renderJob: Job? = null
+    private val ownPhotoCleanup = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var cropping = false
 
     init {
         load()
@@ -394,6 +413,108 @@ class ProfileCardViewModel(
     fun onCustomColours(colours: CardPalette) = editOverrides { it.withCustomColours(colours, _uiState.value.design) }
 
     fun onBlockOrderChanged(kinds: List<String>?) = editOverrides { it.withBlockOrder(kinds) }
+
+    fun onOwnPhotoPicked(file: PlatformFile, use: OwnPhotoUse) {
+        val bus = cropResultBus ?: return
+        if (_uiState.value.isUploadingOwnPhoto) return
+        val audience = _uiState.value.selectedAudience
+        viewModelScope.launch {
+            val bytes = try {
+                file.readBytes()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@launch ownPhotoFailed("reading the picked photo", e)
+            }
+            val requestId = Uuid.random()
+            bus.postSource(requestId, bytes)
+            // On the ViewModel, not the screen: the cropper replaces the editor while it runs.
+            cropping = true
+            viewModelScope.launch {
+                try {
+                    bus.resultsFor(requestId).collect {
+                        cropping = false
+                        uploadOwnPhoto(it.bytes, audience, use)
+                    }
+                } finally {
+                    cropping = false
+                }
+            }
+            _events.tryEmit(ProfileCardEvent.NavigateToCropper(requestId))
+        }
+    }
+
+    private suspend fun uploadOwnPhoto(bytes: ByteArray, audience: CardAudience, use: OwnPhotoUse) {
+        val photos = photos ?: return
+        if (_uiState.value.isUploadingOwnPhoto) return
+        _uiState.update { it.copy(isUploadingOwnPhoto = true) }
+        try {
+            val uploaded = photos.upload(bytes, audience)
+            Logger.i(tag = TAG) { "card own photo uploaded for $audience: ${uploaded.fileId}" }
+            val image = attempt("reading the card photo ${uploaded.fileId}") { photos.image(uploaded) }
+            val state = _uiState.value
+            if (state.selectedAudience != audience || state.isSavingDesign) return discardOwnPhoto(uploaded)
+            dropUnsavedOwnPhoto(state.overrides.ownPhoto, state.savedOverrides)
+            val withPhoto = state.overrides.copy(ownPhoto = uploaded)
+            val used = when (use) {
+                OwnPhotoUse.BACKGROUND -> withPhoto.withBackdrop(
+                    CardBackgrounds.PHOTO,
+                    CardBackdrop(source = CardBackgrounds.OWN, dim = state.overrides.backdrop?.dim ?: CardBackgrounds.DEFAULT_DIM),
+                )
+                OwnPhotoUse.BANNER -> withPhoto.with(CardOption.HEADER_SOURCE, CardHeaders.OWN)
+            }.prunedFor(state.design)
+            _uiState.update {
+                it.copy(
+                    previewOverrides = used,
+                    ownPhotoImages = if (image == null) it.ownPhotoImages else it.ownPhotoImages + (uploaded.fileId to image),
+                )
+            }
+            render()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ownPhotoFailed("uploading the card photo for $audience", e)
+        } finally {
+            _uiState.update { it.copy(isUploadingOwnPhoto = false) }
+        }
+    }
+
+    /** Drops the photo and every use of it; a saved card keeps pointing at its file until the edit is saved. */
+    fun onOwnPhotoRemoved() {
+        val state = _uiState.value
+        val photo = state.overrides.ownPhoto ?: return
+        if (state.isSavingDesign || state.isUploadingOwnPhoto) return
+        dropUnsavedOwnPhoto(photo, state.savedOverrides)
+        val o = state.overrides
+        _uiState.update {
+            it.copy(
+                previewOverrides = o.copy(
+                    ownPhoto = null,
+                    background = o.background.takeUnless { o.backdrop?.source == CardBackgrounds.OWN },
+                    backdrop = o.backdrop.takeUnless { it?.source == CardBackgrounds.OWN },
+                    header = o.header?.takeIf { h -> h.source == CardHeaders.OWN }?.copy(source = CardHeaders.PHOTO) ?: o.header,
+                ),
+            )
+        }
+        render()
+    }
+
+    private fun ownPhotoFailed(what: String, e: Exception) {
+        Logger.w(tag = TAG, throwable = e) { "$what failed" }
+        _events.tryEmit(ProfileCardEvent.OwnPhotoFailed(FailureKind.of(e), e.message ?: e::class.simpleName.orEmpty()))
+    }
+
+    // A photo only this edit points at goes when the edit lets go of it; a saved card's goes once the card is saved without it.
+    private fun dropUnsavedOwnPhoto(photo: CardOwnPhoto?, saved: CardOverrides) {
+        if (photo != null && photo != saved.ownPhoto) discardOwnPhoto(photo)
+    }
+
+    private fun discardOwnPhoto(photo: CardOwnPhoto) {
+        val photos = photos ?: return
+        // Outlives the screen: an abandoned upload must not stay on the drive.
+        ownPhotoCleanup.launch { attempt("deleting the card photo ${photo.fileId}") { photos.delete(photo) } }
+    }
+
 
     private fun editOverrides(edit: (CardOverrides) -> CardOverrides) {
         val state = _uiState.value
@@ -497,6 +618,7 @@ class ProfileCardViewModel(
         dropUndo()
         designSwitchJob?.cancel()
         _cover.value = null
+        dropUnsavedOwnPhoto(state.previewOverrides?.ownPhoto, state.savedOverrides)
         _uiState.update { it.copy(selectedAudience = audience, previewDesign = null, previewOverrides = null) }
         designSwitchJob = viewModelScope.launch {
             if (!_uiState.value.isExporting) coverOutgoingDesign()
@@ -621,6 +743,7 @@ class ProfileCardViewModel(
             val deleted = attempt("deleting circle") { source.deleteCircle(circle.id, removeMembers = circle.memberCount > 0) } != null
             _uiState.update { it.copy(isDeletingCircle = false) }
             if (deleted) {
+                state.savedOverrides.ownPhoto?.let(::discardOwnPhoto)
                 selectAudience(CardAudience.Public)
                 load(force = true)
             } else {
@@ -782,7 +905,10 @@ class ProfileCardViewModel(
     }
 
     fun onPreviewDiscarded() {
+        // Opening the cropper takes the editor off screen, which must not throw the edit away.
+        if (cropping) return
         if (_uiState.value.previewDesign == null && _uiState.value.previewOverrides == null) return
+        _uiState.value.let { dropUnsavedOwnPhoto(it.previewOverrides?.ownPhoto, it.savedOverrides) }
         _uiState.update { it.copy(previewDesign = null, previewOverrides = null) }
         render()
     }
@@ -796,7 +922,10 @@ class ProfileCardViewModel(
         _uiState.update { it.copy(isSavingDesign = true) }
         viewModelScope.launch {
             val saved = attempt("saving card design $design") { source.saveDesign(design) } != null
-            if (saved) writeCard(UnsavedCard(design, overrides).also { unsavedCard = it })
+            if (saved) {
+                val replaced = (unsavedCard?.replaced.orEmpty() + listOfNotNull(state.savedOverrides.ownPhoto)) - setOfNotNull(state.overrides.ownPhoto)
+                writeCard(UnsavedCard(design, overrides, replaced).also { unsavedCard = it })
+            }
             _uiState.update {
                 val newerPick = it.previewDesign?.takeIf { p -> p != design }
                 if (saved) it.copy(
@@ -835,7 +964,10 @@ class ProfileCardViewModel(
                     else it.copy(isSavingDesign = false),
                 )
             }
-            if (stored != null) render()
+            if (stored != null) {
+                card.overrides.ownPhoto?.takeIf { it != stored.overrides.ownPhoto }?.let(::discardOwnPhoto)
+                render()
+            }
             val event = when {
                 stored != null -> ProfileCardEvent.DesignSaved
                 !source.supportsCircleCards -> ProfileCardEvent.CircleCardsUnsupported
@@ -850,6 +982,7 @@ class ProfileCardViewModel(
         cardJob?.cancel()
         cardJob = viewModelScope.launch {
             attempt("saving the public card ${card.design}") { source.savePublicCard(card.design, card.overrides, storedCards())?.let(::keepWritten); Unit } ?: return@launch
+            card.replaced.forEach(::discardOwnPhoto)
             if (unsavedCard == card) unsavedCard = null
         }
     }
@@ -1118,6 +1251,7 @@ class ProfileCardViewModel(
             photoSrc = photo?.let { imageSrcAsync(it, CARD_IMAGE_MAX_EDGE).await() },
             headerSrc = content.siteDefaults.header?.let { imageSrcAsync(it, CARD_IMAGE_MAX_EDGE).await() },
             tagLine = content.siteDefaults.tagLine,
+            ownSrc = effectiveOverrides(design, audience).ownPhoto?.let { ownPhotoImage(it) }?.let { imageSrcAsync(it, CARD_IMAGE_MAX_EDGE).await() },
             posts = posts,
             audience = audience,
             overrides = effectiveOverrides(design, audience),
@@ -1140,6 +1274,13 @@ class ProfileCardViewModel(
         _uiState.update { state ->
             state.copy(cards = state.cards.map { c -> if (c.audience.isSameAs(written.audience)) c.copy(id = written.id, versionTag = written.versionTag) else c })
         }
+    }
+
+    private suspend fun ownPhotoImage(photo: CardOwnPhoto): HomebaseImageData? {
+        _uiState.value.ownPhotoImages[photo.fileId]?.let { return it }
+        val image = attempt("reading the card photo ${photo.fileId}") { photos?.image(photo) } ?: return null
+        _uiState.update { it.copy(ownPhotoImages = it.ownPhotoImages + (photo.fileId to image)) }
+        return image
     }
 
     // Once per image for the ViewModel's life, so a design switch never re-encodes; failures retry on the next show.
