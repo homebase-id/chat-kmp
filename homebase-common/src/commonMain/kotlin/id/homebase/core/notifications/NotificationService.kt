@@ -583,6 +583,7 @@ class NotificationService(
                 if (notification.options.silent) return@launch
 
                 val conversationId = resolveConversationId(notification)
+                if (suppressedWhileViewing(conversationId)) return@launch
                 val contentLevel =
                     NotificationContentLevel.fromCode(userPreferences.notificationContentLevel)
                 val showsRealContent = contentLevel.showsContent
@@ -600,14 +601,8 @@ class NotificationService(
                     }
                     Triple(name.await(), preview.await(), avatar.await())
                 }
-                // Decided after the resolve above, which can take seconds: the user may have opened the app or the chat meanwhile.
-                if (conversationId != null && isAppInForeground && isViewing(conversationId)) {
-                    Logger.d(tag = "NotificationService") {
-                        "Suppressing notification — user is on chat screen"
-                    }
-                    counts.clear(conversationId)
-                    return@launch
-                }
+                // Again after the resolve, which can take seconds: the user may have opened the chat meanwhile.
+                if (suppressedWhileViewing(conversationId)) return@launch
                 val decryptedMessage = resolved?.preview ?: notification.options.unEncryptedMessage
 
                 // Real content only — not the sender-side placeholder (and not the
@@ -659,7 +654,7 @@ class NotificationService(
                 val richData = RichNotificationData(
                     notificationId = notification.options.conversationNotificationId,
                     channelId = channelId,
-                    conversationId = resolveConversationId(notification),
+                    conversationId = conversationId,
                     title = displayTitle,
                     body = finalBody,
                     senderName = displayName,
@@ -697,17 +692,21 @@ class NotificationService(
     }
 
     /**
-     * Whether a push for [conversationId] must not alert because the user is looking at it: the chat
-     * list, or that conversation. Non-chat pushes have no conversation id and always alert. Asked at the
-     * moment a foreground notification would show, on every platform that can: Android and desktop
-     * before posting, iOS from `willPresent` via [shouldPresentInForeground]. Web's service worker
-     * shows every push itself and can't ask.
+     * The user is looking at [conversationId]: the chat list or that conversation is on screen. No
+     * chat alerts then, on any platform: Android and desktop check before posting, iOS in `willPresent`
+     * via [shouldPresentInForeground]. Web's service worker shows every push and can't ask.
      */
     private fun isViewing(conversationId: String): Boolean =
         ActiveConversation.isDisplayingChatList.value ||
             conversationId == ActiveConversation.conversation.value?.toString()
 
-    /** iOS `willPresent`: show a push the app receives in the foreground unless [isViewing] says the user sees it. */
+    private fun suppressedWhileViewing(conversationId: String?): Boolean {
+        if (conversationId == null || !isAppInForeground || !isViewing(conversationId)) return false
+        Logger.d(tag = "NotificationService") { "Suppressing notification — user is on chat screen" }
+        counts.clear(conversationId)
+        return true
+    }
+
     fun shouldPresentInForeground(data: PayloadData): Boolean {
         val json = data["data"] as? String ?: return false
         val notification = runCatching { OdinSystemSerializer.deserialize<PushNotification>(json) }.getOrNull()
