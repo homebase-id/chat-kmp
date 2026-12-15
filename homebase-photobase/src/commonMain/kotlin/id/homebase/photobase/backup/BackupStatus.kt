@@ -54,6 +54,7 @@ data class BackupStatus(
     val failures: List<BackupFailure> = emptyList(),
     val failedCount: Long = 0,
     val libraryAccess: LibraryAccess = LibraryAccess.None,
+    val canAskForLibrary: Boolean = true,
     val photoLocationsWithheld: Boolean = false,
     val backgroundRefreshOff: Boolean = false,
     val working: List<BackupWork> = emptyList(),
@@ -177,6 +178,9 @@ interface BackupDeviceProbe {
     suspend fun state(): DeviceState
 
     fun libraryAccess(): LibraryAccess
+
+    /** False once only the system's settings can widen [libraryAccess]; iOS asks only once. */
+    fun canAskForLibrary(): Boolean = true
 
     /** True when the OS hands backup photos with their GPS removed; Android 10+ without `ACCESS_MEDIA_LOCATION`. */
     fun photoLocationsWithheld(): Boolean = false

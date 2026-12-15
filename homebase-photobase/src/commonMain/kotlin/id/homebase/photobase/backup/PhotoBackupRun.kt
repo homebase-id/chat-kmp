@@ -176,6 +176,7 @@ class PhotoBackupRun(
                 failures = failures,
                 lastSuccessMs = lastSuccess,
                 libraryAccess = access,
+                canAskForLibrary = access != LibraryAccess.Full && probe.canAskForLibrary(),
                 photoLocationsWithheld = access != LibraryAccess.None && probe.photoLocationsWithheld(),
                 backgroundRefreshOff = refreshOff,
                 heldVideos = heldVideos,
