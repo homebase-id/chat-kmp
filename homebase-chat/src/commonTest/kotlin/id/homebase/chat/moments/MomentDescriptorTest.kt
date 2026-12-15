@@ -93,7 +93,7 @@ class MomentDescriptorTest {
         assertFalse(content.pushesToRecipient)
         assertEquals(MomentDescriptor.LABEL, content.notificationLabel)
         assertEquals("Temple", content.displayLabel)
-        assertEquals(ActionPolicy.StructuredOneShot, content.actions)
+        assertEquals(ActionPolicy.StructuredOneShot.copy(allowCopy = false, allowPin = false), content.actions)
         assertTrue(MessageContentParser.usesRawHeaderContent(content))
     }
 

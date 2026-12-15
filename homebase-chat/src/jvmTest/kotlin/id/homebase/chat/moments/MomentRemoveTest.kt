@@ -217,14 +217,7 @@ class MomentRemoveTest {
     @Test
     fun aTakenBackShare_actsLikeAPlainPhotoMessage_exceptEdit() {
         assertEquals(ActionPolicy.Standard.copy(allowEdit = false), shared(anna, retracted = true).actionPolicy)
-    }
-
-    @Test
-    fun aMomentStillSendingOrFailed_offersNoCopyOrPin() {
-        val policy = shared(anna).actionPolicy
-        assertFalse(policy.allowCopy)
-        assertFalse(policy.allowPin)
-        assertFalse(policy.allowEdit)
+        assertEquals(ActionPolicy.StructuredOneShot.copy(allowCopy = false, allowPin = false), shared(anna).actionPolicy)
     }
 
     @Test

@@ -127,7 +127,7 @@ the long-press menu shows. The dispatcher reads it once
 hard-coded `if (is X)` checks anywhere in the menu code, so this is the
 single point where you decide what users can do with your message.
 
-The seven flags:
+The eight flags:
 
 | Flag | Controls |
 |---|---|
@@ -137,13 +137,14 @@ The seven flags:
 | `allowShare` | "Share" / copy text |
 | `allowInlineReactions` | Emoji quick-strip on long-press + "Add reaction" hover icon |
 | `allowCopy` | "Copy" entry — copies the message text |
+| `allowPin` | "Pin" / "Unpin" entry — off for a kind whose sent form has no menu to unpin it (Moment) |
 | `allowReactionDetails` | "Show all reactions" — per-emoji reactor breakdown sheet |
 
 Two presets in the `MessageContent` companion:
 
-- **`Standard`** — all seven true. Used by plain text + media messages (the
+- **`Standard`** — all eight true. Used by plain text + media messages (the
   `messageContent == null` fall-through in `MessageItem.kt:49`).
-- **`StructuredOneShot`** — turns off six flags and leaves `allowCopy` at its default of true, so Copy still shows. The default for typed kinds.
+- **`StructuredOneShot`** — turns off six flags and leaves `allowCopy` and `allowPin` at their default of true, so Copy and Pin still show. The default for typed kinds.
 
 ### How to override
 
