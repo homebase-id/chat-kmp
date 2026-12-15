@@ -27,10 +27,10 @@ import id.homebase.chat.widget.replyQuoteConversationMediaPayloads
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-/** What the open chat knows of its moments: the facts its menus decide on, and its strip (null: no moments). */
+/** What the open chat knows of its moments: the facts its menus decide on, and what its Moments button shows (null: no moments). */
 data class MomentsInChat(
     val moments: ConversationMoments,
-    val strip: MomentsStrip?,
+    val unseen: UnseenMoments?,
     val thumbnails: Map<Uuid, MomentThumbnail>,
 )
 
@@ -87,9 +87,9 @@ class MomentStream(
     }
 
     /**
-     * The chat-wide facts and the strip, from one read per change. Reread when the chat database changes for the
+     * The chat-wide facts and the unseen moments, from one read per change. Reread when the chat database changes for the
      * conversation (a batch for it, a finished sync, an upload ending) and when a moment in its loaded window
-     * changes; a failed read is logged and skipped. The strip follows the chat's seen-up-to without a reread.
+     * changes; a failed read is logged and skipped. The unseen count follows the chat's seen-up-to without a reread.
      */
     fun conversationMomentsFlow(conversationId: Uuid, self: OdinId?): Flow<MomentsInChat> {
         val reads = reread(conversationId, momentChanges(conversationId)) {
@@ -103,7 +103,7 @@ class MomentStream(
             )
         }
         return combine(reads, conversations.momentsSeenUpToFlow(conversationId)) { (moments, mine, thumbnails), seenUpTo ->
-            MomentsInChat(moments, momentsStrip(mine, seenUpTo, self), thumbnails)
+            MomentsInChat(moments, unseenMoments(mine, seenUpTo, self), thumbnails)
         }
     }
 
