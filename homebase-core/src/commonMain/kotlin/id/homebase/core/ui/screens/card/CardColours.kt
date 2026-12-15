@@ -75,7 +75,7 @@ internal fun suggestedColours(target: ColourTarget, colours: CardPalette): List<
     val current = colours.of(target)
     val readable: (String) -> Boolean = { hex ->
         when (target) {
-            ColourTarget.GROUND, ColourTarget.GRADIENT_START, ColourTarget.GRADIENT_END -> contrastRatio(colours.ink!!, hex) >= READABLE_CONTRAST &&
+            ColourTarget.GROUND, ColourTarget.GRADIENT -> contrastRatio(colours.ink!!, hex) >= READABLE_CONTRAST &&
                 (colours.accent == null || contrastRatio(colours.accent, hex) >= ACCENT_CONTRAST)
             ColourTarget.INK -> contrastRatio(hex, colours.ground!!) >= READABLE_CONTRAST
             ColourTarget.SURFACE -> contrastRatio(colours.surfaceInk!!, hex) >= READABLE_CONTRAST
@@ -152,3 +152,20 @@ internal fun CardOverrides.pickedColours(design: String): CardPalette {
         surfaceInk = palette?.surfaceInk ?: base.surfaceInk,
     )
 }
+
+// One colour makes the gradient: the end is its hue a step darker, or lighter on a dark colour, as far as the text and accent still read.
+internal fun gradientEndFor(from: String, ink: String, accent: String?): String {
+    val (h, s, l) = toHsl(from)
+    val way = if (l < DARK_LIGHTNESS) 1 else -1
+    val shades = (GRADIENT_SPREAD downTo 1).map { hsl(h, s, (l + way * it / 100.0).coerceIn(0.0, 1.0)) }
+    return shades.firstOrNull { contrastRatio(ink, it) >= READABLE_CONTRAST && (accent == null || contrastRatio(accent, it) >= ACCENT_CONTRAST) } ?: shades.first()
+}
+
+internal fun CardOverrides.customGradient(design: String, from: String): CardBackdrop = CardBackdrop(
+    from = from,
+    to = gradientEndFor(from, pickedColours(design).ink!!, shownAccent(design)),
+    direction = backdrop?.direction?.takeIf { background == CardBackgrounds.GRADIENT } ?: CardBackgrounds.DEFAULT_DIRECTION,
+)
+
+private const val DARK_LIGHTNESS = 0.35
+private const val GRADIENT_SPREAD = 14

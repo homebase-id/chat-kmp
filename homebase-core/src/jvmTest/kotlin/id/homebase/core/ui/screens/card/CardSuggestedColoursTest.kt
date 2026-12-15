@@ -24,4 +24,12 @@ class CardSuggestedColoursTest {
             assertTrue(suggestedColours(ColourTarget.SURFACE_INK, colours).all { contrastRatio(it, colours.surface!!) >= READABLE_CONTRAST })
         }
     }
+
+    @Test
+    fun oneColourMakesAGradientWhoseEndStillReads() {
+        val light = gradientEndFor("#F5E6C8", ink = "#1B1F24", accent = "#1F45A8")
+        assertTrue(contrastRatio("#1B1F24", light) >= READABLE_CONTRAST && contrastRatio(light, "#F5E6C8") > 1.1)
+        val dark = gradientEndFor("#1C425C", ink = "#FFFFFF", accent = null)
+        assertTrue(contrastRatio("#FFFFFF", dark) >= READABLE_CONTRAST && contrastRatio(dark, "#1C425C") > 1.1)
+    }
 }

@@ -2,6 +2,8 @@
 
 package id.homebase.core.ui.screens.card
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.composed
 import androidx.compose.ui.layout.layout
@@ -69,6 +71,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Redo
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import id.homebase.resources.action_undo
+import id.homebase.resources.profile_card_redo
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Palette
@@ -95,8 +101,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -391,7 +395,8 @@ private fun ProfileCardEditor(
             onBlockOrder = viewModel::onBlockOrderChanged,
             onStyle = viewModel::onStyleSelected,
             onCustomColours = viewModel::onCustomColours,
-            onRestoreColours = viewModel::onColoursRestored,
+            onUndo = viewModel::onUndo,
+            onRedo = viewModel::onRedo,
             onTheme = viewModel::onThemeSelected,
             onShuffle = viewModel::onShuffle,
             onSave = viewModel::onSaveDesign,
@@ -495,7 +500,8 @@ internal fun ProfileCardEditorContent(
     snackbarHostState: SnackbarHostState,
     onStyle: (ResolvedCardStyle) -> Unit = {},
     onCustomColours: (CardPalette) -> Unit = {},
-    onRestoreColours: (CardOverrides) -> Unit = {},
+    onUndo: () -> Unit = {},
+    onRedo: () -> Unit = {},
     onTheme: (CardTheme) -> Unit = {},
     onShuffle: () -> Unit = {},
     mode: EditorMode = EditorMode.Design,
@@ -560,7 +566,6 @@ internal fun ProfileCardEditorContent(
                     onBlockOrder = onBlockOrder,
                     onStyle = onStyle,
                     onCustomColours = onCustomColours,
-                    onRestoreColours = onRestoreColours,
                     onTheme = onTheme,
                     onShuffle = onShuffle,
                     showCardsButton = showCard,
@@ -630,6 +635,10 @@ internal fun ProfileCardEditorContent(
                     onSave = onSave.takeIf { !contentOpen && !uiState.isCircleReadOnly },
                     canSave = uiState.canSaveDesign,
                     isSaving = uiState.isSavingDesign,
+                    onUndo = onUndo.takeIf { !contentOpen && !uiState.isCircleReadOnly },
+                    onRedo = onRedo,
+                    canUndo = uiState.canUndo,
+                    canRedo = uiState.canRedo,
                 )
                 if (contentOpen && uiState.cards.size > 1) {
                     CardSwitcher(
@@ -915,6 +924,10 @@ private fun EditorTopBar(
     onSave: (() -> Unit)? = null,
     canSave: Boolean = false,
     isSaving: Boolean = false,
+    onUndo: (() -> Unit)? = null,
+    onRedo: () -> Unit = {},
+    canUndo: Boolean = false,
+    canRedo: Boolean = false,
 ) {
     val editing = stringResource(MR.string.profile_card_audience_editing, audienceLabel(audience))
     val readOnlyLabel = stringResource(MR.string.profile_card_read_only)
@@ -958,6 +971,14 @@ private fun EditorTopBar(
                 }
             }
             if (onDesign != null) DesignButton(onDesign)
+            if (onUndo != null) {
+                IconButton(onClick = onUndo, enabled = canUndo && !isSaving, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = stringResource(MR.string.action_undo))
+                }
+                IconButton(onClick = onRedo, enabled = canRedo && !isSaving, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = stringResource(MR.string.profile_card_redo))
+                }
+            }
             if (onPreview != null) {
                 val previewLabel = stringResource(MR.string.profile_card_preview)
                 WithTooltip(previewLabel, below = true) {
@@ -991,7 +1012,6 @@ private fun EditorPanel(
     onBlockOrder: (List<String>) -> Unit,
     onStyle: (ResolvedCardStyle) -> Unit,
     onCustomColours: (CardPalette) -> Unit,
-    onRestoreColours: (CardOverrides) -> Unit,
     onTheme: (CardTheme) -> Unit,
     onShuffle: () -> Unit,
     showCardsButton: Boolean,
@@ -1084,7 +1104,6 @@ private fun EditorPanel(
                 custom = custom,
                 onStyle = onStyle,
                 onCustomColours = onCustomColours,
-                onRestoreColours = onRestoreColours,
                 onSelect = onSelect,
                 designsEnabled = !uiState.loadFailed,
                 onTheme = onTheme,

@@ -63,11 +63,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.decodeToImageBitmap
 import id.homebase.core.ui.screens.profile.computeAttributeEdit
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 private const val TAG = "ProfileCard"
 
 private val EXPORT_TIMEOUT = 30.seconds
 private val PAINT_TIMEOUT = 1.5.seconds
+private val STEP_JOIN_WINDOW = 1.seconds
+private const val MAX_UNDO_STEPS = 100
 private val COVER_SHOWN_TIMEOUT = 0.5.seconds
 private val INTRO_READY_TIMEOUT = 5.seconds
 
@@ -103,6 +107,8 @@ data class ProfileCardUiState(
     // The last pick was Shuffle, so no tile in the strip is marked; any other pick clears it.
     val shuffled: Boolean = false,
     val postsVersion: Int = 0,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
 ) {
     internal val contentItems: List<CardContentItem> get() = cardContentItems(attributes, circles, selectedAudience, selectedCard?.overrides?.fields)
 
@@ -416,6 +422,11 @@ class ProfileCardViewModel(
     }
 
     private fun switchDesign(design: String, overrides: CardOverrides?) {
+        recordStep()
+        showDesign(design, overrides)
+    }
+
+    private fun showDesign(design: String?, overrides: CardOverrides?) {
         _uiState.update { it.copy(previewDesign = design, previewOverrides = overrides, shuffled = false) }
         designSwitchJob?.cancel()
         designSwitchJob = viewModelScope.launch {
@@ -424,26 +435,25 @@ class ProfileCardViewModel(
         }
     }
 
-    fun onOptionSelected(option: CardOption, value: String?) = editOverrides { it.with(option, value, CardDesignSpecs.of(_uiState.value.design)?.presetOrder ?: CardDesignSpecs.ORDERED_KINDS, _uiState.value.design) }
+    fun onOptionSelected(option: CardOption, value: String?) = editOverrides(step = "option $option") { it.with(option, value, CardDesignSpecs.of(_uiState.value.design)?.presetOrder ?: CardDesignSpecs.ORDERED_KINDS, _uiState.value.design) }
 
-    fun onBackdropSelected(kind: String, backdrop: CardBackdrop) = editOverrides { it.withBackdrop(kind, backdrop) }
+    fun onBackdropSelected(kind: String, backdrop: CardBackdrop) = editOverrides(step = "backdrop $kind") { it.withBackdrop(kind, backdrop) }
 
     internal fun onStyleSelected(style: ResolvedCardStyle) = editOverrides(covered = true) { it.withStyle(style, _uiState.value.design) }
 
-    fun onCustomColours(colours: CardPalette) = editOverrides { it.withCustomColours(colours, _uiState.value.design) }
-
-    fun onColoursRestored(opened: CardOverrides) = editOverrides { it.copy(palette = opened.palette, background = opened.background, backdrop = opened.backdrop) }
+    fun onCustomColours(colours: CardPalette) = editOverrides(step = "colours") { it.withCustomColours(colours, _uiState.value.design) }
 
     fun onBlockOrderChanged(kinds: List<String>?) = editOverrides { it.withBlockOrder(kinds) }
 
     // A covered edit changes the card's ground, which the preview's edge fade can only follow once the page is probed.
-    private fun editOverrides(covered: Boolean = false, edit: (CardOverrides) -> CardOverrides) {
+    private fun editOverrides(covered: Boolean = false, step: String? = null, edit: (CardOverrides) -> CardOverrides) {
         val state = _uiState.value
         if (state.isSavingDesign) return
         _uiState.update { it.copy(shuffled = false) }
         val spec = CardDesignSpecs.of(state.design) ?: return
         val edited = edit(state.overrides).prunedFor(state.design)
         if (edited == state.overrides || spec.options.isEmpty()) return
+        recordStep(step)
         _uiState.update { it.copy(previewOverrides = edited) }
         if (!covered) {
             renderOptionEdit()
@@ -455,6 +465,50 @@ class ProfileCardViewModel(
             if (!renderOptionEdit()) _uiState.update { it.copy(isSwitchingDesign = false) }
         }
     }
+
+    private data class DesignStep(val design: String?, val overrides: CardOverrides?)
+
+    private val undoSteps = ArrayDeque<DesignStep>()
+    private val redoSteps = ArrayDeque<DesignStep>()
+    private var lastStep: Pair<String, TimeMark>? = null
+
+    // A drag across the colour square is one step: edits of one kind in quick succession join the step before them.
+    private fun recordStep(kind: String? = null) {
+        val last = lastStep
+        val now = TimeSource.Monotonic.markNow()
+        lastStep = kind?.let { it to now }
+        if (kind != null && last != null && last.first == kind && last.second.elapsedNow() < STEP_JOIN_WINDOW) return
+        val state = _uiState.value
+        undoSteps.addLast(DesignStep(state.previewDesign, state.previewOverrides))
+        if (undoSteps.size > MAX_UNDO_STEPS) undoSteps.removeFirst()
+        redoSteps.clear()
+        publishSteps()
+    }
+
+    fun onUndo() = stepTo(undoSteps, redoSteps)
+
+    fun onRedo() = stepTo(redoSteps, undoSteps)
+
+    private fun stepTo(from: ArrayDeque<DesignStep>, to: ArrayDeque<DesignStep>) {
+        val state = _uiState.value
+        if (state.isSavingDesign) return
+        val step = from.removeLastOrNull() ?: return
+        to.addLast(DesignStep(state.previewDesign, state.previewOverrides))
+        lastStep = null
+        publishSteps()
+        if (state.copy(previewDesign = step.design).design != state.design) return showDesign(step.design, step.overrides)
+        _uiState.update { it.copy(previewDesign = step.design, previewOverrides = step.overrides, shuffled = false) }
+        renderOptionEdit()
+    }
+
+    private fun clearSteps() {
+        undoSteps.clear()
+        redoSteps.clear()
+        lastStep = null
+        publishSteps()
+    }
+
+    private fun publishSteps() = _uiState.update { it.copy(canUndo = undoSteps.isNotEmpty(), canRedo = redoSteps.isNotEmpty()) }
 
     // An option edit leaves the card's data as it was, so the last payload is reused instead of rebuilt.
     private fun renderOptionEdit(): Boolean {
@@ -568,6 +622,7 @@ class ProfileCardViewModel(
         dropUndo()
         designSwitchJob?.cancel()
         _cover.value = null
+        clearSteps()
         _uiState.update { it.copy(selectedAudience = audience, previewDesign = null, previewOverrides = null, shuffled = false) }
         designSwitchJob = viewModelScope.launch {
             if (!_uiState.value.isExporting) coverOutgoingDesign()
@@ -854,6 +909,7 @@ class ProfileCardViewModel(
 
     fun onPreviewDiscarded() {
         if (_uiState.value.previewDesign == null && _uiState.value.previewOverrides == null) return
+        clearSteps()
         _uiState.update { it.copy(previewDesign = null, previewOverrides = null, shuffled = false) }
         render()
     }
@@ -882,7 +938,10 @@ class ProfileCardViewModel(
                 )
                 else it.copy(isSavingDesign = false)
             }
-            if (saved) render()
+            if (saved) {
+                clearSteps()
+                render()
+            }
             if (!saved) _events.tryEmit(ProfileCardEvent.DesignSaveFailed) else _events.tryEmit(ProfileCardEvent.DesignSaved)
         }
     }
@@ -906,7 +965,10 @@ class ProfileCardViewModel(
                     else it.copy(isSavingDesign = false),
                 )
             }
-            if (stored != null) render()
+            if (stored != null) {
+                clearSteps()
+                render()
+            }
             val event = when {
                 stored != null -> ProfileCardEvent.DesignSaved
                 !source.supportsCircleCards -> ProfileCardEvent.CircleCardsUnsupported
