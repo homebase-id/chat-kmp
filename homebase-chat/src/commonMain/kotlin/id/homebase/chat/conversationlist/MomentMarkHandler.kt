@@ -47,6 +47,7 @@ internal class MomentMarkHandler(
     private val chatMessageActionService: ChatMessageActionService,
     private val self: suspend () -> OdinId?,
     private val sendEvent: (ConversationListUiEvent) -> Unit,
+    private val confirmations: MomentSendConfirmations,
 ) {
     fun mark(target: MessageUiModel, payloadKeys: List<String>?) =
         runOnce(target.id, MR.string.chat_error_moment_mark) {
@@ -54,8 +55,14 @@ internal class MomentMarkHandler(
                 MomentMarkPlan.NotLoaded -> Logger.w(tag = TAG) { "Mark of ${target.id} before the moments were read" }
                 MomentMarkPlan.AlreadyMoment -> sendEvent(ShowInfoMessage(MR.string.chat_moment_already))
                 is MomentMarkPlan.Send -> {
-                    send(target, plan.payloadKeys, description = null)
-                    sendEvent(ShowInfoMessage(MR.string.chat_moment_marked))
+                    val confirmation = confirmations.action(MR.string.chat_moment_marked)
+                    try {
+                        send(target, plan.payloadKeys, description = null, onSending = confirmation::expect)
+                        confirmation.arm()
+                    } catch (e: Throwable) {
+                        confirmation.cancel()
+                        throw e
+                    }
                 }
             }
         }
@@ -64,7 +71,12 @@ internal class MomentMarkHandler(
      * A moment share's mark, planned against the moments held now, or [captured] by the share when the chat has
      * switched since; a message being marked or removed is Busy.
      */
-    suspend fun markForShare(pointer: MomentPointer, description: String?, captured: ConversationMoments?): MomentMarkResult {
+    suspend fun markForShare(
+        pointer: MomentPointer,
+        description: String?,
+        captured: ConversationMoments?,
+        onSending: suspend (messageId: Uuid) -> Unit,
+    ): MomentMarkResult {
         if (!claim(pointer.target.id)) return MomentMarkResult.Busy
         try {
             val moments = messagesUiState.value.moments?.takeIf { it.conversationId == pointer.target.conversationId } ?: captured
@@ -72,7 +84,7 @@ internal class MomentMarkHandler(
                 MomentMarkPlan.NotLoaded -> MomentMarkResult.NotLoaded
                 MomentMarkPlan.AlreadyMoment -> MomentMarkResult.AlreadyMoment
                 is MomentMarkPlan.Send -> {
-                    send(pointer.target, plan.payloadKeys, description)
+                    send(pointer.target, plan.payloadKeys, description, onSending)
                     MomentMarkResult.Sent
                 }
             }
@@ -81,8 +93,15 @@ internal class MomentMarkHandler(
         }
     }
 
-    private suspend fun send(target: MessageUiModel, payloadKeys: List<String>?, description: String?) {
-        chatMessageSenderService.markMoment(Uuid.random(), target, payloadKeys, description = description)
+    private suspend fun send(
+        target: MessageUiModel,
+        payloadKeys: List<String>?,
+        description: String?,
+        onSending: suspend (messageId: Uuid) -> Unit,
+    ) {
+        val messageId = Uuid.random()
+        onSending(messageId)
+        chatMessageSenderService.markMoment(messageId, target, payloadKeys, description = description)
         messagesUiState.update { state ->
             val moments = state.moments?.takeIf { it.conversationId == target.conversationId }
             state.copy(moments = moments?.withMark(target, payloadKeys) ?: state.moments)

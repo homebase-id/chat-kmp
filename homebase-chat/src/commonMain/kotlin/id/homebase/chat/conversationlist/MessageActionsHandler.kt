@@ -259,7 +259,13 @@ internal class MessageActionsHandler(
     private val sendEvent: (ConversationListUiEvent) -> Unit,
     private val dispatch: (ConversationListUiAction) -> Unit,
     private val ensureThumbnail: suspend (AttachmentPendingFile.FileVideo) -> AttachmentPendingFile.FileVideo,
-    private val markMomentForShare: suspend (MomentPointer, description: String?, moments: ConversationMoments?) -> MomentMarkResult,
+    private val markMomentForShare: suspend (
+        MomentPointer,
+        description: String?,
+        moments: ConversationMoments?,
+        onSending: suspend (messageId: Uuid) -> Unit,
+    ) -> MomentMarkResult,
+    private val momentConfirmations: MomentSendConfirmations,
 ) {
 
     /**
@@ -647,6 +653,7 @@ internal class MessageActionsHandler(
         val moments = state.moments?.takeIf { it.conversationId == action.conversationId }
         val self = uiState.value.ownerSession?.odinId
         scope.launch {
+            val confirmation = momentConfirmations.action(MR.string.chat_moment_shared)
             try {
                 val outcome = try {
                     val files = action.attachments.map { if (it is AttachmentPendingFile.FileVideo) ensureThumbnail(it) else it }
@@ -661,7 +668,7 @@ internal class MessageActionsHandler(
                             self = self,
                             fileOperationsProvider = fileOperationsProvider,
                             quality = action.quality,
-                            mark = { pointer, description -> markMomentForShare(pointer, description, moments) },
+                            mark = { pointer, description -> markMomentForShare(pointer, description, moments, confirmation::expect) },
                             samePicture = { index, payload -> looksLikePick(files[index], readable[index], payload) },
                             onShared = { hashes ->
                                 messagesUiState.update { state ->
@@ -669,6 +676,7 @@ internal class MessageActionsHandler(
                                     if (held == null) state else state.copy(moments = held.withShared(hashes))
                                 }
                             },
+                            onSending = confirmation::expect,
                         )
                     }
                 } catch (e: CancellationException) {
@@ -682,7 +690,12 @@ internal class MessageActionsHandler(
                         keepUnsentInEditor(action, outcome.unsent.map { action.attachments[it].attachmentId }.toSet(), outcome.captionSent)
                     outcome is MomentShareOutcome.Shared || outcome is MomentShareOutcome.Partial -> closeSharedEditor(action)
                 }
-                sendEvent(outcome.event())
+                if (outcome is MomentShareOutcome.Shared) {
+                    confirmation.arm()
+                } else {
+                    confirmation.cancel()
+                    outcome.event()?.let(sendEvent)
+                }
             } finally {
                 messagesUiState.update { it.copy(sharingMomentIn = it.sharingMomentIn - action.conversationId) }
             }
@@ -731,8 +744,8 @@ internal class MessageActionsHandler(
         }
     }
 
-    private fun MomentShareOutcome.event(): ConversationListUiEvent = when (this) {
-        MomentShareOutcome.Shared -> ShowInfoMessage(MR.string.chat_moment_shared)
+    private fun MomentShareOutcome.event(): ConversationListUiEvent? = when (this) {
+        MomentShareOutcome.Shared -> null
         MomentShareOutcome.AlreadyMoment -> ShowInfoMessage(MR.string.chat_moment_already)
         is MomentShareOutcome.Partial -> ShowErrorMessage(
             when (failed) {
