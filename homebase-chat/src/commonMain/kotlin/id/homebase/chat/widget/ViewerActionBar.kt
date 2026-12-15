@@ -23,9 +23,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,14 +81,27 @@ private fun ViewerActionItem(action: ViewerAction, modifier: Modifier) {
                     Icon(action.icon, contentDescription = null)
                 }
             }
-            Text(
-                action.busyLabel ?: action.label,
-                style = MaterialTheme.typography.labelMedium,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp),
-            )
+            // The idle label keeps its height while the busy one shows, so the bar doesn't jump.
+            Box(Modifier.padding(top = 4.dp), contentAlignment = Alignment.TopCenter) {
+                ViewerActionLabel(
+                    action.label,
+                    maxLines = 2,
+                    modifier = if (busy) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier,
+                )
+                action.busyLabel?.let { ViewerActionLabel(it, maxLines = 1) }
+            }
         }
     }
+}
+
+@Composable
+private fun ViewerActionLabel(text: String, maxLines: Int, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        textAlign = TextAlign.Center,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
 }
