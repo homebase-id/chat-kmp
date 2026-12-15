@@ -25,10 +25,10 @@ class SignInAgainAction(
     private var starting: Job? = null
 
     /** A second press while the first is still starting is ignored. */
-    fun start(setUp: List<MiniApp> = emptyList()) {
+    fun start() {
         if (starting?.isActive == true || opening) return
         failed(false)
-        starting = scope.launch { optIn.signInAgain(open = { _open.send(it) }, failed = { failed(true) }, setUp = setUp) }
+        starting = scope.launch { optIn.signInAgain(open = { _open.send(it) }, failed = { failed(true) }) }
     }
 
     private var settingUp: Job? = null
