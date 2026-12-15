@@ -1,6 +1,5 @@
 package id.homebase.chat.services
 
-import id.homebase.api.HomebaseProtocol
 import id.homebase.api.client.drives.files.RichText
 import id.homebase.api.client.drives.files.richTextToMarkdown
 import id.homebase.api.serialization.OdinSystemSerializer
@@ -41,6 +40,8 @@ data class MessageAppData(
     @SerialName("sh") val sourceHashesJson: JsonElement? = null,
 ) {
 
+    fun withSourceHashes(hashes: Map<String, Uuid>) = copy(sourceHashesJson = sourceHashesJson(sourceHashes + hashes))
+
     /** Payload key → source hash of each photo and video (UPLOADS.md section 3.8); an entry that isn't one is skipped. */
     val sourceHashes: Map<String, Uuid> get() = sourceHashesOf(sourceHashesJson)
 
@@ -53,12 +54,8 @@ data class MessageAppData(
         fun sourceHashesJson(hashes: Map<String, Uuid>): JsonElement? =
             hashes.ifEmpty { null }?.let { JsonObject(it.mapValues { (_, hash) -> JsonPrimitive(hash.toString()) }) }
 
-        /** A message's own [content] with [hashes] added to its hashes; null when the header would no longer fit. */
-        fun contentWithSourceHashes(content: String, hashes: Map<String, Uuid>): String? {
-            val data = OdinSystemSerializer.deserialize<MessageAppData>(content)
-            return OdinSystemSerializer.serialize(data.copy(sourceHashesJson = sourceHashesJson(data.sourceHashes + hashes)))
-                .takeIf(HomebaseProtocol::fitsHeaderContent)
-        }
+        fun contentWithSourceHashes(content: String, hashes: Map<String, Uuid>): String =
+            OdinSystemSerializer.serialize(OdinSystemSerializer.deserialize<MessageAppData>(content).withSourceHashes(hashes))
     }
 
     fun getMessage(): String {

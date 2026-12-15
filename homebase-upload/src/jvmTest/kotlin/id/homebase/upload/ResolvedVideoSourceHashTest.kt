@@ -1,5 +1,6 @@
 package id.homebase.upload
 
+import id.homebase.api.HomebaseProtocol
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.client.drives.upload.UploadAppFileMetaData
@@ -80,7 +81,7 @@ class ResolvedVideoSourceHashTest {
         service.discard(sent)
     }
 
-    private fun spec(content: String?, hashes: Map<String, Uuid>, write: ((String, Map<String, Uuid>) -> String?)?): MediaUploadSpec {
+    private fun spec(content: String?, hashes: Map<String, Uuid>, write: ((String, Map<String, Uuid>) -> String)?): MediaUploadSpec {
         val metadata = UploadFileMetadata(allowDistribution = false, isEncrypted = true, appData = UploadAppFileMetaData(content = content))
         return MediaUploadSpec(
             driveId = Uuid.random(),
@@ -103,11 +104,11 @@ class ResolvedVideoSourceHashTest {
     }
 
     @Test
-    fun theContentIsLeftAloneWhenNothingNewWasFoundOrTheAppDeclines() {
+    fun theContentIsLeftAloneWhenNothingNewWasFoundOrItWouldOverfillTheHeader() {
         val known = mapOf("chat_web0" to Uuid.random())
         val nothingNew = spec("{}", known) { _, _ -> error("not called") }
         assertSame(nothingNew, nothingNew.withSourceHashesOf(bundle(true, known)))
-        val declined = spec("{}", emptyMap()) { _, _ -> null }.withSourceHashesOf(bundle(true, known))
-        assertEquals("{}", declined.metadata.appData.content)
+        val tooBig = spec("{}", emptyMap()) { _, _ -> "x".repeat(HomebaseProtocol.MaxHeaderContentBytes) }.withSourceHashesOf(bundle(true, known))
+        assertEquals("{}", tooBig.metadata.appData.content)
     }
 }

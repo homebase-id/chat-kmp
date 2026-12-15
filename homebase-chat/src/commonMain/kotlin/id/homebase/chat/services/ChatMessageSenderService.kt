@@ -37,6 +37,7 @@ import id.homebase.api.sync.database.enqueued
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.chat.ChatMessageSizer
+import id.homebase.chat.moments.MomentDescriptor
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.content.MessageContentParser
 import id.homebase.chat.services.convo.ConversationParticipantLookup
@@ -220,12 +221,7 @@ class ChatMessageSenderService(
         payloadBundle = payloadBundle,
         dataType = id.homebase.chat.services.content.MessageContentParser.dataTypeFor(content),
         userDate = userDate,
-        withSourceHashes = (content as? id.homebase.chat.services.content.MessageContent.Moment)?.descriptor?.let { moment ->
-            { _, hashes ->
-                id.homebase.chat.services.content.MessageContentParser.serialize(id.homebase.chat.services.content.MessageContent.Moment(moment.withSourceHashes(hashes)))
-                    .takeIf(HomebaseProtocol::fitsHeaderContent)
-            }
-        },
+        withSourceHashes = if (content is MessageContent.Moment) MomentDescriptor::contentWithSourceHashes else null,
     )
 
     private data class ResolvedRecipients(val recipients: List<OdinId>, val isLocalOnly: Boolean)
@@ -280,7 +276,7 @@ class ChatMessageSenderService(
         userDate: UnixTimeUtc? = null,
         recipientOverride: List<OdinId>? = null,
         keyHeader: KeyHeader = KeyHeader.newRandom16(),
-        withSourceHashes: ((content: String, hashes: Map<String, Uuid>) -> String?)? = null,
+        withSourceHashes: ((content: String, hashes: Map<String, Uuid>) -> String)? = null,
     ): SendMessageResult {
         Logger.d(tag = TAG) { "sendMessageInternal: starting message=$messageUniqueId conversation=$conversationId" }
 

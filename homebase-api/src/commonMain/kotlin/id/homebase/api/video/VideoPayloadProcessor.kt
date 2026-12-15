@@ -15,7 +15,7 @@ import id.homebase.api.crypto.encryptWithPayloadHash
 import id.homebase.api.crypto.hashedBy
 import id.homebase.api.crypto.newHasher
 import id.homebase.api.crypto.plainPayloadHash
-import id.homebase.api.crypto.sourceHashOf
+import id.homebase.api.crypto.sourceHashOrNull
 import id.homebase.api.coroutines.cpuDispatcher
 import id.homebase.api.file.AppCacheDirs
 import id.homebase.api.file.FileOperationsProvider
@@ -30,7 +30,8 @@ import id.homebase.api.video.hls.Mp4Movie
 import id.homebase.api.video.hls.Mp4Remux
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import io.ktor.utils.io.core.toByteArray
 import okio.Path.Companion.toPath
 import kotlin.time.Duration
@@ -70,36 +71,27 @@ class VideoPayloadProcessor(
         return try {
             // A resolved copy is reaped when we're done, so it can't linger at full video size.
             fileOperationsProvider.withResolvedFile(payload.filePath, resolve = !compressor.readsInPlace(payload.filePath)) { resolvedPath ->
-                val sourceHash = if (payload.sourceHashWhenResolved) sourceHashOf(resolvedPath) else null
-                processResolved(
-                    payload =
-                        if (resolvedPath != payload.filePath) payload.copy(filePath = resolvedPath)
-                        else payload,
-                    keyHeader = keyHeader,
-                    onProgress = reportingProgress,
-                    descriptorContentPayloadKey = descriptorContentPayloadKey,
-                    trimStartMs = trimStartMs,
-                    trimEndMs = trimEndMs,
-                    videoQuality = videoQuality,
-                    inputBlobUrl = inputBlobUrl,
-                    playlistPayloadKey = playlistPayloadKey,
-                ).copy(sourceHash = sourceHash)
+                coroutineScope {
+                    val sourceHash = if (payload.sourceHashWhenResolved) async(cpuDispatcher()) { fileOperationsProvider.sourceHashOrNull(resolvedPath) } else null
+                    processResolved(
+                        payload =
+                            if (resolvedPath != payload.filePath) payload.copy(filePath = resolvedPath)
+                            else payload,
+                        keyHeader = keyHeader,
+                        onProgress = reportingProgress,
+                        descriptorContentPayloadKey = descriptorContentPayloadKey,
+                        trimStartMs = trimStartMs,
+                        trimEndMs = trimEndMs,
+                        videoQuality = videoQuality,
+                        inputBlobUrl = inputBlobUrl,
+                        playlistPayloadKey = playlistPayloadKey,
+                    ).copy(sourceHash = sourceHash?.await())
+                }
             }
         } finally {
             if (held == null) assertion.end()
         }
     }
-
-    // Optional, as in the builder: a hash that can't be read leaves the video unhashed, and the send goes on.
-    private suspend fun sourceHashOf(path: String): Uuid? =
-        try {
-            withContext(cpuDispatcher()) { fileOperationsProvider.sourceHashOf(path) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w(tag = "VideoProcessing", throwable = e) { "no source hash for a resolved video" }
-            null
-        }
 
     private suspend fun processResolved(
         payload: PayloadFile,

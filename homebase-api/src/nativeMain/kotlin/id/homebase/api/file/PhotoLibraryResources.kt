@@ -28,7 +28,7 @@ import kotlin.coroutines.resumeWithException
 /** Reading a Photos-library asset's own resources to files: shared by the send path and Photos backup. */
 object PhotoLibraryResources {
     /** The [preferred] resource (a full-size edit) when there is one, else the [fallback] (the original). */
-    fun pick(resources: List<PHAssetResource>, preferred: PHAssetResourceType, fallback: PHAssetResourceType): PHAssetResource? =
+    private fun pick(resources: List<PHAssetResource>, preferred: PHAssetResourceType, fallback: PHAssetResourceType): PHAssetResource? =
         resources.firstOrNull { it.type == preferred } ?: resources.firstOrNull { it.type == fallback }
 
     fun photo(resources: List<PHAssetResource>) = pick(resources, PHAssetResourceTypeFullSizePhoto, PHAssetResourceTypePhoto)

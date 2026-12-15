@@ -1,5 +1,6 @@
 package id.homebase.upload
 
+import id.homebase.api.HomebaseProtocol
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.upload.TransitOptions
@@ -59,11 +60,8 @@ data class MediaUploadSpec(
     val sealDescriptorContent: Boolean = false,
     /** Encrypted uploads only. */
     val contentHashes: ContentHashes? = null,
-    /**
-     * The app's content with every source hash of the bundle written in, called when the encryption step found ones
-     * the build couldn't (UPLOADS.md section 3.8); null leaves the content as it is.
-     */
-    val withSourceHashes: ((content: String, hashes: Map<String, Uuid>) -> String?)? = null,
+    /** Writes the source hashes found at encryption into the app's content (UPLOADS.md section 3.8). */
+    val withSourceHashes: ((content: String, hashes: Map<String, Uuid>) -> String)? = null,
 )
 
 /** [this] with the hashes [sent] found that [MediaUploadSpec.bundle] didn't have written into its content. */
@@ -72,7 +70,8 @@ internal fun MediaUploadSpec.withSourceHashesOf(sent: PayloadBundle): MediaUploa
     if (sent.sourceHashes.keys.all { it in bundle?.sourceHashes.orEmpty() }) return this
     fun UploadFileMetadata.written(): UploadFileMetadata {
         val content = appData.content ?: return this
-        return write(content, sent.sourceHashes)?.let { copy(appData = appData.copy(content = it)) } ?: this
+        val written = write(content, sent.sourceHashes).takeIf(HomebaseProtocol::fitsHeaderContent) ?: return this
+        return copy(appData = appData.copy(content = written))
     }
     return copy(metadata = metadata.written(), optimisticMetadata = optimisticMetadata?.written())
 }
