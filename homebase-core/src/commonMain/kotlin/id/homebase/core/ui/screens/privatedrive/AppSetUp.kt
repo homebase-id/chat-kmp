@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.privatedrive
 
+import androidx.compose.runtime.mutableStateOf
 import id.homebase.api.youauth.AppSession
 import id.homebase.chat.miniapp.MiniAppSignIn
 import id.homebase.core.config.MiniApp
@@ -49,6 +50,9 @@ class AppSetUp(
         .stateIn(scope, SharingStarted.Eagerly, session.needsSetUp.value)
 
     private val failure = SignInFailure(session.signIn, scope)
+
+    /** The sign-in window the browser blocked, for whichever of the app's screens offers it again. */
+    internal val blockedUrl = mutableStateOf<String?>(null)
     override val failed: StateFlow<Boolean> = failure.failed
 
     // Each failure, for a screen not behind a gate, which shows them itself: two in a row are two, where [failed] stays true.
@@ -113,6 +117,7 @@ class AppSetUp(
     override fun closed() {
         signIn.stop()
         failure.report(false)
+        blockedUrl.value = null
         requested = false
     }
 

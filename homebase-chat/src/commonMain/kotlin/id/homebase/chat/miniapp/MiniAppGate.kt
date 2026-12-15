@@ -6,6 +6,8 @@ import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.util.compareStringUuId
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -125,19 +127,24 @@ class MiniAppGate(
     private val installing = Mutex()
     private val hookFailed = MutableStateFlow(false)
     private var ready = false
-    private var started = false
+
+    // The checks and hook, while a screen of the app is open: nothing of it runs with none.
+    private var running: CoroutineScope? = null
+
+    // Across runs too: a sign-in that came while no screen was open isn't checked on the last one's verdict.
+    private var checkedOn: String? = null
 
     init {
         scope.coroutineContext.job.invokeOnCompletion { permissions.close() }
     }
 
-    /** A screen opened: from now on the app's sign-in is checked, never before. */
+    /** A screen opened: the app's sign-in is checked while one is, never before and never after. */
     fun start() {
         signIn.opened()
-        if (started) return
-        started = true
-        scope.launch {
-            var checkedOn: String? = null
+        if (running != null) return
+        val run = scope + SupervisorJob(scope.coroutineContext.job)
+        running = run
+        run.launch {
             combine(signIn.needsSetUp, signIn.token, ::Pair).flatMapLatest { (needs, token) ->
                 if (token != checkedOn) {
                     hookFailed.value = false
@@ -193,16 +200,23 @@ class MiniAppGate(
                 ready = verdict.ready
             }
         }
-        scope.launch {
+        run.launch {
             // Without a sign-in a check can only fail.
             combine(permissions.checkFailed, hookFailed, signIn.needsSetUp, signIn.token) { failed, hook, needs, token -> (failed || hook) && !needs && token != null }
                 .collect { failed -> _state.update { it.copy(checkFailed = failed) } }
         }
-        scope.launch {
+        run.launch {
             signIn.failed.collect { failed -> _state.update { it.copy(signInFailed = failed) } }
         }
-        scope.launch { permissions.cancelled.collect { decline() } }
-        scope.launch { permissions.returned.collect { back() } }
+        run.launch { permissions.cancelled.collect { decline() } }
+        run.launch { permissions.returned.collect { back() } }
+        run.launch { permissions.recheckOnAuthorizationFailures() }
+    }
+
+    private fun stop() {
+        running?.cancel()
+        running = null
+        signIn.closed()
     }
 
     /** "Set it up": the app's Set up first when it has no sign-in, whose sign-in checks again. */
@@ -249,7 +263,7 @@ class MiniAppGate(
     }
 
     // One run at a time; a failure is the check's failure, with its Try again, on the sign-in it ran for only.
-    private fun install(token: String) = scope.launch {
+    private fun install(token: String) = running?.launch {
         installing.withLock {
             try {
                 onInstalled()
@@ -292,7 +306,7 @@ class MiniAppGate(
     fun hosted(host: Any) = hosts.update { it + host }
 
     fun left(host: Any) {
-        if (hosts.updateAndGet { it - host }.isEmpty()) signIn.closed()
+        if (hosts.updateAndGet { it - host }.isEmpty()) stop()
     }
 
     /** The set-up screen was dismissed. */

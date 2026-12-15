@@ -2089,4 +2089,4 @@ private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensi
 
 // A gate's: it checks when a screen opens, and derives its dialog from its own state.
 private fun Scope.gateCheck(app: HomebaseApp, config: PermissionExtensionConfig) =
-    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck = false, showsDialog = false) }
+    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck = false, recheckOnAuthorizationFailure = false, showsDialog = false) }

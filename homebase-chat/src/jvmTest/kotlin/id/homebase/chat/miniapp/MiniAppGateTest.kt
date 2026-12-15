@@ -149,6 +149,7 @@ class MiniAppGateTest {
             eventBus = eventBus,
             config = config,
             autoCheck = false,
+            recheckOnAuthorizationFailure = false,
             showsDialog = false,
         ).also { checkers += it }
         return MiniAppGate(permissions, signIn, scope, ownDrive, onNotInstalled = { notInstalled.incrementAndFetch() }, onInstalled = onInstalled)
@@ -728,6 +729,50 @@ class MiniAppGateTest {
         delay(800)
 
         assertFalse(gate.state.value.checkFailed, "the old sign-in's failed hook showed on the new one")
+    }
+
+    @Test
+    fun anOlderFailureBeforeANewerVerdictLeavesNoFailure() = runBlocking<Unit> {
+        signIn(true)
+        val gate = gate()
+        gate.reaches { it.granted }
+        answer = Answer.Fails
+        slow = 100
+        gate.retry()
+        delay(20)
+        answer = Answer.Granted
+        slow = 500
+
+        gate.retry()
+        gate.reaches { it.checkFailed }
+        gate.reaches { !it.checkFailed }
+
+        assertTrue(gate.state.value.granted)
+    }
+
+    @Test
+    fun theGateRunsOnlyWhileAScreenIsOpen() = runBlocking<Unit> {
+        signIn(true)
+        val gate = gate(opened = false)
+        val screen = Any()
+        gate.hosted(screen)
+        gate.start()
+        gate.reaches { it.granted }
+        waitFor("mounted on open") { mounts.load() == 1 }
+
+        gate.left(screen)
+        val checked = checks
+        signInWith("b-token")
+        signIn(true, token = "b")
+        eventBus.emit(BackendEvent.DriveAuthorizationFailed("revoked"))
+        delay(500)
+        assertEquals(checked, checks, "a gate with no screen checked")
+        assertEquals(1, mounts.load(), "a gate with no screen ran its hook")
+
+        gate.hosted(Any())
+        gate.start()
+        waitFor("checked again on return") { checks > checked }
+        waitFor("the new sign-in's hook on return") { mounts.load() == 2 }
     }
 
     @Test

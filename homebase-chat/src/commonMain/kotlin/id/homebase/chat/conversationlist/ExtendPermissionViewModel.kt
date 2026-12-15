@@ -119,15 +119,7 @@ class ExtendPermissionViewModel(
             viewModelScope.launch { checkPermissions(showsDialog) }
         }
 
-        if (recheckOnAuthorizationFailure) {
-            viewModelScope.launch {
-                eventBus.events
-                    .filterIsInstance<BackendEvent.DriveAuthorizationFailed>()
-                    // Every drive of a revoked grant 403s in the same round: one check answers them all.
-                    .conflate()
-                    .collect { checkPermissions(showsDialog) }
-            }
-        }
+        if (recheckOnAuthorizationFailure) viewModelScope.launch { recheckOnAuthorizationFailures() }
 
         viewModelScope.launch {
             eventBus.events
@@ -243,6 +235,7 @@ class ExtendPermissionViewModel(
                         missingAppPermissions = details.missingPermissions.isNotEmpty(),
                     )
                     _missing.value = missing
+                    _checkFailed.value = false
                     if (dialog) _uiState.value = missing
                     _permissionsChecked.value = true
                 }
@@ -252,6 +245,7 @@ class ExtendPermissionViewModel(
                     lastMissingResult = null
                     _unreadableDrives.value = emptyList()
                     _missing.value = null
+                    _checkFailed.value = false
                     _permissionsGranted.value = true
                     _permissionsChecked.value = true
                 }
@@ -292,6 +286,15 @@ class ExtendPermissionViewModel(
     }
 
     /** The app signed out: the last verdict was its old token's, and none stands until a check on the next one. */
+    /** Checks again on every drive the grant can't read, for as long as it's collected. */
+    suspend fun recheckOnAuthorizationFailures() {
+        eventBus.events
+            .filterIsInstance<BackendEvent.DriveAuthorizationFailed>()
+            // Every drive of a revoked grant 403s in the same round: one check answers them all.
+            .conflate()
+            .collect { checkPermissions(showsDialog) }
+    }
+
     fun forgetVerdict() {
         checkGeneration++
         boundToken = null

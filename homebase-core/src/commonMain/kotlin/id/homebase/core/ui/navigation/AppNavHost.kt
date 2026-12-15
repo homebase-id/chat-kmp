@@ -336,6 +336,7 @@ import id.homebase.core.share.ShareContentProcessor
 import id.homebase.core.share.isAppShare
 import org.koin.compose.koinInject
 import id.homebase.core.ui.screens.privatedrive.PhotosSetUpBanner
+import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.ui.ViewerPresence
 import id.homebase.core.ui.theme.NavigationIndicatorShape
 import id.homebase.core.feed.services.toEmbeddedPostJson
@@ -2923,6 +2924,7 @@ private fun FilesyncSetupGate(onDismiss: () -> Unit, installed: @Composable (Fil
     MiniAppGateHost(
         gate = filesyncViewModel.gate,
         checkFailed = MR.string.filesync_check_failed,
+        browser = rememberSignInAgainLauncher(filesyncViewModel.setUp),
         setUp = { FilesyncOnboardingScreen(filesyncViewModel, onDismiss) },
     ) { installed(filesyncViewModel, it) }
 }
