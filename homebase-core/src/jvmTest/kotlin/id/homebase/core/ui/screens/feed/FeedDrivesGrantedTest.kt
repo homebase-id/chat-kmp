@@ -20,6 +20,7 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -50,7 +51,7 @@ class FeedDrivesGrantedTest {
     }
     private val needsSetUp = MutableStateFlow(true)
     private val signedIn = MutableStateFlow(false)
-    private val granted = feedDrivesGranted(feedsGrant.installedOnOwnSignIn(needsSetUp, signedIn, onNeedsSetUp = {}, onUnsigned = {}))
+    private val granted = feedsGrant.installedOnOwnSignIn(needsSetUp, signedIn, onNeedsSetUp = {}, onUnsigned = {}).map { it == true }
 
     private fun signIn() {
         signedIn.value = true

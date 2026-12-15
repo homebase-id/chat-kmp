@@ -36,16 +36,12 @@ class PermissionRequesterTest {
         assertEquals(listOf(DrivePermission.Read), drive.permissions)
     }
 
-    @Test
-    fun chatsRequestsAreEveryRequestOnChatsId() {
-        assertEquals(chatsRequests.map { it.requester }.toSet(), chatPermissionRequests().map { it.requester }.toSet())
-    }
 
     // The mini apps' drives go with their own sign-ins; Chat's grant trim drops every one Chat still holds.
     @Test
     fun chatAsksForNoMiniAppsDrive() {
         val miniAppDrives = MINI_APPS.flatMap { it.app.drives }.map { it.alias.toString() }.toSet()
-        val asked = chatPermissionRequests().flatMap { it.drives + it.circleDrives.orEmpty() }.map { it.alias }
+        val asked = chatsRequests.flatMap { it.drives + it.circleDrives.orEmpty() }.map { it.alias }
         assertEquals(emptyList(), asked.filter { it in miniAppDrives }, "Chat's sign-in asks for these mini apps' drives")
     }
 

@@ -369,8 +369,8 @@ val mandatorySyncDrives: List<LabeledDrive> =
         profileLabeledDrive,
     )
 
-// Feed's two drives, as its registration asks for them.
-val feedTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
+// Feed's two drives: alias, type and slugs. [feedAppRegistration] sets what it asks for on them.
+private val feedTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     TargetDriveAccessRequest(
         alias = feedTargetDrive.alias.toString(),
         type = feedTargetDrive.type.toString(),
@@ -826,11 +826,3 @@ fun getStickerPermissionExtensionConfig(): PermissionExtensionConfig {
         requester = "stickers",
     )
 }
-
-/** Every request asked on Chat's own sign-in, beside the sign-in itself. */
-fun chatPermissionRequests(): List<PermissionExtensionConfig> = listOf(
-    getPermissionExtensionConfig(),
-    getMomentsPermissionExtensionConfig(),
-    getStickerPermissionExtensionConfig(),
-    getCirclePermissionExtensionConfig(),
-)
