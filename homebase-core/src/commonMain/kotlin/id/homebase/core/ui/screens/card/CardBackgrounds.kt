@@ -289,13 +289,14 @@ internal fun BackgroundTileFrame(
     enabled: Boolean,
     description: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
     val ring = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
     val interactions = remember { MutableInteractionSource() }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(width = 56.dp, height = BACKGROUND_TILE_HEIGHT)
             .clip(shape)
             .border(if (selected) 2.5.dp else 1.dp, ring, shape)
@@ -314,9 +315,9 @@ internal fun BackgroundTile(
     ink: Color,
     description: String,
     strength: String? = null,
-    badge: @Composable BoxScope.() -> Unit = {},
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
-) = BackgroundTileFrame(selected, enabled, description, onClick) {
+) = BackgroundTileFrame(selected, enabled, description, onClick, modifier) {
     Canvas(Modifier.fillMaxSize()) {
         drawRect(ground)
         when (id) {
@@ -324,5 +325,4 @@ internal fun BackgroundTile(
             else -> backgroundPattern(id, ink.copy(alpha = PATTERN_PREVIEW_ALPHA[strength] ?: 0.22f))
         }
     }
-    badge()
 }

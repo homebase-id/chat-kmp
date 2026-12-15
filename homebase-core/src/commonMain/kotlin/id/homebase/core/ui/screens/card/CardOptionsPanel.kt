@@ -907,26 +907,27 @@ private fun BackgroundRow(
         ) {
             (variants - CardBackgrounds.BACKDROPS.toSet()).forEach { id ->
                 val picked = selected == id
-                BackgroundTile(id, picked, enabled, ground, ink, stringResource(backgroundLabel(id)), strength = saved.strength.takeIf { picked }) {
+                BackgroundTile(id, picked, enabled, ground, ink, stringResource(backgroundLabel(id)), strength = saved.strength.takeIf { picked }, modifier = Modifier.revealWhenSelected(picked)) {
                     onSelect(id.takeIf { it != preset })
                 }
             }
             if (CardBackgrounds.GRADIENT in variants) pairs.forEach { (from, to) ->
                 val backdrop = CardBackdrop(from = from, to = to, direction = direction)
                 val picked = selected == CardBackgrounds.GRADIENT && from.equals(saved.from, ignoreCase = true) && to.equals(saved.to, ignoreCase = true)
-                BackgroundTileFrame(picked, enabled, stringResource(MR.string.profile_card_gradient_swatch, from, to), onClick = { onBackdrop(CardBackgrounds.GRADIENT, backdrop) }) {
+                BackgroundTileFrame(picked, enabled, stringResource(MR.string.profile_card_gradient_swatch, from, to), { onBackdrop(CardBackgrounds.GRADIENT, backdrop) }, Modifier.revealWhenSelected(picked)) {
                     BackdropPreview(CardBackgrounds.GRADIENT, backdrop, emptyMap())
                 }
             }
             if (CardBackgrounds.WALLPAPER in variants) CARD_WALLPAPERS.forEach { option ->
                 val backdrop = option.backdrop(wallpaper?.let { saved.dim })
-                BackgroundTileFrame(option.id == wallpaper?.id, enabled, stringResource(option.label), onClick = { onBackdrop(CardBackgrounds.WALLPAPER, backdrop) }) {
+                val picked = option.id == wallpaper?.id
+                BackgroundTileFrame(picked, enabled, stringResource(option.label), { onBackdrop(CardBackgrounds.WALLPAPER, backdrop) }, Modifier.revealWhenSelected(picked)) {
                     BackdropPreview(CardBackgrounds.WALLPAPER, backdrop, emptyMap())
                 }
             }
             if (photo != null) {
                 val picked = selected == CardBackgrounds.PHOTO
-                BackgroundTileFrame(picked, enabled, stringResource(backgroundLabel(CardBackgrounds.PHOTO)), onClick = { if (!picked) onBackdrop(CardBackgrounds.PHOTO, photo) }) {
+                BackgroundTileFrame(picked, enabled, stringResource(backgroundLabel(CardBackgrounds.PHOTO)), { if (!picked) onBackdrop(CardBackgrounds.PHOTO, photo) }, Modifier.revealWhenSelected(picked)) {
                     BackdropPreview(CardBackgrounds.PHOTO, photo, images)
                 }
             }
