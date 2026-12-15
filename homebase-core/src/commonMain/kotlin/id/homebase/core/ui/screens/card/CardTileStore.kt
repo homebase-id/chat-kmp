@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.card
 import androidx.compose.ui.graphics.ImageBitmap
 import co.touchlab.kermit.Logger
 import coil3.disk.DiskCache
+import id.homebase.api.client.cache.clearIncludingOrphans
 import id.homebase.api.coroutines.ioDispatcher
 import id.homebase.api.file.CacheAudit
 import id.homebase.api.file.systemFileSystem
@@ -57,6 +58,8 @@ class CardTileStore(
         gone.forEach { disk.remove(it) }
         saveIndex(index - gone)
     }
+
+    suspend fun clear() = guarded(Unit) { disk.clearIncludingOrphans() }
 
     private fun readIndex(): Map<String, String> =
         disk.openSnapshot(INDEX_KEY)?.use { fileSystem.read(it.data) { readUtf8() } }

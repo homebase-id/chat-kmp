@@ -777,6 +777,7 @@ val appModule = module {
                 get<VaultShareFlowState>().clear()
             },
             clearPlatformCaches = {
+                get<CardTileStore>().clear()
                 // Logout sweep. In dry-run for the broader cleanup; the orphan
                 // coil3_disk_cache is actually deleted by CacheSweeper now — that absorbs
                 // the role the standalone safeDeleteRecursively("coil3_disk_cache") line

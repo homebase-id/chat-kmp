@@ -1027,11 +1027,11 @@ class ProfileCardViewModel(
                 val stored = async { attempt("saved card design") { source.savedDesign() } }
                 val circleList = async { attempt("card circles") { source.circles() } }
                 val attributes = attempt("profile attributes") { source.attributes() }
-                circleList.await()?.let { circles = it }
+                val circlesLoaded = circleList.await()?.also { circles = it } != null
                 if (attributes == null) {
                     _uiState.update { it.copy(loadFailed = content == null) }
                 } else {
-                    onLoaded(odinId, attributes, defaults.await() ?: CardSiteDefaults(), stored.await(), unsavedAtRead ?: unsavedCard)
+                    onLoaded(odinId, attributes, defaults.await() ?: CardSiteDefaults(), stored.await(), unsavedAtRead ?: unsavedCard, circlesLoaded)
                 }
             }
         }
@@ -1043,6 +1043,7 @@ class ProfileCardViewModel(
         defaults: CardSiteDefaults,
         storedDesign: String?,
         pending: UnsavedCard?,
+        circlesLoaded: Boolean,
     ) {
         val photo = attributes.photoFor(CardAudience.Public)?.photoImageData()
         content = CardContent(odinId, attributes, defaults, photo)
@@ -1061,7 +1062,8 @@ class ProfileCardViewModel(
         ))
             .let { card -> if (pendingOverrides != null) card.copy(overrides = pendingOverrides) else card }
         val cards = (listOf(publicCard) + circleCards(stored, publicCard)).sortedCards()
-        viewModelScope.launch { attempt("pruning the stored tiles") { source.retainTiles(cards.mapTo(mutableSetOf()) { audienceKey(it.audience) }) } }
+        // A failed circles read leaves only the public card, which must not prune the circle tiles.
+        if (circlesLoaded) viewModelScope.launch { attempt("pruning the stored tiles") { source.retainTiles(cards.mapTo(mutableSetOf()) { audienceKey(it.audience) }) } }
         _uiState.update {
             val selected = cards.firstOrNull { card -> card.audience.isSameAs(it.selectedAudience) }?.audience
             it.copy(
