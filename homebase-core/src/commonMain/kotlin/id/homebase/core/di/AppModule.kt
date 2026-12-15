@@ -1504,8 +1504,18 @@ val appModule = module {
     }
     viewModel {
         ContactBookViewModel(
-            get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
-            contacts = get<AppClients>().of(CONTACTS_APP.slug).session,
+            repo = get(),
+            contactInfo = get(),
+            preferences = get(),
+            conversationService = get(),
+            connectionService = get(),
+            connectionRequestService = get(),
+            userCircles = get(),
+            overrideStore = get(),
+            ownerSessionRepository = get(),
+            authConnectionCoordinator = get(),
+            eventBus = get(),
+            contacts = contacts().session,
             contactsPermission = get(ContactsAppPermissionQualifier),
         )
     }
@@ -2032,6 +2042,8 @@ private fun Scope.photos() = get<AppClients>().of(PhotobaseProtocol.App.slug)
 private fun Scope.filesync() = get<AppClients>().of(FilesyncProtocol.App.slug)
 
 private fun Scope.feed() = get<AppClients>().of(FEED_APP.slug)
+
+private fun Scope.contacts() = get<AppClients>().of(CONTACTS_APP.slug)
 
 /** A mini-app's own permission check: on its own sign-in, against [config], its own registration. */
 private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true) =
