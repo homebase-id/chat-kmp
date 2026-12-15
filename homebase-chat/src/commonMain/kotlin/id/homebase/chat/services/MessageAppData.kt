@@ -1,5 +1,6 @@
 package id.homebase.chat.services
 
+import id.homebase.api.HomebaseProtocol
 import id.homebase.api.client.drives.files.RichText
 import id.homebase.api.client.drives.files.richTextToMarkdown
 import id.homebase.api.serialization.OdinSystemSerializer
@@ -51,6 +52,13 @@ data class MessageAppData(
 
         fun sourceHashesJson(hashes: Map<String, Uuid>): JsonElement? =
             hashes.ifEmpty { null }?.let { JsonObject(it.mapValues { (_, hash) -> JsonPrimitive(hash.toString()) }) }
+
+        /** A message's own [content] with [hashes] added to its hashes; null when the header would no longer fit. */
+        fun contentWithSourceHashes(content: String, hashes: Map<String, Uuid>): String? {
+            val data = OdinSystemSerializer.deserialize<MessageAppData>(content)
+            return OdinSystemSerializer.serialize(data.copy(sourceHashesJson = sourceHashesJson(data.sourceHashes + hashes)))
+                .takeIf(HomebaseProtocol::fitsHeaderContent)
+        }
     }
 
     fun getMessage(): String {

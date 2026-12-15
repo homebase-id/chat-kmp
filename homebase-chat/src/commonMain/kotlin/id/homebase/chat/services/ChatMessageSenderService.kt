@@ -123,6 +123,7 @@ class ChatMessageSenderService(
             payloadBundle = built.payloadBundle,
             dataType = dataType,
             userDate = userDate,
+            withSourceHashes = MessageAppData::contentWithSourceHashes,
         )
     }
 
@@ -158,6 +159,7 @@ class ChatMessageSenderService(
             payloadBundle = built.payloadBundle,
             dataType = dataType,
             userDate = userDate,
+            withSourceHashes = MessageAppData::contentWithSourceHashes,
         )
     }
 
@@ -218,6 +220,12 @@ class ChatMessageSenderService(
         payloadBundle = payloadBundle,
         dataType = id.homebase.chat.services.content.MessageContentParser.dataTypeFor(content),
         userDate = userDate,
+        withSourceHashes = (content as? id.homebase.chat.services.content.MessageContent.Moment)?.descriptor?.let { moment ->
+            { _, hashes ->
+                id.homebase.chat.services.content.MessageContentParser.serialize(id.homebase.chat.services.content.MessageContent.Moment(moment.withSourceHashes(hashes)))
+                    .takeIf(HomebaseProtocol::fitsHeaderContent)
+            }
+        },
     )
 
     private data class ResolvedRecipients(val recipients: List<OdinId>, val isLocalOnly: Boolean)
@@ -272,6 +280,7 @@ class ChatMessageSenderService(
         userDate: UnixTimeUtc? = null,
         recipientOverride: List<OdinId>? = null,
         keyHeader: KeyHeader = KeyHeader.newRandom16(),
+        withSourceHashes: ((content: String, hashes: Map<String, Uuid>) -> String?)? = null,
     ): SendMessageResult {
         Logger.d(tag = TAG) { "sendMessageInternal: starting message=$messageUniqueId conversation=$conversationId" }
 
@@ -376,6 +385,7 @@ class ChatMessageSenderService(
                 // View-once bytes must not land in the payload cache or carry any thumbnail.
                 seedCache = !isViewOnce,
                 omitThumbnails = isViewOnce,
+                withSourceHashes = withSourceHashes,
             ),
             scope = scope,
         )

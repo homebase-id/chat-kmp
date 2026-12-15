@@ -44,6 +44,8 @@ data class MomentDescriptor(
         sourceHashesJson = MessageAppData.sourceHashesJson(sourceHashes.filterKeys { it in keys }),
     )
 
+    fun withSourceHashes(hashes: Map<String, Uuid>) = copy(sourceHashesJson = MessageAppData.sourceHashesJson(sourceHashes + hashes))
+
     fun summaryLine(): String = description?.ifBlank { null } ?: LABEL
 
     companion object {

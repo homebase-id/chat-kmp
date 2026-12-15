@@ -34,12 +34,6 @@ import platform.Photos.PHAssetMediaSubtypeVideoTimelapse
 import platform.Photos.PHAssetMediaTypeImage
 import platform.Photos.PHAssetMediaTypeVideo
 import platform.Photos.PHAssetResource
-import platform.Photos.PHAssetResourceTypeFullSizePairedVideo
-import platform.Photos.PHAssetResourceTypeFullSizePhoto
-import platform.Photos.PHAssetResourceTypeFullSizeVideo
-import platform.Photos.PHAssetResourceTypePairedVideo
-import platform.Photos.PHAssetResourceTypePhoto
-import platform.Photos.PHAssetResourceTypeVideo
 import platform.Photos.PHAssetSourceType
 import platform.Photos.PHAssetSourceTypeCloudShared
 import platform.Photos.PHAssetSourceTypeUserLibrary
@@ -97,11 +91,11 @@ class IosDeviceChangeSource(private val fileOps: FileOperationsProvider) : Devic
             ?: throw AssetPermanentlyUnavailableException("asset gone")
         val resources = PHAssetResource.assetResourcesForAsset(asset).filterIsInstance<PHAssetResource>()
         val parts = when (mediaType) {
-            BackupMediaType.Image -> listOfNotNull(PhotoLibraryResources.pick(resources, PHAssetResourceTypeFullSizePhoto, PHAssetResourceTypePhoto)?.let { ExportedPartRole.Primary to it })
-            BackupMediaType.Video -> listOfNotNull(PhotoLibraryResources.pick(resources, PHAssetResourceTypeFullSizeVideo, PHAssetResourceTypeVideo)?.let { ExportedPartRole.Primary to it })
+            BackupMediaType.Image -> listOfNotNull(PhotoLibraryResources.photo(resources)?.let { ExportedPartRole.Primary to it })
+            BackupMediaType.Video -> listOfNotNull(PhotoLibraryResources.video(resources)?.let { ExportedPartRole.Primary to it })
             BackupMediaType.LivePhoto -> listOfNotNull(
-                PhotoLibraryResources.pick(resources, PHAssetResourceTypeFullSizePhoto, PHAssetResourceTypePhoto)?.let { ExportedPartRole.Primary to it },
-                PhotoLibraryResources.pick(resources, PHAssetResourceTypeFullSizePairedVideo, PHAssetResourceTypePairedVideo)?.let { ExportedPartRole.PairedVideo to it },
+                PhotoLibraryResources.photo(resources)?.let { ExportedPartRole.Primary to it },
+                PhotoLibraryResources.pairedVideo(resources)?.let { ExportedPartRole.PairedVideo to it },
             )
         }
         val expected = if (mediaType == BackupMediaType.LivePhoto) 2 else 1
