@@ -122,7 +122,7 @@ internal fun CardColourPicker(
     onDone: (() -> Unit)? = null,
 ) {
     val spec = CardDesignSpecs.of(design)
-    val accent = overrides.palette?.accent ?: spec?.accent?.takeIf { it.isNotEmpty() } ?: CardDesignSpecs.accentsFor(design, overrides.valueOf(CardOption.COLOURS)).firstOrNull()
+    val accent = overrides.shownAccent(design) ?: CardDesignSpecs.accentsFor(design, overrides.valueOf(CardOption.COLOURS)).firstOrNull()
     val colours = overrides.pickedColours(design).copy(accent = accent)
     val targets = ColourTarget.entries.filter { it != ColourTarget.ACCENT || (accent != null && CardOption.ACCENT in spec?.options.orEmpty()) }
     // Fixed when the picker opens, so a swatch doesn't move under the finger as the colours change.

@@ -100,6 +100,8 @@ fun CardOverrides.withCustomColours(colours: CardPalette, design: String): CardO
     return copy(palette = colours.copy(ground = ground, muted = muted, surface = surface, accent = palette?.accent)).prunedFor(design)
 }
 
+internal fun CardOverrides.shownAccent(design: String): String? = palette?.accent ?: CardDesignSpecs.of(design)?.accent?.takeIf { it.isNotEmpty() }
+
 internal fun CardOverrides.pickedColours(design: String): CardPalette {
     val base = palette?.scheme()?.applyTo(null) ?: CardDesign.presetColours(design)
     return CardPalette(
