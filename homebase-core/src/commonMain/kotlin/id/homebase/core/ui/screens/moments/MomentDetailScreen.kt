@@ -127,6 +127,9 @@ import id.homebase.chat.widget.FullScreenMediaViewer
 import id.homebase.chat.widget.FullScreenVideoPlayer
 import id.homebase.core.media.MediaPager
 import id.homebase.core.media.pagerArrowKeys
+import id.homebase.core.media.sharesGesturesWithPagerBelow
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import id.homebase.core.media.subsample.landed
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -1399,9 +1402,16 @@ private fun MomentPagerChrome(
     val uiState = shown.uiState.value
     val onAction = shown.viewModel::onAction
     val page = shown.state
-    // The same insets the page's Scaffold gives its media.
+    // The insets the page's Scaffold gives its media.
     val insets = ScaffoldDefaults.contentWindowInsets
-    Box(modifier = Modifier.fillMaxSize()) {
+    // asPaddingValues ignores what an ancestor applied already (the Moments screen in Reels mode); windowInsetsPadding doesn't.
+    var consumed by remember { mutableStateOf(WindowInsets(0, 0, 0, 0)) }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onConsumedWindowInsetsChanged { consumed = it }
+            .sharesGesturesWithPagerBelow(),
+    ) {
         val moment = uiState.moment
         if (moment != null) {
             Box(
@@ -1416,7 +1426,7 @@ private fun MomentPagerChrome(
                     page = page,
                     floatingController = floatingController,
                     commentsDocked = false,
-                    bottomInset = insets.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding(),
+                    bottomInset = insets.exclude(consumed).only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding(),
                 )
             }
         }

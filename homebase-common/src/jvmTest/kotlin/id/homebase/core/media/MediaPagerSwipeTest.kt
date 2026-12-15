@@ -1,7 +1,9 @@
 package id.homebase.core.media
 
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -13,8 +15,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.IntSize
@@ -110,5 +115,45 @@ class MediaPagerSwipeTest {
             waitForIdle()
         }
         assertEquals(1, state.settledPage)
+    }
+
+    @Test
+    fun aSwipeThatStartsOnBarsOverThePagerStillTurnsIt() {
+        lateinit var state: PagerState
+        runComposeUiTest {
+            setContent {
+                state = rememberPagerState { 3 }
+                Box(Modifier.fillMaxSize().testTag("viewer")) {
+                    MediaPager(pageCount = 3, orientation = Orientation.Vertical, state = state) { Box(Modifier.fillMaxSize()) }
+                    Box(Modifier.fillMaxSize().sharesGesturesWithPagerBelow()) {
+                        // A bar's surface catches every touch on it.
+                        Box(Modifier.fillMaxSize().pointerInput(Unit) {})
+                    }
+                }
+            }
+            onNodeWithTag("viewer").performTouchInput {
+                swipeUp(startY = height * 0.8f, endY = height * 0.5f, durationMillis = 100)
+            }
+            waitForIdle()
+        }
+        assertEquals(1, state.settledPage)
+    }
+
+    @Test
+    fun aTapOnABarsButtonOverThePagerStillClicksIt() {
+        var clicks = 0
+        runComposeUiTest {
+            setContent {
+                Box(Modifier.fillMaxSize()) {
+                    MediaPager(pageCount = 3, orientation = Orientation.Vertical) { Box(Modifier.fillMaxSize()) }
+                    Box(Modifier.fillMaxSize().sharesGesturesWithPagerBelow()) {
+                        Box(Modifier.size(48.dp).testTag("button").clickable { clicks++ })
+                    }
+                }
+            }
+            onNodeWithTag("button").performClick()
+            waitForIdle()
+        }
+        assertEquals(1, clicks)
     }
 }

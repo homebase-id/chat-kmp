@@ -12,6 +12,11 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -118,4 +123,21 @@ fun Modifier.pagerArrowKeys(
         scope.launch { state.animateScrollToPage(target) }
         true
     }
+}
+
+/**
+ * For bars drawn over a [MediaPager] as its sibling: a gesture that starts on them, a bar's surface or
+ * a button included, also reaches the pager beneath, so it still swipes and scrolls.
+ */
+fun Modifier.sharesGesturesWithPagerBelow(): Modifier = this then SharesGesturesElement
+
+private data object SharesGesturesElement : ModifierNodeElement<SharesGesturesNode>() {
+    override fun create() = SharesGesturesNode()
+    override fun update(node: SharesGesturesNode) = Unit
+}
+
+private class SharesGesturesNode : Modifier.Node(), PointerInputModifierNode {
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) = Unit
+    override fun onCancelPointerInput() = Unit
+    override fun sharePointerInputWithSiblings() = true
 }
