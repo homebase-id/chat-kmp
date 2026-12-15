@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -250,9 +249,8 @@ internal fun PostComposeContent(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                ComposerActions(state, onAddMedia, onAddPdf, onCamera)
-            }
+            ComposerActions(state, onAddMedia, onAddPdf, onCamera)
+            Spacer(modifier = Modifier.weight(1f))
             PostButton(state = state, onPost = onPost)
         }
     } else Scaffold(
@@ -435,7 +433,7 @@ private fun CaptionField(
 }
 
 @Composable
-private fun RowScope.ComposerActions(
+private fun ComposerActions(
     state: PostComposeUiState,
     onAddMedia: () -> Unit,
     onAddPdf: () -> Unit,

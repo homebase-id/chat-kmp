@@ -4,7 +4,6 @@ import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.core.feed.services.EmbeddedPost
 
-
 data class PostComposeUiState(
     val caption: String = "",
     val attachments: List<AttachmentPendingFile> = emptyList(),
