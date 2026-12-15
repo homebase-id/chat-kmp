@@ -602,7 +602,7 @@ shared moment that is retracted, hidden by me or wholly retracted by its owner i
 instead. Only loaded retractions are seen by the line, like loaded targets. With the flag off, or with a descriptor that doesn't parse,
 the message is a bubble showing the Unknown chip, which is also what an older app shows. The flag
 is `DeveloperPreferences.momentsInChatEnabled`, off by default, in the developer menu; it hides
-every chat moment feature until the strip and the viewer are in.
+every chat moment feature until the Moments button and the viewer are in.
 
 **Quiet.** A moment never knocks on the conversation's door:
 
@@ -798,24 +798,17 @@ header names it), with no app bottom bar; `offers.create` is false, so there is 
   sending shows in the chat). Saving and sharing a photo or video work as in the Moments app, from the chat
   drive. Videos play inline with the Moments viewer's own player.
 
-**The moments strip and the other ways in.** With the flag on, a chat with moments in my stream
-(`momentsIn`) shows a slim strip under the top bar, about the pinned bar's height:
+**The Moments button and the other ways in.** With the flag on, a chat with moments in my stream
+(`momentsIn`) shows a Moments icon button in its top bar, beside ⋮; a chat with none has no button.
 
-- **What it says** (`momentsStrip`, `moments/MomentsStrip.kt`). A moment is unseen when someone
+- **What it shows** (`unseenMoments`, `moments/UnseenMoments.kt`). A moment is unseen when someone
   else posted it and the server stamped it (`created`, which the sender can't set) after the chat's
-  seen-up-to. With unseen moments it shows ringed avatars of who posted them, newest first, at
-  most three, a count through a plural ("3 new moments") and a chevron; a group also names them.
-  With none it reads "Moments", without rings. A chat with no moments has no strip.
-- **When it shows** (`showsMomentsStrip`). Only at the end of the conversation (the newest message
-  loaded and the last row visible; a row landing there while it is doesn't count as leaving, since
-  auto-follow brings it in), not while searching.
-  It lies over the top of the list rather than above it, so it never resizes the list: scrolling
-  back slides it up pixel for pixel through the list's nested scroll, like a Material 3 top app
-  bar's, and reaching the end again brings it back. Messages don't move either way.
+  seen-up-to. With unseen moments the icon is tinted primary with a badge and reads as a plural count
+  ("3 new moments") to a screen reader; with none it reads "Moments".
 - **Tap** opens the viewer (`OpenMoment`) at the oldest unseen moment, or the newest with none
   unseen. **⋮ → Moments**, next to Search, opens the whole stream at the top.
 - **One read.** `MomentStream.conversationMomentsFlow` gives the chat's `ConversationMoments` and
-  its strip (`MomentsInChat`) from one read per change; the strip follows the seen-up-to
+  its unseen moments (`MomentsInChat`) from one read per change; the count follows the seen-up-to
   (`ConversationParticipantLookup.momentsSeenUpToFlow`) without a reread.
 - **Seen state** is a watermark per chat: `momentsSeenUpTo` in the conversation file's
   `localAppData.content` (`ConversationLocalAppDataJson`), the owner-private content that already

@@ -19,7 +19,7 @@ import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.ConversationMoments
 import id.homebase.chat.moments.MomentThumbnail
-import id.homebase.chat.moments.MomentsStrip
+import id.homebase.chat.moments.UnseenMoments
 import id.homebase.chat.services.ReplyPreview
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
 import id.homebase.core.avatars.AppConnectionStatus
@@ -189,8 +189,8 @@ data class MessageListUiState(
     val momentsBusy: Set<Uuid> = emptySet(),
     /** The conversations whose editor is sharing a moment; a second share in one is ignored until it ends. */
     val sharingMomentIn: Set<Uuid> = emptySet(),
-    /** The open conversation's moments strip; null when it has no moments or the flag is off. */
-    val momentsStrip: MomentsStrip? = null,
+    /** What the open conversation's Moments button shows; null when it has no moments or the flag is off. */
+    val unseenMoments: UnseenMoments? = null,
 )
 
 /**
