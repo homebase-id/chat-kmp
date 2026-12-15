@@ -402,7 +402,7 @@ class ProfileCardViewModel(
 
     internal fun onThemeSelected(theme: CardTheme) {
         val state = _uiState.value
-        if (theme.design == state.design) return editOverrides { it.withTheme(theme) }
+        if (theme.design == state.design) return editOverrides(covered = true) { it.withTheme(theme) }
         if (state.isSavingDesign) return
         switchDesign(theme.design, state.overrides.withTheme(theme))
     }
@@ -411,7 +411,7 @@ class ProfileCardViewModel(
         val state = _uiState.value
         if (state.isSavingDesign) return
         val (design, overrides) = state.overrides.shuffled(state.design, coverAvailable = state.coverAvailable)
-        if (design == state.design) editOverrides { overrides } else switchDesign(design, overrides)
+        if (design == state.design) editOverrides(covered = true) { overrides } else switchDesign(design, overrides)
         _uiState.update { it.copy(shuffled = true) }
     }
 
@@ -428,13 +428,14 @@ class ProfileCardViewModel(
 
     fun onBackdropSelected(kind: String, backdrop: CardBackdrop) = editOverrides { it.withBackdrop(kind, backdrop) }
 
-    internal fun onStyleSelected(style: ResolvedCardStyle) = editOverrides { it.withStyle(style, _uiState.value.design) }
+    internal fun onStyleSelected(style: ResolvedCardStyle) = editOverrides(covered = true) { it.withStyle(style, _uiState.value.design) }
 
     fun onCustomColours(colours: CardPalette) = editOverrides { it.withCustomColours(colours, _uiState.value.design) }
 
     fun onBlockOrderChanged(kinds: List<String>?) = editOverrides { it.withBlockOrder(kinds) }
 
-    private fun editOverrides(edit: (CardOverrides) -> CardOverrides) {
+    // A covered edit changes the card's ground, which the preview's edge fade can only follow once the page is probed.
+    private fun editOverrides(covered: Boolean = false, edit: (CardOverrides) -> CardOverrides) {
         val state = _uiState.value
         if (state.isSavingDesign) return
         _uiState.update { it.copy(shuffled = false) }
@@ -442,18 +443,30 @@ class ProfileCardViewModel(
         val edited = edit(state.overrides).prunedFor(state.design)
         if (edited == state.overrides || spec.options.isEmpty()) return
         _uiState.update { it.copy(previewOverrides = edited) }
-        renderOptionEdit()
+        if (!covered) {
+            renderOptionEdit()
+            return
+        }
+        designSwitchJob?.cancel()
+        designSwitchJob = viewModelScope.launch {
+            coverOutgoingDesign()
+            if (!renderOptionEdit()) _uiState.update { it.copy(isSwitchingDesign = false) }
+        }
     }
 
     // An option edit leaves the card's data as it was, so the last payload is reused instead of rebuilt.
-    private fun renderOptionEdit() {
+    private fun renderOptionEdit(): Boolean {
         val last = lastRendered
-        if (last == null || renderJob?.isActive == true) return render()
+        if (last == null || renderJob?.isActive == true) {
+            render()
+            return true
+        }
         val state = _uiState.value
         val payload = last.copy(design = state.design, overrides = effectiveOverrides(state.design, state.selectedAudience).takeUnless { it.isEmpty() })
-        if (payload == last) return
+        if (payload == last) return false
         lastRendered = payload
         if (state.isExporting) renderDeferredByExport = true else _host.value?.render(payload)
+        return true
     }
 
     private suspend fun coverOutgoingDesign() {
@@ -1012,9 +1025,14 @@ class ProfileCardViewModel(
                 host.events.onSubscription { host.requestPaint() }.first { it is CardEvent.Painted }
             }
             if (painted == null) Logger.w(tag = TAG) { "no paint reply after $PAINT_TIMEOUT" }
-            host.probeEdges()
+            // A held cover lifts with the edges' answer, so the edge fade changes colour as the new card shows.
+            if (_uiState.value.isSwitchingDesign) {
+                withTimeoutOrNull(PAINT_TIMEOUT) { host.events.onSubscription { host.probeEdges() }.first { it is CardEvent.Edges } }
+                _uiState.update { it.copy(isSwitchingDesign = false) }
+            } else {
+                host.probeEdges()
+            }
             coverStale = true
-            _uiState.update { it.copy(isSwitchingDesign = false) }
             onPainted()
         }
     }

@@ -668,6 +668,8 @@ class ProfileCardViewModelTest {
         assertEquals(CardDesign.DOSSIER, host.rendered.last().design)
 
         host.send(CardEvent.Ready(layout = CardDesign.DOSSIER, ms = 1))
+        assertTrue(vm.uiState.value.isSwitchingDesign)
+        host.send(CardEvent.Edges(topArgb = null, bottomArgb = null))
 
         assertFalse(vm.uiState.value.isSwitchingDesign)
     }
@@ -2038,6 +2040,22 @@ class ProfileCardViewModelTest {
         assertTrue(style.matches(overrides))
         assertTrue(vm.uiState.value.canSaveDesign)
         assertTrue(store.writes.isEmpty())
+        assertEquals(style.ground, host.rendered.last().overrides?.palette?.ground)
+    }
+
+    @Test
+    fun aStyleOnAPaintedCardRendersOnlyOnceTheOutgoingStillIsShown() = runTest(dispatcher) {
+        val (vm, host, _) = boardVm()
+        host.onPaintRequest = { host.send(CardEvent.Painted) }
+        backgroundScope.launch { vm.paintWhileAttached {} }
+        host.send(CardEvent.Ready(layout = CardDesign.BOARD, ms = 1))
+        val style = cardStylesFor(CardDesign.BOARD).first { it.id == "charcoal" }
+        val rendersBefore = host.rendered.size
+
+        vm.onStyleSelected(style)
+        assertEquals(rendersBefore, host.rendered.size)
+        vm.onDesignCoverShown(assertNotNull(vm.designCover.value))
+
         assertEquals(style.ground, host.rendered.last().overrides?.palette?.ground)
     }
 
