@@ -122,7 +122,7 @@ class HsvColourPickerTest {
                                 onAccent = {},
                                 initial = ColourTarget.GROUND,
                                 modifier = Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
-                                onDone = {}.takeIf { panel },
+                                onConfirm = {}.takeIf { panel },
                             )
                         }
                     } }

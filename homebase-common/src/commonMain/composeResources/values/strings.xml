@@ -2706,7 +2706,7 @@
     <string name="profile_card_background_halftone">Halftone</string>
     <string name="profile_card_background_sparkles">Sparkles</string>
     <string name="profile_card_background_speckle">Speckle</string>
-    <string name="profile_card_background_none">No pattern</string>
+    <string name="profile_card_background_none">None</string>
     <string name="profile_card_background_gradient">Gradient</string>
     <string name="profile_card_background_photo">Your photo</string>
     <string name="profile_card_gradient_swatch">Gradient from %1$s to %2$s</string>
@@ -2751,6 +2751,9 @@
     <string name="profile_card_pattern_strength">Strength</string>
     <string name="profile_card_background_category_pattern">Pattern</string>
     <string name="profile_card_background_category_gradient">Gradient</string>
+    <string name="profile_card_gradient_start">Start</string>
+    <string name="profile_card_gradient_end">End</string>
+    <string name="profile_card_gradient_custom_title">Your gradient</string>
     <string name="profile_card_background_category_image">Image</string>
     <string name="profile_card_option_colours">Colours</string>
     <string name="profile_card_colours_midnight">Midnight</string>

@@ -75,7 +75,7 @@ internal fun suggestedColours(target: ColourTarget, colours: CardPalette): List<
     val current = colours.of(target)
     val readable: (String) -> Boolean = { hex ->
         when (target) {
-            ColourTarget.GROUND -> contrastRatio(colours.ink!!, hex) >= READABLE_CONTRAST &&
+            ColourTarget.GROUND, ColourTarget.GRADIENT_START, ColourTarget.GRADIENT_END -> contrastRatio(colours.ink!!, hex) >= READABLE_CONTRAST &&
                 (colours.accent == null || contrastRatio(colours.accent, hex) >= ACCENT_CONTRAST)
             ColourTarget.INK -> contrastRatio(hex, colours.ground!!) >= READABLE_CONTRAST
             ColourTarget.SURFACE -> contrastRatio(colours.surfaceInk!!, hex) >= READABLE_CONTRAST

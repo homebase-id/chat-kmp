@@ -3016,7 +3016,7 @@
     <string name="profile_card_background_halftone">Raster</string>
     <string name="profile_card_background_sparkles">Glimmer</string>
     <string name="profile_card_background_speckle">Pletter</string>
-    <string name="profile_card_background_none">Intet mønster</string>
+    <string name="profile_card_background_none">Ingen</string>
     <string name="profile_card_background_gradient">Gradient</string>
     <string name="profile_card_background_photo">Dit billede</string>
     <string name="profile_card_gradient_swatch">Gradient fra %1$s til %2$s</string>
@@ -3061,6 +3061,9 @@
     <string name="profile_card_pattern_strength">Styrke</string>
     <string name="profile_card_background_category_pattern">Mønster</string>
     <string name="profile_card_background_category_gradient">Forløb</string>
+    <string name="profile_card_gradient_start">Start</string>
+    <string name="profile_card_gradient_end">Slut</string>
+    <string name="profile_card_gradient_custom_title">Din gradient</string>
     <string name="profile_card_background_category_image">Billede</string>
     <string name="profile_card_option_colours">Farver</string>
     <string name="profile_card_option_accent_swatch">Accent %1$s</string>
