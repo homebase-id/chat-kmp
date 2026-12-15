@@ -4,8 +4,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -47,8 +51,8 @@ internal fun ViewerActionBar(actions: List<ViewerAction>) {
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = ViewerActionBarBottomGap),
         contentAlignment = Alignment.Center,
     ) {
-        Row(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
-            actions.forEach { action -> ViewerActionItem(action, Modifier.weight(1f)) }
+        Row(Modifier.widthIn(max = 480.dp).fillMaxWidth().height(IntrinsicSize.Min)) {
+            actions.forEach { action -> ViewerActionItem(action, Modifier.weight(1f).fillMaxHeight()) }
         }
     }
 }
@@ -63,9 +67,10 @@ private fun ViewerActionItem(action: ViewerAction, modifier: Modifier) {
                 .clip(MaterialTheme.shapes.medium)
                 .clickable(enabled = action.enabled && !busy, role = Role.Button, onClick = action.onClick)
                 .heightIn(min = ViewerActionHeight)
-                .padding(vertical = 2.dp),
+                .padding(vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+            // Icons stay in a row when one label takes two lines.
+            verticalArrangement = Arrangement.Top,
         ) {
             Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                 if (busy) {
@@ -77,7 +82,8 @@ private fun ViewerActionItem(action: ViewerAction, modifier: Modifier) {
             Text(
                 action.busyLabel ?: action.label,
                 style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 4.dp),
             )
