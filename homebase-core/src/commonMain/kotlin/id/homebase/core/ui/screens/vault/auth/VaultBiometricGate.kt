@@ -1,6 +1,5 @@
 package id.homebase.core.ui.screens.vault.auth
 
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,8 +21,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.auth.rememberBiometricUnlock
 import id.homebase.core.ui.screens.auth.rememberStopPrivacyOverlay
 import id.homebase.core.ui.screens.vault.components.VaultLockedContent
@@ -38,9 +34,6 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun VaultBiometricGate(
     vaultPreferences: VaultPreferences,
-    vaultExtendPermissionViewModel: ExtendPermissionViewModel,
-    // False until Vault has a sign-in: nothing to check before it, and its Set up asks for it all.
-    checkPermissions: Boolean,
     onExpired: () -> Unit,
     isPickerActive: Boolean,
     onPickerHandled: () -> Unit,
@@ -65,10 +58,9 @@ fun VaultBiometricGate(
 
     val isPrivacyOverlayVisible = rememberStopPrivacyOverlay(biometricsEnabled && needsComposePrivacyOverlay)
 
-    // Lifecycle observer: track backgrounding and recheck permissions on resume
+    // Lifecycle observer: track backgrounding, to ask again on resume
     val lifecycleOwner = LocalLifecycleOwner.current
     var hasBeenBackgrounded by remember { mutableStateOf(false) }
-    val checkOnResume by rememberUpdatedState(checkPermissions)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -86,7 +78,6 @@ fun VaultBiometricGate(
                     if (isPickerActive) {
                         onPickerHandled()
                     } else {
-                        if (checkOnResume) vaultExtendPermissionViewModel.recheckPermissions()
                         if (hasBeenBackgrounded &&
                             vaultPreferences.biometricsEnabled.value &&
                             !vaultPreferences.isAuthSessionValid()
@@ -102,13 +93,6 @@ fun VaultBiometricGate(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // A sign-in that came after this screen's resume: its first check comes now, not at the next resume.
-    var checkedBefore by remember { mutableStateOf(checkPermissions) }
-    LaunchedEffect(checkPermissions) {
-        if (checkPermissions && !checkedBefore) vaultExtendPermissionViewModel.recheckPermissions()
-        checkedBefore = checkPermissions
-    }
-    if (checkPermissions) ExtendPermissionDialog(viewModel = vaultExtendPermissionViewModel)
 
     val unlockFade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val unlockScale = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()

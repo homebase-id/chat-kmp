@@ -10,12 +10,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
@@ -58,14 +55,9 @@ class AppSetUp internal constructor(
     internal val blockedUrl = mutableStateOf<String?>(null)
     override val failed: StateFlow<Boolean> = failure.failed
 
-    // Each failure, for a screen not behind a gate, which shows them itself: two in a row are two, where [failed] stays true.
-    private val _failures = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val failures: SharedFlow<Unit> = _failures.asSharedFlow()
-
     private val signIn = SignInAgainAction(pages, scope, cancelled = { _onPage.value = false }) { failed ->
         failure.report(failed)
         if (failed) _onPage.value = false
-        if (failed) _failures.tryEmit(Unit)
     }
 
     private val _onPage = MutableStateFlow(false)
@@ -78,13 +70,6 @@ class AppSetUp internal constructor(
     internal fun pageOpened() {
         _onPage.value = true
     }
-
-    /**
-     * The user pressed "Set it up" and it hasn't ended: a granted permission check activates the app only then, since
-     * a check on the app's own registration is granted whenever it's installed.
-     */
-    var requested = false
-        private set
 
     private var pressing: Job? = null
     private var signingInAgain: Job? = null
@@ -123,7 +108,6 @@ class AppSetUp internal constructor(
                 signIn.setUp(app, session) { press(action) }
                 return@launch
             }
-            requested = true
             action()
         }
     }
@@ -147,13 +131,11 @@ class AppSetUp internal constructor(
         signIn.stop()
         failure.report(false)
         blockedUrl.value = null
-        requested = false
     }
 
     /** The setup was dismissed, its permission dialog cancelled, or it's done. */
     override fun withdraw() {
         signIn.cancelSetUp()
-        requested = false
     }
 }
 

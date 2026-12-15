@@ -4,8 +4,6 @@ package id.homebase.core.ui.screens.vault
 
 import kotlinx.coroutines.flow.Flow
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
-import id.homebase.core.config.VAULT_MINI_APP
-import id.homebase.api.youauth.AppSession
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.privatedrive.PrivateDriveState
 import id.homebase.core.privatedrive.VaultPrivateDrive
@@ -17,7 +15,7 @@ import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.chat.conversationlist.AttachmentPendingFile
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.core.clipboard.platformFileFromPath
@@ -25,7 +23,6 @@ import id.homebase.imageeditor.ui.CropResultBus
 import id.homebase.imageeditor.ui.DrawResultBus
 import id.homebase.core.pdf.PDF_CARD_RENDER_WIDTH
 import id.homebase.core.pdf.generatePdfThumbnailFromFile
-import id.homebase.core.config.vaultDefaultSections
 import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.sync.DriveRegistry
 import id.homebase.core.config.webDropLabeledDrive
@@ -87,7 +84,6 @@ private const val EDIT_TEMP_PREFIX = "vault_edit_"
 
 class VaultViewModel(
     private val vaultPreferences: VaultPreferences,
-    private val vaultPermissionViewModel: ExtendPermissionViewModel,
     private val vaultStream: VaultStream,
     private val vaultService: VaultService,
     private val vaultUploaderService: VaultUploaderService,
@@ -103,16 +99,14 @@ class VaultViewModel(
     private val vaultShareFlowState: VaultShareFlowState,
     private val shareContentProcessor: ShareContentProcessor,
     private val privateDriveOptIn: PrivateDriveOptIn,
-    private val vaultSession: AppSession,
+    val setUp: AppSetUp,
+    val gate: MiniAppGate,
 ) : ViewModel() {
-
-    val setUp = AppSetUp(VAULT_MINI_APP, vaultSession, privateDriveOptIn, viewModelScope)
 
     val pendingShare: StateFlow<VaultShareDraft?> = vaultShareFlowState.pending
 
     private val _overlayState = MutableStateFlow<VaultOverlay?>(null)
     private val _syncingState = MutableStateFlow(false)
-    private val _checkingPermissions = MutableStateFlow(false)
     private val _preparingShareKeys = MutableStateFlow<Set<String>>(emptySet())
     private val _webDropActivated = MutableStateFlow(false)
     private val _pendingEditor = MutableStateFlow<VaultPendingEditor?>(null)
@@ -145,10 +139,9 @@ class VaultViewModel(
         },
         combine(_overlayState, _pendingEditor) { o, p -> o to p },
         combine(_syncingState, privateDriveOptIn.state(VaultPrivateDrive)) { s, p -> s to p },
-        _checkingPermissions,
         combine(_preparingShareKeys, _webDropActivated) { p, w -> p to w },
-    ) { (sections, entriesBySection, isLoaded), (overlay, pendingEditor), (syncing, privateDrive), checkingPermissions, (preparing, webDrop) ->
-        buildUiState(sections, entriesBySection, isLoaded, overlay, pendingEditor, syncing, checkingPermissions, preparing, webDrop, privateDrive)
+    ) { (sections, entriesBySection, isLoaded), (overlay, pendingEditor), (syncing, privateDrive), (preparing, webDrop) ->
+        buildUiState(sections, entriesBySection, isLoaded, overlay, pendingEditor, syncing, preparing, webDrop, privateDrive)
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
@@ -167,7 +160,6 @@ class VaultViewModel(
             overlay = _overlayState.value,
             pendingEditor = _pendingEditor.value,
             syncing = _syncingState.value,
-            checkingPermissions = _checkingPermissions.value,
             preparingShareKeys = _preparingShareKeys.value,
             webDropActivated = _webDropActivated.value,
             privateDrive = privateDriveOptIn.currentState(VaultPrivateDrive),
@@ -185,7 +177,6 @@ class VaultViewModel(
         overlay: VaultOverlay?,
         pendingEditor: VaultPendingEditor?,
         syncing: Boolean,
-        checkingPermissions: Boolean,
         preparingShareKeys: Set<String>,
         webDropActivated: Boolean,
         privateDrive: PrivateDriveState,
@@ -205,7 +196,6 @@ class VaultViewModel(
             sections = sectionModels,
             isLoading = !isLoaded,
             isSyncing = syncing,
-            isCheckingPermissions = checkingPermissions,
             fullScreenOverlay = refreshedOverlay ?: overlay,
             preparingShareKeys = preparingShareKeys,
             pendingEditor = pendingEditor,
@@ -217,21 +207,10 @@ class VaultViewModel(
     private val _events = MutableSharedFlow<VaultUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<VaultUiEvent> = _events.asSharedFlow()
 
-    val vaultExtendPermissionViewModel: ExtendPermissionViewModel
-        get() = vaultPermissionViewModel
-
     private val _isActivated = MutableStateFlow<Boolean?>(null)
     val isActivated: StateFlow<Boolean?> = _isActivated.asStateFlow()
 
-    private suspend fun isVaultRegistered(): Boolean {
-        val drives = driveRegistry.bootstrap()
-        val found = drives.any { it.drive.alias == vaultLabeledDrive.drive.alias }
-        Logger.i(tag = TAG) { "isVaultRegistered: $found (registry has ${drives.size} drive(s))" }
-        return found
-    }
-
     init {
-        addCloseable(vaultPermissionViewModel)
         viewModelScope.launch {
             optionalDriveActivation.isActivatedFlow(webDropLabeledDrive).collect { activated ->
                 _webDropActivated.value = activated
@@ -246,7 +225,7 @@ class VaultViewModel(
                 if (!loaded) {
                     _isActivated.value = null
                 } else if (_isActivated.value == null) {
-                    val hasDrive = isVaultRegistered()
+                    val hasDrive = driveRegistry.hasVault()
                     _isActivated.value = hasDrive
                     Logger.i(tag = TAG) { "isLoaded→true: isActivated=$hasDrive" }
                     // Intentionally NO eager mount here. A registered vault is mounted by
@@ -258,25 +237,6 @@ class VaultViewModel(
                     // First-time activation still mounts via handleActivation().
                 }
             }
-        }
-
-        // When user grants permissions via the extend-permission dialog (browser callback),
-        // automatically proceed with vault activation — no need to tap Setup again.
-        viewModelScope.launch {
-            vaultPermissionViewModel.permissionsGranted
-                .filter { it }
-                .collect {
-                    if (setUp.requested && _isActivated.value != true) {
-                        handleActivation()
-                    }
-                }
-        }
-        // Cancelling the permission dialog takes the request back; confirming it also dismisses it, and keeps it.
-        viewModelScope.launch { vaultPermissionViewModel.cancelled.collect { setUp.withdraw() } }
-        // Onboarding and the Set up prompt show a failure themselves; anywhere else a snackbar does.
-        viewModelScope.launch {
-            setUp.failures.filter { _isActivated.value == true && !setUp.needsSetUp.value }
-                .collect { _events.tryEmit(VaultUiEvent.Error(VaultError.SignInAgainFailed)) }
         }
 
         observeDriveSyncStatus()
@@ -297,38 +257,9 @@ class VaultViewModel(
         }
     }
 
-    private suspend fun handleActivation() {
-        setUp.withdraw()
-        _checkingPermissions.update { false }
-        val alreadyRegistered = isVaultRegistered()
-        if (!alreadyRegistered) {
-            Logger.i(tag = TAG) { "activation: first-time setup — mounting drive + creating sections" }
-            optionalDriveActivation.activate(vaultLabeledDrive)
-            createDefaultSections()
-        } else {
-            Logger.i(tag = TAG) { "activation: vault already registered — mounting drive" }
-            optionalDriveActivation.activate(vaultLabeledDrive)
-        }
-        _isActivated.update { true }
-        _events.tryEmit(VaultUiEvent.Activated)
-    }
-
-    private suspend fun createDefaultSections() {
-        vaultStream.loadAll()
-        val existingIds = vaultStream.sections.value.map { it.sectionId }.toSet()
-        Logger.i(tag = TAG) { "createDefaultSections: ${existingIds.size} existing section(s) in local DB" }
-        vaultDefaultSections.forEachIndexed { index, (id, title) ->
-            if (id !in existingIds) {
-                Logger.i(tag = TAG) { "createDefaultSections: creating '$title' ($id)" }
-                vaultService.createSection(id, VaultSectionContent(title, index))
-            } else {
-                Logger.d(tag = TAG) { "createDefaultSections: '$title' ($id) already exists — skipping" }
-            }
-        }
-    }
-
+    // Mounted at sign-in already when registered; the sections come with the first activation only.
     private fun makePrivate() {
-        privateDriveOptIn.makePrivateUrl(VaultPrivateDrive, vaultPermissionViewModel.callbackUrl())
+        privateDriveOptIn.makePrivateUrl(VaultPrivateDrive, gate.permissions.callbackUrl())
             ?.let { _events.tryEmit(VaultUiEvent.OpenOwnerConsole(it)) }
     }
 
@@ -364,17 +295,10 @@ class VaultViewModel(
             VaultUiAction.SignInAgain -> setUp.signInAgain()
             VaultUiAction.MakePrivate -> makePrivate()
 
-            VaultUiAction.SetupClicked -> setUp.press {
-                _checkingPermissions.update { true }
-                if (vaultPermissionViewModel.permissionsGranted.value) {
-                    handleActivation()
-                } else {
-                    vaultPermissionViewModel.recheckPermissions()
-                }
-            }
+            VaultUiAction.SetupClicked -> gate.setUp()
 
             VaultUiAction.DismissOnboardingClicked -> {
-                setUp.withdraw()
+                gate.dismissed()
                 viewModelScope.launch {
                     vaultPreferences.setIconVisible(false)
                     _events.tryEmit(VaultUiEvent.CloseOnboarding)

@@ -10,8 +10,6 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 data class WebDropUiState(
-    /** null while the drive mount state is still resolving. */
-    val driveActivated: Boolean? = null,
     val drops: List<DropRow> = emptyList(),
     val isLoaded: Boolean = false,
     val composeOpen: Boolean = false,

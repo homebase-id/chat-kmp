@@ -1068,6 +1068,7 @@
     <string name="vault_onboarding_body_1">Her kan du sikkert opbevare billeder af dine pas, kørekort, certifikater, kreditkort og andre vigtige dokumenter.</string>
     <string name="vault_onboarding_body_2">Dine dokumenter er zero-knowledge-krypteret på din personlige private Homebase-cloudserver. De er derudover beskyttet af din enheds biometri.</string>
     <string name="vault_onboarding_setup">Sæt det op</string>
+    <string name="vault_check_failed">Kunne ikke tjekke, om Vault er sat op. Tjek din forbindelse og prøv igen.</string>
     <string name="vault_onboarding_dismiss">Gem det væk</string>
     <string name="vault_permission_dialog_title">Udvid tilladelser</string>
     <string name="vault_permission_dialog_text">For at sætte din Vault op skal vi udvide tilladelserne til sikker lagring og cloud-synkronisering.</string>
@@ -1980,6 +1981,7 @@
     <string name="webdrop_onboarding_body_1">Send en privat fil til nogen, der ikke er på Homebase - et pas til et hotel, et dokument til et kontor - som et simpelt link, der åbner i enhver browser.</string>
     <string name="webdrop_onboarding_body_2">Filer krypteres på din enhed, og hvert link selvdestruerer: efter det er åbnet, eller efter en tid, du vælger. Din server ser aldrig nøglen.</string>
     <string name="webdrop_onboarding_setup">Sæt det op</string>
+    <string name="webdrop_check_failed">Kunne ikke tjekke, om WebDrop er sat op. Tjek din forbindelse og prøv igen.</string>
     <string name="webdrop_onboarding_dismiss">Ikke nu</string>
     <string name="webdrop_empty_title">Ingen drops endnu</string>
     <string name="webdrop_empty_body">Opret et drop for at dele filer som et selvdestruerende link.</string>
@@ -2183,6 +2185,7 @@
     <string name="email_onboarding_dismiss">Afvis</string>
     <string name="email_onboarding_dismiss_hint">Afviser du, skjules ikonet — find E-mail igen under Apps.</string>
     <string name="email_onboarding_setup">Sæt det op</string>
+    <string name="email_check_failed">Kunne ikke tjekke, om E-mail er sat op. Tjek din forbindelse og prøv igen.</string>
     <string name="email_onboarding_title">Mail på din egen identitet</string>
     <string name="email_open_owner_console">Åbn ejer konsollen</string>
     <string name="email_permission_cancel">Annullér</string>

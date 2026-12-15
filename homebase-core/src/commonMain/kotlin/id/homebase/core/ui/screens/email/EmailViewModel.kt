@@ -7,8 +7,7 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.mail.MailboxStatusResult
 import id.homebase.api.youauth.AppSession
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.core.config.EMAIL_MINI_APP
+import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.core.config.emailLabeledDrive
 import id.homebase.core.email.EmailPreferences
 import id.homebase.core.email.Thunderbird
@@ -33,7 +32,10 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -47,16 +49,15 @@ import kotlinx.coroutines.launch
  */
 class EmailViewModel(
     private val emailPreferences: EmailPreferences,
-    private val emailPermissionViewModel: ExtendPermissionViewModel,
     private val optionalDriveActivation: OptionalDriveActivation,
     private val mailProvider: MailProvider,
     private val emailStream: EmailStream,
     private val credentialsManager: CredentialsManager,
     private val privateDriveOptIn: PrivateDriveOptIn,
     private val emailSession: AppSession,
+    val setUp: AppSetUp,
+    val gate: MiniAppGate,
 ) : ViewModel() {
-
-    val setUp = AppSetUp(EMAIL_MINI_APP, emailSession, privateDriveOptIn, viewModelScope)
 
     companion object {
         private const val TAG = "EmailViewModel"
@@ -73,50 +74,15 @@ class EmailViewModel(
     private val _events = MutableSharedFlow<EmailUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<EmailUiEvent> = _events.asSharedFlow()
 
-    /** The dialog host; AppNavHost and the screens render this VM's dialog. */
-    val emailExtendPermissionViewModel: ExtendPermissionViewModel
-        get() = emailPermissionViewModel
-
     init {
-        addCloseable(emailPermissionViewModel)
+        // The drive changes what the server reports, so re-ask.
+        viewModelScope.launch { gate.state.map { it.hookRun }.distinctUntilChanged().drop(1).filterNotNull().collect { refreshStatus() } }
         viewModelScope.launch {
             privateDriveOptIn.state(EmailPrivateDrive).collect { privateDrive -> _uiState.update { it.copy(privateDrive = privateDrive) } }
         }
         viewModelScope.launch {
             optionalDriveActivation.isActivatedFlow(emailLabeledDrive).collect { activated ->
                 _uiState.update { it.copy(driveActivated = activated) }
-            }
-        }
-
-        // Onboarding and the Set up prompt show a failure themselves; anywhere else a snackbar does.
-        viewModelScope.launch {
-            setUp.failures.filter { _uiState.value.driveActivated == true && !setUp.needsSetUp.value }
-                .collect { _events.tryEmit(EmailUiEvent.SignInAgainFailed) }
-        }
-        // Cancelling the permission dialog takes the request back; confirming it also dismisses it, and keeps it.
-        viewModelScope.launch { emailPermissionViewModel.cancelled.collect { setUp.withdraw() } }
-
-        // The owner approves the drive in a browser, so the grant lands while we are backgrounded.
-        // After a press of "Set it up" (setUp.requested), mount as soon as the permission check sees it rather than
-        // making the user tap again.
-        //
-        // Gated on the SERVER confirming the drive exists (driveProvisioned), not on the
-        // permission check alone. Mounting is purely local - it does not create anything - so
-        // mounting a drive the identity never created leaves DriveSync retrying `400
-        // InvalidDrive` once a second forever, and writes the drive into the cross-device
-        // registry, which makes it survive a restart and re-mount on every future login.
-        viewModelScope.launch {
-            emailPermissionViewModel.permissionsGranted.filter { it }.collect {
-                // Re-read the status FIRST. The grant is what provisions the drive, so the
-                // cached status here is by definition from before it existed: deciding on it
-                // meant reading driveProvisioned=false, skipping activation, and leaving the
-                // screen stuck with no way to refresh. Observed on a real setup — the status
-                // fetched at login said drive=false, the grant landed 16s later, and nothing
-                // ever asked again.
-                refreshStatusNow()
-                if (setUp.requested && _uiState.value.driveActivated != true && _uiState.value.serverStatus?.driveProvisioned == true) {
-                    activateDrive()
-                }
             }
         }
 
@@ -156,7 +122,7 @@ class EmailViewModel(
         }
     }
 
-    private val setupStepSource = SetupStepSource(viewModelScope, _uiState, emailPermissionViewModel.permissionsGranted)
+    private val setupStepSource = SetupStepSource(viewModelScope, _uiState, gate.permissions.permissionsGranted)
 
     /**
      * Where setup has got to, derived from the four signals rather than remembered. Recomputed
@@ -169,24 +135,10 @@ class EmailViewModel(
 
     fun onAction(action: EmailUiAction) {
         when (action) {
-            EmailUiAction.SetupClicked -> setUp.press {
-                // Straight to mounting only when the drive DEMONSTRABLY exists (a second device,
-                // or a re-entry). Granted-but-not-provisioned means the approval flow has not
-                // actually run for this identity, and mounting then just starts the InvalidDrive
-                // retry loop - so fall through to the permission flow, which grants it; Email's Set up made it.
-                // Already granted, a recheck emits nothing, so the status is asked here.
-                if (emailPermissionViewModel.permissionsGranted.value) refreshStatusNow()
-                if (emailPermissionViewModel.permissionsGranted.value &&
-                    _uiState.value.serverStatus?.driveProvisioned == true
-                ) {
-                    activateDrive()
-                } else {
-                    emailPermissionViewModel.recheckPermissions()
-                }
-            }
+            EmailUiAction.SetupClicked -> gate.setUp()
 
             EmailUiAction.DismissOnboardingClicked -> viewModelScope.launch {
-                setUp.withdraw()
+                gate.dismissed()
                 emailPreferences.setIconVisible(false)
                 _events.tryEmit(EmailUiEvent.CloseOnboarding)
             }
@@ -211,7 +163,7 @@ class EmailViewModel(
             }
 
             EmailUiAction.MakePrivate ->
-                privateDriveOptIn.makePrivateUrl(EmailPrivateDrive, emailPermissionViewModel.callbackUrl())
+                privateDriveOptIn.makePrivateUrl(EmailPrivateDrive, gate.permissions.callbackUrl())
                     ?.let { _events.tryEmit(EmailUiEvent.OpenOwnerConsole(it)) }
 
             EmailUiAction.SignInAgain -> setUp.signInAgain()
@@ -295,12 +247,4 @@ class EmailViewModel(
                 }
             }
         }
-
-    private suspend fun activateDrive() {
-        setUp.withdraw()
-        optionalDriveActivation.activate(emailLabeledDrive)
-        _events.tryEmit(EmailUiEvent.Activated)
-        // The drive changes what the server reports (driveProvisioned), so re-ask.
-        refreshStatus()
-    }
 }

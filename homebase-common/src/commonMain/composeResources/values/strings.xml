@@ -1237,6 +1237,7 @@
     <string name="email_onboarding_body_1">Set up an address that belongs to your Homebase identity, and keep the keys to it on your own drive.</string>
     <string name="email_onboarding_body_2">You read and write mail in the app you already use. This screen is where you set it up and manage your keys.</string>
     <string name="email_onboarding_setup">Set it up</string>
+    <string name="email_check_failed">Couldn't check whether Email is set up. Check your connection and try again.</string>
     <string name="email_onboarding_dismiss">Dismiss</string>
     <string name="email_onboarding_dismiss_hint">Dismissing hides the icon — find Email again under Apps.</string>
     <string name="email_permission_dialog_title">Extend Permissions</string>
@@ -1482,6 +1483,7 @@
     <string name="vault_onboarding_body_1">Here you can safely store images of your passports, driver's license, certificates, credit cards, or any other important documents.</string>
     <string name="vault_onboarding_body_2">Your documents are zero-knowledge encrypted on your personal private Homebase cloud server. They are additionally protected by your device biometrics.</string>
     <string name="vault_onboarding_setup">Set it up</string>
+    <string name="vault_check_failed">Couldn't check whether Vault is set up. Check your connection and try again.</string>
     <string name="vault_onboarding_dismiss">Hide it away</string>
     <string name="vault_permission_dialog_title">Extend Permissions</string>
     <string name="vault_permission_dialog_text">To set up your Vault we need to extend permissions for secure storage and cloud sync.</string>
@@ -2900,6 +2902,7 @@
     <string name="webdrop_onboarding_body_1">Send a private file to someone who is not on Homebase - a passport to a hotel, a document to an office - as a simple link that opens in any browser.</string>
     <string name="webdrop_onboarding_body_2">Files are encrypted on your device, and every link self-destructs: after it is opened, or after a time you choose. Your server never sees the key.</string>
     <string name="webdrop_onboarding_setup">Set it up</string>
+    <string name="webdrop_check_failed">Couldn't check whether WebDrop is set up. Check your connection and try again.</string>
     <string name="webdrop_onboarding_dismiss">Not now</string>
     <string name="webdrop_empty_title">No drops yet</string>
     <string name="webdrop_empty_body">Create a drop to share files as a self-destructing link.</string>
