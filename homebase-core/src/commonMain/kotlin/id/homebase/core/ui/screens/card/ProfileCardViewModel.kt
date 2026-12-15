@@ -231,11 +231,12 @@ class DefaultProfileCardSource(
     override suspend fun writeShareImage(png: ByteArray): String =
         fileOperations.writeBytesToShareOutboundFile(png, ".png")
 
-    override suspend fun storedTiles() = tileStore.read()
+    override suspend fun storedTiles() = tileStore.read(odinId().domainName)
 
-    override suspend fun storeTile(key: String, payloadHash: String, image: ImageBitmap) = tileStore.write(key, payloadHash, image)
+    override suspend fun storeTile(key: String, payloadHash: String, image: ImageBitmap) =
+        tileStore.write(odinId().domainName, key, payloadHash, image)
 
-    override suspend fun retainTiles(keys: Set<String>) = tileStore.retain(keys)
+    override suspend fun retainTiles(keys: Set<String>) = tileStore.retain(odinId().domainName, keys)
 
     override suspend fun savedDesign(): String? = cardPreferences.design.value
 
@@ -350,6 +351,7 @@ class ProfileCardViewModel(
     private val fieldsLock = Mutex()
     private var shownBefore = false
     private val tileHashes = mutableMapOf<String, String>()
+    private val payloadHashes = mutableMapOf<String, Pair<CardPayload, String>>()
     private var storedTilesJob: Job? = null
     private val _introTiles = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     val introTiles: StateFlow<Map<String, ImageBitmap>> = _introTiles.asStateFlow()
@@ -451,12 +453,13 @@ class ProfileCardViewModel(
         val host = _host.value ?: return
         // A tile captured before the posts land would be stored without them.
         storedTilesJob?.join()
-        postsJob?.join()
+        withTimeoutOrNull(INTRO_READY_TIMEOUT) { postsJob?.join() }
         val stale = _uiState.value.cards.mapNotNull { card ->
             val key = audienceKey(card.audience)
             val design = if (card.audience == CardAudience.Public) _uiState.value.savedDesign else card.design
             val payload = payloadFor(design, card.audience) ?: return
-            val hash = payload.tileHash()
+            val hash = payloadHashes[key]?.takeIf { it.first == payload }?.second
+                ?: payload.tileHash().also { payloadHashes[key] = payload to it }
             if (tileHashes[key] == hash && key in _introTiles.value) null else StaleTile(card, key, payload, hash)
         }
         if (stale.isEmpty()) return

@@ -38,22 +38,24 @@ class CardTileStore(
         .build()
     private val mutex = Mutex()
 
-    suspend fun read(): Map<String, StoredTile> = guarded(emptyMap()) {
-        readIndex().mapNotNull { (key, hash) ->
-            val png = disk.openSnapshot(key)?.use { fileSystem.read(it.data) { readByteArray() } } ?: return@mapNotNull null
+    // Keyed by owner, so a tile written after a logout never shows for the next identity.
+    suspend fun read(owner: String): Map<String, StoredTile> = guarded(emptyMap()) {
+        readIndex().mapNotNull { (entry, hash) ->
+            val key = entry.removePrefix("$owner/").takeIf { it != entry } ?: return@mapNotNull null
+            val png = disk.openSnapshot(entry)?.use { fileSystem.read(it.data) { readByteArray() } } ?: return@mapNotNull null
             png.toImageBitmap()?.let { key to StoredTile(hash, it) }
         }.toMap()
     }
 
-    suspend fun write(key: String, payloadHash: String, image: ImageBitmap) = guarded(Unit) {
+    suspend fun write(owner: String, key: String, payloadHash: String, image: ImageBitmap) = guarded(Unit) {
         val pixels = IntArray(image.width * image.height).also { image.readPixels(it) }
-        put(key, ImageUtils.encodeArgbToPng(ArgbImage(pixels, image.width, image.height)))
-        saveIndex(readIndex() + (key to payloadHash))
+        put("$owner/$key", ImageUtils.encodeArgbToPng(ArgbImage(pixels, image.width, image.height)))
+        saveIndex(readIndex() + ("$owner/$key" to payloadHash))
     }
 
-    suspend fun retain(keys: Set<String>) = guarded(Unit) {
+    suspend fun retain(owner: String, keys: Set<String>) = guarded(Unit) {
         val index = readIndex()
-        val gone = index.keys - keys
+        val gone = index.keys - keys.mapTo(mutableSetOf()) { "$owner/$it" }
         if (gone.isEmpty()) return@guarded
         gone.forEach { disk.remove(it) }
         saveIndex(index - gone)
