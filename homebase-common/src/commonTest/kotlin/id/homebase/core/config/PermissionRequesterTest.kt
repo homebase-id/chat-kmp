@@ -7,6 +7,7 @@ import kotlin.test.assertEquals
 class PermissionRequesterTest {
 
     private val everyRequest = chatPermissionRequests() + listOf(
+        getCirclePermissionExtensionConfig(),
         getVaultPermissionExtensionConfig(),
         getEmailPermissionExtensionConfig(),
         getFilesyncPermissionExtensionConfig(),
@@ -31,11 +32,10 @@ class PermissionRequesterTest {
         assertEquals(listOf(DrivePermission.Read), drive.permissions)
     }
 
-    // The mini apps' drives go with their own sign-ins; Chat still asks for Contacts', which its token uses until Contacts' do.
     @Test
-    fun chatAsksForNoMiniAppsDriveButContacts() {
+    fun chatAsksForNoMiniAppsDrive() {
         val miniAppDrives = MINI_APPS.flatMap { it.app.drives }.map { it.alias }.toSet()
-        assertEquals(CONTACTS_APP.drives.map { it.alias }.toSet(), drivesChatAsksFor().filter { it in miniAppDrives }.toSet(), "Chat's sign-in asks for these mini apps' drives")
+        assertEquals(emptySet(), drivesChatAsksFor().filter { it in miniAppDrives }.toSet(), "Chat's sign-in asks for these mini apps' drives")
     }
 
     @Test
