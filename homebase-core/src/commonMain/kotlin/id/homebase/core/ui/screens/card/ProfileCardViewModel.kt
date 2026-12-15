@@ -108,6 +108,8 @@ data class ProfileCardUiState(
     val pendingNameless: ContentWrite? = null,
     val ownPhotoImages: Map<String, HomebaseImageData> = emptyMap(),
     val isUploadingOwnPhoto: Boolean = false,
+    // The last pick was Shuffle, so the strip marks Shuffle rather than the layout it rolled; any other pick clears it.
+    val shuffled: Boolean = false,
 ) {
     val ownPhotoImage: HomebaseImageData? get() = overrides.ownPhoto?.let { ownPhotoImages[it.fileId] }
 
@@ -385,7 +387,7 @@ class ProfileCardViewModel(
 
     fun onDesignSelected(design: String) {
         val state = _uiState.value
-        if (design == state.design) return
+        if (design == state.design) return _uiState.update { it.copy(shuffled = false) }
         switchDesign(design, if (state.overrides.isEmpty() && state.previewOverrides == null) null else state.overrides.switchedTo(design))
     }
 
@@ -396,14 +398,16 @@ class ProfileCardViewModel(
         switchDesign(theme.design, state.overrides.withTheme(theme))
     }
 
-    // Colours only, on the current design: a theme or another layout is the Design tab's.
-    fun onShuffle() = editOverrides { overrides ->
-        val design = _uiState.value.design
-        cardStylesFor(design).filterNot { it.matches(overrides) }.randomOrNull()?.let { overrides.withStyle(it, design) } ?: overrides
+    fun onShuffle() {
+        val state = _uiState.value
+        if (state.isSavingDesign) return
+        val (design, overrides) = state.overrides.shuffled(state.design)
+        if (design == state.design) editOverrides { overrides } else switchDesign(design, overrides)
+        _uiState.update { it.copy(shuffled = true) }
     }
 
     private fun switchDesign(design: String, overrides: CardOverrides?) {
-        _uiState.update { it.copy(previewDesign = design, previewOverrides = overrides) }
+        _uiState.update { it.copy(previewDesign = design, previewOverrides = overrides, shuffled = false) }
         designSwitchJob?.cancel()
         designSwitchJob = viewModelScope.launch {
             coverOutgoingDesign()
@@ -538,6 +542,7 @@ class ProfileCardViewModel(
     private fun editOverrides(edit: (CardOverrides) -> CardOverrides) {
         val state = _uiState.value
         if (state.isSavingDesign) return
+        _uiState.update { it.copy(shuffled = false) }
         val spec = CardDesignSpecs.of(state.design) ?: return
         val edited = edit(state.overrides).prunedFor(state.design)
         if (edited == state.overrides || spec.options.isEmpty()) return
@@ -638,7 +643,7 @@ class ProfileCardViewModel(
         designSwitchJob?.cancel()
         _cover.value = null
         dropUnsavedOwnPhoto(state.previewOverrides?.ownPhoto, state.savedOverrides)
-        _uiState.update { it.copy(selectedAudience = audience, previewDesign = null, previewOverrides = null) }
+        _uiState.update { it.copy(selectedAudience = audience, previewDesign = null, previewOverrides = null, shuffled = false) }
         designSwitchJob = viewModelScope.launch {
             if (!_uiState.value.isExporting) coverOutgoingDesign()
             // One webview shows every card, so the next one would open at the previous one's scroll.
@@ -929,7 +934,7 @@ class ProfileCardViewModel(
         editGeneration++
         if (_uiState.value.previewDesign == null && _uiState.value.previewOverrides == null) return
         _uiState.value.let { dropUnsavedOwnPhoto(it.previewOverrides?.ownPhoto, it.savedOverrides) }
-        _uiState.update { it.copy(previewDesign = null, previewOverrides = null) }
+        _uiState.update { it.copy(previewDesign = null, previewOverrides = null, shuffled = false) }
         render()
     }
 

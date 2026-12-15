@@ -245,7 +245,7 @@ private fun HexField(value: String, enabled: Boolean, onHex: (String) -> Unit) {
             if (digits.length == HEX_DIGITS) onHex("#$digits")
         },
         label = { Text(stringResource(MR.string.profile_card_colours_hex)) },
-        prefix = { Text("#") },
+        prefix = { Text(HEX_PREFIX) },
         leadingIcon = {
             val description = stringResource(MR.string.profile_card_colours_swatch, value)
             Box(Modifier.semantics { contentDescription = description }) {
@@ -293,3 +293,5 @@ private fun ContrastWarning(text: String, under: String, message: StringResource
         }
     }
 }
+
+private const val HEX_PREFIX = "#"

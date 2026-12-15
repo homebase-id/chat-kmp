@@ -109,11 +109,11 @@ class CardColourSchemeTest {
     }
 
     @Test
-    fun switchingDesignDropsAnAccentTheNewPresetDoesNotOffer() {
-        val blush = CardDesignSpecs.of(CardDesign.BOARD)!!.schemes.first()
+    fun switchingDesignKeepsAColourSetWhereItReadsAndDropsItWithItsAccentWhereItDoesNot() {
+        val blush = CardDesignSpecs.of(CardDesign.BOARD)!!.schemes.first { it.id == "blush" }
         val board = CardOverrides().with(CardOption.COLOURS, blush.ground).with(CardOption.ACCENT, "#9BE3B8")
-        val links = board.switchedTo(CardDesign.LINKS)
-        assertNull(links.palette)
+        assertEquals(blush.ground, board.switchedTo(CardDesign.LINKS).valueOf(CardOption.COLOURS))
+        assertNull(board.switchedTo(CardDesign.POSTER).palette)
         val legacy = CardOverrides(palette = CardPalette(accent = "#123456"))
         assertEquals("#123456", legacy.prunedFor(CardDesign.LINKS).palette?.accent)
     }
@@ -128,10 +128,10 @@ class CardColourSchemeTest {
     }
 
     @Test
-    fun aDesignKeepsOnlyItsOwnSchemes() {
-        val forest = CardDesignSpecs.of(CardDesign.BOARD)!!.schemes.first()
-        val board = CardOverrides().with(CardOption.COLOURS, forest.ground).with(CardOption.ACCENT, "#F2B84B")
-        assertEquals(CardPalette(accent = "#F2B84B"), board.prunedFor(CardDesign.DOSSIER).palette)
+    fun anotherDesignsSchemeStaysOnlyWhereItReads() {
+        val blush = CardDesignSpecs.of(CardDesign.BOARD)!!.schemes.first { it.id == "blush" }
+        val board = CardOverrides().with(CardOption.COLOURS, blush.ground).with(CardOption.ACCENT, "#F2B84B")
+        assertEquals(board, board.prunedFor(CardDesign.DOSSIER))
         assertNull(board.prunedFor(CardDesign.POSTER).palette)
         assertEquals(board, board.prunedFor(CardDesign.BOARD))
 

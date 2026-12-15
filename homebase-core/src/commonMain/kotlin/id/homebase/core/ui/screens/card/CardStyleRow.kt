@@ -3,6 +3,9 @@ package id.homebase.core.ui.screens.card
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -18,7 +21,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import id.homebase.resources.MR
 import id.homebase.resources.profile_card_colours_custom_edit
 import id.homebase.resources.profile_card_style_custom
-import id.homebase.resources.profile_card_theme_shuffle
 import id.homebase.resources.profile_card_style_espresso
 import id.homebase.resources.profile_card_style_linen
 import id.homebase.resources.profile_card_style_onyx
@@ -63,7 +64,7 @@ private val STYLE_BADGE_INSET = 4.dp
 private val STYLE_BADGE_PADDING = 3.dp
 private val STYLE_BADGE_ICON = 14.dp
 
-/** Shuffle, the owner's own colours, then every colour set that reads on [design]; colours only, never the layout. */
+/** The owner's own colours, then every colour set that reads on [design]; colours only, never the layout. */
 @Composable
 internal fun CardStyleRow(
     styles: List<ResolvedCardStyle>,
@@ -71,7 +72,6 @@ internal fun CardStyleRow(
     design: String,
     enabled: Boolean,
     onStyle: (ResolvedCardStyle) -> Unit,
-    onShuffle: () -> Unit,
     custom: ResolvedCardStyle?,
     onCustom: () -> Unit,
 ) {
@@ -79,23 +79,17 @@ internal fun CardStyleRow(
     val customTile = custom ?: customTile(overrides, design)
     val ownColours = overrides.palette?.customColours() != null
     val selectedId = if (ownColours) null else matched?.id
-    val shuffle = stringResource(MR.string.profile_card_theme_shuffle)
     val customLabel = stringResource(styleLabel(customTile, design))
     val labels = styles.map { stringResource(styleLabel(it, design)) }
     val labelStyle = MaterialTheme.typography.labelMedium
-    val widths = tileWidths(listOf(shuffle, customLabel) + labels, labelStyle)
+    val widths = tileWidths(listOf(customLabel) + labels, labelStyle)
     ScrollableChoiceRow(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = STYLE_ROW_INSET,
         horizontalArrangement = Arrangement.spacedBy(STYLE_SPACING, Alignment.CenterHorizontally),
     ) {
         val colors = MaterialTheme.colorScheme
-        StyleTile(shuffle, labelStyle, selected = false, enabled, widths[0], onShuffle, Role.Button) { modifier ->
-            Box(modifier.background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer)
-            }
-        }
-        StyleTile(customLabel, labelStyle, selected = ownColours, enabled, widths[1], onCustom, Role.Button) { modifier ->
+        StyleTile(customLabel, labelStyle, selected = ownColours, enabled, widths[0], onCustom, Role.Button) { modifier ->
             Column(modifier.background(colors.secondaryContainer), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                 Icon(Icons.Outlined.Palette, contentDescription = null, tint = colors.onSecondaryContainer)
                 if (ownColours) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -111,7 +105,7 @@ internal fun CardStyleRow(
                 labelStyle = labelStyle,
                 selected = style.id == selectedId,
                 enabled = enabled,
-                width = widths[2 + i],
+                width = widths[1 + i],
                 onClick = { onStyle(style) },
             ) { StyleThumbnail(style, design, it) }
         }
@@ -158,12 +152,13 @@ private fun StyleTile(
     val corner by animateDpAsState(if (selected) STYLE_CORNER_SELECTED else STYLE_CORNER, spatial)
     val ring by animateColorAsState(if (selected) colors.primary else Color.Transparent, MaterialTheme.motionScheme.fastEffectsSpec())
     val shape = RoundedCornerShape(corner)
+    val interactions = remember { MutableInteractionSource() }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(width)
             .revealWhenSelected(selected)
-            .selectable(selected = selected, enabled = enabled, role = role, onClick = onClick)
+            .selectable(selected, interactions, null, enabled, role, onClick)
             .handCursor(enabled),
     ) {
         Box(
@@ -171,7 +166,8 @@ private fun StyleTile(
                 .border(STYLE_RING, ring, RoundedCornerShape(corner + STYLE_RING_GAP))
                 .padding(STYLE_RING_GAP),
         ) {
-            thumbnail(Modifier.size(STYLE_THUMB_WIDTH, STYLE_THUMB_HEIGHT).clip(shape).border(1.dp, colors.outlineVariant, shape))
+            // The press and hover layer stays on the tile's shape, not the tile and its name.
+            thumbnail(Modifier.size(STYLE_THUMB_WIDTH, STYLE_THUMB_HEIGHT).clip(shape).indication(interactions, LocalIndication.current).border(1.dp, colors.outlineVariant, shape))
         }
         Text(
             text = label,

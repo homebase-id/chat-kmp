@@ -21,6 +21,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasScrollToKeyAction
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.state.ToggleableState
@@ -98,8 +102,9 @@ class ProfileCardOptionDefaultsTest {
     private fun ComposeUiTest.tabNames(): List<String> =
         onAllNodes(isTab).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.ContentDescription)!!.joinToString() }.filter { it != DESIGN_TAB }
 
+    // An action, not a tap: on a narrow window the toolbar scrolls and a later tool sits off screen.
     private fun ComposeUiTest.pickTab(name: String) {
-        onNodeWithContentDescription(name).performClick()
+        onNodeWithContentDescription(name).performSemanticsAction(SemanticsActions.OnClick)
         waitForIdle()
     }
 
@@ -203,19 +208,33 @@ class ProfileCardOptionDefaultsTest {
     }
 
     @Test
-    fun paletteTabShufflesAndAppliesAThemeAndMarksOnlyTheOneInUse() {
+    fun designTabShufflesAndAppliesAThemeAndMarksOnlyTheOneInUse() {
         val picked = mutableListOf<String>()
         var shuffles = 0
         val orchard = CARD_THEMES.first { it.id == "orchard" }
         val themed = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides.EMPTY.withTheme(orchard))
         panel(CardDesign.LINKS, uiState = themed, onTheme = { picked += it.id }, onShuffle = { shuffles++ }) {
-            pickTab("Ready-made styles")
+            pickTab(DESIGN_TAB)
             onNodeWithText("Orchard").assertIsSelected()
             assertEquals(listOf("Orchard"), onAllNodes(isSelectedPreset).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.Text)!!.joinToString("") { t -> t.text } })
-            onNodeWithText("Shuffle").performClick()
-            onNodeWithText("Clay").performClick()
+            val strip = onNode(hasScrollToKeyAction())
+            strip.performScrollToKey("shuffle")
+            onNodeWithText("Shuffle").performSemanticsAction(SemanticsActions.OnClick)
+            strip.performScrollToKey("clay")
+            onNodeWithText("Clay").performSemanticsAction(SemanticsActions.OnClick)
             assertEquals(1, shuffles)
             assertEquals(listOf("clay"), picked)
+        }
+    }
+
+    @Test
+    fun afterAShuffleOnlyShuffleIsMarked() {
+        val orchard = CARD_THEMES.first { it.id == "orchard" }
+        val rolled = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides.EMPTY.withTheme(orchard), shuffled = true)
+        panel(CardDesign.LINKS, uiState = rolled) {
+            pickTab(DESIGN_TAB)
+            onNodeWithText("Shuffle").assertIsSelected()
+            assertTrue(onAllNodes(isSelectedPreset).fetchSemanticsNodes().isEmpty())
         }
     }
 
@@ -308,8 +327,8 @@ class ProfileCardOptionDefaultsTest {
         val glass = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides(buttons = CardButtons(fill = "glass")))
         panel(CardDesign.LINKS, onOption = { o, v -> calls += o to v }, uiState = glass) {
             pickTab("Content style")
-            onNodeWithContentDescription("Solid").performClick()
-            onNodeWithContentDescription("Outline").performClick()
+            onNodeWithText("Solid").performClick()
+            onNodeWithText("Outline").performClick()
             assertEquals(listOf(CardOption.BUTTON_FILL to null, CardOption.BUTTON_FILL to "outline"), calls)
         }
     }

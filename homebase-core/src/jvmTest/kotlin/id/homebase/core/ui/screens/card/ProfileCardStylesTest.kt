@@ -26,23 +26,23 @@ class ProfileCardStylesTest {
     }
 
     @Test
-    fun aCardSavedWithTheOldCloudPaletteStillOpensAsFrostOrCustom() {
+    fun aCardSavedWithTheOldCloudPaletteStillOpensAsFrostWhateverItsAccent() {
         val styles = cardStylesFor(CardDesign.LINKS)
         val cloud = CardOverrides(palette = CardPalette(ground = "#F1F3F6", ink = "#1B1F24", muted = "#5C6673", surface = "#FFFFFF", surfaceInk = "#1B1F24"))
         assertEquals(DEFAULT_STYLE_ID, styles.single { it.matches(cloud) }.id)
         assertNull(customStyle(styles, cloud, CardDesign.LINKS))
 
         val withAccent = cloud.with(CardOption.ACCENT, "#2E6FB5")
-        assertTrue(styles.none { it.matches(withAccent) })
-        assertEquals(CUSTOM_STYLE_ID, customStyle(styles, withAccent, CardDesign.LINKS)?.id)
+        assertEquals(DEFAULT_STYLE_ID, styles.single { it.matches(withAccent) }.id)
+        assertNull(customStyle(styles, withAccent, CardDesign.LINKS))
     }
 
     @Test
-    fun defaultComesFirstThenOneStylePerSchemeInOrder() {
+    fun defaultComesFirstThenTheDesignsOwnSchemesInOrder() {
         for (design in CardDesign.all) {
             val schemes = CardDesignSpecs.of(design)!!.schemes.map { it.id }
             val styles = cardStylesFor(design)
-            assertEquals(listOf(DEFAULT_STYLE_ID) + schemes, styles.map { it.id }, design)
+            assertEquals(listOf(DEFAULT_STYLE_ID) + schemes, styles.map { it.id }.take(1 + schemes.size), design)
             assertEquals(listOf(true) + List(styles.size - 1) { false }, styles.map { it.isDefault }, design)
         }
     }
@@ -65,13 +65,13 @@ class ProfileCardStylesTest {
     }
 
     @Test
-    fun everyDesignOffersAtLeastFiveColourOnlyStylesBuiltFromItsOwnValues() {
+    fun everyDesignOffersAtLeastFiveColourOnlyStylesBuiltFromAColourSet() {
         for (design in CardDesign.all) {
             val spec = CardDesignSpecs.of(design)!!
             val styles = cardStylesFor(design)
             assertTrue(styles.size >= 5, "$design offers ${styles.size}")
             for (style in styles.filterNot { it.isDefault }) {
-                val scheme = spec.schemes.single { it.id == style.id }
+                val scheme = (spec.schemes + CardDesign.all.flatMap { CardDesignSpecs.of(it)!!.schemes }).first { it.id == style.id }
                 assertEquals(scheme.ground, style.ground)
                 assertEquals(scheme.ink, style.ink)
                 val accent = if (CardOption.ACCENT !in spec.options) null else scheme.accents.first()
@@ -83,8 +83,7 @@ class ProfileCardStylesTest {
 
     @Test
     fun posterOnlyGetsItsDarkGrounds() {
-        val poster = CardDesignSpecs.of(CardDesign.POSTER)!!.schemes.map { it.ground } + argbToHex(CardDesign.baseArgb(CardDesign.POSTER))
-        assertTrue(cardStylesFor(CardDesign.POSTER).all { it.ground in poster })
+        assertTrue(cardStylesFor(CardDesign.POSTER).filterNot { it.isDefault }.all { posterTakes(it.ground) })
         assertTrue(cardStylesFor(CardDesign.POSTER).all { it.accent == null })
     }
 
@@ -188,18 +187,14 @@ class ProfileCardStylesTest {
     }
 
     @Test
-    fun anAccentPickedAfterDefaultLeavesCustomSelected() {
+    fun anAccentPickedAfterDefaultLeavesDefaultSelected() {
         for (design in CardDesign.all.filter { CardOption.ACCENT in CardDesignSpecs.of(it)!!.options }) {
             val styles = cardStylesFor(design)
             val accent = CardDesignSpecs.accentsFor(design, null).first()
             val edited = CardOverrides().withStyle(default(design), design).with(CardOption.ACCENT, accent).prunedFor(design)
-            assertTrue(styles.none { it.matches(edited) }, design)
-            val custom = customStyle(styles, edited, design)!!
-            assertEquals(CUSTOM_STYLE_ID, custom.id, design)
-            assertEquals(default(design).ground, custom.ground, design)
-            assertEquals(default(design).ink, custom.ink, design)
-            assertEquals(accent, custom.accent, design)
-            assertTrue(default(design).matches(edited.with(CardOption.ACCENT, null)), design)
+            assertEquals(accent, edited.valueOf(CardOption.ACCENT), design)
+            assertEquals(listOf(DEFAULT_STYLE_ID), styles.filter { it.matches(edited) }.map { it.id }, design)
+            assertNull(customStyle(styles, edited, design), design)
         }
     }
 
@@ -216,13 +211,13 @@ class ProfileCardStylesTest {
     }
 
     @Test
-    fun onlyColoursOrAnAccentDeselectDefault() {
+    fun onlyColoursDeselectDefault() {
         val design = CardDesign.BOARD
         val style = default(design)
         val presetOrder = CardDesignSpecs.of(design)!!.presetOrder
         val second = CardDesignSpecs.of(design)!!.schemes[1]
         assertFalse(style.matches(CardOverrides().with(CardOption.COLOURS, second.ground, design = design).prunedFor(design)))
-        assertFalse(style.matches(CardOverrides().with(CardOption.ACCENT, second.accents.first()).prunedFor(design)))
+        assertTrue(style.matches(CardOverrides().with(CardOption.ACCENT, second.accents.first()).prunedFor(design)))
         for ((option, value) in listOf(
             CardOption.DISPLAY_FONT to "caveat",
             CardOption.TEXT_FONT to "caveat",
@@ -238,11 +233,11 @@ class ProfileCardStylesTest {
     }
 
     @Test
-    fun changingTheColoursOrAccentDeselectsAColourStyle() {
+    fun changingTheColoursDeselectsAColourStyleButTheAccentDoesNot() {
         val style = cardStylesFor(CardDesign.BOARD)[1]
         val applied = CardOverrides().withStyle(style, CardDesign.BOARD)
         assertTrue(style.matches(applied.with(CardOption.ACCENT, null)))
-        assertFalse(style.matches(applied.with(CardOption.ACCENT, CardDesignSpecs.of(CardDesign.BOARD)!!.schemes[1].accents.last())))
+        assertTrue(style.matches(applied.with(CardOption.ACCENT, CardDesignSpecs.of(CardDesign.BOARD)!!.schemes[1].accents.last())))
         assertFalse(style.matches(applied.with(CardOption.COLOURS, null, design = CardDesign.BOARD)))
         assertTrue(style.matches(applied.with(CardOption.DISPLAY_FONT, "caveat")))
     }
@@ -251,7 +246,7 @@ class ProfileCardStylesTest {
     fun aCustomTileCarriesTheCardsLayout() {
         val styles = cardStylesFor(CardDesign.BOARD)
         val edited = CardOverrides().withStyle(styles[1], CardDesign.BOARD).with(CardOption.ACCENT, "#123456").with(CardOption.PORTRAIT_SHAPE, "ellipse")
-        val custom = customStyle(styles, edited, CardDesign.BOARD)!!
+        val custom = customTile(edited, CardDesign.BOARD)
         assertEquals("ellipse", custom.portrait)
         assertEquals("#123456", custom.accent)
         assertEquals(styles[1].ground, custom.ground)
@@ -259,10 +254,12 @@ class ProfileCardStylesTest {
     }
 
     @Test
-    fun aCardOnAnAccentOutsideItsSchemeShowsAsCustom() {
+    fun aCardOnAnAccentOutsideItsSchemeStillShowsItsColourSet() {
         val sage = CardDesignSpecs.of(CardDesign.COLLAGE)!!.schemes.first()
         val saved = CardOverrides(palette = sage.applyTo(CardPalette(accent = "#123456")))
-        assertEquals(sage.ground, customStyle(cardStylesFor(CardDesign.COLLAGE), saved, CardDesign.COLLAGE)?.ground)
+        val styles = cardStylesFor(CardDesign.COLLAGE)
+        assertEquals(listOf(sage.id), styles.filter { it.matches(saved) }.map { it.id })
+        assertNull(customStyle(styles, saved, CardDesign.COLLAGE))
     }
 
     @Test
