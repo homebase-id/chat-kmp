@@ -26,6 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
@@ -84,6 +85,11 @@ class MiniAppGateTest {
         override val needsSetUp = MutableStateFlow(true)
         override val token = MutableStateFlow<String?>(null)
         var setUps = 0
+        val opened = AtomicInt(0)
+        val withdrawnOn = java.util.concurrent.CopyOnWriteArrayList<String>()
+        override fun opened() {
+            opened.incrementAndFetch()
+        }
         override fun press(action: suspend () -> Unit) {
             if (needsSetUp.value) {
                 setUps++
@@ -91,7 +97,9 @@ class MiniAppGateTest {
             }
             runBlocking { action() }
         }
-        override fun withdraw() = Unit
+        override fun withdraw() {
+            withdrawnOn += Thread.currentThread().name
+        }
     }
 
     private fun signIn(signed: Boolean, token: String = "a") {
@@ -105,8 +113,11 @@ class MiniAppGateTest {
     private val mounts = AtomicInt(0)
     private val notInstalled = AtomicInt(0)
 
+    // One thread, as Main is: a gate driving the permission check from another shows in [onMain].
+    private val main = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, MAIN) }.asCoroutineDispatcher()
+
     @BeforeTest
-    fun setUp() = Dispatchers.setMain(Dispatchers.Default)
+    fun setUp() = Dispatchers.setMain(main)
 
     @AfterTest
     fun tearDown() {
@@ -116,6 +127,7 @@ class MiniAppGateTest {
             checkers.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() }
         }
         Dispatchers.resetMain()
+        main.close()
     }
 
     private suspend fun gate(ownDrive: TargetDrive? = null, opened: Boolean = true, onInstalled: suspend () -> Unit = { mounts.incrementAndFetch() }): MiniAppGate {
@@ -498,6 +510,78 @@ class MiniAppGateTest {
         return gate
     }
 
+    @Test
+    fun theGateRunsOnMain() = runBlocking<Unit> {
+        signIn(true)
+        val hookOn = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val gate = gate { hookOn += Thread.currentThread().name }
+
+        gate.reaches { it.granted }
+        waitFor("the hook ran") { hookOn.isNotEmpty() }
+
+        assertEquals(setOf(MAIN), hookOn.map { it.substringBefore(" @") }.toSet())
+        assertEquals(setOf(MAIN), signIn.withdrawnOn.map { it.substringBefore(" @") }.toSet())
+    }
+
+    @Test
+    fun theHookRunIsTheSignInsOwn() = runBlocking<Unit> {
+        signIn(true)
+        val gate = gate()
+        gate.reaches { it.hookRun?.token == "a" }
+
+        signIn(false)
+        gate.reaches { it.step == MiniAppStep.SetUp && it.hookRun == null }
+
+        signIn(true, token = "b")
+        gate.reaches { it.hookRun?.token == "b" }
+    }
+
+    @Test
+    fun aFailedHookGoesWithItsSignInAndTryAgainWaitsForTheDrive() = runBlocking<Unit> {
+        signIn(true)
+        var fails = true
+        val gate = gate(ownDrive) {
+            if (fails) error("mount failed")
+            mounts.incrementAndFetch()
+        }
+        gate.reaches { it.checkFailed }
+        fails = false
+        answer = Answer.Missing
+
+        signIn(true, token = "b")
+        gate.reaches { it.step == MiniAppStep.Installed && !it.checkFailed }
+        gate.retry()
+        delay(300)
+
+        assertEquals(0, mounts.load(), "Try again mounted a drive the new sign-in's grant can't read")
+    }
+
+    @Test
+    fun aResumeWithoutAnAnswerDoesNotAsk() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val gate = gate()
+        gate.reaches { it.step == MiniAppStep.Installed }
+        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+        // Off to the owner console, back without answering.
+        gate.permissions.dismissDialog()
+        val before = checks
+
+        gate.resumed()
+        withTimeout(10.seconds) { while (checks == before) delay(20) }
+        delay(300)
+
+        assertFalse(asks(gate))
+    }
+
+    @Test
+    fun eachScreenOpeningReadsAnUnreadSignInAgain() = runBlocking<Unit> {
+        val gate = gate()
+        gate.start()
+
+        assertEquals(2, signIn.opened.load())
+    }
+
     private fun asks(gate: MiniAppGate) = gate.permissions.uiState.value is ExtendPermissionUiState.ShowDialog
 
     @Test
@@ -528,5 +612,9 @@ class MiniAppGateTest {
 
         gate.reaches { it.step == MiniAppStep.SetUp }
         assertFalse(gate.permissions.uiState.value is ExtendPermissionUiState.ShowDialog, "the old sign-in's dialog over the set-up")
+    }
+
+    private companion object {
+        const val MAIN = "test-main"
     }
 }

@@ -5,6 +5,7 @@ import id.homebase.chat.miniapp.MiniAppSignIn
 import id.homebase.core.config.MiniApp
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 
 /**
  * A mini-app's own screen asking for its Set up: whether it's needed, the sign-in it opens, whether that failed, and
@@ -28,8 +30,11 @@ class AppSetUp(
     private val app: MiniApp,
     private val session: AppSession,
     optIn: PrivateDriveOptIn,
-    private val scope: CoroutineScope,
+    appScope: CoroutineScope,
 ) : MiniAppSignIn {
+    // Its gate's permission check keeps its state on Main.
+    private val scope = appScope + Dispatchers.Main.immediate
+
     /** False also while a locked start hasn't read the stored sign-in yet, when the session doesn't need a Set up. */
     val signedIn: StateFlow<Boolean> = session.signIn.map { it != null }.stateIn(scope, SharingStarted.Eagerly, session.signIn.value != null)
 
@@ -65,11 +70,21 @@ class AppSetUp(
         private set
 
     private var pressing: Job? = null
+    private var reading: Job? = null
 
     init {
-        // Nothing else reads it again until a press: without this a screen waiting for it would wait for good.
-        scope.launch { if (!session.needsSetUp.value && !session.ready()) unread.value = true }
+        // Nothing else reads it again until a press or a screen opening: without this a screen waiting for it would wait for good.
+        read()
         scope.launch { signedIn.filter { it }.collect { unread.value = false } }
+    }
+
+    private fun read() {
+        reading = scope.launch { if (!session.needsSetUp.value && !session.ready()) unread.value = true }
+    }
+
+    /** A keychain locked once may be open now. */
+    override fun opened() {
+        if (unread.value && reading?.isActive != true) read()
     }
 
     /** The app's sign-in again: its Set up while it needs one, unless the stored one reads now. */

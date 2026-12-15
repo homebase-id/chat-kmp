@@ -7,6 +7,7 @@ import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.util.compareStringUuId
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
@@ -34,9 +36,14 @@ interface MiniAppSignIn {
 
     fun press(action: suspend () -> Unit)
     fun withdraw()
+
+    /** A screen of the app opened: a stored sign-in that couldn't be read is read again. */
+    fun opened() {}
 }
 
 enum class MiniAppStep { Checking, SetUp, Installed }
+
+data class MiniAppHookRun(val token: String, val count: Int)
 
 /**
  * [installed]: null until the app's own check has answered on its own sign-in; false while it has no sign-in to check
@@ -47,8 +54,8 @@ data class MiniAppGateState(
     val granted: Boolean = false,
     val checkFailed: Boolean = false,
     val declined: Boolean = false,
-    /** Counts the hook's runs: a screen that sets itself up with the app reruns its own part on each. */
-    val installs: Int = 0,
+    /** The current sign-in's last hook run, null while it isn't installed: a screen that sets itself up with the app reruns its own part on each. */
+    val hookRun: MiniAppHookRun? = null,
 ) {
     /** The dialog won't come back by itself after a no, so the screen offers it. */
     val asksAgain: Boolean get() = installed == true && !granted && declined
@@ -71,13 +78,16 @@ data class MiniAppGateState(
 class MiniAppGate(
     val permissions: ExtendPermissionViewModel,
     private val signIn: MiniAppSignIn,
-    private val scope: CoroutineScope,
+    appScope: CoroutineScope,
     /** The app's own drive, which [onInstalled] mounts: it waits until the grant reads it, or every device 403s on it. */
     private val ownDrive: TargetDrive? = null,
     private val onNotInstalled: () -> Unit = {},
     private val onInstalled: suspend () -> Unit = {},
 ) {
-    private data class Verdict(val installed: Boolean?, val granted: Boolean = false, val ready: Boolean = false)
+    private data class Verdict(val token: String?, val installed: Boolean?, val granted: Boolean = false, val ready: Boolean = false)
+
+    // The permission check keeps its state on Main.
+    private val scope = appScope + Dispatchers.Main.immediate
 
     private val _state = MutableStateFlow(MiniAppGateState())
     val state: StateFlow<MiniAppGateState> = _state.asStateFlow()
@@ -97,11 +107,13 @@ class MiniAppGate(
 
     /** A screen opened: from now on the app's sign-in is checked, never before. */
     fun start() {
+        signIn.opened()
         if (started) return
         started = true
         scope.launch {
             var checkedOn: String? = null
             combine(signIn.needsSetUp, signIn.token, ::Pair).flatMapLatest { (needs, token) ->
+                if (token != checkedOn) hookFailed.value = false
                 if (token == null) {
                     permissions.forgetVerdict()
                     permissions.dismissDialog()
@@ -118,23 +130,26 @@ class MiniAppGate(
                         check()
                         combine(permissions.permissionsChecked, permissions.permissionsGranted, permissions.unreadableDrives) { checked, granted, unreadable ->
                             val reads = ownDrive == null || unreadable.none { it.alias.sameDrive(ownDrive.alias) && it.type.sameDrive(ownDrive.type) }
-                            Verdict(installed = true.takeIf { checked || stays }, granted = checked && granted, ready = checked && reads)
+                            Verdict(token, installed = true.takeIf { checked || stays }, granted = checked && granted, ready = checked && reads)
                         }
                     }
                     needs -> {
                         onNotInstalled()
-                        flowOf(Verdict(installed = false))
+                        flowOf(Verdict(token, installed = false))
                     }
-                    else -> flowOf(Verdict(installed = null))
+                    else -> flowOf(Verdict(token, installed = null))
                 }
             }.collect { verdict ->
                 val was = _state.value
-                _state.update { it.copy(installed = verdict.installed, granted = verdict.granted) }
+                _state.update { now ->
+                    val run = now.hookRun?.takeIf { verdict.installed == true && it.token == verdict.token }
+                    now.copy(installed = verdict.installed, granted = verdict.granted, hookRun = run)
+                }
                 // A grant answers the no.
                 if (verdict.granted) declinedOn.value = null
                 if (verdict.installed == true && verdict.ready && (!ready || verdict.granted && !was.granted)) {
                     signIn.withdraw()
-                    install()
+                    install(verdict.token!!)
                 }
                 ready = verdict.ready
             }
@@ -169,17 +184,21 @@ class MiniAppGate(
     /** Try again, and the banner's ask again after a no. */
     fun retry() {
         declinedOn.value = null
-        if (hookFailed.value) install()
+        val token = signIn.token.value
+        if (hookFailed.value && ready && _state.value.installed == true && token != null) install(token)
         permissions.recheckPermissions()
     }
 
     // One run at a time; a failure is the check's failure, with its Try again.
-    private fun install() = scope.launch {
-        _state.update { it.copy(installs = it.installs + 1) }
+    private fun install(token: String) = scope.launch {
         installing.withLock {
             try {
                 onInstalled()
                 hookFailed.value = false
+                _state.update { now ->
+                    if (now.installed != true || signIn.token.value != token) return@update now
+                    now.copy(hookRun = MiniAppHookRun(token, (now.hookRun?.count ?: 0) + 1))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -194,10 +213,10 @@ class MiniAppGate(
         state.first { it.granted }
     }
 
-    /** Back on the screen: a permission still missing is checked again, as the owner console may have granted it. */
+    /** Back on the screen: a permission still missing is checked again without asking, as the owner console may have granted it. */
     fun resumed() {
         val now = _state.value
-        if (now.installed == true && !now.granted) check()
+        if (now.installed == true && !now.granted) permissions.recheckQuietly()
     }
 
     // After a no the dialog doesn't come back; one already up stays up while it checks.

@@ -154,7 +154,7 @@ class FilesyncViewModel(
         // Each time Drive's gate sets it up (opening, a Set up, a grant just arrived): a drive it can't read says so.
         // Without Drive's sign-in sharing reads nothing.
         viewModelScope.launch {
-            gate.state.map { it.installs }.distinctUntilChanged().filter { it > 0 }.collect {
+            gate.state.map { it.hookRun }.distinctUntilChanged().filterNotNull().collect {
                 loadCurrentFolder()
                 sharing.start()
                 launch { editor.purgeOnce() }
