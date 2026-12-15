@@ -41,3 +41,13 @@ fun ExtendPermissionViewModel.installedOnOwnSignIn(
 /** [ExtendPermissionViewModel.checkFailed], counted only while signed in: without a sign-in a check can only fail. */
 fun ExtendPermissionViewModel.checkFailedOnOwnSignIn(needsSetUp: StateFlow<Boolean>, signedIn: StateFlow<Boolean>): Flow<Boolean> =
     checkFailed.filter { !needsSetUp.value && signedIn.value }
+
+/** The app's own check on each sign-in it gets; with none, its old verdict and dialog go. */
+suspend fun ExtendPermissionViewModel.checkOnEachSignIn(signIn: StateFlow<String?>): Nothing = signIn.collect { token ->
+    if (token != null) {
+        recheckPermissions()
+    } else {
+        forgetVerdict()
+        dismissDialog()
+    }
+}

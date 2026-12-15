@@ -395,6 +395,8 @@ import id.homebase.core.location.EmergencyCircleNotifier
 import id.homebase.core.config.EMAIL_APP
 import id.homebase.core.config.FEED_APP
 import id.homebase.core.config.getFeedAppPermissionExtensionConfig
+import id.homebase.core.config.getContactsAppPermissionExtensionConfig
+import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.MINI_APPS
 import id.homebase.core.config.drivesChatAsksFor
 import id.homebase.core.config.FILESYNC_MINI_APP
@@ -445,6 +447,7 @@ val PhoneFoldersQualifier = named("phoneFolders")
 val EmailPermissionQualifier = named("emailPermission")
 
 val FeedAppPermissionQualifier = named("feedAppPermission")
+val ContactsAppPermissionQualifier = named("contactsAppPermission")
 val MomentsPermissionQualifier = named("momentsPermission")
 val StickerPermissionQualifier = named("stickerPermission")
 val LocationPermissionQualifier = named("locationPermission")
@@ -1502,7 +1505,23 @@ val appModule = module {
             fileOperationsProvider = get(),
         )
     }
-    viewModelOf(::ContactBookViewModel)
+    viewModel {
+        ContactBookViewModel(
+            repo = get(),
+            contactInfo = get(),
+            preferences = get(),
+            conversationService = get(),
+            connectionService = get(),
+            connectionRequestService = get(),
+            userCircles = get(),
+            overrideStore = get(),
+            ownerSessionRepository = get(),
+            authConnectionCoordinator = get(),
+            eventBus = get(),
+            contacts = contacts().session,
+            contactsPermission = get(ContactsAppPermissionQualifier),
+        )
+    }
     // Manual block: circleId/circleName arrive as Koin runtime parameters from the
     // CircleMemberAdd route — viewModelOf would try to autowire them from the DI graph.
     viewModel { params ->
@@ -1705,6 +1724,7 @@ val appModule = module {
     viewModel(FilesyncPermissionQualifier) { ownPermissionCheck(FilesyncProtocol.App, getFilesyncPermissionExtensionConfig(), autoCheck = false) }
     viewModel(EmailPermissionQualifier) { ownPermissionCheck(EMAIL_APP, getEmailPermissionExtensionConfig(), autoCheck = false) }
     viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig(), autoCheck = false) }
+    viewModel(ContactsAppPermissionQualifier) { ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), autoCheck = false) }
     viewModelOf(::SettingsViewModel)
     viewModel {
         val cards = get<ProfileCardSource>()
@@ -2025,6 +2045,8 @@ private fun Scope.photos() = get<AppClients>().of(PhotobaseProtocol.App.slug)
 private fun Scope.filesync() = get<AppClients>().of(FilesyncProtocol.App.slug)
 
 private fun Scope.feed() = get<AppClients>().of(FEED_APP.slug)
+
+private fun Scope.contacts() = get<AppClients>().of(CONTACTS_APP.slug)
 
 /** A mini-app's own permission check: on its own sign-in, against [config], its own registration. */
 private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true) =
