@@ -313,10 +313,10 @@ class MiniAppGateTest {
     }
 
     @Test
-    fun tryAgainAsksAgainAfterANo() = runBlocking<Unit> {
+    fun theBannerAsksAgainAfterANo() = runBlocking<Unit> {
         val gate = saidNo()
 
-        gate.retry()
+        gate.askAgain()
 
         gate.reaches { it.asking }
     }
@@ -400,7 +400,7 @@ class MiniAppGateTest {
         gate.decline()
         gate.reaches { it.asksAgain }
 
-        gate.retry()
+        gate.askAgain()
 
         gate.reaches { it.asking }
         gate.reaches { !it.asksAgain }
@@ -611,26 +611,90 @@ class MiniAppGateTest {
 
         gate.decline()
         gate.reaches { !it.asking && it.asksAgain }
-        gate.retry()
+        gate.askAgain()
 
         gate.reaches { it.asking }
     }
 
     @Test
-    fun everyVerdictOnTheSignInInUseStands() = runBlocking<Unit> {
+    fun anOlderCheckCantUndoANewerVerdict() = runBlocking<Unit> {
+        answer = Answer.Missing
         signIn(true)
         val gate = gate()
-        gate.reaches { it.granted }
+        gate.reaches { it.asking }
         slow = 500
         gate.retry()
         delay(100)
-        answer = Answer.Missing
+        answer = Answer.Granted
         slow = 0
 
         gate.retry()
-        gate.reaches { it.missing }
-
         gate.reaches { it.granted }
+        delay(800)
+
+        assertTrue(gate.state.value.granted, "the check started before the grant undid it")
+    }
+
+    @Test
+    fun aLateFailureCantUndoANewerVerdict() = runBlocking<Unit> {
+        signIn(true)
+        val gate = gate()
+        gate.reaches { it.granted }
+        answer = Answer.Fails
+        slow = 500
+        gate.retry()
+        delay(100)
+        answer = Answer.Granted
+        slow = 0
+
+        gate.retry()
+        delay(800)
+
+        assertFalse(gate.state.value.checkFailed, "an older check's failure showed over a newer verdict")
+        assertTrue(gate.state.value.granted)
+    }
+
+    @Test
+    fun aVerdictFinishingFirstStandsWhileANewerCheckIsOut() = runBlocking<Unit> {
+        signIn(true)
+        val gate = gate()
+        gate.reaches { it.granted }
+        answer = Answer.Missing
+        gate.retry()
+        gate.reaches { it.missing }
+        slow = 500
+        answer = Answer.Granted
+
+        gate.retry()
+        delay(100)
+        assertTrue(gate.state.value.missing, "a check still out took the verdict away")
+        gate.reaches { it.granted }
+    }
+
+    @Test
+    fun tryAgainKeepsANo() = runBlocking<Unit> {
+        val gate = saidNo()
+
+        gate.retry()
+        delay(500)
+
+        assertFalse(gate.state.value.asking, "Try again on a failed check brought a declined dialog back")
+        assertTrue(gate.state.value.declined)
+    }
+
+    @Test
+    fun tryAgainWhileInTheOwnerConsoleDoesNotAsk() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val gate = gate()
+        gate.reaches { it.asking }
+        gate.openedOwnerConsole()
+
+        gate.retry()
+        delay(500)
+
+        assertFalse(gate.state.value.asking)
+        assertTrue(gate.state.value.away)
     }
 
     @Test

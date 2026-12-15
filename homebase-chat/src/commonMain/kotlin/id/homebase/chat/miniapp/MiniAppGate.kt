@@ -212,12 +212,17 @@ class MiniAppGate(
         signIn.press { permissions.refreshNow() }
     }
 
-    /** Try again, and the banner's ask again. */
+    /** Try again after a failed check or hook: a no, and the owner console still open, stand. */
     fun retry() {
-        declinedOn.value = null
-        away.value = false
         val token = signIn.token.value
         if (hookFailed.value && ready && _state.value.installed == true && token != null) install(token)
+        permissions.refresh()
+    }
+
+    /** The "needs more access" banner: a no is taken back, and the dialog asks again. */
+    fun askAgain() {
+        declinedOn.value = null
+        away.value = false
         permissions.refresh()
     }
 

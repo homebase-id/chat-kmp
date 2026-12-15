@@ -115,7 +115,7 @@ fun MiniAppGateHost(
                             title = stringResource(MR.string.mini_app_declined_title, gate.permissions.appName),
                             body = stringResource(MR.string.mini_app_declined_body),
                             action = stringResource(MR.string.permissions_extend),
-                            onAction = gate::retry,
+                            onAction = gate::askAgain,
                             modifier = modifier,
                         )
                     }

@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -47,15 +48,15 @@ class AppSetUp(
     override val needsSetUp: StateFlow<Boolean> = combine(session.needsSetUp, signedIn, unread) { needs, signedIn, unread -> needs || !signedIn && unread }
         .stateIn(scope, SharingStarted.Eagerly, session.needsSetUp.value)
 
-    private val _failed = MutableStateFlow(false)
-    override val failed: StateFlow<Boolean> = _failed.asStateFlow()
+    private val failure = SignInFailure(session.signIn, scope)
+    override val failed: StateFlow<Boolean> = failure.failed
 
     // Each failure, for a screen not behind a gate, which shows them itself: two in a row are two, where [failed] stays true.
     private val _failures = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val failures: SharedFlow<Unit> = _failures.asSharedFlow()
 
     private val signIn = SignInAgainAction(optIn, scope) { failed ->
-        _failed.value = failed
+        failure.report(failed)
         if (failed) _failures.tryEmit(Unit)
     }
 
@@ -111,6 +112,7 @@ class AppSetUp(
 
     override fun closed() {
         signIn.stop()
+        failure.report(false)
         requested = false
     }
 
@@ -118,5 +120,19 @@ class AppSetUp(
     override fun withdraw() {
         signIn.cancelSetUp()
         requested = false
+    }
+}
+
+/** A sign-in again that couldn't start, until the next one starts or a sign-in arrives: the app is signed in again then. */
+internal class SignInFailure(token: StateFlow<String?>, scope: CoroutineScope) {
+    private val _failed = MutableStateFlow(false)
+    val failed: StateFlow<Boolean> = _failed.asStateFlow()
+
+    init {
+        scope.launch { token.filterNotNull().collect { _failed.value = false } }
+    }
+
+    fun report(failed: Boolean) {
+        _failed.value = failed
     }
 }

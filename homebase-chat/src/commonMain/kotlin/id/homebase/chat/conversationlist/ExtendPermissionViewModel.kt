@@ -109,6 +109,11 @@ class ExtendPermissionViewModel(
 
     private var checkGeneration = 0
 
+    // Without the dialog: each check's place in line, and the newest applied on its token, so an older one can't undo it.
+    private var verdictSequence = 0L
+    private var appliedToken: String? = null
+    private var appliedSequence = 0L
+
     init {
         if (autoCheck) {
             viewModelScope.launch { checkPermissions(showsDialog) }
@@ -161,14 +166,23 @@ class ExtendPermissionViewModel(
 
     /**
      * With [dialog], the latest check wins: a slow one finishing last must not replace a newer verdict or bring a
-     * dismissed dialog back. Without, every verdict on the token still in use stands, and one on an older token is dropped.
+     * dismissed dialog back. Without, a result (verdict or failure) on the token still in use stands unless a newer check on it
+     * was applied first, and one on an older token is dropped.
      */
     private suspend fun checkPermissions(dialog: Boolean = true) {
         if (dialog && _uiState.value is ExtendPermissionUiState.Dismissed) return
         val generation = if (dialog) ++checkGeneration else checkGeneration
+        val sequence = ++verdictSequence
         var checkedToken: String? = null
-        suspend fun stale() =
-            if (dialog) generation != checkGeneration else credentialsManager.getActiveCredentials()?.clientAccessToken != checkedToken
+        suspend fun stale() = if (dialog) {
+            generation != checkGeneration
+        } else {
+            credentialsManager.getActiveCredentials()?.clientAccessToken != checkedToken || appliedToken == checkedToken && appliedSequence > sequence
+        }
+        fun applied() {
+            appliedToken = checkedToken
+            appliedSequence = sequence
+        }
         _checkFailed.value = false
         try {
             val active = credentialsManager.getActiveCredentials()
@@ -203,6 +217,7 @@ class ExtendPermissionViewModel(
 
             val result = manager.getMissingPermissions(config)
             if (stale()) return
+            applied()
             when (result) {
                 // An unreachable security context is not a grant. Leaving _permissionsChecked
                 // false is the point: a wrong verdict cached here would be treated as final
@@ -248,6 +263,7 @@ class ExtendPermissionViewModel(
                 Logger.w(throwable = e, tag = TAG) { "Superseded permission check failed: ${e.message}" }
                 return
             }
+            applied()
             Logger.e(throwable = e, tag = TAG) { "Error checking permissions: ${e.message}" }
             _checkFailed.value = true
         }
