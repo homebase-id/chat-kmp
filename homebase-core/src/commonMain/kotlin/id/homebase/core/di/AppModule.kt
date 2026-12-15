@@ -1695,10 +1695,10 @@ val appModule = module {
     viewModel { params ->
         PhotobaseSetupViewModel(
             get(PhotobasePermissionQualifier),
-            get<PhotobaseUninstallCleanup>()::onNotInstalled,
+            signIn = params.get(),
+            onNotInstalled = get<PhotobaseUninstallCleanup>()::onNotInstalled,
             onInstalled = { if (!photosMounted()) get<OptionalDriveActivation>().activate(photosLabeledDrive) },
             backup = get<PhotoBackupController>().takeIf { it.isSupported },
-            signIn = params.get(),
         )
     }
     viewModel { BackupSettingsViewModel(get()) }

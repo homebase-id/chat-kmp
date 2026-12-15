@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.chat.miniapp.MiniAppGateHost
 import id.homebase.core.ui.screens.privatedrive.AppSetUpButton
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.widget.SettingsGroup
@@ -30,7 +31,6 @@ import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsTopBar
 import id.homebase.photobase.ui.BackupSettingsSection
-import id.homebase.photobase.ui.PhotobaseCheckingScreen
 import id.homebase.photobase.ui.PhotobaseFinishingScreen
 import id.homebase.photobase.ui.PhotobaseOnboardingScreen
 import id.homebase.photobase.ui.PhotobaseQualityConfirmScreen
@@ -41,6 +41,7 @@ import id.homebase.photobase.ui.PhotobaseSetupUiAction
 import id.homebase.photobase.ui.PhotobaseSetupViewModel
 import id.homebase.photobase.ui.PushIntervalRow
 import id.homebase.resources.MR
+import id.homebase.resources.photobase_check_failed
 import id.homebase.resources.photobase_label
 import id.homebase.resources.photobase_onboarding_setup
 import id.homebase.resources.photobase_settings_open
@@ -90,39 +91,37 @@ internal fun PhotobaseSettingsScreen(
 
 @Composable
 internal fun PhotobaseSetupGate(onDismiss: () -> Unit, installed: @Composable () -> Unit) {
-    val photos = koinViewModel<PhotosSetUpViewModel>()
-    val setUp = photos.setUp
-    val viewModel: PhotobaseSetupViewModel = koinViewModel { parametersOf(photos.signIn) }
+    val setUp = koinViewModel<PhotosSetUpViewModel>().setUp
+    val viewModel: PhotobaseSetupViewModel = koinViewModel { parametersOf(setUp) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val signIn = rememberSignInAgainLauncher(setUp)
     val signInFailed by setUp.failed.collectAsStateWithLifecycle()
     PhotobaseSetupLifecycle(viewModel)
-    Crossfade(
-        targetState = uiState.step,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-    ) { step ->
-        when (step) {
-            PhotobaseSetupStep.Checking -> PhotobaseCheckingScreen(
-                failed = uiState.checkFailed,
-                onRetry = { viewModel.onAction(PhotobaseSetupUiAction.RetryCheck) },
-            )
-            PhotobaseSetupStep.Onboarding -> PhotobaseOnboardingScreen(
-                viewModel = viewModel,
+    MiniAppGateHost(
+        gate = viewModel.gate,
+        checkFailed = MR.string.photobase_check_failed,
+        onOpenedOwnerConsole = { viewModel.onAction(PhotobaseSetupUiAction.OpenedOwnerConsole) },
+        setUp = {
+            PhotobaseOnboardingScreen(
                 onDismiss = {
-                    viewModel.onAction(PhotobaseSetupUiAction.Dismissed)
+                    viewModel.gate.dismissed()
                     onDismiss()
                 },
-                setUpButton = {
-                    AppSetUpButton(MR.string.photobase_onboarding_setup, signInFailed, signIn) {
-                        viewModel.onAction(PhotobaseSetupUiAction.SetupClicked)
-                    }
-                },
+                setUpButton = { AppSetUpButton(MR.string.photobase_onboarding_setup, signInFailed, signIn, onSetUp = viewModel.gate::setUp) },
             )
-            PhotobaseSetupStep.Finishing -> PhotobaseFinishingScreen(
-                onCancel = { viewModel.onAction(PhotobaseSetupUiAction.FinishingCancelled) },
-            )
-            PhotobaseSetupStep.ConfirmQuality -> PhotobaseQualityConfirmScreen(viewModel = viewModel)
-            PhotobaseSetupStep.Installed -> installed()
+        },
+    ) {
+        Crossfade(
+            targetState = uiState.step,
+            animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        ) { step ->
+            when (step) {
+                PhotobaseSetupStep.Finishing -> PhotobaseFinishingScreen(
+                    onCancel = { viewModel.onAction(PhotobaseSetupUiAction.FinishingCancelled) },
+                )
+                PhotobaseSetupStep.ConfirmQuality -> PhotobaseQualityConfirmScreen(viewModel = viewModel)
+                else -> installed()
+            }
         }
     }
 }

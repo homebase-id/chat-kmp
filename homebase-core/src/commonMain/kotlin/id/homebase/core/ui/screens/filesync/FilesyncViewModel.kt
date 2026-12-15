@@ -12,10 +12,8 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.isMissingDriveKey
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
-import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.chat.conversationlist.checkFailedOnOwnSignIn
-import id.homebase.chat.conversationlist.installedOnOwnSignIn
+import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.privatedrive.FilesyncPrivateDrive
 import id.homebase.core.privatedrive.PrivateDriveOptIn
@@ -115,7 +113,7 @@ class FilesyncViewModel(
     // Collected only while the screen is started, and once Filesync is installed: onboarding comes first.
     suspend fun receiveSharedFiles() {
         filesyncShareFlowState.pending.filterNotNull().collect {
-            _uiState.first { it.installed == true }
+            gate.state.first { it.granted }
             val shared = filesyncShareFlowState.consume() ?: return@collect
             releaseIncomingShare()
             incomingShare = shared.share
@@ -150,12 +148,18 @@ class FilesyncViewModel(
 
     val setUp = AppSetUp(FILESYNC_MINI_APP, filesyncSession, privateDriveOptIn, viewModelScope)
 
-    private var setupPaused = false
     private val sharingAnswers = setOf(FilesyncSharingSetup.REQUESTER, null)
 
     private var discussionJob: Job? = null
     // In the order asked: a quick add-then-remove must reach the server in that order.
     private val reactionWrites = Mutex()
+
+    // Each new grant: on opening, after a Set up, or one that just arrived. Without Drive's sign-in sharing reads nothing.
+    val gate = MiniAppGate(extendPermissionViewModel, setUp, viewModelScope) {
+        loadCurrentFolder()
+        sharing.start()
+        editor.purgeOnce()
+    }
 
     init {
         addCloseable(extendPermissionViewModel)
@@ -171,31 +175,6 @@ class FilesyncViewModel(
         }
         viewModelScope.launch {
             snapshotFlow { search.text.toString() }.collect { text -> arrange { it.copy(query = text) } }
-        }
-
-        viewModelScope.launch {
-            // Without Drive's own sign-in its grant can't be checked: onboarding shows, and the server is asked nothing.
-            extendPermissionViewModel.installedOnOwnSignIn(
-                setUp.needsSetUp,
-                setUp.signedIn,
-                onNeedsSetUp = {
-                    setupPaused = false
-                    _uiState.update { it.copy(installed = false, checkFailed = false, setupInitiated = false) }
-                },
-                onUnsigned = { _uiState.update { it.copy(installed = null) } },
-            )
-                .collect { installed ->
-                    val was = _uiState.value.installed
-                    _uiState.update { it.copy(installed = installed) }
-                    if (installed == true && was != true) {
-                        setUp.withdraw()
-                        _uiState.update { it.copy(setupInitiated = false) }
-                        loadCurrentFolder()
-                        // Each new verdict: on opening, after a Set up, or a grant that just arrived. Without Drive's sign-in it reads nothing.
-                        sharing.start()
-                        launch { editor.purgeOnce() }
-                    }
-                }
         }
 
         viewModelScope.launch {
@@ -235,30 +214,14 @@ class FilesyncViewModel(
             privateDriveOptIn.state(FilesyncPrivateDrive).collect { privateDrive ->
                 val old = _uiState.getAndUpdate { it.copy(privateDrive = privateDrive) }
                 // The server hid the drive's files from this device until it held the key.
-                if (old.privateDrive.needsSignIn && !privateDrive.needsSignIn && old.installed == true && setUp.signedIn.value) loadCurrentFolder()
+                if (old.privateDrive.needsSignIn && !privateDrive.needsSignIn && gate.state.value.granted && setUp.signedIn.value) loadCurrentFolder()
             }
         }
 
-        viewModelScope.launch {
-            extendPermissionViewModel.checkFailedOnOwnSignIn(setUp.needsSetUp, setUp.signedIn).collect { failed -> _uiState.update { it.copy(checkFailed = failed) } }
-        }
-
-        viewModelScope.launch { extendPermissionViewModel.cancelled.collect { setUp.withdraw() } }
         // Onboarding shows a failure itself; the drive's own sign-in again, a snackbar.
         viewModelScope.launch {
-            setUp.failures.filter { _uiState.value.installed == true && !setUp.needsSetUp.value }
+            setUp.failures.filter { gate.state.value.installed == true && !setUp.needsSetUp.value }
                 .collect { _events.send(FilesyncUiEvent.Error(FilesyncError.SignInAgainFailed)) }
-        }
-
-        viewModelScope.launch {
-            // Cancelled in the owner console while away: coming back must not ask again.
-            extendPermissionViewModel.navigateAwayRequest.collect { setupPaused = false }
-        }
-
-        viewModelScope.launch {
-            extendPermissionViewModel.uiState
-                .filter { it is ExtendPermissionUiState.Dismissed }
-                .collect { _uiState.update { s -> s.copy(setupInitiated = false) } }
         }
     }
 
@@ -267,31 +230,7 @@ class FilesyncViewModel(
 
     fun onAction(action: FilesyncUiAction) {
         when (action) {
-            // With no sign-in, the Set up signs Drive in first and presses again once it lands.
-            FilesyncUiAction.SetupClicked -> setUp.press {
-                _uiState.update { it.copy(setupInitiated = true) }
-                extendPermissionViewModel.recheckPermissions()
-            }
-
-            FilesyncUiAction.Dismissed -> setUp.withdraw()
-
-            // Leaving Chat makes setup's verdict stale (installing an installed app re-registers it): recheck on return.
-            FilesyncUiAction.Paused -> if (_uiState.value.setupInitiated) {
-                setupPaused = true
-                extendPermissionViewModel.dismissDialog()
-            }
-
-            FilesyncUiAction.Resumed -> {
-                sharing.resumed()
-                if (setupPaused) {
-                    setupPaused = false
-                    onAction(FilesyncUiAction.SetupClicked)
-                }
-            }
-
-            FilesyncUiAction.SetupLeft -> setupPaused = false
-
-            FilesyncUiAction.RetryCheck -> extendPermissionViewModel.recheckPermissions()
+            FilesyncUiAction.Resumed -> sharing.resumed()
 
             FilesyncUiAction.Refresh -> {
                 missingKey.reset()

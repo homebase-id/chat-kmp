@@ -1,6 +1,7 @@
 package id.homebase.core.ui.screens.privatedrive
 
 import id.homebase.api.youauth.AppSession
+import id.homebase.chat.miniapp.MiniAppSignIn
 import id.homebase.core.config.MiniApp
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import kotlinx.coroutines.CoroutineScope
@@ -28,15 +29,15 @@ class AppSetUp(
     private val session: AppSession,
     optIn: PrivateDriveOptIn,
     private val scope: CoroutineScope,
-) {
+) : MiniAppSignIn {
     /** False also while a locked start hasn't read the stored sign-in yet, when the session doesn't need a Set up. */
-    val signedIn: StateFlow<Boolean> = session.signIn.map { it != null }.stateIn(scope, SharingStarted.Eagerly, session.signIn.value != null)
+    override val signedIn: StateFlow<Boolean> = session.signIn.map { it != null }.stateIn(scope, SharingStarted.Eagerly, session.signIn.value != null)
 
     // A stored sign-in that reading again still didn't bring (unreadable, or its keychain still locked).
     private val unread = MutableStateFlow(false)
 
     /** No sign-in to wait for: none stored, or one that can't be read; a Set up brings a new one. */
-    val needsSetUp: StateFlow<Boolean> = combine(session.needsSetUp, signedIn, unread) { needs, signedIn, unread -> needs || !signedIn && unread }
+    override val needsSetUp: StateFlow<Boolean> = combine(session.needsSetUp, signedIn, unread) { needs, signedIn, unread -> needs || !signedIn && unread }
         .stateIn(scope, SharingStarted.Eagerly, session.needsSetUp.value)
 
     private val _failed = MutableStateFlow(false)
@@ -77,22 +78,22 @@ class AppSetUp(
 
     /**
      * "Set it up": the app's Set up first when it has no sign-in (also one a locked start couldn't read yet), whose
-     * sign-in presses again; else [setUp]. A press while the last one still reads the stored sign-in is that press.
+     * sign-in presses again; else [action]. A press while the last one still reads the stored sign-in is that press.
      */
-    fun press(setUp: suspend () -> Unit) {
+    override fun press(action: suspend () -> Unit) {
         if (pressing?.isActive == true) return
         pressing = scope.launch {
             if (!session.ready()) {
-                signIn.setUp(app, session) { press(setUp) }
+                signIn.setUp(app, session) { press(action) }
                 return@launch
             }
             requested = true
-            setUp()
+            action()
         }
     }
 
     /** The setup was dismissed, its permission dialog cancelled, or it's done. */
-    fun withdraw() {
+    override fun withdraw() {
         signIn.cancelSetUp()
         requested = false
     }

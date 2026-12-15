@@ -34,20 +34,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.image.SendQuality
-import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.settings.MediaQualityOptions
 import id.homebase.core.settings.photoDescription
 import id.homebase.core.settings.videoDescription
 import id.homebase.resources.MR
 import id.homebase.resources.photobase_backup_photo_quality
 import id.homebase.resources.photobase_backup_video_quality
-import id.homebase.resources.photobase_check_failed
-import id.homebase.resources.photobase_check_retry
 import id.homebase.resources.photobase_label
 import id.homebase.resources.photobase_onboarding_body_1
 import id.homebase.resources.photobase_onboarding_body_2
@@ -63,16 +58,7 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun PhotobaseOnboardingScreen(viewModel: PhotobaseSetupViewModel, onDismiss: () -> Unit, setUpButton: @Composable () -> Unit) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    // The grant is checked silently on open; the dialog only appears once the user asks to set up.
-    if (uiState.setupInitiated) {
-        ExtendPermissionDialog(
-            viewModel = viewModel.extendPermissionViewModel,
-            onOpenedOwnerConsole = { viewModel.onAction(PhotobaseSetupUiAction.OpenedOwnerConsole) },
-        )
-    }
-
+fun PhotobaseOnboardingScreen(onDismiss: () -> Unit, setUpButton: @Composable () -> Unit) {
     Scaffold(
         topBar = { TopAppBar(title = { Text(stringResource(MR.string.photobase_label)) }) },
     ) { innerPadding ->
@@ -113,15 +99,6 @@ fun PhotobaseOnboardingScreen(viewModel: PhotobaseSetupViewModel, onDismiss: () 
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(40.dp))
-            if (uiState.checkFailed) {
-                Text(
-                    text = stringResource(MR.string.photobase_check_failed),
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                Spacer(Modifier.height(12.dp))
-            }
             setUpButton()
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
@@ -239,9 +216,7 @@ private fun QualityGroup(
 /** Lives on the gate, not a step's screen: switching steps must not count as leaving setup. */
 @Composable
 fun PhotobaseSetupLifecycle(viewModel: PhotobaseSetupViewModel) {
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewModel.onAction(PhotobaseSetupUiAction.Paused) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onAction(PhotobaseSetupUiAction.Resumed) }
-    DisposableEffect(viewModel) { onDispose { viewModel.onAction(PhotobaseSetupUiAction.SetupLeft) } }
+    DisposableEffect(viewModel) { onDispose { viewModel.onAction(PhotobaseSetupUiAction.FinishingCancelled) } }
     // Not on the quality screen: it's gone before the system answers the library request.
     val requestLibraryAccess by rememberUpdatedState(
         rememberBackupLibraryAccess(canAsk = true) { viewModel.onAction(PhotobaseSetupUiAction.LibraryAccessChanged) },
@@ -262,25 +237,6 @@ fun PhotobaseFinishingScreen(onCancel: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = onCancel) { Text(stringResource(MR.string.photobase_setup_finishing_cancel)) }
-        }
-    }
-}
-
-@Composable
-fun PhotobaseCheckingScreen(failed: Boolean, onRetry: () -> Unit) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        if (failed) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                Text(
-                    text = stringResource(MR.string.photobase_check_failed),
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                Spacer(Modifier.height(12.dp))
-                TextButton(onClick = onRetry) { Text(stringResource(MR.string.photobase_check_retry)) }
-            }
-        } else {
-            CircularProgressIndicator()
         }
     }
 }

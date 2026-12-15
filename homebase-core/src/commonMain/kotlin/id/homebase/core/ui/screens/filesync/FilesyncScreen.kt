@@ -52,7 +52,6 @@ import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -118,7 +117,6 @@ import id.homebase.resources.delete
 import id.homebase.resources.cancel
 import id.homebase.resources.close
 import id.homebase.resources.create
-import id.homebase.resources.filesync_check_failed
 import id.homebase.resources.filesync_desktop_title
 import id.homebase.resources.filesync_dismiss
 import id.homebase.resources.filesync_files
@@ -808,9 +806,4 @@ internal fun Breadcrumbs(
             }
         }
     }
-}
-
-@Composable
-fun FilesyncCheckingScreen(failed: Boolean, onRetry: () -> Unit) {
-    if (failed) RetryMessage(MR.string.filesync_check_failed, onRetry) else CenteredBox { CircularProgressIndicator() }
 }

@@ -3608,7 +3608,7 @@
     <string name="photobase_setup_finishing">Afslutter opsætning…</string>
     <string name="photobase_setup_finishing_cancel">Annullér</string>
     <string name="photobase_check_failed">Kunne ikke tjekke, om Photos er sat op. Tjek din forbindelse og prøv igen.</string>
-    <string name="photobase_check_retry">Prøv igen</string>
+    <string name="mini_app_try_again">Prøv igen</string>
     <string name="photobase_home_subtitle">Dine billeder og videoer med backup</string>
     <string name="settings_photobase_icon_desc">Vis Photos i navigationslinjen</string>
     <string name="photobase_gallery_refresh">Opdater</string>

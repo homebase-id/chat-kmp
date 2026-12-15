@@ -127,6 +127,8 @@ import id.homebase.chat.archivedconversations.ArchivedConversationsScreen
 import id.homebase.api.crypto.Md5
 import id.homebase.chat.contactcard.ContactCardDescriptor
 import id.homebase.chat.conversationlist.ConversationListScreen
+import id.homebase.chat.miniapp.MiniAppGateHost
+import id.homebase.chat.miniapp.MiniAppGateState
 import id.homebase.chat.conversationmedia.ConversationMediaScreen
 import id.homebase.chat.conversationlist.ConversationListViewModel
 import id.homebase.chat.conversationlist.ConversationLoadTrigger
@@ -264,7 +266,6 @@ import id.homebase.photobase.backup.backupPhaseOf
 import id.homebase.photobase.ui.BackupIndicatorButton
 import id.homebase.photobase.ui.BackupStatusScreen
 import id.homebase.photobase.ui.KeepOpenBackupScreen
-import id.homebase.core.ui.screens.filesync.FilesyncCheckingScreen
 import id.homebase.core.ui.screens.filesync.FilesyncPlaces
 import id.homebase.core.ui.screens.filesync.FilesyncRecentScreen
 import id.homebase.core.ui.screens.filesync.FilesyncScreen
@@ -363,6 +364,7 @@ import androidx.navigation.toRoute
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import id.homebase.resources.MR
+import id.homebase.resources.filesync_check_failed
 import id.homebase.resources.nav_moments
 import org.jetbrains.compose.resources.StringResource
 import kotlin.uuid.Uuid
@@ -2474,7 +2476,7 @@ fun AppNavHost(
 
                             tab<Route.Filesync>(tabRoot) {
                                 if (isAuthenticated) {
-                                    FilesyncSetupGate(onDismiss = { navController.popBackStack() }) { filesyncViewModel ->
+                                    FilesyncSetupGate(onDismiss = { navController.popBackStack() }) { filesyncViewModel, _ ->
                                         LaunchedEffect(filesyncToDo) {
                                             filesyncToDo?.let(filesyncViewModel::onAction)
                                             filesyncToDo = null
@@ -2494,8 +2496,8 @@ fun AppNavHost(
                             }
 
                             scoped<Route.FilesyncSetup> {
-                                FilesyncSetupGate(onDismiss = { navController.popBackStack() }) {
-                                    LaunchedEffect(Unit) { navController.popBackStack<Route.FilesyncSetup>(inclusive = true) }
+                                FilesyncSetupGate(onDismiss = { navController.popBackStack() }) { _, gate ->
+                                    if (gate.granted) LaunchedEffect(Unit) { navController.popBackStack<Route.FilesyncSetup>(inclusive = true) }
                                 }
                             }
 
@@ -2908,31 +2910,16 @@ private fun DriveSignedIn(onNeedsSetUp: () -> Unit, content: @Composable () -> U
 }
 
 @Composable
-private fun FilesyncSetupGate(onDismiss: () -> Unit, installed: @Composable (FilesyncViewModel) -> Unit) {
+private fun FilesyncSetupGate(onDismiss: () -> Unit, installed: @Composable (FilesyncViewModel, MiniAppGateState) -> Unit) {
     val filesyncViewModel: FilesyncViewModel = koinViewModel()
-    val filesyncUiState by filesyncViewModel.uiState.collectAsStateWithLifecycle()
     val filesyncShare = koinInject<FilesyncShareFlowState>()
-    val installed by rememberUpdatedState(filesyncUiState.installed)
     // A share left at setup mustn't open the picker once setup is done another day.
-    DisposableEffect(Unit) { onDispose { if (installed != true) filesyncShare.clear() } }
-    Crossfade(
-        targetState = filesyncUiState.installed,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-    ) { state ->
-        when (state) {
-            null -> FilesyncCheckingScreen(
-                failed = filesyncUiState.checkFailed,
-                onRetry = { filesyncViewModel.onAction(FilesyncUiAction.RetryCheck) },
-            )
-            false -> FilesyncOnboardingScreen(
-                viewModel = filesyncViewModel,
-                setupInitiated = filesyncUiState.setupInitiated,
-                checkFailed = filesyncUiState.checkFailed,
-                onDismiss = onDismiss,
-            )
-            true -> installed(filesyncViewModel)
-        }
-    }
+    DisposableEffect(Unit) { onDispose { if (!filesyncViewModel.gate.state.value.granted) filesyncShare.clear() } }
+    MiniAppGateHost(
+        gate = filesyncViewModel.gate,
+        checkFailed = MR.string.filesync_check_failed,
+        setUp = { FilesyncOnboardingScreen(filesyncViewModel, onDismiss) },
+    ) { installed(filesyncViewModel, it) }
 }
 
 // One Boolean, not the status: the status changes every second of a run, and this sits above the whole gallery.

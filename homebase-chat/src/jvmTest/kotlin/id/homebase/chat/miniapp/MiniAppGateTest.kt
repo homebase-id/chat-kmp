@@ -1,0 +1,255 @@
+package id.homebase.chat.miniapp
+
+import id.homebase.api.client.auth.ApiCredentials
+import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.common.OdinId
+import id.homebase.api.common.SecureByteArray
+import id.homebase.api.youauth.DrivePermission
+import id.homebase.api.youauth.PermissionExtensionConfig
+import id.homebase.api.youauth.SecurityContextProvider
+import id.homebase.api.youauth.TargetDriveAccessRequest
+import id.homebase.chat.conversationlist.ExtendPermissionUiState
+import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.respondError
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+
+@OptIn(ExperimentalAtomicApi::class)
+class MiniAppGateTest {
+    private val driveAlias = "1f2c3d4e5a6b7c8d9e0f1a2b3c4d5e6f"
+    private val driveType = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
+    private val config = PermissionExtensionConfig(
+        appId = "0c3f4e5a6b7c8d9e0f1a2b3c4d5e6f70",
+        appName = "Test App",
+        drives = listOf(
+            TargetDriveAccessRequest(alias = driveAlias, type = driveType, name = "Test drive", description = "Test drive", permissions = listOf(DrivePermission.Read)),
+        ),
+        permissions = emptyList(),
+        returnUrl = { "https://return.example.com" },
+        requester = "test",
+    )
+    private val grant = """{ "permissionedDrive": { "drive": { "alias": "$driveAlias", "type": "$driveType" }, "permission": "read" } }"""
+
+    @Volatile private var answer = Answer.Granted
+    private enum class Answer { Granted, Missing, Fails }
+
+    private val engine = MockEngine {
+        if (answer == Answer.Fails) return@MockEngine respondError(HttpStatusCode.ServiceUnavailable)
+        val grants = if (answer == Answer.Granted) grant else ""
+        val body = """{ "caller": { "odinId": "me.example.com", "securityLevel": "app" }, "permissionContext": { "permissionGroups": [ { "driveGrants": [ $grants ] } ] } }"""
+        respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+    }
+    private val checks get() = engine.requestHistory.size
+
+    private val signIn = object : MiniAppSignIn {
+        override val needsSetUp = MutableStateFlow(true)
+        override val signedIn = MutableStateFlow(false)
+        var setUps = 0
+        override fun press(action: suspend () -> Unit) {
+            if (needsSetUp.value) {
+                setUps++
+                signIn(true)
+            }
+            runBlocking { action() }
+        }
+        override fun withdraw() = Unit
+    }
+
+    private fun signIn(signed: Boolean) {
+        signIn.signedIn.value = signed
+        signIn.needsSetUp.value = !signed
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val mounts = AtomicInt(0)
+    private val notInstalled = AtomicInt(0)
+
+    @BeforeTest
+    fun setUp() = Dispatchers.setMain(Dispatchers.Default)
+
+    @AfterTest
+    fun tearDown() {
+        scope.cancel()
+        Dispatchers.resetMain()
+    }
+
+    private suspend fun gate(): MiniAppGate {
+        val credentials = CredentialsManager()
+        credentials.setActiveCredentials(ApiCredentials.create(OdinId("me.example.com"), "app-token", SecureByteArray(ByteArray(16) { 1 })))
+        val permissions = ExtendPermissionViewModel(
+            securityContextProvider = SecurityContextProvider(HttpClient(engine), credentials),
+            credentialsManager = credentials,
+            eventBus = EventBus(),
+            config = config,
+            autoCheck = false,
+        )
+        return MiniAppGate(permissions, signIn, scope, onNotInstalled = { notInstalled.incrementAndFetch() }, onGranted = { mounts.incrementAndFetch() })
+    }
+
+    private suspend fun MiniAppGate.reaches(check: (MiniAppGateState) -> Boolean) = withTimeout(10.seconds) { state.first(check) }
+
+    private suspend fun waitFor(what: String, condition: () -> Boolean) = withTimeout(10.seconds) {
+        while (!condition()) delay(20)
+        assertTrue(condition(), what)
+    }
+
+    @Test
+    fun withoutASignInItShowsTheSetUpAndAsksNothing() = runBlocking<Unit> {
+        val gate = gate()
+
+        gate.reaches { it.step == MiniAppStep.SetUp }
+
+        assertEquals(0, checks)
+        assertEquals(1, notInstalled.load())
+        assertFalse(gate.state.value.checkFailed)
+    }
+
+    @Test
+    fun aStoredSignInNotReadYetIsChecking() = runBlocking<Unit> {
+        signIn.needsSetUp.value = false
+        val gate = gate()
+        delay(300)
+
+        assertEquals(MiniAppStep.Checking, gate.state.value.step)
+        assertEquals(0, checks, "nothing to check with yet")
+    }
+
+    @Test
+    fun installedWithEverythingGrantedShowsTheContentAndMountsOnce() = runBlocking<Unit> {
+        signIn(true)
+        val gate = gate()
+
+        gate.reaches { it.step == MiniAppStep.Installed && it.granted }
+        waitFor("mounted") { mounts.load() == 1 }
+        assertEquals(ExtendPermissionUiState.Idle, gate.permissions.uiState.value)
+
+        gate.resumed()
+        delay(300)
+        assertEquals(1, mounts.load(), "a resume with everything granted neither checks nor mounts again")
+    }
+
+    @Test
+    fun installedWithAPermissionMissingShowsTheContentWithTheDialog() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val gate = gate()
+
+        gate.reaches { it.step == MiniAppStep.Installed }
+        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+        delay(300)
+
+        assertFalse(gate.state.value.granted)
+        assertEquals(MiniAppStep.Installed, gate.state.value.step)
+        assertEquals(0, mounts.load(), "nothing mounts without the grant")
+    }
+
+    @Test
+    fun setUpSignsInThenChecks() = runBlocking<Unit> {
+        val gate = gate()
+        gate.reaches { it.step == MiniAppStep.SetUp }
+
+        gate.setUp()
+
+        gate.reaches { it.granted }
+        assertEquals(1, signIn.setUps)
+        waitFor("mounted") { mounts.load() == 1 }
+    }
+
+    @Test
+    fun aFailedCheckOffersTryAgainWhichChecksAndMountsAgain() = runBlocking<Unit> {
+        answer = Answer.Fails
+        signIn(true)
+        val gate = gate()
+
+        gate.reaches { it.step == MiniAppStep.Checking && it.checkFailed }
+        assertEquals(0, mounts.load())
+
+        answer = Answer.Granted
+        val before = checks
+        gate.retry()
+
+        gate.reaches { it.granted && !it.checkFailed }
+        assertTrue(checks > before)
+        waitFor("mounted after the retry") { mounts.load() == 1 }
+    }
+
+    @Test
+    fun aResumeWhileAPermissionIsMissingChecksAgainAndMountsOnceItLands() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val gate = gate()
+        gate.reaches { it.step == MiniAppStep.Installed }
+        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+        // Off to the owner console, which grants it.
+        gate.permissions.dismissDialog()
+        answer = Answer.Granted
+        val before = checks
+
+        gate.resumed()
+
+        gate.reaches { it.granted }
+        assertTrue(checks > before)
+        waitFor("mounted once granted") { mounts.load() == 1 }
+    }
+
+    @Test
+    fun aResumeAfterTheDialogWasCancelledDoesNotAskAgain() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val gate = gate()
+        gate.reaches { it.step == MiniAppStep.Installed }
+        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+        gate.permissions.cancelDialog()
+        delay(100)
+        val before = checks
+
+        gate.resumed()
+        delay(300)
+
+        assertEquals(before, checks)
+        assertEquals(MiniAppStep.Installed, gate.state.value.step, "the content stays after a no")
+    }
+
+    @Test
+    fun aSignOutShowsTheSetUpAndForgetsTheGrant() = runBlocking<Unit> {
+        signIn(true)
+        val gate = gate()
+        gate.reaches { it.granted }
+        answer = Answer.Missing
+
+        signIn(false)
+        gate.reaches { it.step == MiniAppStep.SetUp && !it.granted }
+
+        signIn(true)
+        gate.reaches { it.step == MiniAppStep.Installed }
+        delay(300)
+        assertFalse(gate.state.value.granted, "the new sign-in is checked, not opened on the old grant")
+        assertEquals(1, mounts.load())
+    }
+}

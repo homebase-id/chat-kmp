@@ -75,9 +75,6 @@ data class FilesyncMovePicker(
 
 @Immutable
 data class FilesyncUiState(
-    val installed: Boolean? = null,
-    val checkFailed: Boolean = false,
-    val setupInitiated: Boolean = false,
     val path: List<FilesyncCrumb> = emptyList(),
     val nodes: List<FilesyncNode> = emptyList(),
     val isLoading: Boolean = false,
@@ -270,12 +267,7 @@ internal val FilesyncNode.previewable: Boolean get() = filePreviewKind(null, nam
 private val WRITES = setOf(FilesyncBulkAction.Move, FilesyncBulkAction.Delete, FilesyncBulkAction.Restore)
 
 sealed interface FilesyncUiAction {
-    data object SetupClicked : FilesyncUiAction
-    data object Paused : FilesyncUiAction
     data object Resumed : FilesyncUiAction
-    data object SetupLeft : FilesyncUiAction
-    data object Dismissed : FilesyncUiAction
-    data object RetryCheck : FilesyncUiAction
     data object Refresh : FilesyncUiAction
     data object NavigateUp : FilesyncUiAction
     data class NavigateToCrumb(val index: Int) : FilesyncUiAction

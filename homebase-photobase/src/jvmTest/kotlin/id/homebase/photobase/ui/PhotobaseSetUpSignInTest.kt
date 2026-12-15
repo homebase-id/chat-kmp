@@ -6,7 +6,9 @@ import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.youauth.SecurityContextProvider
+import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.miniapp.MiniAppSignIn
 import id.homebase.core.config.getPhotobasePermissionExtensionConfig
 import id.homebase.core.photobase.PhotobaseProtocol
 import io.ktor.client.HttpClient
@@ -54,9 +56,10 @@ class PhotobaseSetUpSignInTest {
     private var notInstalled = 0
     private var setUps = 0
     private var withdrawn = 0
+    private var mounts = 0
 
     // Photos' Set up signs it in at once and carries on with the press.
-    private val signIn = object : PhotosSignIn {
+    private val signIn = object : MiniAppSignIn {
         override val needsSetUp = this@PhotobaseSetUpSignInTest.needsSetUp
         override val signedIn = this@PhotobaseSetUpSignInTest.signedIn
         override fun press(action: suspend () -> Unit) {
@@ -92,45 +95,46 @@ class PhotobaseSetUpSignInTest {
             config = getPhotobasePermissionExtensionConfig(),
             autoCheck = false,
         )
-        return PhotobaseSetupViewModel(permissions, onNotInstalled = { notInstalled++ }, backup = backup, signIn = signIn)
+        return PhotobaseSetupViewModel(permissions, signIn, onNotInstalled = { notInstalled++ }, onInstalled = { mounts++ }, backup = backup)
     }
 
     private suspend fun PhotobaseSetupViewModel.reaches(step: PhotobaseSetupStep) =
         withTimeout(10.seconds) { uiState.first { it.step == step } }
 
     @Test
-    fun withoutASignInItShowsOnboardingAndAsksNothing() = runBlocking<Unit> {
+    fun withoutASignInItShowsTheSetUpAndAsksNothing() = runBlocking<Unit> {
         val viewModel = viewModel()
 
-        viewModel.reaches(PhotobaseSetupStep.Onboarding)
+        viewModel.reaches(PhotobaseSetupStep.SetUp)
 
         assertEquals(0, engine.requestHistory.size)
-        assertFalse(viewModel.uiState.value.checkFailed, "no check ran, so none failed")
+        assertFalse(viewModel.uiState.value.gate.checkFailed, "no check ran, so none failed")
         assertEquals(1, notInstalled, "the uninstall check asks the server whether it was taken out")
     }
 
     @Test
     fun setUpSignsPhotosInFirstThenOpensIt() = runBlocking<Unit> {
         val viewModel = viewModel()
-        viewModel.reaches(PhotobaseSetupStep.Onboarding)
+        viewModel.reaches(PhotobaseSetupStep.SetUp)
 
-        viewModel.onAction(PhotobaseSetupUiAction.SetupClicked)
+        viewModel.gate.setUp()
         viewModel.reaches(PhotobaseSetupStep.Installed)
 
         assertEquals(1, setUps)
+        withTimeout(10.seconds) { while (mounts == 0) delay(20) }
         assertTrue(withdrawn >= 1, "a finished Set up is taken back, so a later sign-in doesn't press again")
     }
 
     @Test
     fun aSetUpChecksTheGrantAndOpensPhotosEachTime() = runBlocking<Unit> {
         val viewModel = viewModel()
-        viewModel.reaches(PhotobaseSetupStep.Onboarding)
+        viewModel.reaches(PhotobaseSetupStep.SetUp)
 
         signIn(true)
         viewModel.reaches(PhotobaseSetupStep.Installed)
 
         signIn(false)
-        viewModel.reaches(PhotobaseSetupStep.Onboarding)
+        viewModel.reaches(PhotobaseSetupStep.SetUp)
         // The check answers as it did before the sign-out.
         signIn(true)
         viewModel.reaches(PhotobaseSetupStep.Installed)
@@ -142,20 +146,21 @@ class PhotobaseSetUpSignInTest {
         signIn(true)
         viewModel.reaches(PhotobaseSetupStep.Installed)
         signIn(false)
-        viewModel.reaches(PhotobaseSetupStep.Onboarding)
+        viewModel.reaches(PhotobaseSetupStep.SetUp)
         val checksBefore = engine.requestHistory.size
         granted = false
 
-        val seen = mutableListOf<PhotobaseSetupStep>()
-        val watching = launch(Dispatchers.Unconfined) { viewModel.uiState.collect { seen += it.step } }
+        val mountsBefore = mounts
+        val seen = mutableListOf<Boolean>()
+        val watching = launch(Dispatchers.Unconfined) { viewModel.uiState.collect { seen += it.gate.granted } }
         signIn(true)
-        viewModel.reaches(PhotobaseSetupStep.Onboarding)
         withTimeout(10.seconds) { while (engine.requestHistory.size == checksBefore) delay(20) }
+        viewModel.reaches(PhotobaseSetupStep.Installed)
         delay(300)
         watching.cancel()
 
-        assertFalse(PhotobaseSetupStep.Installed in seen, "opened on the signed-out sign-in's verdict: $seen")
-        assertEquals(PhotobaseSetupStep.Onboarding, viewModel.uiState.value.step)
+        assertFalse(true in seen, "granted on the signed-out sign-in's verdict: $seen")
+        assertEquals(mountsBefore, mounts, "mounted on the signed-out sign-in's verdict")
     }
 
     @Test
@@ -169,21 +174,23 @@ class PhotobaseSetUpSignInTest {
         val checksBefore = engine.requestHistory.size
         granted = false
 
-        val seen = mutableListOf<PhotobaseSetupStep>()
-        val watching = launch(Dispatchers.Unconfined) { viewModel.uiState.collect { seen += it.step } }
+        val mountsBefore = mounts
+        val seen = mutableListOf<Boolean>()
+        val watching = launch(Dispatchers.Unconfined) { viewModel.uiState.collect { seen += it.gate.granted } }
         signedIn.value = true
-        viewModel.reaches(PhotobaseSetupStep.Onboarding)
         withTimeout(10.seconds) { while (engine.requestHistory.size == checksBefore) delay(20) }
+        viewModel.reaches(PhotobaseSetupStep.Installed)
         delay(300)
         watching.cancel()
 
-        assertFalse(PhotobaseSetupStep.Installed in seen, "opened on the signed-out identity's verdict: $seen")
+        assertFalse(true in seen, "granted on the signed-out identity's verdict: $seen")
+        assertEquals(mountsBefore, mounts, "mounted on the signed-out identity's verdict")
     }
 
     @Test
-    fun aSignInLandingBeforeNeedsSetUpCatchesUpIsCheckedNotSentBackToOnboarding() = runBlocking<Unit> {
+    fun aSignInLandingBeforeNeedsSetUpCatchesUpIsCheckedNotSentBackToTheSetUp() = runBlocking<Unit> {
         val viewModel = viewModel()
-        viewModel.reaches(PhotobaseSetupStep.Onboarding)
+        viewModel.reaches(PhotobaseSetupStep.SetUp)
 
         // needsSetUp is derived and turns false a moment after the sign-in: here it never does.
         signedIn.value = true
@@ -193,7 +200,7 @@ class PhotobaseSetUpSignInTest {
     }
 
     @Test
-    fun aGrantMissingOnASignedInPhotosLeavesTheQualitiesAlone() = runBlocking<Unit> {
+    fun aGrantMissingOnASignedInPhotosShowsItWithTheDialogAndLeavesTheQualitiesAlone() = runBlocking<Unit> {
         val db = testDatabase()
         val scope = CoroutineScope(Dispatchers.Default)
         try {
@@ -202,11 +209,13 @@ class PhotobaseSetUpSignInTest {
             signIn(true)
             val viewModel = viewModel(backup)
 
-            viewModel.reaches(PhotobaseSetupStep.Onboarding)
+            viewModel.reaches(PhotobaseSetupStep.Installed)
+            withTimeout(10.seconds) { viewModel.gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
             delay(300)
 
             // Missing on Photos' own registration is a grant to extend, not an uninstall: backup off stays off after it.
             assertFalse(backup.settings.value.qualityUnconfirmed)
+            assertEquals(0, mounts, "nothing mounts without the drive's grant")
         } finally {
             scope.cancel()
             db.close()
@@ -223,20 +232,20 @@ class PhotobaseSetUpSignInTest {
 
         signedIn.value = true
         viewModel.reaches(PhotobaseSetupStep.Installed)
-        assertFalse(viewModel.uiState.value.checkFailed)
+        assertFalse(viewModel.uiState.value.gate.checkFailed)
     }
 
     @Test
-    fun aSignOutWhileAwayInTheOwnerConsoleShowsOnboardingNotTheSpinner() = runBlocking<Unit> {
+    fun aSignOutWhileAwayInTheOwnerConsoleShowsTheSetUpNotTheSpinner() = runBlocking<Unit> {
         granted = false
         signIn(true)
         val viewModel = viewModel()
-        viewModel.reaches(PhotobaseSetupStep.Onboarding)
+        viewModel.reaches(PhotobaseSetupStep.Installed)
         viewModel.onAction(PhotobaseSetupUiAction.OpenedOwnerConsole)
         viewModel.reaches(PhotobaseSetupStep.Finishing)
 
         signIn(false)
 
-        viewModel.reaches(PhotobaseSetupStep.Onboarding)
+        viewModel.reaches(PhotobaseSetupStep.SetUp)
     }
 }
