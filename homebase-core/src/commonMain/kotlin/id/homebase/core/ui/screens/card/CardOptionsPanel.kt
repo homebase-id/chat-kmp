@@ -383,6 +383,7 @@ internal fun CardOptionsPanel(
                         styles, overrides, design, enabled, onStyle,
                         custom = custom,
                         onCustom = { picking = ColourTarget.GROUND },
+                        modifier = Modifier.fillMaxWidth().height(designHeight),
                     )
                     else Column(
                         modifier = Modifier.verticalScroll(rememberScrollState()),
