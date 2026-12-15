@@ -119,6 +119,8 @@ class HsvColourPickerTest {
                             CardColourPicker(
                                 CardDesign.BOARD, overrides, enabled = true,
                                 onColours = { overrides = overrides.withCustomColours(it, CardDesign.BOARD) },
+                                onAccent = {},
+                                initial = ColourTarget.GROUND,
                                 modifier = Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
                                 onDone = {}.takeIf { panel },
                             )
