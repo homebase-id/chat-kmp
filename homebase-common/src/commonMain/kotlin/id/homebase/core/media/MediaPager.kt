@@ -83,8 +83,8 @@ fun KeyEvent.isPlainKeyDown(): Boolean =
 
 internal fun KeyEvent.pagerArrowStep(
     layoutDirection: LayoutDirection,
-    orientation: Orientation = Orientation.Horizontal,
-    reverseLayout: Boolean = false,
+    orientation: Orientation,
+    reverseLayout: Boolean,
 ): Int {
     if (!isPlainKeyDown()) return 0
     val step = when (orientation) {

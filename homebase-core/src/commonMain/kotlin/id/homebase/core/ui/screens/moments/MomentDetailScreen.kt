@@ -133,7 +133,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.key
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.Stable
 import id.homebase.core.avatars.IdentityAvatar
@@ -416,51 +416,27 @@ private fun MomentDetailLoadedPager(
     val snackbarHostState = remember { SnackbarHostState() }
     val composedPages = remember { mutableStateMapOf<Uuid, ComposedMomentPage>() }
 
+    // Newest at the bottom, as in the feed's reversed list.
+    val orientation = Orientation.Vertical
+    val reverseLayout = true
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusRequester) { focusRequester.requestFocus() }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .focusRequester(focusRequester)
-            .pagerArrowKeys(pagerState, Orientation.Vertical, reverseLayout = true)
+            .pagerArrowKeys(pagerState, orientation, reverseLayout)
             // Not focusable(): on focus it scrolls the pager to this page, cutting off a fling under way.
             .focusTarget(),
     ) {
         MediaPager(
             pageCount = feed.size,
             state = pagerState,
-            orientation = Orientation.Vertical,
+            orientation = orientation,
+            reverseLayout = reverseLayout,
             pageSpacing = 0.dp,
-            // Pre-mount the moments above and below so the swipe feels instant.
-            // Larger windows compound the VM-accumulation footprint above — 1 is
-            // enough for the eye to never see a blank page.
             beyondViewportPageCount = 1,
-            // Mirror the feed's chat-style layout (reverseLayout=true in
-            // MomentsFeedList) so the visual top↔bottom orientation matches:
-            // newest moment at the bottom, older moments above. Without this
-            // the pager flipped the user's mental model — they'd open a
-            // moment that was at the bottom of the timeline and find it at
-            // the top of the pager, breaking gesture continuity (swipe up to
-            // see older). With reverseLayout=true, page 0 lands at the
-            // bottom and the same finger gesture (swipe up) reveals the next
-            // higher-index page coming from above — same as scrolling up the
-            // timeline to see older posts.
-            reverseLayout = true,
-            // Anchor pages to the moment IDENTITY, not the raw list index.
-            // `MomentsFeedService.emitSorted` re-emits a brand-new sorted list on
-            // every change (a reaction updates the moment header → BatchReceived →
-            // re-emit; new posts, deletes and sync catch-up all do too — see
-            // MomentsFeedService.kt:231). Without a key the pager tracks an integer
-            // index, so any insert/remove/re-sort shifts the index→moment mapping
-            // out from under a settled user: the moment under `currentPage` silently
-            // becomes a different one, `settledPage` remaps across the mounted
-            // panes, every pane's `isActivePage` flips, and the autoplay gate below
-            // tears down + rebuilds its ExoPlayer in a loop (the churn the TEMP
-            // instrumentation above was added to chase) — janking the Main thread so
-            // a quick vertical swipe registers nothing. With a key the pager keeps
-            // the same moment visible across re-emissions, so settledPage stays put
-            // and the players don't churn. Keys must be saveable, so stringify the
-            // Uuid (mirrors the comments LazyColumn's `key = { it.id.toString() }`).
+            // By moment id, not index: the feed re-emits a re-sorted list on every change, which would remap settledPage and churn the players.
             key = { page -> feed[page].id.toString() },
         ) { page ->
             val moment = feed[page]
@@ -480,23 +456,19 @@ private fun MomentDetailLoadedPager(
             // Only the deep-linked initial page opens straight into comments;
             // swiped-into neighbours start collapsed.
             val pageState = rememberMomentPageState(isInitialPage && openCommentsInitially)
+            val pageUiState = pageVm.uiState.collectAsStateWithLifecycle()
             DisposableEffect(pageMomentId, pageVm, pageState) {
-                val composed = ComposedMomentPage(pageVm, pageState)
+                val composed = ComposedMomentPage(pageVm, pageUiState, pageState)
                 composedPages[pageMomentId] = composed
                 onDispose {
                     if (composedPages[pageMomentId] === composed) composedPages.remove(pageMomentId)
                 }
             }
-            // Only the settled page drives autoplay. `currentPage` flips
-            // halfway through a swipe and would tear down the previous video +
-            // spin up the next one mid-gesture; `settledPage` only updates when
-            // the swipe finishes, so videos handoff cleanly between moments
-            // without a mid-swipe load flash. Pre-mounted neighbours (the
-            // beyondViewportPageCount=1 window above) get isActivePage=false
-            // and stay paused.
+            // settledPage, not currentPage, which flips mid-swipe and would swap players mid-gesture.
             val isActivePage = pagerState.settledPage == page
             MomentPage(
                 viewModel = pageVm,
+                uiState = pageUiState.value,
                 page = pageState,
                 floatingController = floatingController,
                 snackbarHostState = snackbarHostState,
@@ -508,19 +480,11 @@ private fun MomentDetailLoadedPager(
         }
 
         // The bars are drawn once over the pager, for the page on screen, so a swipe moves only the media.
-        val shownPage = feed.getOrNull(pagerState.currentPage)?.let { composedPages[it.id] }
-        if (shownPage != null) {
-            key(shownPage) {
-                val uiState by shownPage.viewModel.uiState.collectAsStateWithLifecycle()
-                MomentPagerChrome(
-                    uiState = uiState,
-                    onAction = shownPage.viewModel::onAction,
-                    page = shownPage.state,
-                    floatingController = floatingController,
-                    onNavigateBack = onNavigateBack,
-                )
-            }
-        }
+        MomentPagerChrome(
+            shownPage = { feed.getOrNull(pagerState.currentPage)?.let { composedPages[it.id] } },
+            floatingController = floatingController,
+            onNavigateBack = onNavigateBack,
+        )
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
@@ -532,7 +496,11 @@ private fun MomentDetailLoadedPager(
     }
 }
 
-private class ComposedMomentPage(val viewModel: MomentDetailViewModel, val state: MomentPageState)
+private class ComposedMomentPage(
+    val viewModel: MomentDetailViewModel,
+    val uiState: State<MomentDetailUiState>,
+    val state: MomentPageState,
+)
 
 /**
  * Reels view mode — the same immersive vertical-pager browse as the
@@ -578,8 +546,10 @@ fun MomentDetailPane(
      */
     commentsDocked: Boolean = false,
 ) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     MomentPage(
         viewModel = viewModel,
+        uiState = uiState,
         page = rememberMomentPageState(openComments = false),
         floatingController = rememberFloatingReactionController(),
         snackbarHostState = remember { SnackbarHostState() },
@@ -598,6 +568,7 @@ fun MomentDetailPane(
 @Composable
 private fun MomentPage(
     viewModel: MomentDetailViewModel,
+    uiState: MomentDetailUiState,
     page: MomentPageState,
     floatingController: FloatingReactionController,
     snackbarHostState: SnackbarHostState,
@@ -608,7 +579,6 @@ private fun MomentPage(
     drawsChrome: Boolean,
     commentsDocked: Boolean = false,
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val fileSystemHandler = getUriHandler()
     val scope = rememberCoroutineScope()
 
@@ -1373,7 +1343,6 @@ private fun MomentMediaScaffold(
                         onAction = onAction,
                         page = page,
                         floatingController = floatingController,
-                        commentsOpen = commentsOpen,
                         commentsDocked = commentsDocked,
                         bottomInset = bottomInset,
                     )
@@ -1418,15 +1387,18 @@ private fun MomentMediaScaffold(
     }
 }
 
-/** The bars and overlays a pager draws once over its pages, for the [page] on screen. */
+/** The bars and overlays a pager draws once over its pages, for the page on screen. */
 @Composable
 private fun MomentPagerChrome(
-    uiState: MomentDetailUiState,
-    onAction: (MomentDetailUiAction) -> Unit,
-    page: MomentPageState,
+    // Read here, not in the pager's scope, so a page change recomposes only the bars.
+    shownPage: () -> ComposedMomentPage?,
     floatingController: FloatingReactionController,
     onNavigateBack: (() -> Unit)?,
 ) {
+    val shown = shownPage() ?: return
+    val uiState = shown.uiState.value
+    val onAction = shown.viewModel::onAction
+    val page = shown.state
     // The same insets the page's Scaffold gives its media.
     val insets = ScaffoldDefaults.contentWindowInsets
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1443,7 +1415,6 @@ private fun MomentPagerChrome(
                     onAction = onAction,
                     page = page,
                     floatingController = floatingController,
-                    commentsOpen = page.commentsOpen,
                     commentsDocked = false,
                     bottomInset = insets.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding(),
                 )
@@ -1477,15 +1448,7 @@ private fun MomentTopBar(
     val visiblePayloadKey = uiState.moment?.payloads?.getOrNull(page.carouselPage)?.key
     TopAppBar(
         modifier = modifier,
-        // No screen title in the full-screen view — the post itself
-        // is the title. Keep the bar transparent so it floats over
-        // the media. The only title-slot content is the author avatar:
-        // the reel's equivalent of the feed card's top-left badge,
-        // placed here (right of the back arrow) so it can't collide
-        // with the nav icon or the overflow menu. Same author
-        // resolution as the feed — prefer originalAuthor (which
-        // survives the server stripping senderOdinId on the author's
-        // own copy), then senderOdinId, then self.
+        // originalAuthor first: the server strips senderOdinId from the author's own copy.
         title = {
             val moment = uiState.moment
             // Docked: the rail leads with the author.
@@ -1499,9 +1462,6 @@ private fun MomentTopBar(
             }
         },
         navigationIcon = {
-            // Embedded (desktop wide) pane: no nav target, so suppress
-            // the back arrow rather than offering a tap that does
-            // nothing meaningful.
             if (onNavigateBack != null) {
                 IconButton(onClick = onNavigateBack) {
                     Icon(
@@ -1513,36 +1473,25 @@ private fun MomentTopBar(
             }
         },
         actions = {
-            // Show overflow only once the moment has loaded — there's
-            // nothing actionable until then, and the menu would race
-            // with the loading spinner.
             if (uiState.moment != null) {
                 MomentOverflowMenu(
                     isDeleting = uiState.isDeleting,
                     isSaving = uiState.isSavingMedia,
                     isSharing = uiState.isSharingMedia,
-                    // Hidden on description-only moments — nothing on
-                    // screen to share. Shares the visible item + caption.
                     showShare = visiblePayloadKey != null,
                     onShareClick = {
                         visiblePayloadKey?.let {
                             onAction(MomentDetailUiAction.ShareMedia(it))
                         }
                     },
-                    // Hidden on description-only moments — nothing on
-                    // screen to save.
                     showSave = visiblePayloadKey != null,
                     onSaveClick = {
                         visiblePayloadKey?.let {
                             onAction(MomentDetailUiAction.SaveMedia(it))
                         }
                     },
-                    // Same condition as Save — there's an on-screen
-                    // payload to describe. Opens the info overlay below.
                     showInfo = visiblePayloadKey != null,
                     onInfoClick = { page.showInfo = true },
-                    // Author-only: only the original author can widen
-                    // the audience of a moment.
                     showAddPeople = uiState.isMine,
                     onAddPeopleClick = {
                         onAction(MomentDetailUiAction.RequestAddRecipients)
@@ -1568,23 +1517,11 @@ private fun BoxScope.MomentMediaOverlays(
     onAction: (MomentDetailUiAction) -> Unit,
     page: MomentPageState,
     floatingController: FloatingReactionController,
-    commentsOpen: Boolean,
     commentsDocked: Boolean,
-    // System nav-bar inset, applied to the bottom metadata text so it clears
-    // the nav bar while the scrim still extends to the true bottom edge.
     bottomInset: Dp,
 ) {
-    // Layer 2: right-edge action column — heart, flame, comments. Heart
-    // and flame are direct toggles (no intermediate emoji sheet); their
-    // counts are visible on the buttons. Long-pressing either reaction
-    // button opens the existing server-loaded reactor-roster sheet so
-    // the user can still see *who* reacted with what. Skip the column
-    // entirely on description-only moments — nothing to overlay
-    // against.
-    // Hidden while the comments sheet is open — the column sits at
-    // CenterStart of the full screen, which would otherwise float over the
-    // sheet once the media has shrunk to the top third.
-    // Docked: the rail carries the reactions.
+    val commentsOpen = !commentsDocked && page.commentsOpen
+    // Hidden while the comments sheet is open: it would float over the sheet once the media has shrunk.
     if (moment.payloads.isNotEmpty() && !commentsOpen && !commentsDocked) {
         val heartCount = remember(moment.reactionPreview) {
             countReactionsByEmoji(moment.reactionPreview, HeartEmoji)
@@ -1600,11 +1537,7 @@ private fun BoxScope.MomentMediaOverlays(
             flameActive = FlameEmoji in moment.ownReactions,
             commentsEnabled = moment.commentsEnabled,
             onToggleHeart = {
-                // Check ownReactions BEFORE the toggle dispatch so we
-                // know whether to play the add or remove animation. The
-                // dispatch is async (optimistic write hits the store
-                // first, but the uiState combine has its own latency),
-                // so reading post-dispatch could race.
+                // Read before dispatching: the toggle reaches uiState later.
                 val isRemoving = HeartEmoji in moment.ownReactions
                 floatingController.show(HeartEmoji, isRemoving)
                 onAction(MomentDetailUiAction.ToggleReactionOnMoment(HeartEmoji))
@@ -1624,13 +1557,6 @@ private fun BoxScope.MomentMediaOverlays(
         )
     }
 
-    // Layer 3: bottom overlay — page dots, description, compact
-    // metadata. Translucent gradient backdrop so text reads cleanly
-    // over any photo. Only shown when there's media (the description-
-    // only branch above already renders the description centred).
-    // Hidden while the comments sheet is open — the description and capture
-    // date are shown inside the sheet, and this bottom overlay would land
-    // behind / over the sheet anyway.
     if (moment.payloads.isNotEmpty() && !commentsOpen) {
         DetailBottomOverlay(
             description = moment.description,
@@ -1638,9 +1564,7 @@ private fun BoxScope.MomentMediaOverlays(
             pageCount = if (moment.payloads.size > 1) moment.payloads.size else 0,
             currentPage = page.carouselPage,
             bottomInset = bottomInset,
-            // Docked desktop: the rail already shows the description and
-            // capture date, so the media overlay keeps only the page dots
-            // to avoid showing them twice.
+            // The docked rail already shows them.
             showTextMeta = !commentsDocked,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -1648,11 +1572,6 @@ private fun BoxScope.MomentMediaOverlays(
         )
     }
 
-    // Layer 4: floating reaction confirmation — same animation the feed
-    // card uses for double/triple-tap reactions. Drawn last so it lands
-    // on top of media + action column + bottom overlay. Suppressed while
-    // the comments sheet is open (reactions aren't reachable then, and a
-    // screen-centred animation would land over the sheet).
     if (!commentsOpen) {
         FloatingReactionOverlay(
             display = floatingController.display,
@@ -1660,9 +1579,6 @@ private fun BoxScope.MomentMediaOverlays(
         )
     }
 
-    // Technical-info overlay for the on-screen payload, opened from the
-    // overflow "Info" item: the video codec panel or the image-info panel.
-    // Tap anywhere to dismiss.
     val infoPayload = if (page.showInfo) moment.payloads.getOrNull(page.carouselPage) else null
     if (infoPayload != null) {
         val dismissModifier = Modifier
