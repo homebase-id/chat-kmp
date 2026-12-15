@@ -470,7 +470,7 @@ class ProfileCardViewModel(
             val image = attempt("reading the card photo ${uploaded.fileId}") { photos.image(uploaded) }
             val state = _uiState.value
             if (state.selectedAudience != audience || state.isSavingDesign || edit != editGeneration) return
-            dropUnsavedOwnPhoto(state.overrides.ownPhoto, state.savedOverrides)
+            editPhotos += uploaded
             val withPhoto = state.overrides.copy(ownPhoto = uploaded)
             val used = when (use) {
                 OwnPhotoUse.BACKGROUND -> withPhoto.withBackdrop(
@@ -503,7 +503,6 @@ class ProfileCardViewModel(
         val state = _uiState.value
         val photo = state.overrides.ownPhoto ?: return
         if (state.isSavingDesign || state.isUploadingOwnPhoto) return
-        dropUnsavedOwnPhoto(photo, state.savedOverrides)
         val o = state.overrides
         _uiState.update {
             it.copy(
@@ -523,9 +522,12 @@ class ProfileCardViewModel(
         _events.tryEmit(ProfileCardEvent.OwnPhotoFailed(FailureKind.of(e), e.serverReason()))
     }
 
-    // A photo only this edit points at goes when the edit lets go of it; a saved card's goes once the card is saved without it.
-    private fun dropUnsavedOwnPhoto(photo: CardOwnPhoto?, saved: CardOverrides) {
-        if (photo != null && photo != saved.ownPhoto) discardOwnPhoto(photo)
+    // Kept until the edit ends, as an earlier step of it may point at any of them again; a saved card's goes once the card is saved without it.
+    private val editPhotos = mutableSetOf<CardOwnPhoto>()
+
+    private fun dropEditPhotos(kept: CardOwnPhoto?) {
+        (editPhotos - setOfNotNull(kept)).forEach(::discardOwnPhoto)
+        editPhotos.clear()
     }
 
     // A circle card can borrow the Public card's overrides, so a file another card still points at stays.
@@ -642,7 +644,7 @@ class ProfileCardViewModel(
         dropUndo()
         designSwitchJob?.cancel()
         _cover.value = null
-        dropUnsavedOwnPhoto(state.previewOverrides?.ownPhoto, state.savedOverrides)
+        dropEditPhotos(kept = null)
         _uiState.update { it.copy(selectedAudience = audience, previewDesign = null, previewOverrides = null, shuffled = false) }
         designSwitchJob = viewModelScope.launch {
             if (!_uiState.value.isExporting) coverOutgoingDesign()
@@ -932,8 +934,8 @@ class ProfileCardViewModel(
         // Opening the cropper takes the editor off screen, which must not throw the edit away.
         if (cropping) return
         editGeneration++
+        dropEditPhotos(kept = null)
         if (_uiState.value.previewDesign == null && _uiState.value.previewOverrides == null) return
-        _uiState.value.let { dropUnsavedOwnPhoto(it.previewOverrides?.ownPhoto, it.savedOverrides) }
         _uiState.update { it.copy(previewDesign = null, previewOverrides = null, shuffled = false) }
         render()
     }
@@ -949,6 +951,7 @@ class ProfileCardViewModel(
             val saved = attempt("saving card design $design") { source.saveDesign(design) } != null
             if (saved) {
                 val replaced = (unsavedCard?.replaced.orEmpty() + listOfNotNull(state.savedOverrides.ownPhoto)) - setOfNotNull(state.overrides.ownPhoto)
+                dropEditPhotos(kept = state.overrides.ownPhoto)
                 writeCard(UnsavedCard(design, overrides, replaced).also { unsavedCard = it })
             }
             _uiState.update {
@@ -991,6 +994,7 @@ class ProfileCardViewModel(
             }
             if (stored != null) {
                 card.overrides.ownPhoto?.takeIf { it != stored.overrides.ownPhoto }?.let { discardUnlessShared(it, card.audience) }
+                dropEditPhotos(kept = stored.overrides.ownPhoto)
                 render()
             }
             val event = when {
