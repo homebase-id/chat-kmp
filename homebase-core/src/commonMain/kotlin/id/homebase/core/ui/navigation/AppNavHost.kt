@@ -2116,7 +2116,7 @@ fun AppNavHost(
                                 if (isAuthenticated) {
                                     val route = entry.toRoute<Route.ChatMoments>()
                                     var openedForChat by rememberSaveable { mutableStateOf(false) }
-                                    // A back that popped only the moment (the browser's) passes on through; a deletion stays for its notice.
+                                    // A back that popped only the moment (the browser's) passes on through; a deletion with a notice stays.
                                     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
                                         if (!openedForChat) return@LifecycleEventEffect
                                         if (entry.savedStateHandle.remove<Boolean>(MomentDeletedKey) == true) openedForChat = false
@@ -2147,9 +2147,9 @@ fun AppNavHost(
                                     val feedEntry = remember(entry) {
                                         navController.currentBackStack.value.lastOrNull { it.destination.hasRoute(Route.ChatMoments::class) } ?: entry
                                     }
-                                    // The list stays below so its feed is shared; a deletion still lands on it for its notice.
+                                    // The list stays below so its feed is shared.
                                     val back = {
-                                        if (route.backToChat) navController.popBackStack<Route.ChatMoments>(inclusive = true) else navController.popBackStack()
+                                        if (!(route.backToChat && navController.popBackStack<Route.ChatMoments>(inclusive = true))) navController.popBackStack()
                                     }
                                     ScreenBackHandler(enabled = route.backToChat) { back() }
                                     ChatMomentsHost(navController, route.conversationId, feedEntry) { chatMoments ->
@@ -2160,8 +2160,13 @@ fun AppNavHost(
                                             momentsSource = chatMoments.source,
                                             onNavigateBack = { back() },
                                             onMomentDeleted = {
-                                                navController.previousBackStackEntry?.savedStateHandle?.set(MomentDeletedKey, true)
-                                                navController.popBackStack()
+                                                if (route.backToChat && !chatMoments.source.hasNoticeWaiting) {
+                                                    back()
+                                                } else {
+                                                    // The list shows the notice; it stays rather than passing on through.
+                                                    if (route.backToChat) navController.previousBackStackEntry?.savedStateHandle?.set(MomentDeletedKey, true)
+                                                    navController.popBackStack()
+                                                }
                                             },
                                         )
                                     }
