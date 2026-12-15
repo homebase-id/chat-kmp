@@ -99,6 +99,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -2114,6 +2115,13 @@ fun AppNavHost(
                             composable<Route.ChatMoments> { entry ->
                                 if (isAuthenticated) {
                                     val route = entry.toRoute<Route.ChatMoments>()
+                                    var openedForChat by rememberSaveable { mutableStateOf(false) }
+                                    // A back that popped only the moment (the browser's) passes on through; a deletion stays for its notice.
+                                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                                        if (!openedForChat) return@LifecycleEventEffect
+                                        if (entry.savedStateHandle.remove<Boolean>(MomentDeletedKey) == true) openedForChat = false
+                                        else navController.popBackStack()
+                                    }
                                     ChatMomentsHost(navController, route.conversationId, entry) { chatMoments ->
                                         ChatMomentsScreen(
                                             viewModel = chatMoments,
@@ -2125,6 +2133,7 @@ fun AppNavHost(
                                                 )
                                             },
                                             onOpenInitialMoment = { id ->
+                                                openedForChat = true
                                                 navController.navigate(Route.ChatMomentDetail(route.conversationId, id, backToChat = true))
                                             },
                                         )
@@ -2150,7 +2159,10 @@ fun AppNavHost(
                                             openCommentsInitially = route.openComments,
                                             momentsSource = chatMoments.source,
                                             onNavigateBack = { back() },
-                                            onMomentDeleted = { navController.popBackStack() },
+                                            onMomentDeleted = {
+                                                navController.previousBackStackEntry?.savedStateHandle?.set(MomentDeletedKey, true)
+                                                navController.popBackStack()
+                                            },
                                         )
                                     }
                                 }
@@ -3199,3 +3211,5 @@ internal fun TopLevelNavIcon(
         icon()
     }
 }
+
+private const val MomentDeletedKey = "moment-deleted"
