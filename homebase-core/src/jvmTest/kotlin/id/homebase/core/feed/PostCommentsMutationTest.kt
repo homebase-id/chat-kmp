@@ -175,6 +175,7 @@ class PostCommentsMutationTest {
         versionTag: Uuid,
         isEncrypted: Boolean = false,
         referencedFile: GlobalTransitIdFileIdentifier? = null,
+        mediaPayloadKey: String? = null,
     ): HomebaseFile {
         val file = HomebaseFile(
             fileId = Uuid.random(),
@@ -195,7 +196,7 @@ class PostCommentsMutationTest {
                     fileType = FeedProtocol.CommentFileType,
                     userDate = 1_000,
                     content = OdinSystemSerializer.serialize(
-                        PostCommentContent(version = FeedProtocol.CommentVersion, body = body)
+                        PostCommentContent(version = FeedProtocol.CommentVersion, body = body, mediaPayloadKey = mediaPayloadKey)
                     ),
                 ),
             ),
@@ -303,6 +304,23 @@ class PostCommentsMutationTest {
                 OdinSystemSerializer.deserialize(request.metadata.appData.content!!)
             assertEquals("after", content.body)
         }
+
+    @Test
+    fun updateComment_keepsTheCommentsPhoto() = runFeedTest {
+        val postId = Uuid.random()
+        val commentId = Uuid.random()
+        val versionTag = Uuid.random()
+        seedPost(postId, encrypted = false)
+        seedSyncedComment(commentId, groupId = postId, body = "before", versionTag = versionTag, mediaPayloadKey = "cmt_media")
+        advanceUntilIdle()
+
+        service().updateComment(commentId, versionTag, "after")
+        advanceUntilIdle()
+
+        val content: PostCommentContent = OdinSystemSerializer.deserialize(updateRequest(commentId).metadata.appData.content!!)
+        assertEquals("cmt_media", content.mediaPayloadKey)
+        assertNull(content.bodyRichText)
+    }
 
     @Test
     fun updateComment_onACommentFileSystemComment_patchesTheCommentFileSystemByItsReference() = runFeedTest {

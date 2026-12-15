@@ -17,6 +17,7 @@ import id.homebase.core.audio.MicrophoneBlockedException
 import id.homebase.core.audio.NoMicrophoneException
 import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.api.file.contentType
+import id.homebase.api.file.fileSuffixFromBytes
 import id.homebase.chat.services.image.StickerImageProcessor
 import id.homebase.chat.services.image.removeBackground
 import id.homebase.chat.services.image.warmUpBackgroundRemoval
@@ -452,16 +453,12 @@ internal class AttachmentHandler(
                 val tempPath = fileOperationsProvider.writeBytesToTempFile(
                     action.croppedBytes,
                     "cropped_image",
-                    ".jpg",
-                )
-                val newFile = AttachmentPendingFile.FileImage(
-                    id = action.attachmentId,
-                    file = id.homebase.core.clipboard.platformFileFromPath(tempPath),
+                    fileSuffixFromBytes(action.croppedBytes),
                 )
                 val overlay = messagesUiState.value.fullScreenOverlay
                 if (overlay !is FullScreenOverlay.AttachmentData) return@launch
                 val newAttachments = overlay.attachments.map { existing ->
-                    if (existing.attachmentId == action.attachmentId) newFile else existing
+                    if (existing.attachmentId == action.attachmentId) existing.editedTo(tempPath) else existing
                 }
                 messagesUiState.update {
                     it.copy(fullScreenOverlay = overlay.copy(attachments = newAttachments))
@@ -472,6 +469,16 @@ internal class AttachmentHandler(
             }
         }
     }
+
+    private fun AttachmentPendingFile.editedTo(tempPath: String) = AttachmentPendingFile.FileImage(
+        id = attachmentId,
+        file = platformFileFromPath(tempPath),
+        forceSticker = when (this) {
+            is AttachmentPendingFile.FileImage -> forceSticker
+            is AttachmentPendingFile.Gallery -> forceSticker
+            else -> false
+        },
+    )
 
     /* Draw on attachment — same shape as crop, different result bus. */
     fun handleRequestDrawAttachment(action: ConversationListUiAction.RequestDrawAttachment) {
@@ -520,16 +527,12 @@ internal class AttachmentHandler(
                 val tempPath = fileOperationsProvider.writeBytesToTempFile(
                     action.paintedBytes,
                     "painted_image",
-                    ".jpg",
-                )
-                val newFile = AttachmentPendingFile.FileImage(
-                    id = action.attachmentId,
-                    file = id.homebase.core.clipboard.platformFileFromPath(tempPath),
+                    fileSuffixFromBytes(action.paintedBytes),
                 )
                 val overlay = messagesUiState.value.fullScreenOverlay
                 if (overlay !is FullScreenOverlay.AttachmentData) return@launch
                 val newAttachments = overlay.attachments.map { existing ->
-                    if (existing.attachmentId == action.attachmentId) newFile else existing
+                    if (existing.attachmentId == action.attachmentId) existing.editedTo(tempPath) else existing
                 }
                 messagesUiState.update {
                     it.copy(fullScreenOverlay = overlay.copy(attachments = newAttachments))

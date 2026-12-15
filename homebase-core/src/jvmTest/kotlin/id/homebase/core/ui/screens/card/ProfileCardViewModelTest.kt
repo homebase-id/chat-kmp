@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.card
 
+import id.homebase.core.config.FAMILY_CIRCLE_ID
+import id.homebase.core.config.FRIENDS_CIRCLE_ID
+import id.homebase.core.config.WORK_CIRCLE_ID
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import org.jetbrains.skia.Bitmap
@@ -183,6 +186,15 @@ class ProfileCardViewModelTest {
         override suspend fun writeShareImage(png: ByteArray): String {
             written += png
             return "/cache/share_outbound/share_1.png"
+        }
+
+        val tiles = mutableMapOf<String, StoredTile>()
+        override suspend fun storedTiles(owner: String): Map<String, StoredTile> = tiles.toMap()
+        override suspend fun storeTile(owner: String, key: String, payloadHash: String, image: ImageBitmap) {
+            tiles[key] = StoredTile(payloadHash, image)
+        }
+        override suspend fun retainTiles(owner: String, keys: Set<String>) {
+            tiles.keys.retainAll(keys)
         }
 
         val savedDesigns = mutableListOf<String>()
@@ -972,6 +984,29 @@ class ProfileCardViewModelTest {
         val rendersAfterFirstPass = host.rendered.size
         vm.captureEditorTiles()
         assertEquals(rendersAfterFirstPass, host.rendered.size)
+    }
+
+    @Test
+    fun aStoredTileShowsAtOnceAndIsRecapturedOnlyWhenItsPayloadChanges() = runTest(dispatcher) {
+        val source = FakeSource(profile).apply { circleList = emptyList() }
+        val first = FakeHost()
+        first.onRender = { first.send(CardEvent.Ready(layout = it.design, ms = 1)) }
+        first.onPaintRequest = { first.send(CardEvent.Painted) }
+        viewModel(first, source).captureEditorTiles()
+        advanceUntilIdle()
+        assertEquals(1, first.snapshots)
+
+        val second = FakeHost()
+        second.onRender = { second.send(CardEvent.Ready(layout = it.design, ms = 1)) }
+        second.onPaintRequest = { second.send(CardEvent.Painted) }
+        val vm = viewModel(second, source)
+        assertEquals(setOf("public"), vm.introTiles.value.keys)
+        vm.captureEditorTiles()
+        assertEquals(0, second.snapshots)
+
+        source.attributes = profile.map { if (it.type == ProfileAttributeTypes.NAME) name(it.visibility, "Bilbo") else it }
+        viewModel(second, source).captureEditorTiles()
+        assertEquals(1, second.snapshots)
     }
 
     @Test

@@ -351,19 +351,6 @@ class ContactRepository(
         return response
     }
 
-    /** Inline-tier delete. Optimistically removes this app's slot. Same error contract as [setAppData]. */
-    suspend fun deleteAppData(
-        uniqueId: Uuid,
-        appId: String,
-        versionTag: Uuid,
-    ): ContactWriteResponse? {
-        val response = runAppDataWrite("deleteAppData", uniqueId) {
-            contactsProvider.deleteContactAppData(uniqueId, versionTag)
-        } ?: return null
-        patchInlineAppData(uniqueId, appId, null, response.versionTag)
-        return response
-    }
-
     /**
      * Bulk-tier write (≤ 256 KB), stored as the `appextdata` payload. No optimistic list patch — the
      * bulk slot isn't in the contacts list; read it back with [loadAppExtData]. Same error contract as
@@ -377,33 +364,26 @@ class ContactRepository(
         contactsProvider.setContactAppExtData(uniqueId, content, versionTag)
     }
 
-    /** Bulk-tier delete. Same error contract as [setAppData]. */
-    suspend fun deleteAppExtData(
-        uniqueId: Uuid,
-        versionTag: Uuid,
-    ): ContactWriteResponse? = runAppDataWrite("deleteAppExtData", uniqueId) {
-        contactsProvider.deleteContactAppExtData(uniqueId, versionTag)
-    }
-
     /**
-     * Bulk-tier read: fetches + decrypts the `appextdata` payload and returns this app's opaque
+     * Bulk-tier read: fetches + decrypts the `appextdata` payload once and returns each of [appIds]' opaque
      * string, or null when absent (no payload, the row is optimistic, or fetch/parse fails). Mirrors
      * [loadExtData].
      */
-    suspend fun loadAppExtData(contact: Contact, appId: String): String? {
-        if (ContactsProvider.CONTACT_APP_EXT_DATA_PAYLOAD_KEY !in contact.payloadKeys) return null
-        val fileId = contact.fileId ?: return null
+    suspend fun loadAppExtData(contact: Contact, appIds: List<String>): List<String?> {
+        val none = appIds.map { null }
+        if (ContactsProvider.CONTACT_APP_EXT_DATA_PAYLOAD_KEY !in contact.payloadKeys) return none
+        val fileId = contact.fileId ?: return none
 
         val bytes = contactPayloadReader.fetchPayload(
             driveId, fileId, ContactsProvider.CONTACT_APP_EXT_DATA_PAYLOAD_KEY,
-        ) ?: return null
+        ) ?: return none
 
         return runCatching {
-            OdinSystemSerializer.deserialize<ContactAppExtData>(bytes.decodeToString())
-                .appData[appId.toCanonicalAppId()]
+            val appData = OdinSystemSerializer.deserialize<ContactAppExtData>(bytes.decodeToString()).appData
+            appIds.map { appData[it.toCanonicalAppId()] }
         }.getOrElse {
             Logger.w(it, TAG) { "loadAppExtData parse failed for ${contact.uniqueId}" }
-            null
+            none
         }
     }
 

@@ -192,8 +192,11 @@ internal class RecordingTriggers : BackupTriggers {
         wakes += remaining
     }
 
+    var userRunInApp: (suspend () -> Unit)? = null
+
     override fun startUserRequestedRun(settings: BackupSettings, progress: Flow<Float>, runInApp: suspend () -> Unit): Boolean {
         userRuns++
+        userRunInApp = runInApp
         return takesUserRuns
     }
 

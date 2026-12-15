@@ -2,6 +2,8 @@
 
 package id.homebase.core.ui.screens.contactbook.detail
 
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.dropWhile
 import kotlin.time.Clock
 import id.homebase.core.contacts.RequestDirection
 import id.homebase.core.ui.screens.contactbook.launchCircleToggle
@@ -204,6 +206,11 @@ class ContactDetailViewModel(
         // Idempotent — makes pending-request state available even on a deep-link into detail.
         viewModelScope.launch { connectionRequestService.start() }
         loadFollowing()
+        // Read on Feed's sign-in: a read that found none is asked again once Feed signs in.
+        val feedSignInAtStart = followGraph.feedSignIn.value
+        viewModelScope.launch {
+            followGraph.feedSignIn.dropWhile { it == feedSignInAtStart }.filterNotNull().collect { loadFollowing() }
+        }
         // Keep the entry + connection status live (an edit / block reflects immediately).
         viewModelScope.launch {
             val selfDomain = runCatching { credentialsManager.getActiveDomain()?.domainName }.getOrNull()

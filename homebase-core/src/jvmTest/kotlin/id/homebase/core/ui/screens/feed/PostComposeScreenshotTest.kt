@@ -8,7 +8,6 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
@@ -22,7 +21,6 @@ import id.homebase.api.client.contacts.AvatarResolver
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.core.feed.services.EmbeddedPost
-import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.ui.navigation.FloatingPaneContainer
 import id.homebase.core.ui.theme.HomebaseTheme
 import io.github.vinceglb.filekit.PlatformFile
@@ -62,10 +60,7 @@ class PostComposeScreenshotTest {
         return AttachmentPendingFile.FileImage(Uuid.random(), PlatformFile(file), sourceContentType = "image/png")
     }
 
-    private val shire = ChannelOption(Uuid.random(), "Shire Notes from the Green Dragon")
-
     private val base = PostComposeUiState(
-        channels = listOf(ChannelOption(FeedProtocol.PublicChannelDriveAlias, "Public"), shire),
         selfOdinId = OdinId("frodo.baggins.demo.rocks"),
         selfName = "Frodo Baggins",
     )
@@ -74,7 +69,6 @@ class PostComposeScreenshotTest {
         base.copy(
             caption = "Back from the Prancing Pony. Second breakfast was a triumph, and the view over the Brandywine at dusk was worth every step.",
             attachments = listOf(photo(1), photo(2), photo(3)),
-            selectedChannelId = shire.id,
         )
     }
 
@@ -125,7 +119,6 @@ class PostComposeScreenshotTest {
                     // The dialog only opens on desktop and web, which have no camera.
                     onCamera = if (dialog) null else ({}),
                     onRemoveAttachment = {},
-                    onSelectChannel = {},
                     dialog = dialog,
                 )
                 FloatingPaneContainer(
@@ -196,12 +189,6 @@ class PostComposeScreenshotTest {
                 onAllNodes(hasText("Article")).onFirst().performClick()
                 waitForIdle()
                 save("article-$widthName-$theme")
-            }
-            runDesktopComposeUiTest(size.first, size.second) {
-                show(filled, dark)
-                onAllNodes(hasContentDescription("Channel")).onFirst().performClick()
-                waitForIdle()
-                save("channel-$widthName-$theme")
             }
         }
     }

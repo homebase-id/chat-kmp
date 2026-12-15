@@ -78,26 +78,59 @@ data class LocationTrackHour(
     val points: List<BufferedLocationPoint>,
     /** Raw captured count for the hour; > points.size when the header trace was thinned. */
     val fullCount: Int,
-    /** Battery % at the hour's first point (header only); null for payload/older files. */
+    /** Battery % at the hour's first point; null when the file didn't record it. */
     val battery: Int? = null,
+    /** Battery % at the hour's last stored point; null when the file didn't record it. */
+    val batteryLast: Int? = null,
 ) {
     /** True when a full-resolution payload rides alongside the header trace. */
     val hasOverflowPayload: Boolean get() = fullCount > points.size
+
+    // Points are in time order; header times are whole seconds, so the last two can tie on t.
+    val lastPoint: BufferedLocationPoint? get() = points.lastOrNull()
+
+    /** The hour's battery readings, each also put on the point it was read at. */
+    fun withBattery(first: Int?, last: Int?): LocationTrackHour {
+        if (first == null && last == null && battery == null && batteryLast == null) return this
+        val pts = points.toMutableList()
+        if (pts.isNotEmpty()) {
+            first?.let { pts[0] = pts[0].copy(bat = it) }
+            last?.let { pts[pts.lastIndex] = pts.last().copy(bat = it) }
+        }
+        return copy(battery = first, batteryLast = last, points = pts)
+    }
+
+    /**
+     * This payload hour with [header]'s battery readings, each only where this hour's end point is
+     * the one the header read it at: the file can change between the header and payload fetches,
+     * and a point appended within the same second would match on time alone.
+     */
+    fun withBatteryOf(header: LocationTrackHour): LocationTrackHour {
+        // A header point's t is its true time rounded down to a whole second after t0.
+        fun sameFix(p: BufferedLocationPoint?, h: BufferedLocationPoint?) =
+            p != null && h != null && p.t - h.t in 0 until 1000
+        return withBattery(
+            first = header.battery.takeIf { sameFix(points.firstOrNull(), header.points.firstOrNull()) },
+            last = header.batteryLast.takeIf {
+                header.fullCount == points.size && sameFix(points.lastOrNull(), header.points.lastOrNull())
+            },
+        )
+    }
 }
 
 /**
  * Compact positional encoding of the header trace:
  * ```
  * { "v":1, "deviceId":"…", "hourStart":…, "count":n, "full":N?, "t0":ms, "bat":pct?,
- *   "bbox":[minLatE5,minLonE5,maxLatE5,maxLonE5],
+ *   "batLast":pct?, "bbox":[minLatE5,minLonE5,maxLatE5,maxLonE5],
  *   "pts":[[dtSec,latE5,lonE5,accM,spdE1,hdgDeg,flags,steps?],…] }
  * ```
  * lat/lon as integer 1e-5 degrees (≈1.1 m — below GPS accuracy), dt as whole
  * seconds from t0, speed as 0.1 m/s, heading as whole degrees; flags bit0 = fg,
  * bits1+ = source index; steps = pedometer delta since the previous point (or
- * null); bat = battery % at the hour's first point. Integers keep the JSON
- * dense. Trailing optional fields are appended, so older 7-element points and
- * `bat`-less summaries still decode.
+ * null); bat / batLast = battery % at the hour's first / last stored point.
+ * Integers keep the JSON dense. Trailing optional fields are appended, so older
+ * 7-element points and `bat`- or `batLast`-less summaries still decode.
  */
 object LocationTrackCodec {
 
@@ -141,9 +174,9 @@ object LocationTrackCodec {
             put("count", stored.size)
             if (fullCount > stored.size) put("full", fullCount)
             put("t0", t0)
-            // Battery for the hour = the first point's reading (chaining hour
-            // files reconstructs the curve). thinUniform always keeps point 0.
+            // thinUniform always keeps the first and last point.
             stored.first().bat?.let { put("bat", it) }
+            stored.last().bat?.let { put("batLast", it) }
             put("bbox", buildJsonArray {
                 add(JsonPrimitive(stored.minOf { it.lat.toE5() }))
                 add(JsonPrimitive(stored.minOf { it.lon.toE5() }))
@@ -194,7 +227,9 @@ object LocationTrackCodec {
             hourStartMs = hourStart,
             points = pts,
             fullCount = obj["full"]?.jsonPrimitive?.intOrNull ?: pts.size,
-            battery = obj["bat"]?.jsonPrimitive?.intOrNull,
+        ).withBattery(
+            first = obj["bat"]?.jsonPrimitive?.intOrNull,
+            last = obj["batLast"]?.jsonPrimitive?.intOrNull,
         )
     }.getOrNull()
 

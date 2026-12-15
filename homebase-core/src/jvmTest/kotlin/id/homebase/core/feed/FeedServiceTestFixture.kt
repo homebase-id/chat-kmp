@@ -169,7 +169,7 @@ private class InMemoryFileOps : FileOperationsProvider {
     override suspend fun writeStream(path: String, data: Flow<ByteArray>) {}
 }
 
-private class MapBackedSettings : com.russhwolf.settings.Settings {
+internal class MapBackedSettings : com.russhwolf.settings.Settings {
     private val backing = mutableMapOf<String, Any>()
     override val keys: Set<String> get() = backing.keys.toSet()
     override val size: Int get() = backing.size

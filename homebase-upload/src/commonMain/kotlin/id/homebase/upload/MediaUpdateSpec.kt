@@ -71,4 +71,6 @@ data class MediaUpdateSpec(
     val priority: Long = 1,
     val sendNow: Boolean = true,
     val writeOptimistic: Boolean = true,
+    /** See [id.homebase.api.client.drives.upload.UploadFileRequest.app]. */
+    val app: String? = null,
 )

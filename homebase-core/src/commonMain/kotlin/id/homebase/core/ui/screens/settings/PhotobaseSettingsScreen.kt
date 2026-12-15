@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.core.ui.screens.privatedrive.AppSetUpButton
+import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.widget.SettingsGroup
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
@@ -40,10 +42,12 @@ import id.homebase.photobase.ui.PhotobaseSetupViewModel
 import id.homebase.photobase.ui.PushIntervalRow
 import id.homebase.resources.MR
 import id.homebase.resources.photobase_label
+import id.homebase.resources.photobase_onboarding_setup
 import id.homebase.resources.photobase_settings_open
 import id.homebase.resources.settings_photobase_icon_desc
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import org.koin.core.parameter.parametersOf
 
 internal class PhotoBackupLinks(val onOpenStatus: () -> Unit, val onOpenKeepOpen: () -> Unit)
 
@@ -86,8 +90,12 @@ internal fun PhotobaseSettingsScreen(
 
 @Composable
 internal fun PhotobaseSetupGate(onDismiss: () -> Unit, installed: @Composable () -> Unit) {
-    val viewModel: PhotobaseSetupViewModel = koinViewModel()
+    val photos = koinViewModel<PhotosSetUpViewModel>()
+    val setUp = photos.setUp
+    val viewModel: PhotobaseSetupViewModel = koinViewModel { parametersOf(photos.signIn) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val signIn = rememberSignInAgainLauncher(setUp)
+    val signInFailed by setUp.failed.collectAsStateWithLifecycle()
     PhotobaseSetupLifecycle(viewModel)
     Crossfade(
         targetState = uiState.step,
@@ -98,7 +106,18 @@ internal fun PhotobaseSetupGate(onDismiss: () -> Unit, installed: @Composable ()
                 failed = uiState.checkFailed,
                 onRetry = { viewModel.onAction(PhotobaseSetupUiAction.RetryCheck) },
             )
-            PhotobaseSetupStep.Onboarding -> PhotobaseOnboardingScreen(viewModel = viewModel, onDismiss = onDismiss)
+            PhotobaseSetupStep.Onboarding -> PhotobaseOnboardingScreen(
+                viewModel = viewModel,
+                onDismiss = {
+                    viewModel.onAction(PhotobaseSetupUiAction.Dismissed)
+                    onDismiss()
+                },
+                setUpButton = {
+                    AppSetUpButton(MR.string.photobase_onboarding_setup, signInFailed, signIn) {
+                        viewModel.onAction(PhotobaseSetupUiAction.SetupClicked)
+                    }
+                },
+            )
             PhotobaseSetupStep.Finishing -> PhotobaseFinishingScreen(
                 onCancel = { viewModel.onAction(PhotobaseSetupUiAction.FinishingCancelled) },
             )

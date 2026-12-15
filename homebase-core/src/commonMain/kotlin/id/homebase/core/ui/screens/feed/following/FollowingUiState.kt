@@ -12,6 +12,8 @@ enum class FollowTab { Following, Followers, Suggested }
 data class FollowingUiState(
     val following: List<String> = emptyList(),
     val followers: List<String> = emptyList(),
+    /** Who you follow has been read; until then nobody can be called "not followed yet". */
+    val followsKnown: Boolean = false,
     val connections: List<String> = emptyList(),
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
@@ -27,6 +29,7 @@ data class FollowingUiState(
     /** Connections not followed yet, in connection order. */
     val suggested: List<String>
         get() {
+            if (!followsKnown) return emptyList()
             val followed = following.mapTo(HashSet()) { it.lowercase() } - followedHere
             return connections.filter { it.lowercase() !in followed }
         }

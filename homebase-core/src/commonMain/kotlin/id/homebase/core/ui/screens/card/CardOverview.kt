@@ -70,7 +70,7 @@ internal fun CardOverview(
 ) {
     val cards = uiState.cards
     val capturing = host != null && cards.isNotEmpty()
-    LaunchedEffect(capturing, host, cards) { if (capturing) onCapture() }
+    LaunchedEffect(capturing, host, cards, uiState.attributes, uiState.savedDesign, uiState.postsVersion) { if (capturing) onCapture() }
     val fontScale = LocalDensity.current.fontScale
     Box(modifier) {
         // Occluded by the opaque grid: the host only has to be attached for the snapshot. Desktop and web export the still from the page.

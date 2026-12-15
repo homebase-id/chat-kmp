@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -32,13 +31,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PictureAsPdf
-import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuGroup
@@ -57,7 +54,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -108,7 +104,6 @@ import id.homebase.resources.feed_compose_article_title
 import id.homebase.resources.feed_compose_attachment_image
 import id.homebase.resources.feed_compose_attachment_video
 import id.homebase.resources.feed_compose_camera
-import id.homebase.resources.feed_compose_channel
 import id.homebase.resources.feed_compose_caption_placeholder
 import id.homebase.resources.feed_compose_caption_placeholder_repost
 import id.homebase.resources.feed_compose_post
@@ -180,7 +175,6 @@ fun PostComposeScreen(
         onAddPdf = { pdfLauncher.launch() },
         onCamera = if (cameraLauncher.supported) cameraLauncher::launch else null,
         onRemoveAttachment = viewModel::removeAttachment,
-        onSelectChannel = viewModel::selectChannel,
         dialog = dialog,
     )
 }
@@ -197,7 +191,6 @@ internal fun PostComposeContent(
     onAddPdf: () -> Unit,
     onCamera: (() -> Unit)?,
     onRemoveAttachment: (Uuid) -> Unit,
-    onSelectChannel: (Uuid) -> Unit,
     dialog: Boolean = false,
 ) {
     var discardConfirmOpen by remember { mutableStateOf(false) }
@@ -256,9 +249,8 @@ internal fun PostComposeContent(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                ComposerActions(state, onAddMedia, onAddPdf, onCamera, onSelectChannel)
-            }
+            ComposerActions(state, onAddMedia, onAddPdf, onCamera)
+            Spacer(modifier = Modifier.weight(1f))
             PostButton(state = state, onPost = onPost)
         }
     } else Scaffold(
@@ -302,7 +294,7 @@ internal fun PostComposeContent(
             ) {
                 Box(modifier = Modifier.widthIn(max = ComposerMaxWidth).fillMaxWidth()) {
                     HorizontalFloatingToolbar(expanded = true) {
-                        ComposerActions(state, onAddMedia, onAddPdf, onCamera, onSelectChannel)
+                        ComposerActions(state, onAddMedia, onAddPdf, onCamera)
                     }
                 }
             }
@@ -441,12 +433,11 @@ private fun CaptionField(
 }
 
 @Composable
-private fun RowScope.ComposerActions(
+private fun ComposerActions(
     state: PostComposeUiState,
     onAddMedia: () -> Unit,
     onAddPdf: () -> Unit,
     onCamera: (() -> Unit)?,
-    onSelectChannel: (Uuid) -> Unit,
 ) {
     val enabled = !state.isPosting
     if (!state.isRepost) {
@@ -456,64 +447,7 @@ private fun RowScope.ComposerActions(
             ToolbarAction(Icons.Outlined.PhotoCamera, MR.string.feed_compose_camera, enabled, onCamera)
         }
     }
-    ChannelButton(
-        channels = state.channels,
-        selectedChannelId = state.selectedChannelId,
-        enabled = enabled,
-        onSelect = onSelectChannel,
-        // Only the channel chip shrinks, so Article keeps its label on a narrow phone.
-        modifier = Modifier.weight(1f, fill = false),
-    )
     ArticleButton(enabled = enabled)
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ChannelButton(
-    channels: List<ChannelOption>,
-    selectedChannelId: Uuid,
-    enabled: Boolean,
-    onSelect: (Uuid) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val selected = channels.firstOrNull { it.id == selectedChannelId } ?: channels.firstOrNull() ?: return
-    var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        TextButton(onClick = { open = true }, enabled = enabled, shapes = ButtonDefaults.shapes()) {
-            Icon(
-                imageVector = Icons.Outlined.Tag,
-                contentDescription = stringResource(MR.string.feed_compose_channel),
-                modifier = Modifier.size(ButtonDefaults.IconSize),
-            )
-            Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
-            Text(
-                text = selected.name,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-        }
-        DropdownMenuPopup(expanded = open && enabled, onDismissRequest = { open = false }) {
-            DropdownMenuGroup(
-                shapes = MenuDefaults.groupShape(0, 1),
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-            ) {
-                channels.forEachIndexed { index, option ->
-                    SelectableDropdownMenuItem(
-                        selected = option.id == selected.id,
-                        onClick = {
-                            open = false
-                            onSelect(option.id)
-                        },
-                        text = { Text(option.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        shapes = MenuDefaults.itemShape(index, channels.size),
-                    )
-                }
-            }
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

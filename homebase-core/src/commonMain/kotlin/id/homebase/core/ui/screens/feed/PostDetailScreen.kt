@@ -1,6 +1,10 @@
 package id.homebase.core.ui.screens.feed
 
+import androidx.compose.runtime.key
 import id.homebase.core.ui.navigation.Route
+import id.homebase.core.config.FEED_MINI_APP
+import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
+import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -96,6 +100,7 @@ import id.homebase.core.widget.SnackbarAboveInput
 import id.homebase.core.widget.keepSnackbarsAbove
 import id.homebase.resources.MR
 import id.homebase.resources.feed_comment_action_failed
+import id.homebase.resources.feed_needs_set_up_to_comment
 import id.homebase.resources.feed_open_link_failed
 import id.homebase.resources.feed_post_block
 import id.homebase.resources.feed_post_report
@@ -143,6 +148,7 @@ fun PostDetailScreen(
     // Above [FeedMediaFullScreenHost]: it isn't saved, so the swap would lose it.
     val threadState = rememberCommentThreadState()
     val actionFailedMessage = stringResource(MR.string.feed_comment_action_failed)
+    val needsSetUpMessage = stringResource(MR.string.feed_needs_set_up_to_comment)
     val composerFocus = remember { ComposerFocusRequest() }
     LaunchedEffect(Unit) { ArticleOpenTrace.step("detail composed") }
 
@@ -167,6 +173,7 @@ fun PostDetailScreen(
                 }
                 // The page already reads "not found" once its post is gone.
                 PostDetailEvent.PostGone -> Unit
+                PostDetailEvent.NeedsSetUp -> scope.launch { snackbarHostState.showSnackbar(needsSetUpMessage) }
                 is PostDetailEvent.ShowSnackbar -> {
                     uriHandler.closePreparedUrl(preparedUrl); preparedUrl = null
                     scope.launch {
@@ -178,113 +185,125 @@ fun PostDetailScreen(
     }
 
     val post = uiState.post
+    // Feed's reads go on its own sign-in: without one this post and its thread can't load.
+    val signIn = rememberSignInAgainLauncher(viewModel.setUp)
+    val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
+    // Media that failed on Feed's missing sign-in loads again once it has one.
+    val feedSignedIn by viewModel.setUp.signedIn.collectAsStateWithLifecycle()
+    val setUpFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
 
     FeedMediaFullScreenHost(overlay = overlay, filePost = overlayPost, snackbarHostState = snackbarHostState, onDismiss = { overlay = null }) { sharedScope, visibilityScope ->
         Scaffold(
             topBar = {
                 var menuOpen by remember { mutableStateOf(false) }
-                TopAppBar(
-                    title = { Text(stringResource(MR.string.feed_post_detail_title)) },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(MR.string.menu_back),
-                            )
-                        }
-                    },
-                    actions = {
-                        // originalAuthor survives the server stripping senderOdinId.
-                        val isMyPost = post?.isAuthoredBy(uiState.selfOdinId) == true
-                        val postAuthor = post?.authorOdinId
-                        if (post != null) {
-                            IconButton(onClick = { menuOpen = true }) {
+                Column {
+                    TopAppBar(
+                        title = { Text(stringResource(MR.string.feed_post_detail_title)) },
+                        navigationIcon = {
+                            IconButton(onClick = onBack) {
                                 Icon(
-                                    imageVector = Icons.Filled.MoreVert,
-                                    contentDescription = stringResource(
-                                        MR.string.feed_post_detail_more_actions,
-                                    ),
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(MR.string.menu_back),
                                 )
                             }
-                            DropdownMenu(
-                                expanded = menuOpen,
-                                onDismissRequest = { menuOpen = false },
-                            ) {
-                                if (isMyPost) {
-                                    // ponytail: post composer disabled for now — the owner Edit item is gone;
-                                    // Delete stays. Restore it + Route.PostCompose to re-enable.
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(stringResource(MR.string.feed_post_detail_delete))
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Filled.Delete,
-                                                contentDescription = null,
-                                            )
-                                        },
-                                        onClick = {
-                                            menuOpen = false
-                                            viewModel.deletePost()
-                                        },
-                                    )
-                                } else if (postAuthor != null) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(MR.string.feed_post_report)) },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Flag,
-                                                contentDescription = null,
-                                            )
-                                        },
-                                        onClick = {
-                                            menuOpen = false
-                                            preparedUrl = uriHandler.prepareOpenUrl()
-                                            viewModel.reportPost()
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(MR.string.feed_post_block)) },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Block,
-                                                contentDescription = null,
-                                            )
-                                        },
-                                        onClick = {
-                                            menuOpen = false
-                                            uiState.selfOdinId?.let {
-                                                uriHandler.openUrl(it.buildBlockUrl(postAuthor))
-                                            }
-                                        },
+                        },
+                        actions = {
+                            // originalAuthor survives the server stripping senderOdinId.
+                            val isMyPost = post?.isAuthoredBy(uiState.selfOdinId) == true
+                            val postAuthor = post?.authorOdinId
+                            if (post != null) {
+                                IconButton(onClick = { menuOpen = true }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.MoreVert,
+                                        contentDescription = stringResource(
+                                            MR.string.feed_post_detail_more_actions,
+                                        ),
                                     )
                                 }
+                                DropdownMenu(
+                                    expanded = menuOpen,
+                                    onDismissRequest = { menuOpen = false },
+                                ) {
+                                    if (isMyPost) {
+                                        // ponytail: post composer disabled for now — the owner Edit item is gone;
+                                        // Delete stays. Restore it + Route.PostCompose to re-enable.
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(stringResource(MR.string.feed_post_detail_delete))
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Delete,
+                                                    contentDescription = null,
+                                                )
+                                            },
+                                            onClick = {
+                                                menuOpen = false
+                                                viewModel.deletePost()
+                                            },
+                                        )
+                                    } else if (postAuthor != null) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(MR.string.feed_post_report)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Flag,
+                                                    contentDescription = null,
+                                                )
+                                            },
+                                            onClick = {
+                                                menuOpen = false
+                                                preparedUrl = uriHandler.prepareOpenUrl()
+                                                viewModel.reportPost()
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(MR.string.feed_post_block)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Block,
+                                                    contentDescription = null,
+                                                )
+                                            },
+                                            onClick = {
+                                                menuOpen = false
+                                                uiState.selfOdinId?.let {
+                                                    uriHandler.openUrl(it.buildBlockUrl(postAuthor))
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
                             }
-                        }
-                    },
-                )
+                        },
+                    )
+                    if (needsSetUp) AppSetUpPrompt(listOf(FEED_MINI_APP), setUpFailed, signIn, onSetUp = viewModel.setUp::signInAgain)
+                }
             },
         ) { innerPadding ->
             SnackbarAboveInput(snackbarHostState, Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)) {
-                PostDetailBody(
-                    uiState = uiState,
-                    channels = channels,
-                    listState = postListState,
-                    threadState = threadState,
-                    composerFocus = composerFocus,
-                    draft = viewModel.commentDraft,
-                    actions = remember(viewModel) { viewModel.actions() },
-                    shareLink = rememberShareLink(snackbarHostState),
-                    onMediaClick = { mediaPost, index, title ->
-                        feedMediaOverlay(post = mediaPost, index = index, title = title)?.let { overlay = it; overlayPost = mediaPost }
-                    },
-                    articlePage = { article ->
-                        ArticleWebContent(post = article, onClosed = onBack)
-                    },
-                    onOpenQuoted = onOpenQuoted,
-                    sharedTransitionScope = sharedScope,
-                    animatedVisibilityScope = visibilityScope,
-                )
+                key(feedSignedIn) {
+                    PostDetailBody(
+                        uiState = uiState,
+                        needsSetUp = needsSetUp,
+                        channels = channels,
+                        listState = postListState,
+                        threadState = threadState,
+                        composerFocus = composerFocus,
+                        draft = viewModel.commentDraft,
+                        actions = remember(viewModel) { viewModel.actions() },
+                        shareLink = rememberShareLink(snackbarHostState),
+                        onMediaClick = { mediaPost, index, title ->
+                            feedMediaOverlay(post = mediaPost, index = index, title = title)?.let { overlay = it; overlayPost = mediaPost }
+                        },
+                        articlePage = { article ->
+                            ArticleWebContent(post = article, onClosed = onBack)
+                        },
+                        onOpenQuoted = onOpenQuoted,
+                        sharedTransitionScope = sharedScope,
+                        animatedVisibilityScope = visibilityScope,
+                    )
+                }
             }
         }
 
@@ -307,6 +326,8 @@ fun PostDetailScreen(
 @Composable
 internal fun PostDetailBody(
     uiState: PostDetailUiState,
+    // The Set up prompt shows above instead.
+    needsSetUp: Boolean,
     channels: Map<String, ChannelDefinition>,
     listState: LazyListState,
     threadState: CommentThreadState,
@@ -340,8 +361,8 @@ internal fun PostDetailBody(
     val showsArticlePage = post?.type == PostType.Article && articlePage != null
     // Permissive while the verdict resolves: showing the composer and hiding it a beat later reads worse than
     // a denied user seeing it briefly.
-    val canComment = !showsArticlePage && postAllowsComment && uiState.canReact?.allowsComment != false && !uiState.readFromAuthor
-    val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact, uiState.readFromAuthor)
+    val canComment = !needsSetUp && !showsArticlePage && postAllowsComment && uiState.canReact?.allowsComment != false && !uiState.readFromAuthor
+    val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact, uiState.readFromAuthor, needsSetUp)
     val displayNameFor: (OdinId?) -> String = uiState::displayNameFor
     val split = sideBySide && post?.splitsFromThread() == true
 
@@ -463,7 +484,7 @@ internal fun PostDetailBody(
                             state = threadState,
                             displayNameFor = displayNameFor,
                             isMine = { it.isAuthoredBy(uiState.selfOdinId) },
-                            canEditOwn = !uiState.readFromAuthor,
+                            canEditOwn = !uiState.readFromAuthor && !needsSetUp,
                             onToggleCommentReaction = actions.toggleCommentReaction,
                             onReply = { comment ->
                                 actions.startReply(comment)

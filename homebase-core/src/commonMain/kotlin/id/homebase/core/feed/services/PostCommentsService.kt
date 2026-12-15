@@ -14,6 +14,7 @@ import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.TargetDrive
+import id.homebase.api.client.drives.files.DeleteFileOverPeerRequest
 import id.homebase.api.client.drives.files.DeleteLocalFilesByFileIdRequest
 import id.homebase.api.client.drives.files.SecurityGroupType
 import id.homebase.api.client.drives.query.DriveQueryProvider
@@ -22,6 +23,7 @@ import id.homebase.api.client.drives.upload.FileUpdateInstructionSet
 import id.homebase.api.client.drives.upload.SendContents
 import id.homebase.api.client.drives.upload.TransitOptions
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
+import id.homebase.api.client.drives.upload.UpdateFileOverPeerRequest
 import id.homebase.api.client.drives.upload.UpdateLocale
 import id.homebase.api.client.drives.upload.UpdateManifest
 import id.homebase.api.client.drives.upload.UploadAppFileMetaData
@@ -40,6 +42,7 @@ import id.homebase.api.sync.database.enqueued
 import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.MessageAttachmentBuilder
 import id.homebase.chat.services.outbox.OptimisticWriter
+import id.homebase.core.config.FEED_APP
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.settings.SendQualityApp
 import id.homebase.core.settings.UserPreferences
@@ -73,8 +76,12 @@ class PostCommentsService(
     private val scope: CoroutineScope,
     private val userPreferences: UserPreferences,
     private val diskCache: PeerCommentsDiskCache,
+    // Feed's sign-in, read again when a start with a locked keychain couldn't.
+    private val loadFeedSignIn: suspend () -> Unit = {},
     timeSource: TimeSource = TimeSource.Monotonic,
 ) {
+    private suspend fun query(): DriveQueryProvider = driveQueryProvider.also { loadFeedSignIn() }
+
 
     companion object {
         private const val TAG = "PostCommentsService"
@@ -358,7 +365,7 @@ class PostCommentsService(
         repeat(2) {
             if (roundGroupIds.isEmpty()) return@repeat
             val response = try {
-                driveQueryProvider.queryBatch(
+                query().queryBatch(
                     driveId = source.driveId,
                     request = QueryBatchRequest(
                         queryParams = FileQueryParams(
@@ -546,6 +553,7 @@ class PostCommentsService(
                 originalRecipientCount = recipients.size,
                 requestFileSystemType = FileSystemType.Comment,
                 overPeer = overPeer,
+                app = if (overPeer) FEED_APP.slug else null,
             ),
             scope = scope,
         )
@@ -562,23 +570,25 @@ class PostCommentsService(
     /** AES key reused, empty manifest, replaceEnqueue — mirrors Moments. */
     suspend fun updateComment(
         commentUniqueId: Uuid,
-        versionTag: Uuid,
+        versionTag: Uuid?,
         body: String,
     ): PostCommentResult {
         val localRow = findCommentLocally(commentUniqueId)
-        val (drive, existing) = localRow ?: serverCopy(commentUniqueId)
-            ?: throw IllegalArgumentException("comment not found: $commentUniqueId")
+        val known = localRow ?: serverCopy(commentUniqueId)
+        // Resolve against the OWNING POST (hop a reply's groupId), never the parent commenter, so an edit to
+        // a public comment stays unencrypted/Anonymous.
+        val owningPost = owningPostOf(commentUniqueId, known?.second?.fileMetadata?.appData?.groupId ?: commentUniqueId)
+        if (owningPost?.first == feedDrive) {
+            updateOnAuthorsServer(commentUniqueId, authorsComment(commentUniqueId, owningPost.second, localRow), body)
+            return PostCommentResult(uniqueId = commentUniqueId)
+        }
+        val (drive, existing) = known ?: throw IllegalArgumentException("comment not found: $commentUniqueId")
+        if (versionTag == null) error("comment $commentUniqueId has no versionTag yet")
         if (existing.fileMetadata.versionTag != versionTag) error("VersionTag mismatch")
 
         val groupId = existing.fileMetadata.appData.groupId
             ?: throw IllegalStateException("comment $commentUniqueId missing groupId")
-        val existingContent = existing.fileMetadata.appData.content?.let { raw ->
-            runCatching { OdinSystemSerializer.deserialize<PostCommentContent>(raw) }.getOrNull()
-        }
-
-        // Resolve against the OWNING POST (hop a reply's groupId), never the parent commenter, so an edit to
-        // a public comment stays unencrypted/Anonymous.
-        val (postDrive, post) = owningPostOf(commentUniqueId, groupId)
+        val (postDrive, post) = owningPost
             ?: error("Owning post for comment $commentUniqueId not found locally; refusing to edit")
         val recipients = recipientsFromPost(post)
         val isLocalOnly = recipients.isEmpty()
@@ -592,13 +602,7 @@ class PostCommentsService(
         }
         val accessControlList = commentAcl(post, isPublic, inheritOwnerOnly = drive == postDrive)
 
-        val content = OdinSystemSerializer.serialize(
-            PostCommentContent(
-                version = FeedProtocol.CommentVersion,
-                body = body,
-                mediaPayloadKey = existingContent?.mediaPayloadKey,
-            )
-        )
+        val content = editedContent(existing, body)
 
         val metadata = UploadFileMetadata(
             allowDistribution = !isLocalOnly,
@@ -664,12 +668,17 @@ class PostCommentsService(
 
     suspend fun removeComment(commentUniqueId: Uuid) {
         val localRow = findCommentLocally(commentUniqueId)
-        val (drive, existing) = localRow ?: serverCopy(commentUniqueId) ?: run {
+        val known = localRow ?: serverCopy(commentUniqueId)
+        val owningPost = owningPostOf(commentUniqueId, known?.second?.fileMetadata?.appData?.groupId ?: commentUniqueId)
+        if (owningPost?.first == feedDrive) {
+            removeOnAuthorsServer(commentUniqueId, authorsComment(commentUniqueId, owningPost.second, localRow))
+            return
+        }
+        val (drive, existing) = known ?: run {
             Logger.w(tag = TAG) { "removeComment: comment $commentUniqueId not found" }
             return
         }
-        val recipients = existing.fileMetadata.appData.groupId
-            ?.let { recipientsFromPost(owningPostOf(commentUniqueId, it)?.second) }.orEmpty()
+        val recipients = existing.fileMetadata.appData.groupId?.let { recipientsFromPost(owningPost?.second) }.orEmpty()
 
         if (localRow != null) {
             optimisticWriter.deleteFile(
@@ -687,6 +696,126 @@ class PostCommentsService(
         if (!enqueued.enqueued) error("Failed to enqueue comment delete (outbox: $enqueued)")
         updateThreads { it.remove(commentUniqueId) }
     }
+
+    // A comment on someone else's post is its author's file; ours is only a placeholder, which a local route never gets past.
+    private class AuthorsComment(
+        val author: OdinId,
+        val channel: TargetDrive,
+        val placeholder: Pair<Uuid, HomebaseFile>?,
+        val globalTransitId: Uuid?,
+        val outboxDrive: Uuid,
+    )
+
+    private suspend fun authorsComment(commentUniqueId: Uuid, post: HomebaseFile, localRow: Pair<Uuid, HomebaseFile>?): AuthorsComment {
+        val author = recipientsFromPost(post).singleOrNull() ?: error("post of comment $commentUniqueId names no author")
+        val globalTransitId = localRow?.second?.fileMetadata?.globalTransitId
+            ?: synchronized(lock) { perPost.values.firstNotNullOfOrNull { it.peer[commentUniqueId]?.globalTransitId } }
+        return AuthorsComment(author, channelOf(post), localRow, globalTransitId, localRow?.first ?: channelDrive)
+    }
+
+    private suspend fun updateOnAuthorsServer(commentUniqueId: Uuid, comment: AuthorsComment, body: String) {
+        val gtid = comment.globalTransitId ?: error("comment $commentUniqueId hasn't reached ${comment.author} yet")
+        val mediaPayloadKey = comment.placeholder?.second?.mediaPayloadKey
+            ?: synchronized(lock) { perPost.values.firstNotNullOfOrNull { it.peer[commentUniqueId] } }?.mediaPayloadKey
+        val request = UpdateFileOverPeerRequest(
+            driveId = comment.outboxDrive,
+            uniqueId = commentUniqueId,
+            owner = comment.author,
+            remoteDriveId = comment.channel.alias,
+            globalTransitId = gtid,
+            content = commentContent(body, mediaPayloadKey),
+            fileSystemType = FileSystemType.Comment,
+            app = FEED_APP.slug,
+        )
+        val enqueued = outboxSync.replaceEnqueue(request)
+        if (!enqueued.enqueued) error("Failed to enqueue comment update (outbox: $enqueued)")
+        updateThreads { it.editPeer(commentUniqueId, body) }
+        val (drive, placeholder) = comment.placeholder ?: return
+        try {
+            optimisticWriter.writeUpdate(
+                driveId = drive,
+                keyHeader = placeholder.keyHeader,
+                unecryptedMetadata = UploadFileMetadata(
+                    allowDistribution = true,
+                    isEncrypted = placeholder.serverFileIsEncrypted,
+                    accessControlList = placeholder.serverMetadata.accessControlList,
+                    appData = placeholder.editedAppData(body),
+                    referencedFile = placeholder.fileMetadata.referencedFile,
+                ),
+            )
+        } catch (e: Exception) {
+            Logger.e(throwable = e, tag = TAG) { "updateComment: placeholder write failed (non-fatal) comment=$commentUniqueId" }
+        }
+    }
+
+    private suspend fun removeOnAuthorsServer(commentUniqueId: Uuid, comment: AuthorsComment) {
+        val placeholderDrive = comment.placeholder?.first
+        val globalTransitId = comment.globalTransitId ?: run {
+            // A send never tried is cancelled, which is the whole delete; one still queued may land, so it waits.
+            if (placeholderDrive != null && outboxSync.isUntriedCreate(placeholderDrive, commentUniqueId)) {
+                check(optimisticWriter.removeOptimisticFile(placeholderDrive, commentUniqueId)) { "comment $commentUniqueId is being sent" }
+                updateThreads { it.remove(commentUniqueId) }
+                return
+            }
+            check(placeholderDrive == null || outboxSync.pendingUploadType(placeholderDrive, commentUniqueId) == null) {
+                "comment $commentUniqueId is being sent; delete it once it's there"
+            }
+            // Its send may have ended since the comment was read, keeping the gtid it got.
+            findCommentLocally(commentUniqueId)?.second?.fileMetadata?.globalTransitId
+                // Over with no gtid kept: dropped, or its answer lost. The author's copy, if any, has our uniqueId.
+                ?: comment.globalTransitIdOnAuthorsServer(commentUniqueId) ?: run {
+                if (placeholderDrive != null) optimisticWriter.removeOptimisticFile(placeholderDrive, commentUniqueId)
+                updateThreads { it.remove(commentUniqueId) }
+                return
+            }
+        }
+        val request = DeleteFileOverPeerRequest(
+            driveId = comment.outboxDrive,
+            uniqueId = commentUniqueId,
+            owner = comment.author,
+            file = GlobalTransitIdFileIdentifier(globalTransitId = globalTransitId, targetDrive = comment.channel),
+            fileSystemType = FileSystemType.Comment,
+            app = FEED_APP.slug,
+        )
+        val enqueued = outboxSync.replaceEnqueue(request)
+        if (!enqueued.enqueued) error("Failed to enqueue comment delete (outbox: $enqueued)")
+        if (placeholderDrive != null) optimisticWriter.writeDeleteAlreadyQueued(placeholderDrive, commentUniqueId)
+        updateThreads { it.remove(commentUniqueId) }
+    }
+
+    private suspend fun AuthorsComment.globalTransitIdOnAuthorsServer(commentUniqueId: Uuid): Uuid? =
+        query().queryBatch(
+            driveId = channel.alias,
+            request = QueryBatchRequest(
+                queryParams = FileQueryParams(fileType = listOf(FeedProtocol.CommentFileType), clientUniqueIdAtLeastOne = listOf(commentUniqueId)),
+                resultOptionsRequest = QueryBatchResultOptionsRequest(maxRecords = 1, includeMetadataHeader = true),
+            ),
+            ownerOdinId = author,
+            fileSystemType = FileSystemType.Comment,
+        ).searchResults.firstOrNull()?.fileMetadata?.globalTransitId
+
+    private fun HomebaseFile.editedAppData(body: String): UploadAppFileMetaData = with(fileMetadata.appData) {
+        UploadAppFileMetaData(
+            uniqueId = uniqueId,
+            tags = tags,
+            fileType = fileType,
+            dataType = dataType,
+            groupId = groupId,
+            userDate = userDate,
+            content = editedContent(this@editedAppData, body),
+            previewThumbnail = previewThumbnail,
+        )
+    }
+
+    private val HomebaseFile.mediaPayloadKey: String?
+        get() = fileMetadata.appData.content
+            ?.let { runCatching { OdinSystemSerializer.deserialize<PostCommentContent>(it) }.getOrNull() }
+            ?.mediaPayloadKey
+
+    private fun commentContent(body: String, mediaPayloadKey: String?): String =
+        OdinSystemSerializer.serialize(PostCommentContent(body = body, mediaPayloadKey = mediaPayloadKey))
+
+    private fun editedContent(existing: HomebaseFile, body: String): String = commentContent(body, existing.mediaPayloadKey)
 
     private fun serverCopy(commentUniqueId: Uuid): Pair<Uuid, HomebaseFile>? =
         synchronized(lock) { perPost.values.firstNotNullOfOrNull { it.serverFiles[commentUniqueId] } }
@@ -732,16 +861,20 @@ class PostCommentsService(
     ): GlobalTransitIdFileIdentifier {
         val postGlobalTransitId = post.fileMetadata.globalTransitId
             ?: error("Post has no globalTransitId yet; refusing to write a comment the web cannot see")
-        val channel = post.fileMetadata.appData.content
-            ?.let { runCatching { OdinSystemSerializer.deserialize<PostContent>(it).channelId }.getOrNull() }
-            ?.let { runCatching { Uuid.parse(it) }.getOrNull() }
-            ?: post.driveId
         val parentGlobalTransitId = replyToGlobalTransitId
             ?: replyToCommentId?.let { findOnFeedDrives(it)?.second?.fileMetadata?.globalTransitId }
         return GlobalTransitIdFileIdentifier(
             globalTransitId = parentGlobalTransitId ?: postGlobalTransitId,
-            targetDrive = TargetDrive(alias = channel, type = FeedProtocol.ChannelDriveType),
+            targetDrive = channelOf(post),
         )
+    }
+
+    private fun channelOf(post: HomebaseFile): TargetDrive {
+        val channel = post.fileMetadata.appData.content
+            ?.let { runCatching { OdinSystemSerializer.deserialize<PostContent>(it).channelId }.getOrNull() }
+            ?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+            ?: post.driveId
+        return TargetDrive(alias = channel, type = FeedProtocol.ChannelDriveType)
     }
 
     private val HomebaseFile.commentFileSystem get() = if (isCommentFile) FileSystemType.Comment else null

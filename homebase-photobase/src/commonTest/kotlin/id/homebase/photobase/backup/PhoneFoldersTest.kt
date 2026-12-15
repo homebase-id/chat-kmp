@@ -11,7 +11,9 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 class PhoneFoldersTest {
@@ -97,6 +99,15 @@ class PhoneFoldersTest {
         assertEquals("Holiday Photos", phoneFolderName(" Holiday Photos "))
         assertEquals("Signal Hill Hike", phoneFolderName("Signal Hill Hike"), "only an app's own folder names")
         assertEquals(phoneFolderId("WhatsApp"), phoneFolderId("whatsapp"))
+    }
+
+    @Test
+    fun onlyAMessengersAlbumSendsAnIphoneCameraPhotoToAFolder() {
+        assertTrue(isMessengerAlbum("WhatsApp"))
+        assertTrue(isMessengerAlbum("telegram video"))
+        assertFalse(isMessengerAlbum("Family"))
+        assertFalse(isMessengerAlbum("Signal Hill Hike"))
+        assertFalse(isMessengerAlbum(""))
     }
 
     @Test

@@ -1,5 +1,6 @@
 package id.homebase.imageeditor.core.io
 
+import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.image.ImageFormat
 import id.homebase.api.image.ImageUtils
 import id.homebase.imageeditor.core.Size
@@ -17,7 +18,12 @@ class CropPreprocessorResult(
     val originalBytes: ByteArray,
     val previewBytes: ByteArray,
     val naturalSize: Size,
-)
+) {
+    // The crop must then be PNG: JPEG would put the transparent parts on black.
+    fun hasTransparency(): Boolean =
+        contentTypeFromBytes(originalBytes) != "image/jpeg" &&
+            ImageUtils.decodeToArgb(previewBytes)?.pixels?.any { it ushr 24 != 0xFF } == true
+}
 
 /**
  * Decode source image bytes into an EXIF-corrected, downsampled

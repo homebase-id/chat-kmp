@@ -29,9 +29,13 @@ class LocationHistoryViewModel(
 
     private val logger = Logger.withTag("LocationHistoryViewModel")
 
+    private val initialPeerResult = peerDomain?.let { emergencyLocateStore[it] }
+    private val peerLastFix = initialPeerResult?.lastFix
+
     private val _uiState = MutableStateFlow(
         LocationHistoryUiState(
-            dayStartMs = localDayStart(initialEpochMs()),
+            dayStartMs = localDayStart(peerLastFix?.t ?: Clock.System.now().toEpochMilliseconds()),
+            peerLastFix = peerLastFix,
             showMapTiles = locationPreferences.mapProvider.value == LocationMapProvider.OpenStreetMap,
             // Peer mode: the empty state must never show the own-tracking CTA.
             allowLocationHistory = peerDomain != null ||
@@ -40,16 +44,16 @@ class LocationHistoryViewModel(
     )
     val uiState: StateFlow<LocationHistoryUiState> = _uiState.asStateFlow()
 
-    private fun initialEpochMs(): Long {
-        val nowMs = Clock.System.now().toEpochMilliseconds()
-        if (peerDomain == null) return nowMs
-        val newestPointMs = emergencyLocateStore[peerDomain]
-            ?.hours?.maxOfOrNull { hour -> hour.points.maxOfOrNull { it.t } ?: Long.MIN_VALUE }
-            ?.takeIf { it != Long.MIN_VALUE }
-        return newestPointMs ?: nowMs
-    }
-
     init {
+        if (peerDomain != null) {
+            viewModelScope.launch {
+                emergencyLocateStore.updatesFor(peerDomain, seen = initialPeerResult)
+                    .collect { result ->
+                        _uiState.update { it.copy(peerLastFix = result?.lastFix) }
+                        loadDay(_uiState.value.dayStartMs)
+                    }
+            }
+        }
         viewModelScope.launch {
             locationPreferences.mapProvider.collect { provider ->
                 _uiState.update {
