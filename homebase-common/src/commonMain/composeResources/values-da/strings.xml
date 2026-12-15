@@ -1594,11 +1594,6 @@
     <string name="contactbook_label">Kontakter</string>
     <string name="contactbook_home_subtitle">Administrér din adressebog</string>
     <string name="contactbook_self_you">%1$s (dig)</string>
-    <string name="contactbook_onboarding_title">Dine kontakter, samlet ét sted</string>
-    <string name="contactbook_onboarding_body_1">Hav dine kontakter på din private Homebase-cloud, og nå de personer, du chatter med. Importér fra din telefon, eller tilføj kontakter manuelt.</string>
-    <string name="contactbook_onboarding_body_2">Dine kontakter er krypteret på din personlige Homebase-server og synkroniseres på tværs af dine enheder.</string>
-    <string name="contactbook_onboarding_setup">Kom i gang</string>
-    <string name="contactbook_onboarding_dismiss">Måske senere</string>
 
     <string name="contactbook_tab_circles">Kredse</string>
     <string name="contactbook_requests_banner_one">Du har en forbindelsesanmodning fra %1$s</string>

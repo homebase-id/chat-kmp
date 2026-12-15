@@ -43,9 +43,6 @@ enum class ContactTab {
 fun contactTabs(callsAvailable: Boolean): List<ContactTab> =
     ContactTab.entries.filter { callsAvailable || it != ContactTab.CALLS }
 
-/** Calls works before the contact book is set up; the contact tabs need the intro first. */
-fun ContactTab.showsOnboarding(onboardingComplete: Boolean): Boolean = !onboardingComplete && this != ContactTab.CALLS
-
 /** Pills within [ContactTab.KNOWN]. */
 enum class ContactFilter { ALL, CIRCLES, BLOCKED, FOLLOWING, FOLLOWERS }
 
@@ -266,10 +263,6 @@ sealed interface ContactBookUiAction {
     data class MessageClicked(val entry: ContactBookEntry) : ContactBookUiAction
     data class SyncClicked(val entry: ContactBookEntry) : ContactBookUiAction
     data object CloseOverlay : ContactBookUiAction
-
-    // Onboarding (first run)
-    data object OnboardingGetStarted : ContactBookUiAction
-    data object OnboardingSkip : ContactBookUiAction
 }
 
 sealed interface ContactBookUiEvent {
@@ -285,8 +278,6 @@ sealed interface ContactBookUiEvent {
     /** Open the enrollment-candidates screen from the Circles tab banner. */
     data object OpenEnrollmentCandidates : ContactBookUiEvent
     data class Error(val error: ContactBookError) : ContactBookUiEvent
-    /** User skipped onboarding — pop back out of the contacts tab. */
-    data object CloseOnboarding : ContactBookUiEvent
     data object ReviewCompleted : ContactBookUiEvent
 }
 

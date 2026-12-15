@@ -458,7 +458,6 @@ fun AppNavHost(
     val locationAttention by koinInject<EmergencyContactService>().hasStale.collectAsStateWithLifecycle()
     val contactBookPreferences = koinInject<ContactBookPreferences>()
     val contactBookIconVisible by contactBookPreferences.iconVisible.collectAsStateWithLifecycle()
-    val contactBookOnboardingComplete by contactBookPreferences.onboardingComplete.collectAsStateWithLifecycle()
     val contactBookViewModel = identityViewModels.identityViewModel<ContactBookViewModel>()
     val emailPreferences = koinInject<EmailPreferences>()
     val emailIconVisible by emailPreferences.iconVisible.collectAsStateWithLifecycle()
@@ -760,7 +759,6 @@ fun AppNavHost(
 
                 ContactBookUiEvent.OpenEnrollmentCandidates ->
                     navController.navigate(Route.EnrollmentCandidates)
-                ContactBookUiEvent.CloseOnboarding -> navController.popBackStack()
                 else -> { /* Error handled by ContactBookScreen */ }
             }
         }
@@ -1393,7 +1391,6 @@ fun AppNavHost(
                                     ContactBookScreen(
                                         viewModel = contactBookViewModel,
                                         connectRequestViewModel = koinViewModel(),
-                                        onboardingComplete = contactBookOnboardingComplete,
                                         calls = if (callsAvailable) {
                                             CallsTabSlot(
                                                 missedCount = callsMissedCount,

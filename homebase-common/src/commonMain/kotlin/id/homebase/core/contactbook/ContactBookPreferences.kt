@@ -13,9 +13,8 @@ import kotlin.uuid.Uuid
  * encrypted key/value store. Modeled on
  * [id.homebase.core.vault.VaultPreferences] but without an `activated` flag —
  * the Contacts drive is mandatory (always mounted/synced), so there is no
- * extend-permissions / drive-activation step. [onboardingComplete] gates the
- * first-run intro screen; [iconVisible] toggles the bottom-bar icon, which is on
- * by default and can be hidden in Settings.
+ * extend-permissions / drive-activation step. [iconVisible] toggles the
+ * bottom-bar icon, which is on by default and can be hidden in Settings.
  *
  * UUID namespace: `0a04xx` (claimed by Contact Book — see ADDING_ADDON_APPS.md).
  */
@@ -26,21 +25,11 @@ class ContactBookPreferences(
 
     private val keyValue get() = databaseManager.keyValue
 
-    private val _onboardingComplete = MutableStateFlow(readBoolean(ONBOARDING_KEY, default = false))
-    val onboardingComplete: StateFlow<Boolean> = _onboardingComplete.asStateFlow()
-
     private val _iconVisible = MutableStateFlow(BottomBarDefaultsMigration.resolveContactBookIconVisible(databaseManager, migrationScope))
     val iconVisible: StateFlow<Boolean> = _iconVisible.asStateFlow()
 
     fun reset() {
-        _onboardingComplete.value = readBoolean(ONBOARDING_KEY, default = false)
         _iconVisible.value = BottomBarDefaultsMigration.resolveContactBookIconVisible(databaseManager, migrationScope)
-    }
-
-    suspend fun setOnboardingComplete(value: Boolean) {
-        if (_onboardingComplete.value == value) return
-        keyValue.upsertValue(ONBOARDING_KEY, encode(value))
-        _onboardingComplete.value = value
     }
 
     suspend fun setIconVisible(value: Boolean) {
@@ -59,7 +48,7 @@ class ContactBookPreferences(
     private fun encode(value: Boolean): ByteArray = byteArrayOf(if (value) 1 else 0)
 
     companion object {
-        val ONBOARDING_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0401")
+        // 0a0401 was the (removed) first-run intro flag — left unused, not reassigned.
         val ICON_VISIBLE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0402")
         // 0a0403 was the (removed) biometrics flag — left unused, not reassigned.
     }
