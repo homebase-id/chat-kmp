@@ -62,7 +62,7 @@ internal fun nearestShade(colour: String, passes: (String) -> Boolean): String? 
 }
 
 private val HARMONY_TURNS = listOf(0.0, 30.0, -30.0, 180.0)
-private val SUGGESTION_LIGHTNESS = (1..11).map { it / 12.0 }
+private val SUGGESTION_LIGHTNESS = (1..19).map { it / 20.0 }
 private val TONE_STEPS = listOf(-0.24, -0.12, 0.12, 0.24)
 private const val MAX_SUGGESTIONS = 12
 
@@ -94,8 +94,13 @@ internal fun suggestedColours(target: ColourTarget, colours: CardPalette): List<
         }
     }
     val tones = TONE_STEPS.map { lightness + it }.filter { it in 0.0..1.0 }.map { hsl(currentHue, currentSaturation, it) }
-    return (listOf(current) + harmonies + tones).filter(readable).distinctBy { it.uppercase() }.take(MAX_SUGGESTIONS)
+    val distinct = mutableListOf<String>()
+    for (hex in (listOf(current) + harmonies + tones).filter(readable)) if (distinct.none { looksLike(it, hex) }) distinct += hex
+    return distinct.take(MAX_SUGGESTIONS)
 }
+
+// Two swatches this close read as one.
+internal fun looksLike(a: String, b: String): Boolean = channels(a).zip(channels(b)).all { (x, y) -> abs(x - y) <= 12 }
 
 private fun hsl(hue: Double, saturation: Double, lightness: Double): String =
     argbToHex(Color.hsl(hue.toFloat(), saturation.toFloat().coerceIn(0f, 1f), lightness.toFloat()).toArgb())

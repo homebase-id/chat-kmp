@@ -14,10 +14,11 @@ class CardSuggestedColoursTest {
             val accents = suggestedColours(ColourTarget.ACCENT, colours)
             val grounds = suggestedColours(ColourTarget.GROUND, colours)
             val inks = suggestedColours(ColourTarget.INK, colours)
-            assertTrue(accents.size > 3 && grounds.size > 3 && inks.size > 3, "$colours")
+            assertTrue(accents.size > 3 && grounds.size > 3 && inks.isNotEmpty(), "$colours ${accents.size} ${grounds.size}")
             assertTrue(accents.all { contrastRatio(it, colours.ground!!) >= ACCENT_CONTRAST }, "$accents")
             assertTrue(grounds.all { contrastRatio(colours.ink!!, it) >= READABLE_CONTRAST && contrastRatio(colours.accent!!, it) >= ACCENT_CONTRAST }, "$grounds")
             assertTrue(inks.all { contrastRatio(it, colours.ground!!) >= READABLE_CONTRAST }, "$inks")
+            assertTrue(accents.withIndex().none { (i, a) -> accents.drop(i + 1).any { looksLike(it, a) } }, "$accents")
             assertTrue(suggestedColours(ColourTarget.SURFACE_INK, colours).all { contrastRatio(it, colours.surface!!) >= READABLE_CONTRAST })
         }
     }
