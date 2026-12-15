@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
+import id.homebase.chat.moments.CopyMomentsRow
 import id.homebase.chat.conversationsettings.ConversationOverviewSection
 import id.homebase.chat.conversationsettings.SharedMediaItem
 import id.homebase.chat.createconversation.ContactItem
@@ -458,6 +459,15 @@ fun GroupSettingsUi(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(16.dp))
+                        }
+                    }
+                    if (uiState.showsMomentCopy && uiState.conversation != null) {
+                        item {
+                            CopyMomentsRow(
+                                checked = uiState.conversation.copiesMomentsToPhotos,
+                                onCheckedChange = { onUiAction(GroupSettingsUiAction.SetCopyMoments(it)) },
+                                modifier = Modifier.padding(bottom = 16.dp),
+                            )
                         }
                     }
                     item {

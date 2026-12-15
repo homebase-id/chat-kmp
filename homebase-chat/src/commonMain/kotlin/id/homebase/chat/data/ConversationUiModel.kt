@@ -25,6 +25,7 @@ data class ConversationUiModel(
     val avatarTiny: EmbeddedThumb?,
     val participants: List<OdinId> = listOf(),
     val isPinned: Boolean = false,
+    val copiesMomentsToPhotos: Boolean = true,
     val lastRead: Instant,
     /**
      * True when [lastRead] has advanced locally but that advance hasn't been
@@ -53,6 +54,7 @@ data class ConversationUiModel(
      * across the user's own devices; null when there is no draft. #1122.
      */
     val draft: String? = null,
+    val momentsSeenUpTo: Instant? = null,
     val admins: Set<OdinId>,
     val conversationState: ConversationState = ConversationState.Active,
     val isGroup: Boolean = false,

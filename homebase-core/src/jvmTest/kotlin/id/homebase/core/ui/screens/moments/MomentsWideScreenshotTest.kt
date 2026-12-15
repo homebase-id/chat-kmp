@@ -229,6 +229,7 @@ class MomentsWideScreenshotTest {
                     onAddReaction = { _, _ -> },
                     onDeleteFailedMoment = {},
                     onDismissUpload = {},
+                    momentsSource = FakeMomentsSource(items),
                     onFeedPaneWidthChange = onFeedPaneWidthChange,
                     detailPane = { id ->
                         onDetail(id)

@@ -50,6 +50,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import id.homebase.core.settings.DeveloperPreferences
+import id.homebase.chat.moments.followCopyMomentsShown
+import id.homebase.chat.moments.setCopyMoments
 import kotlin.uuid.Uuid
 
 class GroupSettingsViewModel(
@@ -62,6 +65,7 @@ class GroupSettingsViewModel(
     private val driveFileProvider: DriveFileProvider,
     private val peerDriveQueryProvider: PeerDriveQueryProvider,
     private val chatMessageStream: ChatMessageStream,
+    private val developerPreferences: DeveloperPreferences,
 ) : ViewModel() {
 
     val route = savedStateHandle.toRoute<Route.GroupSettings>()
@@ -76,6 +80,7 @@ class GroupSettingsViewModel(
 
     init {
         loadOverview()
+        followCopyMomentsShown(developerPreferences) { shown -> _uiState.update { it.copy(showsMomentCopy = shown) } }
         viewModelScope.launch {
             conversationStream.start()
             // conversationStream.conversations is a StateFlow over the WHOLE
@@ -141,6 +146,10 @@ class GroupSettingsViewModel(
         when (action) {
             is GroupSettingsUiAction.BackClicked -> {
                 _uiState.update { it.copy(uiEvent = Back) }
+            }
+
+            is GroupSettingsUiAction.SetCopyMoments -> setCopyMoments(conversationService, _uiState.value.conversation, action.on) { shown ->
+                _uiState.update { it.copy(conversation = it.conversation?.copy(copiesMomentsToPhotos = shown)) }
             }
 
             is GroupSettingsUiAction.AddMembersClicked -> {

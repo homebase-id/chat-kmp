@@ -397,6 +397,14 @@ fun MessageBubbleRaw(
             )
             return
         }
+        // A moment that reaches a bubble is one this build won't show as its status line.
+        is MessageContent.Moment -> {
+            UnknownMessageBubble(
+                dataType = ChatProtocol.ChatMomentMessageDataType,
+                modifier = modifier,
+            )
+            return
+        }
         is MessageContent.CallEvent -> {
             val callBack = LocalCallStarter.current?.takeIf { it.idle && !displayOnly }?.start
             val descriptor = content.descriptor

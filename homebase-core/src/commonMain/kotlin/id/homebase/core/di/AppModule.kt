@@ -15,6 +15,11 @@ import id.homebase.core.startup.ForegroundSession
 import id.homebase.core.ui.screens.settings.PhotosSetUpViewModel
 import id.homebase.photobase.ui.PhotoDeviceSave
 import id.homebase.photobase.ui.PhotoShareExport
+import id.homebase.photobase.ui.PhotoMomentFiles
+import id.homebase.chat.moments.MomentShareViewModel
+import id.homebase.chat.conversationlist.ChatRecipients
+import id.homebase.chat.conversationlist.RecipientOrder
+import id.homebase.photobase.ui.exportOriginal
 import org.koin.core.scope.Scope
 import id.homebase.api.client.storage.StorageQuota
 import id.homebase.api.common.time.UnixTimeUtc
@@ -115,6 +120,10 @@ import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.chat.services.XorIdUtil
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.ChatMediaAutoSaveService
+import id.homebase.chat.moments.MomentPhotoCopyService
+import id.homebase.chat.moments.MomentShareService
+import id.homebase.chat.moments.MomentPhotoLibrary
+import id.homebase.photobase.backup.MomentCopies
 import id.homebase.chat.services.ChatMessageStream
 import id.homebase.chat.services.SurfacedListener
 import id.homebase.chat.services.ChatNotificationMessageResolver
@@ -147,6 +156,7 @@ import id.homebase.core.contacts.ConnectionCacheRepository
 import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.outbox.OptimisticWriter
+import id.homebase.chat.services.outbox.LocalAppDataLocks
 import id.homebase.core.contacts.ConnectionRequestService
 import id.homebase.core.ChatNotificationActions
 import id.homebase.core.NotificationActionBridge
@@ -295,8 +305,11 @@ import id.homebase.core.moments.services.MomentActionService
 import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.moments.services.MomentCommentsService
 import id.homebase.core.moments.services.MomentGroupService
+import id.homebase.core.moments.services.MomentsDriveSource
 import id.homebase.core.moments.services.MomentsFeedService
+import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.ui.screens.moments.CreateMomentGroupViewModel
+import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
 import id.homebase.core.moments.services.MomentsPostSenderService
 import id.homebase.core.moments.services.MomentsRecipientLookupService
 import id.homebase.core.moments.services.MomentsVideoSession
@@ -411,6 +424,7 @@ import id.homebase.core.location.GpsRequestReason
 import id.homebase.core.location.PushLocationCapture
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.settings.DeveloperPreferences
+import id.homebase.chat.moments.MomentStream
 import id.homebase.core.location.tracking.LocationDeviceId
 import id.homebase.core.location.tracking.DeviceSensors
 import id.homebase.core.location.tracking.createDeviceSensors
@@ -442,6 +456,7 @@ val CirclePermissionQualifier = named("circlePermission")
 val FilesyncPermissionQualifier = named("filesyncPermission")
 val PhotobasePermissionQualifier = named("photobasePermission")
 val PhoneFoldersQualifier = named("phoneFolders")
+val MomentAlbumsQualifier = named("momentAlbums")
 
 val EmailPermissionQualifier = named("emailPermission")
 
@@ -495,6 +510,7 @@ val appModule = module {
     singleOf(::MomentsVideoSession)
     singleOf(::MomentCommentsService)
     singleOf(::MomentActionService)
+    singleOf(::MomentsDriveSource)
     singleOf(::MomentGroupService)
 
     // Native Feed services. The contact page's follow lines are Feed's too.
@@ -935,6 +951,7 @@ val appModule = module {
                 // An event collector with no UI referent, so nothing else constructs it. Resolved
                 // here and NOT createdAtStart: Koin starts before the database (AppStartup).
                 get<ChatMediaAutoSaveService>()
+                get<MomentPhotoCopyService>().start()
                 // Likewise: it takes the sealed key headers files arrive with, so it's in place before the first sync.
                 get<KeyHeaderTransformQueue>()
 
@@ -1028,6 +1045,7 @@ val appModule = module {
     }
 
     factoryOf(::PayloadBundleEncryptionService) bind PayloadBundleEncryptor::class
+    single { LocalAppDataLocks() }
     factoryOf(::OptimisticWriter)
     // Adapts chat's OptimisticWriter onto the upload pipeline's OptimisticLocalWriter port, so
     // the shared UploadService writes optimistic rows without homebase-upload depending on chat.
@@ -1131,7 +1149,19 @@ val appModule = module {
         )
     }
     single<MessageLookup> { get<ChatMessageStream>() }
+    singleOf(::MomentStream)
     singleOf(::ChatMediaAutoSaveService)
+    single { MomentPhotoCopyService(getOrNull(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    singleOf(::MomentShareService)
+    singleOf(::ChatRecipients)
+    viewModel {
+        MomentShareViewModel(
+            enabled = get<DeveloperPreferences>().momentsInChatEnabled,
+            recipients = get<ChatRecipients>().groups(RecipientOrder.RecentChats),
+            send = get<MomentShareService>()::share,
+            scope = get(),
+        )
+    }
     singleOf(::ShareSuggestionDonor)
     singleOf(::ChatMessageSenderService) bind StatusMessageSender::class
     singleOf(::HomebaseImageLoader)
@@ -1412,6 +1442,8 @@ val appModule = module {
             optionalDriveActivation = get(),
             albumSaver = get(),
             vaultFileSaver = get(),
+            developerPreferences = get(),
+            momentStream = get(),
         )
     }
     viewModelOf(::ArchivedConversationsViewModel)
@@ -1540,7 +1572,28 @@ val appModule = module {
         )
     }
     viewModelOf(::CreateMomentGroupViewModel)
-    viewModelOf(::MomentsFeedViewModel)
+    viewModel { params ->
+        ChatMomentsViewModel(
+            conversationId = params.get(),
+            momentStream = get(),
+            actions = get(),
+            sender = get(),
+            credentialsManager = get(),
+            conversationStream = get(),
+            contactService = get(),
+            ownerSessionRepository = get(),
+            conversationService = get(),
+        )
+    }
+    viewModel { params ->
+        MomentsFeedViewModel(
+            momentsSource = params.getOrNull<MomentsSource>() ?: get<MomentsDriveSource>(),
+            ownerSessionRepository = get(),
+            authConnectionCoordinator = get(),
+            eventBus = get(),
+            momentsPreferences = get(),
+        )
+    }
 
     viewModelOf(::PostComposeViewModel)
     // Explicit (not viewModelOf) for the FeedPermissionQualifier: the feed's drives are granted by the feed
@@ -1590,10 +1643,8 @@ val appModule = module {
         MomentDetailViewModel(
             momentId = params.get(),
             initialPayloadKey = params.getOrNull(),
-            feedService = get(),
-            commentsService = get(),
+            momentsSource = params.get(),
             postSender = get(),
-            actionService = get(),
             credentialsManager = get(),
             userPreferences = get(),
             momentGroupService = get(),
@@ -1638,6 +1689,7 @@ val appModule = module {
                 get<PhotoGalleries>().forget()
                 get<PhotoAlbumSource>().forget()
                 get<PhotoAlbumList>(PhoneFoldersQualifier).forget()
+                get<PhotoAlbums>(MomentAlbumsQualifier).forget()
                 get<PhotoBackupEntry>().forgetDrive()
                 // The next install asks for the qualities again, and turns backup on with them.
                 get<PhotoBackupController>().takeIf { it.isSupported && !it.settings.value.qualityUnconfirmed }
@@ -1692,6 +1744,21 @@ val appModule = module {
     }
     single<PhotoAlbumSource> { photoAlbums(AlbumKind.Album) }
     single<PhotoAlbumList>(PhoneFoldersQualifier) { photoAlbums(AlbumKind.PhoneFolder) }
+    single(MomentAlbumsQualifier) { photoAlbums(AlbumKind.Moments) }
+    single<MomentPhotoLibrary> {
+        MomentCopies(
+            fileOps = get(),
+            ready = combine(get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive), ZkKeyStore.lockedDrives) { mounted, locked ->
+                mounted && PhotobaseProtocol.DriveAlias !in locked
+            }.distinctUntilChanged(),
+            readyNow = { photosMounted() && PhotosDrive.notReadyNow() == null },
+            dedupe = ServerBackupDedupe(get()),
+            albums = get(MomentAlbumsQualifier),
+            outboxSync = get(),
+            uploadService = get(),
+            scope = supervisedScope("moment-copies", ioDispatcher),
+        )
+    }
     single { PhotoCommentsService(get(), get(), get(), get(), get(), get(), photos().query, get()) }
     single { PhotoActionService(get(), get(), get(), get(), photos().reactions) }
     factory<PhotoInfoSource> {
@@ -1707,7 +1774,7 @@ val appModule = module {
     viewModel { params -> photoGalleryViewModel(params.getOrNull<PhotoGallery>() ?: PhotoGallery.Library) }
     viewModel {
         val galleries = get<PhotoGalleries>()
-        PhotoLibraryViewModel(PhotoGallery.away.map { it to galleries.of(it).days.days }, get(), get(PhoneFoldersQualifier), writeScope = get())
+        PhotoLibraryViewModel(PhotoGallery.away.map { it to galleries.of(it).days.days }, get(), get(PhoneFoldersQualifier), get<PhotoAlbums>(MomentAlbumsQualifier), writeScope = get())
     }
     viewModel(FilesyncPermissionQualifier) { ownPermissionCheck(FilesyncProtocol.App, getFilesyncPermissionExtensionConfig(), autoCheck = false) }
     viewModel(EmailPermissionQualifier) { ownPermissionCheck(EMAIL_APP, getEmailPermissionExtensionConfig(), autoCheck = false) }
@@ -2004,6 +2071,7 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
     val downloads = get<PayloadDownloadService>()
     val opened = get<PhotoGalleries>().of(gallery)
     val deviceSave = PhotoDeviceSave(get(), get(), get())
+    val fileOps = get<FileOperationsProvider>()
     val index = opened.days
     return PhotoGalleryViewModel(
         source = opened.store,
@@ -2018,12 +2086,14 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         moveScope = get(),
         albumSource = get(),
         phoneFolders = get(PhoneFoldersQualifier),
+        momentAlbums = get<PhotoAlbums>(MomentAlbumsQualifier),
         comments = get(),
         actions = get(),
         photoInfo = get(),
         exportForShare = PhotoShareExport(downloads, get())::export,
         saveToDevice = deviceSave::save,
         discardRefused = deviceSave::discard,
+        momentFiles = PhotoMomentFiles(download = { downloads.exportOriginal(it, "moment_src_") }, deleteFile = { fileOps.deleteTempFile(it) })::read,
     )
 }
 

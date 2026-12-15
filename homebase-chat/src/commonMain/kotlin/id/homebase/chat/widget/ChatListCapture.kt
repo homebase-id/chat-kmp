@@ -107,6 +107,7 @@ import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.conversationlist.MessageListUiState
 import id.homebase.chat.conversationlist.NO_CONVERSATION
 import id.homebase.chat.conversationlist.RecipientModel
+import id.homebase.chat.conversationlist.label
 import id.homebase.chat.conversationlist.RecipientType
 import id.homebase.chat.conversationlist.SendToPicker
 import id.homebase.chat.conversationlist.isChatListCapture
@@ -368,10 +369,6 @@ private fun SendToSearchField(state: TextFieldState, modifier: Modifier) {
     )
 }
 
-private fun RecipientModel.label(youLabel: String): String = when (this) {
-    is RecipientModel.Contact -> name
-    is RecipientModel.Conversation -> conversation.getDisplayName(youLabel)
-}
 
 @Composable
 private fun RecipientAvatar(recipient: RecipientModel, options: AvatarOptions) {

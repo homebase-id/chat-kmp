@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Casino
@@ -47,8 +48,11 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MarkChatRead
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -78,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.moments.MomentMenuEntry
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.assets.MessageForward
 import id.homebase.core.ui.theme.Dimens
@@ -86,6 +91,7 @@ import id.homebase.core.util.usesPointerUx
 import id.homebase.core.widget.ListItemActionNormalIcon
 import id.homebase.core.widget.ReactionMenu
 import id.homebase.resources.MR
+import id.homebase.resources.moments_label
 import id.homebase.resources.chat_archive
 import id.homebase.resources.chat_clear
 import id.homebase.resources.chat_delete
@@ -102,6 +108,9 @@ import id.homebase.resources.chat_message_forward
 import id.homebase.resources.chat_message_info
 import id.homebase.resources.chat_dice_battle_action
 import id.homebase.resources.chat_message_reply
+import id.homebase.resources.chat_moment_hide
+import id.homebase.resources.chat_moment_mark
+import id.homebase.resources.chat_moment_remove
 import id.homebase.resources.chat_message_report
 import id.homebase.resources.chat_pin
 import id.homebase.resources.chat_pin_message
@@ -142,6 +151,7 @@ fun ConversationMenu(
     onIntroduceEveryone: () -> Unit,
     onMarkAsRead: (() -> Unit)? = null,
     onBlock: (() -> Unit)? = null,
+    onMoments: (() -> Unit)? = null,
 ) {
     DropdownMenu(
         shape = RoundedCornerShape(Dimens.Message.cornerRadius),
@@ -170,6 +180,14 @@ fun ConversationMenu(
             onClick = onSearch,
             text = { Text(text = stringResource(MR.string.search)) },
             leadingIcon = { Icon(imageVector = Icons.Filled.Search, contentDescription = null) })
+
+        if (onMoments != null) {
+            DropdownMenuItem(
+                onClick = onMoments,
+                text = { Text(text = stringResource(MR.string.moments_label)) },
+                leadingIcon = { Icon(imageVector = Icons.Outlined.AutoAwesome, contentDescription = null) },
+            )
+        }
 
         if (onMarkAsRead != null) {
             DropdownMenuItem(
@@ -238,6 +256,32 @@ fun ConversationMenu(
     }
 }
 
+/** Both get the gallery item the menu was opened on, if any. */
+class MomentMenuActions(
+    val entryFor: (pressedKey: String?) -> MomentMenuEntry?,
+    val onClick: (MomentMenuEntry, pressedKey: String?) -> Unit,
+)
+
+@Composable
+private fun MomentMenuItem(entry: MomentMenuEntry, onClick: () -> Unit) {
+    ListItemActionNormalIcon(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick,
+        text = stringResource(
+            when (entry) {
+                MomentMenuEntry.Mark -> MR.string.chat_moment_mark
+                MomentMenuEntry.Remove -> MR.string.chat_moment_remove
+                MomentMenuEntry.Hide -> MR.string.chat_moment_hide
+            }
+        ),
+        imageVector = when (entry) {
+            MomentMenuEntry.Mark -> Icons.Filled.AutoAwesome
+            MomentMenuEntry.Remove -> Icons.Filled.RemoveCircleOutline
+            MomentMenuEntry.Hide -> Icons.Filled.VisibilityOff
+        },
+    )
+}
+
 class StickerMenuActions(
     val isSaved: Boolean,
     val onToggleSaved: () -> Unit,
@@ -279,6 +323,8 @@ internal fun ReceivedMessagePopup(
     onCopy: () -> Unit,
     onCopyImage: (() -> Unit)? = null,
     stickerActions: StickerMenuActions? = null,
+    momentEntry: MomentMenuEntry? = null,
+    onMoment: () -> Unit = {},
     onDelete: () -> Unit,
     onTogglePin: () -> Unit,
     onBlock: () -> Unit,
@@ -287,6 +333,8 @@ internal fun ReceivedMessagePopup(
     val policy = message.actionPolicy
     // The menu body is remembered, so the targeted gallery image must be read through this.
     val currentCopyImage by rememberUpdatedState(onCopyImage)
+    val currentMomentEntry by rememberUpdatedState(momentEntry)
+    val currentOnMoment by rememberUpdatedState(onMoment)
     val actionMenu = remember(policy, onBattle, message.isPinned, stickerActions?.isSaved) {
         movableContentOf<Unit> {
             Surface(
@@ -300,6 +348,7 @@ internal fun ReceivedMessagePopup(
                 Column(
                     modifier = Modifier.width(IntrinsicSize.Max)
                 ) {
+                    currentMomentEntry?.let { entry -> MomentMenuItem(entry) { currentOnMoment() } }
                     ListItemActionNormalIcon(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onMessageInfo,
@@ -450,6 +499,8 @@ internal fun SentMessagePopup(
     onCopy: () -> Unit,
     onCopyImage: (() -> Unit)? = null,
     stickerActions: StickerMenuActions? = null,
+    momentEntry: MomentMenuEntry? = null,
+    onMoment: () -> Unit = {},
     onShare: (() -> Unit)?,
     onEdit: (() -> Unit)?,
     onDelete: () -> Unit,
@@ -458,6 +509,8 @@ internal fun SentMessagePopup(
     val policy = message.actionPolicy
     // The menu body is remembered, so the targeted gallery image must be read through this.
     val currentCopyImage by rememberUpdatedState(onCopyImage)
+    val currentMomentEntry by rememberUpdatedState(momentEntry)
+    val currentOnMoment by rememberUpdatedState(onMoment)
     val actionMenu = remember(policy, onBattle, message.isPinned, stickerActions?.isSaved) {
         movableContentOf<Unit> {
             Surface(
@@ -471,6 +524,7 @@ internal fun SentMessagePopup(
                 Column(
                     modifier = Modifier.width(IntrinsicSize.Max)
                 ) {
+                    currentMomentEntry?.let { entry -> MomentMenuItem(entry) { currentOnMoment() } }
                     ListItemActionNormalIcon(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onMessageInfo,

@@ -226,11 +226,13 @@ class ConversationMapper(
                     avatarInitials = "",
                     participants = participants,
                     isPinned = isPinnedByTag,
+                    copiesMomentsToPhotos = ChatProtocol.ConversationMomentsNotCopiedTag !in localTags,
                     lastRead = localAppData?.lastReadTime?.toInstant()
                         ?: UnixTimeUtc(0).toInstant(),
                     avatarModel = avatarModel,
                     admins = seededAdmins,
                     draft = localAppData?.draft,
+                    momentsSeenUpTo = localAppData?.momentsSeenUpTo?.toInstant(),
                     conversationState = conversationState,
                     isGroup = isGroup,
                     isLegacyGroup = isLegacyGroup,

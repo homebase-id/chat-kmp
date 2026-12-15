@@ -1,6 +1,7 @@
 package id.homebase.photobase.backup
 
 import kotlin.coroutines.CoroutineContext
+import kotlin.uuid.Uuid
 
 enum class BackupMediaType(val code: Long) {
     Image(0),
@@ -63,7 +64,15 @@ data class ExportedAsset(
 )
 
 /** What the phone's library knows of an asset and its file doesn't; see [DeviceChangeSource.export]. */
-data class LibraryFacts(val folder: String? = null, val kinds: Set<String> = emptySet(), val favorite: Boolean? = null)
+data class LibraryFacts(
+    val folder: String? = null,
+    val kinds: Set<String> = emptySet(),
+    val favorite: Boolean? = null,
+    /** A copy an app made, such as a moment from chat: it goes in at status 20, out of the timeline. */
+    val fromApp: Boolean = false,
+    /** The id the app it came from gave the picture (UPLOADS.md section 3.8). */
+    val sourceHash: Uuid? = null,
+)
 
 /** In a run's context when its window is too short to download from cloud storage. */
 object NoCloudDownloads : CoroutineContext.Element, CoroutineContext.Key<NoCloudDownloads> {

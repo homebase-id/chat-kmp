@@ -57,9 +57,7 @@ internal class MessageJumpCoordinator(
     fun resolvePendingJump(messages: List<MessageListContentModel>): JumpTargetResolution {
         val target = pendingTarget ?: return JumpTargetResolution.Pending
         val conversationId = pendingConversationId ?: return JumpTargetResolution.Pending
-        val index = messages.indexOfLast {
-            it is MessageListContentModel.Message && it.message.id == target
-        }
+        val index = messages.indexOfLast { it.shows(target) }
         if (index >= 0) {
             disarm()
             return JumpTargetResolution.Landed(index)
@@ -89,9 +87,7 @@ internal class MessageJumpCoordinator(
         }
 
         val renderedIndex = if (isMessageInWindow(conversationId, messageId)) {
-            messagesUiState.value.messages.indexOfLast {
-                it is MessageListContentModel.Message && it.message.id == messageId
-            }
+            messagesUiState.value.messages.indexOfLast { it.shows(messageId) }
         } else {
             -1
         }
@@ -121,4 +117,11 @@ internal class MessageJumpCoordinator(
             }
         }
     }
+}
+
+/** A moment has no bubble: its status line is where it shows. */
+internal fun MessageListContentModel.shows(messageId: Uuid): Boolean = when (this) {
+    is MessageListContentModel.Message -> message.id == messageId
+    is MessageListContentModel.Moment -> messageId in messageIds
+    else -> false
 }

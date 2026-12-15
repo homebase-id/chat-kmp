@@ -174,6 +174,10 @@ sealed class Route {
     data object PhotoLibrary : Route() { @JvmField internal val Companion = this }
 
     @Serializable
+    @SerialName("photo-moment-albums")
+    data object PhotoMomentAlbums : Route() { @JvmField internal val Companion = this }
+
+    @Serializable
     @SerialName("photo-gallery")
     data class PhotoGalleryView(val key: String) : Route()
 
@@ -275,6 +279,21 @@ sealed class Route {
          * initial page; vertically-swiped neighbours start with comments
          * collapsed.
          */
+        val openComments: Boolean = false,
+    ) : Route()
+
+    /** One chat's moments in the Moments viewer, opened at the first of [momentIds] that is among them. */
+    @Serializable
+    @SerialName("chat-moments")
+    data class ChatMoments(val conversationId: String, val momentIds: List<String> = emptyList()) : Route()
+
+    /** [MomentDetail] for [ChatMoments]: pages through the same chat's moments. */
+    @Serializable
+    @SerialName("chat-moment-detail")
+    data class ChatMomentDetail(
+        val conversationId: String,
+        val momentId: String,
+        val initialPayloadKey: String? = null,
         val openComments: Boolean = false,
     ) : Route()
 

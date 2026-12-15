@@ -55,10 +55,23 @@ import id.homebase.core.share.allTargetConversationIds
 import id.homebase.core.share.hasSendableContent
 import id.homebase.core.share.resolveMessageBody
 import id.homebase.core.util.applyMarkDownContent
-import id.homebase.api.file.contentType
-import id.homebase.api.file.resolveContentType
 import id.homebase.core.util.toMessageMarkdown
 import id.homebase.core.widget.ReactionDisplayItem
+import id.homebase.chat.moments.MomentPointer
+import id.homebase.chat.moments.ConversationMoments
+import id.homebase.chat.moments.MomentMarkResult
+import id.homebase.chat.moments.MomentPick
+import id.homebase.chat.moments.looksLike
+import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.chat.moments.MomentShareOutcome
+import id.homebase.chat.moments.MomentSharePart
+import id.homebase.api.image.ImageSize
+import id.homebase.resources.chat_error_moment_marks_partial
+import id.homebase.resources.chat_error_moment_share_partial
+import id.homebase.chat.moments.shareOrMarkMoment
+import id.homebase.resources.chat_error_moment_share
+import id.homebase.resources.chat_moment_already
+import id.homebase.resources.chat_moment_shared
 import id.homebase.resources.MR
 import id.homebase.resources.chat_error_attachment_unavailable
 import id.homebase.resources.chat_error_delete_message_everyone
@@ -77,7 +90,6 @@ import id.homebase.resources.chat_error_toggle_reaction
 import id.homebase.resources.chat_message_forwarded
 import id.homebase.resources.chat_send_to_sent
 import id.homebase.resources.chat_reactions_limit_reached
-import io.github.vinceglb.filekit.mimeType
 import io.github.vinceglb.filekit.name
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
@@ -247,6 +259,7 @@ internal class MessageActionsHandler(
     private val sendEvent: (ConversationListUiEvent) -> Unit,
     private val dispatch: (ConversationListUiAction) -> Unit,
     private val ensureThumbnail: suspend (AttachmentPendingFile.FileVideo) -> AttachmentPendingFile.FileVideo,
+    private val markMomentForShare: suspend (MomentPointer, description: String?, moments: ConversationMoments?) -> MomentMarkResult,
 ) {
 
     /**
@@ -622,6 +635,135 @@ internal class MessageActionsHandler(
         // the send is successfully queued.
     }
 
+    fun handleShareMoment(action: ConversationListUiAction.ShareMoment) {
+        var started = false
+        messagesUiState.update { state ->
+            started = action.conversationId !in state.sharingMomentIn
+            if (started) state.copy(sharingMomentIn = state.sharingMomentIn + action.conversationId) else state
+        }
+        if (!started) return
+        val state = messagesUiState.value
+        val loaded = state.messages.mapNotNull { (it as? MessageListContentModel.Message)?.message }
+        val moments = state.moments?.takeIf { it.conversationId == action.conversationId }
+        val self = uiState.value.ownerSession?.odinId
+        scope.launch {
+            try {
+                val outcome = try {
+                    val files = action.attachments.map { if (it is AttachmentPendingFile.FileVideo) ensureThumbnail(it) else it }
+                    fileOperationsProvider.withReadableImages(toAttachmentInputs(files)) { readable ->
+                        chatMessageSenderService.shareOrMarkMoment(
+                            conversationId = action.conversationId,
+                            description = action.description.trimEnd(),
+                            attachments = readable,
+                            picks = momentPicks(files, readable),
+                            loaded = loaded,
+                            moments = moments,
+                            self = self,
+                            fileOperationsProvider = fileOperationsProvider,
+                            quality = action.quality,
+                            mark = { pointer, description -> markMomentForShare(pointer, description, moments) },
+                            samePicture = { index, payload -> looksLikePick(files[index], readable[index], payload) },
+                            onShared = { hashes ->
+                                messagesUiState.update { state ->
+                                    val held = state.moments?.takeIf { it.conversationId == action.conversationId }
+                                    if (held == null) state else state.copy(moments = held.withShared(hashes))
+                                }
+                            },
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    Logger.w(tag = TAG, throwable = e) { "Moment share failed in conversation=${action.conversationId}" }
+                    MomentShareOutcome.Failed(e)
+                }
+                when {
+                    outcome is MomentShareOutcome.Partial && outcome.failed == MomentSharePart.Share ->
+                        keepUnsentInEditor(action, outcome.unsent.map { action.attachments[it].attachmentId }.toSet(), outcome.captionSent)
+                    outcome is MomentShareOutcome.Shared || outcome is MomentShareOutcome.Partial -> closeSharedEditor(action)
+                }
+                sendEvent(outcome.event())
+            } finally {
+                messagesUiState.update { it.copy(sharingMomentIn = it.sharingMomentIn - action.conversationId) }
+            }
+        }
+    }
+
+    // Only the editor that shared closes, and only the caption it sent clears.
+    private fun closeSharedEditor(action: ConversationListUiAction.ShareMoment) {
+        var closed = false
+        messagesUiState.update { state ->
+            closed = state.isEditorOf(action)
+            if (closed) state.copy(fullScreenOverlay = null) else state
+        }
+        if (closed && messageInputTextState.toMessageMarkdown() == action.description) clearComposerDraft(action.conversationId)
+    }
+
+    // The new photos failed while some marks went: the editor keeps what went nowhere, and the caption unless a mark took it.
+    private fun keepUnsentInEditor(action: ConversationListUiAction.ShareMoment, unsentIds: Set<Uuid>, captionSent: Boolean) {
+        var kept = false
+        messagesUiState.update { state ->
+            val editor = state.fullScreenOverlay as? FullScreenOverlay.AttachmentData
+            kept = editor != null && state.isEditorOf(action)
+            if (!kept || editor == null) state
+            else state.copy(fullScreenOverlay = editor.copy(attachments = editor.attachments.filter { it.attachmentId in unsentIds }))
+        }
+        if (kept && captionSent && messageInputTextState.toMessageMarkdown() == action.description) clearComposerDraft(action.conversationId)
+    }
+
+    private fun MessageListUiState.isEditorOf(action: ConversationListUiAction.ShareMoment): Boolean {
+        val editor = fullScreenOverlay as? FullScreenOverlay.AttachmentData ?: return false
+        return editor.conversationId == action.conversationId &&
+            editor.attachments.map { it.attachmentId } == action.attachments.map { it.attachmentId }
+    }
+
+    private suspend fun looksLikePick(file: AttachmentPendingFile, input: AttachmentInput, payload: PayloadDescriptor): Boolean {
+        val preview = payload.previewThumbnail ?: return false
+        return try {
+            val picture = if (file is AttachmentPendingFile.FileVideo) file.thumbnailBytes ?: return false
+            else fileOperationsProvider.readFileBytes(input.filePath)
+            looksLike(picture, preview)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Logger.w(tag = TAG, throwable = e) { "Couldn't compare a pick with ${payload.key}; sharing it" }
+            false
+        }
+    }
+
+    private fun MomentShareOutcome.event(): ConversationListUiEvent = when (this) {
+        MomentShareOutcome.Shared -> ShowInfoMessage(MR.string.chat_moment_shared)
+        MomentShareOutcome.AlreadyMoment -> ShowInfoMessage(MR.string.chat_moment_already)
+        is MomentShareOutcome.Partial -> ShowErrorMessage(
+            when (failed) {
+                MomentSharePart.Share -> MR.string.chat_error_moment_share_partial
+                MomentSharePart.Marks -> MR.string.chat_error_moment_marks_partial
+            },
+            error.message ?: "",
+        )
+        is MomentShareOutcome.Failed ->
+            if (error is SourceUnavailableException) ShowErrorMessage(MR.string.chat_error_attachment_unavailable)
+            else ShowErrorMessage(MR.string.chat_error_moment_share, error.message ?: "")
+    }
+
+    // A video's shape comes from its poster: reading the file for it would cost more than the share saves.
+    private suspend fun momentPicks(files: List<AttachmentPendingFile>, inputs: List<AttachmentInput>): List<MomentPick> =
+        files.indices.map { i ->
+            when (val file = files[i]) {
+                is AttachmentPendingFile.FileVideo -> MomentPick(
+                    hash = null,
+                    isVideo = true,
+                    size = file.thumbnailBytes?.let { bytes -> runCatching { ImageUtils.getNaturalSize(bytes) }.getOrNull() },
+                    durationMs = file.durationMs,
+                    edited = file.trimStartMs != null || file.trimEndMs != null,
+                )
+                else -> {
+                    val isImage = inputs[i].contentType.startsWith("image/")
+                    MomentPick(hash = null, isVideo = !isImage, size = if (isImage) uprightSize(inputs[i].filePath) else null)
+                }
+            }
+        }
+
     fun handleReplyToMessage(action: ConversationListUiAction.ReplyToMessage) {
         messagesUiState.update { it.copy(replyToMessage = action.message, replyToPayloadKey = action.payloadKey) }
     }
@@ -637,7 +779,7 @@ internal class MessageActionsHandler(
     fun handleForwardMessage(action: ConversationListUiAction.ForwardMessage) {
         scope.launch {
             try {
-                val recipientGroups = recipientGroups(uiState.value.activeConversations, contactService.contacts.value)
+                val recipientGroups = uiState.value.activeConversations.forwardRecipients(contactService.contacts.value)
 
                 messagesUiState.update {
                     it.copy(
@@ -678,7 +820,7 @@ internal class MessageActionsHandler(
         messagesUiState.update { it.copy(isSendingMessage = true) }
         scope.launch {
             try {
-                val conversationIds = action.recipients.map { conversationIdFor(it) }
+                val conversationIds = action.recipients.map { conversationService.conversationIdFor(it) }
                 chatMessageSenderService.forwardMessage(
                     sourceMessageUniqueId = action.message.id,
                     targetConversationIds = conversationIds
@@ -701,7 +843,7 @@ internal class MessageActionsHandler(
     }
 
     fun handleOpenSendTo(action: ConversationListUiAction.OpenSendTo) {
-        val recipients = recipientGroups(uiState.value.activeConversations, contactService.contacts.value)
+        val recipients = uiState.value.activeConversations.forwardRecipients(contactService.contacts.value)
         messagesUiState.update {
             it.copy(sendTo = SendToPicker(action.caption, action.viewOnce, recipients.toPersistentList()))
         }
@@ -727,7 +869,7 @@ internal class MessageActionsHandler(
                     if (f is AttachmentPendingFile.FileVideo) ensureThumbnail(f) else f
                 }
                 val attachments = toAttachmentInputs(files)
-                val targets = picker.selected.map { conversationIdFor(it) }.distinct()
+                val targets = picker.selected.map { conversationService.conversationIdFor(it) }.distinct()
                 val opened = conversationToOpenAfterSend(targets)
                 val sentAt = UnixTimeUtc.now()
                 val text = picker.caption.trimEnd()
@@ -760,12 +902,6 @@ internal class MessageActionsHandler(
         }
     }
 
-    /** The chat [recipient] stands for; a contact's 1:1 chat is created when it has none. */
-    internal suspend fun conversationIdFor(recipient: RecipientModel): Uuid = when (recipient) {
-        is RecipientModel.Contact -> conversationService.oneOnOneConversationId(recipient.contact.odinId)
-        is RecipientModel.Conversation -> recipient.conversation.conversation.id
-    }
-
     fun handleCancelReplyToMessage() {
         messagesUiState.update { it.copy(replyToMessage = null, replyToPayloadKey = null) }
     }
@@ -787,8 +923,7 @@ internal class MessageActionsHandler(
                     attachments.add(
                         AttachmentInput(
                             filePath = attachment.file.toUploadPath(fileOperationsProvider),
-                            contentType = attachment.sourceContentType
-                                ?: attachment.file.contentType(),
+                            contentType = attachment.sendContentType(),
                             displayName = attachment.file.name,
                         )
                     )
@@ -797,7 +932,7 @@ internal class MessageActionsHandler(
                 is AttachmentPendingFile.FileImage -> {
                     attachments.add(
                         attachment.file
-                            .toImageAttachmentInput(fileOperationsProvider, attachment.sourceContentType)
+                            .toImageAttachmentInput(fileOperationsProvider, attachment.sendContentType())
                             .copy(forceSticker = attachment.forceSticker),
                     )
                 }
@@ -806,10 +941,7 @@ internal class MessageActionsHandler(
                     attachments.add(
                         AttachmentInput(
                             filePath = attachment.file.toUploadPath(fileOperationsProvider),
-                            contentType = attachment.sourceContentType ?: resolveContentType(
-                                fileName = attachment.sourceFileName ?: attachment.file.name,
-                                platformMimeType = attachment.file.mimeType()?.toString(),
-                            ),
+                            contentType = attachment.sendContentType(),
                             displayName = attachment.sourceFileName ?: attachment.file.name,
                             trimStartMs = attachment.trimStartMs,
                             trimEndMs = attachment.trimEndMs,
@@ -825,10 +957,7 @@ internal class MessageActionsHandler(
                     attachments.add(
                         AttachmentInput(
                             filePath = attachment.image.file.toUploadPath(fileOperationsProvider),
-                            contentType = resolveContentType(
-                                fileName = attachment.image.fileName,
-                                platformMimeType = attachment.image.file.mimeType()?.toString(),
-                            ),
+                            contentType = attachment.sendContentType(),
                             displayName = attachment.image.fileName,
                             forceSticker = attachment.forceSticker,
                         )
@@ -839,7 +968,7 @@ internal class MessageActionsHandler(
                     attachments.add(
                         AttachmentInput(
                             filePath = attachment.audioFile.toUploadPath(fileOperationsProvider),
-                            contentType = attachment.audioFile.contentType(),
+                            contentType = attachment.sendContentType(),
                             displayName = attachment.audioFile.name,
                             waveformFile = attachment.waveformFile?.toUploadPath(fileOperationsProvider),
                             audioLengthSeconds = attachment.lengthSeconds,
@@ -1138,13 +1267,15 @@ internal class MessageActionsHandler(
             ?.takeIf { fileOperationsProvider.isPhotoLibraryAsset(it.file.toString()) && it.width > 0 && it.height > 0 }
             ?.let { it.width.toFloat() / it.height }
 
-    private suspend fun uprightAspect(path: String): Float? = try {
-        readImageSize(path, fileOperationsProvider).aspectRatio
+    private suspend fun uprightAspect(path: String): Float? = uprightSize(path)?.aspectRatio
+
+    private suspend fun uprightSize(path: String): ImageSize? = try {
+        readImageSize(path, fileOperationsProvider)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
         // Throwable: an Error here (out of memory, a missing platform impl) must not abort the send.
-        Logger.w(tag = TAG, throwable = e) { "No placeholder size for $path" }
+        Logger.w(tag = TAG, throwable = e) { "No size for $path" }
         null
     }
 

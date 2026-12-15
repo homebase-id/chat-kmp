@@ -189,6 +189,9 @@ import id.homebase.core.ui.screens.moments.MomentsScreen
 import id.homebase.core.ui.screens.moments.MomentsUiEvent
 import id.homebase.core.ui.screens.moments.MomentsViewModel
 import id.homebase.core.moments.MomentsPreferences
+import id.homebase.core.moments.services.MomentsDriveSource
+import id.homebase.core.ui.screens.moments.ChatMomentsScreen
+import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
 import id.homebase.core.moments.services.MomentsFeedService
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.ui.screens.location.EmergencyContactPickerScreen
@@ -250,8 +253,11 @@ import id.homebase.core.ui.assets.Photos
 import id.homebase.core.ui.assets.PhotosOutlined
 import id.homebase.core.photobase.PhotobasePreferences
 import id.homebase.photobase.gallery.PhotoGallery
+import id.homebase.photobase.ui.MomentAlbumsScreen
 import id.homebase.photobase.ui.PhotoLibraryScreen
 import id.homebase.photobase.ui.OutlivedSaves
+import id.homebase.chat.moments.OutlivedMomentShares
+import id.homebase.chat.widget.message
 import id.homebase.photobase.ui.PhotoGalleryEvent
 import id.homebase.photobase.ui.PhotoGalleryScreen
 import id.homebase.photobase.ui.showSaveOutcome
@@ -841,6 +847,10 @@ fun AppNavHost(
                 }
             }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        OutlivedMomentShares.outcomes.collect { snackbarHostState.showSnackbar(it.message()) }
     }
 
     val openUrlFailedMessage = stringResource(MR.string.feed_open_link_failed)
@@ -1729,6 +1739,11 @@ fun AppNavHost(
                                                     filesyncToDo = FilesyncUiAction.OpenFromChat(sharer, circleId)
                                                     openFilesync()
                                                 },
+                                                onOpenMoments = { conversationId, momentIds ->
+                                                    navController.navigate(
+                                                        Route.ChatMoments(conversationId.toString(), momentIds.map(Uuid::toString))
+                                                    )
+                                                },
                                                 newConversationPane = { onDismiss, onConversationOpened ->
                                                     NewConversationPaneHost(
                                                         onDismiss = onDismiss,
@@ -2132,8 +2147,45 @@ fun AppNavHost(
                                         initialMomentId = momentId,
                                         initialPayloadKey = route.initialPayloadKey,
                                         openCommentsInitially = route.openComments,
+                                        momentsSource = koinInject<MomentsDriveSource>(),
                                         onNavigateBack = { navController.popBackStack() },
                                     )
+                                }
+                            }
+
+                            composable<Route.ChatMoments> { entry ->
+                                if (isAuthenticated) {
+                                    val route = entry.toRoute<Route.ChatMoments>()
+                                    ChatMomentsHost(navController, route.conversationId, entry) { chatMoments ->
+                                        ChatMomentsScreen(
+                                            viewModel = chatMoments,
+                                            initialMomentIds = route.momentIds.mapNotNull(Uuid::parseOrNull),
+                                            onNavigateBack = { navController.popBackStack() },
+                                            onOpenMoment = { id, payloadKey ->
+                                                navController.navigate(
+                                                    Route.ChatMomentDetail(route.conversationId, id, payloadKey)
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+
+                            composable<Route.ChatMomentDetail> { entry ->
+                                if (isAuthenticated) {
+                                    val route = entry.toRoute<Route.ChatMomentDetail>()
+                                    val feedEntry = remember(entry) {
+                                        navController.currentBackStack.value.lastOrNull { it.destination.hasRoute(Route.ChatMoments::class) } ?: entry
+                                    }
+                                    ChatMomentsHost(navController, route.conversationId, feedEntry) { chatMoments ->
+                                        MomentDetailPager(
+                                            initialMomentId = Uuid.parse(route.momentId),
+                                            initialPayloadKey = route.initialPayloadKey,
+                                            openCommentsInitially = route.openComments,
+                                            momentsSource = chatMoments.source,
+                                            onNavigateBack = { navController.popBackStack() },
+                                        )
+                                    }
                                 }
                             }
 
@@ -2489,6 +2541,7 @@ fun AppNavHost(
                                             onOpenLibrary = { navController.navigate(Route.PhotoLibrary) },
                                             drops = koinInject(),
                                             backupPausedForPermissions = photoBackupPausedForPermissions(),
+                                            momentShare = koinViewModel(),
                                         )
                                     }
                                 }
@@ -2638,6 +2691,17 @@ fun AppNavHost(
                                     PhotoLibraryScreen(
                                         viewModel = koinViewModel(),
                                         onOpen = { navController.navigate(Route.PhotoGalleryView(it.key)) },
+                                        onOpenMoments = { navController.navigate(Route.PhotoMomentAlbums) },
+                                        onBack = { navController.popBackStack() },
+                                    )
+                                }
+                            }
+
+                            composable<Route.PhotoMomentAlbums> {
+                                if (isAuthenticated) {
+                                    MomentAlbumsScreen(
+                                        viewModel = koinViewModel(),
+                                        onOpen = { navController.navigate(Route.PhotoGalleryView(it.key)) },
                                         onBack = { navController.popBackStack() },
                                     )
                                 }
@@ -2653,6 +2717,7 @@ fun AppNavHost(
                                         onOpenSettings = null,
                                         backupIndicator = {},
                                         onBack = { navController.popBackStack() },
+                                        momentShare = koinViewModel(),
                                     )
                                 }
                             }
@@ -2862,6 +2927,27 @@ private fun NavHostController.selectConversationOnChatList(
     entry.savedStateHandle["pendingScrollToMessageId"] = messageId?.toString()
     entry.savedStateHandle["pendingFromShareIntent"] = fromShareIntent
     return true
+}
+
+// One chat's moments for its feed and detail, held by [owner] (the feed's entry). The conversation is still open
+// under the viewer: "Show in chat" goes back to it, at the message.
+@Composable
+private fun ChatMomentsHost(
+    navController: NavHostController,
+    conversationId: String,
+    owner: ViewModelStoreOwner,
+    content: @Composable (ChatMomentsViewModel) -> Unit,
+) {
+    val id = Uuid.parse(conversationId)
+    val chatMoments: ChatMomentsViewModel = koinViewModel(viewModelStoreOwner = owner) { parametersOf(id) }
+    LaunchedEffect(chatMoments) {
+        chatMoments.source.shownInChat.collect { messageId ->
+            if (navController.selectConversationOnChatList(id, messageId = messageId)) {
+                navController.popBackStack(Route.ChatList, inclusive = false)
+            }
+        }
+    }
+    content(chatMoments)
 }
 
 // The name goes first: ChatList reads it when the path arrives.

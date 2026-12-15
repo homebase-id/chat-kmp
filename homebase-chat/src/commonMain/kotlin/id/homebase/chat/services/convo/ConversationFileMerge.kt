@@ -117,10 +117,12 @@ internal fun mergeConversationFileUpdate(
         avatarInitials = incoming.avatarInitials,
         participants = incoming.participants,
         isPinned = incoming.isPinned,
+        copiesMomentsToPhotos = incoming.copiesMomentsToPhotos,
         // The draft rides the conversation file's localAppData, so the fresh file
         // owns it — carry it from `incoming` or a live edit / clear on another
         // device (or this one) wouldn't update the list row. #1122.
         draft = incoming.draft,
+        momentsSeenUpTo = listOfNotNull(existing.momentsSeenUpTo, incoming.momentsSeenUpTo).maxOrNull(),
         conversationState = resolvedState,
         exitedAt = resolvedExitedAt,
         fileUpdated = incoming.fileUpdated,
@@ -173,6 +175,7 @@ internal fun mergeReloadedConversationRow(
         dirty = reconciled.dirty,
         unreadCount = prior.unreadCount,
         unreadMentionCount = prior.unreadMentionCount,
+        momentsSeenUpTo = listOfNotNull(prior.momentsSeenUpTo, disk.momentsSeenUpTo).maxOrNull(),
     )
 
     val merged = if (

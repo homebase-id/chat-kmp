@@ -74,6 +74,9 @@ internal fun ConversationAttachmentEditor(
     textFieldState: RichTextState,
     launchers: AttachmentLaunchers,
     revealed: Boolean,
+    momentsInChat: Boolean,
+    momentSendQuality: SendQuality,
+    momentSharing: Boolean,
     onUiAction: (ConversationListUiAction) -> Unit,
 ) {
     var currentPage by remember { mutableStateOf(0) }
@@ -92,5 +95,10 @@ internal fun ConversationAttachmentEditor(
         onSend = { caption, viewOnce ->
             onUiAction(SendFile(data.conversationId, caption, data.attachments, viewOnce))
         },
+        onShareMoment = if (momentsInChat) { caption, quality ->
+            onUiAction(ConversationListUiAction.ShareMoment(data.conversationId, caption, data.attachments, quality))
+        } else null,
+        momentSendQuality = momentSendQuality,
+        momentSharing = momentSharing,
     )
 }

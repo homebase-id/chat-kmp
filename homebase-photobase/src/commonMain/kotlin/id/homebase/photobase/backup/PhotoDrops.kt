@@ -242,47 +242,89 @@ class PhotoDrops(
         return sent.value to retrying.value
     }
 
-    private class DroppedItem(val file: DroppedFile, val media: DroppedMedia, val hashed: HashedAsset) {
-        // A drop is its one attempt: a clip that won't transcode costs the motion now, never the photo.
-        fun row() = DeviceBackupAsset(
-            deviceAssetId = file.path,
-            albumIds = "",
-            mediaType = media.type.code,
-            createdAt = file.modifiedAtMs,
-            modifiedAt = file.modifiedAtMs,
-            size = file.sizeBytes,
-            contentHash = hashed.contentHash,
-            uniqueId = hashed.uniqueId.toString(),
-            state = BackupState.Hashed.code,
-            attempts = (BackupLedger.MAX_ATTEMPTS - 1).toLong(),
-            lastError = null,
-            nextAttemptAt = 0,
-            uploadTaskId = null,
-        )
-    }
-
-    /** The drop as a library: an asset's id is its path, and its export the file, read in place. */
-    private class DroppedSource : DeviceChangeSource {
-        var files: Map<String, DroppedItem> = emptyMap()
-
-        override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantListing: Boolean) =
-            DeviceChanges(emptyList(), emptyList(), checkpoint, null)
-
-        override suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset {
-            val item = files[assetId] ?: throw AssetPermanentlyUnavailableException("not in this drop")
-            return ExportedAsset(
-                listOf(ExportedPart(ExportedPartRole.Primary, item.file.path, item.media.contentType, isTemporary = false)),
-                item.file.name,
-                facts = LibraryFacts(folder = item.file.folder),
-            )
-        }
-
-        override suspend fun albums(): List<DeviceAlbum> = emptyList()
-    }
-
     private companion object {
         const val TAG = "PhotoDrops"
     }
+}
+
+internal sealed interface OneDrop {
+    data object NotMedia : OneDrop
+
+    data object DeletedForGood : OneDrop
+
+    data class AlreadyThere(val uniqueId: Uuid) : OneDrop
+
+    data class Queued(val uniqueId: Uuid) : OneDrop
+
+    data object ChangedWhileAdding : OneDrop
+}
+
+/**
+ * One file sent as a drop sends each, with [facts] for its upload, and handed to the Outbox without waiting on it.
+ * [uniqueIdOf] picks its `uniqueId`, by default its bytes'; either one already on the drive is the file there.
+ */
+internal suspend fun dropOne(
+    file: DroppedFile,
+    facts: LibraryFacts,
+    uniqueIdOf: (DroppedMedia, HashedAsset) -> Uuid = { _, hashed -> hashed.uniqueId },
+    settings: () -> BackupSettings,
+    fileOps: FileOperationsProvider,
+    dedupe: BackupDedupe,
+    outboxSync: OutboxSync,
+    uploadService: UploadService,
+    scope: CoroutineScope,
+): OneDrop {
+    val media = mediaOf(file, fileOps) ?: return OneDrop.NotMedia
+    val exports = DroppedSource { facts }
+    val hasher = AssetHasher(HashedExports(exports, fileOps), fileOps)
+    val hashed = HashedAsset(listOf(hasher.digest(file.path)))
+    val id = uniqueIdOf(media, hashed)
+    val item = DroppedItem(file, media, hashed, id)
+    val ids = listOf(id, hashed.uniqueId).distinct()
+    val onServer = dedupe.existing(ids)
+    if (ids.any { it in onServer.deletedForGood }) return OneDrop.DeletedForGood
+    ids.firstOrNull { it in onServer.has }?.let { return OneDrop.AlreadyThere(it) }
+    exports.files = mapOf(file.path to item)
+    val uploader = OutboxBackupUploader(fileOps, exports, hasher, BackupRequestBuilder(fileOps, hasher, settings), outboxSync, uploadService, scope)
+    return if (uploader.handOff(item.row(), id, Unguarded) == HandOffResult.Queued) OneDrop.Queued(id) else OneDrop.ChangedWhileAdding
+}
+
+private class DroppedItem(val file: DroppedFile, val media: DroppedMedia, val hashed: HashedAsset, val uniqueId: Uuid = hashed.uniqueId) {
+    // A drop is its one attempt: a clip that won't transcode costs the motion now, never the photo.
+    fun row() = DeviceBackupAsset(
+        deviceAssetId = file.path,
+        albumIds = "",
+        mediaType = media.type.code,
+        createdAt = file.modifiedAtMs,
+        modifiedAt = file.modifiedAtMs,
+        size = file.sizeBytes,
+        contentHash = hashed.contentHash,
+        uniqueId = uniqueId.toString(),
+        state = BackupState.Hashed.code,
+        attempts = (BackupLedger.MAX_ATTEMPTS - 1).toLong(),
+        lastError = null,
+        nextAttemptAt = 0,
+        uploadTaskId = null,
+    )
+}
+
+/** The drop as a library: an asset's id is its path, and its export the file, read in place. */
+private class DroppedSource(private val facts: (DroppedFile) -> LibraryFacts = { LibraryFacts(folder = it.folder) }) : DeviceChangeSource {
+    var files: Map<String, DroppedItem> = emptyMap()
+
+    override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantListing: Boolean) =
+        DeviceChanges(emptyList(), emptyList(), checkpoint, null)
+
+    override suspend fun export(assetId: String, mediaType: BackupMediaType): ExportedAsset {
+        val item = files[assetId] ?: throw AssetPermanentlyUnavailableException("not in this drop")
+        return ExportedAsset(
+            listOf(ExportedPart(ExportedPartRole.Primary, item.file.path, item.media.contentType, isTemporary = false)),
+            item.file.name,
+            facts = facts(item.file),
+        )
+    }
+
+    override suspend fun albums(): List<DeviceAlbum> = emptyList()
 }
 
 internal data class DroppedMedia(val type: BackupMediaType, val contentType: String)

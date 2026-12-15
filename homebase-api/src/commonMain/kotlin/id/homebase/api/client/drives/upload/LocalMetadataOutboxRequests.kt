@@ -19,9 +19,9 @@ data class UpdateLocalMetadataTagsOutboxRequest(
     val uniqueId: Uuid? = null,
 )
 
-/** [tags] go on the file with [uniqueId] once it's on [driveId], unless something wrote its local data first. */
+/** [tags] go on the file with [uniqueId] once it's on [driveId]; with [onlyIfUntouched], unless something wrote its local data first. */
 @Serializable
-data class TagUntouchedFileOutboxRequest(val driveId: Uuid, val uniqueId: Uuid, val tags: List<Uuid>)
+data class TagUntouchedFileOutboxRequest(val driveId: Uuid, val uniqueId: Uuid, val tags: List<Uuid>, val onlyIfUntouched: Boolean = true)
 
 @Serializable
 data class UpdateLocalAppdataContentOutboxRequest(

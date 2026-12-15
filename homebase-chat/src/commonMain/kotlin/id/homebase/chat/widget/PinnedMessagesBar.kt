@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -82,75 +83,88 @@ private fun PinnedBarContent(item: PinnedBarItem, onUiAction: (ConversationListU
     val motion = MaterialTheme.motionScheme
     val countLabel = stringResource(MR.string.chat_pinned_bar_count, item.index + 1, item.total)
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    ChatBannerRow(
+        onClickLabel = stringResource(MR.string.chat_pinned_bar_cycle),
+        onClick = { onUiAction(ConversationListUiAction.CyclePinnedBar) },
+    ) {
+        // Accent strip — the Telegram/Signal pinned-bar affordance.
+        Box(
+            modifier = Modifier
+                .size(width = 3.dp, height = 36.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.primary),
+        )
+        Icon(
+            imageVector = Icons.Filled.PushPin,
+            contentDescription = stringResource(MR.string.chat_pinned_icon),
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 10.dp).size(18.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            AnimatedVisibility(
+                visible = item.total > 1,
+                enter = expandVertically(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+            ) {
+                Text(
+                    text = countLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+            }
+            AnimatedContent(
+                targetState = item.message,
+                contentKey = { it.id },
+                transitionSpec = {
+                    (slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()))
+                        .togetherWith(
+                            slideOutVertically(motion.defaultSpatialSpec()) { -it } + fadeOut(motion.defaultEffectsSpec()),
+                        )
+                },
+                label = "pinnedPreview",
+            ) { message ->
+                val sender = message.displayName.ifBlank { message.originalAuthor?.domainName.orEmpty() }
+                val body = message.pinnedPreviewBody().truncateToCodePoints(80)
+                // Built outside Text() so Konsist's "no hardcoded strings in Composables" passes.
+                val previewText = if (sender.isBlank()) body else "$sender: $body"
+                Text(
+                    text = previewText.withEmojiFont(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        IconButton(onClick = { onUiAction(ConversationListUiAction.ShowPinnedMessagesSheet) }) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.List,
+                contentDescription = stringResource(MR.string.chat_pinned_bar_open_list),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** The one-line banner under a chat's top bar: the pinned bar and the moments strip. */
+@Composable
+internal fun ChatBannerRow(
+    onClickLabel: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .clickable(onClickLabel = stringResource(MR.string.chat_pinned_bar_cycle)) {
-                    onUiAction(ConversationListUiAction.CyclePinnedBar)
-                }
+                .clickable(onClickLabel = onClickLabel, onClick = onClick)
                 .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Accent strip — the Telegram/Signal pinned-bar affordance.
-            Box(
-                modifier = Modifier
-                    .size(width = 3.dp, height = 36.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.primary),
-            )
-            Icon(
-                imageVector = Icons.Filled.PushPin,
-                contentDescription = stringResource(MR.string.chat_pinned_icon),
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 10.dp).size(18.dp),
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                AnimatedVisibility(
-                    visible = item.total > 1,
-                    enter = expandVertically(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
-                    exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
-                ) {
-                    Text(
-                        text = countLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                    )
-                }
-                AnimatedContent(
-                    targetState = item.message,
-                    contentKey = { it.id },
-                    transitionSpec = {
-                        (slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()))
-                            .togetherWith(
-                                slideOutVertically(motion.defaultSpatialSpec()) { -it } + fadeOut(motion.defaultEffectsSpec()),
-                            )
-                    },
-                    label = "pinnedPreview",
-                ) { message ->
-                    val sender = message.displayName.ifBlank { message.originalAuthor?.domainName.orEmpty() }
-                    val body = message.pinnedPreviewBody().truncateToCodePoints(80)
-                    // Built outside Text() so Konsist's "no hardcoded strings in Composables" passes.
-                    val previewText = if (sender.isBlank()) body else "$sender: $body"
-                    Text(
-                        text = previewText.withEmojiFont(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            IconButton(onClick = { onUiAction(ConversationListUiAction.ShowPinnedMessagesSheet) }) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.List,
-                    contentDescription = stringResource(MR.string.chat_pinned_bar_open_list),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+            content = content,
+        )
         HorizontalDivider()
     }
 }

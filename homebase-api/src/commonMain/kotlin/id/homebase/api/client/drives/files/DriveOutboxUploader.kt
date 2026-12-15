@@ -609,7 +609,7 @@ class DriveOutboxUploader(
         val request = OutboxSerializer.decode<TagUntouchedFileOutboxRequest>(outboxRecord)
         val answer = senderOf(drive = request.driveId).send {
             val file = files.getFileHeaderByUid(request.driveId, request.uniqueId) ?: throw FileNotThereYetException(request.uniqueId)
-            fileHttp.updateLocalTags(request.driveId, listOf(file.fileId), add = request.tags, remove = emptyList(), localVersionTag = Uuid.NIL)
+            fileHttp.updateLocalTags(request.driveId, listOf(file.fileId), add = request.tags, remove = emptyList(), localVersionTag = Uuid.NIL.takeIf { request.onlyIfUntouched })
         }.results.single()
         when (answer.errorCode) {
             null, OdinClientErrorCode.FileNotFound -> Unit

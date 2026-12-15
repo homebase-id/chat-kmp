@@ -18,6 +18,8 @@ data class GroupSettingsUiState(
     val isLoading: Boolean = true,
     val currentOdinId: OdinId? = null,
     val conversation: ConversationUiModel? = null,
+    /** The "Copy moments to Photos" row, shown while moments in chat are. */
+    val showsMomentCopy: Boolean = false,
     val isCurrentUserGroupAdmin: Boolean = false,
     val isLegacyGroup: Boolean = false,
     val contacts: List<ContactUiModel> = listOf(),
