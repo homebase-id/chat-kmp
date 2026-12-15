@@ -51,6 +51,8 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
@@ -494,15 +496,18 @@ class ProfileCardEditorShotsTest {
         polishCustomise(
             "p37-background-gradient",
             base.copy(previewDesign = CardDesign.LINKS, previewOverrides = CardOverrides().withBackdrop(CardBackgrounds.GRADIENT, CardBackdrop(from = "#FBD3C4", to = "#F6B6CF", direction = "down"))),
-        ) { tool("Background pattern")(); onNodeWithContentDescription("Gradient").performClick(); mainClock.advanceTimeBy(SETTLE_MS) },
+            tool("Background pattern"),
+        ),
         polishCustomise(
             "p38-background-strength",
             base.copy(previewDesign = CardDesign.BOARD, previewOverrides = CardOverrides(background = "dots", backdrop = CardBackdrop(strength = "bold"))),
-        ) { tool("Background pattern")(); onNodeWithContentDescription("Dots").performClick(); mainClock.advanceTimeBy(SETTLE_MS) },
+            tool("Background pattern"),
+        ),
         polishCustomise(
             "p39-background-wallpaper",
             base.copy(previewDesign = CardDesign.LINKS, previewOverrides = CardOverrides().withBackdrop(CardBackgrounds.WALLPAPER, CardBackdrop(dim = "medium", id = "pool"))),
-        ) { tool("Background pattern")(); onNodeWithContentDescription("Wallpaper").performClick(); mainClock.advanceTimeBy(SETTLE_MS) },
+            tool("Background pattern"),
+        ),
     )
 
     @Test
@@ -738,8 +743,8 @@ class ProfileCardEditorShotsTest {
             onNodeWithContentDescription("Ready-made styles").performClick()
             waitForIdle()
             for (name in listOf("Espresso", "Midnight", "Wine", "Pine", "Cobalt", "Rust", "Slate", "Plum")) onNodeWithText(name).assertExists()
-            for (name in listOf("Forest", "Sage", "Paper", "Purple")) onAllNodesWithText(name).assertCountEquals(0)
-            onNodeWithText("Wine").performClick()
+            for (name in listOf("Forest", "Sage", "Purple")) onAllNodesWithText(name).assertCountEquals(0)
+            onNodeWithText("Wine").performScrollTo().performClick()
             assertEquals(listOf(cardStylesFor(CardDesign.POSTER).first { it.id == "wine" }), applied)
         }
     }
@@ -769,7 +774,7 @@ class ProfileCardEditorShotsTest {
     fun onAWideWindowYourColoursOpenInThePanelBesideTheCard() {
         editorPanel(ownColours, EditorMode.Design, widthDp = 1280, heightDp = 820) {
             onNodeWithContentDescription("Ready-made styles").performClick()
-            onNodeWithContentDescription("Pick your own colours").performClick()
+            onNodeWithContentDescription("Pick your own colours").performScrollTo().performClick()
             waitForIdle()
             onNodeWithText("Your colours").assertExists()
             onNodeWithText("Ocean").assertDoesNotExist()
@@ -777,6 +782,17 @@ class ProfileCardEditorShotsTest {
             waitForIdle()
             onNodeWithText("Your colours").assertDoesNotExist()
             onNodeWithText("Ocean").assertExists()
+        }
+    }
+
+    @Test
+    fun theAccentsCustomTileOpensThePickerOnTheAccent() {
+        editorPanel(base.copy(previewDesign = CardDesign.BOARD), EditorMode.Design, widthDp = 1280, heightDp = 820) {
+            onNodeWithContentDescription("Accent colour").performClick()
+            onNodeWithContentDescription("Custom").performClick()
+            waitForIdle()
+            onNodeWithText("Your colours").assertExists()
+            onNode(hasText("Accent") and isSelected()).assertExists()
         }
     }
 

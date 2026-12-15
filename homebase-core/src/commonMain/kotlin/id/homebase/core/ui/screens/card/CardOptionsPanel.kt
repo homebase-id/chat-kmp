@@ -12,14 +12,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Texture
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.ui.layout.ContentScale
 import id.homebase.core.image.HomebaseImage
 import androidx.compose.foundation.Image
 import org.jetbrains.compose.resources.painterResource
 import id.homebase.core.image.HomebaseImageData
-import id.homebase.resources.profile_card_background_all
 import id.homebase.resources.profile_card_gradient_across
 import id.homebase.resources.profile_card_gradient_diagonal
 import id.homebase.resources.profile_card_gradient_down
@@ -50,6 +47,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.ui.semantics.stateDescription
+import kotlin.math.roundToInt
+import id.homebase.resources.profile_card_pattern_strength
+import id.homebase.resources.profile_card_style_custom
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.animation.AnimatedVisibility
@@ -124,7 +126,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.Title
@@ -249,8 +250,6 @@ import id.homebase.resources.profile_card_option_header_layout
 import id.homebase.resources.profile_card_option_header_source
 import id.homebase.resources.profile_card_option_socials_style
 import id.homebase.resources.profile_card_option_text_font
-import id.homebase.resources.profile_card_option_themes
-import id.homebase.resources.profile_card_tool_themes
 import id.homebase.resources.profile_card_shape_circle
 import id.homebase.resources.profile_card_shape_ellipse
 import id.homebase.resources.profile_card_shape_rounded
@@ -295,6 +294,9 @@ private val BUTTON_GLYPH_HEIGHT = 14.dp
 private val BUTTON_GROUPS_GAP = 8.dp
 // Seven glyph chips only fit one 393dp row this tight.
 private val GLYPH_CHIP_PADDING = 8.dp
+private val LABEL_CHIP_PADDING = 12.dp
+private const val SOLID_FILL = "solid"
+private val BUTTON_FILL_ORDER = listOf(SOLID_FILL, "outline", "glass")
 private val SIZE_GLYPH_GAP = 6.dp
 private val BLOCK_TILE_SPACING = 6.dp
 private val BLOCK_TILE_CORNER = 12.dp
@@ -331,18 +333,19 @@ internal fun CardOptionsPanel(
         val shown = options.filter { !(palette && it == CardOption.COLOURS) }
         val grouped = TAB_GROUPS.map { group -> group.filter { it in shown } }.filter { it.isNotEmpty() }
         val groups = grouped + (shown - grouped.flatten().toSet()).map { listOf(it) }
-        listOf(DESIGN_TOOL, THEMES_TOOL) + listOfNotNull(PALETTE_TOOL.takeIf { palette }) + groups.map { group -> group.first().let { PanelTool(it.name, optionIcon(it), toolLabel(it), optionLabel(it), group) } }
+        listOf(DESIGN_TOOL) + listOfNotNull(PALETTE_TOOL.takeIf { palette }) + groups.map { group -> group.first().let { PanelTool(it.name, optionIcon(it), toolLabel(it), optionLabel(it), group) } }
     }
-    // Not keyed on the design: a theme switches it from the Themes tab, which then stays open.
+    // Not keyed on the design: a theme switches it from the Palette tab, which then stays open.
     var picked by rememberSaveable { mutableStateOf(tools.firstOrNull()?.key.orEmpty()) }
-    var pickingColours by rememberSaveable(design) { mutableStateOf(false) }
+    var picking by rememberSaveable(design) { mutableStateOf<ColourTarget?>(null) }
+    val onAccent = { hex: String -> onOption(CardOption.ACCENT, hex) }
     // Wider than a phone, a dialog would cover the card being coloured.
     val pickInPanel = adaptiveSheetIsWide()
-    if (pickingColours && !pickInPanel) CardColourSheet(design, overrides, enabled, onCustomColours, onDismiss = { pickingColours = false })
+    picking?.takeIf { !pickInPanel }?.let { CardColourSheet(design, overrides, enabled, onCustomColours, onAccent, it, onDismiss = { picking = null }) }
     val current = tools.firstOrNull { it.key == picked } ?: tools.firstOrNull() ?: return
-    if (pickingColours && pickInPanel) {
-        @OptIn(ExperimentalComposeUiApi::class) @Suppress("DEPRECATION") BackHandler { pickingColours = false }
-        CardColourPicker(design, overrides, enabled, onCustomColours, modifier.padding(horizontal = 24.dp), onDone = { pickingColours = false })
+    picking?.takeIf { pickInPanel }?.let {
+        @OptIn(ExperimentalComposeUiApi::class) @Suppress("DEPRECATION") BackHandler { picking = null }
+        CardColourPicker(design, overrides, enabled, onCustomColours, onAccent, it, modifier.padding(horizontal = 24.dp), onDone = { picking = null })
         return
     }
     val motion = MaterialTheme.motionScheme
@@ -362,15 +365,18 @@ internal fun CardOptionsPanel(
                 val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
                 val rowsScroll = rememberScrollState()
                 if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, modifier = Modifier.fillMaxSize())
-                else if (shown == THEMES_TOOL.key) CardThemeRow(design, overrides, enabled, designsEnabled, onTheme, onShuffle)
-                else if (group.isEmpty()) CardStyleRow(styles, overrides, design, enabled, onStyle, custom = custom, onCustom = { pickingColours = true })
+                else if (group.isEmpty()) CardStyleRow(
+                    styles, overrides, design, enabled, designsEnabled, onStyle, onTheme, onShuffle,
+                    custom = custom,
+                    onCustom = { picking = ColourTarget.GROUND },
+                )
                 // Large text can outgrow the panel with the button rows shown; they scroll rather than squash.
                 else Column(
                     modifier = Modifier.fadingEdges(rowsScroll, vertical = true).verticalScroll(rowsScroll),
                     verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
                 ) {
                     for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, coverAvailable) }) {
-                        OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop)
+                        OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop) { picking = ColourTarget.ACCENT }
                     }
                 }
             }
@@ -396,13 +402,14 @@ private fun OptionControl(
     onBlockOrder: (List<String>) -> Unit,
     images: Map<String, HomebaseImageData>,
     onBackdrop: (String, CardBackdrop) -> Unit,
+    onCustomAccent: () -> Unit,
 ) {
     val preset = CardDesignSpecs.of(design)?.defaults?.get(option)
     when (option) {
         // Colours are the Palette tab; a design without COLOURS has no such tool.
         CardOption.COLOURS -> Unit
         CardOption.BACKGROUND -> BackgroundRow(design, overrides, enabled, images, { onOption(option, it) }, onBackdrop)
-        CardOption.ACCENT -> SwatchRow(design, overrides, enabled) { onOption(option, it) }
+        CardOption.ACCENT -> SwatchRow(design, overrides, enabled, onCustomAccent) { onOption(option, it) }
         CardOption.BLOCK_ORDER -> BlockOrderRow(overrides.blockOrder().filter { it in orderable }, enabled, chipHeight) {
             onBlockOrder(overrides.withShownBlockOrder(orderable, it).blockOrder())
         }
@@ -461,16 +468,37 @@ private fun OptionControl(
         ) { source ->
             SegmentLabel(stringResource(headerSourceLabel(source.orEmpty())))
         }
-        CardOption.BLOCK_STYLE -> SegmentedChoices(
-            values = CardDesignSpecs.presetFirst(design, option, CardDesignSpecs.PRESENTATIONS),
-            selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
-            enabled = enabled,
-            chipHeight = chipHeight,
-            onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
-        ) { style ->
-            SegmentLabel(stringResource(presentationLabel(style.orEmpty())))
+        // Block styles and the button looks share one row; corners and shadow sit under it.
+        CardOption.BLOCK_STYLE -> ScrollableChoiceRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = OPTION_SIDE_INSET,
+            horizontalArrangement = Arrangement.spacedBy(BUTTON_GROUPS_GAP, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GlyphGroup(
+                values = CardDesignSpecs.presetFirst(design, option, CardDesignSpecs.PRESENTATIONS),
+                selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
+                enabled = enabled,
+                chipHeight = chipHeight,
+                horizontalPadding = LABEL_CHIP_PADDING,
+                onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
+            ) { SegmentLabel(stringResource(presentationLabel(it))) }
+            if (CardOption.BUTTON_FILL in CardDesignSpecs.of(design)?.options.orEmpty() && showsButtons(design, overrides)) {
+                // Solid is what a button draws with no fill set (the web's SOLID is the surface), so it stands for both.
+                GlyphGroup(
+                    values = BUTTON_FILL_ORDER,
+                    selected = overrides.valueOf(CardOption.BUTTON_FILL) ?: SOLID_FILL,
+                    enabled = enabled,
+                    chipHeight = chipHeight,
+                    description = { stringResource(buttonFillLabel(it)) },
+                    onSelect = { onOption(CardOption.BUTTON_FILL, it.takeUnless { v -> v == SOLID_FILL }) },
+                ) { ButtonGlyph(it) }
+            }
         }
-        CardOption.BUTTON_FILL -> if (showsButtons(design, overrides)) {
+        CardOption.BUTTON_FILL, CardOption.BUTTON_SHADOW -> Unit
+        CardOption.BUTTON_CORNERS -> if (showsButtons(design, overrides)) {
+            val shadow = overrides.valueOf(CardOption.BUTTON_SHADOW)
+            val colors = MaterialTheme.colorScheme
             ScrollableChoiceRow(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = OPTION_SIDE_INSET,
@@ -478,35 +506,22 @@ private fun OptionControl(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 GlyphGroup(
-                    values = CardDesignSpecs.BUTTON_FILLS,
+                    values = CardDesignSpecs.BUTTON_CORNERS,
                     selected = overrides.valueOf(option),
                     enabled = enabled,
                     chipHeight = chipHeight,
-                    description = { stringResource(buttonFillLabel(it)) },
+                    description = { stringResource(buttonCornersLabel(it)) },
                     onSelect = { onOption(option, it.takeUnless { v -> v == overrides.valueOf(option) }) },
-                ) { ButtonGlyph(it) }
-                GlyphGroup(
-                    values = CardDesignSpecs.BUTTON_CORNERS,
-                    selected = overrides.valueOf(CardOption.BUTTON_CORNERS),
+                ) { CornerGlyph(it) }
+                if (CardOption.BUTTON_SHADOW in CardDesignSpecs.of(design)?.options.orEmpty()) GlyphGroup(
+                    values = CardDesignSpecs.BUTTON_SHADOWS,
+                    selected = shadow,
                     enabled = enabled,
                     chipHeight = chipHeight,
-                    description = { stringResource(buttonCornersLabel(it)) },
-                    onSelect = { onOption(CardOption.BUTTON_CORNERS, it.takeUnless { v -> v == overrides.valueOf(CardOption.BUTTON_CORNERS) }) },
-                ) { CornerGlyph(it) }
+                    description = { stringResource(buttonShadowLabel(it)) },
+                    onSelect = { onOption(CardOption.BUTTON_SHADOW, it.takeUnless { v -> v == shadow }) },
+                ) { ShadowGlyph(it, face = if (it == shadow && enabled) colors.primary else colors.surfaceContainerHighest) }
             }
-        }
-        CardOption.BUTTON_CORNERS -> Unit
-        CardOption.BUTTON_SHADOW -> if (showsButtons(design, overrides)) {
-            val selected = overrides.valueOf(option)
-            val colors = MaterialTheme.colorScheme
-            SegmentedChoices(
-                values = CardDesignSpecs.BUTTON_SHADOWS,
-                selected = selected,
-                enabled = enabled,
-                chipHeight = chipHeight,
-                description = { stringResource(buttonShadowLabel(it.orEmpty())) },
-                onSelect = { onOption(option, it.takeUnless { v -> v == selected }) },
-            ) { shadow -> ShadowGlyph(shadow.orEmpty(), face = if (shadow == selected && enabled) colors.primary else colors.surfaceContainerHighest) }
         }
         CardOption.SOCIALS_STYLE -> SegmentedChoices(
             values = CardDesignSpecs.presetFirst(design, option, CardDesignSpecs.SOCIALS_STYLES),
@@ -728,8 +743,9 @@ private fun GlyphGroup(
     selected: String?,
     enabled: Boolean,
     chipHeight: Dp,
-    description: @Composable (String) -> String,
     onSelect: (String) -> Unit,
+    description: (@Composable (String) -> String)? = null,
+    horizontalPadding: Dp = GLYPH_CHIP_PADDING,
     glyph: @Composable (String) -> Unit,
 ) {
     Row(
@@ -743,9 +759,9 @@ private fun GlyphGroup(
                 shapes = connectedButtonShapes(index, values.size),
                 minWidth = 0.dp,
                 chipHeight = chipHeight,
-                description = description(value),
+                description = description?.invoke(value),
                 onClick = { onSelect(value) },
-                horizontalPadding = GLYPH_CHIP_PADDING,
+                horizontalPadding = horizontalPadding,
             ) { glyph(value) }
         }
     }
@@ -856,6 +872,7 @@ internal fun InkDot(ink: Color, size: Dp = INK_DOT_SIZE, edge: Color = Color.Tra
     Box(Modifier.size(size).background(ink, CircleShape).border(1.dp, edge, CircleShape))
 }
 
+// Patterns, gradients, wallpapers and the owner's photo in one row; what the picked one can tune sits in a short row under it.
 @Composable
 private fun BackgroundRow(
     design: String,
@@ -870,103 +887,102 @@ private fun BackgroundRow(
     val ink = Color(hexToArgb(colours.ink!!))
     val selected = CardDesignSpecs.selectedValue(design, CardOption.BACKGROUND, overrides.background)
     val preset = CardBackgrounds.presetFor(design)
+    val variants = CardBackgrounds.variantsFor(design)
     val accent = (overrides.palette?.accent ?: CardDesignSpecs.of(design)?.accent?.takeIf { it.isNotEmpty() })?.let { Color(hexToArgb(it)) }
     val gradients = remember(ink, accent) { gradientsReadableWith(ink, accent) }
     val saved = overrides.backdrop ?: CardBackdrop()
-    val gradient = saved.takeIf { it.from != null && it.to != null }
-        ?: gradients.firstOrNull()?.let { (from, to) -> CardBackdrop(from = from, to = to, direction = CardBackgrounds.DEFAULT_DIRECTION) }
+    val direction = saved.direction ?: CardBackgrounds.DEFAULT_DIRECTION
+    val pairs = (listOfNotNull(saved.from?.let { from -> saved.to?.let { from to it } }) + gradients).distinctBy { (f, t) -> f.uppercase() to t.uppercase() }
     // A saved photo stays shown, with its own source, even when that image is missing: the card draws it bare too.
     val photo = (images.keys.firstOrNull() ?: CardBackgrounds.PHOTO.takeIf { selected == CardBackgrounds.PHOTO })?.let { first ->
         CardBackdrop(source = saved.source ?: first, dim = saved.dim ?: CardBackgrounds.DEFAULT_DIM)
-    }
-    val wallpaper = saved.takeIf { it.id != null }
-        ?: CardBackdrop(id = CARD_WALLPAPERS.first().id)
-    val backdrops = mapOf(CardBackgrounds.GRADIENT to gradient, CardBackgrounds.PHOTO to photo, CardBackgrounds.WALLPAPER to wallpaper)
-    var editing by rememberSaveable(design) { mutableStateOf<String?>(null) }
-    val tunable = { id: String? -> id != null && (backdrops[id] != null || (CardBackgrounds.isPattern(id) && id != preset)) }
-    val open = editing?.takeIf { it == selected && tunable(it) }
-    val motion = MaterialTheme.motionScheme
-    AnimatedContent(
-        targetState = open,
-        transitionSpec = { fadeIn(motion.defaultEffectsSpec()).togetherWith(fadeOut(motion.fastEffectsSpec())) },
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center,
-    ) { kind ->
+    }.takeIf { CardBackgrounds.PHOTO in variants }
+    val wallpaper = wallpaperOf(saved.id).takeIf { selected == CardBackgrounds.WALLPAPER }
+    Column(verticalArrangement = Arrangement.spacedBy(STYLE_ROWS_GAP)) {
         ScrollableChoiceRow(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = SWATCH_ROW_INSET,
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val edit = kind?.let { backdrops[it] }
-            when {
-                kind == null -> CardBackgrounds.variantsFor(design).forEach { id ->
-                    val backdrop = backdrops[id]
-                    val description = stringResource(backgroundLabel(id))
-                    val picked = selected == id
-                    when {
-                        id !in CardBackgrounds.BACKDROPS -> BackgroundTile(
-                            id, picked, enabled, ground, ink, description,
-                            strength = saved.strength.takeIf { picked },
-                            badge = { if (picked && tunable(id)) EditBadge() },
-                        ) { if (picked && tunable(id)) editing = id else onSelect(id.takeIf { it != preset }) }
-                        backdrop != null -> BackdropTile(id, backdrop, images, picked, enabled, description) {
-                            if (!picked) onBackdrop(id, backdrop)
-                            editing = id
-                        }
-                    }
-                }
-                edit == null -> {
-                    BackToBackgrounds(enabled) { editing = null }
-                    PatternStrengths(kind, saved.strength, ground, ink, enabled) { onBackdrop(kind, CardBackdrop(strength = it)) }
-                }
-                else -> {
-                    BackToBackgrounds(enabled) { editing = null }
-                    when (kind) {
-                        CardBackgrounds.GRADIENT -> GradientChoices(edit, gradients, enabled) { onBackdrop(kind, it) }
-                        CardBackgrounds.WALLPAPER -> WallpaperChoices(edit, enabled) { onBackdrop(kind, it) }
-                        else -> PhotoChoices(edit, images, enabled) { onBackdrop(kind, it) }
-                    }
+            (variants - CardBackgrounds.BACKDROPS.toSet()).forEach { id ->
+                val picked = selected == id
+                BackgroundTile(id, picked, enabled, ground, ink, stringResource(backgroundLabel(id)), strength = saved.strength.takeIf { picked }) {
+                    onSelect(id.takeIf { it != preset })
                 }
             }
+            if (CardBackgrounds.GRADIENT in variants) pairs.forEach { (from, to) ->
+                val backdrop = CardBackdrop(from = from, to = to, direction = direction)
+                val picked = selected == CardBackgrounds.GRADIENT && from.equals(saved.from, ignoreCase = true) && to.equals(saved.to, ignoreCase = true)
+                BackgroundTileFrame(picked, enabled, stringResource(MR.string.profile_card_gradient_swatch, from, to), onClick = { onBackdrop(CardBackgrounds.GRADIENT, backdrop) }) {
+                    BackdropPreview(CardBackgrounds.GRADIENT, backdrop, emptyMap())
+                }
+            }
+            if (CardBackgrounds.WALLPAPER in variants) CARD_WALLPAPERS.forEach { option ->
+                val backdrop = option.backdrop(wallpaper?.let { saved.dim })
+                BackgroundTileFrame(option.id == wallpaper?.id, enabled, stringResource(option.label), onClick = { onBackdrop(CardBackgrounds.WALLPAPER, backdrop) }) {
+                    BackdropPreview(CardBackgrounds.WALLPAPER, backdrop, emptyMap())
+                }
+            }
+            if (photo != null) {
+                val picked = selected == CardBackgrounds.PHOTO
+                BackgroundTileFrame(picked, enabled, stringResource(backgroundLabel(CardBackgrounds.PHOTO)), onClick = { if (!picked) onBackdrop(CardBackgrounds.PHOTO, photo) }) {
+                    BackdropPreview(CardBackgrounds.PHOTO, photo, images)
+                }
+            }
+        }
+        when {
+            CardBackgrounds.isPattern(selected) && selected != preset ->
+                PatternStrength(saved.strength, enabled) { onBackdrop(selected!!, CardBackdrop(strength = it)) }
+            selected == CardBackgrounds.GRADIENT && saved.from != null && saved.to != null -> ScrollableChoiceRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = SWATCH_ROW_INSET,
+                horizontalArrangement = Arrangement.Center,
+            ) { GradientDirections(saved, enabled) { onBackdrop(CardBackgrounds.GRADIENT, it) } }
+            wallpaper != null -> ScrollableChoiceRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = SWATCH_ROW_INSET,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                DimChoices(CardBackgrounds.WALLPAPER, saved, wallpaper.readableDims, wallpaper.shownDim(saved.dim), wallpaper.veil, wallpaper.ink, emptyMap(), enabled) {
+                    onBackdrop(CardBackgrounds.WALLPAPER, it)
+                }
+            }
+            selected == CardBackgrounds.PHOTO && photo != null -> ScrollableChoiceRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = SWATCH_ROW_INSET,
+                horizontalArrangement = Arrangement.Center,
+            ) { PhotoChoices(photo, images, enabled) { onBackdrop(CardBackgrounds.PHOTO, it) } }
         }
     }
 }
 
 @Composable
-private fun BackdropTile(
-    kind: String,
-    backdrop: CardBackdrop,
-    images: Map<String, HomebaseImageData>,
-    selected: Boolean,
-    enabled: Boolean,
-    description: String,
-    onClick: () -> Unit,
-) = BackgroundTileFrame(selected, enabled, description, onClick) {
-    BackdropPreview(kind, backdrop, images)
-    if (selected) EditBadge()
-}
-
-@Composable
-private fun BoxScope.EditBadge() {
-    Icon(
-        imageVector = Icons.Outlined.Tune,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.onPrimary,
-        modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(20.dp)
-            .background(MaterialTheme.colorScheme.primary, CircleShape).padding(3.dp),
-    )
-}
-
-@Composable
-private fun PatternStrengths(pattern: String, current: String?, ground: Color, ink: Color, enabled: Boolean, onPick: (String?) -> Unit) {
-    val picked = current ?: CardBackgrounds.DEFAULT_STRENGTH
-    CardBackgrounds.STRENGTHS.forEach { strength ->
-        BackgroundTile(
-            pattern, strength == picked, enabled, ground, ink,
-            description = stringResource(strengthLabel(strength)),
-            strength = strength,
-        ) { onPick(strength.takeIf { it != CardBackgrounds.DEFAULT_STRENGTH }) }
+private fun PatternStrength(current: String?, enabled: Boolean, onPick: (String?) -> Unit) {
+    val strengths = CardBackgrounds.STRENGTHS
+    val index = strengths.indexOf(current ?: CardBackgrounds.DEFAULT_STRENGTH).coerceAtLeast(0)
+    val label = stringResource(MR.string.profile_card_pattern_strength)
+    val state = stringResource(strengthLabel(strengths[index]))
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = OPTION_SIDE_INSET),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Slider(
+            value = index.toFloat(),
+            onValueChange = { value ->
+                val picked = strengths[value.roundToInt()]
+                if (picked != strengths[index]) onPick(picked.takeIf { it != CardBackgrounds.DEFAULT_STRENGTH })
+            },
+            valueRange = 0f..strengths.lastIndex.toFloat(),
+            steps = strengths.size - 2,
+            enabled = enabled,
+            modifier = Modifier.weight(1f).semantics {
+                contentDescription = label
+                stateDescription = state
+            },
+        )
     }
 }
 
@@ -988,42 +1004,21 @@ private fun BackdropPreview(kind: String, backdrop: CardBackdrop, images: Map<St
 }
 
 @Composable
-private fun BackToBackgrounds(enabled: Boolean, onClick: () -> Unit) {
-    val description = stringResource(MR.string.profile_card_background_all)
-    Swatch(fill = MaterialTheme.colorScheme.surfaceContainerHighest, selected = false, enabled = enabled, description = description, onClick = onClick) {
-        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
-    }
-    ChoiceDivider()
-}
-
-@Composable
 private fun ChoiceDivider() {
     VerticalDivider(Modifier.padding(horizontal = 6.dp).height(SWATCH_SIZE), color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
-private fun GradientChoices(current: CardBackdrop, gradients: List<Pair<String, String>>, enabled: Boolean, onPick: (CardBackdrop) -> Unit) {
+private fun GradientDirections(current: CardBackdrop, enabled: Boolean, onPick: (CardBackdrop) -> Unit) {
     val direction = current.direction ?: CardBackgrounds.DEFAULT_DIRECTION
-    val pairs = (listOf(current.from!! to current.to!!) + gradients).distinctBy { (f, t) -> f.uppercase() to t.uppercase() }
-    // Directions first: the picked pair, revealed last, wins the scroll.
     CardBackgrounds.DIRECTIONS.forEach { option ->
         Swatch(
-            fill = Color(hexToArgb(current.from)),
+            fill = Color(hexToArgb(current.from!!)),
             selected = option == direction,
             enabled = enabled,
             description = stringResource(directionLabel(option)),
             onClick = { onPick(current.copy(direction = option)) },
         ) { BackdropPreview(CardBackgrounds.GRADIENT, current.copy(direction = option), emptyMap()) }
-    }
-    ChoiceDivider()
-    pairs.forEach { (from, to) ->
-        Swatch(
-            fill = Color(hexToArgb(from)),
-            selected = from.equals(current.from, ignoreCase = true) && to.equals(current.to, ignoreCase = true),
-            enabled = enabled,
-            description = stringResource(MR.string.profile_card_gradient_swatch, from, to),
-            onClick = { onPick(current.copy(from = from, to = to)) },
-        ) { BackdropPreview(CardBackgrounds.GRADIENT, CardBackdrop(from = from, to = to, direction = direction), emptyMap()) }
     }
 }
 
@@ -1068,23 +1063,6 @@ private fun DimChoices(
     }
 }
 
-@Composable
-private fun WallpaperChoices(current: CardBackdrop, enabled: Boolean, onPick: (CardBackdrop) -> Unit) {
-    val wallpaper = wallpaperOf(current.id) ?: return
-    val dim = wallpaper.shownDim(current.dim)
-    DimChoices(CardBackgrounds.WALLPAPER, current, wallpaper.readableDims, dim, wallpaper.veil, wallpaper.ink, emptyMap(), enabled, onPick)
-    ChoiceDivider()
-    CARD_WALLPAPERS.forEach { option ->
-        Swatch(
-            fill = option.veil,
-            selected = option.id == wallpaper.id,
-            enabled = enabled,
-            description = stringResource(option.label),
-            onClick = { onPick(option.backdrop(dim)) },
-        ) { BackdropPreview(CardBackgrounds.WALLPAPER, option.backdrop(dim), emptyMap()) }
-    }
-}
-
 private fun directionLabel(direction: String): StringResource = when (direction) {
     "diagonal" -> MR.string.profile_card_gradient_diagonal
     "across" -> MR.string.profile_card_gradient_across
@@ -1106,7 +1084,7 @@ private fun dimLabel(dim: String): StringResource = when (dim) {
 
 // Accents are curated per ground and vanish on the app's own surface, so each is shown on the scheme it is meant for.
 @Composable
-private fun SwatchRow(design: String, overrides: CardOverrides, enabled: Boolean, onSelect: (String?) -> Unit) {
+private fun SwatchRow(design: String, overrides: CardOverrides, enabled: Boolean, onCustom: () -> Unit, onSelect: (String?) -> Unit) {
     val colours = overrides.pickedColours(design)
     val selected = overrides.valueOf(CardOption.ACCENT)
     val ground = Color(hexToArgb(colours.ground!!))
@@ -1133,6 +1111,14 @@ private fun SwatchRow(design: String, overrides: CardOverrides, enabled: Boolean
                 // The ground's ink rings the dot, so a saved accent close to the ground stays visible.
             ) { InkDot(Color(hexToArgb(hex)), ACCENT_DOT_SIZE, edge = ink.copy(alpha = 0.45f)) }
         }
+        Swatch(
+            fill = MaterialTheme.colorScheme.surfaceContainerHighest,
+            selected = false,
+            enabled = enabled,
+            description = stringResource(MR.string.profile_card_style_custom),
+            role = Role.Button,
+            onClick = onCustom,
+        ) { Icon(Icons.Outlined.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
     }
 }
 
@@ -1143,6 +1129,7 @@ internal fun Swatch(
     enabled: Boolean,
     description: String,
     onClick: () -> Unit,
+    role: Role = Role.RadioButton,
     content: @Composable () -> Unit = {},
 ) {
     val motion = MaterialTheme.motionScheme
@@ -1157,7 +1144,7 @@ internal fun Swatch(
         modifier = Modifier
             .size(SWATCH_TARGET)
             .revealWhenSelected(selected)
-            .selectable(selected, interactions, LocalIndication.current, enabled, Role.RadioButton, onClick)
+            .selectable(selected, interactions, LocalIndication.current, enabled, role, onClick)
             .handCursor(enabled)
             .focusRing(focused, CircleShape, MaterialTheme.colorScheme.secondary, outset = 1.dp)
             .semantics { contentDescription = description },
@@ -1376,7 +1363,6 @@ private fun List<String>.swap(a: Int, b: Int): List<String> {
 private data class PanelTool(val key: String, val icon: ImageVector, val label: StringResource, val description: StringResource, val options: List<CardOption> = emptyList())
 
 private val DESIGN_TOOL = PanelTool("design", Icons.Outlined.Dashboard, MR.string.profile_card_tool_design, MR.string.profile_card_option_design)
-private val THEMES_TOOL = PanelTool("themes", Icons.Outlined.AutoAwesome, MR.string.profile_card_tool_themes, MR.string.profile_card_option_themes)
 private val PALETTE_TOOL = PanelTool("presets", Icons.Outlined.Palette, MR.string.profile_card_tool_palette, MR.string.profile_card_option_presets)
 
 // After Palette: Photo (size, with the shape row under it), Background, Style, then the rest one tab each in their usual order.
@@ -1388,8 +1374,12 @@ private val TAB_GROUPS = listOf(
 
 internal fun optionRowsHeight(design: String, chipHeight: Dp, sourceRow: Boolean): Dp {
     val options = CardDesignSpecs.of(design)?.options.orEmpty().let { if (sourceRow) it else it - CardOption.HEADER_SOURCE }
-    val rows = TAB_GROUPS.maxOf { group -> group.count { it in options } }.coerceAtLeast(1)
-    return chipHeight * rows + PHOTO_ROWS_GAP * (rows - 1)
+    // Style puts the button looks beside the block styles, and corners with shadow, so it is two rows at most.
+    val rows = maxOf(TAB_GROUPS.first().count { it in options }, if (CardOption.BUTTON_FILL in options) 2 else 1)
+    val chips = chipHeight * rows + PHOTO_ROWS_GAP * (rows - 1)
+    // Background's tiles, with the picked one's strength, direction or dim row under them.
+    val background = if (CardOption.BACKGROUND in options) BACKGROUND_TILE_HEIGHT + STYLE_ROWS_GAP + SWATCH_TARGET else 0.dp
+    return maxOf(chips, background)
 }
 
 // The tab keeps the size row's name; the header rows still come first, as the card draws them.

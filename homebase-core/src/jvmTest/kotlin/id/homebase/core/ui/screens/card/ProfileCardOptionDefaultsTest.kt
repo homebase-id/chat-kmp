@@ -111,11 +111,11 @@ class ProfileCardOptionDefaultsTest {
 
     // The labels each open design's preset draws with, from odin-js cards/presets.ts.
     private val presetChips = mapOf(
-        CardDesign.BOARD to setOf("Ocean", "Medium", "Classic", "Circle", "Boxed", "Bar", "Alternates", "Montserrat"),
+        CardDesign.BOARD to setOf("Ocean", "Medium", "Classic", "Circle", "Boxed", "Solid", "Bar", "Alternates", "Montserrat"),
         CardDesign.DOSSIER to setOf("Onyx", "Medium", "Square", "Rows", "Handles", "Archivo Black", "Space Mono"),
-        CardDesign.COLLAGE to setOf("Linen", "Medium", "Square", "Boxed", "Wordmarks", "Caveat", "Montserrat"),
+        CardDesign.COLLAGE to setOf("Linen", "Medium", "Square", "Boxed", "Solid", "Wordmarks", "Caveat", "Montserrat"),
         CardDesign.POSTER to setOf("Espresso", "Plain", "Icons", "Newsreader"),
-        CardDesign.LINKS to setOf("Frost", "Medium", "Classic", "Circle", "Boxed", "Icons", "Montserrat"),
+        CardDesign.LINKS to setOf("Frost", "Medium", "Classic", "Circle", "Boxed", "Solid", "Icons", "Montserrat"),
     )
 
     @Test
@@ -197,20 +197,21 @@ class ProfileCardOptionDefaultsTest {
         panel(CardDesign.BOARD) {
             assertEquals(DESIGN_TAB, onAllNodes(isTab).fetchSemanticsNodes().first().config.getOrNull(SemanticsProperties.ContentDescription)!!.joinToString())
             val tabs = tabNames()
-            assertEquals(listOf("Themes", "Ready-made styles", "Photo size", "Background pattern", "Content style"), tabs.take(5))
+            assertEquals(listOf("Ready-made styles", "Photo size", "Background pattern", "Content style"), tabs.take(4))
             assertTrue(tabs.none { it.contains("Presets", ignoreCase = true) })
         }
     }
 
     @Test
-    fun themesTabShufflesAndAppliesAThemeAndMarksTheOneInUse() {
+    fun paletteTabShufflesAndAppliesAThemeAndMarksOnlyTheOneInUse() {
         val picked = mutableListOf<String>()
         var shuffles = 0
         val orchard = CARD_THEMES.first { it.id == "orchard" }
         val themed = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides.EMPTY.withTheme(orchard))
         panel(CardDesign.LINKS, uiState = themed, onTheme = { picked += it.id }, onShuffle = { shuffles++ }) {
-            pickTab("Themes")
+            pickTab("Ready-made styles")
             onNodeWithText("Orchard").assertIsSelected()
+            assertEquals(listOf("Orchard"), onAllNodes(isSelectedPreset).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.Text)!!.joinToString("") { t -> t.text } })
             onNodeWithText("Shuffle").performClick()
             onNodeWithText("Clay").performClick()
             assertEquals(1, shuffles)
@@ -282,14 +283,14 @@ class ProfileCardOptionDefaultsTest {
                     assertEquals(ToggleableState.On, states[3], "$design/$tab: the shape row's first chip is not selected")
                     continue
                 }
-                // A button look the web draws per style has no chip, so the fill, corner and shadow rows start with none selected.
+                // Solid is what an unset fill draws, so it starts selected; corners and shadow the web draws per style start with none.
                 if (tab == "Content style" && states.size > CardDesignSpecs.PRESENTATIONS.size) {
                     val rowSizes = listOf(CardDesignSpecs.PRESENTATIONS.size, CardDesignSpecs.BUTTON_FILLS.size, CardDesignSpecs.BUTTON_CORNERS.size, CardDesignSpecs.BUTTON_SHADOWS.size)
                     var start = 0
                     rowSizes.forEachIndexed { row, size ->
                         val rowStates = states.subList(start, start + size)
-                        assertEquals(if (row == 0) 1 else 0, rowStates.count { it == ToggleableState.On }, "$design/$tab row $row: selected chips")
-                        if (row == 0) assertEquals(ToggleableState.On, rowStates.first(), "$design/$tab: first chip is not the selected one")
+                        assertEquals(if (row < 2) 1 else 0, rowStates.count { it == ToggleableState.On }, "$design/$tab group $row: selected chips")
+                        if (row < 2) assertEquals(ToggleableState.On, rowStates.first(), "$design/$tab: first chip is not the selected one")
                         start += size
                     }
                     continue
@@ -298,6 +299,30 @@ class ProfileCardOptionDefaultsTest {
                 assertEquals(1, states.count { it == ToggleableState.On }, "$design/$tab: exactly one chip is selected")
             }
             assertTrue(rows >= 3, "$design checked only $rows segmented rows")
+        }
+    }
+
+    @Test
+    fun solidStandsForAnUnsetFillSoItSendsNull() {
+        val calls = mutableListOf<Pair<CardOption, String?>>()
+        val glass = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides(buttons = CardButtons(fill = "glass")))
+        panel(CardDesign.LINKS, onOption = { o, v -> calls += o to v }, uiState = glass) {
+            pickTab("Content style")
+            onNodeWithContentDescription("Solid").performClick()
+            onNodeWithContentDescription("Outline").performClick()
+            assertEquals(listOf(CardOption.BUTTON_FILL to null, CardOption.BUTTON_FILL to "outline"), calls)
+        }
+    }
+
+    @Test
+    fun aPickedPatternShowsTheStrengthSliderAndThePresetDoesNot() {
+        panel(CardDesign.BOARD, uiState = state(CardDesign.BOARD).copy(previewOverrides = CardOverrides(background = "dots"))) {
+            pickTab("Background pattern")
+            onNodeWithContentDescription("Strength").assertExists()
+        }
+        panel(CardDesign.BOARD) {
+            pickTab("Background pattern")
+            onAllNodesWithContentDescription("Strength").assertCountEquals(0)
         }
     }
 

@@ -276,6 +276,8 @@ internal fun DrawScope.drawGradient(from: Color, to: Color, direction: String) {
     drawRect(brush)
 }
 
+internal val BACKGROUND_TILE_HEIGHT = 72.dp
+
 internal val PHOTO_DIM = mapOf("light" to 0.25f, "medium" to 0.45f, "strong" to 0.65f)
 
 // The tiles draw patterns in the ink, stronger than the card's accent wash, so the steps read at tile size.
@@ -294,7 +296,7 @@ internal fun BackgroundTileFrame(
     val interactions = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
-            .size(width = 56.dp, height = 72.dp)
+            .size(width = 56.dp, height = BACKGROUND_TILE_HEIGHT)
             .clip(shape)
             .border(if (selected) 2.5.dp else 1.dp, ring, shape)
             .selectable(selected, interactions, LocalIndication.current, enabled, Role.RadioButton, onClick)

@@ -66,35 +66,58 @@ private val STYLE_BADGE_ICON = 14.dp
 internal fun styleRowHeight(fontScale: Float): Dp =
     (STYLE_RING_GAP * 2 + STYLE_THUMB_HEIGHT + STYLE_LABEL_GAP + STYLE_LABEL_LINE * fontScale)
 
-/** Centred when every tile fits, otherwise a scrolling row. */
+/** Shuffle, the themes, the design's presets, then the owner's own colours; centred when every tile fits, otherwise a scrolling row. */
 @Composable
 internal fun CardStyleRow(
     styles: List<ResolvedCardStyle>,
     overrides: CardOverrides,
     design: String,
     enabled: Boolean,
+    designsEnabled: Boolean,
     onStyle: (ResolvedCardStyle) -> Unit,
-    custom: ResolvedCardStyle? = null,
-    onCustom: () -> Unit = {},
+    onTheme: (CardTheme) -> Unit,
+    onShuffle: () -> Unit,
+    custom: ResolvedCardStyle?,
+    onCustom: () -> Unit,
 ) {
+    val theme = remember(design, overrides) { CARD_THEMES.firstOrNull { overrides.isTheme(it, design) }?.id }
     val matched = remember(styles, overrides) { styles.firstOrNull { it.matches(overrides) } }
-    val tiles = listOf(custom ?: customTile(overrides, design)) + styles
-    val selectedId = if (custom != null) CUSTOM_STYLE_ID else matched?.id
+    val tiles = styles + (custom ?: customTile(overrides, design))
+    // A theme sets the colours too, so only its tile is marked while it is in use.
+    val selectedId = if (theme != null) null else if (custom != null) CUSTOM_STYLE_ID else matched?.id
+    val shuffle = stringResource(MR.string.profile_card_theme_shuffle)
+    val themeLabels = CARD_THEMES.map { stringResource(it.label) }
     val labels = tiles.map { stringResource(styleLabel(it, design)) }
     val labelStyle = MaterialTheme.typography.labelMedium
-    val widths = tileWidths(labels, labelStyle)
+    val widths = tileWidths(listOf(shuffle) + themeLabels + labels, labelStyle)
     ScrollableChoiceRow(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = STYLE_ROW_INSET,
         horizontalArrangement = Arrangement.spacedBy(STYLE_SPACING, Alignment.CenterHorizontally),
     ) {
+        val colors = MaterialTheme.colorScheme
+        StyleTile(shuffle, labelStyle, selected = false, enabled, widths.first(), onShuffle, Role.Button) { modifier ->
+            Box(modifier.background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer)
+            }
+        }
+        CARD_THEMES.forEachIndexed { i, it ->
+            StyleTile(
+                label = themeLabels[i],
+                labelStyle = labelStyle,
+                selected = it.id == theme,
+                enabled = enabled && (designsEnabled || it.design == design),
+                width = widths[i + 1],
+                onClick = { onTheme(it) },
+            ) { modifier -> StyleThumbnail(THEME_TILES[i], it.design, modifier) }
+        }
         tiles.forEachIndexed { i, style ->
             StyleTile(
                 label = labels[i],
                 labelStyle = labelStyle,
                 selected = style.id == selectedId,
                 enabled = enabled,
-                width = widths[i],
+                width = widths[CARD_THEMES.size + 1 + i],
                 onClick = { if (style.id == CUSTOM_STYLE_ID) onCustom() else onStyle(style) },
                 role = if (style.id == CUSTOM_STYLE_ID) Role.Button else Role.RadioButton,
             ) { StyleThumbnail(style, design, it) }
@@ -109,44 +132,6 @@ private fun tileWidths(labels: List<String>, labelStyle: TextStyle): List<Dp> {
     val density = LocalDensity.current
     return remember(labels, labelStyle, density) {
         labels.map { maxOf(STYLE_THUMB_WIDTH + STYLE_RING_GAP * 2, with(density) { measurer.measure(it, labelStyle).size.width.toDp() }) }
-    }
-}
-
-@Composable
-internal fun CardThemeRow(
-    design: String,
-    overrides: CardOverrides,
-    enabled: Boolean,
-    designsEnabled: Boolean,
-    onTheme: (CardTheme) -> Unit,
-    onShuffle: () -> Unit,
-) {
-    val selected = remember(design, overrides) { CARD_THEMES.firstOrNull { overrides.isTheme(it, design) }?.id }
-    val shuffle = stringResource(MR.string.profile_card_theme_shuffle)
-    val labels = CARD_THEMES.map { stringResource(it.label) }
-    val labelStyle = MaterialTheme.typography.labelMedium
-    val widths = tileWidths(listOf(shuffle) + labels, labelStyle)
-    ScrollableChoiceRow(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = STYLE_ROW_INSET,
-        horizontalArrangement = Arrangement.spacedBy(STYLE_SPACING, Alignment.CenterHorizontally),
-    ) {
-        val colors = MaterialTheme.colorScheme
-        StyleTile(shuffle, labelStyle, selected = false, enabled, widths.first(), onShuffle, Role.Button) { modifier ->
-            Box(modifier.background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer)
-            }
-        }
-        CARD_THEMES.forEachIndexed { i, theme ->
-            StyleTile(
-                label = labels[i],
-                labelStyle = labelStyle,
-                selected = theme.id == selected,
-                enabled = enabled && (designsEnabled || theme.design == design),
-                width = widths[i + 1],
-                onClick = { onTheme(theme) },
-            ) { StyleThumbnail(THEME_TILES[i], theme.design, it) }
-        }
     }
 }
 

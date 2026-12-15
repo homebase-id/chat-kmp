@@ -2704,8 +2704,7 @@
     <string name="profile_card_background_speckle">Speckle</string>
     <string name="profile_card_background_none">No pattern</string>
     <string name="profile_card_background_gradient">Gradient</string>
-    <string name="profile_card_background_photo">Photo</string>
-    <string name="profile_card_background_all">All backgrounds</string>
+    <string name="profile_card_background_photo">Your photo</string>
     <string name="profile_card_gradient_swatch">Gradient from %1$s to %2$s</string>
     <string name="profile_card_gradient_down">Top to bottom</string>
     <string name="profile_card_gradient_diagonal">Diagonal</string>
@@ -2745,6 +2744,7 @@
     <string name="profile_card_pattern_subtle">Subtle pattern</string>
     <string name="profile_card_pattern_medium">Medium pattern</string>
     <string name="profile_card_pattern_bold">Bold pattern</string>
+    <string name="profile_card_pattern_strength">Strength</string>
     <string name="profile_card_option_colours">Colours</string>
     <string name="profile_card_colours_midnight">Midnight</string>
     <string name="profile_card_colours_wine">Wine</string>
@@ -3913,8 +3913,6 @@
     <string name="filesync_kept_rest">You'll be asked about the rest of your selection next.</string>
     <string name="filesync_delete_check_failed">Couldn't check what's in the folder, so nothing was deleted.</string>
     <string name="filesync_kept_within">%1$s (in %2$s)</string>
-    <string name="profile_card_tool_themes">Themes</string>
-    <string name="profile_card_option_themes">Themes</string>
     <string name="profile_card_theme_shuffle">Shuffle</string>
     <string name="profile_card_theme_aurora">Aurora</string>
     <string name="profile_card_theme_blueprint">Blueprint</string>

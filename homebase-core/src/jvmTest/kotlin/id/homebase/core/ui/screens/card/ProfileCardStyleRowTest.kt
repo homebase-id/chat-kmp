@@ -9,7 +9,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import id.homebase.core.ui.theme.HomebaseTheme
@@ -37,14 +37,15 @@ class ProfileCardStyleRowTest {
             setContent {
                 CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
                     HomebaseTheme(darkTheme = dark, updatesSystemChrome = false) {
-                        CardStyleRow(cardStylesFor(design), CardOverrides(), design, enabled = true, onStyle = {})
+                        CardStyleRow(cardStylesFor(design), CardOverrides(), design, enabled = true, designsEnabled = true, onStyle = {}, onTheme = {}, onShuffle = {}, custom = null, onCustom = {})
                     }
                 }
             }
             waitForIdle()
             val still = onAllNodes(hasScrollAction()).fetchSemanticsNodes().isEmpty()
             for (label in labels.getValue(design)) {
-                val node = onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode()
+                // Themes come first and two share a scheme's name (Paper, Blueprint), so the scheme is the last match.
+                val node = onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes().last()
                 assertTrue(node.size.width > 0, "$design x$fontScale: $label has no width")
                 val tile = generateSequence(node.parent) { it.parent }.first { it.config.contains(SemanticsProperties.Role) || it.config.contains(SemanticsProperties.Selected) }
                 assertTrue(node.size.width <= tile.size.width, "$design x$fontScale: $label is wider than its tile")
