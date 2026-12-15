@@ -799,12 +799,13 @@ header names it), with no app bottom bar; `offers.create` is false, so there is 
   drive. Videos play inline with the Moments viewer's own player.
 
 **The Moments button and the other ways in.** With the flag on, a chat with moments in my stream
-(`momentsIn`) shows a Moments icon button in its top bar, beside ⋮; a chat with none has no button.
+(`momentsIn`) shows a Moments icon button in its top bar, beside ⋮, while any of them is unseen;
+otherwise ⋮ → Moments is the way in.
 
 - **What it shows** (`unseenMoments`, `moments/UnseenMoments.kt`). A moment is unseen when someone
   else posted it and the server stamped it (`created`, which the sender can't set) after the chat's
-  seen-up-to. With unseen moments the icon is tinted primary with a badge and reads as a plural count
-  ("3 new moments") to a screen reader; with none it reads "Moments".
+  seen-up-to. The icon is tinted primary with a badge and reads as a plural count ("3 new moments")
+  to a screen reader.
 - **Tap** opens the viewer (`OpenMoment`) at the oldest unseen moment, or the newest with none
   unseen. **⋮ → Moments**, next to Search, opens the whole stream at the top.
 - **One read.** `MomentStream.conversationMomentsFlow` gives the chat's `ConversationMoments` and
