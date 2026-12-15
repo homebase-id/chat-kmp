@@ -38,13 +38,6 @@ class ContactBookPreferences(
         _iconVisible.value = value
     }
 
-    private fun readBoolean(key: Uuid, default: Boolean): Boolean {
-        val bytes: ByteArray = runCatching {
-            keyValue.selectByKeyBootstrapSync(key) { _, data -> data }
-        }.getOrNull() ?: return default
-        return if (bytes.isEmpty()) default else bytes[0].toInt() != 0
-    }
-
     private fun encode(value: Boolean): ByteArray = byteArrayOf(if (value) 1 else 0)
 
     companion object {

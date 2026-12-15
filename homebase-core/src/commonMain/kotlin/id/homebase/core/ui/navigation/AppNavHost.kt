@@ -741,8 +741,7 @@ fun AppNavHost(
     }
 
     // Contact Book events → navigation. OpenConversation lands the chat list on
-    // the (created-if-needed) 1:1 conversation; CloseOnboarding pops back out of
-    // the contacts tab after a skip.
+    // the (created-if-needed) 1:1 conversation.
     LaunchedEffect(contactBookViewModel) {
         contactBookViewModel?.events?.collect { event ->
             when (event) {

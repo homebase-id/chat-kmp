@@ -285,7 +285,7 @@ fun ContactCardSaveHost(
                         null
                     }
                     // An override write reports no id; for a merge we already know it.
-                    val next = saveStageFor(result).let {
+                    stage = saveStageFor(result).let {
                         if (it is SaveStage.Saved) {
                             it.copy(
                                 uniqueId = it.uniqueId ?: target?.uniqueId,
@@ -295,7 +295,6 @@ fun ContactCardSaveHost(
                             it
                         }
                     }
-                    stage = next
                 }
                 }
                 lastAttempt = attempt
