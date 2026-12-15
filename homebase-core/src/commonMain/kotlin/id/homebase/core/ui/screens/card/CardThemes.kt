@@ -240,7 +240,8 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random, cov
                     else next.withBackdrop(kind, CardBackdrop(from = gradient.first, to = gradient.second, direction = CardBackgrounds.DIRECTIONS.random(random)))
                 }
                 kind == CardBackgrounds.WALLPAPER -> CARD_WALLPAPERS.random(random).let { next.withBackdrop(kind, it.backdrop(it.readableDims.randomOrNull(random))) }
-                CardBackgrounds.takesStrength(kind, rolled) -> next.withBackdrop(kind, CardBackdrop(strength = SHUFFLE_STRENGTHS.random(random)))
+                // A statement pattern rolls whole, its default.
+                CardBackgrounds.takesStrength(kind, rolled) && kind !in CardBackgrounds.STATEMENTS -> next.withBackdrop(kind, CardBackdrop(strength = SHUFFLE_STRENGTHS.random(random)))
                 else -> next.withBackground(kind, rolled)
             }
         }

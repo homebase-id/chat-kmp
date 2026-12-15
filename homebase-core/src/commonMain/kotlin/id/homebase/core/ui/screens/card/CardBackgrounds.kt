@@ -74,10 +74,12 @@ object CardBackgrounds {
 
     fun isPattern(id: String?): Boolean = id != null && id != NONE && id !in BACKDROPS
 
-    /** Always bold, in the ground and its [statementShade]. */
+    /** In the ground and its [statementShade], whole at bold (their default) and toned down below it. */
     val STATEMENTS = listOf("soft-dots", "halftone-camo", "bold-blobs")
 
-    fun takesStrength(id: String?, design: String): Boolean = isPattern(id) && id != presetFor(design) && id !in STATEMENTS
+    fun takesStrength(id: String?, design: String): Boolean = isPattern(id) && id != presetFor(design)
+
+    fun defaultStrength(id: String?): String = if (id in STATEMENTS) "bold" else DEFAULT_STRENGTH
     private val SHARED = listOf("dots", "waves", "lines", "rings", "grid", "checker", "zigzag", "confetti", "contours", "halftone", "sparkles")
     private val EXTRA = mapOf(
         CardDesign.BOARD to "circles",
@@ -352,6 +354,9 @@ internal val PHOTO_DIM = mapOf("light" to 0.25f, "medium" to 0.45f, "strong" to 
 // The tiles draw patterns in the ink, stronger than the card's accent wash, so the steps read at tile size.
 internal val PATTERN_PREVIEW_ALPHA = mapOf("subtle" to 0.22f, "medium" to 0.42f, "bold" to 0.7f)
 
+// odin-js backdrop.ts STATEMENT_STRENGTH.
+private val STATEMENT_ALPHA = mapOf("subtle" to 0.3f, "medium" to 0.6f, "bold" to 1f)
+
 @Composable
 internal fun BackgroundTileFrame(
     selected: Boolean,
@@ -391,7 +396,7 @@ internal fun BackgroundTile(
     Canvas(Modifier.fillMaxSize()) {
         drawRect(ground)
         when (id) {
-            in CardBackgrounds.STATEMENTS -> statementPattern(id, shade)
+            in CardBackgrounds.STATEMENTS -> statementPattern(id, shade.copy(alpha = STATEMENT_ALPHA[strength ?: CardBackgrounds.defaultStrength(id)] ?: 1f))
             CardBackgrounds.NONE -> drawLine(ink.copy(alpha = 0.5f), Offset(size.width * 0.2f, size.height * 0.8f), Offset(size.width * 0.8f, size.height * 0.2f), strokeWidth = 3f)
             else -> backgroundPattern(id, ink.copy(alpha = PATTERN_PREVIEW_ALPHA[strength] ?: 0.22f))
         }

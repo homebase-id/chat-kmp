@@ -936,7 +936,7 @@ private fun BackgroundRow(
             }
         }
         if (CardBackgrounds.takesStrength(selected, design)) {
-            PatternStrength(saved.strength, enabled) { onBackdrop(selected!!, CardBackdrop(strength = it)) }
+            PatternStrength(saved.strength, CardBackgrounds.defaultStrength(selected), enabled) { onBackdrop(selected!!, CardBackdrop(strength = it)) }
         }
         val tune: (@Composable RowScope.() -> Unit)? = when {
             selected == CardBackgrounds.GRADIENT && saved.from != null && saved.to != null -> {
@@ -968,9 +968,9 @@ private fun BackdropTile(
 }
 
 @Composable
-private fun PatternStrength(current: String?, enabled: Boolean, onPick: (String?) -> Unit) {
+private fun PatternStrength(current: String?, default: String, enabled: Boolean, onPick: (String?) -> Unit) {
     val strengths = CardBackgrounds.STRENGTHS
-    val index = strengths.indexOf(current ?: CardBackgrounds.DEFAULT_STRENGTH).coerceAtLeast(0)
+    val index = strengths.indexOf(current ?: default).coerceAtLeast(0)
     val label = stringResource(MR.string.profile_card_pattern_strength)
     val state = stringResource(strengthLabel(strengths[index]))
     Row(
@@ -983,7 +983,7 @@ private fun PatternStrength(current: String?, enabled: Boolean, onPick: (String?
             value = index.toFloat(),
             onValueChange = { value ->
                 val picked = strengths[value.roundToInt()]
-                if (picked != strengths[index]) onPick(picked.takeIf { it != CardBackgrounds.DEFAULT_STRENGTH })
+                if (picked != strengths[index]) onPick(picked.takeIf { it != default })
             },
             valueRange = 0f..strengths.lastIndex.toFloat(),
             steps = strengths.size - 2,
