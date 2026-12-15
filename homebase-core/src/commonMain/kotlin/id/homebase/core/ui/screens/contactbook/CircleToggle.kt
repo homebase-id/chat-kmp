@@ -15,9 +15,9 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 /** Why this app can't enable/disable the circle, or null when it may: only the owning app can. */
-fun RedactedCircleDefinition?.toggleBlockedReason(): ContactBookError? = when {
+fun RedactedCircleDefinition?.toggleBlockedReason(changesHere: (RedactedCircleDefinition) -> Boolean): ContactBookError? = when {
     this == null -> ContactBookError.CircleToggleNotFound
-    isOwnedHere() -> null
+    changesHere(this) -> null
     else -> ContactBookError.CircleToggleForbidden
 }
 
@@ -51,5 +51,5 @@ fun CoroutineScope.launchCircleToggle(
 }
 
 /** Re-reads the open sheet's circle, so a toggle made anywhere lands on it. */
-fun CircleMembersUi.withCircle(def: RedactedCircleDefinition?): CircleMembersUi =
-    copy(disabled = def?.disabled ?: disabled, toggleBlockedReason = def.toggleBlockedReason())
+fun CircleMembersUi.withCircle(def: RedactedCircleDefinition?, changesHere: (RedactedCircleDefinition) -> Boolean): CircleMembersUi =
+    copy(disabled = def?.disabled ?: disabled, toggleBlockedReason = def.toggleBlockedReason(changesHere))

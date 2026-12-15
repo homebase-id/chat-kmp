@@ -93,7 +93,7 @@ class UserCircleTest {
 
     @Test
     fun cardsAndAudiencesIncludeUserMadeCirclesAndKeepTheOrder() {
-        assertEquals(listOf("Climbing", "Friends"), contactsCircles(all).map { it.name })
+        assertEquals(listOf("Climbing", "Friends"), contactsCircles(all) { true }.map { it.name })
     }
 
     @Test

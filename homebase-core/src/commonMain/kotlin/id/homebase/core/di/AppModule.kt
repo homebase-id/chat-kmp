@@ -1057,6 +1057,7 @@ val appModule = module {
             scope = get(),
             cache = get(),
             asContacts = get(ContactsCredentials),
+            contactsSignedIn = { contacts().session.signedIn },
         )
     }
     singleOf(::EmergencyCircleNotifier)

@@ -381,7 +381,7 @@ class ContactDetailViewModel(
                         reviewCircleGroups = circ.reviewCircleGroups(),
                         circles = circleItems,
                         circleDetail = it.circleDetail?.let { open ->
-                            open.withCircle(circ.circles.firstOrNull { c -> c.circle.id.equals(open.circleId, ignoreCase = true) }?.circle)
+                            open.withCircle(circ.circles.firstOrNull { c -> c.circle.id.equals(open.circleId, ignoreCase = true) }?.circle, connectionService::changesHere)
                         },
                         connectionStatuses = conn.statusByDomain(),
                         isLoading = false,
@@ -472,7 +472,7 @@ class ContactDetailViewModel(
                     circleEmoji = match.circle.emoji,
                     manageable = false,
                     disabled = match.circle.disabled,
-                    toggleBlockedReason = match.circle.toggleBlockedReason(),
+                    toggleBlockedReason = match.circle.toggleBlockedReason(connectionService::changesHere),
                     members = members,
                     pendingMembers = pending,
                     isLoading = false,

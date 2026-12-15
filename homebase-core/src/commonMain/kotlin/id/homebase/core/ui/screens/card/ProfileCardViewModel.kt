@@ -10,6 +10,8 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.connections.CircleWithMembers
 import id.homebase.api.client.connections.ConnectionNetworkProvider
+import id.homebase.api.client.connections.RedactedCircleDefinition
+import id.homebase.core.contacts.ConnectionService
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.identity.PublicIdentityRepository
@@ -199,6 +201,7 @@ class DefaultProfileCardSource(
     private val cardPreferences: CardPreferences,
     private val cardRepository: CardRepository,
     private val connectionProvider: ConnectionNetworkProvider,
+    private val connectionService: ConnectionService,
     private val userCircles: UserCircleService,
     private val tileStore: CardTileStore,
 ) : ProfileCardSource {
@@ -248,7 +251,7 @@ class DefaultProfileCardSource(
     override val supportsCircleCards: Boolean get() = cardRepository.supportsCircleCards
 
     override suspend fun circles(): List<CardCircle> =
-        withContext(Dispatchers.Default) { contactsCircles(connectionProvider.getCirclesWithMembers()) }
+        withContext(Dispatchers.Default) { contactsCircles(connectionProvider.getCirclesWithMembers(), connectionService::changesHere) }
 
     override suspend fun deleteCircle(circleId: String, removeMembers: Boolean) =
         userCircles.delete(circleId, removeMembers)
@@ -273,7 +276,7 @@ class DefaultProfileCardSource(
 
 }
 
-internal fun contactsCircles(circles: List<CircleWithMembers>): List<CardCircle> =
+internal fun contactsCircles(circles: List<CircleWithMembers>, changesHere: (RedactedCircleDefinition) -> Boolean): List<CardCircle> =
     circles
         .filter { it.circle.isPresentedByThisApp() && !it.circle.disabled && it.circle.name.isNotBlank() }
         .map {
@@ -281,7 +284,7 @@ internal fun contactsCircles(circles: List<CircleWithMembers>): List<CardCircle>
                 it.circle.id,
                 it.circle.name,
                 it.circle.emoji?.takeIf(String::isNotBlank),
-                deletable = it.circle.isUserMadeCircle(),
+                deletable = it.circle.isUserMadeCircle() && changesHere(it.circle),
                 memberCount = it.members.size + it.pendingMembers.size,
             )
         }

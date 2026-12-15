@@ -12,6 +12,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.OdinDatabase
+import id.homebase.core.config.AppConfig
 import id.homebase.core.config.CONTACTS_APP
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -126,6 +127,18 @@ class ConnectionServiceCircleCacheTest {
         assertEquals(listOf("/circles/add", "/circles/revoke"), onChat)
     }
 
+    @Test
+    fun contactsCirclesChangeHereOnlyOnceContactsIsSignedIn() = withHarness { h ->
+        fun owned(appId: String) = RedactedCircleDefinition(id = "aa", name = "c", appId = Uuid.parse(appId))
+        val chat = AppConfig.APP.id.toString()
+        val contacts = CONTACTS_APP.id.toString()
+        val other = "11111111-2222-4333-8444-555555555555"
+        val signedIn = h.service(null)
+        assertEquals(listOf(true, true, false), listOf(chat, contacts, other).map { signedIn.changesHere(owned(it)) })
+        val notYet = h.service(null, contactsSignedIn = false)
+        assertEquals(listOf(true, false, false), listOf(chat, contacts, other).map { notYet.changesHere(owned(it)) })
+    }
+
     private class Harness(
         val dbm: DatabaseManager,
         val cache: ConnectionCacheRepository,
@@ -133,7 +146,12 @@ class ConnectionServiceCircleCacheTest {
         private val scope: CoroutineScope,
     ) {
         /** [online] is the circles response body; null makes every connections call fail. Each sign-in's other calls land in its list. */
-        fun service(online: String?, onChat: MutableList<String> = mutableListOf(), onContacts: MutableList<String> = mutableListOf()): ConnectionService {
+        fun service(
+            online: String?,
+            onChat: MutableList<String> = mutableListOf(),
+            onContacts: MutableList<String> = mutableListOf(),
+            contactsSignedIn: Boolean = true,
+        ): ConnectionService {
             fun http(calls: MutableList<String>) = HttpClient(MockEngine { req ->
                 val json = headersOf("Content-Type", ContentType.Application.Json.toString())
                 val path = req.url.encodedPath
@@ -152,6 +170,7 @@ class ConnectionServiceCircleCacheTest {
                 scope = scope,
                 cache = cache,
                 asContacts = ConnectionNetworkProvider(http(onContacts), credentialsManager),
+                contactsSignedIn = { contactsSignedIn },
             )
         }
     }

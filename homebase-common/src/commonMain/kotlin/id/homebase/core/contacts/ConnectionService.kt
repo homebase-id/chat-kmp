@@ -1,6 +1,7 @@
 package id.homebase.core.contacts
 
 import id.homebase.core.config.CONTACTS_APP
+import id.homebase.core.config.AppConfig
 import id.homebase.api.util.compareStringUuId
 import id.homebase.api.client.BlockingCircle
 import id.homebase.api.client.ClientException
@@ -98,7 +99,11 @@ class ConnectionService(
     private val cache: ConnectionCacheRepository,
     // Contacts' sign-in: it holds Profile's key, which its circles and a review's grants need.
     private val asContacts: ConnectionNetworkProvider = provider,
+    private val contactsSignedIn: () -> Boolean = { true },
 ) {
+    // Only the owning app enables, disables or deletes a circle: Contacts' wait for its sign-in.
+    fun changesHere(circle: RedactedCircleDefinition): Boolean =
+        circle.appId == AppConfig.APP.id || (circle.appId == CONTACTS_APP.id && contactsSignedIn())
 
     private val _connections =
         MutableStateFlow(ConnectionState(isLoaded = false, map = emptyMap()))

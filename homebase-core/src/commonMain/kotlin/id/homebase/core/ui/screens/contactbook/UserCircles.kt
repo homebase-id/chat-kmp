@@ -37,12 +37,9 @@ internal const val CIRCLE_EMOJI_MAX_CHARS = 16
 /** `c-` plus 12 hex characters: within the server's 14-character slug limit. */
 fun newCircleSlug(): String = USER_CIRCLE_SLUG_PREFIX + Uuid.random().toHexString().take(12)
 
-/** This app's circles and Contacts', whose it changes on Contacts' sign-in. */
-fun RedactedCircleDefinition.isOwnedHere(): Boolean = appId == AppConfig.APP.id || appId == CONTACTS_APP.id
-
-/** Made in this app, which is what the `c-` prefix on the slug says; the only circles it may delete. */
+/** Made in this app or Contacts, which is what the `c-` prefix on the slug says; the only circles it may delete. */
 fun RedactedCircleDefinition.isUserMadeCircle(): Boolean =
-    grantOn == CircleGrantOn.None && isOwnedHere() && slug?.startsWith(USER_CIRCLE_SLUG_PREFIX) == true
+    grantOn == CircleGrantOn.None && (appId == AppConfig.APP.id || appId == CONTACTS_APP.id) && slug?.startsWith(USER_CIRCLE_SLUG_PREFIX) == true
 
 data class CircleDraft(
     val slug: String,
@@ -122,7 +119,7 @@ class DefaultUserCircleBackend(
     override suspend fun deleteCircle(circleId: Uuid, removeMembers: Boolean) =
         connections.deleteCircle(circleId, removeMembers)
 
-    override suspend fun circles(): List<CardCircle> = contactsCircles(connections.circles.value.circles)
+    override suspend fun circles(): List<CardCircle> = contactsCircles(connections.circles.value.circles, connections::changesHere)
 
     override suspend fun attributes(): List<ProfileAttribute> = profile.loadAttributes()
 
