@@ -26,7 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import id.homebase.chat.widget.ExtendPermissionDialog
+import id.homebase.chat.widget.ExtendPermissionAlert
+import id.homebase.core.util.getUriHandler
 import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.core.ui.screens.banner.TopBannerHost
 import id.homebase.resources.MR
@@ -34,12 +35,14 @@ import id.homebase.resources.mini_app_declined_body
 import id.homebase.resources.mini_app_declined_title
 import id.homebase.resources.mini_app_try_again
 import id.homebase.resources.permissions_extend
+import id.homebase.resources.sign_in_again_failed
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
  * A mini app's screen behind its [gate]: checking, its [setUp] screen, or its [content] with the permission dialog on
- * top while a permission is missing, or after a no a banner above it offering it. [checkFailed] says what couldn't be checked, by app.
+ * top while a permission is missing, or a banner above it offering it while the dialog doesn't ask. [checkFailed] says what
+ * couldn't be checked, by app. Of two screens of the app on screen at once, the one opened last asks and prompts.
  */
 @Composable
 fun MiniAppGateHost(
@@ -58,8 +61,22 @@ fun MiniAppGateHost(
         gate.hosted(host)
         onDispose { gate.left(host) }
     }
-    val showsDialog by gate.dialogHost.collectAsStateWithLifecycle()
-    if (showsDialog === host) ExtendPermissionDialog(viewModel = gate.permissions, onOpenedOwnerConsole = onOpenedOwnerConsole)
+    val prompts = gate.dialogHost.collectAsStateWithLifecycle().value === host
+    val missing by gate.permissions.missing.collectAsStateWithLifecycle()
+    val uriHandler = getUriHandler()
+    missing?.takeIf { prompts && state.asking }?.let {
+        ExtendPermissionAlert(
+            state = it,
+            onExtend = {
+                gate.permissions.buildExtendPermissionUrl()?.let { url ->
+                    gate.openedOwnerConsole()
+                    uriHandler.openUrl(url)
+                    onOpenedOwnerConsole?.invoke()
+                }
+            },
+            onCancel = gate::decline,
+        )
+    }
     Crossfade(
         targetState = state.step,
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
@@ -70,6 +87,8 @@ fun MiniAppGateHost(
             MiniAppStep.Installed -> TopBannerHost(
                 value = when {
                     state.checkFailed -> MiniAppBanner.CheckFailed
+                    !prompts -> null
+                    state.signInFailed -> MiniAppBanner.SignInFailed
                     state.asksAgain -> MiniAppBanner.AsksAgain
                     else -> null
                 },
@@ -81,6 +100,14 @@ fun MiniAppGateHost(
                             body = null,
                             action = stringResource(MR.string.mini_app_try_again),
                             onAction = gate::retry,
+                            modifier = modifier,
+                        )
+                        MiniAppBanner.SignInFailed -> PromptBanner(
+                            icon = Icons.Outlined.Warning,
+                            title = stringResource(MR.string.sign_in_again_failed),
+                            body = null,
+                            action = stringResource(MR.string.mini_app_try_again),
+                            onAction = gate::signInAgain,
                             modifier = modifier,
                         )
                         MiniAppBanner.AsksAgain -> PromptBanner(
@@ -98,7 +125,7 @@ fun MiniAppGateHost(
     }
 }
 
-private enum class MiniAppBanner { CheckFailed, AsksAgain }
+private enum class MiniAppBanner { CheckFailed, SignInFailed, AsksAgain }
 
 @Composable
 private fun MiniAppCheckingScreen(failed: Boolean, message: StringResource, onRetry: () -> Unit) {

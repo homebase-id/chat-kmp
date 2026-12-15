@@ -1662,7 +1662,7 @@ val appModule = module {
     // Checked once Photos is signed in, not on open: an uninstall tells the phone nothing, but its sign-in fails then.
     single(PhotosAppQualifier) {
         MiniAppGate(
-            ownPermissionCheck(PhotobaseProtocol.App, getPhotobasePermissionExtensionConfig(), autoCheck = false),
+            gateCheck(PhotobaseProtocol.App, getPhotobasePermissionExtensionConfig()),
             get<AppSetUp>(PhotosAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             ownDrive = photosLabeledDrive.drive,
@@ -1750,9 +1750,11 @@ val appModule = module {
     single(FilesyncAppQualifier) { AppSetUp(FILESYNC_MINI_APP, filesync().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FilesyncAppQualifier) {
         MiniAppGate(
-            ownPermissionCheck(FilesyncProtocol.App, getFilesyncPermissionExtensionConfig(), autoCheck = false),
+            gateCheck(FilesyncProtocol.App, getFilesyncPermissionExtensionConfig()),
             get<AppSetUp>(FilesyncAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
+            // Mounts nothing: Drive's own part waits on it until the grant reads Drive's drive.
+            ownDrive = FilesyncProtocol.App.drives.single(),
         )
     }
     viewModel(EmailPermissionQualifier) { ownPermissionCheck(EMAIL_APP, getEmailPermissionExtensionConfig(), autoCheck = false) }
@@ -2084,3 +2086,7 @@ private fun Scope.contacts() = get<AppClients>().of(CONTACTS_APP.slug)
 /** A mini-app's own permission check: on its own sign-in, against [config], its own registration. */
 private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true, recheckOnAuthorizationFailure: Boolean = true) =
     get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck, recheckOnAuthorizationFailure) }
+
+// A gate's: it checks when a screen opens, and derives its dialog from its own state.
+private fun Scope.gateCheck(app: HomebaseApp, config: PermissionExtensionConfig) =
+    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck = false, showsDialog = false) }

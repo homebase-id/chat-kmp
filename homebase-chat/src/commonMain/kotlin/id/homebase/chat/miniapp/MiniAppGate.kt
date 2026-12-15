@@ -1,6 +1,5 @@
 package id.homebase.chat.miniapp
 
-import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.TargetDrive
@@ -20,6 +19,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
@@ -34,11 +34,18 @@ interface MiniAppSignIn {
     /** The sign-in in use, null without one, also while a locked start hasn't read the stored one yet. */
     val token: StateFlow<String?>
 
+    /** The last sign-in again couldn't start; the next one clears it. */
+    val failed: StateFlow<Boolean>
+
     fun press(action: suspend () -> Unit)
     fun withdraw()
+    fun signInAgain()
 
     /** A screen of the app opened: a stored sign-in that couldn't be read is read again. */
     fun opened() {}
+
+    /** No screen of the app is open: a Set up still pending, and a sign-in page not opened yet, are dropped. */
+    fun closed() {}
 }
 
 enum class MiniAppStep { Checking, SetUp, Installed }
@@ -52,13 +59,21 @@ data class MiniAppHookRun(val token: String, val count: Int)
 data class MiniAppGateState(
     val installed: Boolean? = null,
     val granted: Boolean = false,
+    /** A verdict on the sign-in in use found a permission missing. */
+    val missing: Boolean = false,
     val checkFailed: Boolean = false,
     val declined: Boolean = false,
+    /** Gone to the owner console from the dialog, and not back with a fresh verdict yet. */
+    val away: Boolean = false,
+    val signInFailed: Boolean = false,
     /** The current sign-in's last hook run, null while it isn't installed: a screen that sets itself up with the app reruns its own part on each. */
     val hookRun: MiniAppHookRun? = null,
 ) {
-    /** The dialog won't come back by itself after a no, so the screen offers it. */
-    val asksAgain: Boolean get() = installed == true && !granted && declined
+    /** The dialog shows: a permission missing, no no standing, and the user not away in the owner console. */
+    val asking: Boolean get() = installed == true && missing && !declined && !away
+
+    /** The dialog doesn't ask now, so the screen offers it. */
+    val asksAgain: Boolean get() = installed == true && missing && !asking
 
     val step: MiniAppStep
         get() = when (installed) {
@@ -70,7 +85,8 @@ data class MiniAppGateState(
 
 /**
  * A mini app's one gate between its set-up screen and its content, on the app's own sign-in: one per app, shared by
- * every screen of it, on a [scope] that lives as long as the app does. It checks nothing until a screen [start]s it.
+ * every screen of it, on a scope that lives as long as the app does. It checks nothing until a screen [start]s it.
+ * Its dialog follows its state ([MiniAppGateState.asking]); a check only fetches the verdict.
  * [onNotInstalled] runs each time it has no sign-in; [onInstalled] once it's installed and its grant reads [ownDrive],
  * and again when the whole grant lands: one run at a time and not inline, so the content doesn't wait on it.
  */
@@ -79,12 +95,20 @@ class MiniAppGate(
     val permissions: ExtendPermissionViewModel,
     private val signIn: MiniAppSignIn,
     appScope: CoroutineScope,
-    /** The app's own drive, which [onInstalled] mounts: it waits until the grant reads it, or every device 403s on it. */
+    /** The app's own drive: [onInstalled] waits until the grant reads it, or every device 403s on it. */
     private val ownDrive: TargetDrive? = null,
     private val onNotInstalled: () -> Unit = {},
     private val onInstalled: suspend () -> Unit = {},
 ) {
-    private data class Verdict(val token: String?, val installed: Boolean?, val granted: Boolean = false, val ready: Boolean = false)
+    private data class Verdict(
+        val token: String?,
+        val installed: Boolean?,
+        val granted: Boolean = false,
+        val missing: Boolean = false,
+        val ready: Boolean = false,
+        val away: Boolean = false,
+        val declined: Boolean = false,
+    )
 
     // The permission check keeps its state on Main.
     private val scope = appScope + Dispatchers.Main.immediate
@@ -94,7 +118,9 @@ class MiniAppGate(
 
     // The sign-in the user said no to the dialog on: it stands until the sign-in changes or the user asks again.
     private val declinedOn = MutableStateFlow<String?>(null)
-    private val declined get() = signIn.token.value.let { it != null && it == declinedOn.value }
+
+    // With the verdict in one combine: a no, a return and the verdict it fetched land together, so the dialog never flashes between.
+    private val away = MutableStateFlow(false)
 
     private val installing = Mutex()
     private val hookFailed = MutableStateFlow(false)
@@ -113,24 +139,30 @@ class MiniAppGate(
         scope.launch {
             var checkedOn: String? = null
             combine(signIn.needsSetUp, signIn.token, ::Pair).flatMapLatest { (needs, token) ->
-                if (token != checkedOn) hookFailed.value = false
-                if (token == null) {
-                    permissions.forgetVerdict()
-                    permissions.dismissDialog()
-                } else if (checkedOn != null && checkedOn != token) {
-                    // Another sign-in straight from this one: its own check answers, not the last one's.
-                    permissions.forgetVerdict()
+                if (token != checkedOn) {
+                    hookFailed.value = false
+                    away.value = false
                 }
+                // Another sign-in, or none: its own check answers, not the last one's.
+                if (token == null || checkedOn != null && checkedOn != token) permissions.forgetVerdict()
                 checkedOn = token
                 // A sign-in again keeps the content up while its check runs.
                 val stays = token != null && _state.value.installed == true
                 when {
                     // A sign-in wins: needsSetUp follows the token a moment later.
                     token != null -> {
-                        check()
-                        combine(permissions.permissionsChecked, permissions.permissionsGranted, permissions.unreadableDrives) { checked, granted, unreadable ->
+                        permissions.refresh()
+                        combine(permissions.permissionsChecked, permissions.permissionsGranted, permissions.unreadableDrives, away, declinedOn) { checked, granted, unreadable, away, declinedOn ->
                             val reads = ownDrive == null || unreadable.none { it.alias.sameDrive(ownDrive.alias) && it.type.sameDrive(ownDrive.type) }
-                            Verdict(token, installed = true.takeIf { checked || stays }, granted = checked && granted, ready = checked && reads)
+                            Verdict(
+                                token,
+                                installed = true.takeIf { checked || stays },
+                                granted = checked && granted,
+                                missing = checked && !granted,
+                                ready = checked && reads,
+                                away = away,
+                                declined = declinedOn == token,
+                            )
                         }
                     }
                     needs -> {
@@ -143,7 +175,14 @@ class MiniAppGate(
                 val was = _state.value
                 _state.update { now ->
                     val run = now.hookRun?.takeIf { verdict.installed == true && it.token == verdict.token }
-                    now.copy(installed = verdict.installed, granted = verdict.granted, hookRun = run)
+                    now.copy(
+                        installed = verdict.installed,
+                        granted = verdict.granted,
+                        missing = verdict.missing,
+                        away = verdict.away,
+                        declined = verdict.declined,
+                        hookRun = run,
+                    )
                 }
                 // A grant answers the no.
                 if (verdict.granted) declinedOn.value = null
@@ -160,50 +199,66 @@ class MiniAppGate(
                 .collect { failed -> _state.update { it.copy(checkFailed = failed) } }
         }
         scope.launch {
-            combine(signIn.token, declinedOn) { token, declinedOn -> token != null && token == declinedOn }
-                .collect { declined ->
-                    _state.update { it.copy(declined = declined) }
-                    // Also a check still out: it mustn't bring the dialog back once it answers.
-                    if (declined) permissions.dismissDialog()
-                }
+            signIn.failed.collect { failed -> _state.update { it.copy(signInFailed = failed) } }
         }
-        scope.launch {
-            permissions.cancelled.collect {
-                declinedOn.value = signIn.token.value
-                signIn.withdraw()
-            }
-        }
+        scope.launch { permissions.cancelled.collect { decline() } }
+        scope.launch { permissions.returned.collect { back() } }
     }
 
     /** "Set it up": the app's Set up first when it has no sign-in, whose sign-in checks again. */
     fun setUp() {
         declinedOn.value = null
-        signIn.press { permissions.recheckPermissions() }
+        away.value = false
+        signIn.press { permissions.refreshNow() }
     }
 
-    /** Try again, and the banner's ask again after a no. */
+    /** Try again, and the banner's ask again. */
     fun retry() {
         declinedOn.value = null
+        away.value = false
         val token = signIn.token.value
         if (hookFailed.value && ready && _state.value.installed == true && token != null) install(token)
-        permissions.recheckPermissions()
+        permissions.refresh()
     }
 
-    // One run at a time; a failure is the check's failure, with its Try again.
+    /** No, in the dialog or in the owner console: the dialog doesn't ask on this sign-in until asked to. */
+    fun decline() {
+        declinedOn.value = signIn.token.value
+        away.value = false
+        signIn.withdraw()
+    }
+
+    /** The dialog opened the owner console: it doesn't ask while the user is there. */
+    fun openedOwnerConsole() {
+        away.value = true
+        // At once, for a screen marking itself away on the same click.
+        _state.update { it.copy(away = true) }
+    }
+
+    // Back from the owner console: the dialog waits for a verdict fetched now, or a grant just given would ask.
+    private fun back() {
+        scope.launch {
+            permissions.refreshNow()
+            away.value = false
+        }
+    }
+
+    // One run at a time; a failure is the check's failure, with its Try again, on the sign-in it ran for only.
     private fun install(token: String) = scope.launch {
         installing.withLock {
             try {
                 onInstalled()
+                if (signIn.token.value != token) return@withLock
                 hookFailed.value = false
                 _state.update { now ->
-                    if (now.installed != true || signIn.token.value != token) return@update now
+                    if (now.installed != true) return@update now
                     now.copy(hookRun = MiniAppHookRun(token, (now.hookRun?.count ?: 0) + 1))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = "MiniAppGate") { "Setting up the installed app failed: ${e.message}" }
-                hookFailed.value = true
+                if (signIn.token.value == token) hookFailed.value = true
             }
         }
     }
@@ -213,30 +268,27 @@ class MiniAppGate(
         state.first { it.granted }
     }
 
-    /** Back on the screen: a permission still missing is checked again without asking, as the owner console may have granted it. */
+    /** Back on the screen: back from the owner console, or a permission still missing is checked again. */
     fun resumed() {
         val now = _state.value
-        if (now.installed == true && !now.granted) permissions.recheckQuietly()
+        when {
+            now.away -> back()
+            now.installed == true && !now.granted -> permissions.refresh()
+        }
     }
 
-    // After a no the dialog doesn't come back; one already up stays up while it checks.
-    private fun check() = when {
-        declined -> {
-            permissions.dismissDialog()
-            permissions.recheckQuietly()
-        }
-        permissions.uiState.value is ExtendPermissionUiState.ShowDialog -> permissions.recheckQuietly()
-        else -> permissions.recheckPermissions()
-    }
+    fun signInAgain() = signIn.signInAgain()
 
     private val hosts = MutableStateFlow<List<Any>>(emptyList())
 
-    /** The screen of the app that shows its dialog: the last of them opened. */
+    /** The screen of the app that shows its dialog and prompts: the last of them opened. */
     val dialogHost: StateFlow<Any?> = hosts.map { it.lastOrNull() }.stateIn(scope, SharingStarted.Eagerly, null)
 
     fun hosted(host: Any) = hosts.update { it + host }
 
-    fun left(host: Any) = hosts.update { it - host }
+    fun left(host: Any) {
+        if (hosts.updateAndGet { it - host }.isEmpty()) signIn.closed()
+    }
 
     /** The set-up screen was dismissed. */
     fun dismissed() = signIn.withdraw()

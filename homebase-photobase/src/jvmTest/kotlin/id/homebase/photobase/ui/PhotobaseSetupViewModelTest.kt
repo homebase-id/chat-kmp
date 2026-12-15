@@ -44,6 +44,8 @@ class PhotobaseSetupViewModelTest {
         override val token = MutableStateFlow<String?>("photos-token")
         override fun press(action: suspend () -> Unit) = Unit
         override fun withdraw() = Unit
+        override val failed = MutableStateFlow(false)
+        override fun signInAgain() = Unit
     }
 
     @BeforeTest

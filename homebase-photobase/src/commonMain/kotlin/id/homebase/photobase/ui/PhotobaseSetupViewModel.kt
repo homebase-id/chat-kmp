@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.image.SendQuality
-import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.chat.miniapp.MiniAppGateState
 import id.homebase.chat.miniapp.MiniAppStep
@@ -16,7 +15,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -75,13 +73,9 @@ class PhotobaseSetupViewModel(
     init {
         viewModelScope.launch {
             gate.state.collect { gate ->
-                _uiState.update { it.copy(gate = gate, finishing = it.finishing && !gate.granted && !gate.checkFailed && gate.installed == true) }
+                // Ends once back from the owner console with a verdict: still missing, the dialog asks again over the content.
+                _uiState.update { it.copy(gate = gate, finishing = it.finishing && gate.away && !gate.granted && !gate.checkFailed && gate.installed == true) }
             }
-        }
-        // Cancelled in the owner console, or still missing after the return: the dialog asks again, over the content.
-        viewModelScope.launch { gate.permissions.navigateAwayRequest.collect { _uiState.update { it.copy(finishing = false) } } }
-        viewModelScope.launch {
-            gate.permissions.uiState.filter { it is ExtendPermissionUiState.ShowDialog }.collect { _uiState.update { it.copy(finishing = false) } }
         }
         backup?.let { controller ->
             viewModelScope.launch {
@@ -99,11 +93,11 @@ class PhotobaseSetupViewModel(
 
     fun onAction(action: PhotobaseSetupUiAction) {
         when (action) {
-            // Marked at the click, not ON_PAUSE: the dialog's own dismiss comes first.
+            // Marked at the click, not ON_PAUSE, after the gate marked the user away.
             PhotobaseSetupUiAction.OpenedOwnerConsole -> _uiState.update { it.copy(finishing = true) }
-            // A no, as the dialog's Cancel is: the recheck still out can't bring the dialog back.
+            // A no, as the dialog's Cancel is.
             PhotobaseSetupUiAction.FinishingCancelled -> {
-                gate.permissions.cancelDialog()
+                gate.decline()
                 _uiState.update { it.copy(finishing = false) }
             }
             PhotobaseSetupUiAction.SetupLeft -> _uiState.update { it.copy(finishing = false) }

@@ -6,7 +6,6 @@ import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.youauth.SecurityContextProvider
-import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.chat.miniapp.MiniAppSignIn
@@ -78,10 +77,23 @@ class PhotobaseSetUpSignInTest {
         override fun withdraw() {
             withdrawn++
         }
+        override val failed = MutableStateFlow(false)
+        override fun signInAgain() = Unit
     }
 
+    private val credentials = CredentialsManager()
+    private var signIns = 0
+
+    // As Photos' session does: each sign-in its own token, and a sign-out takes the credentials with it.
     private fun signIn(signed: Boolean) {
-        token.value = "photos-token".takeIf { signed }
+        runBlocking {
+            if (signed) {
+                credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.example.com"), "photos-token-${++signIns}", SecureByteArray(ByteArray(16) { 1 })))
+            } else {
+                credentials.removeAllCredentials()
+            }
+        }
+        token.value = "photos-token-$signIns".takeIf { signed }
         needsSetUp.value = !signed
     }
 
@@ -106,14 +118,16 @@ class PhotobaseSetUpSignInTest {
 
     // Photos' one gate, as Koin holds it for every Photos screen.
     private suspend fun gate(): MiniAppGate {
-        val credentials = CredentialsManager()
-        credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.example.com"), "photos-token", SecureByteArray(ByteArray(16) { 1 })))
+        if (credentials.getActiveCredentials() == null) {
+            credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.example.com"), "photos-token", SecureByteArray(ByteArray(16) { 1 })))
+        }
         val permissions = ExtendPermissionViewModel(
             securityContextProvider = SecurityContextProvider(HttpClient(engine), credentials),
             credentialsManager = credentials,
             eventBus = EventBus(),
             config = getPhotobasePermissionExtensionConfig(),
             autoCheck = false,
+            showsDialog = false,
         ).also { created += it }
         return MiniAppGate(permissions, signIn, scope, onNotInstalled = { notInstalled++ }, onInstalled = { mounts++ }).also { it.start() }
     }
@@ -226,7 +240,7 @@ class PhotobaseSetUpSignInTest {
             val viewModel = viewModel(backup)
 
             viewModel.reaches(PhotobaseSetupStep.Installed)
-            withTimeout(10.seconds) { viewModel.gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+            withTimeout(10.seconds) { viewModel.gate.state.first { it.asking } }
             delay(300)
 
             // Missing on Photos' own registration is a grant to extend, not an uninstall: backup off stays off after it.
@@ -257,6 +271,7 @@ class PhotobaseSetUpSignInTest {
         signIn(true)
         val viewModel = viewModel()
         viewModel.reaches(PhotobaseSetupStep.Installed)
+        viewModel.gate.openedOwnerConsole()
         viewModel.onAction(PhotobaseSetupUiAction.OpenedOwnerConsole)
         viewModel.reaches(PhotobaseSetupStep.Finishing)
 
@@ -274,12 +289,12 @@ class PhotobaseSetUpSignInTest {
         val settings = viewModel(gate = gate)
         gallery.reaches(PhotobaseSetupStep.Installed)
         settings.reaches(PhotobaseSetupStep.Installed)
-        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+        withTimeout(10.seconds) { gate.state.first { it.asking } }
 
         settings.onAction(PhotobaseSetupUiAction.FinishingCancelled)
         withTimeout(10.seconds) { gate.state.first { it.declined } }
 
-        assertFalse(gallery.gate.permissions.uiState.value is ExtendPermissionUiState.ShowDialog, "the other screen still asks")
+        assertFalse(gallery.gate.state.value.asking, "the other screen still asks")
         granted = true
         gallery.gate.resumed()
         withTimeout(10.seconds) { gate.state.first { it.granted } }
@@ -293,13 +308,30 @@ class PhotobaseSetUpSignInTest {
         signIn(true)
         val viewModel = viewModel()
         viewModel.reaches(PhotobaseSetupStep.Installed)
+        viewModel.gate.openedOwnerConsole()
         viewModel.onAction(PhotobaseSetupUiAction.OpenedOwnerConsole)
-        viewModel.gate.permissions.recheckPermissions()
+        viewModel.gate.permissions.refresh()
 
         viewModel.onAction(PhotobaseSetupUiAction.FinishingCancelled)
         delay(500)
 
         assertEquals(PhotobaseSetupStep.Installed, viewModel.uiState.value.step)
-        assertFalse(viewModel.gate.permissions.uiState.value is ExtendPermissionUiState.ShowDialog, "asked again after Cancel")
+        assertFalse(viewModel.gate.state.value.asking, "asked again after Cancel")
+    }
+
+    @Test
+    fun backFromTheOwnerConsoleWithoutAnAnswerEndsFinishingAndAsksAgain() = runBlocking<Unit> {
+        granted = false
+        signIn(true)
+        val viewModel = viewModel()
+        viewModel.reaches(PhotobaseSetupStep.Installed)
+        viewModel.gate.openedOwnerConsole()
+        viewModel.onAction(PhotobaseSetupUiAction.OpenedOwnerConsole)
+        viewModel.reaches(PhotobaseSetupStep.Finishing)
+
+        viewModel.gate.resumed()
+
+        viewModel.reaches(PhotobaseSetupStep.Installed)
+        withTimeout(10.seconds) { viewModel.gate.state.first { it.asking } }
     }
 }

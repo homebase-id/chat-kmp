@@ -71,4 +71,11 @@ class SignInAgainAction(
     fun cancelSetUp() {
         settingUp?.cancel()
     }
+
+    /** Nobody is left to open a page: what's starting is stopped, and a page not opened yet is dropped. */
+    fun stop() {
+        settingUp?.cancel()
+        starting?.cancel()
+        _open.tryReceive()
+    }
 }

@@ -348,7 +348,7 @@ data class FilesyncKept(val folders: List<FilesyncNode>, val rest: List<Filesync
 
 enum class FilesyncError {
     MoveFailed, DownloadFailed, Damaged, UploadFailed, TooLarge, TooLargeHere, StorageFull, FolderFailed, RestoreFailed, DeleteFailed, DeleteCheckFailed,
-    SignInAgainFailed, ReactionFailed, CommentFailed, SharingFailed, InheritFailed,
+    ReactionFailed, CommentFailed, SharingFailed, InheritFailed,
     MoveCheckFailed, MoveSharingFailed, SyncChoiceFailed, UnshareFailed, StopAllFailed, ExpiryFailed, GroupFailed, GroupGone, PermissionStillMissing,
 }
 

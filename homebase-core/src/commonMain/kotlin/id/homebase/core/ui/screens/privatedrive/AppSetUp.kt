@@ -48,9 +48,9 @@ class AppSetUp(
         .stateIn(scope, SharingStarted.Eagerly, session.needsSetUp.value)
 
     private val _failed = MutableStateFlow(false)
-    val failed: StateFlow<Boolean> = _failed.asStateFlow()
+    override val failed: StateFlow<Boolean> = _failed.asStateFlow()
 
-    // Each failure, for a snackbar: two in a row are two, where [failed] stays true.
+    // Each failure, for a screen not behind a gate, which shows them itself: two in a row are two, where [failed] stays true.
     private val _failures = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val failures: SharedFlow<Unit> = _failures.asSharedFlow()
 
@@ -88,7 +88,7 @@ class AppSetUp(
     }
 
     /** The app's sign-in again: its Set up while it needs one, unless the stored one reads now. */
-    fun signInAgain() {
+    override fun signInAgain() {
         if (!needsSetUp.value) return signIn.start()
         scope.launch { if (!session.ready()) signIn.setUp(app, session) }
     }
@@ -107,6 +107,11 @@ class AppSetUp(
             requested = true
             action()
         }
+    }
+
+    override fun closed() {
+        signIn.stop()
+        requested = false
     }
 
     /** The setup was dismissed, its permission dialog cancelled, or it's done. */

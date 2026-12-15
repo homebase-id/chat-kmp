@@ -214,12 +214,6 @@ class FilesyncViewModel(
                 if (old.privateDrive.needsSignIn && !privateDrive.needsSignIn && gate.state.value.installed == true && setUp.signedIn.value) loadCurrentFolder()
             }
         }
-
-        // Onboarding shows a failure itself; the drive's own sign-in again, a snackbar.
-        viewModelScope.launch {
-            setUp.failures.filter { gate.state.value.installed == true && !setUp.needsSetUp.value }
-                .collect { _events.send(FilesyncUiEvent.Error(FilesyncError.SignInAgainFailed)) }
-        }
     }
 
     /** The page for the screen to open inside this press, if any. */
