@@ -1630,7 +1630,7 @@ val appModule = module {
     viewModel(VaultPermissionQualifier) { ownPermissionCheck(VAULT_APP, getVaultPermissionExtensionConfig(), autoCheck = false) }
     viewModel(CirclePermissionQualifier) {
         // A new circle is Contacts': checked on its sign-in, or on this app's until an older identity's Contacts is signed in.
-        val contacts = contacts()
+        val contacts = get<AppClients>().of(CONTACTS_APP.slug)
         if (contacts.session.signedIn) {
             ExtendPermissionViewModel(contacts.grant, contacts.session.credentials, get(), getContactsAppPermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
         } else {
