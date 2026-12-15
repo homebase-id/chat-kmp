@@ -202,8 +202,8 @@ private val DESIGN_TILE_MIN_WIDTH = 80.dp
 private val DESIGN_TILE_MAX_WIDTH = 128.dp
 private val DESIGN_TILE_SPACING = 12.dp
 private val DESIGN_STRIP_INSET = 20.dp
-// The card keeps at least the rest of the height, so the controls never shrink it out of being the hero.
-private const val PANEL_MAX_SHARE = 0.55f
+// Leaves the card about half a 6.1" phone's screen; a taller tool scrolls inside the panel.
+private const val PANEL_MAX_SHARE = 0.36f
 private const val HERO_PULSE_SCALE = 0.97f
 private val WIDE_CHIP_GAP = 12.dp
 private const val DISABLED_TILE_ALPHA = 0.38f

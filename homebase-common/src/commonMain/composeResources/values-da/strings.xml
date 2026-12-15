@@ -2384,6 +2384,10 @@
     <string name="profile_card_presentation_row">Rækker</string>
     <string name="profile_card_presentation_button">Knap</string>
     <string name="profile_card_presentation_label">Centreret</string>
+    <string name="profile_card_style_layout">Layout</string>
+    <string name="profile_card_style_fill">Fyld</string>
+    <string name="profile_card_style_corners">Hjørner</string>
+    <string name="profile_card_style_shadow">Skygge</string>
     <string name="profile_card_button_fill_solid">Fyldt</string>
     <string name="profile_card_button_fill_glass">Glas</string>
     <string name="profile_card_button_fill_outline">Kontur</string>
