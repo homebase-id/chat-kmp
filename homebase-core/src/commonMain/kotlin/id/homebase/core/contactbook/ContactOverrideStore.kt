@@ -43,17 +43,16 @@ class ContactOverrideStore internal constructor(
     eventBus: EventBus,
     private val scope: CoroutineScope,
     private val readOverride: suspend (Contact) -> String?,
-    private val writeOverride: suspend (Uuid, Uuid, String?) -> Uuid?,
+    /** The contact's id and tag, the override (null to clear) and the blob last read for it. */
+    private val writeOverride: suspend (Uuid, Uuid, String?, String?) -> Uuid?,
 ) {
     constructor(repo: ContactRepository, eventBus: EventBus, scope: CoroutineScope) : this(
         eventBus = eventBus,
         scope = scope,
         readOverride = { ContactAppDataSlots.newest(repo.loadAppExtData(it, ContactAppDataSlots.reading)) },
         // A cleared override is saved empty, not deleted: deleting would bring back an older slot's.
-        writeOverride = { uniqueId, versionTag, content ->
-            val slots = repo.contacts.value.firstOrNull { it.uniqueId == uniqueId }
-                ?.let { repo.loadAppExtData(it, ContactAppDataSlots.reading) }.orEmpty()
-            repo.setAppExtData(uniqueId, ContactAppDataSlots.stamped(content ?: "{}", slots), versionTag)?.versionTag
+        writeOverride = { uniqueId, versionTag, content, read ->
+            repo.setAppExtData(uniqueId, ContactAppDataSlots.stamped(content ?: "{}", listOf(read)), versionTag)?.versionTag
         },
     )
 
@@ -73,6 +72,9 @@ class ContactOverrideStore internal constructor(
 
     private val inFlight = mutableMapOf<Uuid, Fetch>()
 
+    // The blob each hydrate read, so a save is stamped after it: guarded by [mutex].
+    private var lastRead = mapOf<Uuid, String>()
+
     init {
         scope.launch {
             val replayed = eventBus.events.replayCache.size
@@ -88,7 +90,7 @@ class ContactOverrideStore internal constructor(
     private suspend fun reset() {
         _overrides.value = emptyMap()
         hydratedVersion.value = emptyMap()
-        mutex.withLock { inFlight.clear() }
+        mutex.withLock { inFlight.clear(); lastRead = emptyMap() }
     }
 
     /**
@@ -162,20 +164,17 @@ class ContactOverrideStore internal constructor(
     private suspend fun loadInto(contact: Contact) {
         val id = contact.uniqueId
         // Claim after the payload lands: claiming first marks an abandoned fetch hydrated for good.
-        val overlay = loadOverlay(contact)
+        val raw = readOverride(contact)
+        val overlay = raw?.let { runCatching { json.decodeFromString<ContactFieldOverlay>(it) }.getOrNull() }
         mutex.withLock {
             // Not our contact any more — a newer tag took it, or reset() dropped the session.
             if (inFlight[id]?.versionTag != contact.versionTag) return
             hydratedVersion.update { it + (id to contact.versionTag) }
+            lastRead = if (raw == null) lastRead - id else lastRead + (id to raw)
             _overrides.update {
                 if (overlay == null || overlay.isEmpty) it - id else it + (id to overlay)
             }
         }
-    }
-
-    private suspend fun loadOverlay(contact: Contact): ContactFieldOverlay? {
-        val raw = readOverride(contact) ?: return null
-        return runCatching { json.decodeFromString<ContactFieldOverlay>(raw) }.getOrNull()
     }
 
     /**
@@ -186,7 +185,7 @@ class ContactOverrideStore internal constructor(
      */
     suspend fun save(uniqueId: Uuid, versionTag: Uuid, overlay: ContactFieldOverlay): Uuid? {
         val content = if (overlay.isEmpty) null else json.encodeToString(overlay)
-        val newTag = writeOverride(uniqueId, versionTag, content) ?: return null
+        val newTag = writeOverride(uniqueId, versionTag, content, mutex.withLock { lastRead[uniqueId] }) ?: return null
 
         // A fetch already in flight read the pre-write blob, and loadInto's guard only compares
         // tags — which this write leaves untouched on the Contact it captured. Drop it, or it
