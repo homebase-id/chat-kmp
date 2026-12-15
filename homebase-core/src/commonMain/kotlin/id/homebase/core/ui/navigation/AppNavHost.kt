@@ -2148,7 +2148,9 @@ fun AppNavHost(
                                         navController.currentBackStack.value.lastOrNull { it.destination.hasRoute(Route.ChatMoments::class) } ?: entry
                                     }
                                     // The list stays below so its feed is shared.
-                                    val back = {
+                                    // Only while on top: a second Back during the pop would fall through past the chat.
+                                    val back = back@{
+                                        if (navController.currentBackStackEntry != entry) return@back
                                         if (!(route.backToChat && navController.popBackStack<Route.ChatMoments>(inclusive = true))) navController.popBackStack()
                                     }
                                     ScreenBackHandler(enabled = route.backToChat) { back() }
