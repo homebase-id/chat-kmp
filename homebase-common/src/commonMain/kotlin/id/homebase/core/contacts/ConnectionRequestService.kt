@@ -99,6 +99,8 @@ class ConnectionRequestService(
                         scope.launch {
                             removeFromOutgoing(event.acceptedBy)
                             refresh()
+                            // Connected now: their profile is ours to read.
+                            contactInfo.resync(event.acceptedBy)
                         }
                     }
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized -> {
@@ -106,6 +108,7 @@ class ConnectionRequestService(
                         scope.launch {
                             removeFromIncoming(event.identity)
                             refresh()
+                            contactInfo.resync(event.identity)
                         }
                     }
                     is BackendEvent.ConnectionOnline -> launchRefresh()

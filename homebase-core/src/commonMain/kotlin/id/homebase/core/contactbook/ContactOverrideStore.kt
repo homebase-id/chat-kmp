@@ -8,7 +8,6 @@ import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.client.contacts.ContactsProvider
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
-import id.homebase.core.config.AppConfig
 import id.homebase.core.ui.screens.contactbook.model.ContactFieldOverlay
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -49,11 +48,10 @@ class ContactOverrideStore internal constructor(
     constructor(repo: ContactRepository, eventBus: EventBus, scope: CoroutineScope) : this(
         eventBus = eventBus,
         scope = scope,
-        readOverride = { repo.loadAppExtData(it, AppConfig.APP_ID) },
+        readOverride = { ContactAppDataSlots.newest(repo.loadAppExtData(it, ContactAppDataSlots.reading)) },
+        // A cleared override is saved empty, not deleted: deleting would bring back an older slot's.
         writeOverride = { uniqueId, versionTag, content ->
-            val response = if (content == null) repo.deleteAppExtData(uniqueId, versionTag)
-            else repo.setAppExtData(uniqueId, content, versionTag)
-            response?.versionTag
+            repo.setAppExtData(uniqueId, ContactAppDataSlots.stamped(content ?: "{}"), versionTag)?.versionTag
         },
     )
 

@@ -1,5 +1,7 @@
 package id.homebase.api.di
 
+import org.koin.core.qualifier.named
+import id.homebase.api.client.auth.OwnElseChatCredentials
 import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.AppDrives
 import id.homebase.api.youauth.DriveKeys
@@ -73,6 +75,12 @@ import org.koin.core.module.dsl.factoryOf
 import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.bind
 import org.koin.dsl.module
+
+/** Contacts' own sign-in where it has one, else this app's: the contact, profile and connection calls go on it. */
+val ContactsCredentials = named("contactsCredentials")
+
+/** Block, unblock and disconnect on [ContactsCredentials]; circles stay on this app's until they move. */
+val ContactsConnections = named("contactsConnections")
 
 val apiModule = module {
     single { DatabaseManager.appDb }
@@ -155,6 +163,7 @@ val apiModule = module {
     factoryOf(::DriveFileGroupReactionProvider)
 
     factoryOf(::ConnectionNetworkProvider)
+    factory(ContactsConnections) { ConnectionNetworkProvider(get(), get<OwnElseChatCredentials>(ContactsCredentials)) }
     factoryOf(::PeerDriveQueryProvider)
     factoryOf(::PeerFileByGlobalTransitProvider)
     factoryOf(::PeerDriveUploadProvider)
@@ -171,15 +180,17 @@ val apiModule = module {
             databaseManager = get(),
         )
     }
-    factoryOf(::ConnectionRequestProvider)
-    factoryOf(::ConnectionIntroductionProvider) bind IntroductionSender::class
+    factory { ConnectionRequestProvider(get(), get<OwnElseChatCredentials>(ContactsCredentials)) }
+    factory { ConnectionIntroductionProvider(get(), get<OwnElseChatCredentials>(ContactsCredentials)) } bind IntroductionSender::class
     // Single so the per-contact AES-key cache used by setContactImage survives across calls.
     // ContactHeaderReader adapts DriveFileProvider's header-by-uid read so ContactsProvider stays
     // off the heavier drive-file/caching graph.
     single<ContactHeaderReader> {
+        val koin = getKoin()
+        val appDrives by lazy { koin.getOrNull<AppDrives>() }
         val driveFileProvider = get<DriveFileProvider>()
         ContactHeaderReader { driveId, uniqueId ->
-            driveFileProvider.getFileHeaderByUid(driveId, uniqueId)
+            (appDrives?.appOf(driveId)?.files ?: driveFileProvider).getFileHeaderByUid(driveId, uniqueId)
         }
     }
     // A contact's on-demand payloads (ext_data bios, appextdata): the list header omits per-payload IVs, so the
@@ -190,12 +201,12 @@ val apiModule = module {
             reader.bytesWithServerKey(PayloadLocation.Own(driveId, fileId), payloadKey)
         }
     }
-    singleOf(::ContactsProvider)
+    single { ContactsProvider(get(), get<OwnElseChatCredentials>(ContactsCredentials), get()) }
     singleOf(::ContactRepository)
     single { AvatarResolver(get<ContactRepository>().contacts) }
     // Owner profile-attribute editor; needs ManageProfile and Read on the ProfileDrive.
-    factoryOf(::ProfileProvider)
-    factoryOf(::ProfileRepository)
+    factory { ProfileProvider(get(), get<OwnElseChatCredentials>(ContactsCredentials)) }
+    factory { ProfileRepository(DriveQueryProvider(get(), get<OwnElseChatCredentials>(ContactsCredentials), get()), get()) }
     factoryOf(::IdentityUpgradeProvider)
     singleOf(::PublicProfileProviderCached)
     // The single supported entry point for a peer's name/avatar/profile; the provider above

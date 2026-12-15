@@ -390,20 +390,24 @@ class ContactRepository(
      * string, or null when absent (no payload, the row is optimistic, or fetch/parse fails). Mirrors
      * [loadExtData].
      */
-    suspend fun loadAppExtData(contact: Contact, appId: String): String? {
-        if (ContactsProvider.CONTACT_APP_EXT_DATA_PAYLOAD_KEY !in contact.payloadKeys) return null
-        val fileId = contact.fileId ?: return null
+    suspend fun loadAppExtData(contact: Contact, appId: String): String? = loadAppExtData(contact, listOf(appId)).single()
+
+    /** [loadAppExtData] for several apps' slots, one payload fetch: each app's string or null, in [appIds]' order. */
+    suspend fun loadAppExtData(contact: Contact, appIds: List<String>): List<String?> {
+        val none = appIds.map { null }
+        if (ContactsProvider.CONTACT_APP_EXT_DATA_PAYLOAD_KEY !in contact.payloadKeys) return none
+        val fileId = contact.fileId ?: return none
 
         val bytes = contactPayloadReader.fetchPayload(
             driveId, fileId, ContactsProvider.CONTACT_APP_EXT_DATA_PAYLOAD_KEY,
-        ) ?: return null
+        ) ?: return none
 
         return runCatching {
-            OdinSystemSerializer.deserialize<ContactAppExtData>(bytes.decodeToString())
-                .appData[appId.toCanonicalAppId()]
+            val appData = OdinSystemSerializer.deserialize<ContactAppExtData>(bytes.decodeToString()).appData
+            appIds.map { appData[it.toCanonicalAppId()] }
         }.getOrElse {
             Logger.w(it, TAG) { "loadAppExtData parse failed for ${contact.uniqueId}" }
-            null
+            none
         }
     }
 

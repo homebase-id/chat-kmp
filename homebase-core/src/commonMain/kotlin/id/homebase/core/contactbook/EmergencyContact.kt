@@ -8,14 +8,13 @@ import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.client.contacts.ContactWriteResponse
 import id.homebase.api.client.contacts.appDataFor
 import id.homebase.api.serialization.OdinSystemSerializer
-import id.homebase.core.config.AppConfig
 import kotlinx.serialization.Serializable
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 /**
  * This chat app's private per-contact app-data blob, stored in the contact's inline app-data slot
- * keyed by [AppConfig.APP_ID] — NOT on the shared [id.homebase.api.client.contacts.ContactContent].
+ * ([ContactAppDataSlots]) — NOT on the shared [id.homebase.api.client.contacts.ContactContent].
  *
  * Owner-only flags belong here so they can be set AND cleared independently of the contact's shared
  * profile fields: a clear just removes the slot, which the ContactContent field merge can't express
@@ -49,7 +48,7 @@ internal fun List<Contact>.filterLocatable(): List<Contact> =
 internal fun Contact.odinIdOrNull(): OdinId? = content.odinId?.takeIf { it.isNotBlank() }?.let(::OdinId)
 
 private fun Contact.chatAppData(): ChatContactAppData? =
-    appDataFor(AppConfig.APP_ID)?.let {
+    ContactAppDataSlots.newest(ContactAppDataSlots.reading.map(::appDataFor))?.let {
         runCatching { OdinSystemSerializer.deserialize<ChatContactAppData>(it) }.getOrNull()
     }
 
@@ -73,10 +72,6 @@ private suspend fun ContactRepository.writeICanLocateFlag(
     val current = contacts.value.firstOrNull { it.uniqueId == uniqueId }?.chatAppData()
         ?: ChatContactAppData()
     val updated = current.copy(iCanLocate = canLocate)
-    return if (updated == ChatContactAppData()) {
-        // All flags back to default — drop the whole slot rather than keep an empty blob.
-        deleteAppData(uniqueId, AppConfig.APP_ID, versionTag)
-    } else {
-        setAppData(uniqueId, AppConfig.APP_ID, OdinSystemSerializer.serialize(updated), versionTag)
-    }
+    // Saved even when all default: deleting the slot would bring back an older slot's flags.
+    return setAppData(uniqueId, ContactAppDataSlots.shown, ContactAppDataSlots.stamped(OdinSystemSerializer.serialize(updated)), versionTag)
 }
