@@ -478,13 +478,15 @@ private fun OptionControl(
             ) { SegmentLabel(stringResource(presentationLabel(it))) }
             if (CardOption.BUTTON_FILL in CardDesignSpecs.of(design)?.options.orEmpty() && showsButtons(design, overrides)) {
                 // Solid is what a button draws with no fill set (the web's SOLID is the surface), so it stands for both.
+                val fill = overrides.valueOf(CardOption.BUTTON_FILL) ?: SOLID_FILL
                 GlyphGroup(
                     values = BUTTON_FILL_ORDER,
-                    selected = overrides.valueOf(CardOption.BUTTON_FILL) ?: SOLID_FILL,
+                    selected = fill,
                     enabled = enabled,
                     chipHeight = chipHeight,
                     description = { stringResource(buttonFillLabel(it)) },
-                    onSelect = { onOption(CardOption.BUTTON_FILL, it.takeUnless { v -> v == SOLID_FILL }) },
+                    // A tap on the fill in use keeps a theme's explicit "solid", so the theme stays marked.
+                    onSelect = { if (it != fill) onOption(CardOption.BUTTON_FILL, it.takeUnless { v -> v == SOLID_FILL }) },
                 ) { ButtonGlyph(it) }
             }
         }
@@ -1105,6 +1107,14 @@ private fun SwatchRow(design: String, overrides: CardOverrides, enabled: Boolean
     val saved = selected?.takeIf { s -> accents.none { it.equals(s, ignoreCase = true) } && !s.equals(preset, ignoreCase = true) }
     val values = listOfNotNull(preset) + listOfNotNull(saved) + accents.filterNot { it.equals(preset, ignoreCase = true) }
     ScrollableChoiceRow(modifier = Modifier.fillMaxWidth(), contentPadding = SWATCH_ROW_INSET, horizontalArrangement = Arrangement.Center) {
+        Swatch(
+            fill = MaterialTheme.colorScheme.surfaceContainerHighest,
+            selected = false,
+            enabled = enabled,
+            description = stringResource(MR.string.profile_card_style_custom),
+            role = Role.Button,
+            onClick = onCustom,
+        ) { Icon(Icons.Outlined.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
         values.forEach { hex ->
             val isPreset = hex.equals(preset, ignoreCase = true)
             Swatch(
@@ -1116,14 +1126,6 @@ private fun SwatchRow(design: String, overrides: CardOverrides, enabled: Boolean
                 // The ground's ink rings the dot, so a saved accent close to the ground stays visible.
             ) { InkDot(Color(hexToArgb(hex)), ACCENT_DOT_SIZE, edge = ink.copy(alpha = 0.45f)) }
         }
-        Swatch(
-            fill = MaterialTheme.colorScheme.surfaceContainerHighest,
-            selected = false,
-            enabled = enabled,
-            description = stringResource(MR.string.profile_card_style_custom),
-            role = Role.Button,
-            onClick = onCustom,
-        ) { Icon(Icons.Outlined.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
     }
 }
 
@@ -1302,7 +1304,7 @@ private fun BlockTile(name: String) {
 
 // Scrolls a picked item into view with some of its neighbours, both on first show and when picked.
 @Composable
-private fun Modifier.revealWhenSelected(selected: Boolean): Modifier {
+internal fun Modifier.revealWhenSelected(selected: Boolean): Modifier {
     val requester = remember { BringIntoViewRequester() }
     var width by remember { mutableIntStateOf(0) }
     LaunchedEffect(selected, width) {

@@ -78,21 +78,25 @@ internal fun CardStyleRow(
 ) {
     val theme = remember(design, overrides) { CARD_THEMES.firstOrNull { overrides.isTheme(it, design) }?.id }
     val matched = remember(styles, overrides) { styles.firstOrNull { it.matches(overrides) } }
-    val tiles = styles + (custom ?: customTile(overrides, design))
+    val customTile = custom ?: customTile(overrides, design)
     // A theme sets the colours too, so only its tile is marked while it is in use.
     val selectedId = if (theme != null) null else if (custom != null) CUSTOM_STYLE_ID else matched?.id
     val shuffle = stringResource(MR.string.profile_card_theme_shuffle)
     val themeLabels = CARD_THEMES.map { stringResource(it.label) }
-    val labels = tiles.map { stringResource(styleLabel(it, design)) }
+    val customLabel = stringResource(styleLabel(customTile, design))
+    val labels = styles.map { stringResource(styleLabel(it, design)) }
     val labelStyle = MaterialTheme.typography.labelMedium
-    val widths = tileWidths(listOf(shuffle) + themeLabels + labels, labelStyle)
+    val widths = tileWidths(listOf(customLabel, shuffle) + themeLabels + labels, labelStyle)
     ScrollableChoiceRow(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = STYLE_ROW_INSET,
         horizontalArrangement = Arrangement.spacedBy(STYLE_SPACING, Alignment.CenterHorizontally),
     ) {
         val colors = MaterialTheme.colorScheme
-        StyleTile(shuffle, labelStyle, selected = false, enabled, widths.first(), onShuffle, Role.Button) { modifier ->
+        StyleTile(customLabel, labelStyle, selected = selectedId == CUSTOM_STYLE_ID, enabled, widths[0], onCustom, Role.Button) {
+            StyleThumbnail(customTile, design, it)
+        }
+        StyleTile(shuffle, labelStyle, selected = false, enabled, widths[1], onShuffle, Role.Button) { modifier ->
             Box(modifier.background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer)
             }
@@ -103,19 +107,18 @@ internal fun CardStyleRow(
                 labelStyle = labelStyle,
                 selected = it.id == theme,
                 enabled = enabled && (designsEnabled || it.design == design),
-                width = widths[i + 1],
+                width = widths[i + 2],
                 onClick = { onTheme(it) },
             ) { modifier -> StyleThumbnail(THEME_TILES[i], it.design, modifier) }
         }
-        tiles.forEachIndexed { i, style ->
+        styles.forEachIndexed { i, style ->
             StyleTile(
                 label = labels[i],
                 labelStyle = labelStyle,
                 selected = style.id == selectedId,
                 enabled = enabled,
-                width = widths[CARD_THEMES.size + 1 + i],
-                onClick = { if (style.id == CUSTOM_STYLE_ID) onCustom() else onStyle(style) },
-                role = if (style.id == CUSTOM_STYLE_ID) Role.Button else Role.RadioButton,
+                width = widths[CARD_THEMES.size + 2 + i],
+                onClick = { onStyle(style) },
             ) { StyleThumbnail(style, design, it) }
         }
     }
@@ -163,6 +166,7 @@ private fun StyleTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(width)
+            .revealWhenSelected(selected)
             .selectable(selected = selected, enabled = enabled, role = role, onClick = onClick)
             .handCursor(enabled),
     ) {
