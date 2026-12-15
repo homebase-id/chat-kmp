@@ -100,6 +100,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -354,7 +356,6 @@ import id.homebase.core.widget.InAppNotificationBanner
 import id.homebase.core.widget.UpdateAvailableBanner
 import id.homebase.imageeditor.ui.CropScreen
 import id.homebase.imageeditor.ui.DrawScreen
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -673,16 +674,14 @@ fun AppNavHost(
     // Get the lifecycle owner of the current composable
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Lifecycle: foreground tracking, refresh, badge clear
-    LaunchedEffect(lifecycleOwner) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            try {
-                viewModel.onResumed()
-                awaitCancellation()
-            } finally {
-                viewModel.onPaused()
-            }
-        }
+    // Lifecycle: foreground tracking, refresh, badge clear on focus; Photos backup on visibility
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onResumed()
+        onPauseOrDispose { viewModel.onPaused() }
+    }
+    LifecycleStartEffect(viewModel) {
+        viewModel.onVisible()
+        onStopOrDispose { viewModel.onHidden() }
     }
 
     // Keeps the Vault biometric session alive across every Vault sub-screen — owned by
@@ -785,7 +784,7 @@ fun AppNavHost(
     }
     val photoBackupLinks = PhotoBackupLinks(
         onOpenStatus = { navController.navigate(Route.PhotoBackupStatus) },
-        onOpenKeepOpen = { navController.navigate(Route.PhotoBackupKeepOpen) },
+        onOpenKeepOpen = { navController.navigate(Route.PhotoBackupKeepOpen) { launchSingleTop = true } },
     ).takeIf { photoBackupSupported }
     val appsPageLinks = AppsPageLinks(
         onOpenApp = { page -> if (page == AppsPage.Calls) openCalls() else navController.openApp(page.appRoute, tabRoutes) },
@@ -2618,7 +2617,12 @@ fun AppNavHost(
 
                             composable<Route.PhotoBackupStatus> {
                                 if (isAuthenticated) {
-                                    BackupStatusScreen(viewModel = koinViewModel(), onBack = { navController.popBackStack() }, banner = { PhotosSetUpBanner() })
+                                    BackupStatusScreen(
+                                        viewModel = koinViewModel(),
+                                        onBack = { navController.popBackStack() },
+                                        onOpenKeepOpen = { navController.navigate(Route.PhotoBackupKeepOpen) { launchSingleTop = true } },
+                                        banner = { PhotosSetUpBanner() },
+                                    )
                                 }
                             }
 

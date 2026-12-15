@@ -11,8 +11,11 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -35,12 +38,18 @@ class PhotoBackupController(
     private val scope: CoroutineScope,
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
-    private var foregroundJob: Job? = null
+    @Volatile private var foregroundJob: Job? = null
+    // Every in-app job is its child, so leaving the app or a stop also reaches one Back up now replaced.
+    private val inAppRuns = SupervisorJob(scope.coroutineContext[Job])
     // Set when the app first opens: every foreground run, whoever starts it, waits out what is left.
     private var runNotBefore: TimeMark? = null
     @Volatile private var runStarted = false
     // Waits out the run under way, so a change it read too late gets one more run.
-    private var rerunJob: Job? = null
+    @Volatile private var rerunJob: Job? = null
+    // While the app is open, waits for a pause that ends by itself to end, then backs up again.
+    @Volatile private var pauseWatch: Job? = null
+    // Bumped by logout, Forget drive, backup off and sign-in, so a run that began before one doesn't arm a watch after it.
+    @Volatile private var stops = 0
     // Stops the run kept going after the app was left once its video is handed off.
     @Volatile private var videoWatch: Job? = null
     // The watch whose job started: offline it never does, and nothing then keeps the app running.
@@ -69,29 +78,81 @@ class PhotoBackupController(
         letAppGo()
         if (runNotBefore == null && runAfter > Duration.ZERO) runNotBefore = timeSource.markNow() + runAfter
         val run = run ?: return
-        val previous = foregroundJob
-        if (previous?.isActive == true) return
+        if (foregroundJob?.isActive == true) return
         val settings = settingsStore.settings.value
         if (!settings.enabled) {
             scope.launch { run.refreshStatus() }
             return
         }
         runStarted = false
-        foregroundJob = scope.launch {
-            // One still stopping would turn this run away.
-            previous?.join()
+        val job = scope.launch(inAppRuns, start = CoroutineStart.LAZY) {
+            awaitReplacedJobs()
             runNotBefore?.let { delay(-it.elapsedNow()) }
             runStarted = true
-            launch { pushSchedule.ensure(adoptSharedInterval()) }
-            val fullScan = triggers?.rescansAfterBackgroundWake == true && run.takeWokenInBackground()
-            heldVideoTakenBack.await()
-            run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null), forceFullScan = fullScan))
-            // A photo held for video work is due in a minute, and nothing else in the app would run then.
-            while (true) {
-                delay(run.videoHoldLeft() ?: break)
-                run.run(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null)))
+            ensurePushSchedule()
+            runInApp(run, BackupTrigger.Foreground)
+            runHeldVideos(run)
+        }
+        foregroundJob = job
+        job.start()
+    }
+
+    private suspend fun runInApp(run: PhotoBackupRun, trigger: BackupTrigger) {
+        heldVideoTakenBack.await()
+        run.runAndWatchPause(BackupRunRequest(trigger, BackupBudget(null), rescanIfWoken = triggers?.rescansAfterBackgroundWake == true))
+    }
+
+    // Jobs this one replaced, the newest only last: one still stopping would turn this run away.
+    private suspend fun awaitReplacedJobs() {
+        val self = currentCoroutineContext()[Job]
+        inAppRuns.children.filter { it !== self }.forEach { it.join() }
+    }
+
+    // A photo held for video work is due in a minute, and nothing else in the app would run then.
+    private suspend fun runHeldVideos(run: PhotoBackupRun) {
+        val self = currentCoroutineContext()[Job]
+        while (true) {
+            delay(run.videoHoldLeft() ?: break)
+            if (foregroundJob !== self) break
+            run.runAndWatchPause(BackupRunRequest(BackupTrigger.Foreground, BackupBudget(null)))
+        }
+    }
+
+    private fun CoroutineScope.ensurePushSchedule() = launch { pushSchedule.ensure(adoptSharedInterval()) }
+
+    /**
+     * A run paused for something that ends by itself (Wi-Fi, the network, heat, storage), whoever started it: the
+     * open app backs up again once it has. Any thread.
+     */
+    private suspend fun PhotoBackupRun.runAndWatchPause(request: BackupRunRequest) {
+        val stopsBefore = stops
+        // This run reports its own pause: one watched from before would start a run nobody needs.
+        pauseWatch?.cancel()
+        runToAPauseThatEnds(request)?.let { watchPause(this, it, stopsBefore) }
+    }
+
+    // A stop after the run began (logout, Forget drive, backup off) may have cancelled pending work before this.
+    private fun watchPause(run: PhotoBackupRun, pause: BackupPauseReason, stopsBefore: Int) {
+        if (stops != stopsBefore) return
+        pauseWatch?.cancel()
+        pauseWatch = scope.launch {
+            if (!withContext(Dispatchers.Main) { inForeground && settingsStore.settings.value.enabled }) return@launch
+            run.awaitDevicePauseEnded(pause)
+            withContext(Dispatchers.Main) {
+                if (stops == stopsBefore && inForeground && settingsStore.settings.value.enabled) runAgainInApp()
             }
         }
+    }
+
+    private fun cancelPendingRuns() {
+        rerunJob?.cancel()
+        pauseWatch?.cancel()
+    }
+
+    /** Leaving the app only cancels: a run that pauses after the app is back may still be waited out. */
+    private fun stopPendingRuns() {
+        stops++
+        cancelPendingRuns()
     }
 
     /** The Photos drive key arrived with a sign-in again: a run paused for it goes on. Main thread, as the others. */
@@ -142,7 +203,8 @@ class PhotoBackupController(
     /** A run paused for a permission goes on once it's granted. Any thread: iOS answers on the photo library's queue. */
     fun onPermissionChanged() {
         scope.launch(Dispatchers.Main) {
-            if (inForeground) onAppForeground()
+            // A run going read the old access: one more once it ends, since a dialog no longer cuts it.
+            if (inForeground) runAgainInApp()
             refreshStatus()
         }
     }
@@ -150,12 +212,12 @@ class PhotoBackupController(
     /** A video under way finishes first where the platform keeps the app running: a cut-off transcode starts over. */
     fun onAppBackground() {
         inForeground = false
-        rerunJob?.cancel()
+        cancelPendingRuns()
         if (!keepRunningForVideo()) stopInAppRun()
     }
 
     private fun stopInAppRun() {
-        foregroundJob?.cancel()
+        inAppRuns.cancelChildren()
         continueInBackground()
     }
 
@@ -172,6 +234,7 @@ class PhotoBackupController(
             false
         }
         if (!kept) return false
+        inAppRuns.children.filter { it !== running }.forEach { it.cancel() }
         Logger.i(tag = TAG) { "left the app mid-transcode: the run goes on until the video is handed off" }
         // Armed now: the job may never start, and the process can die before the video is handed off.
         continueInBackground()
@@ -229,10 +292,10 @@ class PhotoBackupController(
         if (triggers?.rescansAfterBackgroundWake == true) run?.markWokenInBackground()
         // Another phone turning backup off or logging out cancels the identity's one schedule.
         if (settingsStore.settings.value.enabled && request.trigger.restoresPushSchedule) {
-            scope.launch { pushSchedule.ensure(adoptSharedInterval()) }
+            scope.ensurePushSchedule()
         }
         heldVideoTakenBack.await()
-        run?.run(request)
+        run?.runAndWatchPause(request)
     }
 
     /** False while the hold keeps the app running: its end arms the background again, so a window isn't spent waiting. */
@@ -243,9 +306,9 @@ class PhotoBackupController(
             held = watch === heldWatch
             if (held) return@withContext null
             letAppGo()
-            foregroundJob?.also { it.cancel() }
+            inAppRuns.children.toList().onEach { it.cancel() }
         }
-        stopping?.join()
+        stopping?.forEach { it.join() }
         return !held
     }
 
@@ -265,13 +328,28 @@ class PhotoBackupController(
         val run = run ?: return
         val inApp: suspend () -> Unit = {
             heldVideoTakenBack.await()
-            run.run(BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null)))
+            run.runAndWatchPause(BackupRunRequest(BackupTrigger.UserRequested, BackupBudget(null)))
         }
         val progress = run.status.map { it.progress }.distinctUntilChanged()
         if (triggers?.startUserRequestedRun(settingsStore.settings.value, progress, inApp) == true) return
         // Callers may be past a suspend on the backup scope, after the app was left: the background takes it then.
         scope.launch(Dispatchers.Main) {
-            if (inForeground) foregroundJob = scope.launch { inApp() } else continueInBackground()
+            if (!inForeground) return@launch continueInBackground()
+            // Replaced, whatever it was doing: left alone, a job not yet at its run would run untracked after this one.
+            // The user's run would supersede its run anyway.
+            foregroundJob?.cancel()
+            runStarted = false
+            val job = scope.launch(inAppRuns, start = CoroutineStart.LAZY) {
+                awaitReplacedJobs()
+                // Only now: until then any video in progress is the replaced job's, and is being cut off.
+                runStarted = true
+                // What the replaced job may not have got to.
+                ensurePushSchedule()
+                runInApp(run, BackupTrigger.UserRequested)
+                runHeldVideos(run)
+            }
+            foregroundJob = job
+            job.start()
         }
     }
 
@@ -302,9 +380,9 @@ class PhotoBackupController(
     }
 
     suspend fun forgetDrive() {
-        rerunJob?.cancel()
+        stopPendingRuns()
         letAppGoFromAnyThread()
-        foregroundJob?.cancel()
+        inAppRuns.cancelChildren()
         run?.forget()
     }
 
@@ -326,9 +404,9 @@ class PhotoBackupController(
             when {
                 before.enabled && !after.enabled -> {
                     pushSchedule.cancel()
-                    rerunJob?.cancel()
+                    stopPendingRuns()
                     letAppGoFromAnyThread()
-                    foregroundJob?.cancel()
+                    inAppRuns.cancelChildren()
                 }
                 !before.enabled && after.enabled -> {
                     pushSchedule.schedule(adoptSharedInterval())
@@ -382,9 +460,9 @@ class PhotoBackupController(
 
     /** Runs before logout wipes anything: nothing here may outlive the identity. */
     suspend fun onBeforeLogout(hasSession: Boolean = true) {
-        rerunJob?.cancel()
+        stopPendingRuns()
         letAppGoFromAnyThread()
-        foregroundJob?.cancel()
+        inAppRuns.cancelChildren()
         run?.stop()
         triggers?.rearm(BackupSettings(enabled = false))
         // Without a session the schedule can't be cancelled, so it keeps firing until another phone or login replaces it.
@@ -392,9 +470,9 @@ class PhotoBackupController(
     }
 
     fun onPostAuthenticated() {
-        rerunJob?.cancel()
+        stopPendingRuns()
         letAppGo()
-        foregroundJob?.cancel()
+        inAppRuns.cancelChildren()
         settingsStore.reset()
         results.reset()
         Logger.d(tag = TAG) { "reset for the signed-in identity" }
@@ -403,7 +481,7 @@ class PhotoBackupController(
         scope.launch {
             run.resetStatus()
             triggers?.rearm(settingsStore.settings.value)
-            if (inForeground) onAppForeground()
+            withContext(Dispatchers.Main) { if (inForeground) onAppForeground() }
         }
     }
 

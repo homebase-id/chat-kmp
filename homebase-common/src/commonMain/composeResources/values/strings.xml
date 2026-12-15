@@ -3553,6 +3553,7 @@
     <string name="photobase_backup_guidance">For the most reliable backup: don't swipe the app away, keep background refresh on, and for the first backup plug in and keep the app open.</string>
     <string name="photobase_library_none">Homebase can't see your photos.</string>
     <string name="photobase_library_limited">Backing up only the photos you selected.</string>
+    <string name="photobase_library_limited_settings">Homebase can see only the photos you picked. To back up all of them, open Settings, then Photos, and allow full access.</string>
     <string name="photobase_library_allow">Allow access</string>
     <string name="photobase_library_allow_all">Allow all photos</string>
     <string name="photobase_location_withheld">Backups don't include where your photos were taken.</string>
@@ -3607,6 +3608,7 @@
     <string name="photobase_status_size_backed_up">Size backed up</string>
     <string name="photobase_status_size_left">Left to back up</string>
     <string name="photobase_status_in_progress">In progress</string>
+    <string name="photobase_status_not_counted_yet">No photos counted yet.</string>
     <string name="photobase_status_preparing_photo">Preparing a photo</string>
     <string name="photobase_status_preparing_video">Preparing a video</string>
     <string name="photobase_status_uploading_photo">Uploading a photo</string>
