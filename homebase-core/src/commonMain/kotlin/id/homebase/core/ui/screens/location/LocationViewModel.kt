@@ -405,7 +405,7 @@ class LocationViewModel(
                 privateDriveOptIn.signInAgain(
                     open = { _events.tryEmit(LocationUiEvent.OpenSignIn(it)) },
                     failed = { _uiState.update { it.copy(appSignInFailed = true) } },
-                    setUp = if (_uiState.value.appNeeds == LocationAppNeeds.SetUp) listOf(LOCATION_MINI_APP) else emptyList(),
+                    setUp = LOCATION_MINI_APP.takeIf { _uiState.value.appNeeds == LocationAppNeeds.SetUp },
                 )
             }
             LocationUiAction.SetupClicked -> viewModelScope.launch {
