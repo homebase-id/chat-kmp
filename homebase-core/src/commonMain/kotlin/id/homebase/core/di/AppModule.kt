@@ -60,6 +60,7 @@ import id.homebase.api.client.auth.ownName
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
+import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.core.config.photosLabeledDrive
 import id.homebase.api.sync.DriveSyncPolicy
@@ -1666,6 +1667,7 @@ val appModule = module {
             get<AppSetUp>(PhotosAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             ownDrive = photosLabeledDrive.drive,
+            onDevice = onDevice(photosLabeledDrive.drive),
             onNotInstalled = get<PhotobaseUninstallCleanup>()::onNotInstalled,
             onInstalled = { if (!photosMounted()) get<OptionalDriveActivation>().activate(photosLabeledDrive) },
         )
@@ -1755,6 +1757,7 @@ val appModule = module {
             get<kotlinx.coroutines.CoroutineScope>(),
             // Mounts nothing: Drive's own part waits on it until the grant reads Drive's drive.
             ownDrive = FilesyncProtocol.App.drives.single(),
+            onDevice = onDevice(FilesyncProtocol.App.drives.single()),
         )
     }
     viewModel(EmailPermissionQualifier) { ownPermissionCheck(EMAIL_APP, getEmailPermissionExtensionConfig(), autoCheck = false) }
@@ -2086,6 +2089,13 @@ private fun Scope.contacts() = get<AppClients>().of(CONTACTS_APP.slug)
 /** A mini-app's own permission check: on its own sign-in, against [config], its own registration. */
 private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true, recheckOnAuthorizationFailure: Boolean = true) =
     get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck, recheckOnAuthorizationFailure) }
+
+// Synced here, or in this device's copy of the registry: what an app opens on offline.
+private fun Scope.onDevice(drive: TargetDrive): suspend () -> Boolean {
+    val statuses = get<DriveSyncManager>().driveStatuses
+    val registry = get<DriveRegistry>()
+    return { drive.alias in statuses.value || registry.hasDrive(drive.alias) }
+}
 
 // A gate's: it checks when a screen opens, and derives its dialog from its own state.
 private fun Scope.gateCheck(app: HomebaseApp, config: PermissionExtensionConfig) =

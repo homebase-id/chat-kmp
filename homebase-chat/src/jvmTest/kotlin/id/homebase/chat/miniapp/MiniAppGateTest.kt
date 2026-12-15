@@ -141,7 +141,7 @@ class MiniAppGateTest {
     private suspend fun signInWith(token: String) =
         credentials.setActiveCredentials(ApiCredentials.create(OdinId("me.example.com"), token, SecureByteArray(ByteArray(16) { 1 })))
 
-    private suspend fun gate(ownDrive: TargetDrive? = null, opened: Boolean = true, onInstalled: suspend () -> Unit = { mounts.incrementAndFetch() }): MiniAppGate {
+    private suspend fun gate(ownDrive: TargetDrive? = null, opened: Boolean = true, onDevice: Boolean = false, onInstalled: suspend () -> Unit = { mounts.incrementAndFetch() }): MiniAppGate {
         signInWith("app-token")
         val permissions = ExtendPermissionViewModel(
             securityContextProvider = SecurityContextProvider(HttpClient(engine), credentials),
@@ -152,7 +152,7 @@ class MiniAppGateTest {
             recheckOnAuthorizationFailure = false,
             showsDialog = false,
         ).also { checkers += it }
-        return MiniAppGate(permissions, signIn, scope, ownDrive, onNotInstalled = { notInstalled.incrementAndFetch() }, onInstalled = onInstalled)
+        return MiniAppGate(permissions, signIn, scope, ownDrive, onDevice = { onDevice }, onNotInstalled = { notInstalled.incrementAndFetch() }, onInstalled = onInstalled)
             .also { if (opened) it.start() }
     }
 
@@ -773,6 +773,77 @@ class MiniAppGateTest {
         gate.start()
         waitFor("checked again on return") { checks > checked }
         waitFor("the new sign-in's hook on return") { mounts.load() == 2 }
+    }
+
+    @Test
+    fun aHookStartedBeforeTheLastScreenLeftFinishesAndRunsAgainOnTheNextOpen() = runBlocking<Unit> {
+        signIn(true)
+        val hooks = AtomicInt(0)
+        val gate = gate(opened = false) {
+            hooks.incrementAndFetch()
+            delay(500)
+            mounts.incrementAndFetch()
+        }
+        val screen = Any()
+        gate.hosted(screen)
+        gate.start()
+        waitFor("the hook started") { hooks.load() == 1 }
+
+        gate.left(screen)
+        waitFor("the hook finished with no screen") { mounts.load() == 1 }
+
+        gate.hosted(Any())
+        gate.start()
+        waitFor("the hook ran again") { mounts.load() == 2 }
+        gate.reaches { it.hookRun != null }
+    }
+
+    @Test
+    fun offlineAnAppOnThisDeviceOpensUnderTheFailedCheck() = runBlocking<Unit> {
+        answer = Answer.Fails
+        signIn(true)
+        val gate = gate(onDevice = true)
+
+        gate.reaches { it.step == MiniAppStep.Installed && it.checkFailed }
+        assertFalse(gate.state.value.granted)
+        assertEquals(0, mounts.load(), "a hook ran on a check that failed")
+
+        answer = Answer.Granted
+        gate.retry()
+        gate.reaches { it.granted && !it.checkFailed }
+        waitFor("mounted once the check came back") { mounts.load() == 1 }
+    }
+
+    @Test
+    fun offlineAnAppNotOnThisDeviceOffersTryAgain() = runBlocking<Unit> {
+        answer = Answer.Fails
+        signIn(true)
+        val gate = gate()
+
+        gate.reaches { it.checkFailed }
+        delay(200)
+        assertEquals(MiniAppStep.Checking, gate.state.value.step)
+    }
+
+    @Test
+    fun aScreenOpeningOnAnotherSignInStartsFromChecking() = runBlocking<Unit> {
+        signIn(true)
+        val gate = gate(opened = false)
+        val screen = Any()
+        gate.hosted(screen)
+        gate.start()
+        gate.reaches { it.granted && it.hookRun != null }
+
+        gate.left(screen)
+        signInWith("b-token")
+        signIn(true, token = "b")
+        gate.hosted(Any())
+
+        assertEquals(MiniAppStep.Checking, gate.state.value.step)
+        assertFalse(gate.state.value.granted)
+        assertEquals(null, gate.state.value.hookRun)
+        gate.start()
+        gate.reaches { it.hookRun?.token == "b" }
     }
 
     @Test

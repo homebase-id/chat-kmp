@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -99,6 +101,8 @@ class MiniAppGate(
     appScope: CoroutineScope,
     /** The app's own drive: [onInstalled] waits until the grant reads it, or every device 403s on it. */
     private val ownDrive: TargetDrive? = null,
+    /** Whether the app's drive is on this device already: a check that can't reach the server opens on what it has. */
+    private val onDevice: suspend () -> Boolean = { false },
     private val onNotInstalled: () -> Unit = {},
     private val onInstalled: suspend () -> Unit = {},
 ) {
@@ -154,16 +158,20 @@ class MiniAppGate(
                 if (token == null || checkedOn != null && checkedOn != token) permissions.forgetVerdict()
                 checkedOn = token
                 // A sign-in again keeps the content up while its check runs.
-                val stays = token != null && _state.value.installed == true
+                var stays = token != null && _state.value.installed == true
                 when {
                     // A sign-in wins: needsSetUp follows the token a moment later.
                     token != null -> {
+                        val here = onDevice()
                         permissions.refresh()
-                        combine(permissions.permissionsChecked, permissions.permissionsGranted, permissions.unreadableDrives, away, declinedOn) { checked, granted, unreadable, away, declinedOn ->
+                        val checks = combine(permissions.permissionsChecked, permissions.checkFailed, ::Pair)
+                        combine(checks, permissions.permissionsGranted, permissions.unreadableDrives, away, declinedOn) { (checked, failed), granted, unreadable, away, declinedOn ->
                             val reads = ownDrive == null || unreadable.none { it.alias.sameDrive(ownDrive.alias) && it.type.sameDrive(ownDrive.type) }
+                            // Offline, an app already on this device shows it, under the failed check's banner.
+                            stays = stays || checked || failed && here
                             Verdict(
                                 token,
-                                installed = true.takeIf { checked || stays },
+                                installed = true.takeIf { stays },
                                 granted = checked && granted,
                                 missing = checked && !granted,
                                 ready = checked && reads,
@@ -213,9 +221,13 @@ class MiniAppGate(
         run.launch { permissions.recheckOnAuthorizationFailures() }
     }
 
+    // What a run found goes with it: the next screen may open on another sign-in, and a hook cut short runs again.
     private fun stop() {
         running?.cancel()
         running = null
+        ready = false
+        away.value = false
+        _state.value = MiniAppGateState()
         signIn.closed()
     }
 
@@ -263,22 +275,27 @@ class MiniAppGate(
     }
 
     // One run at a time; a failure is the check's failure, with its Try again, on the sign-in it ran for only.
+    // Once started a hook finishes, even if its screen leaves: a mount or the first sections cut short would stay half done.
     private fun install(token: String) = running?.launch {
         installing.withLock {
-            try {
-                onInstalled()
-                if (signIn.token.value != token) return@withLock
-                hookFailed.value = false
-                _state.update { now ->
-                    if (now.installed != true) return@update now
-                    now.copy(hookRun = MiniAppHookRun(token, (now.hookRun?.count ?: 0) + 1))
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.e(throwable = e, tag = "MiniAppGate") { "Setting up the installed app failed: ${e.message}" }
-                if (signIn.token.value == token) hookFailed.value = true
+            withContext(NonCancellable) { runHook(token) }
+        }
+    }
+
+    private suspend fun runHook(token: String) {
+        try {
+            onInstalled()
+            if (signIn.token.value != token) return
+            hookFailed.value = false
+            _state.update { now ->
+                if (now.installed != true) return@update now
+                now.copy(hookRun = MiniAppHookRun(token, (now.hookRun?.count ?: 0) + 1))
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(throwable = e, tag = "MiniAppGate") { "Setting up the installed app failed: ${e.message}" }
+            if (signIn.token.value == token) hookFailed.value = true
         }
     }
 
