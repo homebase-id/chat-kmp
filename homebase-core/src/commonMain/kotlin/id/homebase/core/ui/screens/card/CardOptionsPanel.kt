@@ -1140,7 +1140,7 @@ private fun RowScope.ChoiceTile(label: String, selected: Boolean, enabled: Boole
 
 // Measured but never placed: not drawn, not tappable, not read out, yet its height still counts.
 private fun Modifier.holdingRoom(hidden: Boolean): Modifier =
-    if (!hidden) this else layout { measurable, constraints -> measurable.measure(constraints).let { layout(it.width, it.height) {} } }
+    if (!hidden) this else clearAndSetSemantics {}.layout { measurable, constraints -> measurable.measure(constraints).let { layout(it.width, it.height) {} } }
 
 private const val BACKGROUND_PLAIN = "plain"
 private const val BACKGROUND_PATTERNS = "pattern"

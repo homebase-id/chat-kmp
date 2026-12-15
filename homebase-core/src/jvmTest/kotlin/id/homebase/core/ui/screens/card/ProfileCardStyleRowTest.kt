@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import id.homebase.core.ui.theme.HomebaseTheme
@@ -43,9 +44,11 @@ class ProfileCardStyleRowTest {
             }
             waitForIdle()
             val still = onAllNodes(hasScrollAction()).fetchSemanticsNodes().isEmpty()
-            for (label in labels.getValue(design)) {
-                // Themes come first and two share a scheme's name (Paper, Blueprint), so the scheme is the last match.
-                val node = onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes().last()
+            labels.getValue(design).forEachIndexed { index, label ->
+                // The strip is lazy, so a later tile is only there once scrolled to; Custom leads, then the design's own sets,
+                // which come before any other design's set of the same name.
+                if (!still) onNode(hasScrollAction()).performScrollToIndex(index + 1)
+                val node = onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes().first()
                 assertTrue(node.size.width > 0, "$design x$fontScale: $label has no width")
                 val tile = generateSequence(node.parent) { it.parent }.first { it.config.contains(SemanticsProperties.Role) || it.config.contains(SemanticsProperties.Selected) }
                 assertTrue(node.size.width <= tile.size.width, "$design x$fontScale: $label is wider than its tile")

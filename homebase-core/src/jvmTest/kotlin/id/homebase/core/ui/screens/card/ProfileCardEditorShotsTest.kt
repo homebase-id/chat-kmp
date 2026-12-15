@@ -52,7 +52,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -120,7 +124,12 @@ class ProfileCardEditorShotsTest {
     private val public = card(CardAudience.Public)
     private val friends = CardAudience.Circle("c1", "Friends")
     private val longCircle = CardAudience.Circle("c2", "Climbing partners from the Tuesday bouldering gym night")
-    private val base = ProfileCardUiState(isCardReady = true, cards = listOf(public))
+    // A shown link makes Links a second block, so the Order tool has something to reorder.
+    private val base = ProfileCardUiState(
+        isCardReady = true,
+        cards = listOf(public),
+        attributes = listOf(attribute(ProfileAttributeTypes.LINK, ProfileAttributeTypes.KEY_LINK_TARGET, "https://shire.example", ProfileVisibility.ANONYMOUS)),
+    )
     private val edited = base.copy(
         previewOverrides = CardOverrides(palette = CardPalette(accent = "#F26B5B"), socials = "bar", type = CardTypeface(display = "newsreader")),
     )
@@ -744,9 +753,18 @@ class ProfileCardEditorShotsTest {
         editorPanel(base.copy(previewDesign = CardDesign.POSTER), EditorMode.Design, onStyle = { applied += it }) {
             onNodeWithContentDescription("Ready-made styles").performClick()
             waitForIdle()
-            for (name in listOf("Espresso", "Midnight", "Wine", "Pine", "Cobalt", "Rust", "Slate", "Plum")) onNodeWithText(name).assertExists()
-            for (name in listOf("Forest", "Sage", "Purple")) onAllNodesWithText(name).assertCountEquals(0)
-            onNodeWithText("Wine").performScrollTo().performClick()
+            // The strip is lazy: a tile past the edge is only there once scrolled to.
+            val stripId = onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText("Espresso"))).fetchSemanticsNode().id
+            val strip = onNode(SemanticsMatcher("the palette strip") { it.id == stripId })
+            for (name in listOf("Espresso", "Midnight", "Wine", "Pine", "Cobalt", "Rust", "Slate", "Plum")) strip.performScrollToNode(hasText(name))
+            // Poster's own sets, then only the other designs' sets that read on it.
+            val styles = cardStylesFor(CardDesign.POSTER)
+            val unreadable = CardDesign.all.filter { it != CardDesign.POSTER }.flatMap { CardDesignSpecs.of(it)!!.schemes }.filter { !it.readsOn(CardDesign.POSTER) }
+            assertTrue(unreadable.isNotEmpty())
+            assertTrue(styles.none { style -> unreadable.any { it.ground == style.ground && it.ink == style.ink } })
+            assertEquals(1 + styles.size, strip.fetchSemanticsNode().config[SemanticsProperties.CollectionInfo].columnCount)
+            strip.performScrollToNode(hasText("Wine"))
+            onNodeWithText("Wine").performClick()
             assertEquals(listOf(cardStylesFor(CardDesign.POSTER).first { it.id == "wine" }), applied)
         }
     }
@@ -780,7 +798,7 @@ class ProfileCardEditorShotsTest {
             waitForIdle()
             onNodeWithText("Your colours").assertExists()
             onNodeWithText("Ocean").assertDoesNotExist()
-            onNodeWithText("Done").performClick()
+            onNodeWithContentDescription("Close").performClick()
             waitForIdle()
             onNodeWithText("Your colours").assertDoesNotExist()
             onNodeWithText("Ocean").assertExists()

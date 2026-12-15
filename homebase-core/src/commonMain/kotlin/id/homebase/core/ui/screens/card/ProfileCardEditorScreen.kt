@@ -427,6 +427,10 @@ private fun ProfileCardEditor(
         ) { layoutWidth ->
             val backdrop by cardEdgeColor(uiState.paintedBottomArgb, uiState.design)
             val designCover by viewModel.designCover.collectAsStateWithLifecycle()
+            DisposableEffect(viewModel) {
+                viewModel.onDesignCoverDrawn(true)
+                onDispose { viewModel.onDesignCoverDrawn(false) }
+            }
             CardSurface(
                 uiState = uiState,
                 host = host,
