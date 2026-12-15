@@ -2,7 +2,6 @@
 
 package id.homebase.core.di
 
-import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.auth.OwnElseChatCredentials
 import id.homebase.api.di.ContactsCredentials
 import id.homebase.api.client.mail.MailProvider
@@ -51,7 +50,6 @@ import id.homebase.api.di.apiModule
 import id.homebase.api.file.CacheAudit
 import id.homebase.api.file.CacheSweeper
 import id.homebase.api.file.FileOperationsProvider
-import id.homebase.api.file.systemFileSystem
 import id.homebase.api.file.wipeOutboxStaging
 import id.homebase.api.client.upgrade.IdentityUpgradeProvider
 import id.homebase.core.config.LOCATION_APP
@@ -67,7 +65,6 @@ import id.homebase.core.config.photosLabeledDrive
 import id.homebase.api.sync.DriveSyncPolicy
 import kotlin.time.Duration.Companion.days
 import id.homebase.api.youauth.YouAuthFlowManager
-import okio.Path.Companion.toPath
 import id.homebase.auth.login.LoginViewModel
 import id.homebase.chat.addgroupmembers.AddGroupMembersViewModel
 import id.homebase.chat.archivedconversations.ArchivedConversationsViewModel
@@ -403,7 +400,6 @@ import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.MINI_APPS
 import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.contactsDrivesOnChatUntilSignedIn
-import id.homebase.core.config.FILESYNC_MINI_APP
 import id.homebase.core.config.VAULT_APP
 import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.location.LocationAppPermissions

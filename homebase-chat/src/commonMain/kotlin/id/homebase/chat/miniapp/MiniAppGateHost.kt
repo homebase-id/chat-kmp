@@ -56,7 +56,7 @@ fun MiniAppGateHost(
 }
 
 @Composable
-fun MiniAppCheckingScreen(failed: Boolean, message: StringResource, onRetry: () -> Unit) {
+private fun MiniAppCheckingScreen(failed: Boolean, message: StringResource, onRetry: () -> Unit) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         if (failed) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {

@@ -114,10 +114,8 @@ import id.homebase.resources.filesync_get_title
 import id.homebase.resources.filesync_install_computer
 import id.homebase.resources.filesync_install_app
 import id.homebase.resources.delete
-import id.homebase.resources.cancel
 import id.homebase.resources.close
 import id.homebase.resources.create
-import id.homebase.resources.filesync_desktop_title
 import id.homebase.resources.filesync_dismiss
 import id.homebase.resources.filesync_files
 import id.homebase.resources.filesync_folder_deleted
