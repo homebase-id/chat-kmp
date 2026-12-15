@@ -27,6 +27,8 @@ object PushInterceptors {
         return tryHandle(notification)
     }
 
+    fun owns(notification: PushNotification): Boolean = notification.options.typeId.lowercase() in byTypeId.value
+
     fun tryHandle(notification: PushNotification): Boolean {
         val interceptor = byTypeId.value[notification.options.typeId.lowercase()] ?: return false
         interceptor.handle(notification)

@@ -352,11 +352,9 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.io.files.Path
-import id.homebase.core.widget.InAppNotificationBanner
 import id.homebase.core.widget.UpdateAvailableBanner
 import id.homebase.imageeditor.ui.CropScreen
 import id.homebase.imageeditor.ui.DrawScreen
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1062,15 +1060,6 @@ fun AppNavHost(
                 // The Location screen opens these: its sign-in banner keeps a window the browser blocked.
                 is LocationUiEvent.OpenOwnerConsole, is LocationUiEvent.OpenSignIn -> Unit
             }
-        }
-    }
-
-    // Auto-dismiss in-app banner after 4 seconds
-    val inAppNotification = uiState.inAppNotification
-    LaunchedEffect(inAppNotification) {
-        if (inAppNotification != null) {
-            delay(4000)
-            viewModel.dismissInAppBanner()
         }
     }
 
@@ -2795,16 +2784,6 @@ fun AppNavHost(
                     }
                 }
             }
-
-            // In-app notification banner overlay
-            InAppNotificationBanner(
-                event = uiState.inAppNotification,
-                visible = uiState.inAppNotification != null,
-                onTap = { data ->
-                    viewModel.onInAppBannerTapped(data.payloadData)
-                },
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
         }
     }
 }
