@@ -57,7 +57,6 @@ class PostComposeCloseGuardTest {
                 onAddPdf = {},
                 onCamera = {},
                 onRemoveAttachment = {},
-                onSelectChannel = {},
                 dialog = dialog,
             )
             Surface {
