@@ -5,8 +5,8 @@ import co.touchlab.kermit.Logger
 import coil3.disk.DiskCache
 import id.homebase.api.client.cache.clearIncludingOrphans
 import id.homebase.api.coroutines.ioDispatcher
-import id.homebase.api.crypto.AesGcm
 import id.homebase.api.crypto.ByteArrayUtil
+import id.homebase.api.crypto.ZkLock
 import id.homebase.api.file.CacheAudit
 import id.homebase.api.file.systemFileSystem
 import id.homebase.api.image.ArgbImage
@@ -30,7 +30,6 @@ class StoredTile(val payloadHash: String, val image: ImageBitmap)
 
 internal fun CardPayload.tileHash(): String = toJson().encodeUtf8().sha256().hex()
 
-/** Where the tile key lives; its own entry, so dropping it never touches another secret. */
 interface TileKeyStorage {
     fun read(): SecureRead
     fun put(value: String)
@@ -44,8 +43,7 @@ object SecureTileKeyStorage : TileKeyStorage {
     override fun remove() = SecureStorage.remove(KEY)
 }
 
-// Every file is AES-GCM under a key kept in SecureStorage, so the cache directory alone shows nothing. Where the key
-// can't be read, nothing is written and the tiles live in memory only. On web the file system itself is in memory.
+// Every file is AES-GCM under its own SecureStorage key; without the key nothing is stored. On web the files are in memory.
 class CardTileStore(
     directory: Path,
     private val fileSystem: FileSystem = systemFileSystem,
@@ -110,14 +108,18 @@ class CardTileStore(
         put(INDEX_KEY, OdinSystemSerializer.serialize(index).encodeToByteArray())
     }
 
-    // A missing or unreadable key leaves every stored file unreadable, so they go and a new key starts over.
-    private fun key(): ByteArray? = cachedKey ?: when (val stored = keyStorage.read()) {
-        is SecureRead.Unavailable -> null
-        is SecureRead.Found -> runCatching { Base64.decode(stored.value) }.getOrNull()?.takeIf { it.size == KEY_BYTES } ?: newKey()
-        SecureRead.Missing -> newKey()
-    }?.also { cachedKey = it }
+    private fun key(): ByteArray? {
+        cachedKey?.let { return it }
+        val stored = when (val read = keyStorage.read()) {
+            is SecureRead.Unavailable -> return null
+            is SecureRead.Found -> runCatching { Base64.decode(read.value) }.getOrNull()?.takeIf { it.size == KEY_BYTES }
+            SecureRead.Missing -> null
+        }
+        return (stored ?: resetKey()).also { cachedKey = it }
+    }
 
-    private fun newKey(): ByteArray {
+    // Files sealed under a lost key can never be read, so they go with it.
+    private fun resetKey(): ByteArray {
         disk.clearIncludingOrphans()
         return ByteArrayUtil.getRndByteArray(KEY_BYTES).also { keyStorage.put(Base64.encode(it)) }
     }
@@ -126,9 +128,8 @@ class CardTileStore(
     private suspend fun get(entry: String): ByteArray? {
         val key = key() ?: return null
         val sealed = disk.openSnapshot(entry)?.use { fileSystem.read(it.data) { readByteArray() } } ?: return null
-        if (sealed.size <= IV_BYTES) return null
         return try {
-            AesGcm.decrypt(sealed.copyOfRange(IV_BYTES, sealed.size), key, sealed.copyOfRange(0, IV_BYTES), entry.encodeToByteArray())
+            ZkLock.open(sealed, key, entry.encodeToByteArray())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -138,8 +139,7 @@ class CardTileStore(
 
     private suspend fun put(entry: String, bytes: ByteArray): Boolean {
         val key = key() ?: return false
-        val iv = ByteArrayUtil.getRndByteArray(IV_BYTES)
-        val sealed = iv + AesGcm.encrypt(bytes, key, iv, entry.encodeToByteArray())
+        val sealed = ZkLock.lock(bytes, key, entry.encodeToByteArray())
         val editor = disk.openEditor(entry) ?: return false
         try {
             fileSystem.write(editor.data) { write(sealed) }
@@ -169,6 +169,5 @@ class CardTileStore(
         const val INDEX_KEY = "index"
         const val MAX_BYTES = 10L * 1024 * 1024
         const val KEY_BYTES = 32
-        const val IV_BYTES = 12
     }
 }
