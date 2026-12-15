@@ -127,10 +127,13 @@ class ConnectionService(
     private var debouncedRefreshJob: Job? = null
 
     // A circle changes on the sign-in of the app that owns it; this app keeps the rest, as it may change any circle's members.
-    private fun forCircle(circleId: String): ConnectionNetworkProvider =
-        if (_circles.value.circle(circleId)?.circle?.appId == CONTACTS_APP.id) asContacts else provider
+    // One not loaded yet is read first: on the wrong sign-in its change is refused.
+    private suspend fun forCircle(circleId: String): ConnectionNetworkProvider {
+        val circle = _circles.value.circle(circleId) ?: run { refresh(); _circles.value.circle(circleId) }
+        return if (circle?.circle?.appId == CONTACTS_APP.id) asContacts else provider
+    }
 
-    private fun forCircle(circleId: Uuid) = forCircle(circleId.toHexString())
+    private suspend fun forCircle(circleId: Uuid) = forCircle(circleId.toHexString())
 
     private fun launchRefresh() {
         if (refreshJob?.isActive == true) return

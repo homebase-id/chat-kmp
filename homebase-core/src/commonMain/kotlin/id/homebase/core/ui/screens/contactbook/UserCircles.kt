@@ -14,6 +14,7 @@ import id.homebase.api.util.truncateToCodePoints
 import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.DrivePermissionSet
 import id.homebase.core.config.AppConfig
+import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.profileLabeledDrive
 import id.homebase.core.ui.screens.card.CardAudience
 import id.homebase.core.ui.screens.card.CardCircle
@@ -36,9 +37,12 @@ internal const val CIRCLE_EMOJI_MAX_CHARS = 16
 /** `c-` plus 12 hex characters: within the server's 14-character slug limit. */
 fun newCircleSlug(): String = USER_CIRCLE_SLUG_PREFIX + Uuid.random().toHexString().take(12)
 
+/** This app's circles and Contacts', whose it changes on Contacts' sign-in. */
+fun RedactedCircleDefinition.isOwnedHere(): Boolean = appId == AppConfig.APP.id || appId == CONTACTS_APP.id
+
 /** Made in this app, which is what the `c-` prefix on the slug says; the only circles it may delete. */
 fun RedactedCircleDefinition.isUserMadeCircle(): Boolean =
-    grantOn == CircleGrantOn.None && appId == AppConfig.APP.id && slug?.startsWith(USER_CIRCLE_SLUG_PREFIX) == true
+    grantOn == CircleGrantOn.None && isOwnedHere() && slug?.startsWith(USER_CIRCLE_SLUG_PREFIX) == true
 
 data class CircleDraft(
     val slug: String,

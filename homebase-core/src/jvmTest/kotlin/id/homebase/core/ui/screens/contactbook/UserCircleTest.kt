@@ -73,12 +73,13 @@ class UserCircleTest {
     }
 
     @Test
-    fun onlyChatCirclesWithACSlugAndNoAutoGrantAreUserMade() {
+    fun onlyChatAndContactsCirclesWithACSlugAndNoAutoGrantAreUserMade() {
         assertTrue(def("Climbing", chat, "c-0123456789ab").isUserMadeCircle())
         assertFalse(def("Chat", chat, "chat").isUserMadeCircle())
         assertFalse(def("Chat", chat, null).isUserMadeCircle())
         assertFalse(def("Theirs", otherApp, "c-0123456789ab").isUserMadeCircle())
-        assertFalse(def("Contacts", Uuid.parse(CONTACTS_APP_ID), "c-0123456789ab").isUserMadeCircle())
+        assertTrue(def("Book club", Uuid.parse(CONTACTS_APP_ID), "c-0123456789ab").isUserMadeCircle())
+        assertFalse(def("Friends", Uuid.parse(CONTACTS_APP_ID), "friends").isUserMadeCircle())
         assertFalse(def("Auto", chat, "c-0123456789ab", grantOn = CircleGrantOn.Connect).isUserMadeCircle())
     }
 

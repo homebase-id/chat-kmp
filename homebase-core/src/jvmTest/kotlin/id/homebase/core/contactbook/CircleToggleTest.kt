@@ -22,14 +22,14 @@ class CircleToggleTest {
     private fun circle(appId: Uuid?, id: String = "aa") = RedactedCircleDefinition(id = id, name = "c", appId = appId)
 
     @Test
-    fun theToggleIsOfferedOnlyOnChatCircles() {
+    fun theToggleIsOfferedOnlyOnChatAndContactsCircles() {
         assertNull(circle(AppConfig.APP.id).toggleBlockedReason())
+        assertNull(circle(Uuid.parse(CONTACTS_APP_ID)).toggleBlockedReason())
     }
 
     @Test
     fun ownerAndOtherAppCirclesAreBlockedAsForbidden() {
         assertEquals(ContactBookError.CircleToggleForbidden, circle(null).toggleBlockedReason())
-        assertEquals(ContactBookError.CircleToggleForbidden, circle(Uuid.parse(CONTACTS_APP_ID)).toggleBlockedReason())
         assertEquals(ContactBookError.CircleToggleForbidden, circle(Uuid.random()).toggleBlockedReason())
     }
 

@@ -114,7 +114,6 @@ class ConnectionServiceCircleCacheTest {
             onChat = onChat,
             onContacts = onContacts,
         )
-        service.refresh()
 
         runCatching { service.addToCircle(contactsCircle, sam) }
         runCatching { service.removeFromCircle(contactsCircle, sam) }
