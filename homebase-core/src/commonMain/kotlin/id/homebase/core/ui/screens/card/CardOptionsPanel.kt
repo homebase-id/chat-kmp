@@ -371,9 +371,9 @@ internal fun CardOptionsPanel(
             // The picked tool names itself in the group below, so the control stands alone here.
             Box(modifier = Modifier.fillMaxWidth().animateContentSize(motion.defaultSpatialSpec()), contentAlignment = Alignment.Center) {
                 val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
-                if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, modifier = Modifier.fillMaxWidth().height(designHeight))
+                if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, overrides = overrides, onTheme = onTheme, modifier = Modifier.fillMaxWidth().height(designHeight))
                 else if (group.isEmpty()) CardStyleRow(
-                    styles, overrides, design, enabled, designsEnabled, onStyle, onTheme, onShuffle,
+                    styles, overrides, design, enabled, onStyle, onShuffle,
                     custom = custom,
                     onCustom = { picking = ColourTarget.GROUND },
                 )
@@ -382,7 +382,7 @@ internal fun CardOptionsPanel(
                     verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
                 ) {
                     for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, coverAvailable) }) {
-                        OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop) { picking = ColourTarget.ACCENT }
+                        OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable) { picking = ColourTarget.ACCENT }
                     }
                 }
             }
@@ -408,6 +408,7 @@ private fun OptionControl(
     onBlockOrder: (List<String>) -> Unit,
     images: Map<String, HomebaseImageData>,
     onBackdrop: (String, CardBackdrop) -> Unit,
+    coverAvailable: Boolean,
     onCustomAccent: () -> Unit,
 ) {
     val preset = CardDesignSpecs.of(design)?.defaults?.get(option)
@@ -461,7 +462,12 @@ private fun OptionControl(
                     selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
                     enabled = enabled,
                     chipHeight = GROUP_TARGET,
-                    onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
+                    onSelect = {
+                        val unpicked = overrides.header?.source == null
+                        onOption(option, it.takeIf { v -> v != preset })
+                        // A first banner uses the home page cover where the card may show it (Public only).
+                        if (it == CardHeaders.BANNER && unpicked && coverAvailable) onOption(CardOption.HEADER_SOURCE, CardHeaders.COVER)
+                    },
                 ) { layout ->
                     if (glyphs) {
                         HeaderLayoutGlyph(layout.orEmpty())

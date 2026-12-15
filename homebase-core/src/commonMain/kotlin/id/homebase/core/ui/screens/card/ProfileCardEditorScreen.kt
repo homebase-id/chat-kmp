@@ -1132,9 +1132,15 @@ internal fun DesignStrip(
     dimmed: Boolean,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    overrides: CardOverrides = CardOverrides(),
+    onTheme: (CardTheme) -> Unit = {},
 ) {
     val designs = CardDesign.all
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = (designs.indexOf(selected) - PEEK_LEAD).coerceAtLeast(0))
+    // The layouts, then the themes; a theme in use is marked instead of its layout.
+    val theme = remember(selected, overrides) { CARD_THEMES.firstOrNull { overrides.isTheme(it, selected) } }
+    val selectedIndex = theme?.let { designs.size + CARD_THEMES.indexOf(it) } ?: designs.indexOf(selected)
+    val count = designs.size + CARD_THEMES.size
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = (selectedIndex - PEEK_LEAD).coerceAtLeast(0))
     val scope = rememberCoroutineScope()
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val labelHeight = DESIGN_LABEL_HEIGHT * fontScale
@@ -1142,7 +1148,6 @@ internal fun DesignStrip(
     val minTile = DESIGN_TILE_MIN_WIDTH * fontScale.coerceAtMost(LARGE_TILE_GROWTH)
     BoxWithConstraints(modifier = modifier) {
         val byHeight = (maxHeight - labelHeight) * CARD_THUMB_ASPECT
-        val count = designs.size
         val fitAll = (maxWidth - DESIGN_STRIP_INSET * 2 - DESIGN_TILE_SPACING * (count - 1)) / count
         // Every design in view when they fit; otherwise the next one shows half, so the strip reads as "keep going".
         val byWidth = if (fitAll >= minTile) {
@@ -1154,26 +1159,29 @@ internal fun DesignStrip(
         val itemWidth = minOf(byHeight, byWidth, DESIGN_TILE_MAX_WIDTH)
         val itemHeight = itemWidth / CARD_THUMB_ASPECT + labelHeight
         val tile: @Composable (Int, Modifier) -> Unit = { index, tileModifier ->
-            val design = designs[index]
+            val design = designs.getOrNull(index)
+            val itemTheme = if (design == null) CARD_THEMES[index - designs.size] else null
             DesignTile(
-                design = design,
-                selected = design == selected,
+                label = stringResource(if (design != null) designLabel(design) else itemTheme!!.label),
+                selected = index == selectedIndex,
                 enabled = enabled,
                 dimmed = dimmed,
                 labelHeight = labelHeight,
                 onClick = {
-                    onSelect(design)
+                    if (design != null) onSelect(design) else onTheme(itemTheme!!)
                     scope.launch { state.animateScrollToItem((index - PEEK_LEAD).coerceAtLeast(0)) }
                 },
                 modifier = tileModifier,
-            )
+            ) {
+                if (design != null) CardDesignThumbnail(design = design, modifier = it) else CardThemeThumbnail(itemTheme!!, it)
+            }
         }
         if (fitAll >= minTile) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(DESIGN_TILE_SPACING, Alignment.CenterHorizontally),
                 modifier = Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = DESIGN_STRIP_INSET).selectableGroup(),
             ) {
-                designs.indices.forEach { tile(it, Modifier.size(itemWidth, itemHeight)) }
+                (0 until count).forEach { tile(it, Modifier.size(itemWidth, itemHeight)) }
             }
         } else {
             LazyRow(
@@ -1182,7 +1190,7 @@ internal fun DesignStrip(
                 contentPadding = PaddingValues(horizontal = DESIGN_STRIP_INSET),
                 modifier = Modifier.align(Alignment.Center).fillMaxWidth().height(itemHeight).wheelScrollsRow(state).selectableGroup(),
             ) {
-                items(designs.size, key = { designs[it] }) { index -> tile(index, Modifier.size(itemWidth, itemHeight)) }
+                items(count, key = { designs.getOrNull(it) ?: CARD_THEMES[it - designs.size].id }) { index -> tile(index, Modifier.size(itemWidth, itemHeight)) }
             }
         }
     }
@@ -1190,13 +1198,14 @@ internal fun DesignStrip(
 
 @Composable
 private fun DesignTile(
-    design: String,
+    label: String,
     selected: Boolean,
     enabled: Boolean,
     dimmed: Boolean,
     labelHeight: Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    thumbnail: @Composable (Modifier) -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
     val colors = MaterialTheme.colorScheme
@@ -1208,7 +1217,6 @@ private fun DesignTile(
     // A blocked picker dims as a whole, the choice included, so nothing in it looks live.
     val dim = if (dimmed) DISABLED_TILE_ALPHA else 1f
     val shape = RoundedCornerShape(corner)
-    val label = stringResource(designLabel(design))
     val labelStyle = if (selected) typography.labelLargeEmphasized else typography.labelLarge
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
@@ -1231,7 +1239,7 @@ private fun DesignTile(
                 .border(BorderStroke(ring, if (selected) colors.primary else colors.outlineVariant), shape)
                 .focusRing(focused, shape, colors.secondary),
         ) {
-            CardDesignThumbnail(design = design, modifier = Modifier.fillMaxSize())
+            thumbnail(Modifier.fillMaxSize())
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)

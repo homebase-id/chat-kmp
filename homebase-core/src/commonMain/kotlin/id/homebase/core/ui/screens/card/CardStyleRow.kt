@@ -63,32 +63,27 @@ private val STYLE_BADGE_INSET = 4.dp
 private val STYLE_BADGE_PADDING = 3.dp
 private val STYLE_BADGE_ICON = 14.dp
 
-/** Shuffle, the themes, the design's presets, then the owner's own colours; centred when every tile fits, otherwise a scrolling row. */
+/** Shuffle, the owner's own colours, then every colour set that reads on [design]; colours only, never the layout. */
 @Composable
 internal fun CardStyleRow(
     styles: List<ResolvedCardStyle>,
     overrides: CardOverrides,
     design: String,
     enabled: Boolean,
-    designsEnabled: Boolean,
     onStyle: (ResolvedCardStyle) -> Unit,
-    onTheme: (CardTheme) -> Unit,
     onShuffle: () -> Unit,
     custom: ResolvedCardStyle?,
     onCustom: () -> Unit,
 ) {
-    val theme = remember(design, overrides) { CARD_THEMES.firstOrNull { overrides.isTheme(it, design) }?.id }
     val matched = remember(styles, overrides) { styles.firstOrNull { it.matches(overrides) } }
     val customTile = custom ?: customTile(overrides, design)
-    // A theme sets the colours too, so only its tile is marked while it is in use.
-    val ownColours = theme == null && overrides.palette?.customColours() != null
-    val selectedId = if (theme != null || ownColours) null else matched?.id
+    val ownColours = overrides.palette?.customColours() != null
+    val selectedId = if (ownColours) null else matched?.id
     val shuffle = stringResource(MR.string.profile_card_theme_shuffle)
-    val themeLabels = CARD_THEMES.map { stringResource(it.label) }
     val customLabel = stringResource(styleLabel(customTile, design))
     val labels = styles.map { stringResource(styleLabel(it, design)) }
     val labelStyle = MaterialTheme.typography.labelMedium
-    val widths = tileWidths(listOf(shuffle, customLabel) + themeLabels + labels, labelStyle)
+    val widths = tileWidths(listOf(shuffle, customLabel) + labels, labelStyle)
     ScrollableChoiceRow(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = STYLE_ROW_INSET,
@@ -110,23 +105,13 @@ internal fun CardStyleRow(
                 }
             }
         }
-        CARD_THEMES.forEachIndexed { i, it ->
-            StyleTile(
-                label = themeLabels[i],
-                labelStyle = labelStyle,
-                selected = it.id == theme,
-                enabled = enabled && (designsEnabled || it.design == design),
-                width = widths[i + 2],
-                onClick = { onTheme(it) },
-            ) { modifier -> StyleThumbnail(THEME_TILES[i], it.design, modifier) }
-        }
         styles.forEachIndexed { i, style ->
             StyleTile(
                 label = labels[i],
                 labelStyle = labelStyle,
                 selected = style.id == selectedId,
                 enabled = enabled,
-                width = widths[CARD_THEMES.size + 2 + i],
+                width = widths[2 + i],
                 onClick = { onStyle(style) },
             ) { StyleThumbnail(style, design, it) }
         }
@@ -210,6 +195,21 @@ private fun styleLabel(style: ResolvedCardStyle, design: String): StringResource
     }
     CUSTOM_STYLE_ID -> MR.string.profile_card_style_custom
     else -> schemeLabel(style.id)
+}
+
+@Composable
+internal fun CardThemeThumbnail(theme: CardTheme, modifier: Modifier) {
+    val tile = THEME_TILES[CARD_THEMES.indexOf(theme)]
+    CardDesignThumbnail(
+        design = theme.design,
+        groundOverride = Color(hexToArgb(tile.ground)),
+        inkOverride = Color(hexToArgb(tile.ink)),
+        accentOverride = tile.accent?.let { Color(hexToArgb(it)) },
+        portrait = tile.portrait,
+        blocks = tile.blocks,
+        socials = tile.socials,
+        modifier = modifier,
+    )
 }
 
 // With no accent of its own the tile draws the design's preset accent, as the card does.

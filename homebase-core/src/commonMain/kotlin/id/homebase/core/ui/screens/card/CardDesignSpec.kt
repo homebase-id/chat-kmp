@@ -195,7 +195,7 @@ object CardDesignSpecs {
 
     /** The accents on offer under [ground]; with no scheme picked, the preset's own accents, else the design's first scheme's. */
     fun accentsFor(design: String, ground: String?): List<String> =
-        schemeFor(design, ground)?.accents ?: of(design)?.let { it.presetAccents.ifEmpty { it.schemes.firstOrNull()?.accents.orEmpty() } }.orEmpty()
+        (schemeFor(design, ground) ?: schemeByGround(ground))?.accents ?: of(design)?.let { it.presetAccents.ifEmpty { it.schemes.firstOrNull()?.accents.orEmpty() } }.orEmpty()
 
     /** A scheme is found by its ground, which is unique across every design. */
     fun schemeByGround(ground: String?): CardColourScheme? =
@@ -208,9 +208,9 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
     fun has(option: CardOption) = option in spec.options
     val shape = portraits?.firstOrNull()?.shape?.takeIf { has(CardOption.PORTRAIT_SHAPE) }
     val size = portraits?.firstOrNull()?.size?.takeIf { has(CardOption.PORTRAIT_SIZE) }
-    // A scheme only travels as one of this design's, so another design's ink never lands on a ground it wasn't checked against.
+    // Another design's scheme travels only where it reads on this one, so its ink never lands on a ground it wasn't checked against.
     val colours = palette?.takeIf { has(CardOption.COLOURS) }?.let { p ->
-        p.scheme()?.takeIf { it in spec.schemes }?.applyTo(null)
+        p.scheme()?.takeIf { it in spec.schemes || it.readsOn(design) }?.applyTo(null)
             ?: p.customColours()?.takeIf { design != CardDesign.POSTER || posterTakes(it.ground!!) }
                 ?.takeUnless { it.agreesWith(CardDesign.presetColours(design), withMuted = false) }
     }

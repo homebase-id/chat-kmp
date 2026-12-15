@@ -37,7 +37,7 @@ class ProfileCardStyleRowTest {
             setContent {
                 CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
                     HomebaseTheme(darkTheme = dark, updatesSystemChrome = false) {
-                        CardStyleRow(cardStylesFor(design), CardOverrides(), design, enabled = true, designsEnabled = true, onStyle = {}, onTheme = {}, onShuffle = {}, custom = null, onCustom = {})
+                        CardStyleRow(cardStylesFor(design), CardOverrides(), design, enabled = true, onStyle = {}, onShuffle = {}, custom = null, onCustom = {})
                     }
                 }
             }
