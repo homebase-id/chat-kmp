@@ -614,7 +614,7 @@ class AuthConnectionCoordinator(
             // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
             opener = ChatSocketApp(
                 AppConfig.APP,
-                (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null && !it.drive.alias.ownedByApp() }).map { it.drive },
+                (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null }).filterNot { it.drive.alias.ownedByApp() }.map { it.drive },
                 eventBus,
             ),
             // Turned on: mounted on this device.

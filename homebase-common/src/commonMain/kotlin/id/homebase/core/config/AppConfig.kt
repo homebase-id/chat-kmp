@@ -22,6 +22,7 @@ import id.homebase.resources.photobase_label
 import id.homebase.resources.vault_label
 import id.homebase.resources.filesync_label
 import id.homebase.resources.nav_feed
+import id.homebase.resources.contacts
 import kotlin.time.Duration.Companion.days
 import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
@@ -519,6 +520,9 @@ val WEBDROP_APP = HomebaseApp("webdrop", Uuid.parse("17bbd664-eed2-44d9-a66c-ddd
 /** Built in on the server: odin-core FeedApp, whose registration the web Feed app shares. */
 val FEED_APP = HomebaseApp("feed", Uuid.parse(FEED_APP_ID), listOf(feedLabeledDrive.drive, publicChannelLabeledDrive.drive))
 
+/** Built in on the server: odin-core ContactsApp, installed on every identity. */
+val CONTACTS_APP = HomebaseApp("contacts", Uuid.parse(CONTACTS_APP_ID), listOf(contactLabeledDrive.drive, profileLabeledDrive.drive))
+
 // Location-specific permission config — drive-only, no extra app permissions.
 // Mirrors the Vault/Moments optional-drive permission shape.
 val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
@@ -760,6 +764,64 @@ val filesyncAppRegistration = AppRegistrationParams(
     ),
 )
 
+/** Contacts as odin-core's ContactsApp defines it: people, connections, introductions, its circles and the profile. */
+val contactsAppRegistration = AppRegistrationParams(
+    appId = CONTACTS_APP.id.toHexString(),
+    name = "Homebase - Contacts",
+    appSlug = CONTACTS_APP.slug,
+    drives = listOf(
+        TargetDriveAccessRequest(
+            alias = contactTargetDrive.alias.toString(),
+            type = contactTargetDrive.type.toString(),
+            name = "Contacts",
+            description = "",
+            permissions = ODIN_READ_WRITE,
+            driveSlug = CONTACT_DRIVE_SLUG,
+            driveTypeSlug = CONTACT_DRIVE_TYPE_SLUG,
+        ),
+        TargetDriveAccessRequest(
+            alias = profileLabeledDrive.drive.alias.toString(),
+            type = profileLabeledDrive.drive.type.toString(),
+            name = "Standard Profile Info",
+            description = "",
+            permissions = ODIN_READ_WRITE,
+            driveSlug = PROFILE_DRIVE_SLUG,
+            driveTypeSlug = PROFILE_DRIVE_TYPE_SLUG,
+            allowAnonymousRead = true,
+        ),
+    ),
+    circles = listOf(
+        AppCircleDeclaration(
+            id = Uuid.parse("3d594614-f445-f6b0-0014-e9b77730b833"),
+            slug = "friends",
+            name = "Friends",
+            description = "Your friends",
+            emoji = "🤝",
+            drives = listOf(
+                TargetDriveAccessRequest(
+                    alias = profileLabeledDrive.drive.alias.toString(),
+                    type = profileLabeledDrive.drive.type.toString(),
+                    name = "",
+                    description = "",
+                    permissions = listOf(DrivePermission.Read),
+                    driveSlug = PROFILE_DRIVE_SLUG,
+                    driveTypeSlug = PROFILE_DRIVE_TYPE_SLUG,
+                    grantOnly = true,
+                ),
+            ),
+        ),
+    ),
+    permissions = listOf(
+        AppPermissionType.ReadConnections,
+        AppPermissionType.ReadConnectionRequests,
+        AppPermissionType.ReadCircleMembers,
+        AppPermissionType.ManageContacts,
+        AppPermissionType.ManageProfile,
+        AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf,
+        AppPermissionType.SendIntroductions,
+    ),
+)
+
 data class MiniApp(val app: HomebaseApp, val registration: AppRegistrationParams, val label: StringResource)
 
 // The app's own registration, checked on its own sign-in: Chat has no part in an app's drive.
@@ -784,10 +846,28 @@ val WEBDROP_MINI_APP = MiniApp(WEBDROP_APP, webDropAppRegistration, MR.string.we
 val PHOTOS_MINI_APP = MiniApp(PhotobaseProtocol.App, photobaseAppRegistration, MR.string.photobase_label)
 val FILESYNC_MINI_APP = MiniApp(FilesyncProtocol.App, filesyncAppRegistration, MR.string.filesync_label)
 val FEED_MINI_APP = MiniApp(FEED_APP, feedAppRegistration, MR.string.nav_feed)
+val CONTACTS_MINI_APP = MiniApp(CONTACTS_APP, contactsAppRegistration, MR.string.contacts)
 
-val MINI_APPS = listOf(LOCATION_MINI_APP, VAULT_MINI_APP, EMAIL_MINI_APP, WEBDROP_MINI_APP, PHOTOS_MINI_APP, FILESYNC_MINI_APP, FEED_MINI_APP)
+val MINI_APPS = listOf(
+    LOCATION_MINI_APP, VAULT_MINI_APP, EMAIL_MINI_APP, WEBDROP_MINI_APP, PHOTOS_MINI_APP, FILESYNC_MINI_APP, FEED_MINI_APP,
+    CONTACTS_MINI_APP,
+)
 
 fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == app }
+
+fun chatPermissionRequests(): List<PermissionExtensionConfig> = listOf(
+    getPermissionExtensionConfig(),
+    getMomentsPermissionExtensionConfig(),
+    getStickerPermissionExtensionConfig(),
+    getCirclePermissionExtensionConfig(),
+)
+
+/** The mini apps' drives Chat still asks for, which its token still uses: its grant trim keeps them. */
+fun miniAppDrivesChatAsksFor(): Set<Uuid> {
+    val miniAppDrives = MINI_APPS.flatMap { it.app.drives }.map { it.alias }.toSet()
+    return chatPermissionRequests().flatMap { it.drives + it.circleDrives.orEmpty() }
+        .mapNotNull { Uuid.parseOrNull(it.alias) }.filter { it in miniAppDrives }.toSet()
+}
 
 /** Location's own registration as LocationAppPermissions checks it: its drive grant only, answered to "location-app". */
 fun getLocationAppPermissionExtensionConfig(): PermissionExtensionConfig = PermissionExtensionConfig(
@@ -811,6 +891,9 @@ fun getWebDropPermissionExtensionConfig(): PermissionExtensionConfig =
 
 fun getFeedAppPermissionExtensionConfig(): PermissionExtensionConfig =
     FEED_MINI_APP.permissionExtensionConfig(requester = "feed-app")
+
+fun getContactsAppPermissionExtensionConfig(): PermissionExtensionConfig =
+    CONTACTS_MINI_APP.permissionExtensionConfig(requester = "contacts-app")
 
 fun getLocationPermissionExtensionConfig(): PermissionExtensionConfig =
     // Location's drive request, not a grant: the owner page may make a missing drive.
