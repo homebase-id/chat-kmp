@@ -2,10 +2,12 @@ package id.homebase.chat.miniapp
 
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
+import id.homebase.api.youauth.AppPermissionType
 import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.SecurityContextProvider
@@ -23,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +45,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalAtomicApi::class)
 class MiniAppGateTest {
@@ -53,19 +57,20 @@ class MiniAppGateTest {
         drives = listOf(
             TargetDriveAccessRequest(alias = driveAlias, type = driveType, name = "Test drive", description = "Test drive", permissions = listOf(DrivePermission.Read)),
         ),
-        permissions = emptyList(),
+        permissions = listOf(AppPermissionType.ReadConnections),
         returnUrl = { "https://return.example.com" },
         requester = "test",
     )
     private val grant = """{ "permissionedDrive": { "drive": { "alias": "$driveAlias", "type": "$driveType" }, "permission": "read" } }"""
 
     @Volatile private var answer = Answer.Granted
-    private enum class Answer { Granted, Missing, Fails }
+    private enum class Answer { Granted, Missing, Fails, DriveOnly }
 
     private val engine = MockEngine {
         if (answer == Answer.Fails) return@MockEngine respondError(HttpStatusCode.ServiceUnavailable)
-        val grants = if (answer == Answer.Granted) grant else ""
-        val body = """{ "caller": { "odinId": "me.example.com", "securityLevel": "app" }, "permissionContext": { "permissionGroups": [ { "driveGrants": [ $grants ] } ] } }"""
+        val grants = if (answer == Answer.Missing) "" else grant
+        val keys = if (answer == Answer.Granted) "${AppPermissionType.ReadConnections.value}" else ""
+        val body = """{ "caller": { "odinId": "me.example.com", "securityLevel": "app" }, "permissionContext": { "permissionGroups": [ { "driveGrants": [ $grants ], "permissionSet": { "keys": [ $keys ] } } ] } }"""
         respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     }
     private val checks get() = engine.requestHistory.size
@@ -104,7 +109,7 @@ class MiniAppGateTest {
         Dispatchers.resetMain()
     }
 
-    private suspend fun gate(onInstalled: suspend () -> Unit = { mounts.incrementAndFetch() }): MiniAppGate {
+    private suspend fun gate(ownDrive: TargetDrive? = null, onInstalled: suspend () -> Unit = { mounts.incrementAndFetch() }): MiniAppGate {
         val credentials = CredentialsManager()
         credentials.setActiveCredentials(ApiCredentials.create(OdinId("me.example.com"), "app-token", SecureByteArray(ByteArray(16) { 1 })))
         val permissions = ExtendPermissionViewModel(
@@ -114,7 +119,7 @@ class MiniAppGateTest {
             config = config,
             autoCheck = false,
         )
-        return MiniAppGate(permissions, signIn, scope, onNotInstalled = { notInstalled.incrementAndFetch() }, onInstalled = onInstalled)
+        return MiniAppGate(permissions, signIn, scope, ownDrive, onNotInstalled = { notInstalled.incrementAndFetch() }, onInstalled = onInstalled)
     }
 
     private suspend fun MiniAppGate.reaches(check: (MiniAppGateState) -> Boolean) = withTimeout(10.seconds) { state.first(check) }
@@ -381,6 +386,76 @@ class MiniAppGateTest {
         withTimeout(10.seconds) { other.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
         other.reaches { !it.asksAgain }
         first.reaches { !it.asksAgain }
+    }
+
+    private val ownDrive = TargetDrive(Uuid.parseHex(driveAlias), Uuid.parseHex(driveType))
+
+    @Test
+    fun theOwnDriveWaitsUntilTheGrantReadsIt() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val gate = gate(ownDrive)
+        gate.reaches { it.step == MiniAppStep.Installed }
+        delay(300)
+        assertEquals(0, mounts.load(), "mounting a drive the grant can't read 403s on every device")
+
+        answer = Answer.DriveOnly
+        gate.resumed()
+
+        waitFor("mounted once the grant reads the drive, another permission still missing") { mounts.load() == 1 }
+        assertFalse(gate.state.value.granted)
+    }
+
+    @Test
+    fun aFailedMountOffersTryAgain() = runBlocking<Unit> {
+        signIn(true)
+        var fails = true
+        val gate = gate(ownDrive) {
+            if (fails) error("mount failed")
+            mounts.incrementAndFetch()
+        }
+        gate.reaches { it.step == MiniAppStep.Installed && it.checkFailed }
+
+        fails = false
+        gate.retry()
+
+        gate.reaches { !it.checkFailed }
+        waitFor("mounted on Try again") { mounts.load() == 1 }
+    }
+
+    @Test
+    fun aSignInAgainKeepsTheContentAndWaitsForItsOwnCheck() = runBlocking<Unit> {
+        signIn(true)
+        val gate = gate()
+        gate.reaches { it.granted }
+        val steps = java.util.concurrent.CopyOnWriteArrayList<MiniAppStep>()
+        val watching = launch(Dispatchers.Default) { gate.state.collect { steps += it.step } }
+        delay(100)
+        answer = Answer.Missing
+
+        signIn(true, token = "b")
+
+        gate.reaches { !it.granted }
+        val share = async { gate.granted() }
+        delay(300)
+        watching.cancel()
+        assertFalse(share.isCompleted, "the last sign-in's grant isn't this one's")
+        share.cancel()
+        assertTrue(steps.all { it == MiniAppStep.Installed }, "the content stayed: $steps")
+    }
+
+    @Test
+    fun aNoOnOneScreenClosesTheOthersDialog() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val first = gate()
+        val other = gate()
+        withTimeout(10.seconds) { first.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+        withTimeout(10.seconds) { other.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+
+        first.permissions.cancelDialog()
+
+        withTimeout(10.seconds) { other.permissions.uiState.first { it !is ExtendPermissionUiState.ShowDialog } }
     }
 
     private suspend fun saidNo(): MiniAppGate {

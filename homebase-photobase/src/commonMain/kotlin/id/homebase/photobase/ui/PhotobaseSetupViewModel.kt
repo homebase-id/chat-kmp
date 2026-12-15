@@ -9,6 +9,7 @@ import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.chat.miniapp.MiniAppGateState
+import id.homebase.api.client.drives.TargetDrive
 import id.homebase.chat.miniapp.MiniAppSignIn
 import id.homebase.chat.miniapp.MiniAppStep
 import id.homebase.photobase.backup.BackupSettings
@@ -64,11 +65,12 @@ sealed interface PhotobaseSetupUiAction {
 class PhotobaseSetupViewModel(
     extendPermissionViewModel: ExtendPermissionViewModel,
     signIn: MiniAppSignIn,
+    ownDrive: TargetDrive? = null,
     onNotInstalled: () -> Unit = {},
     onInstalled: suspend () -> Unit = {},
     private val backup: PhotoBackupController? = null,
 ) : ViewModel() {
-    val gate = MiniAppGate(extendPermissionViewModel, signIn, viewModelScope, onNotInstalled, onInstalled)
+    val gate = MiniAppGate(extendPermissionViewModel, signIn, viewModelScope, ownDrive, onNotInstalled, onInstalled)
 
     private val _uiState = MutableStateFlow(PhotobaseSetupUiState())
     val uiState: StateFlow<PhotobaseSetupUiState> = _uiState.asStateFlow()

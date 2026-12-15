@@ -11,6 +11,7 @@ import id.homebase.api.youauth.PermissionCheckResult
 import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.PermissionExtensionManager
 import id.homebase.api.youauth.SecurityContextProvider
+import id.homebase.api.youauth.TargetDriveAccessRequest
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +42,11 @@ class ExtendPermissionViewModel(
 
     private val _permissionsGranted = MutableStateFlow(false)
     val permissionsGranted: StateFlow<Boolean> = _permissionsGranted.asStateFlow()
+
+    private val _unreadableDrives = MutableStateFlow<List<TargetDriveAccessRequest>>(emptyList())
+
+    /** Of the config's drives, those the last verdict's grant can't read. */
+    val unreadableDrives: StateFlow<List<TargetDriveAccessRequest>> = _unreadableDrives.asStateFlow()
 
     /**
      * Flips to true once [checkPermissions] has actually completed against the active
@@ -195,6 +201,7 @@ class ExtendPermissionViewModel(
                         "Missing permissions detected: drives=${details.missingDrives.map { it.name.ifEmpty { it.alias } }}, permissions=${details.missingPermissions.size}"
                     }
                     lastMissingResult = details
+                    _unreadableDrives.value = details.unreadableDrives
                     _permissionsGranted.value = false
                     if (ask || _uiState.value is ExtendPermissionUiState.ShowDialog) {
                         _uiState.value =
@@ -210,6 +217,7 @@ class ExtendPermissionViewModel(
                 PermissionCheckResult.AllGranted -> {
                     Logger.d(tag = TAG) { "All permissions are granted" }
                     lastMissingResult = null
+                    _unreadableDrives.value = emptyList()
                     // Out of Dismissed too, or a later 403's check would return early and miss a revoke.
                     if (!ask) _uiState.value = ExtendPermissionUiState.Idle
                     _permissionsGranted.value = true
@@ -252,6 +260,7 @@ class ExtendPermissionViewModel(
     fun forgetVerdict() {
         checkGeneration++
         boundToken = null
+        _unreadableDrives.value = emptyList()
         _permissionsGranted.value = false
         _permissionsChecked.value = false
     }

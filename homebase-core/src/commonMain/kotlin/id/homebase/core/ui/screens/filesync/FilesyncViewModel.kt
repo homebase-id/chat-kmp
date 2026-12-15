@@ -158,7 +158,8 @@ class FilesyncViewModel(
     val gate = MiniAppGate(extendPermissionViewModel, setUp, viewModelScope) {
         loadCurrentFolder()
         sharing.start()
-        editor.purgeOnce()
+        // Not under the gate's lock: a long purge would hold the next grant back.
+        viewModelScope.launch { editor.purgeOnce() }
     }
 
     init {
