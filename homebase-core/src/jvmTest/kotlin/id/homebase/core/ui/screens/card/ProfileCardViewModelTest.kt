@@ -1143,7 +1143,7 @@ class ProfileCardViewModelTest {
 
         vm.onDesignSelected(CardDesign.POSTER)
 
-        val surviving = Json.parseToJsonElement("""{"type":{"display":"caveat"},"socials":"bar"}""")
+        val surviving = Json.parseToJsonElement("""{"socials":"bar"}""")
         assertEquals(CardDesign.POSTER, host.rendered.last().design)
         val rendered = Json.parseToJsonElement(host.rendered.last().toJson()).jsonObject
         assertEquals(surviving, rendered["overrides"])
@@ -2013,7 +2013,7 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun switchingDesignPrunesOptionsTheNewDesignLacks() = runTest(dispatcher) {
+    fun switchingDesignGivesTheNewDesignsOwnLook() = runTest(dispatcher) {
         val (vm, host, _) = boardVm()
         vm.onOptionSelected(CardOption.ACCENT, "#F26B5B")
         vm.onOptionSelected(CardOption.DISPLAY_FONT, "caveat")
@@ -2021,7 +2021,7 @@ class ProfileCardViewModelTest {
         vm.onDesignSelected(CardDesign.POSTER)
 
         assertNull(vm.uiState.value.overrides.palette)
-        assertEquals("caveat", vm.uiState.value.overrides.type?.display)
+        assertNull(vm.uiState.value.overrides.type)
         assertNull(host.rendered.last().overrides?.palette)
         assertEquals(CardDesign.POSTER, host.rendered.last().design)
     }
