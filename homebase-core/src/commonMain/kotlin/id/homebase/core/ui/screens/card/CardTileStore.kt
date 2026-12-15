@@ -11,6 +11,7 @@ import id.homebase.api.image.ArgbImage
 import id.homebase.api.image.ImageUtils
 import id.homebase.api.image.toImageBitmap
 import id.homebase.api.serialization.OdinSystemSerializer
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -38,6 +39,10 @@ class CardTileStore(
         .build()
     private val mutex = Mutex()
 
+    // Bumped by clear(); a write that started before it (a capture ending at logout) is dropped.
+    @Volatile
+    private var generation = 0
+
     // Keyed by owner, so one identity's tiles never show for another.
     suspend fun read(owner: String): Map<String, StoredTile> = guarded(emptyMap()) {
         readIndex().mapNotNull { (entry, hash) ->
@@ -47,10 +52,15 @@ class CardTileStore(
         }.toMap()
     }
 
-    suspend fun write(owner: String, key: String, payloadHash: String, image: ImageBitmap) = guarded(Unit) {
-        val pixels = IntArray(image.width * image.height).also { image.readPixels(it) }
-        put("$owner/$key", ImageUtils.encodeArgbToPng(ArgbImage(pixels, image.width, image.height)))
-        saveIndex(readIndex() + ("$owner/$key" to payloadHash))
+    suspend fun write(owner: String, key: String, payloadHash: String, image: ImageBitmap) {
+        val started = generation
+        guarded(Unit) {
+            if (started != generation) return@guarded
+            val pixels = IntArray(image.width * image.height).also { image.readPixels(it) }
+            if (put("$owner/$key", ImageUtils.encodeArgbToPng(ArgbImage(pixels, image.width, image.height)))) {
+                saveIndex(readIndex() + ("$owner/$key" to payloadHash))
+            }
+        }
     }
 
     suspend fun retain(owner: String, keys: Set<String>) = guarded(Unit) {
@@ -61,19 +71,25 @@ class CardTileStore(
         saveIndex(index - gone)
     }
 
-    suspend fun clear() = guarded(Unit) { disk.clearIncludingOrphans() }
+    suspend fun clear() = guarded(Unit) {
+        generation++
+        disk.clearIncludingOrphans()
+    }
 
     private fun readIndex(): Map<String, String> =
         disk.openSnapshot(INDEX_KEY)?.use { fileSystem.read(it.data) { readUtf8() } }
             ?.let { OdinSystemSerializer.deserialize<Map<String, String>>(it) }.orEmpty()
 
-    private fun saveIndex(index: Map<String, String>) = put(INDEX_KEY, OdinSystemSerializer.serialize(index).encodeToByteArray())
+    private fun saveIndex(index: Map<String, String>) {
+        put(INDEX_KEY, OdinSystemSerializer.serialize(index).encodeToByteArray())
+    }
 
-    private fun put(key: String, bytes: ByteArray) {
-        val editor = disk.openEditor(key) ?: return
+    private fun put(key: String, bytes: ByteArray): Boolean {
+        val editor = disk.openEditor(key) ?: return false
         try {
             fileSystem.write(editor.data) { write(bytes) }
             editor.commit()
+            return true
         } catch (e: Exception) {
             editor.abort()
             throw e
