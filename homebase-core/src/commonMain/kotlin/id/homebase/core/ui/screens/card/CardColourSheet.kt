@@ -77,6 +77,7 @@ import id.homebase.resources.profile_card_colours_custom_title
 import id.homebase.resources.profile_card_colours_fix
 import id.homebase.resources.profile_card_colours_hex
 import id.homebase.resources.profile_card_colours_hex_invalid
+import id.homebase.resources.profile_card_colours_suggested
 import id.homebase.resources.profile_card_colours_contrast_description
 import id.homebase.resources.profile_card_colours_contrast_status
 import id.homebase.resources.profile_card_colours_fix_short
@@ -101,7 +102,7 @@ internal enum class ColourTarget(val label: StringResource) {
     ACCENT(MR.string.profile_card_tool_accent),
 }
 
-private fun CardPalette.of(target: ColourTarget): String = when (target) {
+internal fun CardPalette.of(target: ColourTarget): String = when (target) {
     ColourTarget.GROUND -> ground
     ColourTarget.INK -> ink
     ColourTarget.SURFACE -> surface
@@ -163,20 +164,18 @@ internal fun CardColourPicker(
     // The accent opens alone, from its own chip, so the four colours keep the shade square and hue slider in the half-open sheet.
     val targets = if (initial == ColourTarget.ACCENT && accent != null && CardOption.ACCENT in spec?.options.orEmpty()) listOf(ColourTarget.ACCENT)
     else ColourTarget.entries - ColourTarget.ACCENT
-    // Fixed when the picker opens, so a swatch doesn't move under the finger as the colours change.
-    val swatches = remember(design) {
-        (listOf(colours.ground, colours.ink, colours.surface, colours.surfaceInk) +
-            CardDesignSpecs.accentsFor(design, colours.ground) + listOf("#FFFFFF", "#000000"))
-            .filterNotNull().distinctBy { it.uppercase() }
-    }
     var target by rememberSaveable { mutableStateOf(initial.takeIf { it in targets } ?: ColourTarget.GROUND) }
     val value = colours.of(target)
+    // Fixed per colour being edited, so a swatch doesn't move under the finger as the colours change.
+    val swatches = remember(design, target) { suggestedColours(target, colours) }
     // The accent is its own option, so it never rides along with the four colours.
     val pick = { edited: CardPalette ->
         if (edited.accent != colours.accent) edited.accent?.let(onAccent)
         else if (edited != colours) onColours(edited.copy(accent = null))
     }
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    // In the sheet everything scrolls as one, the header and role buttons included; the picker keeps its own drags.
+    val scroll = if (scrollBody) Modifier.verticalScroll(rememberScrollState()).imePadding().padding(bottom = 24.dp) else Modifier
+    Column(modifier = modifier.fillMaxWidth().then(scroll), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PanelHeader(icon = Icons.Outlined.Palette, title = stringResource(targets.singleOrNull()?.label ?: MR.string.profile_card_colours_custom_title), modifier = Modifier.weight(1f))
             if (onDone != null) TextButton(onClick = onDone) { Text(stringResource(MR.string.done)) }
@@ -197,21 +196,25 @@ internal fun CardColourPicker(
                 }
             }
         }
-        Column(
-            modifier = if (scrollBody) Modifier.weight(1f).verticalScroll(rememberScrollState()).imePadding().padding(bottom = 24.dp) else Modifier,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             var dragging by remember { mutableStateOf(false) }
             HsvColourPicker(value, enabled, onHex = { pick(colours.with(target, it)) }, onDragging = { dragging = it })
-            ScrollableChoiceRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                swatches.forEach { hex ->
-                    Swatch(
-                        fill = Color(hexToArgb(hex)),
-                        selected = hex.equals(value, ignoreCase = true),
-                        enabled = enabled,
-                        description = stringResource(MR.string.profile_card_colours_swatch, hex),
-                        onClick = { pick(colours.with(target, hex)) },
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(MR.string.profile_card_colours_suggested),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ScrollableChoiceRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    swatches.forEach { hex ->
+                        Swatch(
+                            fill = Color(hexToArgb(hex)),
+                            selected = hex.equals(value, ignoreCase = true),
+                            enabled = enabled,
+                            description = stringResource(MR.string.profile_card_colours_swatch, hex),
+                            onClick = { pick(colours.with(target, hex)) },
+                        )
+                    }
                 }
             }
             if (design == CardDesign.POSTER && target == ColourTarget.GROUND) {
@@ -221,13 +224,12 @@ internal fun CardColourPicker(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            // Fixed lines, not cards that come and go, so nothing below moves while a colour is dragged or typed.
+            key(target) { HexField(value, enabled) { pick(colours.with(target, it)) } }
+            // Last, and holding their room while hidden, so a warning never moves the picker or the field.
             Column {
                 ContrastLine(ColourTarget.INK.label, colours.ink!!, colours.ground!!, dragging, enabled) { pick(colours.copy(ink = it)) }
                 ContrastLine(ColourTarget.SURFACE_INK.label, colours.surfaceInk!!, colours.surface!!, dragging, enabled) { pick(colours.copy(surfaceInk = it)) }
             }
-            // Last, under the contrast lines: the focused field is scrolled above the keyboard, and the lines with it.
-            key(target) { HexField(value, enabled) { pick(colours.with(target, it)) } }
         }
     }
 }
@@ -314,7 +316,11 @@ private fun ContrastLine(pair: StringResource, text: String, under: String, drag
     val label = stringResource(pair)
     val status = stringResource(if (shownReadable) MR.string.profile_card_colours_readable else MR.string.profile_card_colours_too_faint)
     val description = stringResource(MR.string.profile_card_colours_contrast_description, label, ratioText(ratio), status, ratioText(READABLE_CONTRAST))
-    Row(Modifier.fillMaxWidth().height(CONTRAST_LINE_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
+    // Only a faint pair is worth a line.
+    Row(
+        Modifier.fillMaxWidth().height(CONTRAST_LINE_HEIGHT).then(if (shownReadable) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Row(Modifier.weight(1f).clearAndSetSemantics { contentDescription = description }, verticalAlignment = Alignment.CenterVertically) {
             Icon(if (shownReadable) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
@@ -327,13 +333,12 @@ private fun ContrastLine(pair: StringResource, text: String, under: String, drag
                 maxLines = 1,
             )
         }
-        // Always laid out, so the line keeps its width whether or not it can be fixed.
         val fix = stringResource(MR.string.profile_card_colours_fix)
         TextButton(
             onClick = { nearestShade(text) { contrastRatio(it, under) >= READABLE_CONTRAST }?.let(onFix) },
             enabled = enabled && !shownReadable,
             colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
-            modifier = if (shownReadable) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier.semantics { contentDescription = "$fix, $description" },
+            modifier = Modifier.semantics { contentDescription = "$fix, $description" },
         ) { Text(stringResource(MR.string.profile_card_colours_fix_short), maxLines = 1) }
     }
 }

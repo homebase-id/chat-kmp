@@ -61,6 +61,45 @@ internal fun nearestShade(colour: String, passes: (String) -> Boolean): String? 
     return null
 }
 
+private val HARMONY_TURNS = listOf(0.0, 30.0, -30.0, 180.0)
+private val SUGGESTION_LIGHTNESS = (1..11).map { it / 12.0 }
+private val TONE_STEPS = listOf(-0.24, -0.12, 0.12, 0.24)
+private const val MAX_SUGGESTIONS = 12
+
+/**
+ * Colours for [target] that suit [colours]: the hues beside and opposite the ground and accent, then lighter and darker
+ * tones of the colour now picked. Only colours that read on what they meet are kept: text at 4.5:1, the accent and the
+ * ground's accent at 3:1.
+ */
+internal fun suggestedColours(target: ColourTarget, colours: CardPalette): List<String> {
+    val current = colours.of(target)
+    val readable: (String) -> Boolean = { hex ->
+        when (target) {
+            ColourTarget.GROUND -> contrastRatio(colours.ink!!, hex) >= READABLE_CONTRAST &&
+                (colours.accent == null || contrastRatio(colours.accent, hex) >= ACCENT_CONTRAST)
+            ColourTarget.INK -> contrastRatio(hex, colours.ground!!) >= READABLE_CONTRAST
+            ColourTarget.SURFACE -> contrastRatio(colours.surfaceInk!!, hex) >= READABLE_CONTRAST
+            ColourTarget.SURFACE_INK -> contrastRatio(hex, colours.surface!!) >= READABLE_CONTRAST
+            ColourTarget.ACCENT -> contrastRatio(hex, colours.ground!!) >= ACCENT_CONTRAST
+        }
+    }
+    val (currentHue, currentSaturation, lightness) = toHsl(current)
+    val harmonies = listOfNotNull(colours.ground, colours.accent).flatMap { seed ->
+        val (hue, saturation, _) = toHsl(seed)
+        HARMONY_TURNS.mapNotNull { turn ->
+            // The readable lightness nearest the colour now picked, so a suggestion keeps its place in the card.
+            SUGGESTION_LIGHTNESS.sortedBy { abs(it - lightness) }
+                .map { hsl((hue + turn).mod(360.0), saturation, it) }
+                .firstOrNull(readable)
+        }
+    }
+    val tones = TONE_STEPS.map { lightness + it }.filter { it in 0.0..1.0 }.map { hsl(currentHue, currentSaturation, it) }
+    return (listOf(current) + harmonies + tones).filter(readable).distinctBy { it.uppercase() }.take(MAX_SUGGESTIONS)
+}
+
+private fun hsl(hue: Double, saturation: Double, lightness: Double): String =
+    argbToHex(Color.hsl(hue.toFloat(), saturation.toFloat().coerceIn(0f, 1f), lightness.toFloat()).toArgb())
+
 private fun toHsl(hex: String): Triple<Double, Double, Double> {
     val (r, g, b) = channels(hex).map { it / 255.0 }
     val max = maxOf(r, g, b)

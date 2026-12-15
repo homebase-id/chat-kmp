@@ -3586,6 +3586,7 @@
     <string name="profile_card_colours_target_surface">Buttons</string>
     <string name="profile_card_colours_target_surface_ink">Button text</string>
     <string name="profile_card_colours_swatch">Colour %1$s</string>
+    <string name="profile_card_colours_suggested">Suggested</string>
     <string name="profile_card_colours_hex">Hex colour</string>
     <string name="profile_card_colours_hex_invalid">Six hex digits, like #1A66D6</string>
     <string name="profile_card_colours_shade">Saturation and brightness</string>

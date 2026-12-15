@@ -2455,6 +2455,7 @@
     <string name="profile_card_colours_target_surface">Knapper</string>
     <string name="profile_card_colours_target_surface_ink">Knaptekst</string>
     <string name="profile_card_colours_swatch">Farve %1$s</string>
+    <string name="profile_card_colours_suggested">Forslag</string>
     <string name="profile_card_colours_hex">Hex-farve</string>
     <string name="profile_card_colours_hex_invalid">Seks hex-cifre, fx #1A66D6</string>
     <string name="profile_card_colours_shade">Mætning og lysstyrke</string>
