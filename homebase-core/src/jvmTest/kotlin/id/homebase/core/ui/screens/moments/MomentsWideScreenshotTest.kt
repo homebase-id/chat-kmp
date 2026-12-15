@@ -252,6 +252,9 @@ class MomentsWideScreenshotTest {
                     animatedVisibilityScope = this@AnimatedContent,
                     isActivePage = isActivePage,
                     isShownPage = isShownPage,
+                    page = rememberMomentPageState(openComments = false),
+                    floatingController = rememberFloatingReactionController(),
+                    drawsChrome = true,
                     commentsDocked = commentsDocked,
                 )
             }

@@ -1,5 +1,6 @@
 package id.homebase.core.media
 
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
@@ -13,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.IntSize
@@ -84,5 +86,29 @@ class MediaPagerSwipeTest {
         assertEquals(1, settledPageAfterSwipe(0.15f, 80) { state, modifier, photo ->
             MediaPager(pageCount = 3, modifier = modifier, state = state) { photo() }
         })
+    }
+
+    // The Moments viewer: newest at the bottom, so a swipe down brings in the next page from above.
+    @Test
+    fun aSwipeDownTurnsAReversedVerticalPager() {
+        lateinit var state: PagerState
+        runComposeUiTest {
+            setContent {
+                state = rememberPagerState { 3 }
+                MediaPager(
+                    pageCount = 3,
+                    modifier = Modifier.testTag("viewer"),
+                    orientation = Orientation.Vertical,
+                    reverseLayout = true,
+                    state = state,
+                    pageSpacing = 0.dp,
+                ) { Box(Modifier.fillMaxSize()) }
+            }
+            onNodeWithTag("viewer").performTouchInput {
+                swipeDown(startY = height * 0.2f, endY = height * 0.5f, durationMillis = 100)
+            }
+            waitForIdle()
+        }
+        assertEquals(1, state.settledPage)
     }
 }
