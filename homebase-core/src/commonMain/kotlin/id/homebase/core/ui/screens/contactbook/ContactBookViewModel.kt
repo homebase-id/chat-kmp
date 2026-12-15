@@ -2,6 +2,10 @@
 
 package id.homebase.core.ui.screens.contactbook
 
+import id.homebase.api.youauth.AppSession
+import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.conversationlist.installedOnOwnSignIn
+import kotlinx.coroutines.flow.collect
 import id.homebase.core.config.AppConfig
 import id.homebase.core.contacts.RequestDirection
 import id.homebase.core.contacts.pendingRequestDirection
@@ -79,6 +83,8 @@ class ContactBookViewModel(
     ownerSessionRepository: OwnerSessionRepository,
     authConnectionCoordinator: AuthConnectionCoordinator,
     eventBus: EventBus,
+    contacts: AppSession,
+    val contactsPermission: ExtendPermissionViewModel,
 ) : ViewModel() {
 
     private val _selectedTab = MutableStateFlow(ContactTab.KNOWN)
@@ -109,6 +115,10 @@ class ContactBookViewModel(
     private val _header = MutableStateFlow(HeaderBundle())
 
     init {
+        addCloseable(contactsPermission)
+        viewModelScope.launch {
+            contactsPermission.installedOnOwnSignIn(contacts.needsSetUp, contacts.signIn.map { it != null }, onNeedsSetUp = {}, onUnsigned = {}).collect()
+        }
         // Make the screen self-sufficient: load the contact list on entry rather than
         // relying on the post-auth bootstrap (onPostAuthenticated -> start()), which can be
         // skipped by the headless/foreground promotion race and leave the list spinning.

@@ -394,6 +394,8 @@ import id.homebase.core.location.EmergencyCircleNotifier
 import id.homebase.core.config.EMAIL_APP
 import id.homebase.core.config.FEED_APP
 import id.homebase.core.config.getFeedAppPermissionExtensionConfig
+import id.homebase.core.config.getContactsAppPermissionExtensionConfig
+import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.MINI_APPS
 import id.homebase.core.config.drivesChatAsksFor
 import id.homebase.core.config.FILESYNC_MINI_APP
@@ -444,6 +446,7 @@ val PhoneFoldersQualifier = named("phoneFolders")
 val EmailPermissionQualifier = named("emailPermission")
 
 val FeedAppPermissionQualifier = named("feedAppPermission")
+val ContactsAppPermissionQualifier = named("contactsAppPermission")
 val MomentsPermissionQualifier = named("momentsPermission")
 val StickerPermissionQualifier = named("stickerPermission")
 val LocationPermissionQualifier = named("locationPermission")
@@ -1499,7 +1502,13 @@ val appModule = module {
             fileOperationsProvider = get(),
         )
     }
-    viewModelOf(::ContactBookViewModel)
+    viewModel {
+        ContactBookViewModel(
+            get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
+            contacts = get<AppClients>().of(CONTACTS_APP.slug).session,
+            contactsPermission = get(ContactsAppPermissionQualifier),
+        )
+    }
     // Manual block: circleId/circleName arrive as Koin runtime parameters from the
     // CircleMemberAdd route — viewModelOf would try to autowire them from the DI graph.
     viewModel { params ->
@@ -1702,6 +1711,7 @@ val appModule = module {
     viewModel(FilesyncPermissionQualifier) { ownPermissionCheck(FilesyncProtocol.App, getFilesyncPermissionExtensionConfig(), autoCheck = false) }
     viewModel(EmailPermissionQualifier) { ownPermissionCheck(EMAIL_APP, getEmailPermissionExtensionConfig(), autoCheck = false) }
     viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig(), autoCheck = false) }
+    viewModel(ContactsAppPermissionQualifier) { ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), autoCheck = false) }
     viewModelOf(::SettingsViewModel)
     viewModel {
         val cards = get<ProfileCardSource>()
