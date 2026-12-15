@@ -65,6 +65,7 @@ import id.homebase.resources.photobase_backup_now
 import id.homebase.resources.photobase_check_missing
 import id.homebase.resources.photobase_check_missing_desc
 import id.homebase.resources.photobase_check_missing_start
+import id.homebase.resources.photobase_keep_open
 import id.homebase.resources.photobase_status_all_backed_up
 import id.homebase.resources.photobase_status_backed_up
 import id.homebase.resources.photobase_status_background_refresh_caveat
@@ -111,7 +112,12 @@ import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, banner: @Composable () -> Unit = {}) {
+fun BackupStatusScreen(
+    viewModel: BackupSettingsViewModel,
+    onBack: () -> Unit,
+    onOpenKeepOpen: () -> Unit,
+    banner: @Composable () -> Unit = {},
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val onAction = viewModel::onAction
     val snackbar = remember { SnackbarHostState() }
@@ -156,13 +162,7 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
                 enabled,
                 onRetry = { onAction(BackupSettingsUiAction.RetryFailures) },
                 controls = {
-                    if (enabled) {
-                        Button(
-                            onClick = { onAction(BackupSettingsUiAction.BackUpNow) },
-                            enabled = uiState.status.canStartBackup,
-                            modifier = Modifier.fillMaxWidth().testTag("backupStatusBackUpNow"),
-                        ) { Text(stringResource(MR.string.photobase_backup_now)) }
-                    }
+                    if (enabled) BackUpNowControls(uiState.status.canStartBackup, onBackUpNow = { onAction(BackupSettingsUiAction.BackUpNow) }, onOpenKeepOpen)
                     SettingsRow(
                         icon = Icons.Outlined.PhotoAlbum,
                         title = stringResource(MR.string.photobase_backup_albums),
@@ -200,6 +200,23 @@ fun BackupStatusScreen(viewModel: BackupSettingsViewModel, onBack: () -> Unit, b
             if (it != albumIds) onAction(BackupSettingsUiAction.SetAlbums(it))
             showAlbums = false
         }
+    }
+}
+
+@Composable
+internal fun BackUpNowControls(canStartBackup: Boolean, onBackUpNow: () -> Unit, onOpenKeepOpen: () -> Unit) {
+    Button(
+        onClick = onBackUpNow,
+        enabled = canStartBackup,
+        modifier = Modifier.fillMaxWidth().testTag("backupStatusBackUpNow"),
+    ) { Text(stringResource(MR.string.photobase_backup_now)) }
+    KeepOpenButton(onOpenKeepOpen)
+}
+
+@Composable
+internal fun KeepOpenButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TextButton(onClick = onClick, modifier = modifier.fillMaxWidth().testTag("backupKeepOpen")) {
+        Text(stringResource(MR.string.photobase_keep_open))
     }
 }
 
