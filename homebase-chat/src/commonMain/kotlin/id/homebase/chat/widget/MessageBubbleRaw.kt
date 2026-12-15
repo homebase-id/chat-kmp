@@ -397,12 +397,30 @@ fun MessageBubbleRaw(
             )
             return
         }
-        // A moment that reaches a bubble is one this build won't show as its status line.
         is MessageContent.Moment -> {
-            UnknownMessageBubble(
-                dataType = ChatProtocol.ChatMomentMessageDataType,
-                modifier = modifier,
-            )
+            // My moment keeps a bubble until it's on the server, for its failed icon and retry; then it's a status line.
+            if (sentByYou && !message.isOnServer && content.descriptor != null) {
+                MomentSendingBubble(
+                    modifier = modifier,
+                    shape = remember(clusterPosition) { messageBubbleShape(true, clusterPosition) },
+                    footer = { footerColor ->
+                        MessageTimestampFooter(
+                            infoText = formatMessageTimestamp(message.userDate),
+                            contentColor = footerColor,
+                            showDeliveryStatus = true,
+                            isPendingSend = isPendingSend,
+                            deliveryStatus = message.messageAppData.deliveryStatus,
+                            pendingSince = message.userDate,
+                        )
+                    },
+                )
+            } else {
+                // A moment this build won't show as its status line: the flag is off or its descriptor is unreadable.
+                UnknownMessageBubble(
+                    dataType = ChatProtocol.ChatMomentMessageDataType,
+                    modifier = modifier,
+                )
+            }
             return
         }
         is MessageContent.CallEvent -> {
