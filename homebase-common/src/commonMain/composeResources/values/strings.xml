@@ -758,6 +758,8 @@
     <string name="chat_message_forwarded">Message forwarded</string>
     <string name="chat_message_copy">Copy</string>
     <string name="chat_message_copy_image">Copy image</string>
+    <string name="chat_message_copy_link">Copy link</string>
+    <string name="chat_message_react">React</string>
     <string name="chat_image_copied">Image copied</string>
     <string name="chat_error_copy_image">Couldn't copy the image</string>
     <string name="chat_message_reaction">Reaction</string>
