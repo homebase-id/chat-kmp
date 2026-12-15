@@ -2749,6 +2749,9 @@
     <string name="profile_card_pattern_medium">Medium pattern</string>
     <string name="profile_card_pattern_bold">Bold pattern</string>
     <string name="profile_card_pattern_strength">Strength</string>
+    <string name="profile_card_background_category_pattern">Pattern</string>
+    <string name="profile_card_background_category_gradient">Gradient</string>
+    <string name="profile_card_background_category_image">Image</string>
     <string name="profile_card_option_colours">Colours</string>
     <string name="profile_card_colours_midnight">Midnight</string>
     <string name="profile_card_colours_wine">Wine</string>

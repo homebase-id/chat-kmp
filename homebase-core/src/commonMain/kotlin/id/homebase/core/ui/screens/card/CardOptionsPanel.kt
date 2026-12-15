@@ -53,6 +53,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.ui.semantics.stateDescription
 import kotlin.math.roundToInt
 import id.homebase.resources.profile_card_pattern_strength
+import id.homebase.resources.profile_card_background_category_gradient
+import id.homebase.resources.profile_card_background_category_image
+import id.homebase.resources.profile_card_background_category_pattern
 import id.homebase.resources.profile_card_group_banner_image
 import id.homebase.resources.profile_card_group_header
 import id.homebase.resources.profile_card_group_photo_shape
@@ -903,40 +906,59 @@ private fun BackgroundRow(
         CardBackdrop(source = saved.source ?: first, dim = saved.dim ?: CardBackgrounds.DEFAULT_DIM)
     }.takeIf { CardBackgrounds.PHOTO in variants }
     val wallpaper = wallpaperOf(saved.id).takeIf { selected == CardBackgrounds.WALLPAPER }
+    val categories = listOfNotNull(
+        BACKGROUND_PATTERNS,
+        BACKGROUND_GRADIENTS.takeIf { CardBackgrounds.GRADIENT in variants && pairs.isNotEmpty() },
+        BACKGROUND_IMAGES.takeIf { CardBackgrounds.WALLPAPER in variants || photo != null },
+    )
+    // Opens on the current pick's category; another category only filters the tiles until one is tapped.
+    var category by remember(design) { mutableStateOf(backgroundCategoryOf(selected).takeIf { it in categories } ?: BACKGROUND_PATTERNS) }
     Column(verticalArrangement = Arrangement.spacedBy(STYLE_ROWS_GAP)) {
+        if (categories.size > 1) {
+            SegmentedChoices(
+                values = categories,
+                selected = category,
+                enabled = true,
+                chipHeight = CATEGORY_CHIP_HEIGHT,
+                onSelect = { category = it ?: BACKGROUND_PATTERNS },
+                connected = false,
+                reveal = false,
+            ) { Text(stringResource(backgroundCategoryLabel(it)), style = MaterialTheme.typography.labelLarge, maxLines = 1) }
+        }
         ScrollableChoiceRow(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = SWATCH_ROW_INSET,
             horizontalArrangement = Arrangement.spacedBy(BLOCK_TILE_SPACING, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            (variants - CardBackgrounds.BACKDROPS.toSet()).forEach { id ->
+            if (category == BACKGROUND_PATTERNS) (variants - CardBackgrounds.BACKDROPS.toSet()).sortedBy { it != CardBackgrounds.NONE }.forEach { id ->
                 val picked = selected == id
                 BackgroundTile(id, picked, enabled, ground, ink, stringResource(backgroundLabel(id)), strength = saved.strength.takeIf { picked }, modifier = Modifier.revealWhenSelected(picked)) {
                     onSelect(id.takeIf { it != preset })
                 }
             }
-            if (CardBackgrounds.GRADIENT in variants) pairs.forEach { (from, to) ->
+            if (category == BACKGROUND_GRADIENTS) pairs.forEach { (from, to) ->
                 val backdrop = CardBackdrop(from = from, to = to, direction = direction)
                 val picked = selected == CardBackgrounds.GRADIENT && from.equals(saved.from, ignoreCase = true) && to.equals(saved.to, ignoreCase = true)
                 BackdropTile(CardBackgrounds.GRADIENT, backdrop, emptyMap(), picked, enabled, stringResource(MR.string.profile_card_gradient_swatch, from, to)) {
                     onBackdrop(CardBackgrounds.GRADIENT, backdrop)
                 }
             }
-            if (CardBackgrounds.WALLPAPER in variants) CARD_WALLPAPERS.forEach { option ->
+            if (category == BACKGROUND_IMAGES && CardBackgrounds.WALLPAPER in variants) CARD_WALLPAPERS.forEach { option ->
                 val backdrop = option.backdrop(wallpaper?.let { saved.dim })
                 BackdropTile(CardBackgrounds.WALLPAPER, backdrop, emptyMap(), option.id == wallpaper?.id, enabled, stringResource(option.label)) {
                     onBackdrop(CardBackgrounds.WALLPAPER, backdrop)
                 }
             }
-            if (photo != null) {
+            if (category == BACKGROUND_IMAGES && photo != null) {
                 val picked = selected == CardBackgrounds.PHOTO
                 BackdropTile(CardBackgrounds.PHOTO, photo, images, picked, enabled, stringResource(backgroundLabel(CardBackgrounds.PHOTO))) {
                     if (!picked) onBackdrop(CardBackgrounds.PHOTO, photo)
                 }
             }
         }
-        if (CardBackgrounds.isPattern(selected) && selected != preset) {
+        val pickedShown = category == backgroundCategoryOf(selected)
+        if (pickedShown && CardBackgrounds.isPattern(selected) && selected != preset) {
             PatternStrength(saved.strength, enabled) { onBackdrop(selected!!, CardBackdrop(strength = it)) }
         }
         val tune: (@Composable RowScope.() -> Unit)? = when {
@@ -951,8 +973,26 @@ private fun BackgroundRow(
             }
             else -> null
         }
-        tune?.let { ScrollableChoiceRow(Modifier.fillMaxWidth(), SWATCH_ROW_INSET, Arrangement.Center, content = it) }
+        tune?.takeIf { pickedShown }?.let { ScrollableChoiceRow(Modifier.fillMaxWidth(), SWATCH_ROW_INSET, Arrangement.Center, content = it) }
     }
+}
+
+private const val BACKGROUND_PATTERNS = "pattern"
+private const val BACKGROUND_GRADIENTS = "gradient"
+private const val BACKGROUND_IMAGES = "image"
+private val CATEGORY_CHIP_HEIGHT = 32.dp
+
+// Plain colour is None among the patterns; its colour is set in Palette.
+private fun backgroundCategoryOf(selected: String?): String = when (selected) {
+    CardBackgrounds.GRADIENT -> BACKGROUND_GRADIENTS
+    CardBackgrounds.WALLPAPER, CardBackgrounds.PHOTO -> BACKGROUND_IMAGES
+    else -> BACKGROUND_PATTERNS
+}
+
+private fun backgroundCategoryLabel(category: String?): StringResource = when (category) {
+    BACKGROUND_GRADIENTS -> MR.string.profile_card_background_category_gradient
+    BACKGROUND_IMAGES -> MR.string.profile_card_background_category_image
+    else -> MR.string.profile_card_background_category_pattern
 }
 
 @Composable

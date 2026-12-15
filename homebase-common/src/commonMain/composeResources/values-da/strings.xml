@@ -3059,6 +3059,9 @@
     <string name="profile_card_pattern_medium">Tydeligt mønster</string>
     <string name="profile_card_pattern_bold">Kraftigt mønster</string>
     <string name="profile_card_pattern_strength">Styrke</string>
+    <string name="profile_card_background_category_pattern">Mønster</string>
+    <string name="profile_card_background_category_gradient">Forløb</string>
+    <string name="profile_card_background_category_image">Billede</string>
     <string name="profile_card_option_colours">Farver</string>
     <string name="profile_card_option_accent_swatch">Accent %1$s</string>
     <string name="profile_card_option_display_font">Skrifttype til overskrifter</string>
