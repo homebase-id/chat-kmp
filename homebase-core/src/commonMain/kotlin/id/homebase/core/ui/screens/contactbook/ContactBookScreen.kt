@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.contactbook
 
+import id.homebase.chat.widget.ExtendPermissionDialog
 import androidx.compose.animation.AnimatedContent
 import org.jetbrains.compose.resources.pluralStringResource
 import androidx.compose.material3.Surface
@@ -126,6 +127,7 @@ fun ContactBookScreen(
     val inviteMessage = uiState.ownerSession?.let {
         stringResource(MR.string.contactbook_invite_message, CREATE_ACCOUNT_URL, it.odinId.domainName)
     }
+    ExtendPermissionDialog(viewModel = viewModel.contactsPermission)
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
