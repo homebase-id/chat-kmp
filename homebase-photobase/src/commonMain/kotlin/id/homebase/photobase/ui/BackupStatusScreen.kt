@@ -74,6 +74,7 @@ import id.homebase.resources.photobase_status_failures
 import id.homebase.resources.photobase_status_in_progress
 import id.homebase.resources.photobase_status_last_success
 import id.homebase.resources.photobase_status_never
+import id.homebase.resources.photobase_status_not_counted_yet
 import id.homebase.resources.photobase_status_paused_auth
 import id.homebase.resources.photobase_status_paused_background_refresh
 import id.homebase.resources.photobase_status_paused_battery
@@ -233,10 +234,12 @@ fun BackupStatusContent(
     ) {
         StatusHero(status, backupEnabled)
         controls()
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatTile(status.backedUpCount, stringResource(MR.string.photobase_status_backed_up), Modifier.weight(1f))
-            StatTile(status.waitingCount, stringResource(MR.string.photobase_status_pending), Modifier.weight(1f))
-            StatTile(status.inProgressCount, stringResource(MR.string.photobase_status_in_progress), Modifier.weight(1f))
+        if (!status.nothingCountedYet) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatTile(status.backedUpCount, stringResource(MR.string.photobase_status_backed_up), Modifier.weight(1f))
+                StatTile(status.waitingCount, stringResource(MR.string.photobase_status_pending), Modifier.weight(1f))
+                StatTile(status.inProgressCount, stringResource(MR.string.photobase_status_in_progress), Modifier.weight(1f))
+            }
         }
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -244,8 +247,10 @@ fun BackupStatusContent(
             modifier = Modifier.fillMaxWidth().testTag("backupStatusDetails"),
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                status.backedUpBytes?.let { DetailRow(stringResource(MR.string.photobase_status_size_backed_up), formatBytes(it)) }
-                status.remainingBytes?.let { DetailRow(stringResource(MR.string.photobase_status_size_left), formatBytes(it)) }
+                if (!status.nothingCountedYet) {
+                    status.backedUpBytes?.let { DetailRow(stringResource(MR.string.photobase_status_size_backed_up), formatBytes(it)) }
+                    status.remainingBytes?.let { DetailRow(stringResource(MR.string.photobase_status_size_left), formatBytes(it)) }
+                }
                 DetailRow(
                     stringResource(MR.string.photobase_status_last_success),
                     status.lastSuccessMs?.let { formatTimestamp(Instant.fromEpochMilliseconds(it)) }
@@ -410,6 +415,7 @@ internal fun backupStatusSummary(status: BackupStatus, backupEnabled: Boolean): 
 
 @Composable
 private fun backupStatusNotes(status: BackupStatus, phase: BackupPhase): List<String> = buildList {
+    if (status.nothingCountedYet) add(stringResource(MR.string.photobase_status_not_counted_yet))
     if (showsBackgroundRefreshCaveat(status, phase)) add(stringResource(MR.string.photobase_status_background_refresh_caveat))
     if (phase is BackupPhase.Retrying) {
         add(stringResource(MR.string.photobase_status_retry_after, formatUntilTime(Instant.fromEpochMilliseconds(phase.atMs))))
