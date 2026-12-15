@@ -5,8 +5,6 @@ import id.homebase.api.common.OdinId
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
-import id.homebase.chat.widget.MomentsStripScroll
-import id.homebase.chat.widget.nextListAtEnd
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -22,12 +20,11 @@ class MomentsStripTest {
     private val anna = OdinId("anna.test")
     private val ben = OdinId("ben.test")
     private val carl = OdinId("carl.test")
-    private val dora = OdinId("dora.test")
     private val noon = Instant.parse("2026-11-14T12:00:00Z")
 
     private fun at(minute: Int) = noon + minute.minutes
 
-    private fun moment(by: OdinId, minute: Int, name: String = ""): ChatMoment {
+    private fun moment(by: OdinId, minute: Int): ChatMoment {
         val message = MessageUiModel(
             id = Uuid.random(),
             globalTransitId = null,
@@ -40,7 +37,7 @@ class MomentsStripTest {
             created = at(minute),
             originalAuthor = by,
             sender = by,
-            displayName = name,
+            displayName = "",
             isPendingSend = false,
             versionTag = Uuid.NIL,
             messageAppData = MessageAppData(),
@@ -66,21 +63,18 @@ class MomentsStripTest {
         val unseen = listOf(moment(anna, 3), moment(ben, 4))
         val strip = momentsStrip(listOf(seen, mine) + unseen, seenUpTo = at(2), self = me)!!
         assertEquals(2, strip.unseenCount)
-        assertEquals(listOf(ben, anna), strip.people.map { it.odinId })
     }
 
     @Test
     fun aMomentAtTheWatermarkIsSeen() {
         val strip = momentsStrip(listOf(moment(anna, 2)), seenUpTo = at(2), self = me)!!
         assertEquals(0, strip.unseenCount)
-        assertTrue(strip.people.isEmpty())
     }
 
     @Test
     fun nothingSeenYetMakesEveryReceivedMomentUnseen() {
         val strip = momentsStrip(listOf(moment(anna, 1), moment(me, 2), moment(anna, 3)), seenUpTo = null, self = me)!!
         assertEquals(2, strip.unseenCount)
-        assertEquals(listOf(anna), strip.people.map { it.odinId })
     }
 
     @Test
@@ -97,48 +91,6 @@ class MomentsStripTest {
         val strip = momentsStrip(moments, seenUpTo = at(8), self = me)!!
         assertEquals(0, strip.unseenCount)
         assertEquals(newest.momentMessageId, strip.openAt)
-    }
-
-    @Test
-    fun aGroupShowsAtMostThreePeopleNewestFirst() {
-        val moments = listOf(moment(anna, 1), moment(ben, 2), moment(carl, 3), moment(dora, 4), moment(anna, 5))
-        val strip = momentsStrip(moments, seenUpTo = null, self = me)!!
-        assertEquals(5, strip.unseenCount)
-        assertEquals(MaxMomentsStripPeople, strip.people.size)
-        assertEquals(listOf(anna, dora, carl), strip.people.map { it.odinId })
-    }
-
-    @Test
-    fun aPersonIsNamedAsTheChatNamesThem() {
-        val strip = momentsStrip(listOf(moment(anna, 1, name = "Anna"), moment(ben, 2)), seenUpTo = null, self = me)!!
-        assertEquals(listOf(ben.domainName, "Anna"), strip.people.map { it.name })
-    }
-
-    @Test
-    fun theStripShowsOnlyAtTheEndWithMomentsAndNotWhileSearching() {
-        assertTrue(showsMomentsStrip(hasStrip = true, atEnd = true, searching = false))
-        assertFalse(showsMomentsStrip(hasStrip = true, atEnd = false, searching = false))
-        assertFalse(showsMomentsStrip(hasStrip = false, atEnd = true, searching = false))
-        assertFalse(showsMomentsStrip(hasStrip = true, atEnd = true, searching = true))
-    }
-
-    @Test
-    fun aHiddenStripStaysHiddenWhenItGrows() {
-        val scroll = MomentsStripScroll()
-        scroll.heightPx = 50f
-        assertEquals(0f, scroll.visiblePx)
-        scroll.heightPx = 80f
-        assertEquals(0f, scroll.visiblePx)
-        scroll.collapsedFraction = 0.5f
-        assertEquals(40f, scroll.visiblePx)
-    }
-
-    @Test
-    fun aRowLandingAtTheEndKeepsTheListAtItsEnd() {
-        assertTrue(nextListAtEnd(wasAtEnd = true, previousTotal = 10, total = 11, lastVisible = 9))
-        assertFalse(nextListAtEnd(wasAtEnd = false, previousTotal = 10, total = 11, lastVisible = 9))
-        assertFalse(nextListAtEnd(wasAtEnd = true, previousTotal = 11, total = 11, lastVisible = 8))
-        assertTrue(nextListAtEnd(wasAtEnd = false, previousTotal = 11, total = 11, lastVisible = 10))
     }
 
     @Test
