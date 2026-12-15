@@ -136,6 +136,8 @@ class ExtendPermissionViewModel(
 
     fun callbackUrl(): String = config.callbackUrl()
 
+    val appName: String get() = config.appName
+
     // Another mini-app's answer isn't ours; an untagged return (an older URL) is everyone's.
     private fun answersMe(requester: String?) = requester == null || requester == config.requester
 
@@ -208,7 +210,8 @@ class ExtendPermissionViewModel(
                 PermissionCheckResult.AllGranted -> {
                     Logger.d(tag = TAG) { "All permissions are granted" }
                     lastMissingResult = null
-                    if (!ask && _uiState.value is ExtendPermissionUiState.ShowDialog) _uiState.value = ExtendPermissionUiState.Idle
+                    // Out of Dismissed too, or a later 403's check would return early and miss a revoke.
+                    if (!ask) _uiState.value = ExtendPermissionUiState.Idle
                     _permissionsGranted.value = true
                     _permissionsChecked.value = true
                 }
@@ -235,7 +238,7 @@ class ExtendPermissionViewModel(
         viewModelScope.launch { checkPermissions() }
     }
 
-    /** Checks again without asking: the dialog stays as it is, unless the grant is now whole. */
+    /** Checks again without asking: the dialog stays as it is, unless the grant is now whole, which clears it. */
     fun recheckQuietly() {
         viewModelScope.launch { checkPermissions(ask = false) }
     }

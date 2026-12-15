@@ -41,7 +41,7 @@ class PhotobaseSetupViewModelTest {
     private val signedIn = object : MiniAppSignIn {
         override val needsSetUp = MutableStateFlow(false)
         override val token = MutableStateFlow<String?>("photos-token")
-        override var declinedOn: String? = null
+        override val declinedOn = MutableStateFlow<String?>(null)
         override fun press(action: suspend () -> Unit) = Unit
         override fun withdraw() = Unit
     }

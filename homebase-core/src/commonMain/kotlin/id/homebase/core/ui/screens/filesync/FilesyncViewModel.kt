@@ -35,7 +35,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -111,10 +110,10 @@ class FilesyncViewModel(
         releaseIncomingShare()
     }
 
-    // Collected only while the screen is started, and once Filesync is installed: onboarding comes first.
+    // Collected only while the screen is started, and once Filesync has its whole grant: the upload needs it.
     suspend fun receiveSharedFiles() {
         filesyncShareFlowState.pending.filterNotNull().collect {
-            gate.state.first { it.installed == true }
+            gate.granted()
             val shared = filesyncShareFlowState.consume() ?: return@collect
             releaseIncomingShare()
             incomingShare = shared.share

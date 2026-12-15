@@ -62,7 +62,7 @@ class PhotobaseSetUpSignInTest {
     private val signIn = object : MiniAppSignIn {
         override val needsSetUp = this@PhotobaseSetUpSignInTest.needsSetUp
         override val token = this@PhotobaseSetUpSignInTest.token
-        override var declinedOn: String? = null
+        override val declinedOn = MutableStateFlow<String?>(null)
         override fun press(action: suspend () -> Unit) {
             if (needsSetUp.value) {
                 setUps++

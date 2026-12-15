@@ -60,8 +60,7 @@ class AppSession(val app: HomebaseApp) {
     val signIn: StateFlow<String?> = _signIn.asStateFlow()
 
     /** The sign-in on which the user turned down the app's permission request, for every screen of the app. */
-    @Volatile
-    var declinedOn: String? = null
+    val declinedOn = MutableStateFlow<String?>(null)
 
     private val _needsSetUp = MutableStateFlow(false)
 

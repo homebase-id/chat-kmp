@@ -2919,7 +2919,7 @@ private fun FilesyncSetupGate(onDismiss: () -> Unit, installed: @Composable (Fil
     val filesyncViewModel: FilesyncViewModel = koinViewModel()
     val filesyncShare = koinInject<FilesyncShareFlowState>()
     // A share left at setup mustn't open the picker once setup is done another day.
-    DisposableEffect(Unit) { onDispose { if (filesyncViewModel.gate.state.value.installed != true) filesyncShare.clear() } }
+    DisposableEffect(Unit) { onDispose { if (!filesyncViewModel.gate.state.value.granted) filesyncShare.clear() } }
     MiniAppGateHost(
         gate = filesyncViewModel.gate,
         checkFailed = MR.string.filesync_check_failed,

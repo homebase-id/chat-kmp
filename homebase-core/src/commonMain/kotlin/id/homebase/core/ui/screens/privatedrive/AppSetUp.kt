@@ -35,11 +35,7 @@ class AppSetUp(
 
     override val token: StateFlow<String?> = session.signIn
 
-    override var declinedOn: String?
-        get() = session.declinedOn
-        set(value) {
-            session.declinedOn = value
-        }
+    override val declinedOn: MutableStateFlow<String?> get() = session.declinedOn
 
     // A stored sign-in that reading again still didn't bring (unreadable, or its keychain still locked).
     private val unread = MutableStateFlow(false)

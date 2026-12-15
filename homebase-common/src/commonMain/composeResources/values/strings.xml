@@ -3625,6 +3625,8 @@
     <string name="photobase_setup_finishing_cancel">Cancel</string>
     <string name="photobase_check_failed">Couldn't check whether Photos is set up. Check your connection and try again.</string>
     <string name="mini_app_try_again">Try again</string>
+    <string name="mini_app_declined_title">%1$s needs more access</string>
+    <string name="mini_app_declined_body">Some of it won't work until you allow it.</string>
     <string name="photobase_home_subtitle">Your backed-up photos and videos</string>
     <string name="settings_photobase_icon_desc">Show Photos in the navigation bar</string>
     <string name="photobase_gallery_refresh">Refresh</string>

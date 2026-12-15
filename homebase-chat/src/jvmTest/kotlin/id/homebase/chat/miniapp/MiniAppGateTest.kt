@@ -2,6 +2,7 @@ package id.homebase.chat.miniapp
 
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
@@ -21,6 +22,7 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,7 +73,7 @@ class MiniAppGateTest {
     private val signIn = object : MiniAppSignIn {
         override val needsSetUp = MutableStateFlow(true)
         override val token = MutableStateFlow<String?>(null)
-        override var declinedOn: String? = null
+        override val declinedOn = MutableStateFlow<String?>(null)
         var setUps = 0
         override fun press(action: suspend () -> Unit) {
             if (needsSetUp.value) {
@@ -89,6 +91,7 @@ class MiniAppGateTest {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val eventBus = EventBus()
     private val mounts = AtomicInt(0)
     private val notInstalled = AtomicInt(0)
 
@@ -107,7 +110,7 @@ class MiniAppGateTest {
         val permissions = ExtendPermissionViewModel(
             securityContextProvider = SecurityContextProvider(HttpClient(engine), credentials),
             credentialsManager = credentials,
-            eventBus = EventBus(),
+            eventBus = eventBus,
             config = config,
             autoCheck = false,
         )
@@ -329,6 +332,57 @@ class MiniAppGateTest {
         assertEquals(1, most.load())
     }
 
+    @Test
+    fun aShareWaitsForTheWholeGrant() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val gate = gate()
+        gate.reaches { it.step == MiniAppStep.Installed }
+        val share = async { gate.granted() }
+        delay(300)
+        assertFalse(share.isCompleted, "installed is not enough to write")
+
+        answer = Answer.Granted
+        gate.resumed()
+
+        withTimeout(10.seconds) { share.await() }
+    }
+
+    @Test
+    fun aRevokeAfterAQuietGrantIsNoticed() = runBlocking<Unit> {
+        val gate = saidNo()
+        answer = Answer.Granted
+        gate.resumed()
+        gate.reaches { it.granted }
+        assertEquals(ExtendPermissionUiState.Idle, gate.permissions.uiState.value)
+        assertEquals(null, signIn.declinedOn.value, "a grant answers the no")
+
+        answer = Answer.Missing
+        eventBus.emit(BackendEvent.DriveAuthorizationFailed("revoked"))
+
+        gate.reaches { !it.granted }
+        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+    }
+
+    @Test
+    fun theScreenOffersTheDialogAgainOnlyWhileANoStandsAndAPermissionIsMissing() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val first = gate()
+        first.reaches { it.step == MiniAppStep.Installed }
+        assertFalse(first.state.value.asksAgain, "the dialog asks itself")
+        first.permissions.cancelDialog()
+        first.reaches { it.asksAgain }
+
+        val other = gate()
+        other.reaches { it.asksAgain }
+
+        other.retry()
+        withTimeout(10.seconds) { other.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+        other.reaches { !it.asksAgain }
+        first.reaches { !it.asksAgain }
+    }
+
     private suspend fun saidNo(): MiniAppGate {
         answer = Answer.Missing
         signIn(true)
@@ -336,7 +390,7 @@ class MiniAppGateTest {
         gate.reaches { it.step == MiniAppStep.Installed }
         withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
         gate.permissions.cancelDialog()
-        waitFor("the no is kept") { signIn.declinedOn == "a" }
+        waitFor("the no is kept") { signIn.declinedOn.value == "a" }
         return gate
     }
 

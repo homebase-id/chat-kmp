@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -25,14 +27,18 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.chat.widget.ExtendPermissionDialog
+import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.resources.MR
+import id.homebase.resources.mini_app_declined_body
+import id.homebase.resources.mini_app_declined_title
 import id.homebase.resources.mini_app_try_again
+import id.homebase.resources.permissions_extend
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
  * A mini app's screen behind its [gate]: checking, its [setUp] screen, or its [content] with the permission dialog on
- * top while a permission is missing. [checkFailed] says what couldn't be checked, by app.
+ * top while a permission is missing, or after a no a banner offering it. [checkFailed] says what couldn't be checked, by app.
  */
 @Composable
 fun MiniAppGateHost(
@@ -54,15 +60,25 @@ fun MiniAppGateHost(
             MiniAppStep.SetUp -> setUp()
             MiniAppStep.Installed -> Box(Modifier.fillMaxSize()) {
                 content(state)
+                val bottom = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
                 if (state.checkFailed) {
                     Snackbar(
-                        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
+                        modifier = bottom.padding(16.dp),
                         action = {
                             TextButton(onClick = gate::retry, colors = ButtonDefaults.textButtonColors(contentColor = SnackbarDefaults.actionColor)) {
                                 Text(stringResource(MR.string.mini_app_try_again))
                             }
                         },
                     ) { Text(stringResource(checkFailed)) }
+                } else if (state.asksAgain) {
+                    PromptBanner(
+                        icon = Icons.Outlined.Lock,
+                        title = stringResource(MR.string.mini_app_declined_title, gate.permissions.appName),
+                        body = stringResource(MR.string.mini_app_declined_body),
+                        action = stringResource(MR.string.permissions_extend),
+                        onAction = gate::retry,
+                        modifier = bottom,
+                    )
                 }
             }
         }

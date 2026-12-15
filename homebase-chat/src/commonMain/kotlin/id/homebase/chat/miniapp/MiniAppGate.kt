@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
@@ -24,7 +25,7 @@ interface MiniAppSignIn {
     val token: StateFlow<String?>
 
     /** The [token] the user said no to the permission dialog on, the same for every screen of the app. */
-    var declinedOn: String?
+    val declinedOn: MutableStateFlow<String?>
     fun press(action: suspend () -> Unit)
     fun withdraw()
 }
@@ -39,7 +40,11 @@ data class MiniAppGateState(
     val installed: Boolean? = null,
     val granted: Boolean = false,
     val checkFailed: Boolean = false,
+    val declined: Boolean = false,
 ) {
+    /** The dialog won't come back by itself after a no, so the screen offers it. */
+    val asksAgain: Boolean get() = installed == true && !granted && declined
+
     val step: MiniAppStep
         get() = when (installed) {
             null -> MiniAppStep.Checking
@@ -65,7 +70,7 @@ class MiniAppGate(
     val state: StateFlow<MiniAppGateState> = _state.asStateFlow()
 
     // A no stands until the sign-in changes or the user asks again.
-    private val declined get() = signIn.token.value.let { it != null && it == signIn.declinedOn }
+    private val declined get() = signIn.token.value.let { it != null && it == signIn.declinedOn.value }
 
     private val installing = Mutex()
 
@@ -95,6 +100,8 @@ class MiniAppGate(
             }.collect { verdict ->
                 val was = _state.value
                 _state.update { it.copy(installed = verdict.installed, granted = verdict.granted) }
+                // A grant answers the no.
+                if (verdict.granted) signIn.declinedOn.value = null
                 if (verdict.installed == true && (was.installed != true || verdict.granted && !was.granted)) {
                     signIn.withdraw()
                     scope.launch { installing.withLock { onInstalled() } }
@@ -107,8 +114,12 @@ class MiniAppGate(
                 .collect { failed -> _state.update { it.copy(checkFailed = failed) } }
         }
         scope.launch {
+            combine(signIn.token, signIn.declinedOn) { token, declinedOn -> token != null && token == declinedOn }
+                .collect { declined -> _state.update { it.copy(declined = declined) } }
+        }
+        scope.launch {
             permissions.cancelled.collect {
-                signIn.declinedOn = signIn.token.value
+                signIn.declinedOn.value = signIn.token.value
                 signIn.withdraw()
             }
         }
@@ -116,13 +127,19 @@ class MiniAppGate(
 
     /** "Set it up": the app's Set up first when it has no sign-in, whose sign-in checks again. */
     fun setUp() {
-        signIn.declinedOn = null
+        signIn.declinedOn.value = null
         signIn.press { permissions.recheckPermissions() }
     }
 
+    /** Try again, and the banner's ask again after a no. */
     fun retry() {
-        signIn.declinedOn = null
+        signIn.declinedOn.value = null
         permissions.recheckPermissions()
+    }
+
+    /** Until the whole grant is there: writing, as a share into the app does, needs it. */
+    suspend fun granted() {
+        state.first { it.granted }
     }
 
     /** Back on the screen: a permission still missing is checked again, as the owner console may have granted it. */
