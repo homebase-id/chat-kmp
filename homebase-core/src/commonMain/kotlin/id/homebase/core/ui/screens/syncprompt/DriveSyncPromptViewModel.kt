@@ -53,6 +53,8 @@ class DriveSyncPromptViewModel(
     // Per signed-out app; asked again after a sign-in again, which may follow its install elsewhere.
     private val installed = MutableStateFlow<Map<MiniApp, Boolean>>(emptyMap())
     private val checking = mutableSetOf<MiniApp>()
+    // "Installed" answers asked again after a sign-in again: a failed check counted as one, or the app since uninstalled.
+    private val stale = mutableSetOf<MiniApp>()
     private var generation = 0
     // Asks the turned-on apps again after a sign-in again, also when no answer changed.
     private val rechecks = MutableStateFlow(0)
@@ -63,13 +65,14 @@ class DriveSyncPromptViewModel(
     private var lacking: List<MiniApp> = emptyList()
 
     init {
-        // "Not installed" may be stale after it (installed elsewhere); "installed" stays, so its banner doesn't blink.
+        // "Not installed" may be stale after it (installed elsewhere); "installed" stays until asked again, so its banner doesn't blink.
         viewModelScope.launch {
             optIn.signedInAgain.collect {
                 generation++
                 askedAgain += lacking
                 checking.clear()
                 installed.update { known -> known.filterValues { it } }
+                stale += installed.value.keys
                 rechecks.update { it + 1 }
             }
         }
@@ -86,8 +89,9 @@ class DriveSyncPromptViewModel(
                 // Kept across a reconnect that empties the statuses for a moment; dropped once the app signs in.
                 val signedOutNow = signedOutApps.mapTo(HashSet()) { (miniApp, _) -> miniApp }
                 installed.update { it.filterKeys { app -> app in signedOutNow } }
+                stale.retainAll(signedOutNow)
                 // Beside the prompt, not in front of it: the own drives' prompt never waits on this request.
-                turnedOn.filter { it !in known && checking.add(it) }.forEach { app ->
+                turnedOn.filter { (it !in known || stale.remove(it)) && checking.add(it) }.forEach { app ->
                     val asked = generation
                     launch {
                         val answer = isInstalled(app)
