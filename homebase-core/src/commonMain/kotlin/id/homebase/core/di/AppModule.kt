@@ -735,7 +735,7 @@ val appModule = module {
     // Stickers) — see OptionalDriveActivation.
     single { OptionalDriveActivation(get(), get()) }
 
-    single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
+    single { AppClients(get<YouAuthFlowManager>(), get(), get(), get(), sharedUntilSignedIn = drivesChatAsksFor()) }
     single { get<AppClients>().drives }
     single { ChatGrantTrim(get(), get(), keep = drivesChatAsksFor()) }
 
