@@ -48,10 +48,9 @@ class FeedDrivesGrantedTest {
         runBlocking { credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.example.com"), "feed-token", SecureByteArray(ByteArray(16) { 1 }))) }
         ExtendPermissionViewModel(SecurityContextProvider(http, credentials), credentials, EventBus(), getFeedAppPermissionExtensionConfig(), autoCheck = false)
     }
-    private val chatsGrant = MutableStateFlow(true)
     private val needsSetUp = MutableStateFlow(true)
     private val signedIn = MutableStateFlow(false)
-    private val granted = feedDrivesGranted(chatsGrant, feedsGrant.installedOnOwnSignIn(needsSetUp, signedIn, onNeedsSetUp = {}, onUnsigned = {}))
+    private val granted = feedDrivesGranted(feedsGrant.installedOnOwnSignIn(needsSetUp, signedIn, onNeedsSetUp = {}, onUnsigned = {}))
 
     private fun signIn() {
         signedIn.value = true
@@ -75,12 +74,8 @@ class FeedDrivesGrantedTest {
     }
 
     @Test
-    fun feedsSignInWithItsGrantMountsOnceChatsGrantHoldsToo() = runBlocking<Unit> {
-        chatsGrant.value = false
+    fun feedsSignInWithItsGrantMountsOnItsOwn() = runBlocking<Unit> {
         signIn()
-        assertNull(withTimeoutOrNull(300.milliseconds) { granted.first { it } })
-
-        chatsGrant.value = true
         withTimeout(5.seconds) { granted.first { it } }
     }
 

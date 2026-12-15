@@ -13,9 +13,8 @@ class ChatGrantTrim internal constructor(
     private val drop: suspend (List<Uuid>) -> Unit,
     private val scope: CoroutineScope,
 ) {
-    // keep: mini-app drives this app still asks for, so still uses.
-    constructor(appDrives: AppDrives, grants: SecurityContextProvider, keep: Set<Uuid>) :
-        this({ appDrives.appOf(it) != null && it !in keep }, grants::dropGrants, supervisedScope("chat-grant-trim"))
+    constructor(appDrives: AppDrives, grants: SecurityContextProvider) :
+        this({ appDrives.appOf(it) != null }, grants::dropGrants, supervisedScope("chat-grant-trim"))
 
     // The server grants Read on every anonymous drive without its storage key, which isn't the app's to drop.
     fun trim(context: SecurityContext) {

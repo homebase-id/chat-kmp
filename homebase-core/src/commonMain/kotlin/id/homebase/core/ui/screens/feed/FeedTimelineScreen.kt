@@ -63,7 +63,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.FullScreenOverlay
-import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.config.FEED_MINI_APP
 import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
@@ -175,28 +174,24 @@ fun FeedTimelineScreen(
         }
     }
 
-    // Permission-drift check on every screen entry: the feed-qualified VM checks once on construction and caches
-    // that verdict, so a grant added or revoked later would never resurface the dialog.
+    // Permission-drift check on every screen entry: a grant revoked after Feed's sign-in resurfaces the dialog.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.feedPermissionViewModel.recheckPermissions()
+                if (viewModel.setUp.signedIn.value) viewModel.feedAppPermissionViewModel.recheckPermissions()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    ExtendPermissionDialog(viewModel = viewModel.feedPermissionViewModel)
     val signIn = rememberSignInAgainLauncher(viewModel.setUp)
     val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
     // Media that failed on Feed's missing sign-in loads again once it has one.
     val feedSignedIn by viewModel.setUp.signedIn.collectAsStateWithLifecycle()
     val setUpFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
-    val chatsDialog by viewModel.feedPermissionViewModel.uiState.collectAsStateWithLifecycle()
-    // One owner-console trip at a time: Feed's own asks once Chat's is answered.
-    if (!needsSetUp && chatsDialog !is ExtendPermissionUiState.ShowDialog) {
+    if (!needsSetUp) {
         ExtendPermissionDialog(viewModel = viewModel.feedAppPermissionViewModel)
     }
 

@@ -360,14 +360,8 @@ val emailTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
 // (fileType=77) are indexed locally and available offline (#1105). Display name / avatar
 // continue to come from the public `https://{odinId}/pub/profile` endpoint
 // (PublicProfileProviderCached) — that's a separate, cache-backed path.
-// The feed + public-channel drives are deliberately NOT here. Everything in this list is exempt from
-// AuthConnectionCoordinator's read-grant filter and from drivesToPrune, which is only sound for drives
-// [targetDriveAccessRequest] grants at login. The feed drives are granted by the separate
-// [feedTargetDriveAccessRequest] extend-permissions flow, so listing them here puts an ungranted drive on the
-// WebSocket subscription — the server then closes the socket and the whole session loses live chat. They
-// activate through
-// OptionalDriveActivation like Moments/Vault instead; once registered, the login pre-mount
-// loop mounts them on every device and the sync engine drains the transit inbox as before.
+// The feed + public-channel drives are deliberately NOT here: they are Feed's, on its own sign-in, and activate
+// through OptionalDriveActivation like Moments/Vault.
 val mandatorySyncDrives: List<LabeledDrive> =
     listOf(
         chatLabeledDrive,
@@ -375,7 +369,7 @@ val mandatorySyncDrives: List<LabeledDrive> =
         profileLabeledDrive,
     )
 
-// Feed-specific permission config
+// Feed's two drives, as its registration asks for them.
 val feedTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     TargetDriveAccessRequest(
         alias = feedTargetDrive.alias.toString(),
@@ -401,25 +395,6 @@ val feedTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
         driveTypeSlug = CHANNEL_DRIVE_TYPE_SLUG,
     ),
 )
-
-val feedAppPermissions: List<AppPermissionType> = listOf(
-    AppPermissionType.ManageFeed,
-    AppPermissionType.PublishStaticContent,
-    AppPermissionType.ReadCircleMembers,
-    AppPermissionType.ReadWhoIFollow,
-    AppPermissionType.ReadMyFollowers
-)
-
-fun getFeedPermissionExtensionConfig(): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
-        drives = feedTargetDriveAccessRequest,
-        permissions = feedAppPermissions,
-        returnUrl = ::returnUrl,
-        requester = "feed",
-    )
-}
 
 // Moments-specific permission config — drive-only, no extra app permissions.
 // React is required for the moment + comment reaction toggle endpoint
@@ -855,15 +830,7 @@ fun getStickerPermissionExtensionConfig(): PermissionExtensionConfig {
 /** Every request asked on Chat's own sign-in, beside the sign-in itself. */
 fun chatPermissionRequests(): List<PermissionExtensionConfig> = listOf(
     getPermissionExtensionConfig(),
-    getFeedPermissionExtensionConfig(),
     getMomentsPermissionExtensionConfig(),
     getStickerPermissionExtensionConfig(),
     getCirclePermissionExtensionConfig(),
 )
-
-/** The mini apps' drives Chat still asks for, which its token still uses: its grant trim keeps them. */
-fun miniAppDrivesChatAsksFor(): Set<Uuid> {
-    val miniAppDrives = MINI_APPS.flatMap { it.app.drives }.map { it.alias }.toSet()
-    return chatPermissionRequests().flatMap { it.drives + it.circleDrives.orEmpty() }
-        .mapNotNull { Uuid.parseOrNull(it.alias) }.filter { it in miniAppDrives }.toSet()
-}

@@ -8,7 +8,6 @@ class PermissionRequesterTest {
 
     private val everyRequest = listOf(
         getPermissionExtensionConfig(),
-        getFeedPermissionExtensionConfig(),
         getMomentsPermissionExtensionConfig(),
         getStickerPermissionExtensionConfig(),
         getCirclePermissionExtensionConfig(),
@@ -42,11 +41,12 @@ class PermissionRequesterTest {
         assertEquals(chatsRequests.map { it.requester }.toSet(), chatPermissionRequests().map { it.requester }.toSet())
     }
 
-    // The mini apps' drives go with their own sign-ins; Chat still asks for Feed's, which its token uses until Feed's clients do.
+    // The mini apps' drives go with their own sign-ins; Chat's grant trim drops every one Chat still holds.
     @Test
-    fun chatAsksForNoMiniAppsDriveButFeeds() {
-        val slugOf = MINI_APPS.flatMap { miniApp -> miniApp.app.drives.map { it.alias to miniApp.app.slug } }.toMap()
-        assertEquals(setOf(FEED_APP.slug), miniAppDrivesChatAsksFor().mapNotNull { slugOf[it] }.toSet(), "Chat's sign-in asks for these mini apps' drives")
+    fun chatAsksForNoMiniAppsDrive() {
+        val miniAppDrives = MINI_APPS.flatMap { it.app.drives }.map { it.alias.toString() }.toSet()
+        val asked = chatPermissionRequests().flatMap { it.drives + it.circleDrives.orEmpty() }.map { it.alias }
+        assertEquals(emptyList(), asked.filter { it in miniAppDrives }, "Chat's sign-in asks for these mini apps' drives")
     }
 
     @Test
