@@ -98,7 +98,7 @@ import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.ui.theme.Dimens
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.resources.chat_moment_sharing
-import id.homebase.resources.chat_moment_share_failed
+import id.homebase.resources.chat_moment_sharing_failed
 import id.homebase.resources.chat_moment_marking
 import id.homebase.resources.chat_moment_mark_failed
 import id.homebase.resources.chat_moment_removing
@@ -414,7 +414,7 @@ fun MessageBubbleRaw(
                 val failed = message.isFailedSend
                 val title = when {
                     descriptor.isRetraction -> if (failed) MR.string.chat_moment_remove_failed else MR.string.chat_moment_removing
-                    descriptor.isShared -> if (failed) MR.string.chat_moment_share_failed else MR.string.chat_moment_sharing
+                    descriptor.isShared -> if (failed) MR.string.chat_moment_sharing_failed else MR.string.chat_moment_sharing
                     else -> if (failed) MR.string.chat_moment_mark_failed else MR.string.chat_moment_marking
                 }
                 val contentColor = HomebaseTheme.extendedColors.bubbleSentOnSurface
