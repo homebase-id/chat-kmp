@@ -1,4 +1,5 @@
 package id.homebase.core.ui.screens.location
+import id.homebase.api.youauth.AppDrives
 import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.api.device.deviceDisplayName
 import id.homebase.api.device.devicePlatform
@@ -11,7 +12,6 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.HomebaseFile
-import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.client.drives.upload.UploadAppFileMetaData
 import id.homebase.api.client.drives.upload.UploadFileMetadata
@@ -42,6 +42,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -71,7 +73,7 @@ private const val TAG = "LocationTrackUploader"
 class LocationTrackUploaderService(
     private val uploadService: UploadService,
     private val fileOperationsProvider: FileOperationsProvider,
-    private val driveFileProvider: DriveFileProvider,
+    private val appDrives: AppDrives,
     private val databaseManager: DatabaseManager,
     private val credentialsManager: CredentialsManager,
     private val eventBus: EventBus,
@@ -99,6 +101,7 @@ class LocationTrackUploaderService(
 ) {
     private val logger = Logger.withTag(TAG)
     private val driveId = locationLabeledDrive.drive.alias
+
     private val buffer get() = databaseManager.locationPoint
 
     private val flushMutex = Mutex()
@@ -116,13 +119,22 @@ class LocationTrackUploaderService(
     private val _pendingCount = MutableStateFlow(0L)
     val pendingCount: StateFlow<Long> = _pendingCount.asStateFlow()
 
+    init {
+        // Points buffered while Location was signed out go up as it signs in again, not at the next fix.
+        appDrives.appOf(driveId)?.session?.signIn?.let { signIn ->
+            val atStart = signIn.value
+            scope.launch { signIn.dropWhile { it == atStart }.filterNotNull().collect { flushIfDue() } }
+        }
+    }
+
     /**
      * Begin observing outbox completions and run the retention sweep. Called
      * from `onPostAuthenticated` (after reset()); safe to call repeatedly.
      */
     fun start() {
         scope.launch {
-            buffer.deleteOlderThan(nowMs() - RETENTION_MS)
+            // A point never sent, as while Location waited for its sign-in, is kept past retention up to a ceiling.
+            buffer.deleteRetained(sentBeforeMs = nowMs() - RETENTION_MS, anyBeforeMs = nowMs() - UNSENT_CEILING_MS)
             refreshPendingCount()
         }
         // Once the drive mounts, which on an iOS cold wake comes after this start.
@@ -153,6 +165,8 @@ class LocationTrackUploaderService(
      * on every persisted point batch, so unconditional Info would spam.
      */
     suspend fun flushIfDue(reason: GpsRequestReason? = null) {
+        // Signed out: nothing to send, and the flush on its sign-in comes by itself. Loads one a locked start couldn't.
+        if (!appReady()) return
         val now = nowMs()
         if (now - lastFlushAttemptMs < MIN_FLUSH_INTERVAL_MS) {
             logSkip(reason) {
@@ -191,6 +205,11 @@ class LocationTrackUploaderService(
     suspend fun flush(reason: GpsRequestReason? = null) {
         flushMutex.withLock {
             val now = nowMs()
+            // Before the rate stamp, so the flush on Location's sign-in isn't gated by these waits.
+            if (!appReady()) {
+                logSkip(reason) { "Flush waits: Location is signed out reason=${reason ?: "periodic"}" }
+                return
+            }
             lastFlushAttemptMs = now
             if (!optionalDriveActivation.isActivated(locationLabeledDrive)) {
                 logSkip(reason) { "Flush skipped: Location add-on not activated (drive not mounted) reason=${reason ?: "periodic"}" }
@@ -281,6 +300,8 @@ class LocationTrackUploaderService(
     private suspend fun flushHour(hourStartMs: Long): HourFlushOutcome {
         val points = buffer.selectByTimeRange(hourStartMs, hourStartMs + HOUR_MS)
         if (points.isEmpty()) return HourFlushOutcome.NoRows
+        // Without Location's sign-in the hour's file can't be looked up, and taking it for missing would create it twice.
+        if (!appReady()) return HourFlushOutcome.WaitsForSignIn
 
         val uid = locationHourFileUid(deviceId.value, hourStartMs)
         val (headerJson, stored) = LocationTrackCodec.encodeHeader(deviceId.value, hourStartMs, points)
@@ -350,6 +371,9 @@ class LocationTrackUploaderService(
         return fromFiles + unflushed.toInt()
     }
 
+    // Loads a sign-in a start with a locked keychain couldn't read yet.
+    private suspend fun appReady(): Boolean = appDrives.appOf(driveId)?.session?.ready() != false
+
     /** Local index first; on miss one HTTP probe (fresh login mid-hour, before sync). */
     private suspend fun findExistingFile(uid: Uuid): HomebaseFile? {
         val creds = credentialsManager.getActiveCredentials() ?: return null
@@ -359,7 +383,7 @@ class LocationTrackUploaderService(
                 .firstOrNull()
         }.getOrNull()
         if (local != null) return local
-        return runCatching { driveFileProvider.getFileHeaderByUid(driveId, uid) }
+        return runCatching { checkNotNull(appDrives.appOf(driveId)).files.getFileHeaderByUid(driveId, uid) }
             .onFailure {
                 // Offline probe failure: treat as miss. If the file does exist
                 // server-side the create fails permanently and the rows are
@@ -375,7 +399,7 @@ class LocationTrackUploaderService(
      * list. Auto-only naming v1 — created, never updated.
      */
     private suspend fun ensureDeviceProfile() {
-        if (deviceProfileEnsured) return
+        if (deviceProfileEnsured || !appReady()) return
         val uid = locationDeviceFileUid(deviceId.value)
         if (findExistingFile(uid) != null) {
             deviceProfileEnsured = true
@@ -604,6 +628,7 @@ class LocationTrackUploaderService(
         const val MOUNT_WAIT_MS = 15_000L
 
         const val RETENTION_MS = 7L * 24 * HOUR_MS
+        const val UNSENT_CEILING_MS = 30L * 24 * HOUR_MS
         const val DAY_MS = 24 * HOUR_MS
 
         /** Un-uploaded backlog older than this forces an upload even in battery saver (24h). */
@@ -633,6 +658,9 @@ internal enum class HourFlushOutcome {
 
     /** No rows for the hour (raced away between the hour scan and the flush). */
     NoRows,
+
+    /** Location is signed out: rows stay buffered until it signs in again. */
+    WaitsForSignIn,
 }
 
 /**

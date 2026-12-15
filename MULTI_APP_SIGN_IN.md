@@ -40,7 +40,7 @@ Each app has its own app id and key. **Feed is its own app:** anyone could build
 |---|---|---|---|
 | **Chat** | *open point 1* | Chat R/W/React; Stickers R/W | UseTransitWrite (sends, calls, live relay), UseTransitRead, SendPushNotifications, SendIntroductions, ReadConnections, ReadConnectionRequests |
 | **Contacts** | system | Contacts R/W; Profile R/W, with Read carrying the storage key | ManageContacts (160), ReadConnections, ReadConnectionRequests, ReadCircleMembers, ManageProfile, UseTransitRead |
-| **Feed** | *open point 1* | Feed R/W/React; Public Posts R/W/React/Comment; every channel drive it creates; Stickers R/W (comments, owned by Chat) | ManageFeed, ReadWhoIFollow, ReadMyFollowers, UseTransitWrite, UseTransitRead, PublishStaticContent, ReadCircleMembers |
+| **Feed** | *open point 1* | Feed R/W/React; Public Posts R/W/React/Comment; every channel drive it creates; Stickers R/W (comments, owned by Chat) | ManageFeed, ReadWhoIFollow, ReadMyFollowers, ReadConnections (People you may know), UseTransitWrite, UseTransitRead, PublishStaticContent, ReadCircleMembers |
 | **Drive** (Filesync) | pre-installed | Filesync R/W/React/Comment | ReadConnections, ReadCircleMembers, UseTransitRead, UseTransitWrite |
 | **Photos** (Photobase) | pre-installed | Photos R/W/React/Comment | UseTransitWrite, UseTransitRead, SendPushNotifications, ReadConnections, ReadCircleMembers |
 | **Location** | *open point 1* | Location R/W | UseTransitRead |
@@ -83,7 +83,9 @@ Apart from Stickers, no app holds an app permission on another app's drive. Data
 - **Consent is bound to the sign-in's key pair** (odin-core #2305) **and to the apps it names** (#2306), so no other sign-in can ride on a consent.
 - **Compatibility.** A server without #2306 ignores `also_apps` and answers no `apps`; the client then treats every other app as unavailable (Drive falls back to its own sign-in). Released clients don't send it.
 
-**In chat-kmp:** an `AppSession` per app (token, shared secret, its zero-knowledge key) in one keychain entry, restored with the app's own session at every start, background ones included, and forgotten at sign-out. A refused app forgets its session; a server error keeps the old one. Every sign-in and sign-in-again names Drive (`filesync`) and Location. Chat's own sign-in and storage are unchanged.
+**In chat-kmp:** an `AppSession` per app (token, shared secret, its zero-knowledge key) in one keychain entry, restored with the app's own session at every start, background ones included, and forgotten at sign-out. A refused app forgets its session; a server error keeps the old one. Every sign-in and sign-in-again names every mini app (`MINI_APPS`). Chat's own sign-in and storage are unchanged.
+
+**Feed** has its own sign-in (odin-core's built-in `FEED_APP_ID`), and its drives are on Feed's token, as are its comment, reaction, permission and channel reads, a followed post's media (`PeerFileRef.app`) and following (`AppClient.follows`, the contact page's follow lines included). Its over-peer sends and the web feed's token stay on Chat's until later steps, so Chat still asks for Feed's drives, and `ChatGrantTrim` keeps the mini-app drives Chat still asks for.
 
 ### Built when needed: permission requests in the sign-in
 
@@ -133,7 +135,7 @@ An app named in `also_apps` gets exactly what its registration already grants. I
 2. **The cleanup: each app stops borrowing.** In this order, so that released app versions keep working and nobody has to sign in again unasked:
    1. **Each app uses its own key** for its own drives, circles and shares, while Chat keeps its grants. In chat-kmp: a drive-to-key router for queries, payloads, images, the cache, sync and the upload queue; each app's inbox and enrollments on its own key (mind the inbox trap, section 6); scheduled push jobs moved to their own app.
    2. **Each app gets its own permissions,** through its own extend-permissions trip, or through the sign-in once permission requests are built (section 4).
-   3. **Chat is narrowed** (section 7) only once released clients no longer read other apps' drives with Chat's key: a minimum app version or a forced update first. Narrowing also narrows the web Chat and Feed apps (open point 2). Existing identities need a data upgrade for it.
+   3. **Chat is narrowed** (section 7) by the client itself, never by a data upgrade: whenever Chat's own grant read (at each start, and on the return from the owner console) finds Chat still holding a drive a mini app owns, a client that no longer reads other apps' drives with Chat's key gives up Chat's grants on it (`POST /app-drive-management/drop-grants`, odin-core #2337: shrinks only, skips what Chat must keep). Grants are the identity's, not the device's: once any of its devices runs such a client, its devices on older versions lose the mini apps' drives until they update. Until odin-core takes those drives out of Chat's definition, new identities get them and the next start drops them. Narrowing also narrows the web Chat and Feed apps (open point 2).
 3. **Built when needed:** permission requests in the sign-in (section 4).
 4. **odin-core:** one socket for several app tokens (section 5); user-made circles move to Contacts; pre-installed apps from Odin config (#2136).
 5. **chat-kmp:** the contact app-data migration; one push subscription; ManageContacts in the enum; Moments retired with no key.

@@ -1,5 +1,12 @@
 package id.homebase.core.ui.screens.feed.following
 
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.atomicfu.locks.synchronized
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.coroutines.flow.dropWhile
+import id.homebase.api.youauth.AppSession
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.query.CursoredResult
 import id.homebase.api.client.eventbus.BackendEvent
@@ -42,11 +49,19 @@ class FollowGraph(
     private val followProvider: FollowProvider,
     private val eventBus: EventBus,
     private val scope: CoroutineScope,
+    private val feed: AppSession,
 ) {
+    // The lists are read on Feed's sign-in: none yet is "set up Feed", not "follows nobody".
+    val needsSetUp: StateFlow<Boolean> = feed.needsSetUp
+    val feedSignIn: StateFlow<String?> = feed.signIn
+
     private val _state = MutableStateFlow(FollowGraphState())
     val state: StateFlow<FollowGraphState> = _state.asStateFlow()
 
     private var loadJob: Job? = null
+
+    // Called from the UI and from Feed's sign-in at once; a load that was replaced or reset never writes.
+    private val lock = SynchronizedObject()
 
     companion object {
         private const val TAG = "FollowGraph"
@@ -63,31 +78,64 @@ class FollowGraph(
                 if (event is BackendEvent.SessionEnded) reset()
             }
         }
+        val builtWith = feed.signIn.value
+        scope.launch {
+            feed.signIn.dropWhile { it == builtWith }.collect { signIn ->
+                if (signIn != null) synchronized(lock) { if (_state.value.errorMessage != null) start() }
+            }
+        }
     }
 
     /** Loads once; later calls are no-ops unless [force]. */
-    fun ensureLoaded(force: Boolean = false) {
-        val s = _state.value
-        if (!force && (s.isLoaded || s.isLoading)) return
+    fun ensureLoaded(force: Boolean = false) = synchronized(lock) {
+        if (!force && (_state.value.isLoaded || loadJob?.isActive == true)) return@synchronized
+        start()
+    }
+
+    // Under [lock].
+    private fun start() {
         loadJob?.cancel()
         loadJob = scope.launch { load() }
     }
 
+    private suspend fun writeIfCurrent(change: (FollowGraphState) -> FollowGraphState) {
+        val self = currentCoroutineContext()[Job]
+        synchronized(lock) { if (loadJob === self) _state.update(change) }
+    }
+
     // Fanned out together, so a failure of either surfaces one error rather than half the lists
     private suspend fun load() {
-        _state.update { it.copy(isLoading = true, errorMessage = null) }
-        try {
-            val (following, followers) = coroutineScope {
-                val f = async { fetchAll { followProvider.fetchFollowing(cursor = it, count = PAGE_SIZE) } }
-                val r = async { fetchAll { followProvider.fetchFollowers(cursor = it, count = PAGE_SIZE) } }
-                f.await() to r.await()
+        val self = currentCoroutineContext()[Job]
+        writeIfCurrent { it.copy(isLoading = true, errorMessage = null) }
+        var signInAtRead = feed.signIn.value
+        while (true) {
+            try {
+                val (following, followers) = coroutineScope {
+                    val f = async { fetchAll { followProvider.fetchFollowing(cursor = it, count = PAGE_SIZE) } }
+                    val r = async { fetchAll { followProvider.fetchFollowers(cursor = it, count = PAGE_SIZE) } }
+                    f.await() to r.await()
+                }
+                writeIfCurrent {
+                    it.copy(following = following, followers = followers, isLoaded = true, isLoading = false, errorMessage = null)
+                }
+                return
+            } catch (t: Throwable) {
+                // Rethrows only this load's own cancellation; an aborted call inside it is a failure.
+                if (t is CancellationException) currentCoroutineContext().ensureActive()
+                // Feed signed in while this read went without: read again. Checked with the failure's write, under
+                // the lock, so a sign-in just after is seen by the collector instead.
+                val signedInSince = synchronized(lock) {
+                    val now = feed.signIn.value
+                    (now != null && now != signInAtRead).also { again ->
+                        if (!again && loadJob === self) _state.update { it.copy(isLoading = false, errorMessage = t.message ?: "") }
+                    }
+                }
+                if (!signedInSince) {
+                    Logger.e(throwable = t, tag = TAG) { "load failed: ${t.message}" }
+                    return
+                }
+                signInAtRead = feed.signIn.value
             }
-            _state.update {
-                it.copy(following = following, followers = followers, isLoaded = true, isLoading = false)
-            }
-        } catch (t: Throwable) {
-            Logger.e(throwable = t, tag = TAG) { "load failed: ${t.message}" }
-            _state.update { it.copy(isLoading = false, errorMessage = t.message ?: "") }
         }
     }
 
@@ -140,8 +188,9 @@ class FollowGraph(
         it.copy(following = it.following.filterNot { id -> id.equals(odinId, ignoreCase = true) })
     }
 
-    private fun reset() {
+    private fun reset() = synchronized(lock) {
         loadJob?.cancel()
+        loadJob = null
         _state.value = FollowGraphState()
     }
 }

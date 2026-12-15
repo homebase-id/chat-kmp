@@ -112,7 +112,6 @@ class AppViewModel(
         val took = measureTime {
             notificationService.isAppInForeground = true
             authConnectionCoordinator.setForeground(true)
-            photoBackup.onAppForeground(runAfter = 10.seconds)
             refreshData()
             checkForUpdate()
             // Re-assert the real total rather than zeroing: the iOS extension has been counting
@@ -126,6 +125,15 @@ class AppViewModel(
     fun onPaused() {
         notificationService.isAppInForeground = false
         authConnectionCoordinator.setForeground(false)
+    }
+
+    /** Called when the app enters STARTED, focused or not: a dialog, Control Center or Face ID doesn't stop backup. */
+    fun onVisible() {
+        photoBackup.onAppForeground(runAfter = 10.seconds)
+    }
+
+    /** Called when the app leaves STARTED. */
+    fun onHidden() {
         photoBackup.onAppBackground()
     }
 

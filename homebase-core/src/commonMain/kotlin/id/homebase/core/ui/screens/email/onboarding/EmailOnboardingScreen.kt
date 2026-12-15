@@ -12,7 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MailOutline
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import id.homebase.core.ui.screens.email.EmailUiAction
+import id.homebase.core.ui.screens.privatedrive.AppSetUpButton
+import id.homebase.core.ui.screens.privatedrive.SignInAgainLauncher
 import id.homebase.resources.MR
 import id.homebase.resources.email_onboarding_body_1
 import id.homebase.resources.email_onboarding_body_2
@@ -39,6 +40,8 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun EmailOnboardingContent(
     onAction: (EmailUiAction) -> Unit,
+    setUpFailed: Boolean,
+    signIn: SignInAgainLauncher,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -76,12 +79,7 @@ fun EmailOnboardingContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(modifier = Modifier.height(40.dp))
-        FilledTonalButton(
-            onClick = { onAction(EmailUiAction.SetupClicked) },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(MR.string.email_onboarding_setup))
-        }
+        AppSetUpButton(MR.string.email_onboarding_setup, setUpFailed, signIn, onSetUp = { onAction(EmailUiAction.SetupClicked) })
         Spacer(modifier = Modifier.height(8.dp))
         TextButton(
             onClick = { onAction(EmailUiAction.DismissOnboardingClicked) },

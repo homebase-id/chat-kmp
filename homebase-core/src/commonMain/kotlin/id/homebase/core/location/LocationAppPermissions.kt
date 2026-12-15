@@ -7,21 +7,28 @@ import id.homebase.api.youauth.PermissionCheckResult
 import id.homebase.core.config.LOCATION_APP
 import id.homebase.core.config.getLocationAppPermissionExtensionConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.StateFlow
 
 /** What the Location app's own registration lacks for emergency access, checked on its own token. */
 class LocationAppPermissions(apps: AppClients, private val shares: LocationEmergencyShares) {
     private val location = apps.of(LOCATION_APP.slug)
 
-    /**
-     * Whether the Location app needs a sign-in on this device: one from before it signed in on its own, or one
-     * from before its drive was made private, which brought no key for it. False when it can't tell.
-     */
-    suspend fun needsSignIn(): Boolean = try {
-        !location.session.ready() || shares.waitsForDriveKey()
+    val signedIn: Boolean get() = location.session.signedIn
+
+    val needsSetUp: StateFlow<Boolean> get() = location.session.needsSetUp
+
+    /** Set up with no sign-in; sign in again when it's from before the drive went private, so brought no key. Null: nothing, or unknown. */
+    suspend fun needs(): LocationAppNeeds? = try {
+        when {
+            // Not ready but nothing read, as with a locked keychain, is neither.
+            !location.session.ready() -> LocationAppNeeds.SetUp.takeIf { location.session.needsSetUp.value }
+            shares.waitsForDriveKey() -> LocationAppNeeds.SignInAgain
+            else -> null
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        false
+        null
     }
 
     /** Whether the Location app has what emergency access needs: granted, missing (with the owner page), or unknown. */
@@ -39,6 +46,8 @@ class LocationAppPermissions(apps: AppClients, private val shares: LocationEmerg
         LocationAppGrant.Unknown
     }
 }
+
+enum class LocationAppNeeds { SetUp, SignInAgain }
 
 sealed interface LocationAppGrant {
     data object Granted : LocationAppGrant

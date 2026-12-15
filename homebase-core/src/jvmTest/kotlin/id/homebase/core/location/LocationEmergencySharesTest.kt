@@ -1,5 +1,7 @@
 package id.homebase.core.location
 
+import id.homebase.core.config.LOCATION_APP
+import id.homebase.api.youauth.AppSession
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.ApiCredentials
@@ -163,7 +165,8 @@ class LocationEmergencySharesTest {
     private val json = headersOf(HttpHeaders.ContentType, "application/json")
     private val chat = CredentialsManager()
     private val http = HttpClient(engine)
-    private val apps = AppClients(mapOf("location" to AppClient(locationAppSession, http, NoFiles, DriveFileProviderCached(http, chat, NoFiles))))
+    private val location = AppSession(LOCATION_APP)
+    private val apps = AppClients(mapOf("location" to AppClient(location, http, NoFiles, DriveFileProviderCached(http, chat, NoFiles))))
     private val shares = LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), store = keyStore, now = { now })
 
     private fun grant(): String {
@@ -179,11 +182,11 @@ class LocationEmergencySharesTest {
 
     private fun signIn(identity: OdinId = frodo) = runBlocking {
         chat.setActiveCredentials(ApiCredentials.create(identity, "chat-token", SecureByteArray(chatSecret)))
-        locationAppSession.show(AppSignIns(identity, mapOf("location" to AppSignIn("location-token", Base64.encode(locationSecret), Base64.encode(locationAppKey)))))
+        location.show(AppSignIns(identity, mapOf("location" to AppSignIn("location-token", Base64.encode(locationSecret), Base64.encode(locationAppKey)))))
     }
 
     @AfterTest
-    fun signOut() = runBlocking { locationAppSession.show(null) }
+    fun signOut() = runBlocking { location.show(null) }
 
     private suspend fun decrypted(call: Call): JsonElement =
         Json.parseToJsonElement(CryptoHelper.decryptContentAsString(call.body.decodeToString(), if (call.asLocation) locationSecret else chatSecret))

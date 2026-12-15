@@ -4,14 +4,11 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.storage.KeyValueStore
 import id.homebase.api.storage.SecureKeyValueStore
 import id.homebase.api.storage.SecureRead
-import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.AppSignIn
 import id.homebase.core.filesync.FilesyncProtocol
 
-/** This device's sign-in to Filesync ([session]): only the app that owns its drive may write circles, their keys and shares on it. */
+/** Drive's sign-in where an older version kept it, apart from the app's sign-ins: read over once, then removed. */
 object FilesyncSession {
-    val session = AppSession(FilesyncProtocol.App)
-
     // Where an older version kept the sign-in.
     private const val IDENTITY = "filesync_session_identity"
     private const val TOKEN = "filesync_session_token"

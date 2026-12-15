@@ -70,7 +70,7 @@ class DriveSyncTest {
         return DriveSync(
             identityId = credentialsManager.requireActiveCredentials().getIdentityId(),
             driveId = driveId,
-            driveQueryProvider = driveQueryProvider,
+            driveQueryProvider = { driveQueryProvider },
             databaseManager = db,
             eventBus = eventBus,
             scope = scope,

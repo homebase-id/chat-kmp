@@ -34,6 +34,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlin.uuid.Uuid
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.client.drives.ServerMetadata
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.drives.shares.ShareRow
@@ -46,6 +47,8 @@ class DriveQueryProvider(
     credentialsManager: CredentialsManager,
     private val driveKeys: DriveKeys = ZkKeyStore,
 ) : OdinApiProviderBase(httpClient, credentialsManager) {
+
+    private val peerSends by lazy { PeerDriveQueryProvider(httpClient, credentialsManager) }
 
     /** GET /apps/feed/drives?type=channel — the Feed app's channel drives the caller can read. */
     suspend fun getChannelDrives(): List<ClientDriveData> {
@@ -128,6 +131,26 @@ class DriveQueryProvider(
         throwForFailure(apiResponse)
 
         return mapQueryBatchResponse(apiResponse.body, creds.secret, externalFileKey, skipUnreadable)
+    }
+
+    /**
+     * [owner]'s copy of a file this app sent to their drive [driveId], read once none of its sends of [globalTransitId] wait
+     * in this identity's outbox: until then a copy missing or behind may still be on its way, so that's a
+     * [WaitingOnOwnPeerSend]. Null when it's deleted there or never landed.
+     */
+    suspend fun sentFileOverPeer(owner: OdinId, driveId: Uuid, globalTransitId: Uuid, fileSystemType: FileSystemType?): HomebaseFile? {
+        val ours = peerSends.sendStatus(owner, driveId, globalTransitId, sentVersionTag = null)
+        if (ours.pending) throw WaitingOnOwnPeerSend(globalTransitId, owner, ours.nextAttempt.takeUnless { ours.sending })
+        val copy = queryBatch(
+            driveId = driveId,
+            request = QueryBatchRequest(
+                queryParams = FileQueryParams(globalTransitId = listOf(globalTransitId), fileState = listOf(FileState.Active, FileState.Deleted)),
+                resultOptionsRequest = QueryBatchResultOptionsRequest(maxRecords = 1, includeMetadataHeader = true),
+            ),
+            ownerOdinId = owner,
+            fileSystemType = fileSystemType,
+        ).searchResults.firstOrNull()
+        return copy?.takeIf { it.fileState == FileState.Active }
     }
 
     /**
@@ -403,3 +426,7 @@ suspend fun DriveQueryProvider.forEachPage(
         cursor = page.cursorState?.takeIf { more && page.hasMoreRows && it != cursor }
     } while (cursor != null)
 }
+
+/** A send of [globalTransitId] to [owner] still waits in this identity's outbox, which tries it again at [nextAttempt] (ms). */
+class WaitingOnOwnPeerSend(globalTransitId: Uuid, owner: OdinId, val nextAttempt: Long?) :
+    IllegalStateException("a send of $globalTransitId to $owner is still waiting")

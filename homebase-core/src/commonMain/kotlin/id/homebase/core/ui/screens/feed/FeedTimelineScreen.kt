@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed
 
+import androidx.compose.runtime.key
 import id.homebase.core.ui.navigation.Route
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -61,7 +63,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.widget.ExtendPermissionDialog
+import id.homebase.core.config.FEED_MINI_APP
+import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
+import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.feed.services.ChannelDefinition
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
@@ -175,14 +181,24 @@ fun FeedTimelineScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.extendPermissionViewModel.recheckPermissions()
+                viewModel.feedPermissionViewModel.recheckPermissions()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    ExtendPermissionDialog(viewModel = viewModel.extendPermissionViewModel)
+    ExtendPermissionDialog(viewModel = viewModel.feedPermissionViewModel)
+    val signIn = rememberSignInAgainLauncher(viewModel.setUp)
+    val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
+    // Media that failed on Feed's missing sign-in loads again once it has one.
+    val feedSignedIn by viewModel.setUp.signedIn.collectAsStateWithLifecycle()
+    val setUpFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
+    val chatsDialog by viewModel.feedPermissionViewModel.uiState.collectAsStateWithLifecycle()
+    // One owner-console trip at a time: Feed's own asks once Chat's is answered.
+    if (!needsSetUp && chatsDialog !is ExtendPermissionUiState.ShowDialog) {
+        ExtendPermissionDialog(viewModel = viewModel.feedAppPermissionViewModel)
+    }
 
     // Above the media host, which drops its content while a photo is open: the collector and the dialog's state
     // must outlive that, and a rejection can land after the sheet is gone.
@@ -210,29 +226,35 @@ fun FeedTimelineScreen(
         Scaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             topBar = {
-                TopAppBar(
-                    title = { Text(stringResource(MR.string.feed_timeline_title)) },
-                    actions = {
-                        // Labelled: the Group icon alone reads as groups or contacts, not who you follow
-                        TextButton(onClick = onNavigateToFollowing) {
-                            Icon(
-                                imageVector = Icons.Outlined.Group,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(MR.string.feed_timeline_following_action))
-                        }
-                    },
-                    scrollBehavior = scrollBehavior,
-                )
+                Column {
+                    TopAppBar(
+                        title = { Text(stringResource(MR.string.feed_timeline_title)) },
+                        actions = {
+                            // Labelled: the Group icon alone reads as groups or contacts, not who you follow
+                            TextButton(onClick = onNavigateToFollowing) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Group,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(MR.string.feed_timeline_following_action))
+                            }
+                        },
+                        scrollBehavior = scrollBehavior,
+                    )
+                    if (needsSetUp) AppSetUpPrompt(listOf(FEED_MINI_APP), setUpFailed, signIn, onSetUp = viewModel.setUp::signInAgain)
+                }
             },
             floatingActionButton = {
-                ExtendedFloatingActionButton(
-                    onClick = onNavigateToComposer,
-                    icon = { Icon(imageVector = Icons.Rounded.Edit, contentDescription = null) },
-                    text = { Text(stringResource(MR.string.feed_timeline_compose_action)) },
-                )
+                // A post written before Set up would sit held on Feed's missing sign-in.
+                if (!needsSetUp) {
+                    ExtendedFloatingActionButton(
+                        onClick = onNavigateToComposer,
+                        icon = { Icon(imageVector = Icons.Rounded.Edit, contentDescription = null) },
+                        text = { Text(stringResource(MR.string.feed_timeline_compose_action)) },
+                    )
+                }
             },
             snackbarHost = { SnackbarHost(snackbarHostState) },
         ) { innerPadding ->
@@ -293,44 +315,46 @@ fun FeedTimelineScreen(
                         onAction = onNavigateToFollowing,
                     )
 
-                    FeedBody.Posts -> FeedTimelineList(
-                        uiState = uiState,
-                        wide = wide,
-                        listState = listState,
-                        onRefresh = viewModel::refresh,
-                        onLoadMore = viewModel::loadMore,
-                        onPostClick = { ArticleOpenTrace.tap(); viewModel.onPostClick(it) },
-                        onOpenComments = { id, atThread ->
-                            commentsPostId = id
-                            lastCommentsPostId = id
-                            commentsAtThread = atThread
-                        },
-                        onOpenMedia = { post, index, title ->
-                            feedMediaOverlay(post, index, title)?.let { overlay = it; overlayPost = post }
-                        },
-                        onShowReactors = viewModel::showReactors,
-                        onToggleReaction = viewModel::onToggleReaction,
-                        onRepost = onRepost,
-                        shareLink = shareLink,
-                        onAuthorClick = onAuthorClick,
-                        onOpenQuoted = onOpenQuoted,
-                        onDeletePost = viewModel::deletePost,
-                        onReportPost = { post ->
-                            preparedUrl = uriHandler.prepareOpenUrl()
-                            viewModel.reportPost(post)
-                        },
-                        onBlockAuthor = { author ->
-                            uiState.selfOdinId?.let { uriHandler.openUrl(it.buildBlockUrl(author)) }
-                        },
-                        selfOdinId = uiState.selfOdinId,
-                        channels = channels,
-                        channelNameFor = viewModel::channelNameFor,
-                        isPublicChannel = viewModel::isPublicChannel,
-                        sharedTransitionScope = sharedScope,
-                        animatedVisibilityScope = visibilityScope,
-                        displayNames = displayNames,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    FeedBody.Posts -> key(feedSignedIn) {
+                        FeedTimelineList(
+                            uiState = uiState,
+                            wide = wide,
+                            listState = listState,
+                            onRefresh = viewModel::refresh,
+                            onLoadMore = viewModel::loadMore,
+                            onPostClick = { ArticleOpenTrace.tap(); viewModel.onPostClick(it) },
+                            onOpenComments = { id, atThread ->
+                                commentsPostId = id
+                                lastCommentsPostId = id
+                                commentsAtThread = atThread
+                            },
+                            onOpenMedia = { post, index, title ->
+                                feedMediaOverlay(post, index, title)?.let { overlay = it; overlayPost = post }
+                            },
+                            onShowReactors = viewModel::showReactors,
+                            onToggleReaction = viewModel::onToggleReaction,
+                            onRepost = onRepost,
+                            shareLink = shareLink,
+                            onAuthorClick = onAuthorClick,
+                            onOpenQuoted = onOpenQuoted,
+                            onDeletePost = viewModel::deletePost,
+                            onReportPost = { post ->
+                                preparedUrl = uriHandler.prepareOpenUrl()
+                                viewModel.reportPost(post)
+                            },
+                            onBlockAuthor = { author ->
+                                uiState.selfOdinId?.let { uriHandler.openUrl(it.buildBlockUrl(author)) }
+                            },
+                            selfOdinId = uiState.selfOdinId,
+                            channels = channels,
+                            channelNameFor = viewModel::channelNameFor,
+                            isPublicChannel = viewModel::isPublicChannel,
+                            sharedTransitionScope = sharedScope,
+                            animatedVisibilityScope = visibilityScope,
+                            displayNames = displayNames,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
             }

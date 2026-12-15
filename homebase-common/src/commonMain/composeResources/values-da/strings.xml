@@ -383,9 +383,6 @@
     <string name="permissions_missing_title">Manglende tilladelser</string>
     <string name="permissions_missing_body">%1$s-appen mangler tilladelser. Uden de nødvendige tilladelser vil funktionaliteten af %1$s være begrænset.</string>
     <string name="permissions_extend">Udvid tilladelser</string>
-    <string name="permissions_install_title">Installer %1$s</string>
-    <string name="permissions_install_body">%1$s er ikke installeret endnu. Installer den først, så kan %2$s bede om adgang til den.</string>
-    <string name="permissions_install">Installer</string>
 
     <!-- Moments add-on -->
     <string name="moments_label">Moments</string>
@@ -2032,6 +2029,7 @@
     <string name="webdrop_revoke_cancel">Annullér</string>
     <string name="webdrop_files_and_age">%1$s &#183; %2$s</string>
     <string name="webdrop_error_create">Kunne ikke oprette drop-linket</string>
+    <string name="webdrop_error_needs_set_up">WebDrop er ikke sat op på denne enhed endnu. Sæt det op, og opret så droppet.</string>
     <string name="webdrop_error_source_unreadable">Kunne ikke læse %1$s — vælg den venligst igen</string>
     <string name="webdrop_error_too_many">Et drop kan højst indeholde %1$d filer</string>
     <string name="camera_close">Luk kamera</string>
@@ -2533,6 +2531,15 @@
     <string name="photobase_sign_in_again_body">Dit Photos-drev er privat, og denne enhed skal logge ind én gang til for at få nøglen. Intet på denne enhed bliver slettet.</string>
     <string name="drive_sync_sign_in_again_title">Log ind igen for at fortsætte synkroniseringen</string>
     <string name="drive_sync_sign_in_again_body">Denne enhed kan ikke synkronisere med din identitet, før du logger ind igen. Intet på denne enhed bliver slettet.</string>
+    <string name="drive_sync_app_off_title">%1$s er slået fra på denne enhed</string>
+    <string name="drive_sync_app_off_body">Sæt det op for at bruge det på denne enhed. Intet på denne enhed slettes.</string>
+    <string name="drive_sync_apps_off_body">Sæt dem op for at bruge dem på denne enhed. Intet på denne enhed slettes.</string>
+    <string name="app_set_up_button">Sæt op</string>
+    <string name="drive_sync_apps_off_title">%1$d apps er slået fra på denne enhed</string>
+    <string name="drive_sync_app_key_title">Log ind igen for at åbne %1$s</string>
+    <string name="drive_sync_apps_key_title">Log ind igen for at åbne %1$d apps</string>
+    <string name="drive_sync_app_key_body">Dets drev er nu privat, og denne enhed skal logge ind én gang til for at få nøglen. Intet på denne enhed slettes.</string>
+    <string name="drive_sync_apps_key_body">Deres drev er nu private, og denne enhed skal logge ind én gang til for at få nøglerne. Intet på denne enhed slettes.</string>
     <string name="drive_sync_free_up_space_title">Kunne ikke gemme på denne enhed</string>
     <string name="drive_sync_free_up_space_body">Denne enhed kunne ikke gemme det nye fra din identitet. Hvis der mangler plads, så frigør lidt, og prøv igen.</string>
     <string name="webdrop_settings_open">Åbn WebDrop</string>
@@ -2727,6 +2734,8 @@
     <string name="contactbook_filter_following">Følger</string>
     <string name="contactbook_filter_followers">Følgere</string>
     <string name="contactbook_follow_filter_empty">Ingen kontakter her endnu.</string>
+    <string name="contactbook_follow_needs_feed">Sæt Feed op for at se, hvem du følger, og hvem der følger dig.</string>
+    <string name="contactbook_follow_load_failed">Kunne ikke hente, hvem du følger, og hvem der følger dig.</string>
     <string name="contactbook_follow_badge_mutual">I følger hinanden</string>
     <string name="contactbook_follow_badge_follows_you">Følger dig</string>
     <string name="contactbook_follow_badge_following">Følger</string>
@@ -2799,6 +2808,8 @@
     <string name="feed_timeline_error_retry">Prøv igen</string>
     <string name="feed_timeline_refresh_failed">Kunne ikke opdatere dit feed. Træk ned for at prøve igen.</string>
     <string name="feed_reaction_failed">Din reaktion kunne ikke tilføjes. Prøv igen.</string>
+    <string name="feed_web_needs_set_up">Sæt Feed op først for at åbne det her.</string>
+    <string name="feed_needs_set_up_to_comment">Sæt Feed op først for at kommentere eller reagere.</string>
     <string name="feed_timeline_error_body">Tjek din forbindelse, og prøv igen.</string>
     <string name="feed_compose_edit_title">Redigér opslag</string>
     <string name="feed_compose_caption_placeholder_repost">Tilføj en kommentar?</string>
@@ -2850,6 +2861,7 @@
     <string name="feed_open_link_failed">Kunne ikke åbne linket.</string>
     <string name="feed_comment_action_failed">Noget gik galt. Prøv igen.</string>
     <string name="feed_following_title">Følger</string>
+    <string name="feed_following_needs_set_up">Sæt Feed op først for at følge eller stoppe med at følge.</string>
     <string name="feed_following_back">Tilbage</string>
     <string name="feed_following_tab_following">Følger</string>
     <string name="feed_following_tab_followers">Følgere</string>
@@ -3547,6 +3559,7 @@
     <string name="photobase_backup_guidance">For den mest pålidelige backup: swipe ikke appen væk, lad baggrundsopdatering være slået til, og sæt telefonen til opladning og hold appen åben under den første backup.</string>
     <string name="photobase_library_none">Homebase kan ikke se dine billeder.</string>
     <string name="photobase_library_limited">Tager kun backup af de billeder, du har valgt.</string>
+    <string name="photobase_library_limited_settings">Homebase kan kun se de billeder, du har valgt. For at tage backup af dem alle skal du åbne Indstillinger, derefter Billeder, og give fuld adgang.</string>
     <string name="photobase_library_allow">Tillad adgang</string>
     <string name="photobase_library_allow_all">Tillad alle billeder</string>
     <string name="photobase_location_withheld">Backups indeholder ikke, hvor dine billeder blev taget.</string>
@@ -3587,6 +3600,7 @@
     <string name="photobase_status_size_backed_up">Størrelse med backup</string>
     <string name="photobase_status_size_left">Tilbage at tage backup af</string>
     <string name="photobase_status_in_progress">I gang</string>
+    <string name="photobase_status_not_counted_yet">Ingen billeder talt op endnu.</string>
     <string name="photobase_status_preparing_photo">Forbereder et billede</string>
     <string name="photobase_status_preparing_video">Forbereder en video</string>
     <string name="photobase_status_uploading_photo">Uploader et billede</string>

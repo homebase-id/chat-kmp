@@ -101,6 +101,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -116,6 +118,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import co.touchlab.kermit.Logger
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.DatabaseUpgradeState
+import id.homebase.api.youauth.AppClients
+import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
 import id.homebase.auth.login.LoginScreen
@@ -321,7 +325,6 @@ import id.homebase.resources.location_locate_not_shared_yet
 import id.homebase.resources.location_locate_partly_shared
 import id.homebase.resources.location_contacts_need_update
 import id.homebase.resources.location_names_join
-import id.homebase.resources.sign_in_again_failed
 import id.homebase.resources.location_locate_fetch_failed
 import id.homebase.resources.vault_label
 import id.homebase.resources.filesync_label
@@ -334,7 +337,7 @@ import id.homebase.core.share.ShareRouter
 import id.homebase.core.share.ShareContentProcessor
 import id.homebase.core.share.isAppShare
 import org.koin.compose.koinInject
-import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainBanner
+import id.homebase.core.ui.screens.privatedrive.PhotosSetUpBanner
 import id.homebase.core.ui.ViewerPresence
 import id.homebase.core.ui.theme.NavigationIndicatorShape
 import id.homebase.core.feed.services.toEmbeddedPostJson
@@ -357,7 +360,6 @@ import id.homebase.core.widget.InAppNotificationBanner
 import id.homebase.core.widget.UpdateAvailableBanner
 import id.homebase.imageeditor.ui.CropScreen
 import id.homebase.imageeditor.ui.DrawScreen
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -469,7 +471,10 @@ fun AppNavHost(
     val serverSupportsMail by emailPreferences.serverSupportsMail.collectAsStateWithLifecycle()
     val emailViewModel = identityViewModels.identityViewModel<EmailViewModel>()
     val emailUiState = emailViewModel?.uiState?.collectAsStateWithLifecycle()?.value
-    val emailMailboxMode = emailUiState?.serverStatus?.takeIf { it.mailboxProvisioned }?.mode
+    // Its mode is set on Email's own sign-in.
+    val emailSignedIn = emailViewModel?.setUp?.signedIn?.collectAsStateWithLifecycle()?.value == true
+    val emailNeedsSetUp = emailViewModel?.setUp?.needsSetUp?.collectAsStateWithLifecycle()?.value == true
+    val emailMailboxMode = emailUiState?.serverStatus?.takeIf { it.mailboxProvisioned && emailSignedIn }?.mode
     val profileCardEnabled by koinInject<DeveloperPreferences>().profileCardEnabled.collectAsStateWithLifecycle()
     val emailUnreadCount = emailUiState?.mailboxStatus
         ?.takeIf { it.available }
@@ -690,16 +695,14 @@ fun AppNavHost(
     // Get the lifecycle owner of the current composable
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Lifecycle: foreground tracking, refresh, badge clear
-    LaunchedEffect(lifecycleOwner) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            try {
-                viewModel.onResumed()
-                awaitCancellation()
-            } finally {
-                viewModel.onPaused()
-            }
-        }
+    // Lifecycle: foreground tracking, refresh, badge clear on focus; Photos backup on visibility
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onResumed()
+        onPauseOrDispose { viewModel.onPaused() }
+    }
+    LifecycleStartEffect(viewModel) {
+        viewModel.onVisible()
+        onStopOrDispose { viewModel.onHidden() }
     }
 
     // Keeps the Vault biometric session alive across every Vault sub-screen — owned by
@@ -755,7 +758,6 @@ fun AppNavHost(
                 is VaultUiEvent.NavigateToCropper,
                 is VaultUiEvent.NavigateToDrawer,
                 is VaultUiEvent.OpenWebDrop,
-                is VaultUiEvent.OpenSignIn,
                 is VaultUiEvent.OpenOwnerConsole,
                 is VaultUiEvent.Error -> { /* handled by VaultScreen */ }
             }
@@ -803,7 +805,7 @@ fun AppNavHost(
     }
     val photoBackupLinks = PhotoBackupLinks(
         onOpenStatus = { navController.navigate(Route.PhotoBackupStatus) },
-        onOpenKeepOpen = { navController.navigate(Route.PhotoBackupKeepOpen) },
+        onOpenKeepOpen = { navController.navigate(Route.PhotoBackupKeepOpen) { launchSingleTop = true } },
     ).takeIf { photoBackupSupported }
     val appsPageLinks = AppsPageLinks(
         onOpenApp = { page -> if (page == AppsPage.Calls) openCalls() else navController.openApp(page.appRoute, tabRoutes) },
@@ -1037,7 +1039,6 @@ fun AppNavHost(
     // Translate Location onboarding one-shot events into nav-stack changes.
     val locateFetchFailedMsg = stringResource(MR.string.location_locate_fetch_failed)
     val emergencyContactActionFailedMsg = stringResource(MR.string.location_emergency_action_failed)
-    val signInAgainFailedMsg = stringResource(MR.string.sign_in_again_failed)
     LaunchedEffect(locationViewModel) {
         locationViewModel?.events?.collect { event ->
             when (event) {
@@ -1076,11 +1077,6 @@ fun AppNavHost(
 
                 is LocationUiEvent.LocateNotSharedYet -> snackbarHostState.showSnackbar(
                     message = getString(MR.string.location_locate_not_shared_yet, event.name),
-                    duration = SnackbarDuration.Long,
-                )
-
-                LocationUiEvent.SignInAgainFailed -> snackbarHostState.showSnackbar(
-                    message = signInAgainFailedMsg,
                     duration = SnackbarDuration.Long,
                 )
 
@@ -2543,7 +2539,7 @@ fun AppNavHost(
                             }
 
                             scoped<Route.FilesyncTrash> {
-                                if (isAuthenticated) {
+                                if (isAuthenticated) DriveSignedIn(onNeedsSetUp = { navController.popBackStack() }) {
                                     ProvidePeopleNames {
                                         FilesyncTrashScreen(viewModel = koinViewModel(), places = filesyncPlaces, onBack = { navController.popBackStack() })
                                     }
@@ -2551,7 +2547,7 @@ fun AppNavHost(
                             }
 
                             scoped<Route.FilesyncRecent> {
-                                if (isAuthenticated) {
+                                if (isAuthenticated) DriveSignedIn(onNeedsSetUp = { navController.popBackStack() }) {
                                     ProvidePeopleNames {
                                         FilesyncRecentScreen(
                                             viewModel = koinViewModel(),
@@ -2577,7 +2573,10 @@ fun AppNavHost(
                             }
 
                             composable<Route.EmailThunderbirdSetup> {
-                                if (isAuthenticated) {
+                                // Its calls go out on Email's own sign-in: with none, back to Email's screen and its Set up; one
+                                // still being read shows nothing yet.
+                                if (isAuthenticated && emailNeedsSetUp) LaunchedEffect(Unit) { navController.popBackStack() }
+                                if (isAuthenticated && emailSignedIn) {
                                     EmailBiometricGate {
                                         EmailThunderbirdSetupScreen(
                                             viewModel = koinViewModel(),
@@ -2588,7 +2587,10 @@ fun AppNavHost(
                             }
 
                             composable<Route.EmailSecrets> {
-                                if (isAuthenticated) {
+                                // Its calls go out on Email's own sign-in: with none, back to Email's screen and its Set up; one
+                                // still being read shows nothing yet.
+                                if (isAuthenticated && emailNeedsSetUp) LaunchedEffect(Unit) { navController.popBackStack() }
+                                if (isAuthenticated && emailSignedIn) {
                                     EmailBiometricGate {
                                         EmailSecretsScreen(
                                             viewModel = koinViewModel(),
@@ -2599,7 +2601,9 @@ fun AppNavHost(
                             }
 
                             composable<Route.EmailModeSwitch> {
-                                if (emailViewModel != null) {
+                                // As the secrets screen: the mode is set on Email's own sign-in.
+                                if (emailNeedsSetUp) LaunchedEffect(Unit) { navController.popBackStack() }
+                                if (emailViewModel != null && emailSignedIn) {
                                     EmailModeSwitchScreen(
                                         viewModel = koinViewModel(),
                                         status = emailUiState?.serverStatus,
@@ -2620,7 +2624,12 @@ fun AppNavHost(
 
                             composable<Route.PhotoBackupStatus> {
                                 if (isAuthenticated) {
-                                    BackupStatusScreen(viewModel = koinViewModel(), onBack = { navController.popBackStack() }, banner = { PhotosSignInAgainBanner() })
+                                    BackupStatusScreen(
+                                        viewModel = koinViewModel(),
+                                        onBack = { navController.popBackStack() },
+                                        onOpenKeepOpen = { navController.navigate(Route.PhotoBackupKeepOpen) { launchSingleTop = true } },
+                                        banner = { PhotosSetUpBanner() },
+                                    )
                                 }
                             }
 
@@ -2924,6 +2933,19 @@ private fun entryShowsViewOnceViewer(entry: NavBackStackEntry): Boolean {
     val messages = chat.messagesUiState.collectAsStateWithLifecycle()
     val shows by remember(chat) { derivedStateOf { showsViewOnceViewer(messages.value) } }
     return shows
+}
+
+// Its calls go out on Drive's own sign-in: with none, back to Drive's screen and its Set up; one still being read shows nothing yet.
+@Composable
+private fun DriveSignedIn(onNeedsSetUp: () -> Unit, content: @Composable () -> Unit) {
+    val session = koinInject<AppClients>().of(FilesyncProtocol.App.slug).session
+    val signIn by session.signIn.collectAsStateWithLifecycle()
+    // Once only: a stored one that still won't read (keychain locked) is Drive's screen's to set up too, as AppSetUp does.
+    LaunchedEffect(session) {
+        if (session.ready()) session.needsSetUp.first { it }
+        onNeedsSetUp()
+    }
+    if (signIn != null) content()
 }
 
 @Composable

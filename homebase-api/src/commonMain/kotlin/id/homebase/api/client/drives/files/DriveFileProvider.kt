@@ -10,6 +10,8 @@ import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileSystemType
+import id.homebase.api.client.drives.GlobalTransitIdFileIdentifier
+import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.xfstQuery
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.ServerFile
@@ -81,6 +83,11 @@ public class DriveFileProvider(
     companion object {
         private const val TAG = "DriveFileProvider"
     }
+
+    private val peerQuery = DriveQueryProvider(httpClient, credentialsManager, driveKeys)
+
+    // The cache is shared; what it fetches goes out on this provider's sign-in, an app's own when it's the app's.
+    private val network = DriveFileHttpProvider(httpClient, credentialsManager)
 
     // ==================== GET METHODS ====================
 
@@ -172,7 +179,7 @@ public class DriveFileProvider(
     ) {
         // A hit would read the whole entry into memory only to drop it.
         if (driveCache.isEphemeral(fileId) || driveCache.hasCachedPayload(driveId, fileId, key)) return
-        driveCache.getPayloadBytesRaw(driveId, fileId, key, onDownloadProgress = onDownloadProgress)
+        driveCache.getPayloadBytesRaw(driveId, fileId, key, onDownloadProgress = onDownloadProgress, via = network)
     }
 
     /** Downloads a single byterange of a payload into the encrypted disk cache without decrypting.
@@ -196,6 +203,7 @@ public class DriveFileProvider(
                 chunkLength = chunkLength,
             ),
             onDownloadProgress = onDownloadProgress,
+            via = network,
         )
     }
 
@@ -211,7 +219,7 @@ public class DriveFileProvider(
         onDownloadProgress: ((Float) -> Unit)? = null,
         lastModified: Long? = null,
     ): BytesResponse? {
-        return driveCache.getPayloadBytesDecrypted(driveId, fileId, key, keyHeader, onDownloadProgress, lastModified)
+        return driveCache.getPayloadBytesDecrypted(driveId, fileId, key, keyHeader, onDownloadProgress, lastModified, via = network)
     }
 
     /**
@@ -228,7 +236,7 @@ public class DriveFileProvider(
         key: String,
     ): ByteArray? {
         val raw = try {
-            driveCache.getPayloadBytesRawFromNetwork(driveId, fileId, key)
+            driveCache.getPayloadBytesRawFromNetwork(driveId, fileId, key, via = network)
         } catch (e: NotFoundException) {
             return null
         }
@@ -249,7 +257,7 @@ public class DriveFileProvider(
         fileId: Uuid,
         key: String,
     ): ByteArray? {
-        val response = driveCache.getPayloadBytesRaw(driveId, fileId, key)
+        val response = driveCache.getPayloadBytesRaw(driveId, fileId, key, via = network)
         if (response.status == 404) return null
         return response.bytes
     }
@@ -269,7 +277,7 @@ public class DriveFileProvider(
         height: Int,
         lastModified: Long?,
     ): ByteArray? {
-        val response = driveCache.getThumbBytesRaw(driveId, fileId, payloadKey, width, height, lastModified)
+        val response = driveCache.getThumbBytesRaw(driveId, fileId, payloadKey, width, height, lastModified, via = network)
         if (response.status == 404) return null
         return response.bytes
     }
@@ -339,6 +347,7 @@ public class DriveFileProvider(
                 fileId = fileId,
                 key = key,
                 options = PayloadOperationOptions(chunkStart = chunkStart, chunkLength = chunkLength),
+                via = network,
             )
         } catch (_: NotFoundException) {
             return null
@@ -357,7 +366,7 @@ public class DriveFileProvider(
         cache: Boolean = false,
         lastModified: Long? = null,
     ): Boolean = driveCache.streamPayloadDecryptedToPath(
-        driveId, fileId, key, keyHeader, outputPath, fileOps, onProgress, cache, lastModified)
+        driveId, fileId, key, keyHeader, outputPath, fileOps, onProgress, cache, lastModified, via = network)
 
     internal suspend fun streamPayloadStoredToPath(
         driveId: Uuid,
@@ -367,7 +376,7 @@ public class DriveFileProvider(
         fileOps: FileOperationsProvider,
         lastModified: Long?,
         onProgress: ((Float) -> Unit)? = null,
-    ): Boolean = driveCache.streamPayloadStored(driveId, fileId, key, onProgress, lastModified = lastModified) { body ->
+    ): Boolean = driveCache.streamPayloadStored(driveId, fileId, key, onProgress, lastModified = lastModified, via = network) { body ->
         // A forward sends these bytes on under the file's key; a payload stored plain has none to send it under.
         check(body.encrypted) { "payload $key is stored plain" }
         fileOps.writeDownload(outputPath, body.bytes)
@@ -384,7 +393,7 @@ public class DriveFileProvider(
         lastModified: Long? = null,
         segments: HlsSegments? = null,
         consume: suspend (Flow<ByteArray>) -> Unit,
-    ): Boolean = driveCache.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, cache, lastModified, segments, consume)
+    ): Boolean = driveCache.streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, cache, lastModified, segments, network, consume)
 
     internal suspend fun getThumbBytesDecrypted(
         driveId: Uuid,
@@ -396,7 +405,7 @@ public class DriveFileProvider(
         lastModified: Long? = null
     ): BytesResponse? {
         return driveCache.getThumbBytesDecrypted(
-            driveId, fileId, payloadKey, keyHeader, width, height, lastModified
+            driveId, fileId, payloadKey, keyHeader, width, height, lastModified, via = network,
         )
     }
 
@@ -548,6 +557,29 @@ public class DriveFileProvider(
 
     }
 
+    /**
+     * Names the owner's version, read once none of our sends of the file can still land on it: a sender's delete naming
+     * none is refused once anyone else changed the file. A copy deleted there, or that never landed, is done. The answer
+     * says only that it was queued.
+     */
+    suspend fun deleteFileOverPeer(request: DeleteFileOverPeerRequest) {
+        val drive = request.file.targetDrive.alias
+        val copy = peerQuery.sentFileOverPeer(request.owner, drive, request.file.globalTransitId, request.fileSystemType) ?: return
+        val creds = requireCreds()
+        val body = PeerDeleteFileRequest(
+            request.fileSystemType ?: FileSystemType.Standard, request.file, listOf(request.owner), copy.fileMetadata.versionTag,
+        )
+        // This route takes and answers plain JSON, not the shared-secret envelope.
+        val response = plainPostJson(
+            url = apiUrl(creds.domain, "/peer/${request.owner}/drives/$drive/files/senddeleterequest"),
+            token = creds.accessToken,
+            jsonBody = OdinSystemSerializer.serialize(body),
+        )
+        throwForFailure(response)
+        val status = deserialize<Map<String, DeleteLinkedFileStatus>>(response.body)
+        check(status.values.all { it == DeleteLinkedFileStatus.Enqueued }) { "delete over peer not queued: $status" }
+    }
+
     /** Deletes files from the drive by group IDs. */
     suspend fun deleteFilesByGroupId(
         driveId: Uuid,
@@ -660,8 +692,8 @@ enum class DeleteLinkedFileStatus(val value: String) {
     @SerialName("enqueued")
     Enqueued("enqueued"),
 
-    @SerialName("enqueuedFailed")
-    EnqueuedFailed("enqueuedFailed"),
+    @SerialName("enqueueFailed")
+    EnqueueFailed("enqueueFailed"),
 }
 
 @Serializable
@@ -728,3 +760,22 @@ data class DeleteByGroupIdRequest(
 
 @Serializable
 data class DeleteByGroupIdBatchRequest(val requests: List<DeleteByGroupIdRequest>)
+
+@Serializable
+private data class PeerDeleteFileRequest(
+    val fileSystemType: FileSystemType,
+    val globalTransitIdFileIdentifier: GlobalTransitIdFileIdentifier,
+    val recipients: List<OdinId>,
+    val expectedVersionTag: Uuid?,
+)
+
+@Serializable
+data class DeleteFileOverPeerRequest(
+    val driveId: Uuid,
+    val uniqueId: Uuid,
+    val owner: OdinId,
+    val file: GlobalTransitIdFileIdentifier,
+    val fileSystemType: FileSystemType? = null,
+    /** As [id.homebase.api.client.drives.upload.UploadFileRequest.app]. */
+    val app: String? = null,
+)

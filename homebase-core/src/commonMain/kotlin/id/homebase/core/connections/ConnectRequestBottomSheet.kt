@@ -17,8 +17,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -35,11 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import id.homebase.api.util.cleanDomain
 import id.homebase.api.client.identity.PublicIdentity
 import id.homebase.api.client.identity.displayNameOrDomain
 import id.homebase.core.contacts.RefusedCircles
@@ -210,18 +205,6 @@ private fun ComposeRequestSheetContent(
         )
 
         val isError = resolution is RecipientResolution.NotFound
-        // Local TextFieldValue stores space-encoded text; the visual transformation renders those
-        // spaces as dots. The VM's canonical `recipient` is the dotted form. The sheet is
-        // composed fresh on each open, so `remember` re-seeds from the VM's current value —
-        // no ongoing sync needed.
-        var fieldValue by remember {
-            mutableStateOf(
-                TextFieldValue(
-                    text = recipient.replace('.', ' '),
-                    selection = TextRange(recipient.length),
-                )
-            )
-        }
         val recipientFocusRequester = remember { FocusRequester() }
         // Auto-focus the recipient field on sheet open so the user can start typing
         // immediately (and the soft keyboard pops on mobile). Only when no recipient
@@ -233,13 +216,8 @@ private fun ComposeRequestSheetContent(
             }
         }
         HomebaseIdField(
-            value = fieldValue,
-            onValueChange = { incoming ->
-                val normalizedSpaces = incoming.text.cleanDomain().replace('.', ' ')
-                fieldValue = incoming.copy(text = normalizedSpaces)
-                val dotted = normalizedSpaces.cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false)
-                if (dotted != recipient) onRecipientChange(dotted)
-            },
+            homebaseId = recipient,
+            onHomebaseIdChange = onRecipientChange,
             label = { Text(stringResource(MR.string.connections_recipient_label)) },
             placeholder = { Text(stringResource(MR.string.connections_recipient_placeholder)) },
             isError = isError,

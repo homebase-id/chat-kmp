@@ -2,6 +2,10 @@
 
 package id.homebase.core.ui.screens.vault
 
+import kotlinx.coroutines.flow.Flow
+import id.homebase.core.ui.screens.privatedrive.AppSetUp
+import id.homebase.core.config.VAULT_MINI_APP
+import id.homebase.api.youauth.AppSession
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.privatedrive.PrivateDriveState
 import id.homebase.core.privatedrive.VaultPrivateDrive
@@ -99,7 +103,10 @@ class VaultViewModel(
     private val vaultShareFlowState: VaultShareFlowState,
     private val shareContentProcessor: ShareContentProcessor,
     private val privateDriveOptIn: PrivateDriveOptIn,
+    private val vaultSession: AppSession,
 ) : ViewModel() {
+
+    val setUp = AppSetUp(VAULT_MINI_APP, vaultSession, privateDriveOptIn, viewModelScope)
 
     val pendingShare: StateFlow<VaultShareDraft?> = vaultShareFlowState.pending
 
@@ -259,10 +266,17 @@ class VaultViewModel(
             vaultPermissionViewModel.permissionsGranted
                 .filter { it }
                 .collect {
-                    if (_isActivated.value != true) {
+                    if (setUp.requested && _isActivated.value != true) {
                         handleActivation()
                     }
                 }
+        }
+        // Cancelling the permission dialog takes the request back; confirming it also dismisses it, and keeps it.
+        viewModelScope.launch { vaultPermissionViewModel.cancelled.collect { setUp.withdraw() } }
+        // Onboarding and the Set up prompt show a failure themselves; anywhere else a snackbar does.
+        viewModelScope.launch {
+            setUp.failures.filter { _isActivated.value == true && !setUp.needsSetUp.value }
+                .collect { _events.tryEmit(VaultUiEvent.Error(VaultError.SignInAgainFailed)) }
         }
 
         observeDriveSyncStatus()
@@ -284,6 +298,7 @@ class VaultViewModel(
     }
 
     private suspend fun handleActivation() {
+        setUp.withdraw()
         _checkingPermissions.update { false }
         val alreadyRegistered = isVaultRegistered()
         if (!alreadyRegistered) {
@@ -346,24 +361,20 @@ class VaultViewModel(
         }
 
         when (action) {
-            VaultUiAction.SignInAgain -> viewModelScope.launch {
-                privateDriveOptIn.signInAgain(
-                    open = { _events.tryEmit(VaultUiEvent.OpenSignIn(it)) },
-                    failed = { _events.tryEmit(VaultUiEvent.Error(VaultError.SignInAgainFailed)) },
-                )
-            }
+            VaultUiAction.SignInAgain -> setUp.signInAgain()
             VaultUiAction.MakePrivate -> makePrivate()
 
-            VaultUiAction.SetupClicked -> {
+            VaultUiAction.SetupClicked -> setUp.press {
                 _checkingPermissions.update { true }
                 if (vaultPermissionViewModel.permissionsGranted.value) {
-                    viewModelScope.launch { handleActivation() }
+                    handleActivation()
                 } else {
                     vaultPermissionViewModel.recheckPermissions()
                 }
             }
 
             VaultUiAction.DismissOnboardingClicked -> {
+                setUp.withdraw()
                 viewModelScope.launch {
                     vaultPreferences.setIconVisible(false)
                     _events.tryEmit(VaultUiEvent.CloseOnboarding)
