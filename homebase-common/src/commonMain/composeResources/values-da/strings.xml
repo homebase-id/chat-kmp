@@ -2437,9 +2437,9 @@
     <string name="openedfile_show">Vis</string>
     <string name="openedfile_open_failed">Filen kunne ikke åbnes.</string>
     <string name="openedfile_save_failed">Filen kunne ikke gemmes. Tjek din forbindelse, og prøv igen.</string>
+    <string name="profile_card_colour_set">Farvesættet %1$s</string>
     <string name="profile_card_style_custom">Tilpasset</string>
     <string name="profile_card_colours_custom_title">Dine farver</string>
-    <string name="profile_card_colours_custom_edit">Vælg dine egne farver</string>
     <string name="profile_card_colours_target_ground">Baggrund</string>
     <string name="profile_card_colours_target_ink">Tekst</string>
     <string name="profile_card_colours_target_surface">Knapper</string>
@@ -2450,8 +2450,11 @@
     <string name="profile_card_colours_shade">Mætning og lysstyrke</string>
     <string name="profile_card_colours_shade_state">Mætning %1$d procent, lysstyrke %2$d procent</string>
     <string name="profile_card_colours_hue">Farvetone</string>
-    <string name="profile_card_colours_low_ink">Teksten er svær at læse på denne baggrund (%1$s:1, skal være %2$s:1).</string>
-    <string name="profile_card_colours_low_button">Knapteksten er svær at læse på knapperne (%1$s:1, skal være %2$s:1).</string>
+    <string name="profile_card_colours_contrast_status">%1$s:1 · %2$s</string>
+    <string name="profile_card_colours_readable">Læsbar</string>
+    <string name="profile_card_colours_too_faint">For svag</string>
+    <string name="profile_card_colours_fix_short">Ret</string>
+    <string name="profile_card_colours_contrast_description">%1$s, %2$s:1, %3$s. Skal være %4$s:1.</string>
     <string name="profile_card_colours_fix">Brug nærmeste læsbare nuance</string>
     <string name="profile_card_colours_poster_dark">Poster holder baggrunden mørk, så en lysere farve gøres mørkere.</string>
     <string name="decimal_separator">,</string>

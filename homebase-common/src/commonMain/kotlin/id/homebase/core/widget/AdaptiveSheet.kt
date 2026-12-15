@@ -19,6 +19,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
@@ -224,7 +225,10 @@ fun AdaptiveSheet(
             }
         }
         val screenIme = WindowInsets.ime
-        ModalBottomSheet(
+        val motion = MaterialTheme.motionScheme
+        // Material hides a sheet with its fast effects spring, which on a scrim-free sheet reads as vanishing; it leaves as it came.
+        val sheetMotion = remember(motion) { object : MotionScheme by motion { override fun <T> fastEffectsSpec() = motion.defaultSpatialSpec<T>() } }
+        MaterialTheme(motionScheme = sheetMotion) { ModalBottomSheet(
             onDismissRequest = onDismiss,
             // Outermost on the sheet's surface: the height constraint and size its anchors are computed from.
             modifier = if (edge == null) Modifier else Modifier.layout { measurable, constraints ->
@@ -243,8 +247,8 @@ fun AdaptiveSheet(
                 shouldDismissOnClickOutside = dismissible,
             ),
         ) {
-            sheetScope.content()
-        }
+            MaterialTheme(motionScheme = motion) { sheetScope.content() }
+        } }
     }
 }
 
