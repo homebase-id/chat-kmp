@@ -41,10 +41,14 @@ object CacheAudit {
         // can't evict images/attachments and vice versa.
         "homebase-hls-chunks-v1",
         FEED_COMMENTS_DIR_NAME,
+        CARD_TILES_DIR_NAME,
     )
 
     // homebase-core's PeerCommentsDiskCache: comment threads of public followed posts.
     const val FEED_COMMENTS_DIR_NAME: String = "homebase-feed-comments-v1"
+
+    // homebase-core's CardTileStore: stills of the profile cards' overview tiles.
+    const val CARD_TILES_DIR_NAME: String = "homebase-card-tiles-v1"
 
     /**
      * The two upload-pipeline temp subdirectories of the cache dir (#844 PR4). They straddle the
