@@ -5,12 +5,17 @@ import co.touchlab.kermit.Logger
 import coil3.disk.DiskCache
 import id.homebase.api.client.cache.clearIncludingOrphans
 import id.homebase.api.coroutines.ioDispatcher
+import id.homebase.api.crypto.AesGcm
+import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.file.CacheAudit
 import id.homebase.api.file.systemFileSystem
 import id.homebase.api.image.ArgbImage
 import id.homebase.api.image.ImageUtils
 import id.homebase.api.image.toImageBitmap
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.storage.SecureRead
+import id.homebase.api.storage.SecureStorage
+import kotlin.io.encoding.Base64
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -25,10 +30,26 @@ class StoredTile(val payloadHash: String, val image: ImageBitmap)
 
 internal fun CardPayload.tileHash(): String = toJson().encodeUtf8().sha256().hex()
 
-// On web the file system is in memory, so there the tiles last as long as the page.
+/** Where the tile key lives; its own entry, so dropping it never touches another secret. */
+interface TileKeyStorage {
+    fun read(): SecureRead
+    fun put(value: String)
+    fun remove()
+}
+
+object SecureTileKeyStorage : TileKeyStorage {
+    private const val KEY = "card_tiles_key"
+    override fun read() = SecureStorage.read(KEY)
+    override fun put(value: String) = SecureStorage.put(KEY, value)
+    override fun remove() = SecureStorage.remove(KEY)
+}
+
+// Every file is AES-GCM under a key kept in SecureStorage, so the cache directory alone shows nothing. Where the key
+// can't be read, nothing is written and the tiles live in memory only. On web the file system itself is in memory.
 class CardTileStore(
     directory: Path,
     private val fileSystem: FileSystem = systemFileSystem,
+    private val keyStorage: TileKeyStorage = SecureTileKeyStorage,
 ) {
     constructor(cacheDirectory: String) : this("$cacheDirectory/${CacheAudit.CARD_TILES_DIR_NAME}".toPath())
 
@@ -42,14 +63,18 @@ class CardTileStore(
     // Bumped by clear(); a write that started before it (a capture ending at logout) is dropped.
     @Volatile
     private var generation = 0
+    private var cachedKey: ByteArray? = null
 
     // Keyed by owner, so one identity's tiles never show for another.
     suspend fun read(owner: String): Map<String, StoredTile> = guarded(emptyMap()) {
-        readIndex().mapNotNull { (entry, hash) ->
-            val key = entry.removePrefix("$owner/").takeIf { it != entry } ?: return@mapNotNull null
-            val png = disk.openSnapshot(entry)?.use { fileSystem.read(it.data) { readByteArray() } } ?: return@mapNotNull null
-            png.toImageBitmap()?.let { key to StoredTile(hash, it) }
-        }.toMap()
+        val tiles = mutableMapOf<String, StoredTile>()
+        for ((entry, hash) in readIndex()) {
+            val key = entry.removePrefix("$owner/").takeIf { it != entry } ?: continue
+            // A tile that can't be read is dropped, so its card is captured again.
+            val image = get(entry)?.toImageBitmap()
+            if (image == null) disk.remove(entry) else tiles[key] = StoredTile(hash, image)
+        }
+        tiles
     }
 
     suspend fun write(owner: String, key: String, payloadHash: String, image: ImageBitmap) {
@@ -74,20 +99,50 @@ class CardTileStore(
     suspend fun clear() = guarded(Unit) {
         generation++
         disk.clearIncludingOrphans()
+        keyStorage.remove()
+        cachedKey = null
     }
 
-    private fun readIndex(): Map<String, String> =
-        disk.openSnapshot(INDEX_KEY)?.use { fileSystem.read(it.data) { readUtf8() } }
-            ?.let { OdinSystemSerializer.deserialize<Map<String, String>>(it) }.orEmpty()
+    private suspend fun readIndex(): Map<String, String> =
+        get(INDEX_KEY)?.let { OdinSystemSerializer.deserialize<Map<String, String>>(it.decodeToString()) }.orEmpty()
 
-    private fun saveIndex(index: Map<String, String>) {
+    private suspend fun saveIndex(index: Map<String, String>) {
         put(INDEX_KEY, OdinSystemSerializer.serialize(index).encodeToByteArray())
     }
 
-    private fun put(key: String, bytes: ByteArray): Boolean {
-        val editor = disk.openEditor(key) ?: return false
+    // A missing or unreadable key leaves every stored file unreadable, so they go and a new key starts over.
+    private fun key(): ByteArray? = cachedKey ?: when (val stored = keyStorage.read()) {
+        is SecureRead.Unavailable -> null
+        is SecureRead.Found -> runCatching { Base64.decode(stored.value) }.getOrNull()?.takeIf { it.size == KEY_BYTES } ?: newKey()
+        SecureRead.Missing -> newKey()
+    }?.also { cachedKey = it }
+
+    private fun newKey(): ByteArray {
+        disk.clearIncludingOrphans()
+        return ByteArrayUtil.getRndByteArray(KEY_BYTES).also { keyStorage.put(Base64.encode(it)) }
+    }
+
+    // The entry name is the associated data, so one entry's file can't stand in for another's.
+    private suspend fun get(entry: String): ByteArray? {
+        val key = key() ?: return null
+        val sealed = disk.openSnapshot(entry)?.use { fileSystem.read(it.data) { readByteArray() } } ?: return null
+        if (sealed.size <= IV_BYTES) return null
+        return try {
+            AesGcm.decrypt(sealed.copyOfRange(IV_BYTES, sealed.size), key, sealed.copyOfRange(0, IV_BYTES), entry.encodeToByteArray())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private suspend fun put(entry: String, bytes: ByteArray): Boolean {
+        val key = key() ?: return false
+        val iv = ByteArrayUtil.getRndByteArray(IV_BYTES)
+        val sealed = iv + AesGcm.encrypt(bytes, key, iv, entry.encodeToByteArray())
+        val editor = disk.openEditor(entry) ?: return false
         try {
-            fileSystem.write(editor.data) { write(bytes) }
+            fileSystem.write(editor.data) { write(sealed) }
             editor.commit()
             return true
         } catch (e: Exception) {
@@ -96,7 +151,7 @@ class CardTileStore(
         }
     }
 
-    private suspend fun <T> guarded(default: T, block: () -> T): T = withContext(ioDispatcher) {
+    private suspend fun <T> guarded(default: T, block: suspend () -> T): T = withContext(ioDispatcher) {
         mutex.withLock {
             try {
                 block()
@@ -113,5 +168,7 @@ class CardTileStore(
         const val TAG = "CardTileStore"
         const val INDEX_KEY = "index"
         const val MAX_BYTES = 10L * 1024 * 1024
+        const val KEY_BYTES = 32
+        const val IV_BYTES = 12
     }
 }
