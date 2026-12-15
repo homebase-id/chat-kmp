@@ -644,7 +644,7 @@ internal fun ProfileCardEditorContent(
                 } else if (contentOpen && contentLayout == ContentLayout.CompactHeader) {
                     val selectedCard = uiState.cards.firstOrNull { it.audience == uiState.selectedAudience }
                     val capturing = host != null && uiState.cards.isNotEmpty()
-                    LaunchedEffect(capturing, host, uiState.contentSaves, uiState.selectedAudience, uiState.cards) {
+                    LaunchedEffect(capturing, host, uiState.contentSaves, uiState.selectedAudience, uiState.cards, uiState.postsVersion) {
                         if (capturing) onCaptureTiles()
                     }
                     Box(Modifier.weight(1f).fillMaxWidth()) {

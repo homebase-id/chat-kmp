@@ -69,6 +69,7 @@ class KoinGraphTest {
                 definition<id.homebase.photobase.backup.PhotoDrops>(id.homebase.photobase.backup.DroppedFileReader::class, kotlin.Function0::class, id.homebase.photobase.backup.BackupDedupe::class, id.homebase.photobase.backup.BackupDrive::class, kotlin.Function1::class, kotlinx.coroutines.CoroutineScope::class),
                 definition<id.homebase.api.client.drives.cache.DedicatedThumbCache>(kotlin.uuid.Uuid::class),
                 definition<id.homebase.core.feed.services.PeerCommentsDiskCache>(okio.Path::class),
+                definition<id.homebase.core.ui.screens.card.CardTileStore>(okio.Path::class),
                 definition<id.homebase.core.ui.screens.filesync.FilesyncShareUpkeep>(kotlinx.coroutines.flow.StateFlow::class),
                 definition<id.homebase.core.ui.screens.filesync.FilesyncUploadQueue>(kotlin.Function4::class),
                 definition<id.homebase.chat.calling.CallViewModel>(id.homebase.chat.services.calling.CallSession::class),
