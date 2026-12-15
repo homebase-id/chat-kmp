@@ -178,7 +178,6 @@
         "handles"
     ],
     "blockKinds": [
-        "chat",
         "links",
         "moments",
         "posts"

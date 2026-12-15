@@ -60,7 +60,8 @@ data class CardOverrides(
                 },
                 blocks = (json["blocks"] as? JsonArray)?.mapNotNull { el ->
                     val o = el as? JsonObject
-                    o?.strictString("kind")?.let { CardBlock(it, o.strictString("presentation")) }
+                    // A kind the card no longer draws, such as the retired chat block, is dropped.
+                    o?.strictString("kind")?.takeIf { it in CardDesignSpecs.BLOCK_KINDS }?.let { CardBlock(it, o.strictString("presentation")) }
                 },
                 socials = json.strictString("socials"),
                 fields = json.field("fields") { o -> CardFields(order = o.texts("order"), hidden = o.texts("hidden"), hiddenSections = o.texts("hiddenSections")) },

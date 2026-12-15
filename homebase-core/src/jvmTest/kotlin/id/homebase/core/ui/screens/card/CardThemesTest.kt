@@ -49,7 +49,7 @@ class CardThemesTest {
     @Test
     fun applyingAThemeKeepsFieldsAndSectionOrderAndIsThatTheme() {
         val card = CardOverrides(fields = CardFields(hidden = listOf("bio")), header = CardHeader(CardHeaders.BANNER, CardHeaders.COVER))
-            .withBlockOrder(listOf("moments", "chat", "links"))
+            .withBlockOrder(listOf("moments", "links"))
             .with(CardOption.SOCIALS_STYLE, "bar")
             .with(CardOption.PORTRAIT_SIZE, "large")
         for (theme in CARD_THEMES) {
@@ -74,7 +74,7 @@ class CardThemesTest {
     @Test
     fun shuffleRollsEveryLookButKeepsTheContentAndEveryRollReads() {
         val card = CardOverrides(fields = CardFields(hidden = listOf("bio")), socials = "bar", header = CardHeader(CardHeaders.BANNER, CardHeaders.COVER))
-            .withBlockOrder(listOf("links", "chat", "moments"))
+            .withBlockOrder(listOf("links", "moments"))
         val designs = mutableSetOf<String>()
         for (design in CardDesign.all) {
             val start = card.prunedFor(design)
@@ -97,7 +97,7 @@ class CardThemesTest {
 
     @Test
     fun aLayoutTileGivesThatLayoutsOwnLookAndKeepsTheContent() {
-        val content = CardOverrides(fields = CardFields(hidden = listOf("bio")), socials = "bar").withBlockOrder(listOf("links", "chat", "moments"))
+        val content = CardOverrides(fields = CardFields(hidden = listOf("bio")), socials = "bar").withBlockOrder(listOf("links", "moments"))
         for (design in CardDesign.all) {
             val (from, edited) = content.prunedFor(design).shuffled(design, Random(design.hashCode()))
             for (target in CardDesign.all) {

@@ -38,7 +38,7 @@ class CardDesignMatrixGoldenTest {
         palette = CardPalette(ground = "#112233", ink = "#F0F0F0", muted = "#99AABB", accent = "#ABCDEF", surface = "#223344", surfaceInk = "#FFFFFF"),
         type = CardTypeface(display = "caveat", text = "newsreader", label = "space-mono", displayCase = "upper"),
         portraits = listOf(CardPortrait("photo", "rounded", ring = 2.0, shadow = "soft", tilt = 5.0, tape = true, mono = true, size = "large")),
-        blocks = listOf(CardBlock("posts", "row"), CardBlock("links", "button"), CardBlock("chat", "boxed")),
+        blocks = listOf(CardBlock("posts", "row"), CardBlock("links", "button"), CardBlock("moments", "boxed")),
         socials = "handles",
         buttons = CardButtons(fill = "glass", corners = "pill", shadow = "hard"),
     )

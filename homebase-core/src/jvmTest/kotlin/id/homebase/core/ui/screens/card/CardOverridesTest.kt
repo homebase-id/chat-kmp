@@ -176,12 +176,12 @@ class CardOverridesTest {
         assertNull(poster.palette)
         assertNull(poster.portraits)
         assertEquals(CardTypeface(display = "caveat", text = "newsreader"), poster.type)
-        assertEquals(listOf(CardBlock("links"), CardBlock("chat"), CardBlock("moments"), CardBlock("posts", "row")), poster.blocks)
+        assertEquals(listOf(CardBlock("links"), CardBlock("moments"), CardBlock("posts", "row")), poster.blocks)
         assertEquals("handles", poster.socials)
 
         val collage = everything.prunedFor(CardDesign.COLLAGE)
         assertEquals(CardPalette(accent = "#ABCDEF"), collage.palette)
-        assertEquals(listOf(CardBlock("links"), CardBlock("chat"), CardBlock("moments"), CardBlock("posts", "row")), collage.blocks)
+        assertEquals(listOf(CardBlock("links"), CardBlock("moments"), CardBlock("posts", "row")), collage.blocks)
         assertEquals(listOf(CardPortrait(shape = "square"), CardPortrait()), collage.portraits)
 
         val dossier = everything.prunedFor(CardDesign.DOSSIER)
@@ -196,18 +196,17 @@ class CardOverridesTest {
         val collage = CardDesignSpecs.of(CardDesign.COLLAGE)!!
         assertEquals(listOf("links", "moments"), collage.reorderable(hasLinks = true))
         assertEquals(listOf("moments"), collage.reorderable(hasLinks = false))
-        assertEquals(listOf("chat", "links", "moments"), CardDesignSpecs.of(CardDesign.POSTER)!!.reorderable(hasLinks = true))
+        assertEquals(listOf("links", "moments"), CardDesignSpecs.of(CardDesign.POSTER)!!.reorderable(hasLinks = true))
 
-        val stored = CardOverrides.EMPTY.withBlockOrder(listOf("links", "chat", "moments"))
-        val shown = listOf("links", "moments")
-        val reordered = stored.withShownBlockOrder(shown, listOf("moments", "links"))
-        assertEquals(listOf("moments", "chat", "links"), reordered.blockOrder())
+        val stored = CardOverrides.EMPTY.withBlockOrder(listOf("links", "moments"))
+        val reordered = stored.withShownBlockOrder(listOf("moments"), listOf("moments"))
+        assertEquals(listOf("links", "moments"), reordered.blockOrder())
     }
 
     @Test
     fun blockStyleIsSetOnEverySectionAndClearsBackToThePreset() {
         val styled = CardOverrides.EMPTY.with(CardOption.BLOCK_STYLE, "boxed")
-        assertEquals(listOf("chat", "links", "moments", "posts").map { CardBlock(it, "boxed") }, styled.blocks)
+        assertEquals(listOf("links", "moments", "posts").map { CardBlock(it, "boxed") }, styled.blocks)
         assertEquals("boxed", styled.valueOf(CardOption.BLOCK_STYLE))
 
         val cleared = styled.with(CardOption.BLOCK_STYLE, null)
@@ -220,25 +219,25 @@ class CardOverridesTest {
 
     @Test
     fun reorderingKeepsEachSectionsStyle() {
-        val styled = CardOverrides(blocks = listOf(CardBlock("chat", "button"), CardBlock("links", "row"))).withBlockOrder(listOf("links", "chat", "moments"))
+        val styled = CardOverrides(blocks = listOf(CardBlock("moments", "button"), CardBlock("links", "row"))).withBlockOrder(listOf("links", "moments"))
         assertEquals(
-            listOf(CardBlock("links", "row"), CardBlock("chat", "button"), CardBlock("moments"), CardBlock("posts")),
+            listOf(CardBlock("links", "row"), CardBlock("moments", "button"), CardBlock("posts", "button")),
             styled.blocks,
         )
         assertEquals(
-            listOf("moments", "chat", "links"),
+            listOf("moments", "links"),
             styled.withShownBlockOrder(listOf("links", "moments"), listOf("moments", "links")).blockOrder(),
         )
     }
 
     @Test
     fun onlyDesignsThatDrawTheStyleKeepItAndEveryDesignKeepsItsOrder() {
-        val styled = CardOverrides.EMPTY.withBlockOrder(listOf("links", "chat", "moments")).with(CardOption.BLOCK_STYLE, "row")
+        val styled = CardOverrides.EMPTY.withBlockOrder(listOf("moments", "links")).with(CardOption.BLOCK_STYLE, "row")
         for (design in CardDesign.all) {
             val styleable = CardOption.BLOCK_STYLE in CardDesignSpecs.of(design)!!.options
             val pruned = styled.prunedFor(design)
             assertEquals(if (styleable) "row" else null, pruned.valueOf(CardOption.BLOCK_STYLE), design)
-            assertEquals(listOf("links", "chat", "moments"), pruned.blockOrder(), design)
+            assertEquals(listOf("moments", "links"), pruned.blockOrder(), design)
         }
         assertEquals(CardOverrides.EMPTY, styled.prunedFor("hologram"))
     }
@@ -247,7 +246,7 @@ class CardOverridesTest {
     fun stylingThenResettingABoardCardLeavesItsPresetOrder() {
         val board = CardDesignSpecs.of(CardDesign.BOARD)!!
         val styled = CardOverrides.EMPTY.with(CardOption.BLOCK_STYLE, "row", board.presetOrder)
-        assertEquals(listOf("links", "moments", "chat"), styled.blockOrder())
+        assertEquals(listOf("links", "moments"), styled.blockOrder())
         assertEquals("row", styled.valueOf(CardOption.BLOCK_STYLE))
 
         val reset = styled.with(CardOption.BLOCK_STYLE, null, board.presetOrder)
@@ -257,10 +256,10 @@ class CardOverridesTest {
 
     @Test
     fun stylingKeepsACustomOrderAndResettingKeepsIt() {
-        val custom = CardOverrides.EMPTY.withBlockOrder(listOf("chat", "moments", "links"))
-        val reset = custom.with(CardOption.BLOCK_STYLE, "row", listOf("links", "moments", "chat"))
-            .with(CardOption.BLOCK_STYLE, null, listOf("links", "moments", "chat"))
-        assertEquals(listOf("chat", "moments", "links"), reset.blockOrder())
+        val custom = CardOverrides.EMPTY.withBlockOrder(listOf("moments", "links"))
+        val reset = custom.with(CardOption.BLOCK_STYLE, "row", listOf("links", "moments"))
+            .with(CardOption.BLOCK_STYLE, null, listOf("links", "moments"))
+        assertEquals(listOf("moments", "links"), reset.blockOrder())
     }
 
     private fun parse(json: String) = CardOverrides.fromJson(cardJson.parseToJsonElement(json).jsonObject)
@@ -392,5 +391,12 @@ class CardOverridesTest {
         assertEquals(custom.backdrop, custom.prunedFor("links").backdrop)
         val unreadable = GRADIENTS.first { (f, t) -> custom.copy(backdrop = CardBackdrop(from = f, to = t)).prunedFor("links").backdrop?.from != f }
         assertTrue(isPresetGradient(unreadable))
+    }
+
+    @Test
+    fun aStoredChatBlockIsDroppedOnRead() {
+        val stored = parse("""{"blocks":[{"kind":"chat","presentation":"button"},{"kind":"links"},{"kind":"moments"}]}""")
+        assertEquals(listOf(CardBlock("links"), CardBlock("moments")), stored.blocks)
+        assertTrue(CardDesign.all.none { "chat" in CardDesignSpecs.of(it)!!.presetOrder })
     }
 }
