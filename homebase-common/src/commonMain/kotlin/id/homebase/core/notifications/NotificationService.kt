@@ -681,7 +681,8 @@ class NotificationService(
                     // RichNotificationDisplayer.
                     if (shouldAlert) lastAlertMark = TimeSource.Monotonic.markNow()
                     showRichNotification(richData)
-                    BadgeManager.increment()
+                    // In the foreground AppViewModel keeps the badge at the real unread total.
+                    if (!isAppInForeground) BadgeManager.increment()
                 }
             } catch (e: Exception) {
                 Logger.e(tag = "NotificationService") {
@@ -711,6 +712,7 @@ class NotificationService(
         val json = data["data"] as? String ?: return false
         val notification = runCatching { OdinSystemSerializer.deserialize<PushNotification>(json) }.getOrNull()
             ?: return false
+        if (notification.options.silent || PushInterceptors.owns(notification)) return false
         val conversationId = resolveConversationId(notification) ?: return true
         return !isViewing(conversationId)
     }
