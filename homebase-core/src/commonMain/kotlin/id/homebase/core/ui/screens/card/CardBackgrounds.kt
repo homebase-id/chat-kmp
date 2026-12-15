@@ -22,7 +22,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -47,6 +50,9 @@ import id.homebase.resources.profile_card_background_contours
 import id.homebase.resources.profile_card_background_halftone
 import id.homebase.resources.profile_card_background_sparkles
 import id.homebase.resources.profile_card_background_speckle
+import id.homebase.resources.profile_card_background_soft_dots
+import id.homebase.resources.profile_card_background_halftone_camo
+import id.homebase.resources.profile_card_background_bold_blobs
 import org.jetbrains.compose.resources.StringResource
 
 object CardBackgrounds {
@@ -65,6 +71,9 @@ object CardBackgrounds {
     const val DEFAULT_STRENGTH = "subtle"
 
     fun isPattern(id: String?): Boolean = id != null && id != NONE && id !in BACKDROPS
+
+    /** Drawn whole and always bold on the web, in the ground and its [statementShade]; they take no strength. */
+    val STATEMENTS = listOf("soft-dots", "halftone-camo", "bold-blobs")
     private val SHARED = listOf("dots", "waves", "lines", "rings", "grid", "checker", "zigzag", "confetti", "contours", "halftone", "sparkles")
     private val EXTRA = mapOf(
         CardDesign.BOARD to "circles",
@@ -81,10 +90,10 @@ object CardBackgrounds {
 
     /** What a design offers, the preset's own first; Poster's ground is already a photo, so it takes no backdrop. */
     fun variantsFor(design: String): List<String> =
-        (listOf(presetFor(design)) + BACKDROPS.takeIf { design != CardDesign.POSTER }.orEmpty() + listOfNotNull(EXTRA[design]) + SHARED + NONE).distinct()
+        (listOf(presetFor(design)) + STATEMENTS + BACKDROPS.takeIf { design != CardDesign.POSTER }.orEmpty() + listOfNotNull(EXTRA[design]) + SHARED + NONE).distinct()
 
     /** An unknown value falls back to the preset's pattern. */
-    internal fun known(value: String?): String? = value?.takeIf { v -> v == NONE || v in SHARED || v in EXTRA.values || v in BACKDROPS }
+    internal fun known(value: String?): String? = value?.takeIf { v -> v == NONE || v in STATEMENTS || v in SHARED || v in EXTRA.values || v in BACKDROPS }
 }
 
 internal fun backgroundLabel(id: String): StringResource = when (id) {
@@ -102,6 +111,9 @@ internal fun backgroundLabel(id: String): StringResource = when (id) {
     "halftone" -> MR.string.profile_card_background_halftone
     "sparkles" -> MR.string.profile_card_background_sparkles
     "speckle" -> MR.string.profile_card_background_speckle
+    "soft-dots" -> MR.string.profile_card_background_soft_dots
+    "halftone-camo" -> MR.string.profile_card_background_halftone_camo
+    "bold-blobs" -> MR.string.profile_card_background_bold_blobs
     CardBackgrounds.GRADIENT -> MR.string.profile_card_background_gradient
     CardBackgrounds.PHOTO -> MR.string.profile_card_background_photo
     CardBackgrounds.WALLPAPER -> MR.string.profile_card_background_wallpaper
@@ -203,6 +215,71 @@ internal fun DrawScope.backgroundPattern(id: String, color: Color) {
             }
             drawPath(path, color)
         }
+    }
+}
+
+// x, y pairs of a closed curve through their midpoints, as fractions of the card. Mirrored in odin-js cards/parts/Background.tsx.
+private val BOLD_BLOBS = listOf(
+    floatArrayOf(-0.1f, -0.1f, 0.5f, -0.1f, 0.55f, 0.05f, 0.42f, 0.1f, 0.48f, 0.2f, 0.3f, 0.24f, 0.18f, 0.17f, 0.05f, 0.26f, -0.1f, 0.22f),
+    floatArrayOf(0.7f, 0.08f, 0.88f, 0.02f, 1.1f, 0.05f, 1.1f, 0.45f, 0.95f, 0.42f, 0.9f, 0.3f, 0.75f, 0.34f, 0.66f, 0.22f, 0.78f, 0.16f),
+    floatArrayOf(0f, 0.4f, 0.22f, 0.33f, 0.4f, 0.38f, 0.5f, 0.5f, 0.38f, 0.56f, 0.42f, 0.66f, 0.22f, 0.68f, 0.12f, 0.58f, -0.1f, 0.62f, -0.1f, 0.42f),
+    floatArrayOf(0.62f, 0.55f, 0.8f, 0.5f, 1.1f, 0.58f, 1.1f, 0.78f, 0.88f, 0.74f, 0.78f, 0.82f, 0.6f, 0.72f),
+    floatArrayOf(-0.1f, 0.8f, 0.15f, 0.76f, 0.3f, 0.84f, 0.5f, 0.82f, 0.6f, 0.95f, 0.45f, 1.1f, -0.1f, 1.1f),
+)
+private val CAMO = listOf(
+    floatArrayOf(-0.1f, -0.1f, 0.6f, -0.1f, 0.7f, 0.08f, 0.5f, 0.14f, 0.55f, 0.28f, 0.3f, 0.32f, 0.2f, 0.22f, -0.1f, 0.3f),
+    floatArrayOf(0.62f, 0.2f, 0.9f, 0.15f, 1.1f, 0.2f, 1.1f, 0.6f, 0.85f, 0.55f, 0.78f, 0.45f, 0.58f, 0.42f, 0.68f, 0.32f),
+    floatArrayOf(-0.1f, 0.45f, 0.2f, 0.4f, 0.45f, 0.5f, 0.5f, 0.65f, 0.3f, 0.7f, 0.22f, 0.82f, -0.1f, 0.8f),
+    floatArrayOf(0.45f, 0.78f, 0.7f, 0.68f, 0.95f, 0.72f, 1.1f, 0.85f, 1.1f, 1.1f, 0.4f, 1.1f, 0.5f, 0.95f),
+)
+private const val CAMO_CORE = 0.6f
+
+private fun DrawScope.blobPath(blob: FloatArray, k: Float = 1f): Path {
+    val n = blob.size / 2
+    val cx = (0 until n).sumOf { blob[it * 2].toDouble() }.toFloat() / n
+    val cy = (0 until n).sumOf { blob[it * 2 + 1].toDouble() }.toFloat() / n
+    val points = List(n) { Offset((cx + (blob[it * 2] - cx) * k) * size.width, (cy + (blob[it * 2 + 1] - cy) * k) * size.height) }
+    fun mid(i: Int) = (points[i % n] + points[(i + 1) % n]) / 2f
+    return Path().apply {
+        mid(n - 1).let { moveTo(it.x, it.y) }
+        for (i in 0 until n) mid(i).let { quadraticTo(points[i].x, points[i].y, it.x, it.y) }
+        close()
+    }
+}
+
+/** The statement patterns in their shade over the ground, as odin-js draws them. */
+private fun DrawScope.statementPattern(id: String, shade: Color) {
+    val w = size.width
+    when (id) {
+        "soft-dots" -> {
+            val step = w / 8f
+            val dot = Brush.radialGradient(0.3f to shade, 1f to shade.copy(alpha = 0f), center = Offset(step / 2, step / 2), radius = step * 0.45f)
+            var y = 0f
+            while (y < size.height) {
+                var x = 0f
+                while (x < w) {
+                    translate(x, y) { drawCircle(dot, radius = step * 0.45f, center = Offset(step / 2, step / 2)) }
+                    x += step
+                }
+                y += step
+            }
+        }
+        "halftone-camo" -> CAMO.forEach { blob ->
+            val step = w / 25f
+            clipPath(blobPath(blob)) {
+                var y = step / 2
+                while (y < size.height) {
+                    var x = step / 2
+                    while (x < w) {
+                        drawCircle(shade, radius = step * 0.32f, center = Offset(x, y))
+                        x += step
+                    }
+                    y += step
+                }
+            }
+            drawPath(blobPath(blob, CAMO_CORE), shade)
+        }
+        "bold-blobs" -> BOLD_BLOBS.forEach { drawPath(blobPath(it), shade) }
     }
 }
 
@@ -321,6 +398,7 @@ internal fun BackgroundTile(
     Canvas(Modifier.fillMaxSize()) {
         drawRect(ground)
         when (id) {
+            in CardBackgrounds.STATEMENTS -> statementPattern(id, Color(hexToArgb(statementShade(argbToHex(ground.toArgb())))))
             CardBackgrounds.NONE -> drawLine(ink.copy(alpha = 0.5f), Offset(size.width * 0.2f, size.height * 0.8f), Offset(size.width * 0.8f, size.height * 0.2f), strokeWidth = 3f)
             else -> backgroundPattern(id, ink.copy(alpha = PATTERN_PREVIEW_ALPHA[strength] ?: 0.22f))
         }

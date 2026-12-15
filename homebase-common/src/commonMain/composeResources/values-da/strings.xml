@@ -2989,6 +2989,9 @@
     <string name="profile_card_background_contours">Konturer</string>
     <string name="profile_card_background_halftone">Raster</string>
     <string name="profile_card_background_sparkles">Glimmer</string>
+    <string name="profile_card_background_soft_dots">Bløde prikker</string>
+    <string name="profile_card_background_halftone_camo">Rastercamouflage</string>
+    <string name="profile_card_background_bold_blobs">Store pletter</string>
     <string name="profile_card_background_speckle">Pletter</string>
     <string name="profile_card_background_none">Intet mønster</string>
     <string name="profile_card_background_gradient">Gradient</string>

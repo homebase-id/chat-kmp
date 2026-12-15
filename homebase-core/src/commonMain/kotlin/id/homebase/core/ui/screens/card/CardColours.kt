@@ -36,6 +36,10 @@ private fun mix(a: String, b: String, weight: Double): String {
 // Poster's preset surface is its ink at 28% over the ground (odin-js presets.ts).
 internal fun posterPresetSurface(ground: String): String = mix(argbToHex(CardDesign.inkArgb(CardDesign.POSTER)), ground, 0.28)
 
+// A statement pattern's second tone: the ground 30% towards black, or on a dark ground towards white (odin-js statementShade).
+internal fun statementShade(ground: String): String =
+    mix(if (contrastRatio(ground, "#000000") > contrastRatio(ground, "#FFFFFF")) "#000000" else "#FFFFFF", ground, 0.3)
+
 internal fun mutedFor(ink: String, ground: String): String =
     (14..20).map { mix(ink, ground, it / 20.0) }.firstOrNull { contrastRatio(it, ground) >= READABLE_CONTRAST } ?: ink
 

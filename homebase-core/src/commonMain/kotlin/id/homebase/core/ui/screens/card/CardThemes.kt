@@ -184,7 +184,12 @@ internal fun CardOverrides.isReadable(design: String): Boolean {
         return contrastRatio(colours.surfaceInk!!, colours.surface!!) >= READABLE_CONTRAST &&
             (design != CardDesign.COLLAGE || ink == null || contrast(ink, Color(hexToArgb(colours.surface!!))) >= ACCENT_CONTRAST)
     }
-    val grounds = if (background == CardBackgrounds.GRADIENT) listOfNotNull(backdrop?.from, backdrop?.to) else listOf(colours.ground!!)
+    val grounds = when (background) {
+        CardBackgrounds.GRADIENT -> listOfNotNull(backdrop?.from, backdrop?.to)
+        // The web veils a statement pattern under text that can't read on its shade; a roll only picks one drawn whole.
+        in CardBackgrounds.STATEMENTS -> listOf(colours.ground!!, statementShade(colours.ground!!))
+        else -> listOf(colours.ground!!)
+    }
     val accent = (palette?.accent ?: spec.accent).takeIf { CardOption.ACCENT in spec.options && it.isNotEmpty() }
     val muted = palette?.muted
     return grounds.all { ground ->
@@ -239,7 +244,7 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random): Pa
                     else next.withBackdrop(kind, CardBackdrop(from = gradient.first, to = gradient.second, direction = CardBackgrounds.DIRECTIONS.random(random)))
                 }
                 kind == CardBackgrounds.WALLPAPER -> CARD_WALLPAPERS.random(random).let { next.withBackdrop(kind, it.backdrop(it.readableDims.randomOrNull(random))) }
-                CardBackgrounds.isPattern(kind) && kind != CardBackgrounds.presetFor(rolled) -> next.withBackdrop(kind, CardBackdrop(strength = SHUFFLE_STRENGTHS.random(random)))
+                CardBackgrounds.isPattern(kind) && kind != CardBackgrounds.presetFor(rolled) && kind !in CardBackgrounds.STATEMENTS -> next.withBackdrop(kind, CardBackdrop(strength = SHUFFLE_STRENGTHS.random(random)))
                 else -> next.withBackground(kind, rolled)
             }
         }
