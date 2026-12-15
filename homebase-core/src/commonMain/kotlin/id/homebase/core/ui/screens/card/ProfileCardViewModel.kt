@@ -364,6 +364,13 @@ class ProfileCardViewModel(
     val designCover: StateFlow<ImageBitmap?> = _designCover.asStateFlow()
     private val shownDesignCover = MutableStateFlow<ImageBitmap?>(null)
 
+    // Only the editor draws the design cover, so elsewhere a switch must not wait for it to show.
+    private var designCoverDrawn = false
+
+    fun onDesignCoverDrawn(drawn: Boolean) {
+        designCoverDrawn = drawn
+    }
+
     fun onDesignCoverShown(cover: ImageBitmap) {
         shownDesignCover.value = cover
     }
@@ -674,7 +681,7 @@ class ProfileCardViewModel(
         _designCover.value = cover
         _uiState.update { it.copy(isSwitchingDesign = true) }
         // The page paints a render in its next frame, which would show the new design before the cover is up.
-        withTimeoutOrNull(COVER_SHOWN_TIMEOUT) { shownDesignCover.first { it === cover } }
+        if (designCoverDrawn) withTimeoutOrNull(COVER_SHOWN_TIMEOUT) { shownDesignCover.first { it === cover } }
     }
 
     private var sheetOpenOnReturn = false

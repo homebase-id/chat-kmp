@@ -694,15 +694,17 @@ class ProfileCardViewModelTest {
         val host = FakeHost().apply { onPaintRequest = { send(CardEvent.Painted) } }
         val vm = viewModel(host, FakeSource(profile))
         backgroundScope.launch { vm.paintWhileAttached {} }
+        vm.onDesignCoverDrawn(true)
         host.send(CardEvent.Ready(layout = CardDesign.POSTER, ms = 1))
         assertNull(vm.designCover.value)
+        val outgoing = vm.uiState.value.design
 
         vm.onDesignSelected(CardDesign.DOSSIER)
 
         assertEquals(1, host.snapshots)
         val cover = assertNotNull(vm.designCover.value)
         assertTrue(vm.uiState.value.isSwitchingDesign)
-        assertEquals(CardDesign.POSTER, host.rendered.last().design)
+        assertEquals(outgoing, host.rendered.last().design, "the new design waits for the cover")
 
         vm.onDesignCoverShown(cover)
         assertEquals(CardDesign.DOSSIER, host.rendered.last().design)
@@ -2088,6 +2090,7 @@ class ProfileCardViewModelTest {
         val (vm, host, _) = boardVm()
         host.onPaintRequest = { host.send(CardEvent.Painted) }
         backgroundScope.launch { vm.paintWhileAttached {} }
+        vm.onDesignCoverDrawn(true)
         host.send(CardEvent.Ready(layout = CardDesign.BOARD, ms = 1))
         val style = cardStylesFor(CardDesign.BOARD).first { it.id == "charcoal" }
         val rendersBefore = host.rendered.size
@@ -2131,7 +2134,7 @@ class ProfileCardViewModelTest {
         vm.onDesignSelected(CardDesign.DOSSIER)
         vm.onOptionSelected(CardOption.ACCENT, "#8B7CF6")
         vm.onOptionSelected(CardOption.PORTRAIT_SHAPE, "rounded")
-        vm.onBlockOrderChanged(listOf("moments", "chat", "links"))
+        vm.onBlockOrderChanged(listOf("moments", "links"))
 
         vm.onSaveDesign()
         advanceUntilIdle()
@@ -2141,7 +2144,7 @@ class ProfileCardViewModelTest {
         val overrides = CardOverrides.fromJson(written["overrides"]!!.jsonObject)
         assertEquals("#8B7CF6", overrides.palette?.accent)
         assertEquals("rounded", overrides.portraits?.first()?.shape)
-        assertEquals(listOf("moments", "posts", "chat", "links"), overrides.blocks?.map { it.kind })
+        assertEquals(listOf("moments", "posts", "links"), overrides.blocks?.map { it.kind })
         assertEquals("#8B7CF6", vm.uiState.value.savedOverrides.palette?.accent)
         assertNull(vm.uiState.value.previewOverrides)
         assertFalse(vm.uiState.value.hasUnsavedChanges)
@@ -2227,26 +2230,25 @@ class ProfileCardViewModelTest {
 
     @Test
     fun blockOrderFillsInMissingKindsInDefaultOrder() {
-        val overrides = CardOverrides.EMPTY.withBlockOrder(listOf("moments", "links"))
-        assertEquals(listOf("moments", "links", "chat"), overrides.blockOrder())
+        val overrides = CardOverrides.EMPTY.withBlockOrder(listOf("moments"))
+        assertEquals(listOf("moments", "links"), overrides.blockOrder())
     }
 
     @Test
     fun postsAlwaysFollowsMomentsAndHasNoOrderRow() {
         listOf(
-            listOf("moments", "chat", "links"),
-            listOf("chat", "moments", "links"),
-            listOf("chat", "links", "moments"),
+            listOf("moments", "links"),
+            listOf("links", "moments"),
         ).forEach { order ->
             val stored = CardOverrides.EMPTY.withBlockOrder(order).blocks!!.map { it.kind }
             assertEquals(stored.indexOf("moments") + 1, stored.indexOf("posts"), order.toString())
-            assertEquals(4, stored.size)
+            assertEquals(3, stored.size)
             assertEquals(order, CardOverrides.EMPTY.withBlockOrder(order).blockOrder())
         }
-        val legacy = CardOverrides.EMPTY.withBlockOrder(listOf("posts", "chat", "links", "moments"))
-        assertEquals(listOf("chat", "links", "moments", "posts"), legacy.blocks!!.map { it.kind })
+        val legacy = CardOverrides.EMPTY.withBlockOrder(listOf("posts", "links", "moments"))
+        assertEquals(listOf("links", "moments", "posts"), legacy.blocks!!.map { it.kind })
         assertFalse("posts" in CardOverrides.EMPTY.blockOrder())
-        assertEquals(listOf("links", "chat", "moments", "posts"), CardOverrides.EMPTY.withBlockOrder(listOf("links")).blocks!!.map { it.kind })
+        assertEquals(listOf("links", "moments", "posts"), CardOverrides.EMPTY.withBlockOrder(listOf("links")).blocks!!.map { it.kind })
     }
 
     @Test
@@ -2263,7 +2265,7 @@ class ProfileCardViewModelTest {
         advanceUntilIdle()
 
         val overrides = CardOverrides.fromJson(store.writes.single().data["overrides"]!!.jsonObject)
-        assertEquals(listOf("chat", "links", "moments", "posts"), overrides.blocks?.map { it.kind })
+        assertEquals(listOf("links", "moments", "posts"), overrides.blocks?.map { it.kind }, "the retired chat block is dropped too")
     }
 
     @Test

@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -117,11 +118,11 @@ class ProfileCardOptionDefaultsTest {
 
     // The labels each open design's preset draws with, from odin-js cards/presets.ts.
     private val presetChips = mapOf(
-        CardDesign.BOARD to setOf("Ocean", "Medium", "Classic", "Circle", "Boxed", "Solid", "Bar", "Alternates", "Montserrat"),
-        CardDesign.DOSSIER to setOf("Onyx", "Medium", "Square", "Rows", "Handles", "Archivo Black", "Space Mono"),
-        CardDesign.COLLAGE to setOf("Linen", "Medium", "Square", "Boxed", "Solid", "Wordmarks", "Caveat", "Montserrat"),
+        CardDesign.BOARD to setOf("Ocean", "Medium", "Classic", "Circle", "Pattern", "Boxed", "Solid", "Bar", "Alternates", "Montserrat"),
+        CardDesign.DOSSIER to setOf("Onyx", "Medium", "Square", "Plain", "Rows", "Handles", "Archivo Black", "Space Mono"),
+        CardDesign.COLLAGE to setOf("Linen", "Medium", "Square", "Pattern", "Boxed", "Solid", "Wordmarks", "Caveat", "Montserrat"),
         CardDesign.POSTER to setOf("Espresso", "Plain", "Icons", "Newsreader"),
-        CardDesign.LINKS to setOf("Frost", "Medium", "Classic", "Circle", "Boxed", "Solid", "Icons", "Montserrat"),
+        CardDesign.LINKS to setOf("Frost", "Medium", "Classic", "Circle", "Plain", "Boxed", "Solid", "Icons", "Montserrat"),
     )
 
     @Test
@@ -139,9 +140,10 @@ class ProfileCardOptionDefaultsTest {
 
     @Test
     fun noTabOffersADefaultChipOrSwatchAndBackgroundSelectsThePresetPattern() {
+        // A plain preset has no tile to select; the Plain chip says so instead.
         val presetBackground = mapOf(
             CardDesign.BOARD to "Circles", CardDesign.COLLAGE to "Speckle",
-            CardDesign.POSTER to "No pattern", CardDesign.DOSSIER to "No pattern", CardDesign.LINKS to "No pattern",
+            CardDesign.POSTER to null, CardDesign.DOSSIER to null, CardDesign.LINKS to null,
         )
         val presetAccent = mapOf(
             CardDesign.BOARD to "#4FD1C5", CardDesign.COLLAGE to "#B4553A", CardDesign.POSTER to "#F4F0EA",
@@ -156,7 +158,9 @@ class ProfileCardOptionDefaultsTest {
                 onAllNodesWithContentDescription("Default").assertCountEquals(0)
                 if (tab == "Background pattern") {
                     val selected = onAllNodes(isSelectedRadio).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.ContentDescription)!!.joinToString() }
-                    assertEquals(listOf(label), selected, "$design selects its preset background")
+                    assertEquals(listOfNotNull(label), selected, "$design selects its preset background")
+                    val plainOn = onAllNodes(isToggle and hasText("Plain")).fetchSemanticsNodes().single().config.getOrNull(SemanticsProperties.ToggleableState)
+                    assertEquals(if (label == null) ToggleableState.On else ToggleableState.Off, plainOn, "$design Plain chip")
                 }
                 if (tab == "Accent colour") {
                     val selected = onAllNodes(isSelectedRadio).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.ContentDescription)!!.joinToString() }
@@ -303,16 +307,27 @@ class ProfileCardOptionDefaultsTest {
                     assertEquals(ToggleableState.On, states[3], "$design/$tab: the shape row's first chip is not selected")
                     continue
                 }
-                // Solid is what an unset fill draws, so it starts selected; corners and shadow the web draws per style start with none.
+                // Solid is what an unset fill draws, so it starts selected; corners and shadow, now tiles, the web draws per style and start with none.
                 if (tab == "Content style" && states.size > CardDesignSpecs.PRESENTATIONS.size) {
-                    val rowSizes = listOf(CardDesignSpecs.PRESENTATIONS.size, CardDesignSpecs.BUTTON_FILLS.size, CardDesignSpecs.BUTTON_CORNERS.size, CardDesignSpecs.BUTTON_SHADOWS.size)
+                    val rowSizes = listOf(CardDesignSpecs.PRESENTATIONS.size, CardDesignSpecs.BUTTON_FILLS.size)
                     var start = 0
                     rowSizes.forEachIndexed { row, size ->
                         val rowStates = states.subList(start, start + size)
-                        assertEquals(if (row < 2) 1 else 0, rowStates.count { it == ToggleableState.On }, "$design/$tab group $row: selected chips")
-                        if (row < 2) assertEquals(ToggleableState.On, rowStates.first(), "$design/$tab: first chip is not the selected one")
+                        assertEquals(1, rowStates.count { it == ToggleableState.On }, "$design/$tab group $row: selected chips")
+                        assertEquals(ToggleableState.On, rowStates.first(), "$design/$tab: first chip is not the selected one")
                         start += size
                     }
+                    assertEquals(start, states.size, "$design/$tab: unexpected chips")
+                    val tiles = onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).fetchSemanticsNodes()
+                    assertEquals(CardDesignSpecs.BUTTON_CORNERS.size + CardDesignSpecs.BUTTON_SHADOWS.size, tiles.size, "$design/$tab: corner and shadow tiles")
+                    assertTrue(tiles.none { it.config.getOrNull(SemanticsProperties.Selected) == true }, "$design/$tab: corners and shadow start with none")
+                    continue
+                }
+                // The category chips run Plain, Pattern, Gradient, Image; the preset's own category is the marked one.
+                if (tab == "Background pattern") {
+                    val on = chips.filter { it.config.getOrNull(SemanticsProperties.ToggleableState) == ToggleableState.On }
+                        .map { it.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { t -> t.text } ?: "" }
+                    assertEquals(listOf(if (CardBackgrounds.presetFor(design) == CardBackgrounds.NONE) "Plain" else "Pattern"), on, "$design/$tab: the preset's category is not the one marked")
                     continue
                 }
                 assertEquals(ToggleableState.On, states.first(), "$design/$tab: first chip is not the selected one")
