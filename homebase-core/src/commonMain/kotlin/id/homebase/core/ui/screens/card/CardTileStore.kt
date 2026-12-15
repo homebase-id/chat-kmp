@@ -96,9 +96,10 @@ class CardTileStore(
 
     suspend fun clear() = guarded(Unit) {
         generation++
-        disk.clearIncludingOrphans()
-        keyStorage.remove()
+        // The key goes first, so a file the sweep can't delete is still unreadable.
         cachedKey = null
+        keyStorage.remove()
+        disk.clearIncludingOrphans()
     }
 
     private suspend fun readIndex(): Map<String, String> =
