@@ -127,7 +127,7 @@ import id.homebase.chat.widget.FullScreenMediaViewer
 import id.homebase.chat.widget.FullScreenVideoPlayer
 import id.homebase.core.media.MediaPager
 import id.homebase.core.media.pagerArrowKeys
-import id.homebase.core.media.sharesGesturesWithPagerBelow
+import id.homebase.core.media.pagesPager
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import id.homebase.core.media.subsample.landed
@@ -485,6 +485,7 @@ private fun MomentDetailLoadedPager(
         // The bars are drawn once over the pager, for the page on screen, so a swipe moves only the media.
         MomentPagerChrome(
             shownPage = { feed.getOrNull(pagerState.currentPage)?.let { composedPages[it.id] } },
+            barGestures = Modifier.pagesPager(pagerState, orientation, reverseLayout),
             floatingController = floatingController,
             onNavigateBack = onNavigateBack,
         )
@@ -1395,6 +1396,8 @@ private fun MomentMediaScaffold(
 private fun MomentPagerChrome(
     // Read here, not in the pager's scope, so a page change recomposes only the bars.
     shownPage: () -> ComposedMomentPage?,
+    // The pager under the bars doesn't get the gestures that start on them.
+    barGestures: Modifier,
     floatingController: FloatingReactionController,
     onNavigateBack: (() -> Unit)?,
 ) {
@@ -1409,8 +1412,7 @@ private fun MomentPagerChrome(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .onConsumedWindowInsetsChanged { consumed = it }
-            .sharesGesturesWithPagerBelow(),
+            .onConsumedWindowInsetsChanged { consumed = it },
     ) {
         val moment = uiState.moment
         if (moment != null) {
@@ -1426,6 +1428,7 @@ private fun MomentPagerChrome(
                     page = page,
                     floatingController = floatingController,
                     commentsDocked = false,
+                    barGestures = barGestures,
                     bottomInset = insets.exclude(consumed).only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding(),
                 )
             }
@@ -1437,7 +1440,7 @@ private fun MomentPagerChrome(
             onNavigateBack = onNavigateBack,
             commentsDocked = false,
             iconTint = Color.White,
-            modifier = Modifier.align(Alignment.TopCenter),
+            modifier = Modifier.align(Alignment.TopCenter).then(barGestures),
         )
     }
 }
@@ -1529,6 +1532,7 @@ private fun BoxScope.MomentMediaOverlays(
     floatingController: FloatingReactionController,
     commentsDocked: Boolean,
     bottomInset: Dp,
+    barGestures: Modifier = Modifier,
 ) {
     val commentsOpen = !commentsDocked && page.commentsOpen
     // Hidden while the comments sheet is open: it would float over the sheet once the media has shrunk.
@@ -1563,6 +1567,7 @@ private fun BoxScope.MomentMediaOverlays(
             onOpenComments = { page.showComments = true },
             modifier = Modifier
                 .align(Alignment.CenterStart)
+                .then(barGestures)
                 .padding(start = 12.dp),
         )
     }
@@ -1593,6 +1598,7 @@ private fun BoxScope.MomentMediaOverlays(
     if (infoPayload != null) {
         val dismissModifier = Modifier
             .matchParentSize()
+            .then(barGestures)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { page.showInfo = false },

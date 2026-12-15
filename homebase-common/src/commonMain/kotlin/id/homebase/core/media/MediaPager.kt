@@ -1,6 +1,8 @@
 package id.homebase.core.media
 
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,11 +14,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerEvent
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.node.PointerInputModifierNode
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -126,18 +123,17 @@ fun Modifier.pagerArrowKeys(
 }
 
 /**
- * For bars drawn over a [MediaPager] as its sibling: a gesture that starts on them, a bar's surface or
- * a button included, also reaches the pager beneath, so it still swipes and scrolls.
+ * For a bar drawn over a [MediaPager] as its sibling, where the pager's own gestures don't reach: a drag or a
+ * wheel scroll on the bar pages the pager as it would on the pager, while taps stay with the bar.
  */
-fun Modifier.sharesGesturesWithPagerBelow(): Modifier = this then SharesGesturesElement
-
-private data object SharesGesturesElement : ModifierNodeElement<SharesGesturesNode>() {
-    override fun create() = SharesGesturesNode()
-    override fun update(node: SharesGesturesNode) = Unit
-}
-
-private class SharesGesturesNode : Modifier.Node(), PointerInputModifierNode {
-    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) = Unit
-    override fun onCancelPointerInput() = Unit
-    override fun sharePointerInputWithSiblings() = true
-}
+@Composable
+fun Modifier.pagesPager(
+    state: PagerState,
+    orientation: Orientation = Orientation.Horizontal,
+    reverseLayout: Boolean = false,
+): Modifier = scrollable(
+    state = state,
+    orientation = orientation,
+    reverseDirection = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, orientation, reverseLayout),
+    flingBehavior = rememberQueuedPageFling(state),
+)
