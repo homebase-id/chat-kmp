@@ -96,6 +96,9 @@ import id.homebase.chat.viewonce.ViewOnceRules
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.ui.theme.Dimens
 import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.resources.chat_moment_sharing
+import androidx.compose.material.icons.outlined.AutoAwesome
+import id.homebase.chat.calling.EventBubbleLayout
 import id.homebase.core.ui.theme.withEmojiFont
 import id.homebase.core.util.formatMessageTimestamp
 import id.homebase.core.util.ifTrue
@@ -400,9 +403,19 @@ fun MessageBubbleRaw(
         is MessageContent.Moment -> {
             // My moment keeps a bubble until it's on the server, for its failed icon and retry; then it's a status line.
             if (sentByYou && !message.isOnServer && content.descriptor != null) {
-                MomentSendingBubble(
+                val contentColor = HomebaseTheme.extendedColors.bubbleSentOnSurface
+                EventBubbleLayout(
                     modifier = modifier,
                     shape = remember(clusterPosition) { messageBubbleShape(true, clusterPosition) },
+                    containerColor = HomebaseTheme.extendedColors.bubbleSentSurface,
+                    contentColor = contentColor,
+                    icon = Icons.Outlined.AutoAwesome,
+                    iconTint = contentColor.copy(alpha = 0.72f),
+                    title = stringResource(MR.string.chat_moment_sharing),
+                    titleStyle = MaterialTheme.typography.bodyMedium,
+                    titleColor = contentColor,
+                    subtitle = null,
+                    trailing = null,
                     footer = { footerColor ->
                         MessageTimestampFooter(
                             infoText = formatMessageTimestamp(message.userDate),
