@@ -126,10 +126,9 @@ class DriveSyncPromptViewModel(
         true
     }
 
-    /** The new token, or the drive key it brings, reconnects and syncs every drive again; on Set up its apps install first. */
-    fun signInAgain() = _uiState.value.let { state ->
-        signIn.start(setUp = if (state.prompt == SyncPrompt.SetUp) state.appsToSetUp else emptyList())
-    }
+    // Set up's apps are installed, so the sign-in alone brings their tokens; chaining their owner pages overflows 8 KB.
+    /** The new token, or the drive key it brings, reconnects and syncs every drive again. */
+    fun signInAgain() = signIn.start()
 
     /** A failed local write doesn't clear up by itself: only this or the next reconnect tries it again. */
     fun tryAgain() {
