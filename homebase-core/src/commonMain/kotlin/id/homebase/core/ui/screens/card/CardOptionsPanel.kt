@@ -1100,19 +1100,20 @@ private fun RowScope.ChoiceTile(label: String, selected: Boolean, enabled: Boole
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(BLOCK_TILE_CORNER)
     val content = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
-    Column(
+    // Glyph beside its label, so a row of them stays one touch target tall.
+    Row(
         modifier = Modifier
             .weight(1f)
-            .heightIn(min = if (showLabel) 56.dp else GROUP_TARGET)
+            .heightIn(min = GROUP_TARGET)
             .clip(shape)
             .background(if (selected) colors.secondaryContainer else colors.surfaceContainerHigh, shape)
             .border(if (selected) 2.dp else 1.dp, if (selected) colors.primary else colors.outlineVariant, shape)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .handCursor(enabled)
             .semantics { contentDescription = label }
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     ) {
         CompositionLocalProvider(LocalContentColor provides content) { glyph() }
         if (showLabel) Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = content, modifier = Modifier.clearAndSetSemantics {})

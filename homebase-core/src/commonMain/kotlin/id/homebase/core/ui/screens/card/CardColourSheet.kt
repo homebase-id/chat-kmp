@@ -147,7 +147,7 @@ internal fun CardColourSheet(
         CardColourPicker(
             design, overrides, enabled, onColours, onAccent, onGradient, picking, fromRows, onPick,
             onClose = { dismiss() },
-            modifier = Modifier.height(height).padding(start = 24.dp, end = 24.dp),
+            modifier = Modifier.heightIn(max = height).padding(start = 24.dp, end = 24.dp),
         )
     }
 }
