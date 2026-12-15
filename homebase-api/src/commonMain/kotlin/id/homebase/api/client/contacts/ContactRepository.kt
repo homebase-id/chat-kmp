@@ -351,19 +351,6 @@ class ContactRepository(
         return response
     }
 
-    /** Inline-tier delete. Optimistically removes this app's slot. Same error contract as [setAppData]. */
-    suspend fun deleteAppData(
-        uniqueId: Uuid,
-        appId: String,
-        versionTag: Uuid,
-    ): ContactWriteResponse? {
-        val response = runAppDataWrite("deleteAppData", uniqueId) {
-            contactsProvider.deleteContactAppData(uniqueId, versionTag)
-        } ?: return null
-        patchInlineAppData(uniqueId, appId, null, response.versionTag)
-        return response
-    }
-
     /**
      * Bulk-tier write (≤ 256 KB), stored as the `appextdata` payload. No optimistic list patch — the
      * bulk slot isn't in the contacts list; read it back with [loadAppExtData]. Same error contract as
@@ -377,22 +364,11 @@ class ContactRepository(
         contactsProvider.setContactAppExtData(uniqueId, content, versionTag)
     }
 
-    /** Bulk-tier delete. Same error contract as [setAppData]. */
-    suspend fun deleteAppExtData(
-        uniqueId: Uuid,
-        versionTag: Uuid,
-    ): ContactWriteResponse? = runAppDataWrite("deleteAppExtData", uniqueId) {
-        contactsProvider.deleteContactAppExtData(uniqueId, versionTag)
-    }
-
     /**
-     * Bulk-tier read: fetches + decrypts the `appextdata` payload and returns this app's opaque
+     * Bulk-tier read: fetches + decrypts the `appextdata` payload once and returns each of [appIds]' opaque
      * string, or null when absent (no payload, the row is optimistic, or fetch/parse fails). Mirrors
      * [loadExtData].
      */
-    suspend fun loadAppExtData(contact: Contact, appId: String): String? = loadAppExtData(contact, listOf(appId)).single()
-
-    /** [loadAppExtData] for several apps' slots, one payload fetch: each app's string or null, in [appIds]' order. */
     suspend fun loadAppExtData(contact: Contact, appIds: List<String>): List<String?> {
         val none = appIds.map { null }
         if (ContactsProvider.CONTACT_APP_EXT_DATA_PAYLOAD_KEY !in contact.payloadKeys) return none

@@ -108,7 +108,8 @@ class ConnectionRequestService(
                         scope.launch {
                             removeFromIncoming(event.identity)
                             refresh()
-                            contactInfo.resync(event.identity)
+                            // Accepting here already resynced, photo too; this catches an accept made elsewhere.
+                            contactInfo.syncContactRecord(event.identity)
                         }
                     }
                     is BackendEvent.ConnectionOnline -> launchRefresh()

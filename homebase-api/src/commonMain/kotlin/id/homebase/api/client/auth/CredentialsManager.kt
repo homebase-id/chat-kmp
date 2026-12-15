@@ -17,13 +17,9 @@ open class CredentialsManager {
     private val _credentialsFlow = MutableStateFlow<ApiCredentials?>(null)
     val credentialsFlow: StateFlow<ApiCredentials?> = _credentialsFlow.asStateFlow()
 
-    open suspend fun hasActiveCredentials(): Boolean = mutex.withLock {
-        activeCredentials != null
-    }
+    suspend fun hasActiveCredentials(): Boolean = getActiveCredentials() != null
 
-    open suspend fun getActiveDomain(): OdinId? = mutex.withLock {
-        activeCredentials?.domain
-    }
+    suspend fun getActiveDomain(): OdinId? = getActiveCredentials()?.domain
 
     suspend fun storeCredentials(credentials: ApiCredentials) = mutex.withLock {
         storedCredentials[credentials.domain.domainName] = credentials
@@ -62,13 +58,8 @@ open class CredentialsManager {
         _credentialsFlow.update { null }
     }
 
-    open suspend fun requireActiveCredentials(): ApiCredentials = mutex.withLock {
-        activeCredentials
-            ?: throw IllegalStateException("No active credentials set")
-    }
+    suspend fun requireActiveCredentials(): ApiCredentials =
+        getActiveCredentials() ?: throw IllegalStateException("No active credentials set")
 
-    open suspend fun requireActiveDomain(): OdinId = mutex.withLock {
-        activeCredentials?.domain
-            ?: throw IllegalStateException("No active credentials set")
-    }
+    suspend fun requireActiveDomain(): OdinId = requireActiveCredentials().domain
 }

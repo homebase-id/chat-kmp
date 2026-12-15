@@ -2,8 +2,8 @@
 
 package id.homebase.core.di
 
+import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.auth.OwnElseChatCredentials
-import id.homebase.api.di.ContactsConnections
 import id.homebase.api.di.ContactsCredentials
 import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.drives.files.PayloadDownloadService
@@ -742,7 +742,7 @@ val appModule = module {
 
     single { AppClients(get<YouAuthFlowManager>(), get(), get(), get(), sharedUntilSignedIn = drivesChatAsksFor()) }
     single { get<AppClients>().drives }
-    single(ContactsCredentials) { OwnElseChatCredentials(get<AppClients>().of(CONTACTS_APP.slug).session.credentials, get()) }
+    single<CredentialsManager>(ContactsCredentials) { OwnElseChatCredentials(get<AppClients>().of(CONTACTS_APP.slug).session, get()) }
     single { ChatGrantTrim(get(), get(), keep = drivesChatAsksFor()) }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook
@@ -1538,7 +1538,8 @@ val appModule = module {
             chatMessageStream = get(),
             connectionService = get(),
             connectionRequestService = get(),
-            connectionNetworkProvider = get(ContactsConnections),
+            // Block, unblock and disconnect; circles stay on this app's sign-in until they move.
+            connectionNetworkProvider = ConnectionNetworkProvider(get(), get(ContactsCredentials)),
             ownerSessionRepository = get(),
             credentialsManager = get(),
             emergencyContacts = get(),

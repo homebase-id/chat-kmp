@@ -1,5 +1,7 @@
 package id.homebase.core.contactbook
 
+import id.homebase.api.client.contacts.Contact
+import id.homebase.api.client.contacts.toCanonicalAppId
 import id.homebase.core.config.AppConfig
 import id.homebase.core.config.CONTACTS_APP_ID
 import kotlin.time.Clock
@@ -16,23 +18,22 @@ import kotlinx.serialization.json.longOrNull
  * saves). Every save is stamped, and a read takes the newest slot, so neither copy hides a later save.
  */
 object ContactAppDataSlots {
-    /** Read in this order: on a tie, Contacts' slot wins. */
-    val reading: List<String> = listOf(CONTACTS_APP_ID, AppConfig.APP_ID)
+    /** On a tie, Contacts' slot wins. */
+    val reading: List<String> = listOf(CONTACTS_APP_ID, AppConfig.APP_ID).map { it.toCanonicalAppId() }
 
-    /** The slot a local optimistic write is shown in until the server's row lands; [newest] reads it like any. */
-    const val shown: String = CONTACTS_APP_ID
+    fun inline(contact: Contact): String? = newest(reading.map { contact.content.appData?.get(it) })
 
-    private val json = Json { ignoreUnknownKeys = true }
+    /** A blob saved before slots carried their time is older than any that does. */
+    fun newest(blobs: List<String?>): String? {
+        val saved = blobs.filterNotNull()
+        return if (saved.size < 2) saved.firstOrNull() else saved.maxByOrNull(::savedAt)
+    }
 
-    /** The newest slot's blob; one saved before slots carried their time is older than any that does. */
-    fun newest(blobs: List<String?>): String? = blobs.filterNotNull().maxByOrNull(::savedAt)
-
-    /** [blob], a JSON object, stamped with the time it's saved. */
     fun stamped(blob: String, now: Long = Clock.System.now().toEpochMilliseconds()): String =
-        JsonObject(json.parseToJsonElement(blob).jsonObject + (SAVED_AT to JsonPrimitive(now))).toString()
+        JsonObject(Json.parseToJsonElement(blob).jsonObject + (SAVED_AT to JsonPrimitive(now))).toString()
 
     private fun savedAt(blob: String): Long =
-        runCatching { json.parseToJsonElement(blob).jsonObject[SAVED_AT]?.jsonPrimitive?.longOrNull }.getOrNull() ?: Long.MIN_VALUE
+        runCatching { Json.parseToJsonElement(blob).jsonObject[SAVED_AT]?.jsonPrimitive?.longOrNull }.getOrNull() ?: Long.MIN_VALUE
 
     private const val SAVED_AT = "savedAt"
 }

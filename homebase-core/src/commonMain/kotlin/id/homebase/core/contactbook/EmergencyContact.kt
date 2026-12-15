@@ -2,24 +2,19 @@
 
 package id.homebase.core.contactbook
 
+import id.homebase.core.config.CONTACTS_APP_ID
 import id.homebase.api.common.OdinId
 import id.homebase.api.client.contacts.Contact
 import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.client.contacts.ContactWriteResponse
-import id.homebase.api.client.contacts.appDataFor
 import id.homebase.api.serialization.OdinSystemSerializer
 import kotlinx.serialization.Serializable
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 /**
- * This chat app's private per-contact app-data blob, stored in the contact's inline app-data slot
- * ([ContactAppDataSlots]) — NOT on the shared [id.homebase.api.client.contacts.ContactContent].
- *
- * Owner-only flags belong here so they can be set AND cleared independently of the contact's shared
- * profile fields: a clear just removes the slot, which the ContactContent field merge can't express
- * for a boolean (an omitted/`false` field reads as "leave alone"). Add new flags here (defaulting to
- * their "unset" value) rather than minting new app-data slots; an all-default blob is dropped.
+ * The owner's flags on a contact, in its inline app-data slot ([ContactAppDataSlots]), not on the shared
+ * [id.homebase.api.client.contacts.ContactContent], whose field merge can't clear a boolean. Add new flags here.
  */
 @Serializable
 data class ChatContactAppData(
@@ -48,7 +43,7 @@ internal fun List<Contact>.filterLocatable(): List<Contact> =
 internal fun Contact.odinIdOrNull(): OdinId? = content.odinId?.takeIf { it.isNotBlank() }?.let(::OdinId)
 
 private fun Contact.chatAppData(): ChatContactAppData? =
-    ContactAppDataSlots.newest(ContactAppDataSlots.reading.map(::appDataFor))?.let {
+    ContactAppDataSlots.inline(this)?.let {
         runCatching { OdinSystemSerializer.deserialize<ChatContactAppData>(it) }.getOrNull()
     }
 
@@ -60,7 +55,7 @@ private fun Contact.chatAppData(): ChatContactAppData? =
 suspend fun ContactRepository.setICanLocate(uniqueId: Uuid, versionTag: Uuid): ContactWriteResponse? =
     writeICanLocateFlag(uniqueId, versionTag, canLocate = true)
 
-/** Clears the can-locate flag in our app-data slot (dropping the slot if it becomes empty). */
+/** Clears the can-locate flag in our app-data slot. */
 suspend fun ContactRepository.clearICanLocate(uniqueId: Uuid, versionTag: Uuid): ContactWriteResponse? =
     writeICanLocateFlag(uniqueId, versionTag, canLocate = false)
 
@@ -73,5 +68,5 @@ private suspend fun ContactRepository.writeICanLocateFlag(
         ?: ChatContactAppData()
     val updated = current.copy(iCanLocate = canLocate)
     // Saved even when all default: deleting the slot would bring back an older slot's flags.
-    return setAppData(uniqueId, ContactAppDataSlots.shown, ContactAppDataSlots.stamped(OdinSystemSerializer.serialize(updated)), versionTag)
+    return setAppData(uniqueId, CONTACTS_APP_ID, ContactAppDataSlots.stamped(OdinSystemSerializer.serialize(updated)), versionTag)
 }
