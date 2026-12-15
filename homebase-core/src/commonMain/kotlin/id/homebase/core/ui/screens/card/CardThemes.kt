@@ -167,7 +167,7 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
 )
 
 internal fun CardOverrides.withTheme(theme: CardTheme): CardOverrides =
-    theme.overrides.copy(fields = fields, socials = socials)
+    theme.overrides.copy(fields = fields, socials = socials, ownPhoto = ownPhoto)
         .with(CardOption.PORTRAIT_SIZE, valueOf(CardOption.PORTRAIT_SIZE))
         .with(CardOption.HEADER_SOURCE, header?.source)
         .let { if (blocks == null) it else it.withBlockOrder(blockOrder()) }.prunedFor(theme.design)
@@ -223,7 +223,7 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random): Ca
     // A preset's own art (Collage's speckle) isn't a value the web accepts back.
     val backgrounds = CardBackgrounds.variantsFor(design).filter { CardBackgrounds.known(it) != null } - CardBackgrounds.PHOTO
     repeat(SHUFFLE_TRIES) {
-        var next = CardOverrides(fields = fields, socials = socials, blocks = blocks).with(CardOption.PORTRAIT_SIZE, valueOf(CardOption.PORTRAIT_SIZE))
+        var next = CardOverrides(fields = fields, socials = socials, blocks = blocks, ownPhoto = ownPhoto).with(CardOption.PORTRAIT_SIZE, valueOf(CardOption.PORTRAIT_SIZE))
         if (has(CardOption.COLOURS)) {
             val scheme = spec.schemes.random(random)
             next = next.with(CardOption.COLOURS, scheme.ground, design = design)

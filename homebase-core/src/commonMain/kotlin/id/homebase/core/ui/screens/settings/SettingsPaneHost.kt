@@ -21,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import id.homebase.core.ui.screens.account.AccountSettingsScreen
@@ -73,9 +74,10 @@ internal fun SettingsPaneHost(
     var category by remember { mutableStateOf(requested?.category ?: SettingsCategory.General) }
     var appsPage by remember { mutableStateOf(requested?.appsPage) }
     val openedOverApp = requested?.appsPage?.takeIf { requested.fromApp }
-    var profilePage by remember { mutableStateOf(if (requested?.profileCard == true) ProfilePage.Card else null) }
-    var editorOpenedFromCard by remember { mutableStateOf(false) }
-    var editorOpensDesign by remember { mutableStateOf(false) }
+    // Saveable: the cropper is a route of its own, so it takes this dialog out of composition while it runs.
+    var profilePage by rememberSaveable { mutableStateOf(if (requested?.profileCard == true) ProfilePage.Card else null) }
+    var editorOpenedFromCard by rememberSaveable { mutableStateOf(false) }
+    var editorOpensDesign by rememberSaveable { mutableStateOf(false) }
     val openEditor = { fromCard: Boolean, design: Boolean ->
         editorOpenedFromCard = fromCard
         editorOpensDesign = design

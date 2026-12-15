@@ -332,7 +332,10 @@ private fun ProfileCardEditor(
                     )
                     if (result == SnackbarResult.ActionPerformed) viewModel.onAudienceUndone()
                 }
-                is ProfileCardEvent.NavigateToCropper -> onNavigateToCropper(event.requestId, false)
+                is ProfileCardEvent.NavigateToCropper -> {
+                    viewModel.onCropperOpening()
+                    onNavigateToCropper(event.requestId, false)
+                }
                 is ProfileCardEvent.OwnPhotoFailed -> launch { snackbarHostState.showSnackbar(ownPhotoFailure(event)) }
                 is ProfileCardEvent.ShareImage, ProfileCardEvent.ShareFailed, ProfileCardEvent.CircleDeleteFailed -> Unit
             }

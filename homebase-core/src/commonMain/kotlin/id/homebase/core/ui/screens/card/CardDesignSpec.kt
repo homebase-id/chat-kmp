@@ -204,7 +204,7 @@ object CardDesignSpecs {
 
 /** Keeps only what [design] exposes; an unknown design keeps nothing but [CardOverrides.fields], which are not part of a design. */
 fun CardOverrides.prunedFor(design: String): CardOverrides {
-    val spec = CardDesignSpecs.of(design) ?: return CardOverrides(fields = fields)
+    val spec = CardDesignSpecs.of(design) ?: return CardOverrides(fields = fields, ownPhoto = ownPhoto)
     fun has(option: CardOption) = option in spec.options
     val shape = portraits?.firstOrNull()?.shape?.takeIf { has(CardOption.PORTRAIT_SHAPE) }
     val size = portraits?.firstOrNull()?.size?.takeIf { has(CardOption.PORTRAIT_SIZE) }
