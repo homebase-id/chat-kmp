@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.card
 
+import id.homebase.core.config.FAMILY_CIRCLE_ID
+import id.homebase.core.config.FRIENDS_CIRCLE_ID
+import id.homebase.core.config.WORK_CIRCLE_ID
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import org.jetbrains.skia.Bitmap
@@ -187,6 +190,15 @@ class ProfileCardViewModelTest {
         override suspend fun writeShareImage(png: ByteArray): String {
             written += png
             return "/cache/share_outbound/share_1.png"
+        }
+
+        val tiles = mutableMapOf<String, StoredTile>()
+        override suspend fun storedTiles(owner: String): Map<String, StoredTile> = tiles.toMap()
+        override suspend fun storeTile(owner: String, key: String, payloadHash: String, image: ImageBitmap) {
+            tiles[key] = StoredTile(payloadHash, image)
+        }
+        override suspend fun retainTiles(owner: String, keys: Set<String>) {
+            tiles.keys.retainAll(keys)
         }
 
         val savedDesigns = mutableListOf<String>()
@@ -468,7 +480,7 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun savingKeepsTheSavedPhotoAndDeletesTheOtherUploadsOfTheEdit() = runTest(dispatcher) {
+    fun undoingBackToAnEarlierUploadSavesThatPhotoAndDeletesTheLaterOne() = runTest(dispatcher) {
         val photos = FakePhotoStore()
         val bus = CropResultBus()
         val vm = ProfileCardViewModel(FakeSource(profile), photos, bus) { FakeHost() }.also { it.startHost() }
@@ -476,12 +488,14 @@ class ProfileCardViewModelTest {
 
         vm.uploadOwnPhoto(bus, file, "photo-1")
         vm.uploadOwnPhoto(bus, file, "photo-2")
+        vm.onUndo()
+        assertEquals("photo-1", vm.uiState.value.overrides.ownPhoto?.fileId)
         val saved = async { vm.events.first { it == ProfileCardEvent.DesignSaved } }
         vm.onSaveDesign()
         saved.await()
 
-        assertEquals(listOf(CardOwnPhoto("photo-1", "key")), photos.deleted.first { it.isNotEmpty() })
-        assertEquals(CardOwnPhoto("photo-2", "key"), vm.uiState.value.savedOverrides.ownPhoto)
+        assertEquals(listOf(CardOwnPhoto("photo-2", "key")), photos.deleted.first { it.isNotEmpty() })
+        assertEquals(CardOwnPhoto("photo-1", "key"), vm.uiState.value.savedOverrides.ownPhoto)
     }
 
     @Test
@@ -633,6 +647,9 @@ class ProfileCardViewModelTest {
         // Poster drops the light colours, so its edges are unknown until it paints.
         vm.onDesignSelected(CardDesign.POSTER)
         assertNull(vm.uiState.value.cardBottomArgb)
+        assertEquals(0xFF222222.toInt(), vm.uiState.value.paintedBottomArgb)
+        host.send(CardEvent.Edges(topArgb = 0xFF333333.toInt(), bottomArgb = 0xFF444444.toInt()))
+        assertEquals(0xFF444444.toInt(), vm.uiState.value.paintedBottomArgb)
         vm.onDesignSelected(CardDesign.LINKS)
         assertEquals(0xFF111111.toInt(), vm.uiState.value.cardTopArgb)
         assertEquals(0xFF222222.toInt(), vm.uiState.value.cardBottomArgb)
@@ -683,11 +700,16 @@ class ProfileCardViewModelTest {
         vm.onDesignSelected(CardDesign.DOSSIER)
 
         assertEquals(1, host.snapshots)
-        assertNotNull(vm.designCover.value)
+        val cover = assertNotNull(vm.designCover.value)
         assertTrue(vm.uiState.value.isSwitchingDesign)
+        assertEquals(CardDesign.POSTER, host.rendered.last().design)
+
+        vm.onDesignCoverShown(cover)
         assertEquals(CardDesign.DOSSIER, host.rendered.last().design)
 
         host.send(CardEvent.Ready(layout = CardDesign.DOSSIER, ms = 1))
+        assertTrue(vm.uiState.value.isSwitchingDesign)
+        host.send(CardEvent.Edges(topArgb = null, bottomArgb = null))
 
         assertFalse(vm.uiState.value.isSwitchingDesign)
     }
@@ -1030,6 +1052,29 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aStoredTileShowsAtOnceAndIsRecapturedOnlyWhenItsPayloadChanges() = runTest(dispatcher) {
+        val source = FakeSource(profile).apply { circleList = emptyList() }
+        val first = FakeHost()
+        first.onRender = { first.send(CardEvent.Ready(layout = it.design, ms = 1)) }
+        first.onPaintRequest = { first.send(CardEvent.Painted) }
+        viewModel(first, source).captureEditorTiles()
+        advanceUntilIdle()
+        assertEquals(1, first.snapshots)
+
+        val second = FakeHost()
+        second.onRender = { second.send(CardEvent.Ready(layout = it.design, ms = 1)) }
+        second.onPaintRequest = { second.send(CardEvent.Painted) }
+        val vm = viewModel(second, source)
+        assertEquals(setOf("public"), vm.introTiles.value.keys)
+        vm.captureEditorTiles()
+        assertEquals(0, second.snapshots)
+
+        source.attributes = profile.map { if (it.type == ProfileAttributeTypes.NAME) name(it.visibility, "Bilbo") else it }
+        viewModel(second, source).captureEditorTiles()
+        assertEquals(1, second.snapshots)
+    }
+
+    @Test
     fun noSnapshotLeavesTheTilesAsPlaceholders() = runTest(dispatcher) {
         val fake = FakeHost()
         fake.onRender = { fake.send(CardEvent.Ready(layout = it.design, ms = 1)) }
@@ -1181,7 +1226,7 @@ class ProfileCardViewModelTest {
 
         vm.onDesignSelected(CardDesign.POSTER)
 
-        val surviving = Json.parseToJsonElement("""{"type":{"display":"caveat"},"socials":"bar"}""")
+        val surviving = Json.parseToJsonElement("""{"socials":"bar"}""")
         assertEquals(CardDesign.POSTER, host.rendered.last().design)
         val rendered = Json.parseToJsonElement(host.rendered.last().toJson()).jsonObject
         assertEquals(surviving, rendered["overrides"])
@@ -2039,6 +2084,22 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aStyleOnAPaintedCardRendersOnlyOnceTheOutgoingStillIsShown() = runTest(dispatcher) {
+        val (vm, host, _) = boardVm()
+        host.onPaintRequest = { host.send(CardEvent.Painted) }
+        backgroundScope.launch { vm.paintWhileAttached {} }
+        host.send(CardEvent.Ready(layout = CardDesign.BOARD, ms = 1))
+        val style = cardStylesFor(CardDesign.BOARD).first { it.id == "charcoal" }
+        val rendersBefore = host.rendered.size
+
+        vm.onStyleSelected(style)
+        assertEquals(rendersBefore, host.rendered.size)
+        vm.onDesignCoverShown(assertNotNull(vm.designCover.value))
+
+        assertEquals(style.ground, host.rendered.last().overrides?.palette?.ground)
+    }
+
+    @Test
     fun anOptionTheDesignDoesNotExposeIsIgnored() = runTest(dispatcher) {
         val (vm, host, _) = boardVm(FakeCardStore(listOf(cardAttribute(CardDesign.POSTER))))
         val rendered = host.rendered.size
@@ -2051,7 +2112,7 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun switchingDesignPrunesOptionsTheNewDesignLacks() = runTest(dispatcher) {
+    fun switchingDesignGivesTheNewDesignsOwnLook() = runTest(dispatcher) {
         val (vm, host, _) = boardVm()
         vm.onOptionSelected(CardOption.ACCENT, "#F26B5B")
         vm.onOptionSelected(CardOption.DISPLAY_FONT, "caveat")
@@ -2059,7 +2120,7 @@ class ProfileCardViewModelTest {
         vm.onDesignSelected(CardDesign.POSTER)
 
         assertNull(vm.uiState.value.overrides.palette)
-        assertEquals("caveat", vm.uiState.value.overrides.type?.display)
+        assertNull(vm.uiState.value.overrides.type)
         assertNull(host.rendered.last().overrides?.palette)
         assertEquals(CardDesign.POSTER, host.rendered.last().design)
     }

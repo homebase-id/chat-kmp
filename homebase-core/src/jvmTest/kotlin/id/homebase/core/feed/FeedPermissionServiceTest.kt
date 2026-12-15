@@ -4,6 +4,9 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileState
+import id.homebase.api.client.eventbus.BackendEvent
+import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.client.websockets.ConnectionChangeType
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.ServerMetadata
@@ -34,6 +37,10 @@ import io.ktor.http.HttpHeaders
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 class FeedPermissionServiceTest {
@@ -101,15 +108,18 @@ class FeedPermissionServiceTest {
         ).toFeedPostItem()!!
     }
 
-    private class Fixture(private val engine: MockEngine, credentials: CredentialsManager) {
+    private class Fixture(private val engine: MockEngine, credentials: CredentialsManager, scope: CoroutineScope) {
+        val eventBus = EventBus()
         val service = FeedPermissionService(
             securityContextProvider = SecurityContextProvider(HttpClient(engine), credentials),
             credentialsManager = credentials,
+            eventBus = eventBus,
+            scope = scope,
         )
         val requestCount: Int get() = engine.requestHistory.size
     }
 
-    private suspend fun fixture(engine: MockEngine, signedIn: Boolean = true): Fixture {
+    private suspend fun TestScope.fixture(engine: MockEngine, signedIn: Boolean = true): Fixture {
         val credentials = CredentialsManager()
         if (signedIn) {
             credentials.setActiveCredentials(
@@ -120,7 +130,7 @@ class FeedPermissionServiceTest {
                 )
             )
         }
-        return Fixture(engine, credentials)
+        return Fixture(engine, credentials, backgroundScope).also { runCurrent() }
     }
 
     private fun okEngine(permission: String = "readwrite") = MockEngine {
@@ -215,6 +225,93 @@ class FeedPermissionServiceTest {
         assertEquals(CanReact.Denied(DenyReason.Unknown), f.service.canReact(post(author = peer)))
         f.service.canReact(post(author = peer))
         assertEquals(2, f.requestCount)
+    }
+
+    @Test
+    fun everyConnectionEvent_dropsThatIdentitysContextOnly() = runTest {
+        val f = fixture(peerEngine("react,comment"))
+        val events = listOf(
+            BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted(acceptedBy = peer),
+            BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized(peer),
+            BackendEvent.CircleNetworkEvent.IntroductionAccepted(introducerOdinId = OdinId("someone.example.com"), recipient = peer),
+            BackendEvent.CircleNetworkEvent.ConnectionChanged(peer.domainName, ConnectionChangeType.CircleGranted, circleId = null),
+        )
+        f.service.canReact(post(author = peer))
+        f.service.canReact(post(author = null))
+        val before = f.requestCount
+        for (event in events) {
+            f.eventBus.emit(event)
+            runCurrent()
+            f.service.canReact(post(author = peer))
+            f.service.canReact(post(author = null))
+        }
+        assertEquals(before + events.size, f.requestCount, "only the peer whose connection changed is read again")
+    }
+
+    @Test
+    fun socketBackOnline_dropsEveryContext() = runTest {
+        val f = fixture(peerEngine("react,comment"))
+        f.service.canReact(post(author = peer))
+        f.eventBus.emit(BackendEvent.ConnectionOnline)
+        runCurrent()
+        f.service.canReact(post(author = peer))
+        assertEquals(2, f.requestCount, "events missed while offline aren't replayed")
+    }
+
+    @Test
+    fun aFailedReadAfterReconnect_keepsTheEarlierVerdict() = runTest {
+        var fail = false
+        val f = fixture(MockEngine {
+            if (fail) respondError(HttpStatusCode.ServiceUnavailable)
+            else respond(contextJson("react,comment"), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        })
+        assertEquals(CanReact.All, f.service.canReact(post(author = peer)))
+        fail = true
+        f.eventBus.emit(BackendEvent.ConnectionOnline)
+        runCurrent()
+        assertEquals(CanReact.All, f.service.canReact(post(author = peer)))
+        assertEquals(2, f.requestCount)
+    }
+
+    @Test
+    fun aConnectionChange_doesNotFallBackToTheOldContext() = runTest {
+        var fail = false
+        val f = fixture(MockEngine {
+            if (fail) respondError(HttpStatusCode.ServiceUnavailable)
+            else respond(contextJson("react,comment"), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        })
+        f.service.canReact(post(author = peer))
+        f.eventBus.emit(BackendEvent.ConnectionOnline)
+        runCurrent()
+        fail = true
+        f.eventBus.emit(BackendEvent.CircleNetworkEvent.ConnectionChanged(peer.domainName, ConnectionChangeType.Disconnected, circleId = null))
+        runCurrent()
+        assertEquals(CanReact.Denied(DenyReason.Unknown), f.service.canReact(post(author = peer)))
+    }
+
+    @Test
+    fun aForgetDuringTheFetch_keepsItsAnswerOutOfTheCache() = runTest {
+        lateinit var f: Fixture
+        var resetOnce = true
+        val engine = MockEngine {
+            if (resetOnce) { resetOnce = false; f.service.reset() }
+            respond(contextJson("react,comment"), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        }
+        f = fixture(engine)
+        f.service.canReact(post(author = peer))
+        f.service.canReact(post(author = peer))
+        assertEquals(2, f.requestCount, "an answer fetched across a forget may be stale")
+    }
+
+    @Test
+    fun forgotten_emitsWhenAContextIsDropped() = runTest {
+        val f = fixture(peerEngine("react,comment"))
+        val seen = mutableListOf<Int>()
+        backgroundScope.launch { f.service.forgotten.collect { seen += it } }
+        runCurrent()
+        f.eventBus.emit(BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted(acceptedBy = peer))
+        runCurrent()
+        assertEquals(2, seen.size, "an open post must hear that its grants may have changed")
     }
 
     @Test

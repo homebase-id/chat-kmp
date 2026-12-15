@@ -37,4 +37,28 @@ class SecurityContextProviderTest {
         assertEquals("drive-key", grant.zkAppKeyEncryptedStorageKey)
         assertEquals("write-only-key", grant.zkStorageKeyEncryptedWriteOnlyPrivateKey)
     }
+
+    // Without it a private drive this device has no copy for reads as an ordinary one: no "sign in again".
+    @Test
+    fun aZeroKnowledgeGrantWithoutACopyYetSaysItIsZeroKnowledge() = runTest {
+        val body = """
+            {
+              "caller": { "odinId": "frodo.test", "securityLevel": "owner" },
+              "permissionContext": { "permissionGroups": [ { "driveGrants": [ {
+                "permissionedDrive": { "drive": { "alias": "cfceb937b868496b91cb3402f18320f8", "type": "e8475dc46cb4b6651c2d0dbd0f3aad5f" }, "permission": "readWrite" },
+                "isZeroKnowledge": true
+              }, {
+                "permissionedDrive": { "drive": { "alias": "5f1c0c7e1b6b4bfa9a0d0d1f8b0f7a10", "type": "e8475dc46cb4b6651c2d0dbd0f3aad5f" }, "permission": "read" }
+              } ] } ] }
+            }
+        """.trimIndent()
+        val credentials = CredentialsManager().apply {
+            setActiveCredentials(ApiCredentials.create(OdinId("frodo.test"), "token", SecureByteArray(ByteArray(16) { 1 })))
+        }
+        val engine = MockEngine { respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json")) }
+
+        val grants = SecurityContextProvider(HttpClient(engine), credentials).getSecurityContext()!!.driveGrants
+
+        assertEquals(listOf(true, false), grants.map { it.isZeroKnowledge })
+    }
 }

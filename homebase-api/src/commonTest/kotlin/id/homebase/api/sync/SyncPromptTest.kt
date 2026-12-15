@@ -19,6 +19,23 @@ class SyncPromptTest {
         assertEquals(SyncPrompt.SignInAgain, syncPrompt(statuses(failed(FailureKind.NoDriveKey))))
     }
 
+    // Its app is signed in: its own screen shows the failure, and the rest of the app has synced.
+    @Test
+    fun anotherAppsDriveNeitherPromptsNorHoldsBackTheApp() {
+        val waiting = Uuid.random().let { it to DriveStatus(it, "Location", failed(FailureKind.SessionExpired), ownedByApp = true) }
+        val notStarted = Uuid.random().let { it to DriveStatus(it, "Vault", DriveState.Initialized, ownedByApp = true) }
+        val all = statuses(DriveState.Completed()) + waiting + notStarted
+
+        assertNull(syncPrompt(all))
+        assertEquals(SyncState.Completed, computeSyncState(all))
+    }
+
+    @Test
+    fun aFullDiskOnAnotherAppsDriveStillAsksToFreeUpSpace() {
+        val full = Uuid.random().let { it to DriveStatus(it, "Location", failed(FailureKind.LocalDatabase), ownedByApp = true) }
+        assertEquals(SyncPrompt.FreeUpSpace, syncPrompt(statuses(DriveState.Completed()) + full))
+    }
+
     @Test
     fun aFailedLocalWriteAsksToFreeUpSpace() {
         assertEquals(SyncPrompt.FreeUpSpace, syncPrompt(statuses(failed(FailureKind.LocalDatabase), DriveState.Completed())))
@@ -55,5 +72,18 @@ class SyncPromptTest {
     fun aPeerOwnersDriveSyncingDoesNotKeepAPrompt() {
         val peerSyncing = statuses(DriveState.Synchronizing(), owner = OdinId("frodo.dotyou.cloud")) + statuses(DriveState.Completed())
         assertNull(syncPrompt(peerSyncing, previous = SyncPrompt.SignInAgain))
+    }
+
+    @Test
+    fun anAppToSetUpAsksForItsSetupUnlessTheOwnDrivesNeedSomething() {
+        assertEquals(SyncPrompt.SetUp, syncPrompt(statuses(DriveState.Completed()), setUp = true))
+        assertNull(syncPrompt(statuses(DriveState.Completed()), setUp = false))
+        assertEquals(SyncPrompt.SignInAgain, syncPrompt(statuses(failed(FailureKind.SessionExpired)), setUp = true))
+        assertEquals(SyncPrompt.FreeUpSpace, syncPrompt(statuses(failed(FailureKind.LocalDatabase)), setUp = true))
+    }
+
+    @Test
+    fun aSetUpDoneIsntHeldWhileTheOwnDrivesSyncAgain() {
+        assertNull(syncPrompt(statuses(DriveState.Synchronizing()), previous = SyncPrompt.SetUp))
     }
 }

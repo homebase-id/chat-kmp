@@ -2,6 +2,10 @@
 
 package id.homebase.core.ui.screens.vault
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
+import id.homebase.core.config.VAULT_MINI_APP
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.widget.ScreenBackHandler
@@ -21,9 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedVisibility
@@ -58,10 +60,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -108,7 +108,6 @@ import id.homebase.resources.vault_label
 import id.homebase.resources.vault_move_to_section_failed
 import id.homebase.resources.vault_permission_cancel
 import id.homebase.resources.vault_rename_action
-import id.homebase.resources.vault_rename_title
 import id.homebase.resources.vault_section_delete
 import id.homebase.resources.vault_section_delete_confirm_message
 import id.homebase.resources.vault_section_delete_confirm_title
@@ -165,7 +164,7 @@ fun VaultScreen(
 
     var pendingError by remember { mutableStateOf<VaultError?>(null) }
 
-    val signIn = rememberSignInAgainLauncher()
+    val signIn = rememberSignInAgainLauncher(viewModel.setUp)
 
     pendingError?.let { error ->
         val message = resolveVaultError(error)
@@ -200,7 +199,6 @@ fun VaultScreen(
                 }
                 is VaultUiEvent.NavigateToCropper -> onNavigateToCropper(event.requestId)
                 is VaultUiEvent.NavigateToDrawer -> onNavigateToDrawer(event.requestId)
-                is VaultUiEvent.OpenSignIn -> signIn.open(event.url)
                 is VaultUiEvent.OpenOwnerConsole -> fileSystemHandler.openUrl(event.url)
                 is VaultUiEvent.Activated,
                 is VaultUiEvent.CloseOnboarding -> { /* handled elsewhere */ }
@@ -313,9 +311,14 @@ fun VaultScreen(
         fileForAppend = null
     }
 
+    val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
+    // Its permissions are checked once a sign-in is there: also one a locked start read late.
+    val signedIn by viewModel.setUp.signedIn.collectAsStateWithLifecycle()
+    val signInFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
     VaultBiometricGate(
         vaultPreferences = vaultPreferences,
         vaultExtendPermissionViewModel = vaultExtendPermissionViewModel,
+        checkPermissions = signedIn,
         onExpired = onNavigateToChats,
         isPickerActive = isPickerActive,
         onPickerHandled = { isPickerActive = false },
@@ -381,6 +384,9 @@ fun VaultScreen(
                 ) { overlay ->
                     if (overlay == null) {
                         Column(contentModifier) {
+                            if (needsSetUp) {
+                                AppSetUpPrompt(listOf(VAULT_MINI_APP), failed = signInFailed, signIn = signIn, onSetUp = { viewModel.onAction(VaultUiAction.SignInAgain) })
+                            }
                             PrivateDriveBanners(
                                 state = uiState.privateDrive,
                                 makePrivateText = MR.string.vault_make_private,
@@ -573,9 +579,7 @@ fun VaultScreen(
 
     // New Section bottom sheet
     if (showNewSectionSheet) {
-        val sheetState = rememberBottomSheetState(SheetValue.Hidden)
         VaultNewSectionSheet(
-            sheetState = sheetState,
             existingSectionNames = uiState.sections.map { it.title }.toSet(),
             onAdd = { title ->
                 viewModel.onAction(VaultUiAction.AddSection(title))

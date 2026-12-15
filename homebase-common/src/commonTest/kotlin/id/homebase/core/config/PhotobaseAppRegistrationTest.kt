@@ -1,9 +1,9 @@
 package id.homebase.core.config
 
-import id.homebase.api.youauth.TargetDriveAccessRequest
 import io.ktor.http.Url
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class PhotobaseAppRegistrationTest {
 
@@ -28,10 +28,11 @@ class PhotobaseAppRegistrationTest {
     }
 
     @Test
-    fun chatOnlyAsksForAccessToTheDrive() {
-        assertEquals(
-            """[{"a":"e3e5d4ed-462a-4fc0-835c-2d3722820be8","t":"764a8e3a-13b9-46e1-b53f-092679dc9953","p":15,"ts":"photos"}]""",
-            TargetDriveAccessRequest.encodeList(photosTargetDriveAccessRequest),
-        )
+    fun photosChecksOnlyItsOwnDriveOnItsOwnRegistration() {
+        val config = getPhotobasePermissionExtensionConfig()
+
+        assertEquals("704334ede383476bb82e2b0d5bab36fd", config.appId)
+        assertEquals(listOf("e3e5d4ed-462a-4fc0-835c-2d3722820be8"), config.drives.map { it.alias })
+        assertTrue(config.drives.all { it.grantOnly }, "a missing drive comes back with Set up, never from the check")
     }
 }

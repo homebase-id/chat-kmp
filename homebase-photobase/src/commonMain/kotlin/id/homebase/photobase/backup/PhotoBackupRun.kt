@@ -7,6 +7,9 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.FailureKind
 import id.homebase.api.client.NetworkException
 import id.homebase.api.client.drives.isMissingDriveKey
+import id.homebase.api.youauth.AppNotSignedIn
+import id.homebase.api.client.isUnauthorized
+import id.homebase.api.client.causes
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.sync.database.DeviceBackupAsset
 import kotlinx.coroutines.CancellationException
@@ -43,6 +46,8 @@ import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
+
+private class BackupRunResult(val outcome: BackupRunOutcome, val pause: BackupPauseReason?)
 
 enum class BackupRunOutcome {
     /** Another run is going and this trigger doesn't outrank it. */
@@ -82,6 +87,8 @@ class PhotoBackupRun(
     /** On sign-out and when Photobase is gone: what was learned of the drive no longer holds. */
     private val onReset: () -> Unit = {},
 ) {
+    val signedIn: Boolean get() = drive.signedIn
+
     private val mutex = Mutex()
     private val videoPrepare = Mutex()
     private val pace = MutableStateFlow(BackupPace.Full)
@@ -144,7 +151,6 @@ class PhotoBackupRun(
 
     suspend fun markWokenInBackground() = ledger.markWokenInBackground()
 
-    suspend fun takeWokenInBackground(): Boolean = ledger.takeWokenInBackground()
 
     suspend fun hasUnsentWork(): Boolean = ledger.counts().unsent > 0
 
@@ -170,7 +176,9 @@ class PhotoBackupRun(
                 failedCount = counts.failed,
                 failures = failures,
                 lastSuccessMs = lastSuccess,
+                countsRead = true,
                 libraryAccess = access,
+                canAskForLibrary = access != LibraryAccess.Full && probe.canAskForLibrary(),
                 photoLocationsWithheld = access != LibraryAccess.None && probe.photoLocationsWithheld(),
                 backgroundRefreshOff = refreshOff,
                 heldVideos = heldVideos,
@@ -216,10 +224,17 @@ class PhotoBackupRun(
         refreshStatus()
     }
 
-    suspend fun run(request: BackupRunRequest): BackupRunOutcome {
+    suspend fun run(request: BackupRunRequest): BackupRunOutcome = runReporting(request).outcome
+
+    /** The pause it stopped at, if one that ends without the user: [awaitDevicePauseEnded] waits it out. */
+    suspend fun runToAPauseThatEnds(request: BackupRunRequest): BackupPauseReason? =
+        runReporting(request).pause?.takeIf { it in PAUSES_THAT_END_BY_THEMSELVES }
+
+    // The pause is read before the lock is let go: after it, another run may have written its own.
+    private suspend fun runReporting(request: BackupRunRequest): BackupRunResult {
         if (!admit(request.trigger)) {
             Logger.d(tag = TAG) { "${request.trigger}: a run is already going" }
-            return BackupRunOutcome.AlreadyRunning
+            return BackupRunResult(BackupRunOutcome.AlreadyRunning, null)
         }
         val job = currentCoroutineContext()[Job]
         // Holding the run's lock now: a cancel here must not leave it held.
@@ -227,7 +242,7 @@ class PhotoBackupRun(
         if (givesWay) {
             mutex.unlock()
             Logger.d(tag = TAG) { "${request.trigger}: backup is stopping" }
-            return BackupRunOutcome.AlreadyRunning
+            return BackupRunResult(BackupRunOutcome.AlreadyRunning, null)
         }
         _status.update { it.copy(isRunning = true, userRunGoing = request.trigger == BackupTrigger.UserRequested) }
         val timings = BackupTimings()
@@ -257,7 +272,7 @@ class PhotoBackupRun(
                 BackupRunOutcome.Superseded
             }
             if (outcome != BackupRunOutcome.Superseded) noteForStuckAlert(request, outcome)
-            outcome
+            BackupRunResult(outcome, _status.value.pauseReason.takeIf { outcome == BackupRunOutcome.Paused })
         } finally {
             withContext(NonCancellable) {
                 admission.withLock {
@@ -335,6 +350,19 @@ class PhotoBackupRun(
         }
     }
 
+    /** Once [pause] has been gone for [CLEAR_CHECKS] checks in a row, so the edge of Wi-Fi doesn't start a run each flip. */
+    suspend fun awaitDevicePauseEnded(pause: BackupPauseReason) {
+        Logger.i(tag = TAG) { "waiting in the app for $pause to end" }
+        var clearChecks = 0
+        while (clearChecks < CLEAR_CHECKS) {
+            delay(DEVICE_RECHECK)
+            clearChecks = if (devicePause(settings(), probe.state()) == pause) 0 else clearChecks + 1
+        }
+        Logger.i(tag = TAG) { "$pause ended" }
+    }
+
+    private fun devicePause(settings: BackupSettings, state: DeviceState) = backupPauseReason(settings, state, interactive = true)
+
     /** Null: run it again. */
     private suspend fun runUntilDeviceChange(run: suspend () -> BackupRunOutcome): BackupRunOutcome? = coroutineScope {
         val running = async { run() }
@@ -364,7 +392,7 @@ class PhotoBackupRun(
             setPace(backupPace(current, state))
             if (!current.enabled) return BackupPauseReason.BackupOff
             if (current.includeLocations && probe.photoLocationsWithheld()) return BackupPauseReason.LocationsWithheld
-            val reason = backupPauseReason(current, state, interactive = true)
+            val reason = devicePause(current, state)
             if (reason in PAUSES_MID_RUN) return reason
             if (videosWereAllowed && !networkAllowsVideos(current, state)) return null
         }
@@ -396,7 +424,9 @@ class PhotoBackupRun(
         }
 
         // Limited access can grow without the change counters saying so, and a new album scope brings in old assets.
-        val fullScan = request.forceFullScan || probe.libraryAccess() == LibraryAccess.Limited
+        // Cleared only once listed: a run cut before then leaves the rescan for the next.
+        val owedRescan = request.rescanIfWoken && ledger.wokenInBackground()
+        val fullScan = request.forceFullScan || owedRescan || probe.libraryAccess() == LibraryAccess.Limited
         timed(BackupStage.Scan) {
             // Read once, before listing: a press during the listing stays for the next run.
             val pendingRequest = ledger.deletionCheckRequest()
@@ -404,6 +434,7 @@ class PhotoBackupRun(
             val changes = source.changes(ledger.deviceCheckpoint(current.albumIds, fullScan), current.albumIds, findDeletions || fullScan)
             ledger.apply(changes, current.onlyNewFromMs)
             ledger.saveDeviceCheckpoint(changes.newCheckpoint, current.albumIds)
+            if (owedRescan) ledger.clearWokenInBackground()
             // A pass that lists the whole device anyway counts as the day's check.
             val listing = changes.listing
             if (listing?.onDevice != null) {
@@ -593,7 +624,7 @@ class PhotoBackupRun(
     }
 
     private suspend fun hash(row: DeviceBackupAsset) {
-        guarded(row) {
+        guarded(row, server = false) {
             val hashed = hasher.hash(row.deviceAssetId, BackupMediaType.ofCode(row.mediaType))
             row.contentHash?.let { previous ->
                 Logger.i(tag = TAG) { "rehashed ${row.deviceAssetId} modifiedAt=${row.modifiedAt} unchanged=${previous == hashed.contentHash}" }
@@ -636,6 +667,7 @@ class PhotoBackupRun(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (signInLost(e)) throw DriveKeyLost()
                 // Not knowing means not uploading: a failed check can't prove the photo isn't there.
                 Logger.w(tag = TAG, throwable = e) { "dedupe check failed" }
                 val reason = e.message ?: "dedupe check failed"
@@ -744,7 +776,21 @@ class PhotoBackupRun(
         if (handedOff == HandOffResult.Queued) uploader.kick()
     }
 
-    private suspend inline fun guarded(row: DeviceBackupAsset, block: () -> Unit) {
+    // Gone, swapped mid-read, or refused by the server: every photo left would fail the same way.
+    private suspend fun signInLost(e: Exception): Boolean {
+        if (!drive.signedIn || e.causes().any { it is AppNotSignedIn }) return true
+        if (!e.isUnauthorized()) return false
+        return try {
+            drive.signOutIfRefused()
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            // Couldn't ask: the photo's own failure stands.
+            false
+        }
+    }
+
+    private suspend inline fun guarded(row: DeviceBackupAsset, server: Boolean = true, block: () -> Unit) {
         try {
             block()
         } catch (e: CancellationException) {
@@ -759,7 +805,7 @@ class PhotoBackupRun(
             ledger.deferForOtherVideoWork(row)
         } catch (e: Exception) {
             // Every other photo would fail the same way: the run stops, and the photo isn't charged.
-            if (e.isMissingDriveKey()) throw DriveKeyLost()
+            if (e.isMissingDriveKey() || (server && signInLost(e))) throw DriveKeyLost()
             Logger.w(tag = TAG, throwable = e) { "asset ${row.deviceAssetId} failed in state ${row.state}" }
             val reason = e.message ?: e::class.simpleName.orEmpty()
             // The drive key is read from the server before a photo is locked: its failure says nothing about the photo.
@@ -842,15 +888,24 @@ class PhotoBackupRun(
         private val NO_PROGRESS_LIMIT: Duration = 2.minutes
         private val STATUS_REFRESH_GAP: Duration = 1.seconds
         private val DEVICE_RECHECK: Duration = 5.seconds
+        private const val CLEAR_CHECKS = 2
         private val PROGRESS_LOG_GAP: Duration = 30.seconds
         private val DEVICE_PAUSES = setOf(BackupPauseReason.PhoneStorageLow, BackupPauseReason.TooHot)
         private val PAUSES_MID_RUN = DEVICE_PAUSES + BackupPauseReason.WaitingForWifi
+
+        /** Every pause [devicePause] finds, as [backupPauseReason] gives them. */
+        private val PAUSES_THAT_END_BY_THEMSELVES = setOf(
+            BackupPauseReason.PhoneStorageLow,
+            BackupPauseReason.TooHot,
+            BackupPauseReason.NoNetwork,
+            BackupPauseReason.WaitingForWifi,
+        )
 
         val WORKER_BUDGET: Duration = 9.minutes
     }
 }
 
-private class DriveKeyLost : Exception("the Photos drive key is missing")
+private class DriveKeyLost : Exception("the Photos drive key or sign-in is missing")
 
 private fun Exception.isOutage(): Boolean = FailureKind.of(this).clearsUpByItself
 

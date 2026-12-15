@@ -71,11 +71,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.decodeToImageBitmap
 import id.homebase.core.ui.screens.profile.computeAttributeEdit
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 private const val TAG = "ProfileCard"
 
 private val EXPORT_TIMEOUT = 30.seconds
 private val PAINT_TIMEOUT = 1.5.seconds
+private val STEP_JOIN_WINDOW = 1.seconds
+private const val MAX_UNDO_STEPS = 100
+private val COVER_SHOWN_TIMEOUT = 0.5.seconds
 private val INTRO_READY_TIMEOUT = 5.seconds
 
 class CardCover(val design: String, val image: ImageBitmap)
@@ -90,6 +95,7 @@ data class ProfileCardUiState(
     val cardUnsupported: Boolean = false,
     val isExporting: Boolean = false,
     val edges: Map<String, CardEvent.Edges> = emptyMap(),
+    val paintedEdgeKey: String? = null,
     val isSwitchingDesign: Boolean = false,
     val cards: List<ProfileCard> = emptyList(),
     val selectedAudience: CardAudience = CardAudience.Public,
@@ -108,14 +114,18 @@ data class ProfileCardUiState(
     val pendingNameless: ContentWrite? = null,
     val ownPhotoImages: Map<String, HomebaseImageData> = emptyMap(),
     val isUploadingOwnPhoto: Boolean = false,
-    // The last pick was Shuffle, so the strip marks Shuffle rather than the layout it rolled; any other pick clears it.
+    // The last pick was Shuffle, so no tile in the strip is marked; any other pick clears it.
     val shuffled: Boolean = false,
+    val postsVersion: Int = 0,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
 ) {
     val ownPhotoImage: HomebaseImageData? get() = overrides.ownPhoto?.let { ownPhotoImages[it.fileId] }
 
     internal val contentItems: List<CardContentItem> get() = cardContentItems(attributes, circles, selectedAudience, selectedCard?.overrides?.fields)
 
     val selectedCard: ProfileCard? get() = cards.firstOrNull { it.audience == selectedAudience }
+    val coverAvailable: Boolean get() = headerImage != null && selectedAudience == CardAudience.Public
     private val baseDesign: String get() = selectedCard?.takeIf { it.audience is CardAudience.Circle }?.design ?: savedDesign
     val design: String get() = previewDesign ?: baseDesign
     val savedOverrides: CardOverrides get() = selectedCard?.overrides ?: CardOverrides.EMPTY
@@ -136,6 +146,9 @@ data class ProfileCardUiState(
     private val paletteGround: Int? get() = overrides.palette?.ground?.let(::hexToArgb)
     val cardTopArgb: Int? get() = edges[edgeKey]?.topArgb ?: paletteGround
     val cardBottomArgb: Int? get() = edges[edgeKey]?.bottomArgb ?: paletteGround
+
+    // The editor's ground shows under the live view, so it keeps the painted card's colour until the next design paints.
+    val paintedBottomArgb: Int? get() = edges[paintedEdgeKey ?: edgeKey]?.bottomArgb ?: paletteGround
     val canShare: Boolean get() = isCardReady && !isExporting
     val canSaveDesign: Boolean get() = hasUnsavedChanges && !isSavingDesign && !isCardBusy && !isCircleReadOnly
 }
@@ -188,6 +201,9 @@ interface ProfileCardSource {
     suspend fun posts(odinId: OdinId): List<CardPostEntry>
     suspend fun imageSrc(image: HomebaseImageData, maxEdge: Int): String?
     suspend fun writeShareImage(png: ByteArray): String
+    suspend fun storedTiles(owner: String): Map<String, StoredTile>
+    suspend fun storeTile(owner: String, key: String, payloadHash: String, image: ImageBitmap)
+    suspend fun retainTiles(owner: String, keys: Set<String>)
     suspend fun savedDesign(): String?
     suspend fun saveDesign(design: String)
     /** Writes the public card attribute; a no-op on a server that doesn't know the type. */
@@ -216,6 +232,7 @@ class DefaultProfileCardSource(
     private val cardRepository: CardRepository,
     private val connectionProvider: ConnectionNetworkProvider,
     private val userCircles: UserCircleService,
+    private val tileStore: CardTileStore,
 ) : ProfileCardSource {
     override suspend fun odinId(): OdinId = ownerSessionRepository.user.filterNotNull().first().odinId
 
@@ -245,6 +262,13 @@ class DefaultProfileCardSource(
 
     override suspend fun writeShareImage(png: ByteArray): String =
         fileOperations.writeBytesToShareOutboundFile(png, ".png")
+
+    override suspend fun storedTiles(owner: String) = tileStore.read(owner)
+
+    override suspend fun storeTile(owner: String, key: String, payloadHash: String, image: ImageBitmap) =
+        tileStore.write(owner, key, payloadHash, image)
+
+    override suspend fun retainTiles(owner: String, keys: Set<String>) = tileStore.retain(owner, keys)
 
     override suspend fun savedDesign(): String? = cardPreferences.design.value
 
@@ -338,6 +362,11 @@ class ProfileCardViewModel(
     // The editor re-renders the card in place; a still of the outgoing design covers it until the new one paints.
     private val _designCover = MutableStateFlow<ImageBitmap?>(null)
     val designCover: StateFlow<ImageBitmap?> = _designCover.asStateFlow()
+    private val shownDesignCover = MutableStateFlow<ImageBitmap?>(null)
+
+    fun onDesignCoverShown(cover: ImageBitmap) {
+        shownDesignCover.value = cover
+    }
     private var designSwitchJob: Job? = null
 
     private val _events = MutableSharedFlow<ProfileCardEvent>(extraBufferCapacity = 8)
@@ -360,7 +389,9 @@ class ProfileCardViewModel(
     private val templateLock = Mutex()
     private val fieldsLock = Mutex()
     private var shownBefore = false
-    private val tilePayloads = mutableMapOf<String, CardPayload>()
+    private val tileHashes = mutableMapOf<String, String>()
+    private val payloadHashes = mutableMapOf<String, Pair<CardPayload, String>>()
+    private var storedTilesJob: Job? = null
     private val _introTiles = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     val introTiles: StateFlow<Map<String, ImageBitmap>> = _introTiles.asStateFlow()
     private var hostJob: Job? = null
@@ -373,6 +404,11 @@ class ProfileCardViewModel(
 
     init {
         load()
+        storedTilesJob = viewModelScope.launch {
+            val stored = attempt("reading the stored tiles") { source.storedTiles(source.odinId().domainName) }.orEmpty()
+            stored.forEach { (key, tile) -> tileHashes.getOrPut(key) { tile.payloadHash } }
+            _introTiles.update { live -> stored.mapValues { it.value.image } + live }
+        }
     }
 
     fun startHost() {
@@ -387,13 +423,14 @@ class ProfileCardViewModel(
 
     fun onDesignSelected(design: String) {
         val state = _uiState.value
-        if (design == state.design) return _uiState.update { it.copy(shuffled = false) }
-        switchDesign(design, if (state.overrides.isEmpty() && state.previewOverrides == null) null else state.overrides.switchedTo(design))
+        // A layout tile always gives that layout's own look, even the one in use, so editing starts clean.
+        if (design == state.design) return editOverrides { it.withDefaultLook(design) }
+        switchDesign(design, if (state.overrides.isEmpty() && state.previewOverrides == null) null else state.overrides.withDefaultLook(design))
     }
 
     internal fun onThemeSelected(theme: CardTheme) {
         val state = _uiState.value
-        if (theme.design == state.design) return editOverrides { it.withTheme(theme) }
+        if (theme.design == state.design) return editOverrides(covered = true) { it.withTheme(theme) }
         if (state.isSavingDesign) return
         switchDesign(theme.design, state.overrides.withTheme(theme))
     }
@@ -401,12 +438,17 @@ class ProfileCardViewModel(
     fun onShuffle() {
         val state = _uiState.value
         if (state.isSavingDesign) return
-        val (design, overrides) = state.overrides.shuffled(state.design)
-        if (design == state.design) editOverrides { overrides } else switchDesign(design, overrides)
+        val (design, overrides) = state.overrides.shuffled(state.design, coverAvailable = state.coverAvailable)
+        if (design == state.design) editOverrides(covered = true) { overrides } else switchDesign(design, overrides)
         _uiState.update { it.copy(shuffled = true) }
     }
 
     private fun switchDesign(design: String, overrides: CardOverrides?) {
+        recordStep()
+        showDesign(design, overrides)
+    }
+
+    private fun showDesign(design: String?, overrides: CardOverrides?) {
         _uiState.update { it.copy(previewDesign = design, previewOverrides = overrides, shuffled = false) }
         designSwitchJob?.cancel()
         designSwitchJob = viewModelScope.launch {
@@ -415,13 +457,13 @@ class ProfileCardViewModel(
         }
     }
 
-    fun onOptionSelected(option: CardOption, value: String?) = editOverrides { it.with(option, value, CardDesignSpecs.of(_uiState.value.design)?.presetOrder ?: CardDesignSpecs.ORDERED_KINDS, _uiState.value.design) }
+    fun onOptionSelected(option: CardOption, value: String?) = editOverrides(step = "option $option") { it.with(option, value, CardDesignSpecs.of(_uiState.value.design)?.presetOrder ?: CardDesignSpecs.ORDERED_KINDS, _uiState.value.design) }
 
-    fun onBackdropSelected(kind: String, backdrop: CardBackdrop) = editOverrides { it.withBackdrop(kind, backdrop) }
+    fun onBackdropSelected(kind: String, backdrop: CardBackdrop) = editOverrides(step = "backdrop $kind") { it.withBackdrop(kind, backdrop) }
 
-    internal fun onStyleSelected(style: ResolvedCardStyle) = editOverrides { it.withStyle(style, _uiState.value.design) }
+    internal fun onStyleSelected(style: ResolvedCardStyle) = editOverrides(covered = true) { it.withStyle(style, _uiState.value.design) }
 
-    fun onCustomColours(colours: CardPalette) = editOverrides { it.withCustomColours(colours, _uiState.value.design) }
+    fun onCustomColours(colours: CardPalette) = editOverrides(step = "colours") { it.withCustomColours(colours, _uiState.value.design) }
 
     fun onBlockOrderChanged(kinds: List<String>?) = editOverrides { it.withBlockOrder(kinds) }
 
@@ -471,6 +513,7 @@ class ProfileCardViewModel(
             val state = _uiState.value
             if (state.selectedAudience != audience || state.isSavingDesign || edit != editGeneration) return
             editPhotos += uploaded
+            recordStep()
             val withPhoto = state.overrides.copy(ownPhoto = uploaded)
             val used = when (use) {
                 OwnPhotoUse.BACKGROUND -> withPhoto.withBackdrop(
@@ -503,6 +546,7 @@ class ProfileCardViewModel(
         val state = _uiState.value
         val photo = state.overrides.ownPhoto ?: return
         if (state.isSavingDesign || state.isUploadingOwnPhoto) return
+        recordStep()
         val o = state.overrides
         _uiState.update {
             it.copy(
@@ -543,33 +587,94 @@ class ProfileCardViewModel(
         }
     }
 
-    private fun editOverrides(edit: (CardOverrides) -> CardOverrides) {
+    // A covered edit changes the card's ground, which the preview's edge fade can only follow once the page is probed.
+    private fun editOverrides(covered: Boolean = false, step: String? = null, edit: (CardOverrides) -> CardOverrides) {
         val state = _uiState.value
         if (state.isSavingDesign) return
         _uiState.update { it.copy(shuffled = false) }
         val spec = CardDesignSpecs.of(state.design) ?: return
         val edited = edit(state.overrides).prunedFor(state.design)
         if (edited == state.overrides || spec.options.isEmpty()) return
+        recordStep(step)
         _uiState.update { it.copy(previewOverrides = edited) }
+        if (!covered) {
+            renderOptionEdit()
+            return
+        }
+        designSwitchJob?.cancel()
+        designSwitchJob = viewModelScope.launch {
+            coverOutgoingDesign()
+            if (!renderOptionEdit()) _uiState.update { it.copy(isSwitchingDesign = false) }
+        }
+    }
+
+    private data class DesignStep(val design: String?, val overrides: CardOverrides?)
+
+    private val undoSteps = ArrayDeque<DesignStep>()
+    private val redoSteps = ArrayDeque<DesignStep>()
+    private var lastStep: Pair<String, TimeMark>? = null
+
+    // A drag across the colour square is one step: edits of one kind in quick succession join the step before them.
+    private fun recordStep(kind: String? = null) {
+        val last = lastStep
+        val now = TimeSource.Monotonic.markNow()
+        lastStep = kind?.let { it to now }
+        if (kind != null && last != null && last.first == kind && last.second.elapsedNow() < STEP_JOIN_WINDOW) return
+        val state = _uiState.value
+        undoSteps.addLast(DesignStep(state.previewDesign, state.previewOverrides))
+        if (undoSteps.size > MAX_UNDO_STEPS) undoSteps.removeFirst()
+        redoSteps.clear()
+        publishSteps()
+    }
+
+    fun onUndo() = stepTo(undoSteps, redoSteps)
+
+    fun onRedo() = stepTo(redoSteps, undoSteps)
+
+    private fun stepTo(from: ArrayDeque<DesignStep>, to: ArrayDeque<DesignStep>) {
+        val state = _uiState.value
+        if (state.isSavingDesign) return
+        val step = from.removeLastOrNull() ?: return
+        to.addLast(DesignStep(state.previewDesign, state.previewOverrides))
+        lastStep = null
+        publishSteps()
+        if (state.copy(previewDesign = step.design).design != state.design) return showDesign(step.design, step.overrides)
+        _uiState.update { it.copy(previewDesign = step.design, previewOverrides = step.overrides, shuffled = false) }
         renderOptionEdit()
     }
 
+    private fun clearSteps() {
+        undoSteps.clear()
+        redoSteps.clear()
+        lastStep = null
+        publishSteps()
+    }
+
+    private fun publishSteps() = _uiState.update { it.copy(canUndo = undoSteps.isNotEmpty(), canRedo = redoSteps.isNotEmpty()) }
+
     // An option edit leaves the card's data as it was, so the last payload is reused instead of rebuilt.
-    private fun renderOptionEdit() {
+    private fun renderOptionEdit(): Boolean {
         val last = lastRendered
-        if (last == null || renderJob?.isActive == true) return render()
+        if (last == null || renderJob?.isActive == true) {
+            render()
+            return true
+        }
         val state = _uiState.value
         val payload = last.copy(design = state.design, overrides = effectiveOverrides(state.design, state.selectedAudience).takeUnless { it.isEmpty() })
-        if (payload == last) return
+        if (payload == last) return false
         lastRendered = payload
         if (state.isExporting) renderDeferredByExport = true else _host.value?.render(payload)
+        return true
     }
 
     private suspend fun coverOutgoingDesign() {
         val host = _host.value ?: return
         if (!_uiState.value.isCardReady) return
-        _designCover.value = attempt("capturing the outgoing design") { host.snapshot() } ?: return
+        val cover = attempt("capturing the outgoing design") { host.snapshot() } ?: return
+        _designCover.value = cover
         _uiState.update { it.copy(isSwitchingDesign = true) }
+        // The page paints a render in its next frame, which would show the new design before the cover is up.
+        withTimeoutOrNull(COVER_SHOWN_TIMEOUT) { shownDesignCover.first { it === cover } }
     }
 
     private var sheetOpenOnReturn = false
@@ -594,22 +699,32 @@ class ProfileCardViewModel(
 
     suspend fun captureEditorTiles() {
         val host = _host.value ?: return
+        // A tile captured before the posts land would be stored without them.
+        storedTilesJob?.join()
+        withTimeoutOrNull(INTRO_READY_TIMEOUT) { postsJob?.join() }
+        val owner = content?.odinId?.domainName ?: return
+        val stale = _uiState.value.cards.mapNotNull { card ->
+            val key = audienceKey(card.audience)
+            val design = if (card.audience == CardAudience.Public) _uiState.value.savedDesign else card.design
+            val payload = payloadFor(design, card.audience) ?: return
+            val hash = payloadHashes[key]?.takeIf { it.first == payload }?.second
+                ?: payload.tileHash().also { payloadHashes[key] = payload to it }
+            if (tileHashes[key] == hash && key in _introTiles.value) null else StaleTile(card, key, payload, hash)
+        }
+        if (stale.isEmpty()) return
         host.isLoaded.first { it }
         var touched = false
         host.sizeForTiles(true)
         host.scrollToTop()
         try {
-            for (card in _uiState.value.cards) {
+            for ((card, key, payload, hash) in stale) {
                 if (_uiState.value.isExporting) return
-                val key = audienceKey(card.audience)
-                val design = if (card.audience == CardAudience.Public) _uiState.value.savedDesign else card.design
-                val payload = payloadFor(design, card.audience) ?: return
-                if (tilePayloads[key] == payload && key in _introTiles.value) continue
                 val ready = withTimeoutOrNull(INTRO_READY_TIMEOUT) {
                     host.events.onSubscription { touched = true; host.render(payload) }.first { it is CardEvent.Ready }
                 }
                 if (ready == null) {
                     Logger.w(tag = TAG) { "card intro: no ready reply for ${card.audience.logName()}" }
+                    _introTiles.update { it - key }
                     continue
                 }
                 withTimeoutOrNull(PAINT_TIMEOUT) {
@@ -619,11 +734,14 @@ class ProfileCardViewModel(
                 val image = attempt("capturing the ${card.audience.logName()} intro tile") { host.snapshot() ?: exportedStill(host) }
                 if (image == null) {
                     Logger.i(tag = TAG) { "card intro: no snapshot for ${card.audience.logName()}, tile stays a placeholder" }
+                    // An outdated still would show what the card no longer does.
+                    _introTiles.update { tiles -> tiles - stale.dropWhile { it.key != key }.map { it.key }.toSet() }
                     return
                 }
                 if (_uiState.value.isExporting) return
-                tilePayloads[key] = payload
+                tileHashes[key] = hash
                 _introTiles.update { it + (key to image) }
+                viewModelScope.launch { attempt("storing the ${card.audience.logName()} tile") { source.storeTile(owner, key, hash, image) } }
             }
         } finally {
             host.sizeForTiles(false)
@@ -647,6 +765,7 @@ class ProfileCardViewModel(
         designSwitchJob?.cancel()
         _cover.value = null
         dropEditPhotos(kept = null)
+        clearSteps()
         _uiState.update { it.copy(selectedAudience = audience, previewDesign = null, previewOverrides = null, shuffled = false) }
         designSwitchJob = viewModelScope.launch {
             if (!_uiState.value.isExporting) coverOutgoingDesign()
@@ -937,6 +1056,7 @@ class ProfileCardViewModel(
         if (cropping) return
         editGeneration++
         dropEditPhotos(kept = null)
+        clearSteps()
         if (_uiState.value.previewDesign == null && _uiState.value.previewOverrides == null) return
         _uiState.update { it.copy(previewDesign = null, previewOverrides = null, shuffled = false) }
         render()
@@ -970,7 +1090,10 @@ class ProfileCardViewModel(
                 )
                 else it.copy(isSavingDesign = false)
             }
-            if (saved) render()
+            if (saved) {
+                clearSteps()
+                render()
+            }
             if (!saved) _events.tryEmit(ProfileCardEvent.DesignSaveFailed) else _events.tryEmit(ProfileCardEvent.DesignSaved)
         }
     }
@@ -997,6 +1120,7 @@ class ProfileCardViewModel(
             if (stored != null) {
                 card.overrides.ownPhoto?.takeIf { it != stored.overrides.ownPhoto }?.let { discardUnlessShared(it, card.audience) }
                 dropEditPhotos(kept = stored.overrides.ownPhoto)
+                clearSteps()
                 render()
             }
             val event = when {
@@ -1107,7 +1231,7 @@ class ProfileCardViewModel(
     }
 
     private fun onEdges(edges: CardEvent.Edges) {
-        _uiState.update { it.copy(edges = it.edges + (it.edgeKey to edges)) }
+        _uiState.update { it.copy(edges = it.edges + (it.edgeKey to edges), paintedEdgeKey = it.edgeKey) }
     }
 
     // Per attached view: every render the page reports is awaited onto the screen, then its edges are probed.
@@ -1120,9 +1244,14 @@ class ProfileCardViewModel(
                 host.events.onSubscription { host.requestPaint() }.first { it is CardEvent.Painted }
             }
             if (painted == null) Logger.w(tag = TAG) { "no paint reply after $PAINT_TIMEOUT" }
-            host.probeEdges()
+            // A held cover lifts with the edges' answer, so the edge fade changes colour as the new card shows.
+            if (_uiState.value.isSwitchingDesign) {
+                withTimeoutOrNull(PAINT_TIMEOUT) { host.events.onSubscription { host.probeEdges() }.first { it is CardEvent.Edges } }
+                _uiState.update { it.copy(isSwitchingDesign = false) }
+            } else {
+                host.probeEdges()
+            }
             coverStale = true
-            _uiState.update { it.copy(isSwitchingDesign = false) }
             onPainted()
         }
     }
@@ -1179,11 +1308,11 @@ class ProfileCardViewModel(
                 val stored = async { attempt("saved card design") { source.savedDesign() } }
                 val circleList = async { attempt("card circles") { source.circles() } }
                 val attributes = attempt("profile attributes") { source.attributes() }
-                circleList.await()?.let { circles = it }
+                val circlesLoaded = circleList.await()?.also { circles = it } != null
                 if (attributes == null) {
                     _uiState.update { it.copy(loadFailed = content == null) }
                 } else {
-                    onLoaded(odinId, attributes, defaults.await() ?: CardSiteDefaults(), stored.await(), unsavedAtRead ?: unsavedCard)
+                    onLoaded(odinId, attributes, defaults.await() ?: CardSiteDefaults(), stored.await(), unsavedAtRead ?: unsavedCard, circlesLoaded)
                 }
             }
         }
@@ -1195,6 +1324,7 @@ class ProfileCardViewModel(
         defaults: CardSiteDefaults,
         storedDesign: String?,
         pending: UnsavedCard?,
+        circlesLoaded: Boolean,
     ) {
         val photo = attributes.photoFor(CardAudience.Public)?.photoImageData()
         content = CardContent(odinId, attributes, defaults, photo)
@@ -1213,6 +1343,8 @@ class ProfileCardViewModel(
         ))
             .let { card -> if (pendingOverrides != null) card.copy(overrides = pendingOverrides) else card }
         val cards = (listOf(publicCard) + circleCards(stored, publicCard)).sortedCards()
+        // A failed circles read leaves only the public card, which must not prune the circle tiles.
+        if (circlesLoaded) viewModelScope.launch { attempt("pruning the stored tiles") { source.retainTiles(odinId.domainName, cards.mapTo(mutableSetOf()) { audienceKey(it.audience) }) } }
         _uiState.update {
             val selected = cards.firstOrNull { card -> card.audience.isSameAs(it.selectedAudience) }?.audience
             it.copy(
@@ -1254,6 +1386,7 @@ class ProfileCardViewModel(
             val withImages = loaded.map { it.post to it.image?.let { image -> imageSrcAsync(image, CARD_POST_IMAGE_MAX_EDGE) } }
             posts = withImages.map { (post, src) -> src?.await()?.let { post.copy(image = CardImage(it)) } ?: post }
             postsFresh = true
+            _uiState.update { it.copy(postsVersion = it.postsVersion + 1) }
             render()
         }
     }
@@ -1347,6 +1480,8 @@ class ProfileCardViewModel(
         null
     }
 }
+
+private data class StaleTile(val card: ProfileCard, val key: String, val payload: CardPayload, val hash: String)
 
 private fun List<ProfileCard>.sortedCards() =
     sortedWith(compareBy<ProfileCard> { it.audience !is CardAudience.Public }.thenBy { it.priority })

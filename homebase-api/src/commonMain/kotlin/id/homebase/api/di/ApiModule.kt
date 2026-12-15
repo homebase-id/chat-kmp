@@ -1,5 +1,9 @@
 package id.homebase.api.di
 
+import id.homebase.api.youauth.AppClients
+import id.homebase.api.youauth.AppDrives
+import id.homebase.api.youauth.DriveKeys
+import id.homebase.api.youauth.ZkKeyStore
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.HttpClientProvider
 import id.homebase.api.client.auth.CredentialsManager
@@ -35,8 +39,6 @@ import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.websockets.StunUrlStore
-import id.homebase.api.client.follow.FollowProvider
-import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.identity.PublicIdentityRepository
 import id.homebase.api.client.link.LinkPreviewProvider
 import id.homebase.api.client.location.LocationPreviewProvider
@@ -47,7 +49,6 @@ import id.homebase.api.client.peer.PeerDriveUploadProvider
 import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
 import id.homebase.api.client.peer.PeerNotificationProvider
 import id.homebase.api.client.peer.PeerWebSocketManager
-import id.homebase.api.client.peer.temporal.TemporalDriveReadProvider
 import id.homebase.api.client.profile.ProfileProvider
 import id.homebase.api.client.profile.ProfileRepository
 import id.homebase.api.client.profile.PublicProfileProviderCached
@@ -97,6 +98,8 @@ val apiModule = module {
     }
     singleOf(::VideoPreloadService)
     singleOf(::CredentialsManager)
+    // This app's own zero-knowledge keys; a mini-app's providers are built with its own (AppClients).
+    single<DriveKeys> { ZkKeyStore }
     singleOf(::OwnerSessionRepository)
     // Last-known-good owner-server IP: the store + the production-capture bridge (its init arms
     // the global registry the Android and desktop OkHttp EventListener forwards to).
@@ -108,7 +111,7 @@ val apiModule = module {
     // Composite outbox uploader: drive transit + the scheduled-push shim (offline-durable
     // schedule/cancel of reminder pushes, reconciled against the server via tagId; see
     // ScheduledPushOutboxUploader).
-    single { DriveOutboxUploader(get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { DriveOutboxUploader(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { ScheduledPushOutboxUploader(get()) }
     single<OutboxUploader> { CompositeOutboxUploader(get(), get()) }
     // Explicit `single` (not `singleOf`) because the ctor's background-assertion factory is
@@ -137,16 +140,23 @@ val apiModule = module {
 
     factoryOf(::DriveFileProvider)
     factoryOf(::PayloadDownloadService)
-    factoryOf(::PayloadReader)
+    factory {
+        val koin = getKoin()
+        // Resolved on first read: the app clients are built after the reader's first users.
+        val appDrives by lazy { koin.getOrNull<AppDrives>() }
+        // An app with no sign-in here reads nothing until it's set up: this app holds no grant on its drives.
+        PayloadReader(
+            get(), get(), get(),
+            appFiles = { drive -> appDrives?.appOf(drive)?.also { it.session.ready() }?.files },
+            appPeerFiles = { app -> koin.get<AppClients>().of(app).also { it.session.ready() }.peerFiles },
+        )
+    }
     factoryOf(::DriveFileOperationsProvider)
     factoryOf(::DriveFileGroupReactionProvider)
-    factoryOf(::FollowProvider)
-    factoryOf(::MailProvider)
 
     factoryOf(::ConnectionNetworkProvider)
     factoryOf(::PeerDriveQueryProvider)
     factoryOf(::PeerFileByGlobalTransitProvider)
-    factoryOf(::TemporalDriveReadProvider)
     factoryOf(::PeerDriveUploadProvider)
     factoryOf(::PeerNotificationProvider)
     factoryOf(::LiveRelayProvider)
@@ -183,9 +193,7 @@ val apiModule = module {
     singleOf(::ContactsProvider)
     singleOf(::ContactRepository)
     single { AvatarResolver(get<ContactRepository>().contacts) }
-    // Owner profile-attribute editor: write client + read/orchestration (queries the ProfileDrive
-    // on demand; the drive is not in mandatorySyncDrives). Needs the ManageProfile permission +
-    // ProfileDrive Read grant from AppConfig.
+    // Owner profile-attribute editor; needs ManageProfile and Read on the ProfileDrive.
     factoryOf(::ProfileProvider)
     factoryOf(::ProfileRepository)
     factoryOf(::IdentityUpgradeProvider)

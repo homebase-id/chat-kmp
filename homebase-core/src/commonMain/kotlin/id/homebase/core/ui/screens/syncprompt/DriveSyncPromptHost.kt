@@ -9,6 +9,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.sync.SyncPrompt
 import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.core.ui.screens.banner.TopBannerHost
+import id.homebase.core.ui.screens.privatedrive.AppKeyPrompt
+import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
 import id.homebase.core.ui.screens.privatedrive.SignInAgainPrompt
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.resources.MR
@@ -27,10 +29,13 @@ fun DriveSyncPromptHost(viewModel: DriveSyncPromptViewModel = koinViewModel(), c
     LaunchedEffect(viewModel, signIn) { viewModel.openSignIn.collect(signIn::open) }
 
     TopBannerHost(
-        value = uiState.prompt,
-        banner = { prompt, modifier ->
+        // With its apps, so a banner leaving keeps its names while the next state has none.
+        value = uiState.prompt?.let { it to if (it == SyncPrompt.SetUp) uiState.appsToSetUp else uiState.appsMissingKey },
+        banner = { (prompt, apps), modifier ->
             when (prompt) {
-                SyncPrompt.SignInAgain -> SignInAgainPrompt(
+                SyncPrompt.SignInAgain -> if (apps.isNotEmpty()) {
+                    AppKeyPrompt(apps, uiState.signInFailed, signIn, viewModel::signInAgain, modifier)
+                } else SignInAgainPrompt(
                     title = stringResource(MR.string.drive_sync_sign_in_again_title),
                     body = stringResource(MR.string.drive_sync_sign_in_again_body),
                     failed = uiState.signInFailed,
@@ -38,6 +43,7 @@ fun DriveSyncPromptHost(viewModel: DriveSyncPromptViewModel = koinViewModel(), c
                     onSignInAgain = viewModel::signInAgain,
                     modifier = modifier,
                 )
+                SyncPrompt.SetUp -> AppSetUpPrompt(apps, uiState.signInFailed, signIn, viewModel::signInAgain, modifier)
                 SyncPrompt.FreeUpSpace -> PromptBanner(
                     icon = Icons.Outlined.Storage,
                     title = stringResource(MR.string.drive_sync_free_up_space_title),

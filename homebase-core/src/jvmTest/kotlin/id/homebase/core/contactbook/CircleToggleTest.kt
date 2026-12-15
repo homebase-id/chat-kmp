@@ -4,7 +4,7 @@ import id.homebase.api.client.ClientException
 import id.homebase.api.client.ForbiddenException
 import id.homebase.api.client.ProblemDetails
 import id.homebase.api.client.connections.RedactedCircleDefinition
-import id.homebase.chat.services.ChatProtocol
+import id.homebase.core.config.AppConfig
 import id.homebase.core.config.CONTACTS_APP_ID
 import id.homebase.core.ui.screens.contactbook.ContactBookError
 import id.homebase.core.ui.screens.contactbook.toCircleToggleError
@@ -23,7 +23,7 @@ class CircleToggleTest {
 
     @Test
     fun theToggleIsOfferedOnlyOnChatCircles() {
-        assertNull(circle(ChatProtocol.ChatAppId).toggleBlockedReason())
+        assertNull(circle(AppConfig.APP.id).toggleBlockedReason())
     }
 
     @Test

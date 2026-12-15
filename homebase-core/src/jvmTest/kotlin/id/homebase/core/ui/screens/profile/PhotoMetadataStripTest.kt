@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.profile
 
+import id.homebase.api.image.ImageUtils
 import id.homebase.core.contains
 import id.homebase.core.ui.screens.contactbook.contactPhotoToSend
 import kotlinx.coroutines.test.runTest
@@ -63,5 +64,17 @@ class PhotoMetadataStripTest {
         assertFalse(photo.content.contains(gpsMarker))
         assertFalse(photo.thumbnails.single().thumbnailBytes.contains(gpsMarker))
         assertFalse(photo.tiny.bytes.contains(gpsMarker))
+    }
+
+    @Test
+    fun aTransparentProfilePhotoStaysTransparent() = runTest {
+        val img = BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB)
+        for (x in 16 until 48) for (y in 16 until 48) img.setRGB(x, y, 0xFF1EA0DC.toInt())
+        val png = ByteArrayOutputStream().also { ImageIO.write(img, "png", it) }.toByteArray()
+
+        val photo = avatarPhoto(png)
+
+        assertTrue(ImageUtils.hasNonOpaquePixels(photo.content))
+        assertTrue(ImageUtils.hasNonOpaquePixels(photo.thumbnails.single().thumbnailBytes))
     }
 }

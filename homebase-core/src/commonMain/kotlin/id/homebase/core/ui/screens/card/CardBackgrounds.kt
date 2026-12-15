@@ -249,6 +249,11 @@ internal fun CardBackdrop.readableWith(ink: Color, accent: Color?): CardBackdrop
     return gradientsReadableWith(ink, accent).firstOrNull()?.let { (f, t) -> copy(from = f, to = t) }
 }
 
+internal fun isPresetGradient(pair: Pair<String, String>) =
+    GRADIENTS.any { (f, t) -> f.equals(pair.first, ignoreCase = true) && t.equals(pair.second, ignoreCase = true) }
+
+internal fun CardBackdrop.isPresetGradient(): Boolean = from != null && to != null && isPresetGradient(from to to)
+
 internal fun gradientsReadableWith(ink: Color, accent: Color? = null): List<Pair<String, String>> =
     GRADIENTS.filter { (from, to) -> readsOn(ink, accent, from, to) }
 

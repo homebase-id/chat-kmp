@@ -109,6 +109,10 @@ class NotificationEntry(
 
     fun onVoipTokenInvalidated() = notificationService.onVoipTokenInvalidated()
 
+    /** Called from the iOS `willPresent` delegate for a notification arriving in the foreground. */
+    fun shouldPresentInForeground(payload: PayloadData): Boolean =
+        notificationService.shouldPresentInForeground(payload)
+
     /** Swift-callable bridge for [onPushArrived]. */
     fun onPushArrivedAsync(
         title: String?,

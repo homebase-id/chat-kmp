@@ -48,6 +48,15 @@ class CardImageSrcTest {
     }
 
     @Test
+    fun aTransparentImageKeepsItsTransparency() = runTest {
+        val img = ArgbImage(IntArray(200 * 200) { i -> if (i % 200 in 50 until 150 && i / 200 in 50 until 150) 0xFF3366CC.toInt() else 0 }, 200, 200)
+        val src = assertNotNull(cardImageSrc(ImageUtils.encodeArgbToPng(img)))
+        val prefix = "data:image/png;base64,"
+        assertTrue(src.startsWith(prefix), src.take(40))
+        assertTrue(ImageUtils.hasNonOpaquePixels(Base64.decode(src.removePrefix(prefix))), "transparent corners came out opaque")
+    }
+
+    @Test
     fun svgPassesThroughUnchangedAsAnSvgDataUrl() = runTest {
         val svgs = listOf(
             "<svg xmlns='http://www.w3.org/2000/svg' width='1200' height='400'><rect width='1200' height='400'/></svg>",

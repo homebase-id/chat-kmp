@@ -49,7 +49,7 @@ class CardThemesTest {
     @Test
     fun applyingAThemeKeepsFieldsAndSectionOrderAndIsThatTheme() {
         val card = CardOverrides(fields = CardFields(hidden = listOf("bio")), header = CardHeader(CardHeaders.BANNER, CardHeaders.COVER))
-            .withBlockOrder(listOf("moments", "chat", "links"))
+            .withBlockOrder(listOf("moments", "links"))
             .with(CardOption.SOCIALS_STYLE, "bar")
             .with(CardOption.PORTRAIT_SIZE, "large")
         for (theme in CARD_THEMES) {
@@ -74,13 +74,13 @@ class CardThemesTest {
     @Test
     fun shuffleRollsEveryLookButKeepsTheContentAndEveryRollReads() {
         val card = CardOverrides(fields = CardFields(hidden = listOf("bio")), socials = "bar", header = CardHeader(CardHeaders.BANNER, CardHeaders.COVER))
-            .withBlockOrder(listOf("links", "chat", "moments"))
+            .withBlockOrder(listOf("links", "moments"))
         val designs = mutableSetOf<String>()
         for (design in CardDesign.all) {
             val start = card.prunedFor(design)
             val random = Random(design.hashCode())
             repeat(200) {
-                val (rolled, shuffled) = start.shuffled(design, random)
+                val (rolled, shuffled) = start.shuffled(design, random, coverAvailable = true)
                 designs += rolled
                 assertTrue(shuffled.isReadable(rolled), "$rolled $shuffled")
                 assertEquals(shuffled, shuffled.prunedFor(rolled), rolled)
@@ -93,6 +93,21 @@ class CardThemesTest {
             }
         }
         assertEquals(CardDesign.all.toSet(), designs)
+    }
+
+    @Test
+    fun aLayoutTileGivesThatLayoutsOwnLookAndKeepsTheContent() {
+        val content = CardOverrides(fields = CardFields(hidden = listOf("bio")), socials = "bar").withBlockOrder(listOf("links", "moments"))
+        for (design in CardDesign.all) {
+            val (from, edited) = content.prunedFor(design).shuffled(design, Random(design.hashCode()))
+            for (target in CardDesign.all) {
+                val clean = edited.withDefaultLook(target)
+                assertEquals(content.withDefaultLook(target), clean, "$from -> $target")
+                assertEquals(content.fields, clean.fields, target)
+                assertEquals(content.blockOrder(), clean.blockOrder(), target)
+                assertTrue(listOf(clean.palette, clean.type, clean.portraits, clean.background, clean.backdrop, clean.buttons, clean.header).all { it == null }, "$target $clean")
+            }
+        }
     }
 
     @Test

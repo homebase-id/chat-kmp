@@ -17,6 +17,10 @@ data class PermissionCallback(val canceled: Boolean, val requester: String?) {
     companion object {
         internal const val REQUESTER_PARAM = "for"
 
+        /** [returnUrl] as the owner console's cancel for [requester]: parses back as canceled, for it. */
+        fun canceledUrl(returnUrl: String, requester: String): String =
+            returnUrl.withQueryParam(REQUESTER_PARAM, requester).withQueryParam("status", "canceled")
+
         /** Never throws: anything can open this URL, and a malformed one counts as an untagged return. */
         fun parse(url: String): PermissionCallback {
             val params = try {

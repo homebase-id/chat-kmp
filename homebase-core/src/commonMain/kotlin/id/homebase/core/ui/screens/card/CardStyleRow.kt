@@ -1,47 +1,29 @@
 package id.homebase.core.ui.screens.card
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import id.homebase.resources.MR
-import id.homebase.resources.profile_card_colours_custom_edit
+import id.homebase.resources.profile_card_colour_set
 import id.homebase.resources.profile_card_style_custom
 import id.homebase.resources.profile_card_style_espresso
 import id.homebase.resources.profile_card_style_linen
@@ -50,19 +32,6 @@ import id.homebase.resources.profile_card_style_frost
 import id.homebase.resources.profile_card_style_ocean
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
-
-private val STYLE_THUMB_WIDTH = 54.dp
-private val STYLE_THUMB_HEIGHT = STYLE_THUMB_WIDTH / CARD_THUMB_ASPECT
-private val STYLE_CORNER = 8.dp
-private val STYLE_CORNER_SELECTED = 14.dp
-private val STYLE_RING = 2.dp
-private val STYLE_RING_GAP = 3.dp
-private val STYLE_LABEL_GAP = 4.dp
-private val STYLE_SPACING = 8.dp
-private val STYLE_ROW_INSET = 12.dp
-private val STYLE_BADGE_INSET = 4.dp
-private val STYLE_BADGE_PADDING = 3.dp
-private val STYLE_BADGE_ICON = 14.dp
 
 /** The owner's own colours, then every colour set that reads on [design]; colours only, never the layout. */
 @Composable
@@ -74,51 +43,49 @@ internal fun CardStyleRow(
     onStyle: (ResolvedCardStyle) -> Unit,
     custom: ResolvedCardStyle?,
     onCustom: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val matched = remember(styles, overrides) { styles.firstOrNull { it.matches(overrides) } }
     val customTile = custom ?: customTile(overrides, design)
     val ownColours = overrides.palette?.customColours() != null
     val selectedId = if (ownColours) null else matched?.id
-    val customLabel = stringResource(styleLabel(customTile, design))
-    val labels = styles.map { stringResource(styleLabel(it, design)) }
-    val labelStyle = MaterialTheme.typography.labelMedium
-    val widths = tileWidths(listOf(customLabel) + labels, labelStyle)
-    ScrollableChoiceRow(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = STYLE_ROW_INSET,
-        horizontalArrangement = Arrangement.spacedBy(STYLE_SPACING, Alignment.CenterHorizontally),
-    ) {
-        val colors = MaterialTheme.colorScheme
-        StyleTile(customLabel, labelStyle, selected = ownColours, enabled, widths[0], onCustom, Role.Button) { modifier ->
-            Column(modifier.background(colors.secondaryContainer), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-                Icon(Icons.Outlined.Palette, contentDescription = null, tint = colors.onSecondaryContainer)
-                if (ownColours) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    listOfNotNull(customTile.ground, customTile.ink, customTile.accent).forEach {
-                        InkDot(Color(hexToArgb(it)), CUSTOM_DOT_SIZE, edge = colors.outline)
+    val selectedIndex = if (ownColours) 0 else styles.indexOfFirst { it.id == selectedId }.let { if (it < 0) -1 else it + 1 }
+    val colors = MaterialTheme.colorScheme
+    CardTileStrip(count = 1 + styles.size, selectedIndex = selectedIndex, modifier = modifier) { index, labelHeight, tileModifier ->
+        val style = styles.getOrNull(index - 1)
+        if (style == null) {
+            DesignTile(
+                label = stringResource(styleLabel(customTile, design)),
+                selected = ownColours,
+                enabled = enabled,
+                dimmed = false,
+                labelHeight = labelHeight,
+                onClick = onCustom,
+                modifier = tileModifier,
+                role = Role.Button,
+            ) {
+                Column(it.background(colors.secondaryContainer), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+                    Icon(Icons.Outlined.Palette, contentDescription = null, tint = colors.onSecondaryContainer)
+                    if (ownColours) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        listOfNotNull(customTile.ground, customTile.ink, customTile.accent).forEach {
+                            InkDot(Color(hexToArgb(it)), CUSTOM_DOT_SIZE, edge = colors.outline)
+                        }
                     }
                 }
             }
-        }
-        styles.forEachIndexed { i, style ->
-            StyleTile(
-                label = labels[i],
-                labelStyle = labelStyle,
+        } else {
+            val label = stringResource(styleLabel(style, design))
+            DesignTile(
+                label = label,
+                description = stringResource(MR.string.profile_card_colour_set, label),
                 selected = style.id == selectedId,
                 enabled = enabled,
-                width = widths[1 + i],
+                dimmed = false,
+                labelHeight = labelHeight,
                 onClick = { onStyle(style) },
-            ) { StyleThumbnail(style, design, it) }
+                modifier = tileModifier,
+            ) { ColourSetSwatch(style, design, it) }
         }
-    }
-}
-
-// A tile widens to its own name so none is cut; the drawing stays one size so the row's height is known.
-@Composable
-private fun tileWidths(labels: List<String>, labelStyle: TextStyle): List<Dp> {
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    return remember(labels, labelStyle, density) {
-        labels.map { maxOf(STYLE_THUMB_WIDTH + STYLE_RING_GAP * 2, with(density) { measurer.measure(it, labelStyle).size.width.toDp() }) }
     }
 }
 
@@ -135,49 +102,26 @@ private val THEME_TILES = CARD_THEMES.map { theme ->
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+// Every colour of the set at a glance: the ground with an ink line, a button band with its text, and the accent.
 @Composable
-private fun StyleTile(
-    label: String,
-    labelStyle: TextStyle,
-    selected: Boolean,
-    enabled: Boolean,
-    width: Dp,
-    onClick: () -> Unit,
-    role: Role = Role.RadioButton,
-    thumbnail: @Composable BoxScope.(Modifier) -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
-    val corner by animateDpAsState(if (selected) STYLE_CORNER_SELECTED else STYLE_CORNER, spatial)
-    val ring by animateColorAsState(if (selected) colors.primary else Color.Transparent, MaterialTheme.motionScheme.fastEffectsSpec())
-    val shape = RoundedCornerShape(corner)
-    val interactions = remember { MutableInteractionSource() }
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .width(width)
-            .revealWhenSelected(selected)
-            .selectable(selected, interactions, null, enabled, role, onClick)
-            .handCursor(enabled),
-    ) {
-        Box(
-            Modifier
-                .border(STYLE_RING, ring, RoundedCornerShape(corner + STYLE_RING_GAP))
-                .padding(STYLE_RING_GAP),
-        ) {
-            // The press and hover layer stays on the tile's shape, not the tile and its name.
-            thumbnail(Modifier.size(STYLE_THUMB_WIDTH, STYLE_THUMB_HEIGHT).clip(shape).indication(interactions, LocalIndication.current).border(1.dp, colors.outlineVariant, shape))
+private fun ColourSetSwatch(style: ResolvedCardStyle, design: String, modifier: Modifier) {
+    val ground = Color(hexToArgb(style.ground))
+    val ink = Color(hexToArgb(style.ink))
+    val surface = Color(hexToArgb(style.surface ?: style.ground))
+    val surfaceInk = Color(hexToArgb(style.surfaceInk ?: style.ink))
+    val accent = (style.accent ?: CardDesignSpecs.of(design)?.accent?.takeIf { it.isNotEmpty() })?.let { Color(hexToArgb(it)) }
+    Canvas(modifier) {
+        val unit = size.width / 12
+        val stroke = unit * 0.9f
+        drawRect(ground)
+        // Drawn on a square at the tile's middle, so a tall tile keeps the same drawing.
+        translate(top = (size.height - size.width) / 2) {
+            // The accent leads on the left: the selected tick sits on the top end.
+            accent?.let { drawCircle(it, unit * 1.3f, Offset(unit * 2.8f, unit * 3)) }
+            drawLine(ink, Offset(unit * 5.2f, unit * 3), Offset(unit * 7.5f, unit * 3), stroke, StrokeCap.Round)
+            drawRoundRect(surface, Offset(unit * 1.5f, unit * 6.5f), Size(unit * 9, unit * 3.5f), CornerRadius(unit * 1.75f))
+            drawLine(surfaceInk, Offset(unit * 3.5f, unit * 8.25f), Offset(unit * 7f, unit * 8.25f), stroke, StrokeCap.Round)
         }
-        Text(
-            text = label,
-            style = labelStyle,
-            color = if (selected) colors.primary else colors.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = STYLE_LABEL_GAP),
-        )
     }
 }
 
@@ -206,33 +150,4 @@ internal fun CardThemeThumbnail(theme: CardTheme, modifier: Modifier) {
         socials = tile.socials,
         modifier = modifier,
     )
-}
-
-// With no accent of its own the tile draws the design's preset accent, as the card does.
-@Composable
-private fun BoxScope.StyleThumbnail(style: ResolvedCardStyle, design: String, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    CardDesignThumbnail(
-        design = design,
-        groundOverride = Color(hexToArgb(style.ground)),
-        inkOverride = Color(hexToArgb(style.ink)),
-        accentOverride = style.accent?.let { Color(hexToArgb(it)) },
-        portrait = style.portrait,
-        blocks = style.blocks,
-        socials = style.socials,
-        modifier = modifier,
-    )
-    if (style.id == CUSTOM_STYLE_ID) {
-        Icon(
-            imageVector = Icons.Outlined.Palette,
-            contentDescription = stringResource(MR.string.profile_card_colours_custom_edit),
-            tint = colors.onPrimaryContainer,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(STYLE_BADGE_INSET)
-                .background(colors.primaryContainer, CircleShape)
-                .padding(STYLE_BADGE_PADDING)
-                .size(STYLE_BADGE_ICON),
-        )
-    }
 }

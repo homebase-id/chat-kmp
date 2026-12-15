@@ -2,6 +2,15 @@
 
 package id.homebase.core.ui.screens.card
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.composed
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.Constraints
+import id.homebase.core.widget.AdaptiveSheetEdge
 import id.homebase.resources.profile_card_theme_shuffle
 import id.homebase.resources.storage_full_upload_failed
 import androidx.compose.foundation.rememberScrollState
@@ -62,6 +71,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Redo
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import id.homebase.resources.action_undo
+import id.homebase.resources.profile_card_redo
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Palette
@@ -87,8 +100,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -156,6 +168,7 @@ import id.homebase.resources.profile_card_discard_title
 import id.homebase.resources.profile_card_circle_unsupported
 import id.homebase.resources.profile_card_error
 import id.homebase.resources.save
+import kotlin.math.roundToInt
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
@@ -211,7 +224,7 @@ private val DESIGN_TILE_MAX_WIDTH = 128.dp
 private val DESIGN_TILE_SPACING = 12.dp
 private val DESIGN_STRIP_INSET = 20.dp
 // Leaves the card about half a 6.1" phone's screen; a taller tool scrolls inside the panel.
-private const val PANEL_MAX_SHARE = 0.36f
+private const val PANEL_MAX_SHARE = 0.45f
 private const val HERO_PULSE_SCALE = 0.97f
 private val WIDE_CHIP_GAP = 12.dp
 private const val DISABLED_TILE_ALPHA = 0.38f
@@ -407,6 +420,8 @@ private fun ProfileCardEditor(
             onBlockOrder = viewModel::onBlockOrderChanged,
             onStyle = viewModel::onStyleSelected,
             onCustomColours = viewModel::onCustomColours,
+            onUndo = viewModel::onUndo,
+            onRedo = viewModel::onRedo,
             onTheme = viewModel::onThemeSelected,
             onShuffle = viewModel::onShuffle,
             onSave = viewModel::onSaveDesign,
@@ -436,7 +451,7 @@ private fun ProfileCardEditor(
             onNewCircle = newCircle.takeIf { uiState.circleCardsSupported },
             onDesign = { mode = EditorMode.Design }.takeIf { cardsEnabled },
         ) { layoutWidth ->
-            val backdrop by cardEdgeColor(uiState.cardBottomArgb, uiState.design)
+            val backdrop by cardEdgeColor(uiState.paintedBottomArgb, uiState.design)
             val designCover by viewModel.designCover.collectAsStateWithLifecycle()
             CardSurface(
                 uiState = uiState,
@@ -449,6 +464,7 @@ private fun ProfileCardEditor(
                 shape = MaterialTheme.shapes.extraLargeIncreased,
                 cover = designCover,
                 coverHeld = uiState.isSwitchingDesign,
+                onCoverShown = viewModel::onDesignCoverShown,
                 skeleton = true,
             )
         }
@@ -510,6 +526,8 @@ internal fun ProfileCardEditorContent(
     snackbarHostState: SnackbarHostState,
     onStyle: (ResolvedCardStyle) -> Unit = {},
     onCustomColours: (CardPalette) -> Unit = {},
+    onUndo: () -> Unit = {},
+    onRedo: () -> Unit = {},
     onTheme: (CardTheme) -> Unit = {},
     onShuffle: () -> Unit = {},
     mode: EditorMode = EditorMode.Design,
@@ -564,7 +582,8 @@ internal fun ProfileCardEditorContent(
                 heroPulse.animateTo(HERO_PULSE_SCALE, pulseIn)
                 heroPulse.animateTo(1f, pulseOut)
             }
-            val previewEdge by cardEdgeColor(uiState.cardBottomArgb, uiState.design)
+            val previewEdge by cardEdgeColor(uiState.paintedBottomArgb, uiState.design)
+            val colourSheet = remember { AdaptiveSheetEdge() }
             val panel: @Composable (Modifier, Shape) -> Unit = { modifier, shape ->
                 EditorPanel(
                     uiState = uiState,
@@ -592,6 +611,7 @@ internal fun ProfileCardEditorContent(
                     onRemovePhoto = onRemovePhoto,
                     metrics = metrics,
                     shape = shape,
+                    colourSheet = colourSheet,
                     modifier = modifier,
                 )
             }
@@ -643,6 +663,10 @@ internal fun ProfileCardEditorContent(
                     onSave = onSave.takeIf { !contentOpen && !uiState.isCircleReadOnly },
                     canSave = uiState.canSaveDesign,
                     isSaving = uiState.isSavingDesign,
+                    onUndo = onUndo.takeIf { !contentOpen && !uiState.isCircleReadOnly },
+                    onRedo = onRedo,
+                    canUndo = uiState.canUndo,
+                    canRedo = uiState.canRedo,
                 )
                 if (contentOpen && uiState.cards.size > 1) {
                     CardSwitcher(
@@ -661,7 +685,7 @@ internal fun ProfileCardEditorContent(
                 } else if (contentOpen && contentLayout == ContentLayout.CompactHeader) {
                     val selectedCard = uiState.cards.firstOrNull { it.audience == uiState.selectedAudience }
                     val capturing = host != null && uiState.cards.isNotEmpty()
-                    LaunchedEffect(capturing, host, uiState.contentSaves, uiState.selectedAudience, uiState.cards) {
+                    LaunchedEffect(capturing, host, uiState.contentSaves, uiState.selectedAudience, uiState.cards, uiState.postsVersion) {
                         if (capturing) onCaptureTiles()
                     }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -764,7 +788,8 @@ internal fun ProfileCardEditorContent(
                             .graphicsLayer {
                                 scaleX = heroPulse.value
                                 scaleY = heroPulse.value
-                            },
+                            }
+                            .fitAbove(colourSheet),
                     ) { preview(cardWidth) }
                     panel(
                         Modifier.widthIn(max = WIDE_SHEET_MAX_WIDTH).fillMaxWidth().heightIn(max = panelMaxHeight),
@@ -800,6 +825,22 @@ private fun ContentPage(
         }
     }
 }
+
+// The colour sheet covers the lower half, so the card shrinks into the space above it, following the sheet as it moves.
+// Resized rather than scaled: the card is a native view, which ignores a graphicsLayer and lays its page out at the preview's width.
+private fun Modifier.fitAbove(sheet: AdaptiveSheetEdge): Modifier = composed {
+    var windowTop by remember { mutableFloatStateOf(0f) }
+    onGloballyPositioned { windowTop = it.positionInWindow().y }.layout { measurable, constraints ->
+        val room = sheet.top?.let { it - windowTop - FIT_ABOVE_GAP.toPx() }
+        val fit = room?.let { (it / constraints.maxHeight).coerceIn(MIN_FIT_ABOVE, 1f) } ?: 1f
+        val width = (constraints.maxWidth * fit).roundToInt()
+        val placeable = measurable.measure(Constraints.fixed(width, (constraints.maxHeight * fit).roundToInt()))
+        layout(constraints.maxWidth, constraints.maxHeight) { placeable.place((constraints.maxWidth - width) / 2, 0) }
+    }
+}
+
+private val FIT_ABOVE_GAP = 8.dp
+private const val MIN_FIT_ABOVE = 0.4f
 
 private class PanelMetrics(val body: Dp, val gap: Dp, val edge: Dp) {
     companion object {
@@ -911,6 +952,10 @@ private fun EditorTopBar(
     onSave: (() -> Unit)? = null,
     canSave: Boolean = false,
     isSaving: Boolean = false,
+    onUndo: (() -> Unit)? = null,
+    onRedo: () -> Unit = {},
+    canUndo: Boolean = false,
+    canRedo: Boolean = false,
 ) {
     val editing = stringResource(MR.string.profile_card_audience_editing, audienceLabel(audience))
     val readOnlyLabel = stringResource(MR.string.profile_card_read_only)
@@ -954,6 +999,14 @@ private fun EditorTopBar(
                 }
             }
             if (onDesign != null) DesignButton(onDesign)
+            if (onUndo != null) {
+                IconButton(onClick = onUndo, enabled = canUndo && !isSaving, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = stringResource(MR.string.action_undo))
+                }
+                IconButton(onClick = onRedo, enabled = canRedo && !isSaving, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = stringResource(MR.string.profile_card_redo))
+                }
+            }
             if (onPreview != null) {
                 val previewLabel = stringResource(MR.string.profile_card_preview)
                 WithTooltip(previewLabel, below = true) {
@@ -1005,6 +1058,7 @@ private fun EditorPanel(
     onRemovePhoto: () -> Unit,
     metrics: PanelMetrics,
     shape: Shape,
+    colourSheet: AdaptiveSheetEdge,
     modifier: Modifier = Modifier,
 ) {
     val fontScale = LocalDensity.current.fontScale
@@ -1012,7 +1066,6 @@ private fun EditorPanel(
     val isSaving = uiState.isSavingDesign
     val styles = remember(design) { cardStylesFor(design) }
     val custom = remember(styles, uiState.overrides, design) { customStyle(styles, uiState.overrides, design) }
-    val coverAvailable = uiState.headerImage != null && uiState.selectedAudience == CardAudience.Public
     val designHeight = maxOf(DESIGN_STRIP_HEIGHT * fontScale.coerceAtLeast(1f), metrics.body - TOOLBAR_HEIGHT - metrics.gap * 2)
     val items = remember(uiState.attributes, uiState.circles, uiState.selectedAudience, uiState.cards) { uiState.contentItems }
     val backdropImages = remember(uiState.attributes, uiState.selectedAudience, uiState.headerImage) {
@@ -1084,11 +1137,12 @@ private fun EditorPanel(
                 designsEnabled = !uiState.loadFailed,
                 onTheme = onTheme,
                 onShuffle = onShuffle,
-                coverAvailable = coverAvailable,
+                coverAvailable = uiState.coverAvailable,
                 ownPhoto = ownPhoto,
                 gap = metrics.gap,
                 hasLinks = uiState.contentItems.any { it.type == ProfileAttributeTypes.LINK && it.shown },
                 designHeight = designHeight,
+                colourSheet = colourSheet,
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
             )
         }
@@ -1171,10 +1225,60 @@ internal fun DesignStrip(
     shuffled: Boolean = false,
 ) {
     val designs = CardDesign.all
-    // Shuffle, the layouts, then the themes; a theme in use is marked instead of its layout, and after a roll only Shuffle is.
+    // Shuffle, the layouts, then the themes; a theme in use is marked instead of its layout. Shuffle is an action, so after a roll nothing is.
     val theme = remember(selected, overrides) { CARD_THEMES.firstOrNull { overrides.isTheme(it, selected) } }
-    val selectedIndex = if (shuffled) 0 else 1 + (theme?.let { designs.size + CARD_THEMES.indexOf(it) } ?: designs.indexOf(selected))
+    val selectedIndex = if (shuffled) -1 else 1 + (theme?.let { designs.size + CARD_THEMES.indexOf(it) } ?: designs.indexOf(selected))
+    var spins by remember { mutableIntStateOf(0) }
+    val spin by animateFloatAsState(spins * 180f, MaterialTheme.motionScheme.fastSpatialSpec())
     val count = 1 + designs.size + CARD_THEMES.size
+    val colors = MaterialTheme.colorScheme
+    CardTileStrip(
+        count = count,
+        selectedIndex = selectedIndex,
+        key = { designs.getOrNull(it - 1) ?: CARD_THEMES.getOrNull(it - 1 - designs.size)?.id ?: "shuffle" },
+        modifier = modifier,
+    ) { index, labelHeight, tileModifier ->
+        val design = designs.getOrNull(index - 1)
+        val itemTheme = CARD_THEMES.getOrNull(index - 1 - designs.size)
+        DesignTile(
+            label = stringResource(design?.let(::designLabel) ?: itemTheme?.label ?: MR.string.profile_card_theme_shuffle),
+            selected = index == selectedIndex,
+            enabled = enabled,
+            dimmed = dimmed,
+            labelHeight = labelHeight,
+            onClick = {
+                when {
+                    design != null -> onSelect(design)
+                    itemTheme != null -> onTheme(itemTheme)
+                    else -> {
+                        spins++
+                        onShuffle()
+                    }
+                }
+            },
+            modifier = tileModifier,
+            role = if (index == 0) Role.Button else Role.RadioButton,
+        ) {
+            when {
+                design != null -> CardDesignThumbnail(design = design, modifier = it)
+                itemTheme != null -> CardThemeThumbnail(itemTheme, it)
+                else -> Box(it.background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer, modifier = Modifier.graphicsLayer { rotationZ = spin })
+                }
+            }
+        }
+    }
+}
+
+// The Design and Palette rows share it, so their tiles are one size and switching between them keeps the row's height.
+@Composable
+internal fun CardTileStrip(
+    count: Int,
+    selectedIndex: Int,
+    modifier: Modifier = Modifier,
+    key: ((Int) -> Any)? = null,
+    tile: @Composable (index: Int, labelHeight: Dp, modifier: Modifier) -> Unit,
+) {
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (selectedIndex - PEEK_LEAD).coerceAtLeast(0))
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val labelHeight = DESIGN_LABEL_HEIGHT * fontScale
@@ -1183,7 +1287,7 @@ internal fun DesignStrip(
     BoxWithConstraints(modifier = modifier) {
         val byHeight = (maxHeight - labelHeight) * CARD_THUMB_ASPECT
         val fitAll = (maxWidth - DESIGN_STRIP_INSET * 2 - DESIGN_TILE_SPACING * (count - 1)) / count
-        // Every design in view when they fit; otherwise the next one shows half, so the strip reads as "keep going".
+        // Every tile in view when they fit; otherwise the next one shows half, so the strip reads as "keep going".
         val byWidth = if (fitAll >= minTile) {
             fitAll
         } else {
@@ -1192,41 +1296,12 @@ internal fun DesignStrip(
         }
         val itemWidth = minOf(byHeight, byWidth, DESIGN_TILE_MAX_WIDTH)
         val itemHeight = itemWidth / CARD_THUMB_ASPECT + labelHeight
-        val colors = MaterialTheme.colorScheme
-        val tile: @Composable (Int, Modifier) -> Unit = { index, tileModifier ->
-            val design = designs.getOrNull(index - 1)
-            val itemTheme = CARD_THEMES.getOrNull(index - 1 - designs.size)
-            DesignTile(
-                label = stringResource(design?.let(::designLabel) ?: itemTheme?.label ?: MR.string.profile_card_theme_shuffle),
-                selected = index == selectedIndex,
-                enabled = enabled,
-                dimmed = dimmed,
-                labelHeight = labelHeight,
-                onClick = {
-                    when {
-                        design != null -> onSelect(design)
-                        itemTheme != null -> onTheme(itemTheme)
-                        else -> onShuffle()
-                    }
-                },
-                modifier = tileModifier,
-                role = if (index == 0) Role.Button else Role.RadioButton,
-            ) {
-                when {
-                    design != null -> CardDesignThumbnail(design = design, modifier = it)
-                    itemTheme != null -> CardThemeThumbnail(itemTheme, it)
-                    else -> Box(it.background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer)
-                    }
-                }
-            }
-        }
         if (fitAll >= minTile) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(DESIGN_TILE_SPACING, Alignment.CenterHorizontally),
                 modifier = Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = DESIGN_STRIP_INSET).selectableGroup(),
             ) {
-                (0 until count).forEach { tile(it, Modifier.size(itemWidth, itemHeight)) }
+                (0 until count).forEach { tile(it, labelHeight, Modifier.size(itemWidth, itemHeight)) }
             }
         } else {
             LazyRow(
@@ -1235,14 +1310,14 @@ internal fun DesignStrip(
                 contentPadding = PaddingValues(horizontal = DESIGN_STRIP_INSET),
                 modifier = Modifier.align(Alignment.Center).fillMaxWidth().height(itemHeight).wheelScrollsRow(state).selectableGroup(),
             ) {
-                items(count, key = { designs.getOrNull(it - 1) ?: CARD_THEMES.getOrNull(it - 1 - designs.size)?.id ?: "shuffle" }) { index -> tile(index, Modifier.size(itemWidth, itemHeight)) }
+                items(count, key = key) { index -> tile(index, labelHeight, Modifier.size(itemWidth, itemHeight)) }
             }
         }
     }
 }
 
 @Composable
-private fun DesignTile(
+internal fun DesignTile(
     label: String,
     selected: Boolean,
     enabled: Boolean,
@@ -1251,6 +1326,7 @@ private fun DesignTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     role: Role = Role.RadioButton,
+    description: String = label,
     thumbnail: @Composable (Modifier) -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
@@ -1270,7 +1346,7 @@ private fun DesignTile(
         modifier = modifier
             .selectable(selected, interactions, null, enabled, role, onClick)
             .handCursor(enabled)
-            .semantics { contentDescription = label },
+            .semantics { contentDescription = description },
     ) {
         Box(
             modifier = Modifier

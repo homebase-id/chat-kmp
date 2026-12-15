@@ -185,8 +185,142 @@ class LocationTrackContentTest {
         """.trimIndent().replace("\n", "")
         val decoded = assertNotNull(LocationTrackCodec.decodeHeader(legacy))
         assertNull(decoded.battery)
+        assertNull(decoded.batteryLast)
         assertEquals(1, decoded.points.size)
+        assertNull(decoded.points[0].bat)
         assertNull(decoded.points[0].steps)
         assertEquals("gps", decoded.points[0].src)
+    }
+
+    @Test
+    fun headerCarriesLastPointBatteryOntoItsPoint() {
+        val points = listOf(
+            point(0, bat = 88),
+            point(20_000, lat = 52.31301, bat = 70),
+            point(40_000, lat = 52.31401, bat = 4),
+        )
+        val (json, _) = LocationTrackCodec.encodeHeader(deviceId, hourStart, points)
+        assertTrue("\"batLast\":4" in json, json)
+
+        val decoded = assertNotNull(LocationTrackCodec.decodeHeader(json))
+        assertEquals(88, decoded.battery)
+        assertEquals(4, decoded.batteryLast)
+        assertEquals(listOf(88, null, 4), decoded.points.map { it.bat })
+    }
+
+    @Test
+    fun headerOmitsBatLastWhenTheLastPointHasNoBattery() {
+        val points = listOf(point(0, bat = 88), point(20_000, lat = 52.31301, bat = null))
+        val (json, _) = LocationTrackCodec.encodeHeader(deviceId, hourStart, points)
+        assertTrue("batLast" !in json, json)
+
+        val decoded = assertNotNull(LocationTrackCodec.decodeHeader(json))
+        assertNull(decoded.batteryLast)
+        assertEquals(listOf(88, null), decoded.points.map { it.bat })
+    }
+
+    @Test
+    fun singlePointHourCarriesItsBattery() {
+        val (json, _) = LocationTrackCodec.encodeHeader(deviceId, hourStart, listOf(point(0, bat = 31)))
+        val decoded = assertNotNull(LocationTrackCodec.decodeHeader(json))
+        assertEquals(31, decoded.battery)
+        assertEquals(31, decoded.batteryLast)
+        assertEquals(31, decoded.points.single().bat)
+    }
+
+    @Test
+    fun decodesOlderHeaderWithBatButNoBatLast() {
+        // Written before batLast: the last point's battery stays unknown, never borrowed from the first.
+        val older = """
+            {"v":1,"deviceId":"$deviceId","hourStart":$hourStart,"count":2,"t0":$hourStart,"bat":88,
+             "bbox":[5231235,1342346,5231301,1342346],
+             "pts":[[0,5231235,1342346,12,14,271,1,null],[20,5231301,1342346,12,14,271,1,23]]}
+        """.trimIndent().replace("\n", "")
+        val decoded = assertNotNull(LocationTrackCodec.decodeHeader(older))
+        assertEquals(88, decoded.battery)
+        assertNull(decoded.batteryLast)
+        assertEquals(listOf(88, null), decoded.points.map { it.bat })
+    }
+
+    @Test
+    fun thinnedHeaderKeepsBothEndpointBatteries() {
+        val points = (0 until 1200).map { i ->
+            point(i * 3_000L, lat = 52.0 + i * 1e-4, lon = 13.0 + i * 1e-4, bat = 90 - i / 20)
+        }
+        val (json, stored) = LocationTrackCodec.encodeHeader(deviceId, hourStart, points)
+        assertTrue(stored.size < points.size)
+        assertTrue(json.encodeToByteArray().size <= LOCATION_HEADER_PLAINTEXT_BUDGET)
+
+        val decoded = assertNotNull(LocationTrackCodec.decodeHeader(json))
+        assertEquals(points.first().bat, decoded.points.first().bat)
+        assertEquals(points.last().bat, decoded.points.last().bat)
+    }
+
+    @Test
+    fun payloadUpgradeKeepsTheHeaderBatteries() {
+        val points = listOf(point(0), point(20_000, lat = 52.31301), point(40_000, lat = 52.31401))
+        val payload = assertNotNull(
+            LocationTrackCodec.decodePayload(LocationTrackCodec.encodePayload(deviceId, hourStart, points))
+        )
+        val upgraded = payload.withBattery(first = 88, last = 4)
+        assertEquals(88, upgraded.battery)
+        assertEquals(4, upgraded.batteryLast)
+        assertEquals(listOf(88, null, 4), upgraded.points.map { it.bat })
+    }
+
+    private fun thinnedHour(points: List<BufferedLocationPoint>): LocationTrackHour {
+        val (json, stored) = LocationTrackCodec.encodeHeader(deviceId, hourStart, points)
+        assertTrue(stored.size < points.size)
+        return assertNotNull(LocationTrackCodec.decodeHeader(json))
+    }
+
+    private fun payloadHour(points: List<BufferedLocationPoint>) = assertNotNull(
+        LocationTrackCodec.decodePayload(LocationTrackCodec.encodePayload(deviceId, hourStart, points))
+    )
+
+    private val busyHour = (0 until 1200).map { i ->
+        point(i * 3_000L + 450, lat = 52.0 + i * 1e-4, lon = 13.0 + i * 1e-4, bat = 90 - i / 20)
+    }
+
+    @Test
+    fun payloadUpgradeCarriesTheHeaderBatteriesToTheSameEndPoints() {
+        val upgraded = payloadHour(busyHour).withBatteryOf(thinnedHour(busyHour))
+        assertEquals(busyHour.first().bat, upgraded.points.first().bat)
+        assertEquals(busyHour.last().bat, assertNotNull(upgraded.lastPoint).bat)
+        assertNull(upgraded.points[1].bat)
+    }
+
+    @Test
+    fun payloadUpgradeDropsBatLastWhenThePayloadEndsLater() {
+        // The owner's uploader rewrote the hour between the header and payload fetches.
+        val later = busyHour + point(1200 * 3_000L + 450, lat = 52.2, bat = 3)
+        val upgraded = payloadHour(later.map { it.copy(bat = null) }).withBatteryOf(thinnedHour(busyHour))
+        assertEquals(busyHour.first().bat, upgraded.points.first().bat)
+        assertNull(assertNotNull(upgraded.lastPoint).bat)
+    }
+
+    @Test
+    fun lastPointIsTheOneCarryingBatLastWhenTheLastTwoShareASecond() {
+        val points = listOf(point(0, bat = 50), point(61_100, bat = 13), point(61_950, lat = 52.4, bat = 12))
+        val (json, _) = LocationTrackCodec.encodeHeader(deviceId, hourStart, points)
+        val decoded = assertNotNull(LocationTrackCodec.decodeHeader(json))
+        assertEquals(decoded.points[1].t, decoded.points[2].t)
+        assertEquals(12, assertNotNull(decoded.lastPoint).bat)
+    }
+
+    @Test
+    fun payloadUpgradeDropsBatLastWhenAPointWasAppendedWithinTheSameSecond() {
+        val appended = busyHour + point(busyHour.last().t - hourStart + 500, lat = 52.2)
+        val upgraded = payloadHour(appended.map { it.copy(bat = null) }).withBatteryOf(thinnedHour(busyHour))
+        assertNull(assertNotNull(upgraded.lastPoint).bat)
+    }
+
+    @Test
+    fun payloadUpgradeDropsBatLastWhenTheSameCountEndsOnAnotherPoint() {
+        // Same count as the header's hour, but the last fix is a different one.
+        val rewritten = busyHour.dropLast(1) + point(busyHour.last().t - hourStart + 1_500, lat = 52.2)
+        val upgraded = payloadHour(rewritten.map { it.copy(bat = null) }).withBatteryOf(thinnedHour(busyHour))
+        assertEquals(busyHour.size, upgraded.points.size)
+        assertNull(assertNotNull(upgraded.lastPoint).bat)
     }
 }

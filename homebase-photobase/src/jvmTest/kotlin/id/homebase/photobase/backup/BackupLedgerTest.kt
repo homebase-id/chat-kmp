@@ -108,13 +108,14 @@ class BackupLedgerTest {
 
     @Test
     fun aBackgroundWakeIsRememberedOnceAcrossProcesses() = runTest {
-        assertEquals(false, ledger.takeWokenInBackground())
+        assertEquals(false, ledger.wokenInBackground())
         ledger.markWokenInBackground()
 
         val nextProcess = BackupLedger(db.deviceBackup) { now }
 
-        assertEquals(true, nextProcess.takeWokenInBackground())
-        assertEquals(false, nextProcess.takeWokenInBackground())
+        assertEquals(true, nextProcess.wokenInBackground())
+        nextProcess.clearWokenInBackground()
+        assertEquals(false, nextProcess.wokenInBackground())
     }
 
     @Test

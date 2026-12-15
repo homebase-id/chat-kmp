@@ -61,6 +61,50 @@ internal fun nearestShade(colour: String, passes: (String) -> Boolean): String? 
     return null
 }
 
+private val HARMONY_TURNS = listOf(0.0, 30.0, -30.0, 180.0)
+private val SUGGESTION_LIGHTNESS = (1..19).map { it / 20.0 }
+private val TONE_STEPS = listOf(-0.24, -0.12, 0.12, 0.24)
+private const val MAX_SUGGESTIONS = 12
+
+/**
+ * Colours for [target] that suit [colours]: the hues beside and opposite the ground and accent, then lighter and darker
+ * tones of the colour now picked. Only colours that read on what they meet are kept: text at 4.5:1, the accent and the
+ * ground's accent at 3:1.
+ */
+internal fun suggestedColours(target: ColourTarget, colours: CardPalette): List<String> {
+    // A gradient's colour is held to the ground's bars, so the caller passes it as the ground.
+    val current = if (target == ColourTarget.GRADIENT) colours.ground!! else colours.of(target)
+    val readable: (String) -> Boolean = { hex ->
+        when (target) {
+            ColourTarget.GROUND, ColourTarget.GRADIENT -> contrastRatio(colours.ink!!, hex) >= READABLE_CONTRAST &&
+                (colours.accent == null || contrastRatio(colours.accent, hex) >= ACCENT_CONTRAST)
+            ColourTarget.INK -> contrastRatio(hex, colours.ground!!) >= READABLE_CONTRAST
+            ColourTarget.SURFACE -> contrastRatio(colours.surfaceInk!!, hex) >= READABLE_CONTRAST
+            ColourTarget.SURFACE_INK -> contrastRatio(hex, colours.surface!!) >= READABLE_CONTRAST
+            ColourTarget.ACCENT -> contrastRatio(hex, colours.ground!!) >= ACCENT_CONTRAST
+        }
+    }
+    val (currentHue, currentSaturation, lightness) = toHsl(current)
+    val picked = listOf(current).filterTo(mutableListOf(), readable)
+    fun offer(candidates: List<String>) {
+        candidates.firstOrNull { readable(it) && picked.none { p -> looksLike(p, it) } }?.let(picked::add)
+    }
+    // The readable lightness nearest the colour now picked, so a suggestion keeps its place in the card.
+    val byCloseness = SUGGESTION_LIGHTNESS.sortedBy { abs(it - lightness) }
+    for (seed in listOfNotNull(colours.ground, colours.accent)) {
+        val (hue, saturation, _) = toHsl(seed)
+        for (turn in HARMONY_TURNS) offer(byCloseness.map { hsl((hue + turn).mod(360.0), saturation, it) })
+    }
+    for (step in TONE_STEPS) (lightness + step).takeIf { it in 0.0..1.0 }?.let { offer(listOf(hsl(currentHue, currentSaturation, it))) }
+    return picked.take(MAX_SUGGESTIONS)
+}
+
+// Two swatches this close read as one.
+internal fun looksLike(a: String, b: String): Boolean = channels(a).zip(channels(b)).all { (x, y) -> abs(x - y) <= 12 }
+
+private fun hsl(hue: Double, saturation: Double, lightness: Double): String =
+    argbToHex(Color.hsl(hue.toFloat(), saturation.toFloat().coerceIn(0f, 1f), lightness.toFloat()).toArgb())
+
 private fun toHsl(hex: String): Triple<Double, Double, Double> {
     val (r, g, b) = channels(hex).map { it / 255.0 }
     val max = maxOf(r, g, b)
@@ -109,3 +153,20 @@ internal fun CardOverrides.pickedColours(design: String): CardPalette {
         surfaceInk = palette?.surfaceInk ?: base.surfaceInk,
     )
 }
+
+// One colour makes the gradient: the end is its hue a step darker, or lighter on a dark colour, as far as the text and accent still read.
+internal fun gradientEndFor(from: String, ink: String, accent: String?): String {
+    val (h, s, l) = toHsl(from)
+    val way = if (l < DARK_LIGHTNESS) 1 else -1
+    val shades = (GRADIENT_SPREAD downTo 1).map { hsl(h, s, (l + way * it / 100.0).coerceIn(0.0, 1.0)) }
+    return shades.firstOrNull { contrastRatio(ink, it) >= READABLE_CONTRAST && (accent == null || contrastRatio(accent, it) >= ACCENT_CONTRAST) } ?: shades.first()
+}
+
+internal fun CardOverrides.customGradient(design: String, from: String): CardBackdrop = CardBackdrop(
+    from = from,
+    to = gradientEndFor(from, pickedColours(design).ink!!, shownAccent(design)),
+    direction = backdrop?.direction?.takeIf { background == CardBackgrounds.GRADIENT } ?: CardBackgrounds.DEFAULT_DIRECTION,
+)
+
+private const val DARK_LIGHTNESS = 0.35
+private const val GRADIENT_SPREAD = 14
