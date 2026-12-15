@@ -139,8 +139,8 @@ class ExtendPermissionViewModel(
     // Another mini-app's answer isn't ours; an untagged return (an older URL) is everyone's.
     private fun answersMe(requester: String?) = requester == null || requester == config.requester
 
-    private suspend fun checkPermissions() {
-        if (_uiState.value is ExtendPermissionUiState.Dismissed) return
+    private suspend fun checkPermissions(ask: Boolean = true) {
+        if (ask && _uiState.value is ExtendPermissionUiState.Dismissed) return
         // Latest wins: a slow check finishing last must not replace a newer verdict.
         val generation = ++checkGeneration
         _checkFailed.value = false
@@ -194,18 +194,21 @@ class ExtendPermissionViewModel(
                     }
                     lastMissingResult = details
                     _permissionsGranted.value = false
-                    _uiState.value =
-                        ExtendPermissionUiState.ShowDialog(
-                            appName = config.appName,
-                            missingDriveAliases = details.missingDrives.map { it.alias },
-                            missingAppPermissions = details.missingPermissions.isNotEmpty(),
-                        )
+                    if (ask || _uiState.value is ExtendPermissionUiState.ShowDialog) {
+                        _uiState.value =
+                            ExtendPermissionUiState.ShowDialog(
+                                appName = config.appName,
+                                missingDriveAliases = details.missingDrives.map { it.alias },
+                                missingAppPermissions = details.missingPermissions.isNotEmpty(),
+                            )
+                    }
                     _permissionsChecked.value = true
                 }
 
                 PermissionCheckResult.AllGranted -> {
                     Logger.d(tag = TAG) { "All permissions are granted" }
                     lastMissingResult = null
+                    if (!ask && _uiState.value is ExtendPermissionUiState.ShowDialog) _uiState.value = ExtendPermissionUiState.Idle
                     _permissionsGranted.value = true
                     _permissionsChecked.value = true
                 }
@@ -230,6 +233,11 @@ class ExtendPermissionViewModel(
         // every ON_RESUME / event-bus-triggered recheck unmount any UI gated on
         // "permissions checked" and reload from scratch.
         viewModelScope.launch { checkPermissions() }
+    }
+
+    /** Checks again without asking: the dialog stays as it is, unless the grant is now whole. */
+    fun recheckQuietly() {
+        viewModelScope.launch { checkPermissions(ask = false) }
     }
 
     fun cancelDialog() {

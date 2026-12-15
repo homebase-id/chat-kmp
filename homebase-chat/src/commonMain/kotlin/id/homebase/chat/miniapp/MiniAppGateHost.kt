@@ -6,9 +6,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,7 +52,19 @@ fun MiniAppGateHost(
         when (step) {
             MiniAppStep.Checking -> MiniAppCheckingScreen(failed = state.checkFailed, message = checkFailed, onRetry = gate::retry)
             MiniAppStep.SetUp -> setUp()
-            MiniAppStep.Installed -> content(state)
+            MiniAppStep.Installed -> Box(Modifier.fillMaxSize()) {
+                content(state)
+                if (state.checkFailed) {
+                    Snackbar(
+                        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
+                        action = {
+                            TextButton(onClick = gate::retry, colors = ButtonDefaults.textButtonColors(contentColor = SnackbarDefaults.actionColor)) {
+                                Text(stringResource(MR.string.mini_app_try_again))
+                            }
+                        },
+                    ) { Text(stringResource(checkFailed)) }
+                }
+            }
         }
     }
 }

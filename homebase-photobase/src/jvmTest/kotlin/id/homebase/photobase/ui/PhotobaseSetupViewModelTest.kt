@@ -40,7 +40,8 @@ class PhotobaseSetupViewModelTest {
     private val permissions by lazy { permissions() }
     private val signedIn = object : MiniAppSignIn {
         override val needsSetUp = MutableStateFlow(false)
-        override val signedIn = MutableStateFlow(true)
+        override val token = MutableStateFlow<String?>("photos-token")
+        override var declinedOn: String? = null
         override fun press(action: suspend () -> Unit) = Unit
         override fun withdraw() = Unit
     }

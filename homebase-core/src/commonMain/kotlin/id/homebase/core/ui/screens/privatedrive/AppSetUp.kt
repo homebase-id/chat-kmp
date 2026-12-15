@@ -31,7 +31,15 @@ class AppSetUp(
     private val scope: CoroutineScope,
 ) : MiniAppSignIn {
     /** False also while a locked start hasn't read the stored sign-in yet, when the session doesn't need a Set up. */
-    override val signedIn: StateFlow<Boolean> = session.signIn.map { it != null }.stateIn(scope, SharingStarted.Eagerly, session.signIn.value != null)
+    val signedIn: StateFlow<Boolean> = session.signIn.map { it != null }.stateIn(scope, SharingStarted.Eagerly, session.signIn.value != null)
+
+    override val token: StateFlow<String?> = session.signIn
+
+    override var declinedOn: String?
+        get() = session.declinedOn
+        set(value) {
+            session.declinedOn = value
+        }
 
     // A stored sign-in that reading again still didn't bring (unreadable, or its keychain still locked).
     private val unread = MutableStateFlow(false)

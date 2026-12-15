@@ -52,7 +52,7 @@ class PhotobaseSetUpSignInTest {
         respond(context, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     }
     private val needsSetUp = MutableStateFlow(true)
-    private val signedIn = MutableStateFlow(false)
+    private val token = MutableStateFlow<String?>(null)
     private var notInstalled = 0
     private var setUps = 0
     private var withdrawn = 0
@@ -61,7 +61,8 @@ class PhotobaseSetUpSignInTest {
     // Photos' Set up signs it in at once and carries on with the press.
     private val signIn = object : MiniAppSignIn {
         override val needsSetUp = this@PhotobaseSetUpSignInTest.needsSetUp
-        override val signedIn = this@PhotobaseSetUpSignInTest.signedIn
+        override val token = this@PhotobaseSetUpSignInTest.token
+        override var declinedOn: String? = null
         override fun press(action: suspend () -> Unit) {
             if (needsSetUp.value) {
                 setUps++
@@ -75,7 +76,7 @@ class PhotobaseSetUpSignInTest {
     }
 
     private fun signIn(signed: Boolean) {
-        signedIn.value = signed
+        token.value = "photos-token".takeIf { signed }
         needsSetUp.value = !signed
     }
 
@@ -167,14 +168,14 @@ class PhotobaseSetUpSignInTest {
         signIn(true)
         viewModel.reaches(PhotobaseSetupStep.Installed)
         // A whole-app sign-out reads nothing, so nothing needs setting up either.
-        signedIn.value = false
+        token.value = null
         viewModel.reaches(PhotobaseSetupStep.Checking)
         val checksBefore = engine.requestHistory.size
         granted = false
 
         val seen = mutableListOf<Boolean>()
         val watching = launch(Dispatchers.Unconfined) { viewModel.uiState.collect { seen += it.gate.granted } }
-        signedIn.value = true
+        token.value = "photos-token"
         withTimeout(10.seconds) { while (engine.requestHistory.size == checksBefore) delay(20) }
         viewModel.reaches(PhotobaseSetupStep.Installed)
         delay(300)
@@ -189,7 +190,7 @@ class PhotobaseSetUpSignInTest {
         viewModel.reaches(PhotobaseSetupStep.SetUp)
 
         // needsSetUp is derived and turns false a moment after the sign-in: here it never does.
-        signedIn.value = true
+        token.value = "photos-token"
 
         viewModel.reaches(PhotobaseSetupStep.Installed)
         assertEquals(1, notInstalled, "asked once, before the sign-in, and not again after it")
@@ -226,7 +227,7 @@ class PhotobaseSetUpSignInTest {
         assertEquals(PhotobaseSetupStep.Checking, viewModel.uiState.value.step)
         assertEquals(0, engine.requestHistory.size, "nothing to check with yet")
 
-        signedIn.value = true
+        token.value = "photos-token"
         viewModel.reaches(PhotobaseSetupStep.Installed)
         assertFalse(viewModel.uiState.value.gate.checkFailed)
     }

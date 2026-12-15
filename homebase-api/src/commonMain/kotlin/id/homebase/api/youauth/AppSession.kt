@@ -59,6 +59,10 @@ class AppSession(val app: HomebaseApp) {
     /** The token of the sign-in in use, null when none: set only once the sign-in is whole, credentials and key both. */
     val signIn: StateFlow<String?> = _signIn.asStateFlow()
 
+    /** The sign-in on which the user turned down the app's permission request, for every screen of the app. */
+    @Volatile
+    var declinedOn: String? = null
+
     private val _needsSetUp = MutableStateFlow(false)
 
     /** No sign-in, once what's stored was read: a start with a locked keychain hasn't read it, which isn't signed out. */

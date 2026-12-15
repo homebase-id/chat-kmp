@@ -31,6 +31,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.decrementAndFetch
 import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -69,7 +70,8 @@ class MiniAppGateTest {
 
     private val signIn = object : MiniAppSignIn {
         override val needsSetUp = MutableStateFlow(true)
-        override val signedIn = MutableStateFlow(false)
+        override val token = MutableStateFlow<String?>(null)
+        override var declinedOn: String? = null
         var setUps = 0
         override fun press(action: suspend () -> Unit) {
             if (needsSetUp.value) {
@@ -81,8 +83,8 @@ class MiniAppGateTest {
         override fun withdraw() = Unit
     }
 
-    private fun signIn(signed: Boolean) {
-        signIn.signedIn.value = signed
+    private fun signIn(signed: Boolean, token: String = "a") {
+        signIn.token.value = token.takeIf { signed }
         signIn.needsSetUp.value = !signed
     }
 
@@ -99,7 +101,7 @@ class MiniAppGateTest {
         Dispatchers.resetMain()
     }
 
-    private suspend fun gate(): MiniAppGate {
+    private suspend fun gate(onInstalled: suspend () -> Unit = { mounts.incrementAndFetch() }): MiniAppGate {
         val credentials = CredentialsManager()
         credentials.setActiveCredentials(ApiCredentials.create(OdinId("me.example.com"), "app-token", SecureByteArray(ByteArray(16) { 1 })))
         val permissions = ExtendPermissionViewModel(
@@ -109,7 +111,7 @@ class MiniAppGateTest {
             config = config,
             autoCheck = false,
         )
-        return MiniAppGate(permissions, signIn, scope, onNotInstalled = { notInstalled.incrementAndFetch() }, onInstalled = { mounts.incrementAndFetch() })
+        return MiniAppGate(permissions, signIn, scope, onNotInstalled = { notInstalled.incrementAndFetch() }, onInstalled = onInstalled)
     }
 
     private suspend fun MiniAppGate.reaches(check: (MiniAppGateState) -> Boolean) = withTimeout(10.seconds) { state.first(check) }
@@ -219,22 +221,126 @@ class MiniAppGateTest {
     }
 
     @Test
-    fun aResumeAfterTheDialogWasCancelledDoesNotAskAgain() = runBlocking<Unit> {
+    fun aResumeAfterANoChecksAgainWithoutAsking() = runBlocking<Unit> {
+        val gate = saidNo()
+        val before = checks
+
+        gate.resumed()
+        withTimeout(10.seconds) { while (checks == before) delay(20) }
+        delay(300)
+
+        assertFalse(asks(gate))
+        assertEquals(MiniAppStep.Installed, gate.state.value.step, "the content stays after a no")
+    }
+
+    @Test
+    fun aResumeWhileTheDialogIsUpChecksAgainAndKeepsIt() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val gate = gate()
+        gate.reaches { it.step == MiniAppStep.Installed }
+        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+        val before = checks
+
+        gate.resumed()
+        withTimeout(10.seconds) { while (checks == before) delay(20) }
+        delay(300)
+        assertTrue(asks(gate))
+
+        answer = Answer.Granted
+        gate.resumed()
+        gate.reaches { it.granted }
+        assertEquals(ExtendPermissionUiState.Idle, gate.permissions.uiState.value, "granted takes the dialog away")
+    }
+
+    @Test
+    fun aNoHoldsForEveryScreenOfTheApp() = runBlocking<Unit> {
+        saidNo()
+
+        val other = gate()
+        other.reaches { it.step == MiniAppStep.Installed }
+        delay(300)
+
+        assertFalse(asks(other))
+        assertFalse(other.state.value.granted, "it still checked")
+    }
+
+    @Test
+    fun aNewSignInAsksAgain() = runBlocking<Unit> {
+        val gate = saidNo()
+
+        signIn(true, token = "b")
+
+        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+    }
+
+    @Test
+    fun setUpAsksAgainAfterANo() = runBlocking<Unit> {
+        val gate = saidNo()
+
+        gate.setUp()
+
+        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+    }
+
+    @Test
+    fun tryAgainAsksAgainAfterANo() = runBlocking<Unit> {
+        val gate = saidNo()
+
+        gate.retry()
+
+        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+    }
+
+    @Test
+    fun aFailedCheckWhileInstalledOffersTryAgainOverTheContent() = runBlocking<Unit> {
+        val gate = saidNo()
+        answer = Answer.Fails
+
+        gate.resumed()
+
+        gate.reaches { it.step == MiniAppStep.Installed && it.checkFailed }
+        answer = Answer.Granted
+        gate.retry()
+        gate.reaches { it.granted && !it.checkFailed }
+    }
+
+    @Test
+    fun theHookRunsOneAtATime() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val running = AtomicInt(0)
+        val most = AtomicInt(0)
+        val gate = gate {
+            val now = running.incrementAndFetch()
+            if (now > most.load()) most.store(now)
+            delay(500)
+            running.decrementAndFetch()
+            mounts.incrementAndFetch()
+        }
+        gate.reaches { it.step == MiniAppStep.Installed }
+        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+
+        answer = Answer.Granted
+        gate.resumed()
+        gate.reaches { it.granted }
+
+        waitFor("installed, then granted") { mounts.load() == 2 }
+        assertEquals(1, most.load())
+    }
+
+    private suspend fun saidNo(): MiniAppGate {
         answer = Answer.Missing
         signIn(true)
         val gate = gate()
         gate.reaches { it.step == MiniAppStep.Installed }
         withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
         gate.permissions.cancelDialog()
-        delay(100)
-        val before = checks
-
-        gate.resumed()
-        delay(300)
-
-        assertEquals(before, checks)
-        assertEquals(MiniAppStep.Installed, gate.state.value.step, "the content stays after a no")
+        waitFor("the no is kept") { signIn.declinedOn == "a" }
+        return gate
     }
+
+    private fun asks(gate: MiniAppGate) = gate.permissions.uiState.value is ExtendPermissionUiState.ShowDialog
 
     @Test
     fun aSignOutShowsTheSetUpAndForgetsTheGrant() = runBlocking<Unit> {
@@ -264,31 +370,5 @@ class MiniAppGateTest {
 
         gate.reaches { it.step == MiniAppStep.SetUp }
         assertFalse(gate.permissions.uiState.value is ExtendPermissionUiState.ShowDialog, "the old sign-in's dialog over the set-up")
-    }
-
-    @Test
-    fun aNoLastsUntilTheSignInChanges() = runBlocking<Unit> {
-        answer = Answer.Missing
-        signIn(true)
-        val gate = gate()
-        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
-        gate.permissions.cancelDialog()
-        delay(100)
-        val before = checks
-
-        // Back from a sub-screen, and back to the app, as many times as it takes.
-        repeat(3) { gate.resumed() }
-        delay(300)
-        assertEquals(before, checks)
-
-        signIn(false)
-        gate.reaches { it.step == MiniAppStep.SetUp }
-        signIn(true)
-        gate.reaches { it.step == MiniAppStep.Installed }
-        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
-        gate.permissions.dismissDialog()
-        val afterSignIn = checks
-        gate.resumed()
-        withTimeout(10.seconds) { while (checks == afterSignIn) delay(20) }
     }
 }
