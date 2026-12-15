@@ -194,7 +194,7 @@ class ContactBookViewModel(
                         pendingMembers = resolveCircleMemberEntries(pendingDomains, entries.value).sortedBy { m -> m.sortKey },
                         drives = resolveCircleDrives(match.circle),
                         disabled = match.circle.disabled,
-                        toggleBlockedReason = match.circle.toggleBlockedReason(),
+                        toggleBlockedReason = match.circle.toggleBlockedReason(connectionService::changesHere),
                     )
                 }
             }
@@ -635,8 +635,8 @@ class ContactBookViewModel(
             circleEmoji = circle.circle.emoji,
             manageable = manageable,
             disabled = circle.circle.disabled,
-            toggleBlockedReason = circle.circle.toggleBlockedReason(),
-            deletable = circle.circle.isUserMadeCircle(),
+            toggleBlockedReason = circle.circle.toggleBlockedReason(connectionService::changesHere),
+            deletable = circle.circle.isUserMadeCircle() && connectionService.changesHere(circle.circle),
             members = members,
             pendingMembers = pending,
             isLoading = false,

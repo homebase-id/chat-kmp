@@ -1318,7 +1318,7 @@ class ProfileCardViewModelTest {
         advanceUntilIdle()
 
         assertTrue(source.deletedCircles.isEmpty())
-        assertTrue(contactsCircles(listOf(circleDef("Friends", CONTACTS_APP_ID))).none { it.deletable })
+        assertTrue(contactsCircles(listOf(circleDef("Friends", CONTACTS_APP_ID))) { true }.none { it.deletable })
     }
 
     @Test
@@ -1617,7 +1617,7 @@ class ProfileCardViewModelTest {
             circleDef("Vault", other),
             circleDef("Old crowd", CONTACTS_APP_ID, disabled = true),
         )
-        val (vm, _, _) = circleVm(FakeCardStore(keepWrites = true, attributes = listOf(publicCardAttribute))) { circleList = contactsCircles(all) }
+        val (vm, _, _) = circleVm(FakeCardStore(keepWrites = true, attributes = listOf(publicCardAttribute))) { circleList = contactsCircles(all) { true } }
 
         assertEquals(
             listOf<CardAudience>(

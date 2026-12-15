@@ -402,7 +402,7 @@ import id.homebase.core.config.getContactsAppPermissionExtensionConfig
 import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.MINI_APPS
 import id.homebase.core.config.CONTACTS_APP
-import id.homebase.core.config.drivesChatAsksFor
+import id.homebase.core.config.contactsDrivesOnChatUntilSignedIn
 import id.homebase.core.config.FILESYNC_MINI_APP
 import id.homebase.core.config.VAULT_APP
 import id.homebase.core.location.LocationEmergencyShares
@@ -743,10 +743,10 @@ val appModule = module {
     // Stickers) — see OptionalDriveActivation.
     single { OptionalDriveActivation(get(), get()) }
 
-    single { AppClients(get<YouAuthFlowManager>(), get(), get(), get(), sharedUntilSignedIn = drivesChatAsksFor()) }
+    single { AppClients(get<YouAuthFlowManager>(), get(), get(), get(), sharedUntilSignedIn = contactsDrivesOnChatUntilSignedIn()) }
     single { get<AppClients>().drives }
     single<CredentialsManager>(ContactsCredentials) { OwnElseChatCredentials(get<AppClients>().of(CONTACTS_APP.slug).session, get()) }
-    single { ChatGrantTrim(get(), get(), keep = drivesChatAsksFor()) }
+    single { ChatGrantTrim(get(), get(), keep = contactsDrivesOnChatUntilSignedIn()) }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook
     // needs platform singletons (Coil ImageLoader, FileOperationsProvider) that
@@ -1056,6 +1056,8 @@ val appModule = module {
             eventBus = get(),
             scope = get(),
             cache = get(),
+            asContacts = get(ContactsCredentials),
+            contactsSignedIn = { contacts().session.signedIn },
         )
     }
     singleOf(::EmergencyCircleNotifier)
@@ -1557,8 +1559,7 @@ val appModule = module {
             chatMessageStream = get(),
             connectionService = get(),
             connectionRequestService = get(),
-            // Block, unblock and disconnect; circles stay on this app's sign-in until they move.
-            connectionNetworkProvider = ConnectionNetworkProvider(get(), get(ContactsCredentials)),
+            connectionNetworkProvider = get(ContactsCredentials),
             ownerSessionRepository = get(),
             credentialsManager = get(),
             emergencyContacts = get(),
@@ -1646,14 +1647,12 @@ val appModule = module {
     }
     viewModel(VaultPermissionQualifier) { ownPermissionCheck(VAULT_APP, getVaultPermissionExtensionConfig(), autoCheck = false) }
     viewModel(CirclePermissionQualifier) {
-        ExtendPermissionViewModel(
-            get(),
-            get(),
-            get(),
-            getCirclePermissionExtensionConfig(),
-            autoCheck = false,
-            recheckOnAuthorizationFailure = false,
-        )
+        // A new circle is Contacts': checked on its sign-in, or on this app's until an older identity's Contacts is signed in.
+        if (contacts().session.signedIn) {
+            ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
+        } else {
+            ExtendPermissionViewModel(get(), get(), get(), getCirclePermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
+        }
     }
     single<UserCircleBackend> { DefaultUserCircleBackend(get(), get()) }
     single { UserCircleService(get()) }
@@ -2074,5 +2073,5 @@ private fun Scope.feed() = get<AppClients>().of(FEED_APP.slug)
 private fun Scope.contacts() = get<AppClients>().of(CONTACTS_APP.slug)
 
 /** A mini-app's own permission check: on its own sign-in, against [config], its own registration. */
-private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true) =
-    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck) }
+private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true, recheckOnAuthorizationFailure: Boolean = true) =
+    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck, recheckOnAuthorizationFailure) }

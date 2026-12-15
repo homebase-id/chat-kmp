@@ -285,9 +285,7 @@ val appPermissions: List<AppPermissionType> =
         AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf,
         AppPermissionType.SendPushNotifications,
         AppPermissionType.SendIntroductions,
-        // Required to write the owner's standard-profile attributes (in-app profile editor);
-        // without it PUT /api/v2/profile/attributes returns 403. Paired with the ProfileDrive
-        // Read grant below, which lets the editor read current values to prefill the form.
+        // The profile editor's writes, on this app's sign-in until an older identity's Contacts is signed in.
         AppPermissionType.ManageProfile,
     )
 
@@ -328,12 +326,6 @@ val targetDriveAccessRequest: List<TargetDriveAccessRequest> =
             driveSlug = CHAT_DRIVE_SLUG,
             driveTypeSlug = CHAT_DRIVE_TYPE_SLUG,
         ),
-        contactDriveRequest.copy(permissions = listOf(DrivePermission.Read, DrivePermission.Write)),
-        // Read-only grant on the ProfileDrive so the in-app profile editor can read the owner's
-        // current standard-profile attributes (id + versionTag + values) to prefill the form.
-        // Writes don't need drive Write here — they go through the ManageProfile-gated
-        // /api/v2/profile/attributes endpoint, not a direct drive upload.
-        profileDriveRequest.copy(permissions = listOf(DrivePermission.Read)),
     )
 
 val vaultTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
@@ -823,8 +815,10 @@ fun chatPermissionRequests(): List<PermissionExtensionConfig> = listOf(
     getPermissionExtensionConfig(),
     getMomentsPermissionExtensionConfig(),
     getStickerPermissionExtensionConfig(),
-    getCirclePermissionExtensionConfig(),
 )
+
+// An older identity reaches these on Chat's sign-in until its Contacts is signed in.
+fun contactsDrivesOnChatUntilSignedIn(): Set<Uuid> = CONTACTS_APP.drives.map { it.alias }.toSet()
 
 fun drivesChatAsksFor(): Set<Uuid> =
     chatPermissionRequests().flatMap { it.drives + it.circleDrives.orEmpty() }.mapNotNull { Uuid.parseOrNull(it.alias) }.toSet()
