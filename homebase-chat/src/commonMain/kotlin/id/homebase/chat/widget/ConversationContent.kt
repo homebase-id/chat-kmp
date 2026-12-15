@@ -833,8 +833,8 @@ fun ConversationContent(
                             },
                         )
                         CallActionButtons(callStarter)
-                        uiState.unseenMoments?.let { moments ->
-                            MomentsButton(moments) { onUiAction(ConversationListUiAction.OpenMoment(listOf(moments.openAt))) }
+                        uiState.unseenMoments?.takeIf { it.unseenCount > 0 }?.let { moments ->
+                            MomentsButton(moments.unseenCount) { onUiAction(ConversationListUiAction.OpenMoment(listOf(moments.openAt))) }
                         }
                         IconButton(onClick = { showConversationMenu = true }) {
                             Icon(
