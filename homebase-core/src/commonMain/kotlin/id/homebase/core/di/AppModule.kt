@@ -2,6 +2,9 @@
 
 package id.homebase.core.di
 
+import id.homebase.api.client.connections.ConnectionNetworkProvider
+import id.homebase.api.client.auth.OwnElseChatCredentials
+import id.homebase.api.di.ContactsCredentials
 import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.coroutines.backgroundCpuDispatcher
@@ -398,6 +401,7 @@ import id.homebase.core.config.getFeedAppPermissionExtensionConfig
 import id.homebase.core.config.getContactsAppPermissionExtensionConfig
 import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.MINI_APPS
+import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.drivesChatAsksFor
 import id.homebase.core.config.FILESYNC_MINI_APP
 import id.homebase.core.config.VAULT_APP
@@ -741,6 +745,7 @@ val appModule = module {
 
     single { AppClients(get<YouAuthFlowManager>(), get(), get(), get(), sharedUntilSignedIn = drivesChatAsksFor()) }
     single { get<AppClients>().drives }
+    single<CredentialsManager>(ContactsCredentials) { OwnElseChatCredentials(get<AppClients>().of(CONTACTS_APP.slug).session, get()) }
     single { ChatGrantTrim(get(), get(), keep = drivesChatAsksFor()) }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook
@@ -1542,7 +1547,27 @@ val appModule = module {
             fileOperationsProvider = get(),
         )
     }
-    viewModelOf(::ContactDetailViewModel)
+    viewModel {
+        ContactDetailViewModel(
+            savedStateHandle = get(),
+            contactRepository = get(),
+            contactInfo = get(),
+            conversationService = get(),
+            conversationStream = get(),
+            chatMessageStream = get(),
+            connectionService = get(),
+            connectionRequestService = get(),
+            // Block, unblock and disconnect; circles stay on this app's sign-in until they move.
+            connectionNetworkProvider = ConnectionNetworkProvider(get(), get(ContactsCredentials)),
+            ownerSessionRepository = get(),
+            credentialsManager = get(),
+            emergencyContacts = get(),
+            overrideStore = get(),
+            publicIdentityRepository = get(),
+            followProvider = get(),
+            followGraph = get(),
+        )
+    }
     viewModelOf(::AddContactViewModel)
     viewModelOf(::ContactBookSettingsViewModel)
     singleOf(::LocationDeviceDirectory)
