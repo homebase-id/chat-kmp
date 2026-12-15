@@ -427,6 +427,7 @@ private fun OptionControl(
                 selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
                 enabled = enabled,
                 chipHeight = GROUP_TARGET,
+                reveal = false,
                 minSegmentWidth = SHAPE_SEGMENT_MIN_WIDTH,
                 description = { stringResource(shapeLabel(it.orEmpty())) },
                 onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
@@ -444,6 +445,7 @@ private fun OptionControl(
                     selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
                     enabled = enabled,
                     chipHeight = GROUP_TARGET,
+                    reveal = false,
                     onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
                 ) { size ->
                     if (sizeGlyphs) {
@@ -462,6 +464,7 @@ private fun OptionControl(
                     selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
                     enabled = enabled,
                     chipHeight = GROUP_TARGET,
+                    reveal = false,
                     onSelect = {
                         val unpicked = overrides.header?.source == null
                         onOption(option, it.takeIf { v -> v != preset })
@@ -483,6 +486,7 @@ private fun OptionControl(
                 selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
                 enabled = enabled,
                 chipHeight = GROUP_TARGET,
+                reveal = false,
                 onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
             ) { source ->
                 SegmentLabel(stringResource(headerSourceLabel(source.orEmpty())))
@@ -494,6 +498,7 @@ private fun OptionControl(
                 selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
                 enabled = enabled,
                 chipHeight = GROUP_TARGET,
+                reveal = false,
                 horizontalPadding = STYLE_CHIP_PADDING,
                 onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
             ) { SegmentLabel(stringResource(presentationLabel(it.orEmpty()))) }
@@ -506,6 +511,7 @@ private fun OptionControl(
                 selected = fill,
                 enabled = enabled,
                 chipHeight = GROUP_TARGET,
+                reveal = false,
                 horizontalPadding = STYLE_CHIP_PADDING,
                 // A tap on the fill in use keeps a theme's explicit "solid", so the theme stays marked.
                 onSelect = { if (it != fill) onOption(option, it.takeUnless { v -> v == SOLID_FILL }) },
@@ -518,6 +524,7 @@ private fun OptionControl(
                 selected = corners,
                 enabled = enabled,
                 chipHeight = GROUP_TARGET,
+                reveal = false,
                 description = { stringResource(buttonCornersLabel(it.orEmpty())) },
                 onSelect = { onOption(option, it.takeUnless { v -> v == corners }) },
             ) { CornerGlyph(it.orEmpty()) }
@@ -530,6 +537,7 @@ private fun OptionControl(
                 selected = shadow,
                 enabled = enabled,
                 chipHeight = GROUP_TARGET,
+                reveal = false,
                 description = { stringResource(buttonShadowLabel(it.orEmpty())) },
                 onSelect = { onOption(option, it.takeUnless { v -> v == shadow }) },
             ) { ShadowGlyph(it.orEmpty(), face = if (it == shadow && enabled) colors.primary else colors.surfaceContainerHighest) }
@@ -693,6 +701,7 @@ private fun SegmentedChoices(
     minSegmentWidth: Dp = 0.dp,
     description: (@Composable (String?) -> String)? = null,
     horizontalPadding: Dp = 12.dp,
+    reveal: Boolean = true,
     content: @Composable RowScope.(String?) -> Unit,
 ) {
     val spacing = if (connected) ButtonGroupDefaults.ConnectedSpaceBetween else 8.dp
@@ -716,6 +725,7 @@ private fun SegmentedChoices(
                     description = description?.invoke(value),
                     onClick = { onSelect(value) },
                     horizontalPadding = horizontalPadding,
+                    reveal = reveal,
                 ) { content(value) }
             }
         }
@@ -732,6 +742,7 @@ private fun ChoiceToggle(
     description: String?,
     onClick: () -> Unit,
     horizontalPadding: Dp = 12.dp,
+    reveal: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
     ToggleButton(
@@ -745,7 +756,7 @@ private fun ChoiceToggle(
         ),
         contentPadding = PaddingValues(horizontal = horizontalPadding),
         modifier = Modifier
-            .revealWhenSelected(checked)
+            .then(if (reveal) Modifier.revealWhenSelected(checked) else Modifier)
             .widthIn(min = minWidth)
             .height(chipHeight)
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
@@ -753,6 +764,7 @@ private fun ChoiceToggle(
     )
 }
 
+// Its group fits the width, so its choices pass reveal = false: a reveal would scroll the stacked groups instead.
 @Composable
 private fun LabelledGroup(label: StringResource, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
