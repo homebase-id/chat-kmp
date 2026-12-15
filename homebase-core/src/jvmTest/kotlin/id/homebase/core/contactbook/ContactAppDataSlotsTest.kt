@@ -29,13 +29,20 @@ class ContactAppDataSlotsTest {
 
     @Test
     fun aClearedSaveStillHidesAnOlderSlot() {
-        val cleared = ContactAppDataSlots.stamped("{}", now = 300)
+        val cleared = ContactAppDataSlots.stamped("{}", emptyList(), now = 300)
         assertEquals("""{"savedAt":300}""", cleared)
         assertEquals(cleared, ContactAppDataSlots.newest(listOf(cleared, contacts)))
     }
 
     @Test
     fun stampingKeepsTheFields() {
-        assertEquals("""{"iCanLocate":true,"savedAt":5}""", ContactAppDataSlots.stamped("""{"iCanLocate":true,"savedAt":1}""", now = 5))
+        assertEquals("""{"iCanLocate":true,"savedAt":5}""", ContactAppDataSlots.stamped("""{"iCanLocate":true,"savedAt":1}""", emptyList(), now = 5))
+    }
+
+    @Test
+    fun aSaveFromASlowClockStillBeatsWhatItRead() {
+        val saved = ContactAppDataSlots.stamped("""{"iCanLocate":false}""", listOf(contacts, chat, beforeStamps), now = 150)
+        assertEquals("""{"iCanLocate":false,"savedAt":201}""", saved)
+        assertEquals(saved, ContactAppDataSlots.newest(listOf(contacts, saved)))
     }
 }

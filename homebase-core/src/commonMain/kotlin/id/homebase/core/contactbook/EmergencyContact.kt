@@ -64,9 +64,9 @@ private suspend fun ContactRepository.writeICanLocateFlag(
     versionTag: Uuid,
     canLocate: Boolean,
 ): ContactWriteResponse? {
-    val current = contacts.value.firstOrNull { it.uniqueId == uniqueId }?.chatAppData()
-        ?: ChatContactAppData()
-    val updated = current.copy(iCanLocate = canLocate)
+    val contact = contacts.value.firstOrNull { it.uniqueId == uniqueId }
+    val updated = (contact?.chatAppData() ?: ChatContactAppData()).copy(iCanLocate = canLocate)
+    val slots = contact?.let(ContactAppDataSlots::inlineBlobs).orEmpty()
     // Saved even when all default: deleting the slot would bring back an older slot's flags.
-    return setAppData(uniqueId, CONTACTS_APP_ID, ContactAppDataSlots.stamped(OdinSystemSerializer.serialize(updated)), versionTag)
+    return setAppData(uniqueId, CONTACTS_APP_ID, ContactAppDataSlots.stamped(OdinSystemSerializer.serialize(updated), slots), versionTag)
 }

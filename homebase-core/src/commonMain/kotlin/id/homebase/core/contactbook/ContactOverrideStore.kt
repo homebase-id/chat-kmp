@@ -51,7 +51,9 @@ class ContactOverrideStore internal constructor(
         readOverride = { ContactAppDataSlots.newest(repo.loadAppExtData(it, ContactAppDataSlots.reading)) },
         // A cleared override is saved empty, not deleted: deleting would bring back an older slot's.
         writeOverride = { uniqueId, versionTag, content ->
-            repo.setAppExtData(uniqueId, ContactAppDataSlots.stamped(content ?: "{}"), versionTag)?.versionTag
+            val slots = repo.contacts.value.firstOrNull { it.uniqueId == uniqueId }
+                ?.let { repo.loadAppExtData(it, ContactAppDataSlots.reading) }.orEmpty()
+            repo.setAppExtData(uniqueId, ContactAppDataSlots.stamped(content ?: "{}", slots), versionTag)?.versionTag
         },
     )
 

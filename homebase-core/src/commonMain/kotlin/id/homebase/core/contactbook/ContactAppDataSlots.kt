@@ -21,7 +21,7 @@ object ContactAppDataSlots {
     /** On a tie, Contacts' slot wins. */
     val reading: List<String> = listOf(CONTACTS_APP_ID, AppConfig.APP_ID).map { it.toCanonicalAppId() }
 
-    fun inline(contact: Contact): String? = newest(reading.map { contact.content.appData?.get(it) })
+    fun inline(contact: Contact): String? = newest(inlineBlobs(contact))
 
     /** A blob saved before slots carried their time is older than any that does. */
     fun newest(blobs: List<String?>): String? {
@@ -29,8 +29,13 @@ object ContactAppDataSlots {
         return if (saved.size < 2) saved.firstOrNull() else saved.maxByOrNull(::savedAt)
     }
 
-    fun stamped(blob: String, now: Long = Clock.System.now().toEpochMilliseconds()): String =
-        JsonObject(Json.parseToJsonElement(blob).jsonObject + (SAVED_AT to JsonPrimitive(now))).toString()
+    fun inlineBlobs(contact: Contact): List<String?> = reading.map { contact.content.appData?.get(it) }
+
+    /** Stamped after every save in [current] too, so a writer whose clock is behind still wins over what it read. */
+    fun stamped(blob: String, current: List<String?>, now: Long = Clock.System.now().toEpochMilliseconds()): String {
+        val after = current.filterNotNull().maxOfOrNull(::savedAt)?.takeIf { it != Long.MIN_VALUE }?.plus(1) ?: now
+        return JsonObject(Json.parseToJsonElement(blob).jsonObject + (SAVED_AT to JsonPrimitive(maxOf(now, after)))).toString()
+    }
 
     private fun savedAt(blob: String): Long =
         runCatching { Json.parseToJsonElement(blob).jsonObject[SAVED_AT]?.jsonPrimitive?.longOrNull }.getOrNull() ?: Long.MIN_VALUE

@@ -175,7 +175,8 @@ val apiModule = module {
             databaseManager = get(),
         )
     }
-    factory { ConnectionRequestProvider(get(), get(ContactsCredentials)) }
+    // Stays on this app's sign-in with the circles: a request names circles, and Contacts can't grant all of them.
+    factoryOf(::ConnectionRequestProvider)
     factory { ConnectionIntroductionProvider(get(), get(ContactsCredentials)) } bind IntroductionSender::class
     // Single so the per-contact AES-key cache used by setContactImage survives across calls.
     // ContactHeaderReader adapts DriveFileProvider's header-by-uid read so ContactsProvider stays
