@@ -4,6 +4,7 @@ package id.homebase.core.ui.screens.contactbook
 
 import id.homebase.api.youauth.AppSession
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.conversationlist.checkOnEachSignIn
 import id.homebase.core.config.AppConfig
 import id.homebase.core.contacts.RequestDirection
 import id.homebase.core.contacts.pendingRequestDirection
@@ -47,7 +48,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -114,11 +114,7 @@ class ContactBookViewModel(
     private val _header = MutableStateFlow(HeaderBundle())
 
     /** Contacts' own permission check, while the tab is shown: this view model lives for the whole session. */
-    suspend fun checkOwnPermissions() {
-        contacts.signIn.map { it != null }.distinctUntilChanged().collect { signedIn ->
-            if (signedIn) contactsPermission.recheckPermissions() else contactsPermission.forgetVerdict()
-        }
-    }
+    suspend fun checkOwnPermissions(): Nothing = contactsPermission.checkOnEachSignIn(contacts.signIn)
 
     init {
         addCloseable(contactsPermission)
