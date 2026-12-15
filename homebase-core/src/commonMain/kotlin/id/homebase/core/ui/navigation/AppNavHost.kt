@@ -347,6 +347,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.io.files.Path
 import id.homebase.core.widget.InAppNotificationBanner
+import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.core.widget.UpdateAvailableBanner
 import id.homebase.imageeditor.ui.CropScreen
 import id.homebase.imageeditor.ui.DrawScreen
@@ -2123,11 +2124,8 @@ fun AppNavHost(
                                                     Route.ChatMomentDetail(route.conversationId, id, payloadKey)
                                                 )
                                             },
-                                            // Opened from a chat, Back returns to the chat, not to this list.
                                             onOpenInitialMoment = { id ->
-                                                navController.navigate(Route.ChatMomentDetail(route.conversationId, id, null)) {
-                                                    popUpTo<Route.ChatMoments> { inclusive = true }
-                                                }
+                                                navController.navigate(Route.ChatMomentDetail(route.conversationId, id, backToChat = true))
                                             },
                                         )
                                     }
@@ -2140,13 +2138,19 @@ fun AppNavHost(
                                     val feedEntry = remember(entry) {
                                         navController.currentBackStack.value.lastOrNull { it.destination.hasRoute(Route.ChatMoments::class) } ?: entry
                                     }
+                                    // The list stays below so its feed is shared; a deletion still lands on it for its notice.
+                                    val back = {
+                                        if (route.backToChat) navController.popBackStack<Route.ChatMoments>(inclusive = true) else navController.popBackStack()
+                                    }
+                                    ScreenBackHandler(enabled = route.backToChat) { back() }
                                     ChatMomentsHost(navController, route.conversationId, feedEntry) { chatMoments ->
                                         MomentDetailPager(
                                             initialMomentId = Uuid.parse(route.momentId),
                                             initialPayloadKey = route.initialPayloadKey,
                                             openCommentsInitially = route.openComments,
                                             momentsSource = chatMoments.source,
-                                            onNavigateBack = { navController.popBackStack() },
+                                            onNavigateBack = { back() },
+                                            onMomentDeleted = { navController.popBackStack() },
                                         )
                                     }
                                 }

@@ -293,6 +293,7 @@ fun MomentDetailPager(
     openCommentsInitially: Boolean = false,
     momentsSource: MomentsSource,
     onNavigateBack: () -> Unit,
+    onMomentDeleted: () -> Unit = onNavigateBack,
 ) {
     val momentsPreferences = koinInject<MomentsPreferences>()
     val feed by momentsSource.feed.collectAsStateWithLifecycle()
@@ -352,6 +353,7 @@ fun MomentDetailPager(
         openCommentsInitially = openCommentsInitially,
         momentsSource = momentsSource,
         onNavigateBack = onNavigateBack,
+        onMomentDeleted = onMomentDeleted,
     )
 }
 
@@ -375,6 +377,7 @@ private fun MomentDetailLoadedPager(
     // same pager with no back target — the per-page pane suppresses its back
     // arrow when this is null.
     onNavigateBack: (() -> Unit)?,
+    onMomentDeleted: (() -> Unit)? = onNavigateBack,
 ) {
     // Resolve once. Subsequent feed updates (new posts arriving, optimistic
     // deletes) shift indices around but the pager's current page anchors to
@@ -473,6 +476,7 @@ private fun MomentDetailLoadedPager(
         MomentDetailPane(
             viewModel = pageVm,
             onNavigateBack = onNavigateBack,
+            onMomentDeleted = onMomentDeleted,
             isActivePage = isActivePage,
             isShownPage = isActivePage,
             // Only the deep-linked initial page opens straight into comments;
@@ -515,6 +519,7 @@ fun MomentsReelsView(
 fun MomentDetailPane(
     viewModel: MomentDetailViewModel,
     onNavigateBack: (() -> Unit)?,
+    onMomentDeleted: (() -> Unit)? = onNavigateBack,
     /**
      * Reels-style autoplay gate. `true` when this pane is the settled page
      * of the parent vertical pager — drives [DetailContent] to autoplay the
@@ -555,7 +560,7 @@ fun MomentDetailPane(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is MomentDetailUiEvent.MomentDeleted -> onNavigateBack?.invoke()
+                is MomentDetailUiEvent.MomentDeleted -> onMomentDeleted?.invoke()
                 is MomentDetailUiEvent.ShareFileReady ->
                     fileSystemHandler.shareFile(Path(event.filePath), event.caption)
                 is MomentDetailUiEvent.MediaSaveRefused -> fileSystemHandler.offerRefused(
