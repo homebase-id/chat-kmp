@@ -257,7 +257,6 @@ class VaultViewModel(
         }
     }
 
-    // Mounted at sign-in already when registered; the sections come with the first activation only.
     private fun makePrivate() {
         privateDriveOptIn.makePrivateUrl(VaultPrivateDrive, gate.permissions.callbackUrl())
             ?.let { _events.tryEmit(VaultUiEvent.OpenOwnerConsole(it)) }

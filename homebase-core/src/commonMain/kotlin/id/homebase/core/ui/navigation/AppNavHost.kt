@@ -21,7 +21,6 @@ import id.homebase.core.ui.screens.email.mode.EmailModeSwitchScreen
 import id.homebase.core.email.EmailPreferences
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -367,10 +366,7 @@ import id.homebase.core.di.FilesyncAppQualifier
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.resources.MR
 import id.homebase.resources.filesync_share_waits_for_access
-import id.homebase.resources.filesync_check_failed
-import id.homebase.resources.webdrop_check_failed
-import id.homebase.resources.vault_check_failed
-import id.homebase.resources.email_check_failed
+import id.homebase.resources.webdrop_label
 import id.homebase.resources.nav_moments
 import org.jetbrains.compose.resources.StringResource
 import kotlin.uuid.Uuid
@@ -2385,7 +2381,7 @@ fun AppNavHost(
                                         .collectAsStateWithLifecycle()
                                     MiniAppGateHost(
                                         gate = vaultViewModel.gate,
-                                        checkFailed = MR.string.vault_check_failed,
+                                        appLabel = MR.string.vault_label,
                                         browser = rememberSignInAgainLauncher(vaultViewModel.setUp),
                                         setUp = { VaultOnboardingScreen(viewModel = vaultViewModel) },
                                     ) {
@@ -2423,7 +2419,7 @@ fun AppNavHost(
                                     }
                                     MiniAppGateHost(
                                         gate = webDropViewModel.gate,
-                                        checkFailed = MR.string.webdrop_check_failed,
+                                        appLabel = MR.string.webdrop_label,
                                         browser = rememberSignInAgainLauncher(webDropViewModel.setUp),
                                         setUp = {
                                             WebDropOnboardingScreen(viewModel = webDropViewModel)
@@ -2540,7 +2536,7 @@ fun AppNavHost(
                                     }
                                     MiniAppGateHost(
                                         gate = emailViewModel.gate,
-                                        checkFailed = MR.string.email_check_failed,
+                                        appLabel = MR.string.email_label,
                                         browser = rememberSignInAgainLauncher(emailViewModel.setUp),
                                         setUp = { email(false) },
                                     ) { email(true) }
@@ -2910,7 +2906,7 @@ private fun FilesyncSetupGate(onDismiss: () -> Unit, onBack: (() -> Unit)? = nul
     val shareWaits by filesyncViewModel.shareWaits.collectAsStateWithLifecycle()
     MiniAppGateHost(
         gate = filesyncViewModel.gate,
-        checkFailed = MR.string.filesync_check_failed,
+        appLabel = MR.string.filesync_label,
         browser = rememberSignInAgainLauncher(filesyncViewModel.setUp),
         setUp = { FilesyncOnboardingScreen(filesyncViewModel, onDismiss) },
         onBack = onBack,

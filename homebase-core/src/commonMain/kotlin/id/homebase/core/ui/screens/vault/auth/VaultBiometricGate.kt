@@ -93,7 +93,6 @@ fun VaultBiometricGate(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-
     val unlockFade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val unlockScale = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     AnimatedContent(

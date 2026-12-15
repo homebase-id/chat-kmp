@@ -1684,7 +1684,7 @@ val appModule = module {
             get<kotlinx.coroutines.CoroutineScope>(),
             ownDrive = webDropLabeledDrive.drive,
             ownDriveMount = ownDriveMount(webDropLabeledDrive.drive),
-            onInstalled = { if (!activation.isActivated(webDropLabeledDrive)) activation.activate(webDropLabeledDrive) },
+            onInstalled = { activation.activate(webDropLabeledDrive) },
         )
     }
     single(PhotosAppQualifier) { AppSetUp(PHOTOS_MINI_APP, photos().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
@@ -1800,7 +1800,7 @@ val appModule = module {
             get<kotlinx.coroutines.CoroutineScope>(),
             ownDrive = emailLabeledDrive.drive,
             ownDriveMount = ownDriveMount(emailLabeledDrive.drive),
-            onInstalled = { if (!activation.isActivated(emailLabeledDrive)) activation.activate(emailLabeledDrive) },
+            onInstalled = { activation.activate(emailLabeledDrive) },
         )
     }
     viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig(), autoCheck = false) }

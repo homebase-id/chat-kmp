@@ -41,6 +41,7 @@ import id.homebase.core.util.getUriHandler
 import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.core.ui.screens.banner.TopBannerHost
 import id.homebase.resources.MR
+import id.homebase.resources.mini_app_check_failed
 import id.homebase.resources.mini_app_declined_body
 import id.homebase.resources.mini_app_declined_title
 import id.homebase.resources.mini_app_try_again
@@ -61,14 +62,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 
 /**
  * A mini app's screen behind its [gate]: checking, its [setUp] screen, or its [content] with the permission dialog on
- * top while a permission is missing, or a banner above it offering it while the dialog doesn't ask. [checkFailed] says what
- * couldn't be checked, by app. Of two screens of the app on screen at once, the one opened last asks and prompts.
- * [browser] opens the app's sign-in again. [onBack] leaves a pushed route's checking screen, which has no other way out.
+ * top while a permission is missing, or a banner above it offering it while the dialog doesn't ask. [appLabel] names the
+ * app in its texts. Of two screens of the app on screen at once, the one opened last asks and prompts. [browser] opens
+ * the app's sign-in again. [onBack] leaves a pushed route's checking screen, which has no other way out.
  */
 @Composable
 fun MiniAppGateHost(
     gate: MiniAppGate,
-    checkFailed: StringResource,
+    appLabel: StringResource,
     browser: MiniAppBrowser,
     setUp: @Composable () -> Unit,
     onBack: (() -> Unit)? = null,
@@ -76,6 +77,8 @@ fun MiniAppGateHost(
     content: @Composable (MiniAppGateState) -> Unit,
 ) {
     val state by gate.state.collectAsStateWithLifecycle()
+    val appName = stringResource(appLabel)
+    val checkFailed = stringResource(MR.string.mini_app_check_failed, appName)
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { gate.resumed() }
     val screens = LocalMiniAppScreens.current
     val entry = checkNotNull(LocalViewModelStoreOwner.current as? NavBackStackEntry) { "A mini app's screen is a navigation destination" }
@@ -124,7 +127,7 @@ fun MiniAppGateHost(
                     when (banner) {
                         MiniAppBanner.CheckFailed -> PromptBanner(
                             icon = Icons.Outlined.Warning,
-                            title = stringResource(checkFailed),
+                            title = checkFailed,
                             body = null,
                             action = stringResource(MR.string.mini_app_try_again),
                             onAction = gate::retry,
@@ -148,7 +151,7 @@ fun MiniAppGateHost(
                         )
                         MiniAppBanner.AsksAgain -> PromptBanner(
                             icon = Icons.Outlined.Lock,
-                            title = stringResource(MR.string.mini_app_declined_title, gate.permissions.appName),
+                            title = stringResource(MR.string.mini_app_declined_title, appName),
                             body = stringResource(declinedBody ?: MR.string.mini_app_declined_body),
                             action = stringResource(MR.string.permissions_extend),
                             onAction = gate::askAgain,
@@ -165,7 +168,7 @@ private enum class MiniAppBanner { CheckFailed, SignInBlocked, SignInFailed, Ask
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MiniAppCheckingScreen(failed: Boolean, message: StringResource, onRetry: () -> Unit, onBack: (() -> Unit)?) {
+internal fun MiniAppCheckingScreen(failed: Boolean, message: String, onRetry: () -> Unit, onBack: (() -> Unit)?) {
     if (onBack == null) return MiniAppChecking(failed, message, onRetry)
     Scaffold(
         topBar = {
@@ -184,12 +187,12 @@ internal fun MiniAppCheckingScreen(failed: Boolean, message: StringResource, onR
 }
 
 @Composable
-private fun MiniAppChecking(failed: Boolean, message: StringResource, onRetry: () -> Unit) {
+private fun MiniAppChecking(failed: Boolean, message: String, onRetry: () -> Unit) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         if (failed) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = stringResource(message),
+                    text = message,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.error,
                 )
