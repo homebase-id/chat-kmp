@@ -1028,7 +1028,7 @@ private fun PatternStrength(current: String?, enabled: Boolean, onPick: (String?
 }
 
 @Composable
-private fun BackdropPreview(kind: String, backdrop: CardBackdrop, images: Map<String, HomebaseImageData>) {
+internal fun BackdropPreview(kind: String, backdrop: CardBackdrop, images: Map<String, HomebaseImageData>) {
     val image = backdrop.source?.let { images[it] }
     val wallpaper = wallpaperOf(backdrop.id)
     if (kind == CardBackgrounds.WALLPAPER && wallpaper != null) {

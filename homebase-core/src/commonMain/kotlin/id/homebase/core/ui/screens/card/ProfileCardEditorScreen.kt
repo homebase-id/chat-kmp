@@ -1322,5 +1322,6 @@ private suspend fun ownPhotoFailure(event: ProfileCardEvent.OwnPhotoFailed): Str
     FailureKind.StorageFull -> TranslationUtil.getString(MR.string.profile_card_own_photo_failed_storage)
     FailureKind.SessionExpired -> TranslationUtil.getString(MR.string.profile_card_own_photo_failed_session)
     FailureKind.PermissionDenied -> TranslationUtil.getString(MR.string.profile_card_own_photo_failed_permission)
-    else -> TranslationUtil.getString(MR.string.profile_card_own_photo_failed, event.reason)
+    else -> event.reason?.let { TranslationUtil.getString(MR.string.profile_card_own_photo_failed, it) }
+        ?: TranslationUtil.getString(MR.string.profile_avatar_edit_error_upload)
 }

@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,14 +23,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.resources.MR
 import id.homebase.resources.profile_card_own_photo
@@ -94,10 +90,11 @@ internal fun OwnPhotoTile(own: OwnPhotoUi, selected: Boolean, enabled: Boolean, 
         ) {
             when {
                 own.uploading -> CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-                own.image != null -> {
-                    HomebaseImage(imageData = own.image, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = PHOTO_DIM[dim ?: CardBackgrounds.DEFAULT_DIM] ?: 0f)))
-                }
+                own.image != null -> BackdropPreview(
+                    CardBackgrounds.PHOTO,
+                    CardBackdrop(source = CardBackgrounds.OWN, dim = dim ?: CardBackgrounds.DEFAULT_DIM),
+                    mapOf(CardBackgrounds.OWN to own.image),
+                )
                 else -> Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

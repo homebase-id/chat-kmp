@@ -4,6 +4,8 @@ import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.client.FailureKind
+import id.homebase.api.client.serverReason
+import kotlinx.coroutines.flow.firstOrNull
 import id.homebase.imageeditor.ui.CropResultBus
 import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.readBytes
@@ -171,7 +173,7 @@ sealed interface ProfileCardEvent {
     data class AudienceChanged(val itemLabel: String, val nowPublic: Boolean) : ProfileCardEvent
     data object ContentRemovedFromCard : ProfileCardEvent
     data class NavigateToCropper(val requestId: Uuid) : ProfileCardEvent
-    data class OwnPhotoFailed(val kind: FailureKind, val reason: String) : ProfileCardEvent
+    data class OwnPhotoFailed(val kind: FailureKind, val reason: String?) : ProfileCardEvent
 }
 
 /** What a newly uploaded own photo is put to at once. */
@@ -435,14 +437,12 @@ class ProfileCardViewModel(
             // On the ViewModel, not the screen: the cropper replaces the editor while it runs.
             cropping = true
             viewModelScope.launch {
-                try {
-                    bus.resultsFor(requestId).collect {
-                        cropping = false
-                        uploadOwnPhoto(it.bytes, audience, use)
-                    }
+                val cropped = try {
+                    bus.resultsFor(requestId).firstOrNull()
                 } finally {
                     cropping = false
                 }
+                if (cropped != null) uploadOwnPhoto(cropped.bytes, audience, use)
             }
             _events.tryEmit(ProfileCardEvent.NavigateToCropper(requestId))
         }
@@ -496,7 +496,7 @@ class ProfileCardViewModel(
                     ownPhoto = null,
                     background = o.background.takeUnless { o.backdrop?.source == CardBackgrounds.OWN },
                     backdrop = o.backdrop.takeUnless { it?.source == CardBackgrounds.OWN },
-                    header = o.header?.takeIf { h -> h.source == CardHeaders.OWN }?.copy(source = CardHeaders.PHOTO) ?: o.header,
+                    header = o.header?.let { h -> if (h.source == CardHeaders.OWN) h.copy(source = CardHeaders.PHOTO) else h },
                 ),
             )
         }
@@ -505,7 +505,7 @@ class ProfileCardViewModel(
 
     private fun ownPhotoFailed(what: String, e: Exception) {
         Logger.w(tag = TAG, throwable = e) { "$what failed" }
-        _events.tryEmit(ProfileCardEvent.OwnPhotoFailed(FailureKind.of(e), e.message ?: e::class.simpleName.orEmpty()))
+        _events.tryEmit(ProfileCardEvent.OwnPhotoFailed(FailureKind.of(e), e.serverReason()))
     }
 
     // A photo only this edit points at goes when the edit lets go of it; a saved card's goes once the card is saved without it.
@@ -1248,6 +1248,8 @@ class ProfileCardViewModel(
     private suspend fun payloadFor(design: String, audience: CardAudience): CardPayload? {
         val content = content ?: return null
         val photo = content.attributes.photoFor(audience)?.photoImageData()
+        val overrides = effectiveOverrides(design, audience)
+        val ownUsed = overrides.backdrop?.source == CardBackgrounds.OWN || overrides.header?.source == CardHeaders.OWN
         return buildCardPayload(
             odinId = content.odinId.domainName,
             attributes = content.attributes,
@@ -1255,10 +1257,10 @@ class ProfileCardViewModel(
             photoSrc = photo?.let { imageSrcAsync(it, CARD_IMAGE_MAX_EDGE).await() },
             headerSrc = content.siteDefaults.header?.let { imageSrcAsync(it, CARD_IMAGE_MAX_EDGE).await() },
             tagLine = content.siteDefaults.tagLine,
-            ownSrc = effectiveOverrides(design, audience).ownPhoto?.let { ownPhotoImage(it) }?.let { imageSrcAsync(it, CARD_IMAGE_MAX_EDGE).await() },
+            ownSrc = overrides.ownPhoto?.takeIf { ownUsed }?.let { ownPhotoImage(it) }?.let { imageSrcAsync(it, CARD_IMAGE_MAX_EDGE).await() },
             posts = posts,
             audience = audience,
-            overrides = effectiveOverrides(design, audience),
+            overrides = overrides,
             visitorPreview = true,
         )
     }

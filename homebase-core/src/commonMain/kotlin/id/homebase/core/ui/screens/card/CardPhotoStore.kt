@@ -10,6 +10,7 @@ import id.homebase.api.client.drives.upload.UploadAppFileMetaData
 import id.homebase.api.client.drives.upload.UploadFileMetadata
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.contentTypeFromBytes
+import id.homebase.api.file.extensionForContentType
 import id.homebase.api.image.MediaQuality
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.upload.MediaUploadSpec
@@ -51,10 +52,11 @@ class DriveCardPhotoStore(
 
     override suspend fun upload(bytes: ByteArray, audience: CardAudience): CardOwnPhoto = coroutineScope {
         val access = cardPhotoAccess(audience)
-        val source = fileOps.writeBytesToTempFile(bytes, "card_photo_", ".img")
+        val contentType = contentTypeFromBytes(bytes)
+        val source = fileOps.writeBytesToTempFile(bytes, "card_photo_", ".${extensionForContentType(contentType)}")
         try {
             val bundle = UserUploadBuilder.build(
-                sources = listOf(UploadSource(path = source, contentType = contentTypeFromBytes(bytes))),
+                sources = listOf(UploadSource(path = source, contentType = contentType)),
                 options = UploadOptions(quality = MediaQuality.STANDARD, metadata = MetadataPolicy.STRIP),
                 fileOps = fileOps,
             ) { CARD_PHOTO_KEY }
