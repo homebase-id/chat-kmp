@@ -275,7 +275,6 @@ import id.homebase.core.ui.screens.vault.note.VaultNoteEditorViewModel
 import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
-import id.homebase.core.config.getFeedPermissionExtensionConfig
 import id.homebase.core.config.getMomentsPermissionExtensionConfig
 import id.homebase.core.config.getPermissionExtensionConfig
 import id.homebase.core.config.getStickerPermissionExtensionConfig
@@ -394,7 +393,6 @@ import id.homebase.core.config.getFilesyncPermissionExtensionConfig
 import id.homebase.core.location.EmergencyCircleNotifier
 import id.homebase.core.config.EMAIL_APP
 import id.homebase.core.config.FEED_APP
-import id.homebase.core.config.miniAppDrivesChatAsksFor
 import id.homebase.core.config.getFeedAppPermissionExtensionConfig
 import id.homebase.core.config.MINI_APPS
 import id.homebase.core.config.FILESYNC_MINI_APP
@@ -444,7 +442,6 @@ val PhoneFoldersQualifier = named("phoneFolders")
 
 val EmailPermissionQualifier = named("emailPermission")
 
-val FeedPermissionQualifier = named("feedPermission")
 val FeedAppPermissionQualifier = named("feedAppPermission")
 val MomentsPermissionQualifier = named("momentsPermission")
 val StickerPermissionQualifier = named("stickerPermission")
@@ -739,7 +736,7 @@ val appModule = module {
 
     single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
     single { get<AppClients>().drives }
-    single { ChatGrantTrim(get(), get(), keep = miniAppDrivesChatAsksFor()) }
+    single { ChatGrantTrim(get(), get()) }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook
     // needs platform singletons (Coil ImageLoader, FileOperationsProvider) that
@@ -1420,7 +1417,6 @@ val appModule = module {
     viewModelOf(::AddGroupMembersViewModel)
     viewModelOf(::EditConversationGroupViewModel)
     viewModel { ExtendPermissionViewModel(get(), get(), get(), getPermissionExtensionConfig()) }
-    viewModel(FeedPermissionQualifier) { ExtendPermissionViewModel(get(), get(), get(), getFeedPermissionExtensionConfig()) }
     viewModel(MomentsPermissionQualifier) { ExtendPermissionViewModel(get(), get(), get(), getMomentsPermissionExtensionConfig()) }
     // Stickers permission VM — autoCheck=false so the missing-permissions dialog only
     // surfaces once the user actively enters the sticker feature (opens the tray or
@@ -1538,8 +1534,7 @@ val appModule = module {
     viewModelOf(::MomentsFeedViewModel)
 
     viewModelOf(::PostComposeViewModel)
-    // Explicit (not viewModelOf) for the FeedPermissionQualifier: the feed's drives are granted by the feed
-    // extend-permissions flow, not the login one the unqualified ExtendPermissionViewModel checks.
+    // Explicit (not viewModelOf) for Feed's own grant check and session.
     viewModel {
         FeedTimelineViewModel(
             timelineService = get(),
@@ -1550,7 +1545,6 @@ val appModule = module {
             ownerSession = get(),
             senderService = get(),
             reportingUrlProvider = get(),
-            feedPermissionViewModel = get(FeedPermissionQualifier),
             feedAppPermissionViewModel = get(FeedAppPermissionQualifier),
             optionalDriveActivation = get(),
             feedSession = feed().session,
