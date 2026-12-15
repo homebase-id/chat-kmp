@@ -1,6 +1,9 @@
 package id.homebase.core.ui.screens.card
 
 import androidx.compose.ui.graphics.Color
+import id.homebase.core.config.FAMILY_CIRCLE_ID
+import id.homebase.core.config.FRIENDS_CIRCLE_ID
+import id.homebase.core.config.WORK_CIRCLE_ID
 import id.homebase.api.util.compareStringUuId
 
 enum class CardOption {

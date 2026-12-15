@@ -258,7 +258,13 @@ class AuthConnectionCoordinator(
                     try {
                         // The token still taken: a blip, retried once until a round completes.
                         val token = owner.session.signIn.value
-                        val retry = !owner.signOutIfRefused() && retried401.value[stopped.driveId] != token
+                        val refused = owner.signOutIfRefused()
+                        // A drive this app still asks for is back on its token, but its socket left it to the refused one.
+                        if (refused && appDrives.appOf(stopped.driveId) == null) {
+                            refreshWsSubscription.trigger()
+                            if (stopped.driveId in driveSyncManager.driveStatuses.value) driveSyncManager.syncDrive(stopped.driveId)
+                        }
+                        val retry = !refused && retried401.value[stopped.driveId] != token
                         if (retry && stopped.driveId in driveSyncManager.driveStatuses.value) {
                             retried401.update { it + (stopped.driveId to token) }
                             driveSyncManager.syncDrive(stopped.driveId)
@@ -614,7 +620,7 @@ class AuthConnectionCoordinator(
             // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
             opener = ChatSocketApp(
                 AppConfig.APP,
-                (mandatorySyncDrives + optionalDrives.filter { it.ownerOdinId == null && !it.drive.alias.ownedByApp() }).map { it.drive },
+                (mandatorySyncDrives + optionalDrives).filter { it.ownerOdinId == null && !it.drive.alias.ownedByApp() }.map { it.drive },
                 eventBus,
             ),
             // Turned on: mounted on this device.
