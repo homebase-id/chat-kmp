@@ -2,16 +2,18 @@ package id.homebase.chat.conversationlist
 
 import id.homebase.api.client.eventbus.BackendEvent
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.StringResource
 import kotlin.uuid.Uuid
 
 /**
- * Says a moment action went once the server has every message it sent ([Action.expect]), and only for an action that
- * ended well ([Action.arm]); a dropped send says nothing here, since its bubble shows the failure and Retry.
+ * Says a moment action went once the server has every message it sent, and only for an action that ended well; a
+ * dropped send says nothing here, since its bubble shows the failure and Retry.
  */
 internal class MomentSendConfirmations(
     scope: CoroutineScope,
@@ -36,25 +38,40 @@ internal class MomentSendConfirmations(
         }
     }
 
-    fun action(message: StringResource) = Action(message)
+    /**
+     * Runs [block], which passes each message id to `onSending` before sending it, so a fast upload can't finish
+     * first; [message] shows once all have gone, if [wentWell] says the action did.
+     */
+    suspend fun <T> track(
+        message: StringResource,
+        wentWell: (T) -> Boolean,
+        block: suspend (onSending: suspend (messageId: Uuid) -> Unit) -> T,
+    ): T {
+        val action = Action(message)
+        var armed = false
+        try {
+            return block(action::expect).also { armed = wentWell(it) }
+        } finally {
+            withContext(NonCancellable) { mutex.withLock { if (armed) action.arm() else action.cancel() } }
+        }
+    }
 
-    inner class Action(private val message: StringResource) {
+    private inner class Action(private val message: StringResource) {
         private val waiting = HashSet<Uuid>()
         private var armed = false
         private var over = false
 
-        /** Before the send, so a fast upload can't finish first. */
         suspend fun expect(messageId: Uuid) = mutex.withLock {
             waiting += messageId
             actionsById[messageId] = this
         }
 
-        suspend fun arm() = mutex.withLock {
+        fun arm() {
             armed = true
             showIfDone()
         }
 
-        suspend fun cancel() = mutex.withLock {
+        fun cancel() {
             over = true
             waiting.forEach(actionsById::remove)
             waiting.clear()

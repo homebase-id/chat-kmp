@@ -54,15 +54,8 @@ internal class MomentMarkHandler(
             when (val plan = planMomentMark(target, payloadKeys, messagesUiState.value.moments?.mediaKeys)) {
                 MomentMarkPlan.NotLoaded -> Logger.w(tag = TAG) { "Mark of ${target.id} before the moments were read" }
                 MomentMarkPlan.AlreadyMoment -> sendEvent(ShowInfoMessage(MR.string.chat_moment_already))
-                is MomentMarkPlan.Send -> {
-                    val confirmation = confirmations.action(MR.string.chat_moment_marked)
-                    try {
-                        send(target, plan.payloadKeys, description = null, onSending = confirmation::expect)
-                        confirmation.arm()
-                    } catch (e: Throwable) {
-                        confirmation.cancel()
-                        throw e
-                    }
+                is MomentMarkPlan.Send -> confirmations.track(MR.string.chat_moment_marked, wentWell = { true }) { onSending ->
+                    send(target, plan.payloadKeys, description = null, onSending = onSending)
                 }
             }
         }
