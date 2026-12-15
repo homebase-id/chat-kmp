@@ -135,7 +135,9 @@ internal fun CardColourPicker(
     val spec = CardDesignSpecs.of(design)
     val accent = overrides.shownAccent(design) ?: CardDesignSpecs.accentsFor(design, overrides.valueOf(CardOption.COLOURS)).firstOrNull()
     val colours = overrides.pickedColours(design).copy(accent = accent)
-    val targets = ColourTarget.entries.filter { it != ColourTarget.ACCENT || (accent != null && CardOption.ACCENT in spec?.options.orEmpty()) }
+    // The accent opens alone, from its own chip, so the four colours keep the shade square and hue slider in the half-open sheet.
+    val targets = if (initial == ColourTarget.ACCENT && accent != null && CardOption.ACCENT in spec?.options.orEmpty()) listOf(ColourTarget.ACCENT)
+    else ColourTarget.entries - ColourTarget.ACCENT
     // Fixed when the picker opens, so a swatch doesn't move under the finger as the colours change.
     val swatches = remember(design) {
         (listOf(colours.ground, colours.ink, colours.surface, colours.surfaceInk) +
@@ -151,11 +153,11 @@ internal fun CardColourPicker(
     }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PanelHeader(icon = Icons.Outlined.Palette, title = stringResource(MR.string.profile_card_colours_custom_title), modifier = Modifier.weight(1f))
+            PanelHeader(icon = Icons.Outlined.Palette, title = stringResource(targets.singleOrNull()?.label ?: MR.string.profile_card_colours_custom_title), modifier = Modifier.weight(1f))
             if (onDone != null) TextButton(onClick = onDone) { Text(stringResource(MR.string.done)) }
         }
         // Two by two keeps the shade square in the half-open sheet on a phone, with room for the longest label at a large font.
-        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        if (targets.size > 1) Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
             targets.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
                     pair.forEachIndexed { index, entry ->

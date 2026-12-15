@@ -51,8 +51,6 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
@@ -792,8 +790,8 @@ class ProfileCardEditorShotsTest {
             onNodeWithContentDescription("Accent colour").performClick()
             onNodeWithContentDescription("Custom").performClick()
             waitForIdle()
-            onNodeWithText("Your colours").assertExists()
-            onNode(hasText("Accent") and isSelected()).assertExists()
+            onNodeWithContentDescription("Saturation and brightness").assertExists()
+            onNodeWithText("Button text").assertDoesNotExist()
         }
     }
 
