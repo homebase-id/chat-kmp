@@ -709,6 +709,8 @@
     <string name="chat_message_forwarded">Besked videresendt</string>
     <string name="chat_message_copy">Kopiér</string>
     <string name="chat_message_copy_image">Kopiér billede</string>
+    <string name="chat_message_copy_link">Kopiér link</string>
+    <string name="chat_message_react">Reagér</string>
     <string name="chat_image_copied">Billede kopieret</string>
     <string name="chat_error_copy_image">Kunne ikke kopiere billedet</string>
     <string name="chat_message_reaction">Reaktion'</string>
