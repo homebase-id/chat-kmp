@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -80,25 +81,33 @@ internal fun CardStyleRow(
     val matched = remember(styles, overrides) { styles.firstOrNull { it.matches(overrides) } }
     val customTile = custom ?: customTile(overrides, design)
     // A theme sets the colours too, so only its tile is marked while it is in use.
-    val selectedId = if (theme != null) null else if (custom != null) CUSTOM_STYLE_ID else matched?.id
+    val ownColours = theme == null && overrides.palette?.customColours() != null
+    val selectedId = if (theme != null || ownColours) null else matched?.id
     val shuffle = stringResource(MR.string.profile_card_theme_shuffle)
     val themeLabels = CARD_THEMES.map { stringResource(it.label) }
     val customLabel = stringResource(styleLabel(customTile, design))
     val labels = styles.map { stringResource(styleLabel(it, design)) }
     val labelStyle = MaterialTheme.typography.labelMedium
-    val widths = tileWidths(listOf(customLabel, shuffle) + themeLabels + labels, labelStyle)
+    val widths = tileWidths(listOf(shuffle, customLabel) + themeLabels + labels, labelStyle)
     ScrollableChoiceRow(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = STYLE_ROW_INSET,
         horizontalArrangement = Arrangement.spacedBy(STYLE_SPACING, Alignment.CenterHorizontally),
     ) {
         val colors = MaterialTheme.colorScheme
-        StyleTile(customLabel, labelStyle, selected = selectedId == CUSTOM_STYLE_ID, enabled, widths[0], onCustom, Role.Button) {
-            StyleThumbnail(customTile, design, it)
-        }
-        StyleTile(shuffle, labelStyle, selected = false, enabled, widths[1], onShuffle, Role.Button) { modifier ->
+        StyleTile(shuffle, labelStyle, selected = false, enabled, widths[0], onShuffle, Role.Button) { modifier ->
             Box(modifier.background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer)
+            }
+        }
+        StyleTile(customLabel, labelStyle, selected = ownColours, enabled, widths[1], onCustom, Role.Button) { modifier ->
+            Column(modifier.background(colors.secondaryContainer), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+                Icon(Icons.Outlined.Palette, contentDescription = null, tint = colors.onSecondaryContainer)
+                if (ownColours) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOfNotNull(customTile.ground, customTile.ink, customTile.accent).forEach {
+                        InkDot(Color(hexToArgb(it)), CUSTOM_DOT_SIZE, edge = colors.outline)
+                    }
+                }
             }
         }
         CARD_THEMES.forEachIndexed { i, it ->
@@ -133,6 +142,8 @@ private fun tileWidths(labels: List<String>, labelStyle: TextStyle): List<Dp> {
         labels.map { maxOf(STYLE_THUMB_WIDTH + STYLE_RING_GAP * 2, with(density) { measurer.measure(it, labelStyle).size.width.toDp() }) }
     }
 }
+
+private val CUSTOM_DOT_SIZE = 8.dp
 
 private val THEME_TILES = CARD_THEMES.map { theme ->
     val overrides = theme.overrides
