@@ -67,8 +67,7 @@ Follow the table when fixing it.
   the Moments recipient sheet. Find them with `git grep -n "ModalBottomSheet("`.
 - Detail popups that are raw `Dialog`s (event, poll, Groodle, contact card), and hand-rolled confirmations
   in the conversation list and group settings.
-- Layout chosen by platform instead of a gate (#1320); crossing 840dp rebuilds the pane and drops its dialog (#2645); right-click on a message shows the text
-  menu (#2919); two snackbar mechanisms in chat (#2544).
+- Layout chosen by platform instead of a gate (#1320); crossing 840dp rebuilds the pane and drops its dialog (#2645); two snackbar mechanisms in chat (#2544).
 
 **Other rules:**
 - Text and forms don't stretch across a wide pane. Cap reading width and centre it, as the feed

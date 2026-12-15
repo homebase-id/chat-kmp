@@ -2,6 +2,9 @@
 
 package id.homebase.core.di
 
+import id.homebase.api.client.connections.ConnectionNetworkProvider
+import id.homebase.api.client.auth.OwnElseChatCredentials
+import id.homebase.api.di.ContactsCredentials
 import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.coroutines.backgroundCpuDispatcher
@@ -181,6 +184,7 @@ import id.homebase.core.ui.screens.card.CardPreferences
 import id.homebase.core.ui.screens.card.CardRepository
 import id.homebase.core.ui.screens.card.ProfileRepositoryCardStore
 import id.homebase.core.ui.screens.card.CardTapShare
+import id.homebase.core.ui.screens.card.CardTileStore
 import id.homebase.core.ui.screens.card.DefaultProfileCardSource
 import id.homebase.core.ui.screens.card.ProfileCardSource
 import id.homebase.core.ui.screens.card.ProfileCardViewModel
@@ -286,7 +290,6 @@ import id.homebase.core.ui.screens.vault.note.VaultNoteEditorViewModel
 import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
-import id.homebase.core.config.getFeedPermissionExtensionConfig
 import id.homebase.core.config.getMomentsPermissionExtensionConfig
 import id.homebase.core.config.getPermissionExtensionConfig
 import id.homebase.core.config.getStickerPermissionExtensionConfig
@@ -409,9 +412,12 @@ import id.homebase.core.config.getFilesyncPermissionExtensionConfig
 import id.homebase.core.location.EmergencyCircleNotifier
 import id.homebase.core.config.EMAIL_APP
 import id.homebase.core.config.FEED_APP
-import id.homebase.core.config.miniAppDrivesChatAsksFor
 import id.homebase.core.config.getFeedAppPermissionExtensionConfig
+import id.homebase.core.config.getContactsAppPermissionExtensionConfig
+import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.MINI_APPS
+import id.homebase.core.config.CONTACTS_APP
+import id.homebase.core.config.contactsDrivesOnChatUntilSignedIn
 import id.homebase.core.config.FILESYNC_MINI_APP
 import id.homebase.core.config.VAULT_APP
 import id.homebase.core.location.LocationEmergencyShares
@@ -461,8 +467,8 @@ val MomentAlbumsQualifier = named("momentAlbums")
 
 val EmailPermissionQualifier = named("emailPermission")
 
-val FeedPermissionQualifier = named("feedPermission")
 val FeedAppPermissionQualifier = named("feedAppPermission")
+val ContactsAppPermissionQualifier = named("contactsAppPermission")
 val MomentsPermissionQualifier = named("momentsPermission")
 val StickerPermissionQualifier = named("stickerPermission")
 val LocationPermissionQualifier = named("locationPermission")
@@ -755,9 +761,10 @@ val appModule = module {
     // Stickers) — see OptionalDriveActivation.
     single { OptionalDriveActivation(get(), get()) }
 
-    single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
+    single { AppClients(get<YouAuthFlowManager>(), get(), get(), get(), sharedUntilSignedIn = contactsDrivesOnChatUntilSignedIn()) }
     single { get<AppClients>().drives }
-    single { ChatGrantTrim(get(), get(), keep = miniAppDrivesChatAsksFor()) }
+    single<CredentialsManager>(ContactsCredentials) { OwnElseChatCredentials(get<AppClients>().of(CONTACTS_APP.slug).session, get()) }
+    single { ChatGrantTrim(get(), get(), keep = contactsDrivesOnChatUntilSignedIn()) }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook
     // needs platform singletons (Coil ImageLoader, FileOperationsProvider) that
@@ -795,6 +802,7 @@ val appModule = module {
                 get<VaultShareFlowState>().clear()
             },
             clearPlatformCaches = {
+                get<CardTileStore>().clear()
                 // Logout sweep. In dry-run for the broader cleanup; the orphan
                 // coil3_disk_cache is actually deleted by CacheSweeper now — that absorbs
                 // the role the standalone safeDeleteRecursively("coil3_disk_cache") line
@@ -1072,6 +1080,8 @@ val appModule = module {
             eventBus = get(),
             scope = get(),
             cache = get(),
+            asContacts = get(ContactsCredentials),
+            contactsSignedIn = { contacts().session.signedIn },
         )
     }
     singleOf(::EmergencyCircleNotifier)
@@ -1167,6 +1177,7 @@ val appModule = module {
     singleOf(::ChatMessageSenderService) bind StatusMessageSender::class
     singleOf(::HomebaseImageLoader)
     factoryOf(::DefaultProfileCardSource) bind ProfileCardSource::class
+    single { CardTileStore(get<FileOperationsProvider>().getCacheDirectory()) }
     singleOf(::CardPreferences)
     single { CardRepository(ProfileRepositoryCardStore(get())) }
     single { CardTapShare(get<DeveloperPreferences>(), get<CardPreferences>(), get<OwnerSessionRepository>()) }
@@ -1458,7 +1469,6 @@ val appModule = module {
     viewModelOf(::AddGroupMembersViewModel)
     viewModelOf(::EditConversationGroupViewModel)
     viewModel { ExtendPermissionViewModel(get(), get(), get(), getPermissionExtensionConfig()) }
-    viewModel(FeedPermissionQualifier) { ExtendPermissionViewModel(get(), get(), get(), getFeedPermissionExtensionConfig()) }
     viewModel(MomentsPermissionQualifier) { ExtendPermissionViewModel(get(), get(), get(), getMomentsPermissionExtensionConfig()) }
     // Stickers permission VM — autoCheck=false so the missing-permissions dialog only
     // surfaces once the user actively enters the sticker feature (opens the tray or
@@ -1540,7 +1550,22 @@ val appModule = module {
             fileOperationsProvider = get(),
         )
     }
-    viewModelOf(::ContactBookViewModel)
+    viewModel {
+        ContactBookViewModel(
+            repo = get(),
+            contactInfo = get(),
+            conversationService = get(),
+            connectionService = get(),
+            connectionRequestService = get(),
+            userCircles = get(),
+            overrideStore = get(),
+            ownerSessionRepository = get(),
+            authConnectionCoordinator = get(),
+            eventBus = get(),
+            contacts = contacts().session,
+            contactsPermission = get(ContactsAppPermissionQualifier),
+        )
+    }
     // Manual block: circleId/circleName arrive as Koin runtime parameters from the
     // CircleMemberAdd route — viewModelOf would try to autowire them from the DI graph.
     viewModel { params ->
@@ -1561,7 +1586,26 @@ val appModule = module {
             fileOperationsProvider = get(),
         )
     }
-    viewModelOf(::ContactDetailViewModel)
+    viewModel {
+        ContactDetailViewModel(
+            savedStateHandle = get(),
+            contactRepository = get(),
+            contactInfo = get(),
+            conversationService = get(),
+            conversationStream = get(),
+            chatMessageStream = get(),
+            connectionService = get(),
+            connectionRequestService = get(),
+            connectionNetworkProvider = get(ContactsCredentials),
+            ownerSessionRepository = get(),
+            credentialsManager = get(),
+            emergencyContacts = get(),
+            overrideStore = get(),
+            publicIdentityRepository = get(),
+            followProvider = get(),
+            followGraph = get(),
+        )
+    }
     viewModelOf(::AddContactViewModel)
     viewModelOf(::ContactBookSettingsViewModel)
     singleOf(::LocationDeviceDirectory)
@@ -1597,8 +1641,7 @@ val appModule = module {
     }
 
     viewModelOf(::PostComposeViewModel)
-    // Explicit (not viewModelOf) for the FeedPermissionQualifier: the feed's drives are granted by the feed
-    // extend-permissions flow, not the login one the unqualified ExtendPermissionViewModel checks.
+    // Explicit (not viewModelOf) for Feed's own grant check and session.
     viewModel {
         FeedTimelineViewModel(
             timelineService = get(),
@@ -1609,7 +1652,6 @@ val appModule = module {
             ownerSession = get(),
             senderService = get(),
             reportingUrlProvider = get(),
-            feedPermissionViewModel = get(FeedPermissionQualifier),
             feedAppPermissionViewModel = get(FeedAppPermissionQualifier),
             optionalDriveActivation = get(),
             feedSession = feed().session,
@@ -1661,14 +1703,12 @@ val appModule = module {
     }
     viewModel(VaultPermissionQualifier) { ownPermissionCheck(VAULT_APP, getVaultPermissionExtensionConfig(), autoCheck = false) }
     viewModel(CirclePermissionQualifier) {
-        ExtendPermissionViewModel(
-            get(),
-            get(),
-            get(),
-            getCirclePermissionExtensionConfig(),
-            autoCheck = false,
-            recheckOnAuthorizationFailure = false,
-        )
+        // A new circle is Contacts': checked on its sign-in, or on this app's until an older identity's Contacts is signed in.
+        if (contacts().session.signedIn) {
+            ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
+        } else {
+            ExtendPermissionViewModel(get(), get(), get(), getCirclePermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
+        }
     }
     single<UserCircleBackend> { DefaultUserCircleBackend(get(), get()) }
     single { UserCircleService(get()) }
@@ -1782,6 +1822,7 @@ val appModule = module {
     viewModel(FilesyncPermissionQualifier) { ownPermissionCheck(FilesyncProtocol.App, getFilesyncPermissionExtensionConfig(), autoCheck = false) }
     viewModel(EmailPermissionQualifier) { ownPermissionCheck(EMAIL_APP, getEmailPermissionExtensionConfig(), autoCheck = false) }
     viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig(), autoCheck = false) }
+    viewModel(ContactsAppPermissionQualifier) { ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), autoCheck = false) }
     viewModelOf(::SettingsViewModel)
     viewModel {
         val cards = get<ProfileCardSource>()
@@ -2106,6 +2147,8 @@ private fun Scope.filesync() = get<AppClients>().of(FilesyncProtocol.App.slug)
 
 private fun Scope.feed() = get<AppClients>().of(FEED_APP.slug)
 
+private fun Scope.contacts() = get<AppClients>().of(CONTACTS_APP.slug)
+
 /** A mini-app's own permission check: on its own sign-in, against [config], its own registration. */
-private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true) =
-    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck) }
+private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true, recheckOnAuthorizationFailure: Boolean = true) =
+    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck, recheckOnAuthorizationFailure) }

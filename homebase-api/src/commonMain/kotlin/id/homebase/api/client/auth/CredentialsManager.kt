@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-class CredentialsManager {
+open class CredentialsManager {
     private val mutex = Mutex()
     private val storedCredentials = mutableMapOf<String, ApiCredentials>()
 
@@ -17,13 +17,9 @@ class CredentialsManager {
     private val _credentialsFlow = MutableStateFlow<ApiCredentials?>(null)
     val credentialsFlow: StateFlow<ApiCredentials?> = _credentialsFlow.asStateFlow()
 
-    suspend fun hasActiveCredentials(): Boolean = mutex.withLock {
-        activeCredentials != null
-    }
+    suspend fun hasActiveCredentials(): Boolean = getActiveCredentials() != null
 
-    suspend fun getActiveDomain(): OdinId? = mutex.withLock {
-        activeCredentials?.domain
-    }
+    suspend fun getActiveDomain(): OdinId? = getActiveCredentials()?.domain
 
     suspend fun storeCredentials(credentials: ApiCredentials) = mutex.withLock {
         storedCredentials[credentials.domain.domainName] = credentials
@@ -42,7 +38,7 @@ class CredentialsManager {
         storedCredentials.clear()
     }
 
-    suspend fun getActiveCredentials(): ApiCredentials? = mutex.withLock {
+    open suspend fun getActiveCredentials(): ApiCredentials? = mutex.withLock {
         activeCredentials
     }
 
@@ -62,13 +58,8 @@ class CredentialsManager {
         _credentialsFlow.update { null }
     }
 
-    suspend fun requireActiveCredentials(): ApiCredentials = mutex.withLock {
-        activeCredentials
-            ?: throw IllegalStateException("No active credentials set")
-    }
+    suspend fun requireActiveCredentials(): ApiCredentials =
+        getActiveCredentials() ?: throw IllegalStateException("No active credentials set")
 
-    suspend fun requireActiveDomain(): OdinId = mutex.withLock {
-        activeCredentials?.domain
-            ?: throw IllegalStateException("No active credentials set")
-    }
+    suspend fun requireActiveDomain(): OdinId = requireActiveCredentials().domain
 }

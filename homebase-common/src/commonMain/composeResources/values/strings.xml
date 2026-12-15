@@ -772,6 +772,8 @@
     <string name="chat_message_forwarded">Message forwarded</string>
     <string name="chat_message_copy">Copy</string>
     <string name="chat_message_copy_image">Copy image</string>
+    <string name="chat_message_copy_link">Copy link</string>
+    <string name="chat_message_react">React</string>
     <string name="chat_image_copied">Image copied</string>
     <string name="chat_error_copy_image">Couldn't copy the image</string>
     <string name="chat_moment_mark">Mark as moment</string>
@@ -2117,11 +2119,6 @@
     <string name="contactbook_label">Contacts</string>
     <string name="contactbook_home_subtitle">Manage your address book</string>
     <string name="contactbook_self_you">%1$s (you)</string>
-    <string name="contactbook_onboarding_title">Your contacts, in one place</string>
-    <string name="contactbook_onboarding_body_1">Keep your contacts on your private Homebase cloud and reach the people you chat with. Import from your phone, or add contacts by hand.</string>
-    <string name="contactbook_onboarding_body_2">Your contacts are encrypted on your personal Homebase server and sync across your devices.</string>
-    <string name="contactbook_onboarding_setup">Get started</string>
-    <string name="contactbook_onboarding_dismiss">Maybe later</string>
 
     <string name="contactbook_tab_known">Contacts</string>
     <string name="contactbook_tab_new">New</string>
@@ -2421,8 +2418,6 @@
     <string name="feed_post_react">React</string>
     <string name="feed_post_show_reactors">See who reacted</string>
     <string name="feed_channel_locked">Restricted channel</string>
-    <string name="feed_compose_channel">Channel</string>
-    <string name="feed_compose_channel_public">Public</string>
     <string name="feed_comment_hint">Write a comment…</string>
     <string name="feed_comment_emoji">Emoji</string>
     <string name="feed_comment_attach_image">Attach image</string>

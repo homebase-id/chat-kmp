@@ -362,11 +362,9 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.io.files.Path
-import id.homebase.core.widget.InAppNotificationBanner
 import id.homebase.core.widget.UpdateAvailableBanner
 import id.homebase.imageeditor.ui.CropScreen
 import id.homebase.imageeditor.ui.DrawScreen
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -468,7 +466,6 @@ fun AppNavHost(
     val locationAttention by koinInject<EmergencyContactService>().hasStale.collectAsStateWithLifecycle()
     val contactBookPreferences = koinInject<ContactBookPreferences>()
     val contactBookIconVisible by contactBookPreferences.iconVisible.collectAsStateWithLifecycle()
-    val contactBookOnboardingComplete by contactBookPreferences.onboardingComplete.collectAsStateWithLifecycle()
     val contactBookViewModel = identityViewModels.identityViewModel<ContactBookViewModel>()
     val emailPreferences = koinInject<EmailPreferences>()
     val emailIconVisible by emailPreferences.iconVisible.collectAsStateWithLifecycle()
@@ -771,8 +768,7 @@ fun AppNavHost(
     }
 
     // Contact Book events → navigation. OpenConversation lands the chat list on
-    // the (created-if-needed) 1:1 conversation; CloseOnboarding pops back out of
-    // the contacts tab after a skip.
+    // the (created-if-needed) 1:1 conversation.
     LaunchedEffect(contactBookViewModel) {
         contactBookViewModel?.events?.collect { event ->
             when (event) {
@@ -789,7 +785,6 @@ fun AppNavHost(
 
                 ContactBookUiEvent.OpenEnrollmentCandidates ->
                     navController.navigate(Route.EnrollmentCandidates)
-                ContactBookUiEvent.CloseOnboarding -> navController.popBackStack()
                 else -> { /* Error handled by ContactBookScreen */ }
             }
         }
@@ -1093,15 +1088,6 @@ fun AppNavHost(
                 // The Location screen opens these: its sign-in banner keeps a window the browser blocked.
                 is LocationUiEvent.OpenOwnerConsole, is LocationUiEvent.OpenSignIn -> Unit
             }
-        }
-    }
-
-    // Auto-dismiss in-app banner after 4 seconds
-    val inAppNotification = uiState.inAppNotification
-    LaunchedEffect(inAppNotification) {
-        if (inAppNotification != null) {
-            delay(4000)
-            viewModel.dismissInAppBanner()
         }
     }
 
@@ -1421,7 +1407,6 @@ fun AppNavHost(
                                     ContactBookScreen(
                                         viewModel = contactBookViewModel,
                                         connectRequestViewModel = koinViewModel(),
-                                        onboardingComplete = contactBookOnboardingComplete,
                                         calls = if (callsAvailable) {
                                             CallsTabSlot(
                                                 missedCount = callsMissedCount,
@@ -2867,16 +2852,6 @@ fun AppNavHost(
                     }
                 }
             }
-
-            // In-app notification banner overlay
-            InAppNotificationBanner(
-                event = uiState.inAppNotification,
-                visible = uiState.inAppNotification != null,
-                onTap = { data ->
-                    viewModel.onInAppBannerTapped(data.payloadData)
-                },
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
         }
     }
 }

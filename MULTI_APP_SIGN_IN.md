@@ -39,7 +39,7 @@ Each app has its own app id and key. **Feed is its own app:** anyone could build
 | App | System or pre-installed | Drives (all owned by the app unless noted) | Permission keys |
 |---|---|---|---|
 | **Chat** | *open point 1* | Chat R/W/React; Stickers R/W | UseTransitWrite (sends, calls, live relay), UseTransitRead, SendPushNotifications, SendIntroductions, ReadConnections, ReadConnectionRequests |
-| **Contacts** | system | Contacts R/W; Profile R/W, with Read carrying the storage key | ManageContacts (160), ReadConnections, ReadConnectionRequests, ReadCircleMembers, ManageProfile, UseTransitRead |
+| **Contacts** | system | Contacts R/W; Profile R/W (anonymous reads); Friends circle | ManageContacts (160), ReadConnections, ReadConnectionRequests, ReadCircleMembers, ManageProfile, UseTransitRead, SendIntroductions |
 | **Feed** | *open point 1* | Feed R/W/React; Public Posts R/W/React/Comment; every channel drive it creates; Stickers R/W (comments, owned by Chat) | ManageFeed, ReadWhoIFollow, ReadMyFollowers, ReadConnections (People you may know), UseTransitWrite, UseTransitRead, PublishStaticContent, ReadCircleMembers |
 | **Drive** (Filesync) | pre-installed | Filesync R/W/React/Comment | ReadConnections, ReadCircleMembers, UseTransitRead, UseTransitWrite |
 | **Photos** (Photobase) | pre-installed | Photos R/W/React/Comment | UseTransitWrite, UseTransitRead, SendPushNotifications, ReadConnections, ReadCircleMembers |
@@ -85,7 +85,9 @@ Apart from Stickers, no app holds an app permission on another app's drive. Data
 
 **In chat-kmp:** an `AppSession` per app (token, shared secret, its zero-knowledge key) in one keychain entry, restored with the app's own session at every start, background ones included, and forgotten at sign-out. A refused app forgets its session; a server error keeps the old one. Every sign-in and sign-in-again names every mini app (`MINI_APPS`). Chat's own sign-in and storage are unchanged.
 
-**Feed** has its own sign-in (odin-core's built-in `FEED_APP_ID`), and its drives are on Feed's token, as are its comment, reaction, permission and channel reads, a followed post's media (`PeerFileRef.app`) and following (`AppClient.follows`, the contact page's follow lines included). Its over-peer sends and the web feed's token stay on Chat's until later steps, so Chat still asks for Feed's drives, and `ChatGrantTrim` keeps the mini-app drives Chat still asks for.
+**Feed** has its own sign-in (odin-core's built-in `FEED_APP_ID`), and its drives are on Feed's token, as are its comment, reaction, permission and channel reads, a followed post's media (`PeerFileRef.app`) and following (`AppClient.follows`, the contact page's follow lines included). So are its over-peer sends and the web Feed pages the app opens. Chat no longer asks for Feed's drives, and `ChatGrantTrim` drops Chat's grant on every mini-app drive Chat no longer asks for. Posting to a custom channel the web Feed made still goes on Chat's token: those drives aren't among Feed's, and neither token holds them until odin-core #2342.
+
+**Contacts** (odin-core's built-in `ContactsApp`) has its own sign-in, and its Contact and Profile drives sync, take socket events and serve payloads on Contacts' token, still mounted on every device. Contact edits, the profile editor, connection requests, reviews and introductions go on Contacts' token, and each circle is changed on its owning app's: Contacts' circles and a new one on Contacts', any other on Chat's. Chat asks for neither drive; an older identity keeps reaching them on Chat's token until its Contacts is signed in. Existing identities get Contacts' permission keys through an odin-core data upgrade.
 
 ### Built when needed: permission requests in the sign-in
 
@@ -127,7 +129,7 @@ An app named in `also_apps` gets exactly what its registration already grants. I
 2. **Narrowing Chat and Feed and the web apps.** The web Chat and Feed apps use the same app ids. Narrowing a registration narrows every client of that app, so the web apps must work within the same declarations, or narrowing waits until they do.
 3. **Zero-knowledge sealing:** answered by the sign-in (section 6).
 4. **Server claims to re-check on main.** Live relay routing, the app-data slot, pending enrollments for an app that can't grant, the socket closing on an unreadable drive, inbox deletion, and whether `contacts/sync` and the temporal location reads need exactly UseTransitRead.
-5. **ManageContacts (160)** is missing from the client's permission enum. The server calls ReadCircleMembers (50) ReadCircleMembership; this plan uses the client's name.
+5. The server calls ReadCircleMembers (50) ReadCircleMembership; this plan uses the client's name.
 
 ## 9. Work, in order
 
@@ -138,6 +140,6 @@ An app named in `also_apps` gets exactly what its registration already grants. I
    3. **Chat is narrowed** (section 7) by the client itself, never by a data upgrade: whenever Chat's own grant read (at each start, and on the return from the owner console) finds Chat still holding a drive a mini app owns, a client that no longer reads other apps' drives with Chat's key gives up Chat's grants on it (`POST /app-drive-management/drop-grants`, odin-core #2337: shrinks only, skips what Chat must keep). Grants are the identity's, not the device's: once any of its devices runs such a client, its devices on older versions lose the mini apps' drives until they update. Until odin-core takes those drives out of Chat's definition, new identities get them and the next start drops them. Narrowing also narrows the web Chat and Feed apps (open point 2).
 3. **Built when needed:** permission requests in the sign-in (section 4).
 4. **odin-core:** one socket for several app tokens (section 5); user-made circles move to Contacts; pre-installed apps from Odin config (#2136).
-5. **chat-kmp:** the contact app-data migration; one push subscription; ManageContacts in the enum; Moments retired with no key.
+5. **chat-kmp:** the contact app-data migration; one push subscription; Moments retired with no key.
 
 Live relay (calls, live location) stays on Chat's key (section 3), so it needs no ordering.

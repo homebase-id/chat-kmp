@@ -2,6 +2,9 @@
 
 package id.homebase.core.ui.screens.contactbook
 
+import id.homebase.api.youauth.AppSession
+import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.conversationlist.checkOnEachSignIn
 import id.homebase.core.config.AppConfig
 import id.homebase.core.contacts.RequestDirection
 import id.homebase.core.contacts.pendingRequestDirection
@@ -30,7 +33,6 @@ import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.auth.toConnectionStatus
 import id.homebase.core.avatars.AppConnectionStatus
 import id.homebase.core.config.contactTargetDrive
-import id.homebase.core.contactbook.ContactBookPreferences
 import id.homebase.core.contactbook.ContactOverrideStore
 import id.homebase.core.ui.screens.contactbook.model.ContactBookEntry
 import id.homebase.core.ui.screens.contactbook.model.ContactBookSource
@@ -65,12 +67,10 @@ import kotlin.uuid.Uuid
  * re-mount at login, rely on the drive already being mounted by the login pre-mount path —
  * the only difference being mandatory-pre-mount here vs. registry-pre-mount there. The
  * post-login "0 records" race that fix addressed therefore cannot occur for Contacts.
- * See also [id.homebase.core.contactbook.ContactBookPreferences] (no `activated` flag).
  */
 class ContactBookViewModel(
     private val repo: ContactRepository,
     private val contactInfo: ContactInfoGateway,
-    private val preferences: ContactBookPreferences,
     private val conversationService: ConversationService,
     private val connectionService: ConnectionService,
     private val connectionRequestService: ConnectionRequestService,
@@ -79,6 +79,8 @@ class ContactBookViewModel(
     ownerSessionRepository: OwnerSessionRepository,
     authConnectionCoordinator: AuthConnectionCoordinator,
     eventBus: EventBus,
+    private val contacts: AppSession,
+    val contactsPermission: ExtendPermissionViewModel,
 ) : ViewModel() {
 
     private val _selectedTab = MutableStateFlow(ContactTab.KNOWN)
@@ -108,7 +110,11 @@ class ContactBookViewModel(
 
     private val _header = MutableStateFlow(HeaderBundle())
 
+    /** Contacts' own permission check, while the tab is shown: this view model lives for the whole session. */
+    suspend fun checkOwnPermissions(): Nothing = contactsPermission.checkOnEachSignIn(contacts.signIn)
+
     init {
+        addCloseable(contactsPermission)
         // Make the screen self-sufficient: load the contact list on entry rather than
         // relying on the post-auth bootstrap (onPostAuthenticated -> start()), which can be
         // skipped by the headless/foreground promotion race and leave the list spinning.
@@ -185,7 +191,7 @@ class ContactBookViewModel(
                         pendingMembers = resolveCircleMemberEntries(pendingDomains, entries.value).sortedBy { m -> m.sortKey },
                         drives = resolveCircleDrives(match.circle),
                         disabled = match.circle.disabled,
-                        toggleBlockedReason = match.circle.toggleBlockedReason(),
+                        toggleBlockedReason = match.circle.toggleBlockedReason(connectionService::changesHere),
                     )
                 }
             }
@@ -464,13 +470,6 @@ class ContactBookViewModel(
             ContactBookUiAction.CloseOverlay -> _overlay.value = null
             is ContactBookUiAction.ReviewClicked -> openReview(action.entry)
             is ContactBookUiAction.ReviewSubmitted -> handleReview(action.entry, action.circleIds)
-
-            ContactBookUiAction.OnboardingGetStarted ->
-                viewModelScope.launch { preferences.setOnboardingComplete(true) }
-            ContactBookUiAction.OnboardingSkip -> viewModelScope.launch {
-                preferences.setOnboardingComplete(true)
-                _events.tryEmit(ContactBookUiEvent.CloseOnboarding)
-            }
         }
     }
 
@@ -626,8 +625,8 @@ class ContactBookViewModel(
             circleEmoji = circle.circle.emoji,
             manageable = manageable,
             disabled = circle.circle.disabled,
-            toggleBlockedReason = circle.circle.toggleBlockedReason(),
-            deletable = circle.circle.isUserMadeCircle(),
+            toggleBlockedReason = circle.circle.toggleBlockedReason(connectionService::changesHere),
+            deletable = circle.circle.isUserMadeCircle() && connectionService.changesHere(circle.circle),
             members = members,
             pendingMembers = pending,
             isLoading = false,

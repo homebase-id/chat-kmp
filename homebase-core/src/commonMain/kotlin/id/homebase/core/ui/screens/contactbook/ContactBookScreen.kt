@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.contactbook
 
+import id.homebase.chat.widget.ExtendPermissionDialog
 import androidx.compose.animation.AnimatedContent
 import org.jetbrains.compose.resources.pluralStringResource
 import androidx.compose.material3.Surface
@@ -81,7 +82,6 @@ import id.homebase.resources.contactbook_label
 import id.homebase.resources.contactbook_requests_banner_more
 import id.homebase.resources.contactbook_requests_banner_one
 import id.homebase.resources.contactbook_search_hint
-import id.homebase.core.ui.screens.contactbook.onboarding.ContactBookOnboardingContent
 import id.homebase.resources.contactbook_tab_calls
 import id.homebase.resources.calls_new_call
 import id.homebase.resources.contactbook_tab_circles
@@ -111,7 +111,6 @@ class CallsTabSlot(
 fun ContactBookScreen(
     viewModel: ContactBookViewModel,
     connectRequestViewModel: ConnectRequestViewModel,
-    onboardingComplete: Boolean,
     calls: CallsTabSlot?,
     onProfileClick: () -> Unit,
     onOpenConversation: (Uuid) -> Unit,
@@ -120,12 +119,13 @@ fun ContactBookScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val tabs = contactTabs(calls != null)
     val shown = uiState.selectedTab.takeIf { it in tabs } ?: ContactTab.KNOWN
-    val onboarding = shown.showsOnboarding(onboardingComplete)
     val snackbarHostState = remember { SnackbarHostState() }
     var showInviteSheet by rememberSaveable { mutableStateOf(false) }
     val inviteMessage = uiState.ownerSession?.let {
         stringResource(MR.string.contactbook_invite_message, CREATE_ACCOUNT_URL, it.odinId.domainName)
     }
+    ExtendPermissionDialog(viewModel = viewModel.contactsPermission)
+    LaunchedEffect(viewModel) { viewModel.checkOwnPermissions() }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -137,7 +137,6 @@ fun ContactBookScreen(
                 ContactBookUiEvent.OpenEnrollmentCandidates -> { /* navigation handled in AppNavHost */ }
                 is ContactBookUiEvent.Error ->
                     snackbarHostState.showSnackbar(getString(event.error.messageRes()))
-                ContactBookUiEvent.CloseOnboarding -> { /* handled in AppNavHost */ }
                 ContactBookUiEvent.ReviewCompleted -> Unit
             }
         }
@@ -265,7 +264,7 @@ fun ContactBookScreen(
                             }
                         },
                         actions = {
-                            if (shown != ContactTab.CALLS && !onboarding) {
+                            if (shown != ContactTab.CALLS) {
                                 IconButton(onClick = { searchActive = true }) {
                                     Icon(
                                         Icons.Filled.Search,
@@ -281,7 +280,6 @@ fun ContactBookScreen(
         floatingActionButton = {
             ContactBookFab(
                 shown = shown,
-                onboarding = onboarding,
                 onAdd = { viewModel.onAction(ContactBookUiAction.AddClicked) },
                 onNewCall = { viewModel.onAction(ContactBookUiAction.TabSelected(ContactTab.KNOWN)) },
             )
@@ -323,10 +321,6 @@ fun ContactBookScreen(
                     tabSlideFade.transform(targetState.ordinal > initialState.ordinal)
                 },
             ) { tab ->
-                if (tab.showsOnboarding(onboardingComplete)) {
-                    ContactBookOnboardingContent(viewModel = viewModel)
-                    return@AnimatedContent
-                }
                 when (tab) {
                     ContactTab.CALLS -> calls?.content?.invoke(snackbarHostState)
                     ContactTab.KNOWN -> ContactBookContent(
@@ -424,14 +418,14 @@ fun ContactBookScreen(
 }
 
 @Composable
-internal fun ContactBookFab(shown: ContactTab, onboarding: Boolean, onAdd: () -> Unit, onNewCall: () -> Unit) {
+internal fun ContactBookFab(shown: ContactTab, onAdd: () -> Unit, onNewCall: () -> Unit) {
     val enter = scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec())
     val exit = scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
     // Composing a brand-new connection request to any Homebase ID doesn't need its own
     // FAB entry point — Add Contact already offers "Send connection request" once an
     // entered ID resolves to someone not yet connected.
     AnimatedVisibility(
-        visible = (shown == ContactTab.KNOWN || shown == ContactTab.NEW) && !onboarding,
+        visible = shown == ContactTab.KNOWN || shown == ContactTab.NEW,
         enter = enter,
         exit = exit,
     ) {

@@ -35,7 +35,6 @@ import id.homebase.resources.feed_post_delete_failed
 import id.homebase.resources.feed_reaction_failed
 import id.homebase.resources.feed_timeline_refresh_failed
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -43,9 +42,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -64,7 +61,6 @@ class FeedTimelineViewModel(
     private val ownerSession: OwnerSessionRepository,
     private val senderService: FeedPostSenderService,
     private val reportingUrlProvider: ReportingUrlProvider,
-    val feedPermissionViewModel: ExtendPermissionViewModel,
     val feedAppPermissionViewModel: ExtendPermissionViewModel,
     private val optionalDriveActivation: OptionalDriveActivation,
     feedSession: AppSession,
@@ -113,7 +109,6 @@ class FeedTimelineViewModel(
     }
 
     init {
-        addCloseable(feedPermissionViewModel)
         addCloseable(feedAppPermissionViewModel)
         // Idempotent. AppModule.onPostAuthenticated normally starts the service, but that hook never fires on
         // a session-restore launch, leaving a returning user with an empty feed until a full relogin.
@@ -183,11 +178,8 @@ class FeedTimelineViewModel(
             }
         }
         viewModelScope.launch {
-            feedDrivesGranted(
-                feedPermissionViewModel.permissionsGranted,
-                feedAppPermissionViewModel.installedOnOwnSignIn(setUp.needsSetUp, setUp.signedIn, onNeedsSetUp = {}, onUnsigned = {}),
-            )
-                .filter { it }
+            feedAppPermissionViewModel.installedOnOwnSignIn(setUp.needsSetUp, setUp.signedIn, onNeedsSetUp = {}, onUnsigned = {})
+                .filter { it == true }
                 .collect {
                     if (!activationKicked && !feedDrivesMounted()) {
                         activationKicked = true
@@ -313,7 +305,3 @@ sealed interface FeedTimelineEvent {
 
     data class OpenReport(val url: String) : FeedTimelineEvent
 }
-
-/** Feed's drives mount once both grants hold: Chat's token still reads them, Feed's own sign-in syncs and writes them. */
-internal fun feedDrivesGranted(chatsGrant: Flow<Boolean>, feedsGrant: Flow<Boolean?>): Flow<Boolean> =
-    combine(chatsGrant, feedsGrant) { chat, feed -> chat && feed == true }

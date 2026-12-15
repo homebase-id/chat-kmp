@@ -139,7 +139,7 @@ class PrivateDriveOptIn(
     suspend fun setUp(app: MiniApp, session: AppSession, open: suspend (url: String) -> Unit, failed: suspend () -> Unit): SetUpOutcome {
         val signInId = generateUuidString()
         return setUpEnded(signInId, youAuthFlowManager.signInAgainResults, eventBus.events, { session.signedIn }) {
-            signInAgain(open, failed, setUp = listOf(app), signInId = signInId)
+            signInAgain(open, failed, setUp = app, signInId = signInId)
         }
     }
 
@@ -164,21 +164,21 @@ class PrivateDriveOptIn(
         )
     }
 
-    /** [signInAgainUrl], opened: false when signed out or it failed. Each of [setUp] first installs on its owner page, if missing. */
+    /** [signInAgainUrl], opened: false when signed out or it failed. [setUp] first installs on its owner page, if missing. */
     suspend fun signInAgain(
         open: suspend (url: String) -> Unit,
         failed: suspend () -> Unit,
-        setUp: List<MiniApp> = emptyList(),
+        setUp: MiniApp? = null,
         signInId: String = generateUuidString(),
     ): Boolean {
         val url = try {
             val identity = signedInIdentity ?: return false
             // Before the sign-in's URL: on desktop returnUrl() starts the callback server its redirect must name.
             // Short: the sign-in's URL twice, wrapped once more by a login, is over the server's 8 KB request line.
-            val canceled = if (setUp.isEmpty()) "" else PermissionCallback.canceledUrl(returnUrl(), requester = setUpRequester(signInId))
+            val canceled = if (setUp == null) "" else PermissionCallback.canceledUrl(returnUrl(), requester = setUpRequester(signInId))
             val signIn = signInAgainUrl(signInId, identity) ?: return false
             // An installed app's owner page only says so and goes on.
-            setUp.foldRight(signIn) { app, next -> app.registration.url(identity.domainName, returnUrl = next, cancelUrl = canceled) }
+            setUp?.registration?.url(identity.domainName, returnUrl = signIn, cancelUrl = canceled) ?: signIn
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

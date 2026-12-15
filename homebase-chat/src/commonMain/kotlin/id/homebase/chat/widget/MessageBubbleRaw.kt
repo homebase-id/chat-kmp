@@ -55,6 +55,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
@@ -103,6 +104,7 @@ import id.homebase.core.util.usesPointerUx
 import id.homebase.core.util.isEmojiContentOnly
 import id.homebase.core.util.isMobile
 import id.homebase.core.util.stripComposerLineBreakArtifacts
+import id.homebase.core.widget.SelectionContainerWithMenu
 import id.homebase.core.widget.VoiceNoteSender
 import id.homebase.resources.MR
 import id.homebase.resources.chat_message_deleted
@@ -1058,7 +1060,10 @@ fun MessageBubbleRaw(
                                             tint = contentColor,
                                         )
                                     }
-                                    SelectableOnDesktop(enabled = !message.isDeleted) {
+                                    SelectableOnDesktop(
+                                        enabled = !message.isDeleted,
+                                        linkAt = { textLayoutResult?.linkAt(it) },
+                                    ) {
                                         ChatMarkdown(
                                             content = bodyText,
                                             modifier = Modifier.testTag(ChatBubbleTestTags.CAPTION),
@@ -1438,9 +1443,37 @@ private fun BoxScope.MediaTimestampOverlay(
     }
 }
 
+internal class MessageTextMenu(val positionInRoot: Offset, val link: String?)
+
+internal val LocalMessageTextMenu = compositionLocalOf<((MessageTextMenu) -> Unit)?> { null }
+
 @Composable
-internal fun SelectableOnDesktop(enabled: Boolean, content: @Composable () -> Unit) {
-    if (enabled && usesPointerUx()) SelectionContainer(content = content) else content()
+internal fun SelectableOnDesktop(
+    enabled: Boolean,
+    linkAt: ((Offset) -> String?)? = null,
+    content: @Composable () -> Unit,
+) {
+    if (!enabled || !usesPointerUx()) return content()
+    val openMenu = LocalMessageTextMenu.current
+    if (openMenu == null) {
+        SelectionContainer(content = content)
+    } else {
+        SelectionContainerWithMenu(
+            onContextMenu = { position, positionInRoot -> openMenu(MessageTextMenu(positionInRoot, linkAt?.invoke(position))) },
+            content = content,
+        )
+    }
+}
+
+// Off a link, Copy link still offers the message's first link.
+internal fun TextLayoutResult.linkAt(position: Offset): String? {
+    val text = layoutInput.text
+    val links = text.getLinkAnnotations(0, text.length).filter { it.item is LinkAnnotation.Url }
+    // The caret offset lands after a character clicked on its trailing half.
+    val caret = getOffsetForPosition(position)
+    val char = listOf(caret, caret - 1).firstOrNull { it in text.indices && getBoundingBox(it).contains(position) }
+    val link = char?.let { c -> links.firstOrNull { c in it.start until it.end } } ?: links.firstOrNull()
+    return (link?.item as? LinkAnnotation.Url)?.url
 }
 
 /**

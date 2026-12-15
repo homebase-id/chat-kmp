@@ -45,7 +45,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import id.homebase.core.feed.services.authorOdinId
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,13 +56,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.FullScreenOverlay
-import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.config.FEED_MINI_APP
 import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
@@ -175,28 +170,12 @@ fun FeedTimelineScreen(
         }
     }
 
-    // Permission-drift check on every screen entry: the feed-qualified VM checks once on construction and caches
-    // that verdict, so a grant added or revoked later would never resurface the dialog.
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.feedPermissionViewModel.recheckPermissions()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    ExtendPermissionDialog(viewModel = viewModel.feedPermissionViewModel)
     val signIn = rememberSignInAgainLauncher(viewModel.setUp)
     val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
     // Media that failed on Feed's missing sign-in loads again once it has one.
     val feedSignedIn by viewModel.setUp.signedIn.collectAsStateWithLifecycle()
     val setUpFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
-    val chatsDialog by viewModel.feedPermissionViewModel.uiState.collectAsStateWithLifecycle()
-    // One owner-console trip at a time: Feed's own asks once Chat's is answered.
-    if (!needsSetUp && chatsDialog !is ExtendPermissionUiState.ShowDialog) {
+    if (!needsSetUp) {
         ExtendPermissionDialog(viewModel = viewModel.feedAppPermissionViewModel)
     }
 
