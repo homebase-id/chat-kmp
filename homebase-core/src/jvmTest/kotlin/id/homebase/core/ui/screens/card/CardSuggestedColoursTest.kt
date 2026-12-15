@@ -5,12 +5,14 @@ import kotlin.test.assertTrue
 
 class CardSuggestedColoursTest {
 
+    private val frost = CardPalette(ground = "#F1F3F6", ink = "#1B2230", accent = "#1A66D6", surface = "#FFFFFF", surfaceInk = "#1B2230")
+
     private val dark = CardPalette(ground = "#14213D", ink = "#F0F4FA", accent = "#7FD4E8", surface = "#22345A", surfaceInk = "#F0F4FA")
     private val light = CardPalette(ground = "#F3EADB", ink = "#2B2118", accent = "#B5523B", surface = "#FFFFFF", surfaceInk = "#2B2118")
 
     @Test
     fun everySuggestionReadsOnWhatItMeets() {
-        for (colours in listOf(dark, light)) {
+        for (colours in listOf(dark, light, frost)) {
             val accents = suggestedColours(ColourTarget.ACCENT, colours)
             val grounds = suggestedColours(ColourTarget.GROUND, colours)
             val inks = suggestedColours(ColourTarget.INK, colours)

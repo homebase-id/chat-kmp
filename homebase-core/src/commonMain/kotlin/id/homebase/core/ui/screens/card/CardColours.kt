@@ -84,19 +84,18 @@ internal fun suggestedColours(target: ColourTarget, colours: CardPalette): List<
         }
     }
     val (currentHue, currentSaturation, lightness) = toHsl(current)
-    val harmonies = listOfNotNull(colours.ground, colours.accent).flatMap { seed ->
-        val (hue, saturation, _) = toHsl(seed)
-        HARMONY_TURNS.mapNotNull { turn ->
-            // The readable lightness nearest the colour now picked, so a suggestion keeps its place in the card.
-            SUGGESTION_LIGHTNESS.sortedBy { abs(it - lightness) }
-                .map { hsl((hue + turn).mod(360.0), saturation, it) }
-                .firstOrNull(readable)
-        }
+    val picked = listOf(current).filterTo(mutableListOf(), readable)
+    fun offer(candidates: List<String>) {
+        candidates.firstOrNull { readable(it) && picked.none { p -> looksLike(p, it) } }?.let(picked::add)
     }
-    val tones = TONE_STEPS.map { lightness + it }.filter { it in 0.0..1.0 }.map { hsl(currentHue, currentSaturation, it) }
-    val distinct = mutableListOf<String>()
-    for (hex in (listOf(current) + harmonies + tones).filter(readable)) if (distinct.none { looksLike(it, hex) }) distinct += hex
-    return distinct.take(MAX_SUGGESTIONS)
+    // The readable lightness nearest the colour now picked, so a suggestion keeps its place in the card.
+    val byCloseness = SUGGESTION_LIGHTNESS.sortedBy { abs(it - lightness) }
+    for (seed in listOfNotNull(colours.ground, colours.accent)) {
+        val (hue, saturation, _) = toHsl(seed)
+        for (turn in HARMONY_TURNS) offer(byCloseness.map { hsl((hue + turn).mod(360.0), saturation, it) })
+    }
+    for (step in TONE_STEPS) (lightness + step).takeIf { it in 0.0..1.0 }?.let { offer(listOf(hsl(currentHue, currentSaturation, it))) }
+    return picked.take(MAX_SUGGESTIONS)
 }
 
 // Two swatches this close read as one.
