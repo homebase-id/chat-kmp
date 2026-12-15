@@ -22,6 +22,7 @@ class CardSuggestedColoursTest {
             assertTrue(inks.all { contrastRatio(it, colours.ground!!) >= READABLE_CONTRAST }, "$inks")
             assertTrue(accents.withIndex().none { (i, a) -> accents.drop(i + 1).any { looksLike(it, a) } }, "$accents")
             assertTrue(suggestedColours(ColourTarget.SURFACE_INK, colours).all { contrastRatio(it, colours.surface!!) >= READABLE_CONTRAST })
+            assertTrue(suggestedColours(ColourTarget.GRADIENT, colours).all { contrastRatio(colours.ink!!, it) >= READABLE_CONTRAST })
         }
     }
 

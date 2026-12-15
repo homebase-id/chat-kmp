@@ -191,8 +191,8 @@ internal fun CardColourPicker(
     val value = if (picking == ColourTarget.GRADIENT) gradient ?: colours.ground!! else colours.of(picking)
     val onHex: (String) -> Unit = { hex -> if (picking == ColourTarget.GRADIENT) onGradient(hex) else pick(colours.with(picking, hex)) }
     // Fixed per colour being edited, so a swatch doesn't move under the finger as the colours change.
-    val swatches = remember(design, picking) { suggestedColours(picking, colours) }
-    Column(modifier.fillMaxWidth().then(scroll), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val swatches = remember(design, picking) { suggestedColours(picking, if (picking == ColourTarget.GRADIENT) colours.copy(ground = value) else colours) }
+    Column(modifier.fillMaxWidth().then(scroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SheetTitle(stringResource(picking.label)) { if (fromRows) onPick(null) else onClose() }
         HorizontalDivider()
         HsvColourPicker(value, enabled, onHex = onHex)
@@ -217,6 +217,8 @@ internal fun CardColourPicker(
                         enabled = enabled,
                         description = stringResource(MR.string.profile_card_colours_swatch, hex),
                         onClick = { onHex(hex) },
+                        // Revealing it would scroll the sheet to its last row on open, past the title.
+                        reveal = false,
                     )
                 }
             }
@@ -364,7 +366,7 @@ private fun ContrastLine(
     }
 }
 
-private const val SHEET_HEIGHT_FRACTION = 0.45f
+private const val SHEET_HEIGHT_FRACTION = 0.55f
 private val CONTRAST_LINE_HEIGHT = 56.dp
 
 private const val HEX_PREFIX = "#"

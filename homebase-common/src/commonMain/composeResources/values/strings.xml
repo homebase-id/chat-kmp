@@ -2841,10 +2841,10 @@
     <string name="profile_card_button_corners_slight">Slightly rounded corners</string>
     <string name="profile_card_button_corners_rounded">Rounded corners</string>
     <string name="profile_card_button_corners_pill">Pill</string>
-    <string name="profile_card_button_shadow_none">No shadow</string>
-    <string name="profile_card_button_shadow_soft">Soft shadow</string>
-    <string name="profile_card_button_shadow_strong">Strong shadow</string>
-    <string name="profile_card_button_shadow_hard">Hard shadow</string>
+    <string name="profile_card_button_shadow_none">None</string>
+    <string name="profile_card_button_shadow_soft">Soft</string>
+    <string name="profile_card_button_shadow_strong">Strong</string>
+    <string name="profile_card_button_shadow_hard">Hard</string>
     <string name="profile_card_option_move_up">Move %1$s up</string>
     <string name="profile_card_option_move_down">Move %1$s down</string>
     <string name="profile_card_option_drag">Drag to reorder %1$s</string>

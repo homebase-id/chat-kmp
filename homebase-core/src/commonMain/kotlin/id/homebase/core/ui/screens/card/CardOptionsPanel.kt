@@ -1103,7 +1103,7 @@ private fun RowScope.ChoiceTile(label: String, selected: Boolean, enabled: Boole
     Column(
         modifier = Modifier
             .weight(1f)
-            .heightIn(min = if (showLabel) 64.dp else GROUP_TARGET)
+            .heightIn(min = if (showLabel) 56.dp else GROUP_TARGET)
             .clip(shape)
             .background(if (selected) colors.secondaryContainer else colors.surfaceContainerHigh, shape)
             .border(if (selected) 2.dp else 1.dp, if (selected) colors.primary else colors.outlineVariant, shape)
@@ -1327,6 +1327,7 @@ internal fun Swatch(
     description: String,
     onClick: () -> Unit,
     role: Role = Role.RadioButton,
+    reveal: Boolean = true,
     content: @Composable () -> Unit = {},
 ) {
     val motion = MaterialTheme.motionScheme
@@ -1340,7 +1341,7 @@ internal fun Swatch(
     Box(
         modifier = Modifier
             .size(SWATCH_TARGET)
-            .revealWhenSelected(selected)
+            .then(if (reveal) Modifier.revealWhenSelected(selected) else Modifier)
             .selectable(selected, interactions, LocalIndication.current, enabled, role, onClick)
             .handCursor(enabled)
             .focusRing(focused, CircleShape, MaterialTheme.colorScheme.secondary, outset = 1.dp)

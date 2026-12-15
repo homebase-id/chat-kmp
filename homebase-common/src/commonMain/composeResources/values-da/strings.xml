@@ -2408,10 +2408,10 @@
     <string name="profile_card_button_corners_slight">Let afrundede hjørner</string>
     <string name="profile_card_button_corners_rounded">Afrundede hjørner</string>
     <string name="profile_card_button_corners_pill">Pille</string>
-    <string name="profile_card_button_shadow_none">Ingen skygge</string>
-    <string name="profile_card_button_shadow_soft">Blød skygge</string>
-    <string name="profile_card_button_shadow_strong">Kraftig skygge</string>
-    <string name="profile_card_button_shadow_hard">Hård skygge</string>
+    <string name="profile_card_button_shadow_none">Ingen</string>
+    <string name="profile_card_button_shadow_soft">Blød</string>
+    <string name="profile_card_button_shadow_strong">Kraftig</string>
+    <string name="profile_card_button_shadow_hard">Hård</string>
     <string name="circle_new">Ny kreds</string>
     <string name="circle_create_title">Ny kreds</string>
     <string name="circle_create_name">Navn</string>

@@ -72,7 +72,8 @@ private const val MAX_SUGGESTIONS = 12
  * ground's accent at 3:1.
  */
 internal fun suggestedColours(target: ColourTarget, colours: CardPalette): List<String> {
-    val current = colours.of(target)
+    // A gradient's colour is held to the ground's bars, so the caller passes it as the ground.
+    val current = if (target == ColourTarget.GRADIENT) colours.ground!! else colours.of(target)
     val readable: (String) -> Boolean = { hex ->
         when (target) {
             ColourTarget.GROUND, ColourTarget.GRADIENT -> contrastRatio(colours.ink!!, hex) >= READABLE_CONTRAST &&
