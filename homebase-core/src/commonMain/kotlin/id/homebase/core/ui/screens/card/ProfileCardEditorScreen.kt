@@ -419,7 +419,7 @@ private fun ProfileCardEditor(
             onNewCircle = newCircle.takeIf { uiState.circleCardsSupported },
             onDesign = { mode = EditorMode.Design }.takeIf { cardsEnabled },
         ) { layoutWidth ->
-            val backdrop by cardEdgeColor(uiState.cardBottomArgb, uiState.design)
+            val backdrop by cardEdgeColor(uiState.paintedBottomArgb, uiState.design)
             val designCover by viewModel.designCover.collectAsStateWithLifecycle()
             CardSurface(
                 uiState = uiState,
@@ -432,6 +432,7 @@ private fun ProfileCardEditor(
                 shape = MaterialTheme.shapes.extraLargeIncreased,
                 cover = designCover,
                 coverHeld = uiState.isSwitchingDesign,
+                onCoverShown = viewModel::onDesignCoverShown,
                 skeleton = true,
             )
         }
@@ -546,7 +547,7 @@ internal fun ProfileCardEditorContent(
                 heroPulse.animateTo(HERO_PULSE_SCALE, pulseIn)
                 heroPulse.animateTo(1f, pulseOut)
             }
-            val previewEdge by cardEdgeColor(uiState.cardBottomArgb, uiState.design)
+            val previewEdge by cardEdgeColor(uiState.paintedBottomArgb, uiState.design)
             val colourSheet = remember { AdaptiveSheetEdge() }
             val panel: @Composable (Modifier, Shape) -> Unit = { modifier, shape ->
                 EditorPanel(

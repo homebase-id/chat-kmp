@@ -55,6 +55,7 @@ import id.homebase.resources.profile_card_read_only
 import id.homebase.resources.profile_card_not_saved
 import id.homebase.resources.profile_card_read_only_title
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -139,6 +140,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
@@ -1189,6 +1191,7 @@ internal fun CardSurface(
     shape: Shape = RectangleShape,
     cover: ImageBitmap? = null,
     coverHeld: Boolean = false,
+    onCoverShown: (ImageBitmap) -> Unit = {},
     skeleton: Boolean = false,
 ) {
     val motion = MaterialTheme.motionScheme
@@ -1235,14 +1238,18 @@ internal fun CardSurface(
         if (cover != null && !uiState.cardUnsupported) {
             AnimatedVisibility(
                 visible = !live || coverHeld,
-                enter = fadeIn(motion.fastEffectsSpec()),
+                // A held cover stands in for the card it was taken of, so it is whole from its first frame.
+                enter = if (coverHeld) EnterTransition.None else fadeIn(motion.fastEffectsSpec()),
                 exit = fadeOut(motion.defaultEffectsSpec()),
             ) {
                 Image(
                     bitmap = cover,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().drawWithContent {
+                        drawContent()
+                        if (coverHeld) onCoverShown(cover)
+                    },
                 )
             }
         }

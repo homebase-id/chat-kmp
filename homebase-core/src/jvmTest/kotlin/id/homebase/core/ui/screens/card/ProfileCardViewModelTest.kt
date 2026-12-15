@@ -607,6 +607,9 @@ class ProfileCardViewModelTest {
         // Poster drops the light colours, so its edges are unknown until it paints.
         vm.onDesignSelected(CardDesign.POSTER)
         assertNull(vm.uiState.value.cardBottomArgb)
+        assertEquals(0xFF222222.toInt(), vm.uiState.value.paintedBottomArgb)
+        host.send(CardEvent.Edges(topArgb = 0xFF333333.toInt(), bottomArgb = 0xFF444444.toInt()))
+        assertEquals(0xFF444444.toInt(), vm.uiState.value.paintedBottomArgb)
         vm.onDesignSelected(CardDesign.LINKS)
         assertEquals(0xFF111111.toInt(), vm.uiState.value.cardTopArgb)
         assertEquals(0xFF222222.toInt(), vm.uiState.value.cardBottomArgb)
@@ -657,8 +660,11 @@ class ProfileCardViewModelTest {
         vm.onDesignSelected(CardDesign.DOSSIER)
 
         assertEquals(1, host.snapshots)
-        assertNotNull(vm.designCover.value)
+        val cover = assertNotNull(vm.designCover.value)
         assertTrue(vm.uiState.value.isSwitchingDesign)
+        assertEquals(CardDesign.POSTER, host.rendered.last().design)
+
+        vm.onDesignCoverShown(cover)
         assertEquals(CardDesign.DOSSIER, host.rendered.last().design)
 
         host.send(CardEvent.Ready(layout = CardDesign.DOSSIER, ms = 1))

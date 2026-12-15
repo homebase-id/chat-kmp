@@ -68,6 +68,7 @@ private const val TAG = "ProfileCard"
 
 private val EXPORT_TIMEOUT = 30.seconds
 private val PAINT_TIMEOUT = 1.5.seconds
+private val COVER_SHOWN_TIMEOUT = 0.5.seconds
 private val INTRO_READY_TIMEOUT = 5.seconds
 
 class CardCover(val design: String, val image: ImageBitmap)
@@ -82,6 +83,7 @@ data class ProfileCardUiState(
     val cardUnsupported: Boolean = false,
     val isExporting: Boolean = false,
     val edges: Map<String, CardEvent.Edges> = emptyMap(),
+    val paintedEdgeKey: String? = null,
     val isSwitchingDesign: Boolean = false,
     val cards: List<ProfileCard> = emptyList(),
     val selectedAudience: CardAudience = CardAudience.Public,
@@ -126,6 +128,9 @@ data class ProfileCardUiState(
     private val paletteGround: Int? get() = overrides.palette?.ground?.let(::hexToArgb)
     val cardTopArgb: Int? get() = edges[edgeKey]?.topArgb ?: paletteGround
     val cardBottomArgb: Int? get() = edges[edgeKey]?.bottomArgb ?: paletteGround
+
+    // The editor's ground shows under the live view, so it keeps the painted card's colour until the next design paints.
+    val paintedBottomArgb: Int? get() = edges[paintedEdgeKey ?: edgeKey]?.bottomArgb ?: paletteGround
     val canShare: Boolean get() = isCardReady && !isExporting
     val canSaveDesign: Boolean get() = hasUnsavedChanges && !isSavingDesign && !isCardBusy && !isCircleReadOnly
 }
@@ -332,6 +337,11 @@ class ProfileCardViewModel(
     // The editor re-renders the card in place; a still of the outgoing design covers it until the new one paints.
     private val _designCover = MutableStateFlow<ImageBitmap?>(null)
     val designCover: StateFlow<ImageBitmap?> = _designCover.asStateFlow()
+    private val shownDesignCover = MutableStateFlow<ImageBitmap?>(null)
+
+    fun onDesignCoverShown(cover: ImageBitmap) {
+        shownDesignCover.value = cover
+    }
     private var designSwitchJob: Job? = null
 
     private val _events = MutableSharedFlow<ProfileCardEvent>(extraBufferCapacity = 8)
@@ -449,8 +459,11 @@ class ProfileCardViewModel(
     private suspend fun coverOutgoingDesign() {
         val host = _host.value ?: return
         if (!_uiState.value.isCardReady) return
-        _designCover.value = attempt("capturing the outgoing design") { host.snapshot() } ?: return
+        val cover = attempt("capturing the outgoing design") { host.snapshot() } ?: return
+        _designCover.value = cover
         _uiState.update { it.copy(isSwitchingDesign = true) }
+        // The page paints a render in its next frame, which would show the new design before the cover is up.
+        withTimeoutOrNull(COVER_SHOWN_TIMEOUT) { shownDesignCover.first { it === cover } }
     }
 
     private var sheetOpenOnReturn = false
@@ -986,7 +999,7 @@ class ProfileCardViewModel(
     }
 
     private fun onEdges(edges: CardEvent.Edges) {
-        _uiState.update { it.copy(edges = it.edges + (it.edgeKey to edges)) }
+        _uiState.update { it.copy(edges = it.edges + (it.edgeKey to edges), paintedEdgeKey = it.edgeKey) }
     }
 
     // Per attached view: every render the page reports is awaited onto the screen, then its edges are probed.
