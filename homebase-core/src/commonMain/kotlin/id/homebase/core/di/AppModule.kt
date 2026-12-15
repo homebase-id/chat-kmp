@@ -29,6 +29,7 @@ import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
@@ -1746,13 +1747,15 @@ val appModule = module {
     single<PhotoAlbumList>(PhoneFoldersQualifier) { photoAlbums(AlbumKind.PhoneFolder) }
     single(MomentAlbumsQualifier) { photoAlbums(AlbumKind.Moments) }
     single<MomentPhotoLibrary> {
+        val photos = photos()
+        val drive = PhotosDrive(photos)
         MomentCopies(
             fileOps = get(),
-            ready = combine(get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive), ZkKeyStore.lockedDrives) { mounted, locked ->
+            ready = combine(get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive), photos.driveKeys.lockedDrives) { mounted, locked ->
                 mounted && PhotobaseProtocol.DriveAlias !in locked
             }.distinctUntilChanged(),
-            readyNow = { photosMounted() && PhotosDrive.notReadyNow() == null },
-            dedupe = ServerBackupDedupe(get()),
+            readyNow = { photosMounted() && drive.notReadyNow() == null },
+            dedupe = ServerBackupDedupe(photos.query),
             albums = get(MomentAlbumsQualifier),
             outboxSync = get(),
             uploadService = get(),
