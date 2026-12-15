@@ -1460,9 +1460,11 @@ internal fun SelectableOnDesktop(
 // Off a link, Copy link still offers the message's first link.
 internal fun TextLayoutResult.linkAt(position: Offset): String? {
     val text = layoutInput.text
-    val offset = getOffsetForPosition(position)
     val links = text.getLinkAnnotations(0, text.length).filter { it.item is LinkAnnotation.Url }
-    val link = links.firstOrNull { offset in it.start until it.end } ?: links.firstOrNull()
+    // The caret offset lands after a character clicked on its trailing half.
+    val caret = getOffsetForPosition(position)
+    val char = listOf(caret, caret - 1).firstOrNull { it in text.indices && getBoundingBox(it).contains(position) }
+    val link = char?.let { c -> links.firstOrNull { c in it.start until it.end } } ?: links.firstOrNull()
     return (link?.item as? LinkAnnotation.Url)?.url
 }
 
