@@ -47,6 +47,8 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 
+private class BackupRunResult(val outcome: BackupRunOutcome, val pause: BackupPauseReason?)
+
 enum class BackupRunOutcome {
     /** Another run is going and this trigger doesn't outrank it. */
     AlreadyRunning,
@@ -223,10 +225,17 @@ class PhotoBackupRun(
         refreshStatus()
     }
 
-    suspend fun run(request: BackupRunRequest): BackupRunOutcome {
+    suspend fun run(request: BackupRunRequest): BackupRunOutcome = runReporting(request).outcome
+
+    /** The pause it stopped at, if one that ends without the user: [awaitDevicePauseEnded] waits it out. */
+    suspend fun runToAPauseThatEnds(request: BackupRunRequest): BackupPauseReason? =
+        runReporting(request).pause?.takeIf { it in PAUSES_THAT_END_BY_THEMSELVES }
+
+    // The pause is read before the lock is let go: after it, another run may have written its own.
+    private suspend fun runReporting(request: BackupRunRequest): BackupRunResult {
         if (!admit(request.trigger)) {
             Logger.d(tag = TAG) { "${request.trigger}: a run is already going" }
-            return BackupRunOutcome.AlreadyRunning
+            return BackupRunResult(BackupRunOutcome.AlreadyRunning, null)
         }
         val job = currentCoroutineContext()[Job]
         // Holding the run's lock now: a cancel here must not leave it held.
@@ -234,7 +243,7 @@ class PhotoBackupRun(
         if (givesWay) {
             mutex.unlock()
             Logger.d(tag = TAG) { "${request.trigger}: backup is stopping" }
-            return BackupRunOutcome.AlreadyRunning
+            return BackupRunResult(BackupRunOutcome.AlreadyRunning, null)
         }
         _status.update { it.copy(isRunning = true, userRunGoing = request.trigger == BackupTrigger.UserRequested) }
         val timings = BackupTimings()
@@ -264,7 +273,7 @@ class PhotoBackupRun(
                 BackupRunOutcome.Superseded
             }
             if (outcome != BackupRunOutcome.Superseded) noteForStuckAlert(request, outcome)
-            outcome
+            BackupRunResult(outcome, _status.value.pauseReason.takeIf { outcome == BackupRunOutcome.Paused })
         } finally {
             withContext(NonCancellable) {
                 admission.withLock {
@@ -342,6 +351,19 @@ class PhotoBackupRun(
         }
     }
 
+    /** Once [pause] has been gone for [CLEAR_CHECKS] checks in a row, so the edge of Wi-Fi doesn't start a run each flip. */
+    suspend fun awaitDevicePauseEnded(pause: BackupPauseReason) {
+        Logger.i(tag = TAG) { "waiting in the app for $pause to end" }
+        var clearChecks = 0
+        while (clearChecks < CLEAR_CHECKS) {
+            delay(DEVICE_RECHECK)
+            clearChecks = if (devicePause(settings(), probe.state()) == pause) 0 else clearChecks + 1
+        }
+        Logger.i(tag = TAG) { "$pause ended" }
+    }
+
+    private fun devicePause(settings: BackupSettings, state: DeviceState) = backupPauseReason(settings, state, interactive = true)
+
     /** Null: run it again. */
     private suspend fun runUntilDeviceChange(run: suspend () -> BackupRunOutcome): BackupRunOutcome? = coroutineScope {
         val running = async { run() }
@@ -371,7 +393,7 @@ class PhotoBackupRun(
             setPace(backupPace(current, state))
             if (!current.enabled) return BackupPauseReason.BackupOff
             if (current.includeLocations && probe.photoLocationsWithheld()) return BackupPauseReason.LocationsWithheld
-            val reason = backupPauseReason(current, state, interactive = true)
+            val reason = devicePause(current, state)
             if (reason in PAUSES_MID_RUN) return reason
             if (videosWereAllowed && !networkAllowsVideos(current, state)) return null
         }
@@ -864,9 +886,18 @@ class PhotoBackupRun(
         private val NO_PROGRESS_LIMIT: Duration = 2.minutes
         private val STATUS_REFRESH_GAP: Duration = 1.seconds
         private val DEVICE_RECHECK: Duration = 5.seconds
+        private const val CLEAR_CHECKS = 2
         private val PROGRESS_LOG_GAP: Duration = 30.seconds
         private val DEVICE_PAUSES = setOf(BackupPauseReason.PhoneStorageLow, BackupPauseReason.TooHot)
         private val PAUSES_MID_RUN = DEVICE_PAUSES + BackupPauseReason.WaitingForWifi
+
+        /** Every pause [devicePause] finds, as [backupPauseReason] gives them. */
+        private val PAUSES_THAT_END_BY_THEMSELVES = setOf(
+            BackupPauseReason.PhoneStorageLow,
+            BackupPauseReason.TooHot,
+            BackupPauseReason.NoNetwork,
+            BackupPauseReason.WaitingForWifi,
+        )
 
         val WORKER_BUDGET: Duration = 9.minutes
     }
