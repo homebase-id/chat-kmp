@@ -193,9 +193,7 @@ val apiModule = module {
     singleOf(::ContactsProvider)
     singleOf(::ContactRepository)
     single { AvatarResolver(get<ContactRepository>().contacts) }
-    // Owner profile-attribute editor: write client + read/orchestration (queries the ProfileDrive
-    // on demand; the drive is not in mandatorySyncDrives). Needs the ManageProfile permission +
-    // ProfileDrive Read grant from AppConfig.
+    // Owner profile-attribute editor; needs ManageProfile and Read on the ProfileDrive.
     factoryOf(::ProfileProvider)
     factoryOf(::ProfileRepository)
     factoryOf(::IdentityUpgradeProvider)
