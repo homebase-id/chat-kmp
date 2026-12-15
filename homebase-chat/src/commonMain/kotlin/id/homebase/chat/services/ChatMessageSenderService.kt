@@ -37,6 +37,7 @@ import id.homebase.api.sync.database.enqueued
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.chat.ChatMessageSizer
+import id.homebase.chat.moments.MomentDescriptor
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.content.MessageContentParser
 import id.homebase.chat.services.convo.ConversationParticipantLookup
@@ -136,6 +137,8 @@ class ChatMessageSenderService(
         payloadBundle: PayloadBundle?,
         userDate: UnixTimeUtc? = null,
         dataType: Int = 0,
+        pushNotification: Boolean = true,
+        existingFileIsSuccess: Boolean = false,
     ): SendMessageResult {
         val messageData = MessageAppData(
             replyPreview = replyTo,
@@ -156,8 +159,10 @@ class ChatMessageSenderService(
             notificationText = "You have a new reply",
             previousMessageUniqueId = previousMessageUniqueId,
             payloadBundle = built.payloadBundle,
+            pushNotification = pushNotification,
             dataType = dataType,
             userDate = userDate,
+            existingFileIsSuccess = existingFileIsSuccess,
         )
     }
 
@@ -272,6 +277,7 @@ class ChatMessageSenderService(
         userDate: UnixTimeUtc? = null,
         recipientOverride: List<OdinId>? = null,
         keyHeader: KeyHeader = KeyHeader.newRandom16(),
+        existingFileIsSuccess: Boolean = false,
     ): SendMessageResult {
         Logger.d(tag = TAG) { "sendMessageInternal: starting message=$messageUniqueId conversation=$conversationId" }
 
@@ -376,6 +382,7 @@ class ChatMessageSenderService(
                 // View-once bytes must not land in the payload cache or carry any thumbnail.
                 seedCache = !isViewOnce,
                 omitThumbnails = isViewOnce,
+                existingFileIsSuccess = existingFileIsSuccess,
             ),
             scope = scope,
         )
@@ -955,6 +962,54 @@ class ChatMessageSenderService(
             }
         } finally {
             if (!originalTried) media?.deleteStored(fileOperationsProvider)
+        }
+    }
+
+    /**
+     * Shares [source]'s photos and videos, as stored and under its key (UPLOADS.md section 3.3), as one moment in each
+     * of [targets] (message id to conversation), dated [userDate]. A message id the server already has counts as sent.
+     */
+    suspend fun carryOverMoment(
+        source: HomebaseFile,
+        description: String,
+        targets: List<Pair<Uuid, Uuid>>,
+        userDate: UnixTimeUtc,
+    ) {
+        if (targets.isEmpty()) return
+        val media = storedPayloadBundle(source, payloadDownloadService, payloadReader, fileOperationsProvider) {
+            !it.isInternalDescriptor()
+        } ?: error("No payload of ${source.fileMetadata.appData.uniqueId} could be read")
+        val content = MessageContent.Moment(MomentDescriptor.shared(description, emptyMap()))
+        var originalTried = false
+        try {
+            targets.forEachIndexed { index, (messageId, conversationId) ->
+                val last = index == targets.lastIndex
+                val own = if (last) media.also { originalTried = true } else media.withStoredCopies(fileOperationsProvider)
+                try {
+                    sendMessageInternal(
+                        messageUniqueId = messageId,
+                        conversationId = conversationId,
+                        content = MessageContentParser.serialize(content),
+                        notificationText = content.notificationLabel,
+                        pushNotification = false,
+                        previousMessageUniqueId = null,
+                        payloadBundle = own,
+                        dataType = MessageContentParser.dataTypeFor(content),
+                        userDate = userDate,
+                        keyHeader = source.keyHeader.withNewIv(),
+                        existingFileIsSuccess = true,
+                    )
+                } catch (e: Throwable) {
+                    runCatching {
+                        withContext(NonCancellable) {
+                            if (outboxSync.pendingUploadType(chatDrive, messageId) == null) own.deleteStored(fileOperationsProvider)
+                        }
+                    }.onFailure(e::addSuppressed)
+                    throw e
+                }
+            }
+        } finally {
+            if (!originalTried) media.deleteStored(fileOperationsProvider)
         }
     }
 

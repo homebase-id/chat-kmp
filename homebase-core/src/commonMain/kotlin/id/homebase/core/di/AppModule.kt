@@ -294,6 +294,7 @@ import id.homebase.core.moments.services.MomentCommentsService
 import id.homebase.core.moments.services.MomentGroupService
 import id.homebase.core.moments.services.MomentsDriveSource
 import id.homebase.core.moments.services.MomentsFeedService
+import id.homebase.core.moments.services.MomentsMigration
 import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.ui.screens.moments.CreateMomentGroupViewModel
 import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
@@ -483,6 +484,7 @@ val appModule = module {
     singleOf(::MomentActionService)
     singleOf(::MomentsDriveSource)
     singleOf(::MomentGroupService)
+    singleOf(::MomentsMigration)
 
     // Native Feed services. FollowProvider is registered in ApiModule.
     single { FollowGraph(followProvider = get(), eventBus = get(), scope = get()) }
@@ -889,6 +891,7 @@ val appModule = module {
                 get<MomentsRecipientLookupService>().start()
                 get<MomentsFeedService>().start()
                 get<MomentGroupService>().start()
+                get<MomentsMigration>().start()
                 // Notify peers when our emergency-location circle membership changes (grant/revoke).
                 get<EmergencyCircleNotifier>().start()
                 get<FilesyncShareUpkeep>().start()
