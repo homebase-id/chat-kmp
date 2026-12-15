@@ -99,6 +99,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -2161,7 +2162,8 @@ fun AppNavHost(
                                             openCommentsInitially = route.openComments,
                                             momentsSource = chatMoments.source,
                                             onNavigateBack = { back() },
-                                            onMomentDeleted = {
+                                            onMomentDeleted = deleted@{
+                                                if (navController.currentBackStackEntry != entry) return@deleted
                                                 if (route.backToChat && !chatMoments.source.hasNoticeWaiting) {
                                                     back()
                                                 } else {
@@ -2899,7 +2901,11 @@ private fun ChatMomentsHost(
     content: @Composable (ChatMomentsViewModel) -> Unit,
 ) {
     val id = Uuid.parse(conversationId)
-    val chatMoments: ChatMomentsViewModel = koinViewModel(viewModelStoreOwner = owner) { parametersOf(id) }
+    // A moment opened from a chat pops the list's entry with its own, and keeps drawing while it slides out.
+    var held by remember(owner) { mutableStateOf<ChatMomentsViewModel?>(null) }
+    val ownerGone = (owner as? LifecycleOwner)?.lifecycle?.currentState == Lifecycle.State.DESTROYED
+    val chatMoments: ChatMomentsViewModel = held?.takeIf { ownerGone }
+        ?: koinViewModel<ChatMomentsViewModel>(viewModelStoreOwner = owner) { parametersOf(id) }.also { held = it }
     LaunchedEffect(chatMoments) {
         chatMoments.source.shownInChat.collect { messageId ->
             if (navController.selectConversationOnChatList(id, messageId = messageId)) {
