@@ -97,6 +97,11 @@ import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.ui.theme.Dimens
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.resources.chat_moment_sharing
+import id.homebase.resources.chat_moment_share_failed
+import id.homebase.resources.chat_moment_marking
+import id.homebase.resources.chat_moment_mark_failed
+import id.homebase.resources.chat_moment_removing
+import id.homebase.resources.chat_moment_remove_failed
 import androidx.compose.material.icons.outlined.AutoAwesome
 import id.homebase.chat.calling.EventBubbleLayout
 import id.homebase.core.ui.theme.withEmojiFont
@@ -402,7 +407,14 @@ fun MessageBubbleRaw(
         }
         is MessageContent.Moment -> {
             // My moment keeps a bubble until it's on the server, for its failed icon and retry; then it's a status line.
-            if (sentByYou && !message.isOnServer && content.descriptor != null) {
+            val descriptor = content.descriptor
+            if (sentByYou && !message.isOnServer && descriptor != null) {
+                val failed = message.isFailedSend
+                val title = when {
+                    descriptor.isRetraction -> if (failed) MR.string.chat_moment_remove_failed else MR.string.chat_moment_removing
+                    descriptor.isShared -> if (failed) MR.string.chat_moment_share_failed else MR.string.chat_moment_sharing
+                    else -> if (failed) MR.string.chat_moment_mark_failed else MR.string.chat_moment_marking
+                }
                 val contentColor = HomebaseTheme.extendedColors.bubbleSentOnSurface
                 EventBubbleLayout(
                     modifier = modifier,
@@ -411,7 +423,7 @@ fun MessageBubbleRaw(
                     contentColor = contentColor,
                     icon = Icons.Outlined.AutoAwesome,
                     iconTint = contentColor.copy(alpha = 0.72f),
-                    title = stringResource(MR.string.chat_moment_sharing),
+                    title = stringResource(title),
                     titleStyle = MaterialTheme.typography.bodyMedium,
                     titleColor = contentColor,
                     subtitle = null,
