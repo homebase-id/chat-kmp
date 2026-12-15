@@ -393,7 +393,11 @@ class ProfileCardViewModel(
         switchDesign(theme.design, state.overrides.withTheme(theme))
     }
 
-    fun onShuffle() = editOverrides { it.shuffled(_uiState.value.design) }
+    // Colours only, on the current design: a theme or another layout is the Design tab's.
+    fun onShuffle() = editOverrides { overrides ->
+        val design = _uiState.value.design
+        cardStylesFor(design).filterNot { it.matches(overrides) }.randomOrNull()?.let { overrides.withStyle(it, design) } ?: overrides
+    }
 
     private fun switchDesign(design: String, overrides: CardOverrides?) {
         _uiState.update { it.copy(previewDesign = design, previewOverrides = overrides) }

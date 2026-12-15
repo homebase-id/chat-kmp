@@ -27,7 +27,9 @@ internal fun cardStylesFor(spec: CardDesignSpec): List<ResolvedCardStyle> {
     if (CardOption.COLOURS !in spec.options) return emptyList()
     val preset = CardDesign.presetColours(spec.design)
     val default = ResolvedCardStyle(DEFAULT_STYLE_ID, preset.ground!!, preset.ink!!, accent = null, preset = preset)
-    return listOf(default) + spec.schemes.map { scheme ->
+    // Every design's colour sets, the design's own first; another design's only where it reads on this one.
+    val others = CardDesign.all.filter { it != spec.design }.flatMap { CardDesignSpecs.of(it)?.schemes.orEmpty() }.filter { it.readsOn(spec.design) }
+    return listOf(default) + (spec.schemes + others).distinctBy { it.id }.map { scheme ->
         ResolvedCardStyle(scheme.id, scheme.ground, scheme.ink, scheme.accents.firstOrNull()?.takeIf { CardOption.ACCENT in spec.options })
     }
 }

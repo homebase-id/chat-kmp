@@ -39,6 +39,10 @@ internal fun posterPresetSurface(ground: String): String = mix(argbToHex(CardDes
 internal fun mutedFor(ink: String, ground: String): String =
     (14..20).map { mix(ink, ground, it / 20.0) }.firstOrNull { contrastRatio(it, ground) >= READABLE_CONTRAST } ?: ink
 
+internal fun CardColourScheme.readsOn(design: String): Boolean =
+    (design != CardDesign.POSTER || posterTakes(ground)) &&
+        contrastRatio(ink, ground) >= READABLE_CONTRAST && contrastRatio(surfaceInk, surface) >= READABLE_CONTRAST
+
 internal fun posterTakes(ground: String): Boolean =
     contrastRatio(mix(ground, POSTER_PAPER, POSTER_PAPER_BODY), POSTER_PAPER) >= READABLE_CONTRAST
 

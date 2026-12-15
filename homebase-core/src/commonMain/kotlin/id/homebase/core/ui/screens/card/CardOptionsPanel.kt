@@ -3,6 +3,7 @@
 package id.homebase.core.ui.screens.card
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -53,7 +54,14 @@ import androidx.compose.material3.Slider
 import androidx.compose.ui.semantics.stateDescription
 import kotlin.math.roundToInt
 import id.homebase.resources.profile_card_pattern_strength
+import id.homebase.resources.profile_card_group_banner_image
+import id.homebase.resources.profile_card_group_header
+import id.homebase.resources.profile_card_group_photo_shape
+import id.homebase.resources.profile_card_style_corners
 import id.homebase.resources.profile_card_style_custom
+import id.homebase.resources.profile_card_style_fill
+import id.homebase.resources.profile_card_style_layout
+import id.homebase.resources.profile_card_style_shadow
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.animation.AnimatedVisibility
@@ -294,11 +302,9 @@ private val PHOTO_ROWS_GAP = 16.dp
 private val STYLE_ROWS_GAP = 8.dp
 private val BUTTON_GLYPH_WIDTH = 26.dp
 private val BUTTON_GLYPH_HEIGHT = 14.dp
-private val BUTTON_GROUPS_GAP = 8.dp
-// Seven glyph chips only fit one 393dp row this tight.
-private val GLYPH_CHIP_PADDING = 8.dp
-private val LABEL_CHIP_PADDING = 12.dp
 private const val SOLID_FILL = "solid"
+private val GROUP_TARGET = 48.dp
+private val STYLE_CHIP_PADDING = 4.dp
 private val BUTTON_FILL_ORDER = listOf(SOLID_FILL, "outline", "glass")
 private val SIZE_GLYPH_GAP = 6.dp
 private val BLOCK_TILE_SPACING = 6.dp
@@ -362,19 +368,21 @@ internal fun CardOptionsPanel(
                 (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.96f))
                     .togetherWith(fadeOut(motion.fastEffectsSpec()))
             },
-            modifier = Modifier.fillMaxWidth(),
+            // Capped by the screen, so a tall tool scrolls rather than squeezing the card above or the toolbar below.
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
             contentAlignment = Alignment.BottomCenter,
         ) { shown ->
             // The picked tool names itself in the group below, so the control stands alone here.
             Box(modifier = Modifier.fillMaxWidth().animateContentSize(motion.defaultSpatialSpec()), contentAlignment = Alignment.Center) {
                 val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
-                if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, modifier = Modifier.fillMaxWidth().height(designHeight))
+                if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, overrides = overrides, onTheme = onTheme, modifier = Modifier.fillMaxWidth().height(designHeight))
                 else if (group.isEmpty()) CardStyleRow(
-                    styles, overrides, design, enabled, designsEnabled, onStyle, onTheme, onShuffle,
+                    styles, overrides, design, enabled, onStyle, onShuffle,
                     custom = custom,
                     onCustom = { picking = ColourTarget.GROUND },
                 )
                 else Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
                 ) {
                     for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, coverAvailable || ownPhoto != null) }) {
@@ -418,52 +426,66 @@ private fun OptionControl(
             onBlockOrder(overrides.withShownBlockOrder(orderable, it).blockOrder())
         }
         // Shapes read as glyphs, so the group stays one row of icons; the name is spoken, not printed.
-        CardOption.PORTRAIT_SHAPE -> SegmentedChoices(
-            values = CardDesignSpecs.presetFirst(design, option, CardDesignSpecs.PORTRAIT_SHAPES),
-            selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
-            enabled = enabled,
-            chipHeight = chipHeight,
-            minSegmentWidth = SHAPE_SEGMENT_MIN_WIDTH,
-            description = { stringResource(shapeLabel(it.orEmpty())) },
-            onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
-        ) { shape ->
-            ShapeGlyph(shape.orEmpty())
+        CardOption.PORTRAIT_SHAPE -> LabelledGroup(MR.string.profile_card_group_photo_shape) {
+            SegmentedChoices(
+                values = CardDesignSpecs.presetFirst(design, option, CardDesignSpecs.PORTRAIT_SHAPES),
+                selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
+                enabled = enabled,
+                chipHeight = GROUP_TARGET,
+                reveal = false,
+                minSegmentWidth = SHAPE_SEGMENT_MIN_WIDTH,
+                description = { stringResource(shapeLabel(it.orEmpty())) },
+                onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
+            ) { shape ->
+                ShapeGlyph(shape.orEmpty())
+            }
         }
         CardOption.PORTRAIT_SIZE -> {
             val portraitShape = CardDesignSpecs.selectedValue(design, CardOption.PORTRAIT_SHAPE, overrides.valueOf(CardOption.PORTRAIT_SHAPE)).orEmpty()
             // Large text needs the room; the words alone still name each size.
             val sizeGlyphs = LocalDensity.current.fontScale <= LARGE_TEXT_SCALE
-            SegmentedChoices(
-                values = CardDesignSpecs.PORTRAIT_SIZES,
-                selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
-                enabled = enabled,
-                chipHeight = chipHeight,
-                onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
-            ) { size ->
-                if (sizeGlyphs) {
-                    SizeGlyph(portraitShape, size.orEmpty())
-                    Spacer(Modifier.width(SIZE_GLYPH_GAP))
+            LabelledGroup(MR.string.profile_card_option_portrait_size) {
+                SegmentedChoices(
+                    values = CardDesignSpecs.PORTRAIT_SIZES,
+                    selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
+                    enabled = enabled,
+                    chipHeight = GROUP_TARGET,
+                    reveal = false,
+                    onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
+                ) { size ->
+                    if (sizeGlyphs) {
+                        SizeGlyph(portraitShape, size.orEmpty())
+                        Spacer(Modifier.width(SIZE_GLYPH_GAP))
+                    }
+                    SegmentLabel(stringResource(sizeLabel(size.orEmpty())))
                 }
-                SegmentLabel(stringResource(sizeLabel(size.orEmpty())))
             }
         }
         CardOption.HEADER_LAYOUT -> {
             val glyphs = LocalDensity.current.fontScale <= LARGE_TEXT_SCALE
-            SegmentedChoices(
-                values = CardHeaders.LAYOUTS,
-                selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
-                enabled = enabled,
-                chipHeight = chipHeight,
-                onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
-            ) { layout ->
-                if (glyphs) {
-                    HeaderLayoutGlyph(layout.orEmpty())
-                    Spacer(Modifier.width(SIZE_GLYPH_GAP))
+            LabelledGroup(MR.string.profile_card_group_header) {
+                SegmentedChoices(
+                    values = CardHeaders.LAYOUTS,
+                    selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
+                    enabled = enabled,
+                    chipHeight = GROUP_TARGET,
+                    reveal = false,
+                    onSelect = {
+                        val unpicked = overrides.header?.source == null
+                        onOption(option, it.takeIf { v -> v != preset })
+                        // A first banner uses the home page cover where the card may show it (Public only).
+                        if (it == CardHeaders.BANNER && unpicked && coverAvailable) onOption(CardOption.HEADER_SOURCE, CardHeaders.COVER)
+                    },
+                ) { layout ->
+                    if (glyphs) {
+                        HeaderLayoutGlyph(layout.orEmpty())
+                        Spacer(Modifier.width(SIZE_GLYPH_GAP))
+                    }
+                    SegmentLabel(stringResource(headerLayoutLabel(layout.orEmpty())))
                 }
-                SegmentLabel(stringResource(headerLayoutLabel(layout.orEmpty())))
             }
         }
-        CardOption.HEADER_SOURCE -> {
+        CardOption.HEADER_SOURCE -> LabelledGroup(MR.string.profile_card_group_banner_image) {
             val current = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option))
             var ownMenu by remember { mutableStateOf(false) }
             Box {
@@ -477,7 +499,8 @@ private fun OptionControl(
                     },
                     selected = current,
                     enabled = enabled && ownPhoto?.uploading != true,
-                    chipHeight = chipHeight,
+                    chipHeight = GROUP_TARGET,
+                    reveal = false,
                     onSelect = {
                         when {
                             it != CardHeaders.OWN -> onOption(option, it.takeIf { v -> v != preset })
@@ -496,52 +519,55 @@ private fun OptionControl(
                 ownPhoto?.let { OwnPhotoMenu(it, expanded = ownMenu, onDismiss = { ownMenu = false }, use = OwnPhotoUse.BANNER) }
             }
         }
-        // Block styles and the button looks share one row; corners and shadow sit under it.
-        CardOption.BLOCK_STYLE -> GlyphRow {
-            GlyphGroup(
+        CardOption.BLOCK_STYLE -> LabelledGroup(MR.string.profile_card_style_layout) {
+            SegmentedChoices(
                 values = CardDesignSpecs.presetFirst(design, option, CardDesignSpecs.PRESENTATIONS),
                 selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
                 enabled = enabled,
-                chipHeight = chipHeight,
-                horizontalPadding = LABEL_CHIP_PADDING,
+                chipHeight = GROUP_TARGET,
+                reveal = false,
+                horizontalPadding = STYLE_CHIP_PADDING,
                 onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
-            ) { SegmentLabel(stringResource(presentationLabel(it))) }
-            if (CardOption.BUTTON_FILL in CardDesignSpecs.of(design)?.options.orEmpty() && showsButtons(design, overrides)) {
-                // Solid is what a button draws with no fill set (the web's SOLID is the surface), so it stands for both.
-                val fill = overrides.valueOf(CardOption.BUTTON_FILL) ?: SOLID_FILL
-                GlyphGroup(
-                    values = BUTTON_FILL_ORDER,
-                    selected = fill,
-                    enabled = enabled,
-                    chipHeight = chipHeight,
-                    description = { stringResource(buttonFillLabel(it)) },
-                    // A tap on the fill in use keeps a theme's explicit "solid", so the theme stays marked.
-                    onSelect = { if (it != fill) onOption(CardOption.BUTTON_FILL, it.takeUnless { v -> v == SOLID_FILL }) },
-                ) { ButtonGlyph(it) }
-            }
+            ) { SegmentLabel(stringResource(presentationLabel(it.orEmpty()))) }
         }
-        CardOption.BUTTON_FILL, CardOption.BUTTON_SHADOW -> Unit
-        CardOption.BUTTON_CORNERS -> if (showsButtons(design, overrides)) {
-            val shadow = overrides.valueOf(CardOption.BUTTON_SHADOW)
+        CardOption.BUTTON_FILL -> if (showsButtons(design, overrides)) LabelledGroup(MR.string.profile_card_style_fill) {
+            // Solid is what a button draws with no fill set (the web's SOLID is the surface), so it stands for both.
+            val fill = overrides.valueOf(option) ?: SOLID_FILL
+            SegmentedChoices(
+                values = BUTTON_FILL_ORDER,
+                selected = fill,
+                enabled = enabled,
+                chipHeight = GROUP_TARGET,
+                reveal = false,
+                horizontalPadding = STYLE_CHIP_PADDING,
+                // A tap on the fill in use keeps a theme's explicit "solid", so the theme stays marked.
+                onSelect = { if (it != fill) onOption(option, it.takeUnless { v -> v == SOLID_FILL }) },
+            ) { SegmentLabel(stringResource(buttonFillLabel(it.orEmpty()))) }
+        }
+        CardOption.BUTTON_CORNERS -> if (showsButtons(design, overrides)) LabelledGroup(MR.string.profile_card_style_corners) {
+            val corners = overrides.valueOf(option)
+            SegmentedChoices(
+                values = CardDesignSpecs.BUTTON_CORNERS,
+                selected = corners,
+                enabled = enabled,
+                chipHeight = GROUP_TARGET,
+                reveal = false,
+                description = { stringResource(buttonCornersLabel(it.orEmpty())) },
+                onSelect = { onOption(option, it.takeUnless { v -> v == corners }) },
+            ) { CornerGlyph(it.orEmpty()) }
+        }
+        CardOption.BUTTON_SHADOW -> if (showsButtons(design, overrides)) LabelledGroup(MR.string.profile_card_style_shadow) {
+            val shadow = overrides.valueOf(option)
             val colors = MaterialTheme.colorScheme
-            GlyphRow {
-                GlyphGroup(
-                    values = CardDesignSpecs.BUTTON_CORNERS,
-                    selected = overrides.valueOf(option),
-                    enabled = enabled,
-                    chipHeight = chipHeight,
-                    description = { stringResource(buttonCornersLabel(it)) },
-                    onSelect = { onOption(option, it.takeUnless { v -> v == overrides.valueOf(option) }) },
-                ) { CornerGlyph(it) }
-                if (CardOption.BUTTON_SHADOW in CardDesignSpecs.of(design)?.options.orEmpty()) GlyphGroup(
-                    values = CardDesignSpecs.BUTTON_SHADOWS,
-                    selected = shadow,
-                    enabled = enabled,
-                    chipHeight = chipHeight,
-                    description = { stringResource(buttonShadowLabel(it)) },
-                    onSelect = { onOption(CardOption.BUTTON_SHADOW, it.takeUnless { v -> v == shadow }) },
-                ) { ShadowGlyph(it, face = if (it == shadow && enabled) colors.primary else colors.surfaceContainerHighest) }
-            }
+            SegmentedChoices(
+                values = CardDesignSpecs.BUTTON_SHADOWS,
+                selected = shadow,
+                enabled = enabled,
+                chipHeight = GROUP_TARGET,
+                reveal = false,
+                description = { stringResource(buttonShadowLabel(it.orEmpty())) },
+                onSelect = { onOption(option, it.takeUnless { v -> v == shadow }) },
+            ) { ShadowGlyph(it.orEmpty(), face = if (it == shadow && enabled) colors.primary else colors.surfaceContainerHighest) }
         }
         CardOption.SOCIALS_STYLE -> SegmentedChoices(
             values = CardDesignSpecs.presetFirst(design, option, CardDesignSpecs.SOCIALS_STYLES),
@@ -701,6 +727,8 @@ private fun SegmentedChoices(
     connected: Boolean = true,
     minSegmentWidth: Dp = 0.dp,
     description: (@Composable (String?) -> String)? = null,
+    horizontalPadding: Dp = 12.dp,
+    reveal: Boolean = true,
     content: @Composable RowScope.(String?) -> Unit,
 ) {
     val spacing = if (connected) ButtonGroupDefaults.ConnectedSpaceBetween else 8.dp
@@ -723,6 +751,8 @@ private fun SegmentedChoices(
                     chipHeight = chipHeight,
                     description = description?.invoke(value),
                     onClick = { onSelect(value) },
+                    horizontalPadding = horizontalPadding,
+                    reveal = reveal,
                 ) { content(value) }
             }
         }
@@ -739,6 +769,7 @@ private fun ChoiceToggle(
     description: String?,
     onClick: () -> Unit,
     horizontalPadding: Dp = 12.dp,
+    reveal: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
     ToggleButton(
@@ -752,7 +783,7 @@ private fun ChoiceToggle(
         ),
         contentPadding = PaddingValues(horizontal = horizontalPadding),
         modifier = Modifier
-            .revealWhenSelected(checked)
+            .then(if (reveal) Modifier.revealWhenSelected(checked) else Modifier)
             .widthIn(min = minWidth)
             .height(chipHeight)
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
@@ -760,64 +791,22 @@ private fun ChoiceToggle(
     )
 }
 
+// Its group fits the width, so its choices pass reveal = false: a reveal would scroll the stacked groups instead.
 @Composable
-private fun GlyphGroup(
-    values: List<String>,
-    selected: String?,
-    enabled: Boolean,
-    chipHeight: Dp,
-    onSelect: (String) -> Unit,
-    description: (@Composable (String) -> String)? = null,
-    horizontalPadding: Dp = GLYPH_CHIP_PADDING,
-    glyph: @Composable (String) -> Unit,
-) {
-    Row(
-        modifier = Modifier.selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-    ) {
-        values.forEachIndexed { index, value ->
-            ChoiceToggle(
-                checked = value == selected,
-                enabled = enabled,
-                shapes = connectedButtonShapes(index, values.size),
-                minWidth = 0.dp,
-                chipHeight = chipHeight,
-                description = description?.invoke(value),
-                onClick = { onSelect(value) },
-                horizontalPadding = horizontalPadding,
-            ) { glyph(value) }
-        }
+private fun LabelledGroup(label: StringResource, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = stringResource(label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = OPTION_SIDE_INSET, end = OPTION_SIDE_INSET),
+        )
+        content()
     }
 }
-
-@Composable
-private fun GlyphRow(content: @Composable RowScope.() -> Unit) = ScrollableChoiceRow(
-    modifier = Modifier.fillMaxWidth(),
-    contentPadding = OPTION_SIDE_INSET,
-    horizontalArrangement = Arrangement.spacedBy(BUTTON_GROUPS_GAP, Alignment.CenterHorizontally),
-    verticalAlignment = Alignment.CenterVertically,
-    content = content,
-)
 
 private fun showsButtons(design: String, overrides: CardOverrides): Boolean =
     CardDesignSpecs.selectedValue(design, CardOption.BLOCK_STYLE, overrides.valueOf(CardOption.BLOCK_STYLE)) in CardDesignSpecs.BUTTON_PRESENTATIONS
-
-@Composable
-private fun ButtonGlyph(fill: String) {
-    val color = LocalContentColor.current
-    Canvas(modifier = Modifier.size(BUTTON_GLYPH_WIDTH, BUTTON_GLYPH_HEIGHT)) {
-        val radius = CornerRadius(size.height / 2)
-        val stroke = Stroke(1.5.dp.toPx())
-        when (fill) {
-            "glass" -> {
-                drawRoundRect(color.copy(alpha = 0.3f), cornerRadius = radius)
-                drawRoundRect(color.copy(alpha = 0.6f), cornerRadius = radius, style = Stroke(1.dp.toPx()))
-            }
-            "outline" -> drawRoundRect(color, cornerRadius = radius, style = stroke, topLeft = Offset(stroke.width / 2, stroke.width / 2), size = Size(size.width - stroke.width, size.height - stroke.width))
-            else -> drawRoundRect(color, cornerRadius = radius)
-        }
-    }
-}
 
 @Composable
 private fun CornerGlyph(corners: String) {
