@@ -957,8 +957,7 @@ private fun BackgroundRow(
                 }
             }
         }
-        val pickedShown = category == backgroundCategoryOf(selected)
-        if (pickedShown && CardBackgrounds.isPattern(selected) && selected != preset) {
+        if (CardBackgrounds.isPattern(selected) && selected != preset) {
             PatternStrength(saved.strength, enabled) { onBackdrop(selected!!, CardBackdrop(strength = it)) }
         }
         val tune: (@Composable RowScope.() -> Unit)? = when {
@@ -973,7 +972,7 @@ private fun BackgroundRow(
             }
             else -> null
         }
-        tune?.takeIf { pickedShown }?.let { ScrollableChoiceRow(Modifier.fillMaxWidth(), SWATCH_ROW_INSET, Arrangement.Center, content = it) }
+        tune?.let { ScrollableChoiceRow(Modifier.fillMaxWidth(), SWATCH_ROW_INSET, Arrangement.Center, content = it) }
     }
 }
 
