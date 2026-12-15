@@ -13,6 +13,17 @@ class CardColoursTest {
     private val own = CardPalette(ground = "#1B2E26", ink = "#F5E9D0", surface = "#F5E9D0", surfaceInk = "#1B2E26")
 
     @Test
+    fun hexSurvivesTheTripThroughHsv() {
+        val steps = (0..255 step 17)
+        for (r in steps) for (g in steps) for (b in steps) {
+            val hex = argbToHex((r shl 16) or (g shl 8) or b)
+            assertEquals(hex, Hsv.of(hex).toHex())
+        }
+        assertEquals(Hsv(120f, 1f, 1f), Hsv.of("#00FF00"))
+        assertEquals(Hsv(0f, 0f, 0f), Hsv.of("#000000"))
+    }
+
+    @Test
     fun contrastIsTheWcagRatio() {
         assertEquals(21.0, contrastRatio("#000000", "#FFFFFF"), 0.01)
         assertEquals(1.0, contrastRatio("#1A66D6", "#1a66d6"), 0.001)

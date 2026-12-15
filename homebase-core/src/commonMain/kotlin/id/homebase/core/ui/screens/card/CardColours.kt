@@ -25,7 +25,7 @@ private fun luminance(hex: String): Double {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-private fun channels(hex: String): List<Int> = hexToArgb(hex).let { argb -> listOf(16, 8, 0).map { argb shr it and 0xFF } }
+internal fun channels(hex: String): List<Int> = hexToArgb(hex).let { argb -> listOf(16, 8, 0).map { argb shr it and 0xFF } }
 
 // CSS color-mix(in srgb), not Compose's lerp, which blends in Oklab.
 private fun mix(a: String, b: String, weight: Double): String {
@@ -64,13 +64,7 @@ private fun toHsl(hex: String): Triple<Double, Double, Double> {
     val l = (max + min) / 2
     val d = max - min
     if (d == 0.0) return Triple(0.0, 0.0, l)
-    val s = d / (1 - abs(2 * l - 1))
-    val h = when (max) {
-        r -> ((g - b) / d).mod(6.0)
-        g -> (b - r) / d + 2
-        else -> (r - g) / d + 4
-    } * 60
-    return Triple(h, s, l)
+    return Triple(Hsv.of(hex).hue.toDouble(), d / (1 - abs(2 * l - 1)), l)
 }
 
 internal fun CardPalette.agreesWith(other: CardPalette, withMuted: Boolean = true): Boolean =
