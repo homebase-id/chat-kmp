@@ -396,15 +396,17 @@ internal fun ReceivedMessagePopup(
                             imageVector = Icons.Filled.Image,
                         )
                     }
-                    ListItemActionNormalIcon(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = onTogglePin,
-                        text = stringResource(
-                            if (message.isPinned) MR.string.chat_unpin_message
-                            else MR.string.chat_pin_message
-                        ),
-                        imageVector = Icons.Filled.PushPin,
-                    )
+                    if (policy.allowPin) {
+                        ListItemActionNormalIcon(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = onTogglePin,
+                            text = stringResource(
+                                if (message.isPinned) MR.string.chat_unpin_message
+                                else MR.string.chat_pin_message
+                            ),
+                            imageVector = Icons.Filled.PushPin,
+                        )
+                    }
                     ListItemActionNormalIcon(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onDelete,
@@ -580,15 +582,17 @@ internal fun SentMessagePopup(
                             imageVector = Icons.Filled.Edit,
                         )
                     }
-                    ListItemActionNormalIcon(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = onTogglePin,
-                        text = stringResource(
-                            if (message.isPinned) MR.string.chat_unpin_message
-                            else MR.string.chat_pin_message
-                        ),
-                        imageVector = Icons.Filled.PushPin,
-                    )
+                    if (policy.allowPin) {
+                        ListItemActionNormalIcon(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = onTogglePin,
+                            text = stringResource(
+                                if (message.isPinned) MR.string.chat_unpin_message
+                                else MR.string.chat_pin_message
+                            ),
+                            imageVector = Icons.Filled.PushPin,
+                        )
+                    }
                     ListItemActionNormalIcon(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onDelete,

@@ -271,8 +271,10 @@ sealed interface MessageContent {
         override val notificationLabel: String get() = MomentDescriptor.LABEL
 
         // Taken back, it is drawn as a plain photo message; editing as text would overwrite the descriptor.
+        // Otherwise its bubble shows only while it sends or after it failed: no text to copy, and a line shows no pin.
         override val actions: ActionPolicy
-            get() = if (descriptor?.isRetractedShare == true) ActionPolicy.Standard.copy(allowEdit = false) else ActionPolicy.StructuredOneShot
+            get() = if (descriptor?.isRetractedShare == true) ActionPolicy.Standard.copy(allowEdit = false)
+            else ActionPolicy.StructuredOneShot.copy(allowCopy = false, allowPin = false)
 
         // Shared, not sent: no push.
         override val pushesToRecipient: Boolean get() = false
@@ -335,6 +337,7 @@ data class ActionPolicy(
     /** "Show all reactions" / per-emoji reactor breakdown sheet. */
     val allowReactionDetails: Boolean,
     val allowCopy: Boolean = true,
+    val allowPin: Boolean = true,
 ) {
     companion object {
         val Standard = ActionPolicy(
