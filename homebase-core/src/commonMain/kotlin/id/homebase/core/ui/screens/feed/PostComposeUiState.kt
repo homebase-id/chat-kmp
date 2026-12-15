@@ -3,16 +3,11 @@ package id.homebase.core.ui.screens.feed
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.core.feed.services.EmbeddedPost
-import id.homebase.core.feed.services.FeedProtocol
-import kotlin.uuid.Uuid
 
-data class ChannelOption(val id: Uuid, val name: String)
 
 data class PostComposeUiState(
     val caption: String = "",
     val attachments: List<AttachmentPendingFile> = emptyList(),
-    val channels: List<ChannelOption> = emptyList(),
-    val selectedChannelId: Uuid = FeedProtocol.PublicChannelDriveAlias,
     val selfOdinId: OdinId? = null,
     val selfName: String? = null,
     val embeddedAuthorName: String? = null,
