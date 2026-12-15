@@ -169,9 +169,9 @@ interface ProfileCardSource {
     suspend fun posts(odinId: OdinId): List<CardPostEntry>
     suspend fun imageSrc(image: HomebaseImageData, maxEdge: Int): String?
     suspend fun writeShareImage(png: ByteArray): String
-    suspend fun storedTiles(): Map<String, StoredTile>
-    suspend fun storeTile(key: String, payloadHash: String, image: ImageBitmap)
-    suspend fun retainTiles(keys: Set<String>)
+    suspend fun storedTiles(owner: String): Map<String, StoredTile>
+    suspend fun storeTile(owner: String, key: String, payloadHash: String, image: ImageBitmap)
+    suspend fun retainTiles(owner: String, keys: Set<String>)
     suspend fun savedDesign(): String?
     suspend fun saveDesign(design: String)
     /** Writes the public card attribute; a no-op on a server that doesn't know the type. */
@@ -231,12 +231,12 @@ class DefaultProfileCardSource(
     override suspend fun writeShareImage(png: ByteArray): String =
         fileOperations.writeBytesToShareOutboundFile(png, ".png")
 
-    override suspend fun storedTiles() = tileStore.read(odinId().domainName)
+    override suspend fun storedTiles(owner: String) = tileStore.read(owner)
 
-    override suspend fun storeTile(key: String, payloadHash: String, image: ImageBitmap) =
-        tileStore.write(odinId().domainName, key, payloadHash, image)
+    override suspend fun storeTile(owner: String, key: String, payloadHash: String, image: ImageBitmap) =
+        tileStore.write(owner, key, payloadHash, image)
 
-    override suspend fun retainTiles(keys: Set<String>) = tileStore.retain(odinId().domainName, keys)
+    override suspend fun retainTiles(owner: String, keys: Set<String>) = tileStore.retain(owner, keys)
 
     override suspend fun savedDesign(): String? = cardPreferences.design.value
 
@@ -363,7 +363,7 @@ class ProfileCardViewModel(
     init {
         load()
         storedTilesJob = viewModelScope.launch {
-            val stored = attempt("reading the stored tiles") { source.storedTiles() }.orEmpty()
+            val stored = attempt("reading the stored tiles") { source.storedTiles(source.odinId().domainName) }.orEmpty()
             stored.forEach { (key, tile) -> tileHashes.getOrPut(key) { tile.payloadHash } }
             _introTiles.update { live -> stored.mapValues { it.value.image } + live }
         }
@@ -454,6 +454,7 @@ class ProfileCardViewModel(
         // A tile captured before the posts land would be stored without them.
         storedTilesJob?.join()
         withTimeoutOrNull(INTRO_READY_TIMEOUT) { postsJob?.join() }
+        val owner = content?.odinId?.domainName ?: return
         val stale = _uiState.value.cards.mapNotNull { card ->
             val key = audienceKey(card.audience)
             val design = if (card.audience == CardAudience.Public) _uiState.value.savedDesign else card.design
@@ -475,6 +476,7 @@ class ProfileCardViewModel(
                 }
                 if (ready == null) {
                     Logger.w(tag = TAG) { "card intro: no ready reply for ${card.audience.logName()}" }
+                    _introTiles.update { it - key }
                     continue
                 }
                 withTimeoutOrNull(PAINT_TIMEOUT) {
@@ -484,12 +486,14 @@ class ProfileCardViewModel(
                 val image = attempt("capturing the ${card.audience.logName()} intro tile") { host.snapshot() ?: exportedStill(host) }
                 if (image == null) {
                     Logger.i(tag = TAG) { "card intro: no snapshot for ${card.audience.logName()}, tile stays a placeholder" }
+                    // An outdated still would show what the card no longer does.
+                    _introTiles.update { tiles -> tiles - stale.dropWhile { it.key != key }.map { it.key }.toSet() }
                     return
                 }
                 if (_uiState.value.isExporting) return
                 tileHashes[key] = hash
                 _introTiles.update { it + (key to image) }
-                viewModelScope.launch { attempt("storing the ${card.audience.logName()} tile") { source.storeTile(key, hash, image) } }
+                viewModelScope.launch { attempt("storing the ${card.audience.logName()} tile") { source.storeTile(owner, key, hash, image) } }
             }
         } finally {
             host.sizeForTiles(false)
@@ -1066,7 +1070,7 @@ class ProfileCardViewModel(
             .let { card -> if (pendingOverrides != null) card.copy(overrides = pendingOverrides) else card }
         val cards = (listOf(publicCard) + circleCards(stored, publicCard)).sortedCards()
         // A failed circles read leaves only the public card, which must not prune the circle tiles.
-        if (circlesLoaded) viewModelScope.launch { attempt("pruning the stored tiles") { source.retainTiles(cards.mapTo(mutableSetOf()) { audienceKey(it.audience) }) } }
+        if (circlesLoaded) viewModelScope.launch { attempt("pruning the stored tiles") { source.retainTiles(odinId.domainName, cards.mapTo(mutableSetOf()) { audienceKey(it.audience) }) } }
         _uiState.update {
             val selected = cards.firstOrNull { card -> card.audience.isSameAs(it.selectedAudience) }?.audience
             it.copy(

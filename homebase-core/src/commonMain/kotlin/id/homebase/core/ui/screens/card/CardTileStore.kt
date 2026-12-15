@@ -38,7 +38,7 @@ class CardTileStore(
         .build()
     private val mutex = Mutex()
 
-    // Keyed by owner, so a tile written after a logout never shows for the next identity.
+    // Keyed by owner, so one identity's tiles never show for another.
     suspend fun read(owner: String): Map<String, StoredTile> = guarded(emptyMap()) {
         readIndex().mapNotNull { (entry, hash) ->
             val key = entry.removePrefix("$owner/").takeIf { it != entry } ?: return@mapNotNull null

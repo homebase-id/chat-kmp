@@ -186,11 +186,11 @@ class ProfileCardViewModelTest {
         }
 
         val tiles = mutableMapOf<String, StoredTile>()
-        override suspend fun storedTiles(): Map<String, StoredTile> = tiles.toMap()
-        override suspend fun storeTile(key: String, payloadHash: String, image: ImageBitmap) {
+        override suspend fun storedTiles(owner: String): Map<String, StoredTile> = tiles.toMap()
+        override suspend fun storeTile(owner: String, key: String, payloadHash: String, image: ImageBitmap) {
             tiles[key] = StoredTile(payloadHash, image)
         }
-        override suspend fun retainTiles(keys: Set<String>) {
+        override suspend fun retainTiles(owner: String, keys: Set<String>) {
             tiles.keys.retainAll(keys)
         }
 
