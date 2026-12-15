@@ -39,7 +39,7 @@ class LiveRelayContractTest {
     /**
      * The HOP-3 `data` payload the server delivers (see the odin-core `LiveRelayShareGpsExampleTest`):
      * `{ senderOdinId, channelKey, blob, receivedAt }`. This is the exact shape
-     * `OdinWebSocketClient.dispatchNotification` deserializes before emitting `LiveRelayReceived`.
+     * `IdentityEvents` deserializes before emitting `LiveRelayReceived`.
      */
     @Test
     fun liveRelayReceivedNotification_parsesServerPayload() {

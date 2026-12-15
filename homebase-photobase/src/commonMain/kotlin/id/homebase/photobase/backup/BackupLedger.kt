@@ -182,11 +182,9 @@ class BackupLedger(
     /** Persisted: the process can die between a background run and the next app open. */
     suspend fun markWokenInBackground() = store.saveCheckpoints(mapOf(WOKEN_IN_BACKGROUND_KEY to "1"))
 
-    suspend fun takeWokenInBackground(): Boolean {
-        val woken = store.checkpoints()[WOKEN_IN_BACKGROUND_KEY] == "1"
-        if (woken) store.saveCheckpoints(mapOf(WOKEN_IN_BACKGROUND_KEY to "0"))
-        return woken
-    }
+    suspend fun wokenInBackground(): Boolean = store.checkpoints()[WOKEN_IN_BACKGROUND_KEY] == "1"
+
+    suspend fun clearWokenInBackground() = store.saveCheckpoints(mapOf(WOKEN_IN_BACKGROUND_KEY to "0"))
 
     suspend fun markRan() = store.saveCheckpoints(mapOf(LAST_RAN_KEY to nowMs().toString()))
 

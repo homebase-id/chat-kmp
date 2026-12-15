@@ -52,6 +52,7 @@ import id.homebase.resources.close
 import id.homebase.resources.feed_comment_action_failed
 import id.homebase.resources.feed_comments_dialog_title
 import id.homebase.resources.feed_comments_title
+import id.homebase.resources.feed_needs_set_up_to_comment
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -72,6 +73,7 @@ internal fun CommentsDialog(
     onOpenedAtThread: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
     val composerFocus = remember { ComposerFocusRequest() }
 
     val split = isExpandedLayout() && uiState.post?.splitsFromThread() == true
@@ -89,6 +91,7 @@ internal fun CommentsDialog(
                 openAtThread = openAtThread,
                 onOpenedAtThread = onOpenedAtThread,
                 uiState = uiState,
+                needsSetUp = needsSetUp,
                 channels = channels,
                 listState = listState,
                 threadState = threadState,
@@ -130,6 +133,7 @@ internal fun CommentEvents(
 ) {
     val scope = rememberCoroutineScope()
     val actionFailedMessage = stringResource(MR.string.feed_comment_action_failed)
+    val needsSetUpMessage = stringResource(MR.string.feed_needs_set_up_to_comment)
     // Shown from a separate scope so a lingering snackbar can't stall the collector and swallow the next event.
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -138,6 +142,7 @@ internal fun CommentEvents(
                 is PostDetailEvent.ShowSnackbar -> scope.launch {
                     snackbarHostState.showSnackbar(event.message ?: actionFailedMessage)
                 }
+                PostDetailEvent.NeedsSetUp -> scope.launch { snackbarHostState.showSnackbar(needsSetUpMessage) }
                 else -> Unit
             }
         }

@@ -5,7 +5,7 @@ import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.connections.EnrollmentOutcomeKind
 import id.homebase.api.client.contacts.ContactRepository
-import id.homebase.chat.services.ChatProtocol
+import id.homebase.core.config.AppConfig
 import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.ui.screens.contactbook.model.toContactBookEntry
 import id.homebase.core.ui.screens.contactbook.resolveCircleDrives
@@ -77,7 +77,7 @@ class EnrollmentCandidatesViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, failed = false) }
             val candidates = try {
-                connectionService.getEnrollmentCandidates(ChatProtocol.ChatAppId.toString())
+                connectionService.getEnrollmentCandidates(AppConfig.APP.id.toString())
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
             } catch (e: Exception) {

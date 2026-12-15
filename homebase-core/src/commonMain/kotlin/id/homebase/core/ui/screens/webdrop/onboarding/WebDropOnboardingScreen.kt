@@ -14,7 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -22,11 +21,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.chat.widget.ExtendPermissionDialog
+import id.homebase.core.ui.screens.privatedrive.AppSetUpButton
+import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.ui.screens.webdrop.WebDropUiAction
 import id.homebase.core.ui.screens.webdrop.WebDropViewModel
 import id.homebase.resources.MR
@@ -44,6 +47,9 @@ fun WebDropOnboardingScreen(
     viewModel: WebDropViewModel,
 ) {
     ExtendPermissionDialog(viewModel = viewModel.extendPermissionViewModel)
+    // WebDrop's Set up starts from here when it has no sign-in.
+    val signIn = rememberSignInAgainLauncher(viewModel.setUp)
+    val signInFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -89,12 +95,7 @@ fun WebDropOnboardingScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(40.dp))
-            FilledTonalButton(
-                onClick = { viewModel.onAction(WebDropUiAction.SetupClicked) },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(MR.string.webdrop_onboarding_setup))
-            }
+            AppSetUpButton(MR.string.webdrop_onboarding_setup, signInFailed, signIn, onSetUp = { viewModel.onAction(WebDropUiAction.SetupClicked) })
             Spacer(modifier = Modifier.height(8.dp))
             TextButton(
                 onClick = { viewModel.onAction(WebDropUiAction.DismissOnboardingClicked) },

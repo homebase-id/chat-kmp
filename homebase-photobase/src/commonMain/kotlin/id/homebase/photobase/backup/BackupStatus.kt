@@ -41,6 +41,8 @@ data class BackupStatus(
     /** The run going was started by the user, so asking again would only restart it. */
     val userRunGoing: Boolean = false,
     val pauseReason: BackupPauseReason? = null,
+    /** False until the counts are first read from the ledger: until then they are no counts at all. */
+    val countsRead: Boolean = false,
     val lastSuccessMs: Long? = null,
     /** Not yet backed up, including [queuedCount]. */
     val pendingCount: Long = 0,
@@ -54,6 +56,7 @@ data class BackupStatus(
     val failures: List<BackupFailure> = emptyList(),
     val failedCount: Long = 0,
     val libraryAccess: LibraryAccess = LibraryAccess.None,
+    val canAskForLibrary: Boolean = true,
     val photoLocationsWithheld: Boolean = false,
     val backgroundRefreshOff: Boolean = false,
     val working: List<BackupWork> = emptyList(),
@@ -82,6 +85,10 @@ data class BackupStatus(
     val isAllBackedUp: Boolean
         get() = pendingCount == 0L && uploadingCount == 0L && failedCount == 0L &&
             (backedUpCount > 0 || lastSuccessMs != null)
+
+    /** No library check has found anything yet, so zeros here would be no count at all. */
+    val nothingCountedYet: Boolean
+        get() = countsRead && totalCount == 0L && failedCount == 0L && lastSuccessMs == null
 }
 
 enum class BackupIndicator { Working, UpToDate, Waiting, Paused, NeedsAttention }
@@ -177,6 +184,9 @@ interface BackupDeviceProbe {
     suspend fun state(): DeviceState
 
     fun libraryAccess(): LibraryAccess
+
+    /** False once only the system's settings can widen [libraryAccess]; iOS asks only once. */
+    fun canAskForLibrary(): Boolean = true
 
     /** True when the OS hands backup photos with their GPS removed; Android 10+ without `ACCESS_MEDIA_LOCATION`. */
     fun photoLocationsWithheld(): Boolean = false

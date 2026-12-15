@@ -227,6 +227,7 @@ class FeedPostDialogSplitScreenshotTest {
                             maxWidth = if (sideBySide) SplitDialogMaxWidth else 680.dp,
                         ) {
                             PostDetailBody(
+                                needsSetUp = false,
                                 inDialog = true,
                                 sideBySide = sideBySide,
                                 uiState = PostDetailUiState(

@@ -1,12 +1,16 @@
 package id.homebase.api.sync.database
 
+import id.homebase.api.client.drives.query.WaitingOnOwnPeerSend
+import id.homebase.api.client.causes
 import id.homebase.api.client.drives.isMissingDriveKey
+import id.homebase.api.youauth.AppNotSignedIn
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.files.DeleteFilesByGroupIdOutboxRequest
 import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.client.storage.StorageQuota
 import id.homebase.api.client.storageFullOrNull
 import id.homebase.api.client.drives.files.DeleteLocalFilesByFileIdRequest
+import id.homebase.api.client.drives.files.DeleteFileOverPeerRequest
 import id.homebase.api.client.drives.files.DriveOutboxUploader
 import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.client.drives.files.SendReadReceiptByFileIdsOutboxRequest
@@ -16,6 +20,7 @@ import id.homebase.api.client.notifications.CancelScheduledPushRequest
 import id.homebase.api.client.notifications.ScheduledPushOutboxUploader
 import id.homebase.api.client.notifications.SchedulePushNotificationRequest
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
+import id.homebase.api.client.drives.upload.UpdateFileOverPeerRequest
 import id.homebase.api.client.drives.upload.UpdateLocalAppdataContentOutboxRequest
 import id.homebase.api.client.drives.upload.UpdateLocalMetadataTagsOutboxRequest
 import id.homebase.api.client.drives.upload.TagUntouchedFileOutboxRequest
@@ -77,6 +82,8 @@ private fun uploadTypeName(t: Long): String = when (t) {
     DriveOutboxUploader.SetReactions -> "SetReactions"
     DriveOutboxUploader.TransformKeyHeaders -> "TransformKeyHeaders"
     DriveOutboxUploader.TagUntouchedFile -> "TagUntouchedFile"
+    DriveOutboxUploader.UpdateFileOverPeer -> "UpdateFileOverPeer"
+    DriveOutboxUploader.DeleteFileOverPeer -> "DeleteFileOverPeer"
     else -> "Unknown"
 }
 
@@ -112,7 +119,7 @@ sealed interface EnqueueResult {
     /** A row for this (driveId, uniqueId) is already pending — the UNIQUE
      *  constraint rejected the insert. Usually benign: the queued request will
      *  be sent. Use [OutboxSync.replaceEnqueue] when the new request should
-     *  supersede it. */
+     *  supersede it. Also what replaceEnqueue answers a change over peer to a file whose delete is pending. */
     data object AlreadyQueued : EnqueueResult
 
     /** replaceEnqueue refused to replace a pending `UploadNewFile` with an
@@ -311,6 +318,8 @@ class OutboxSync(
             if (activeThreads.value < MAX_SENDING_THREADS)
                 this.send() // Try to spawn a thread for parallel outbox processing
 
+            // Releases so far: one more of what it waits for by its check-in means that sign-in landed meanwhile.
+            val releasesBefore = lastErrorMutex.withLock { signInReleases.toMap() }
             try {
                 // This row is now genuinely in flight on this worker — record its
                 // checkout stamp as live so Message Info can tell "uploading" from
@@ -408,18 +417,34 @@ class OutboxSync(
                     continue
                 }
 
-                // A private drive this device has no key for yet: it waits, uncharged, until the device
-                // signs in again, however long that takes. Charged, the row would drop after ~48h.
-                if (e.isMissingDriveKey()) {
-                    Logger.w(
-                        "OutboxSync: no key for drive ${outboxRecord.driveId} yet — uniqueId=${outboxRecord.uniqueId} " +
-                            "checked back in uncharged, retry in $NO_DRIVE_KEY_RETRY_SECONDS s"
-                    )
-                    checkedInOrGone(
-                        outboxRecord,
-                        databaseManager.outbox.checkInUncharged(outboxRecord.checkOutStamp!!, UnixTimeUtc.now().addSeconds(NO_DRIVE_KEY_RETRY_SECONDS).milliseconds),
-                    )
+                // Waits on our own server delivering an earlier send of the same file, however long its owner is away.
+                e.causes().firstNotNullOfOrNull { it as? WaitingOnOwnPeerSend }?.let { waiting ->
+                    val at = maxOf(waiting.nextAttempt ?: 0L, UnixTimeUtc.now().addSeconds(BASE_DELAY_SECONDS).milliseconds)
+                    Logger.i("OutboxSync: ${e.message} — uniqueId=${outboxRecord.uniqueId} checked back in uncharged")
+                    checkedInOrGone(outboxRecord, databaseManager.outbox.checkInUncharged(outboxRecord.checkOutStamp!!, at))
+                    continue
+                }
+
+                // A private drive this device has no key for yet, or a mini-app not signed in here: it waits,
+                // uncharged, until the device signs in again, however long that takes. Charged, the row would drop after ~48h.
+                if (e.isMissingDriveKey() || e.causes().any { it is AppNotSignedIn }) {
                     recordLastUploadError(outboxRecord.driveId, outboxRecord.uniqueId, e.message)
+                    // Held and checked in under one lock, so a release can't land between: a sign-in that landed while
+                    // this attempt ran makes it due now, not in five minutes.
+                    val (retryAt, checkedIn) = lastErrorMutex.withLock {
+                        // A row sent to another identity sits on that identity's drive: it waits for its app, not a drive of ours.
+                        val waitsFor = e.causes().firstNotNullOfOrNull { (it as? AppNotSignedIn)?.clientId } ?: outboxRecord.driveId.toString()
+                        signInHolds[outboxRecord.driveId to outboxRecord.uniqueId] = waitsFor
+                        val releasedMeanwhile = (signInReleases[waitsFor] ?: 0) > (releasesBefore[waitsFor] ?: 0)
+                        val at = if (releasedMeanwhile) UnixTimeUtc.now().milliseconds
+                        else UnixTimeUtc.now().addSeconds(NO_DRIVE_KEY_RETRY_SECONDS).milliseconds
+                        at to databaseManager.outbox.checkInUncharged(outboxRecord.checkOutStamp!!, at)
+                    }
+                    Logger.w(
+                        "OutboxSync: no key for drive ${outboxRecord.driveId} or no sign-in for its app yet — uniqueId=${outboxRecord.uniqueId} " +
+                            "checked back in uncharged, retry in ${(retryAt - UnixTimeUtc.now().milliseconds).coerceAtLeast(0) / 1000} s"
+                    )
+                    checkedInOrGone(outboxRecord, checkedIn)
                     emitFor(outboxRecord,BackendEvent.OutboxEvent.ItemFailed(outboxRecord.driveId, outboxRecord.uniqueId))
                     continue
                 }
@@ -583,6 +608,31 @@ class OutboxSync(
         sendNow,
     )
 
+    /** Replaces a pending change or delete of the same file: only the last one need reach its owner. */
+    public suspend fun replaceEnqueue(request: UpdateFileOverPeerRequest): EnqueueResult = kickIfEnqueued(
+        replaceEnqueue(
+            driveId = request.driveId,
+            uniqueId = request.uniqueId,
+            dependencyUniqueId = null,
+            priority = 100,
+            uploadType = DriveOutboxUploader.UpdateFileOverPeer,
+            json = OutboxSerializer.serialize(request),
+        ),
+        sendNow = true,
+    )
+
+    public suspend fun replaceEnqueue(request: DeleteFileOverPeerRequest): EnqueueResult = kickIfEnqueued(
+        replaceEnqueue(
+            driveId = request.driveId,
+            uniqueId = request.uniqueId,
+            dependencyUniqueId = null,
+            priority = 100,
+            uploadType = DriveOutboxUploader.DeleteFileOverPeer,
+            json = OutboxSerializer.serialize(request),
+        ),
+        sendNow = true,
+    )
+
     public suspend fun tryEnqueue(
         request: UploadFileRequest,
         priority: Long = 100,
@@ -732,6 +782,10 @@ class OutboxSync(
     private val lastErrorMutex = Mutex()
     private val lastUploadErrorByRow = mutableMapOf<Pair<Uuid, Uuid>, String>()
     private val storageFullRows = mutableSetOf<Pair<Uuid, Uuid>>()
+    // Released by an app's sign-in ([runSignInHolds]), else by their timer; in memory, so after a restart the timer.
+    // Each held row, by the app or drive it waits for.
+    private val signInHolds = mutableMapOf<Pair<Uuid, Uuid>, String>()
+    private val signInReleases = mutableMapOf<String, Int>()
 
     private suspend fun recordLastUploadError(
         driveId: Uuid,
@@ -743,6 +797,8 @@ class OutboxSync(
         lastErrorMutex.withLock {
             lastUploadErrorByRow[driveId to uniqueId] = reason
             if (storageFull) storageFullRows.add(driveId to uniqueId) else storageFullRows.remove(driveId to uniqueId)
+            // Whatever it waits for now isn't a sign-in; the sign-in path adds it back after this.
+            signInHolds.remove(driveId to uniqueId)
         }
     }
 
@@ -750,6 +806,7 @@ class OutboxSync(
         lastErrorMutex.withLock {
             lastUploadErrorByRow.remove(driveId to uniqueId)
             storageFullRows.remove(driveId to uniqueId)
+            signInHolds.remove(driveId to uniqueId)
         }
     }
 
@@ -912,6 +969,12 @@ class OutboxSync(
         return head?.toSnapshot()
     }
 
+    /** Whether the file's pending row is a create no worker has tried or holds: none of it can have reached the server yet. */
+    public suspend fun isUntriedCreate(driveId: Uuid, uniqueId: Uuid): Boolean =
+        databaseManager.outbox.selectByDriveAndUnique(driveId, uniqueId)
+            // A retry sets nextRunTime even when the failure isn't counted, as a lost connection's isn't.
+            ?.let { it.uploadType.isCreate() && it.checkOutStamp == null && it.checkOutCount == 0L && it.nextRunTime == 0L } == true
+
     /**
      * Cancel the pending outbox row for (driveId, uniqueId), if any — but never
      * a row whose upload is in flight: deleting a checked-out row doesn't stop
@@ -928,6 +991,21 @@ class OutboxSync(
         // Before returning, so a caller that queues again under this key can't race the cleanup.
         withContext(ioDispatcher) { deleteEndedRowFiles(seen.row) }
         if (isCreate) CancelOutcome.CancelledCreate else CancelOutcome.Cancelled
+    }
+
+    /** The rows on [driveId] held for want of a sign-in, now; a row backing off for another reason keeps its wait. */
+    suspend fun runSignInHolds(driveId: Uuid) = runSignInHolds(driveId.toString())
+
+    /** The rows held for want of [clientId]'s sign-in, now, whatever drive they sit on. */
+    suspend fun runAppSignInHolds(clientId: String) = runSignInHolds(clientId)
+
+    private suspend fun runSignInHolds(waitsFor: String) {
+        val now = UnixTimeUtc.now().milliseconds
+        val held = lastErrorMutex.withLock {
+            signInReleases[waitsFor] = (signInReleases[waitsFor] ?: 0) + 1
+            signInHolds.filterValues { it == waitsFor }.keys.toList().onEach(signInHolds::remove)
+        }
+        if (held.count { (drive, unique) -> databaseManager.outbox.setNextRunTime(drive, unique, now) > 0 } > 0) send()
     }
 
     /**
@@ -1173,6 +1251,10 @@ class OutboxSync(
         // (see ChatMessageSenderService.updateMessage); this guard ensures no
         // current or future caller can strand a not-yet-sent message instead.
         val existing = databaseManager.outbox.selectByDriveAndUnique(driveId, uniqueId)
+        // Only the last change need reach the owner, but a change after a delete would undo it.
+        if (uploadType == DriveOutboxUploader.UpdateFileOverPeer && existing?.uploadType == DriveOutboxUploader.DeleteFileOverPeer) {
+            return EnqueueResult.AlreadyQueued
+        }
         if (wouldStrandPendingCreate(existing?.uploadType, uploadType)) {
             Logger.w(
                 "OutboxSync: refusing to replace a pending UploadNewFile with an UpdateFile " +

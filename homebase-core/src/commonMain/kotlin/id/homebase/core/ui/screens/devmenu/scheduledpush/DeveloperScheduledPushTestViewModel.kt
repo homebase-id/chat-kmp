@@ -75,7 +75,7 @@ class DeveloperScheduledPushTestViewModel(
                 val self = credentialsManager.getActiveDomain()
                 val request = SchedulePushNotificationRequest(
                     options = ScheduledPushNotificationOptions(
-                        appId = Uuid.parse(AppConfig.APP_ID),
+                        appId = AppConfig.APP.id,
                         typeId = Uuid.random(),
                         tagId = Uuid.random(),
                         silent = false,

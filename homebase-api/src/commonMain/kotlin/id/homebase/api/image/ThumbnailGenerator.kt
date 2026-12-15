@@ -10,6 +10,7 @@ import id.homebase.api.file.FileRanges
 import id.homebase.api.lib.image.ImageFormatDetector
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
+import kotlin.math.max
 
 val tinyThumbSize = ThumbnailInstruction(quality = 76, maxPixelDimension = 20, maxBytes = MAX_TINY_BYTES)
 
@@ -29,8 +30,9 @@ private fun isSvg(bytes: ByteArray): Boolean {
 }
 
 /**
- * The tiny preview, thumbnails and, when [allowFinalImage] says so, the final image for [setting].
+ * The tiny preview, thumbnails and the final image for [setting].
  * A GIF gets only a tiny, because its animated file is the payload. An SVG can't produce a final image.
+ * A [sticker] keeps its file unless it's still and over [STICKER_MAX_EDGE] (THUMBNAILS.md, "The table").
  *
  * Throws on a raster image the platform can't decode; only a bad SVG returns empty, because
  * receivers gate the image block on a `hasImage` flag and no thumb is better than a stuck outbox.
@@ -42,12 +44,12 @@ suspend fun createMediaImages(
     imageBytes: ByteArray,
     payloadKey: String,
     setting: MediaQuality = MediaQuality.ORIGINAL,
-    allowFinalImage: Boolean = true,
+    sticker: Boolean = false,
     hdr: Boolean = false,
 ): MediaImages = withContext(cpuDispatcher()) {
     if (isSvg(imageBytes)) return@withContext createSvgImages(imageBytes, payloadKey, setting)
     openImageSource(imageBytes).use {
-        mediaImagesFrom(it, imageBytes, imageBytes.size.toLong(), payloadKey, setting, allowFinalImage, hdr) { range ->
+        mediaImagesFrom(it, imageBytes, imageBytes.size.toLong(), payloadKey, setting, sticker, hdr) { range ->
             val size = imageBytes.size.toLong()
             imageBytes.copyOfRange(range.first.coerceIn(0, size).toInt(), (range.last + 1).coerceIn(0, size).toInt())
         }
@@ -60,10 +62,10 @@ suspend fun createMediaImages(
     fileOps: FileOperationsProvider,
     payloadKey: String,
     setting: MediaQuality = MediaQuality.ORIGINAL,
-    allowFinalImage: Boolean = true,
+    sticker: Boolean = false,
     hdr: Boolean = false,
 ): MediaImages = withContext(cpuDispatcher()) {
-    suspend fun fromBytes() = createMediaImages(fileOps.readFileBytes(path), payloadKey, setting, allowFinalImage, hdr)
+    suspend fun fromBytes() = createMediaImages(fileOps.readFileBytes(path), payloadKey, setting, sticker, hdr)
     // Opened first: where it can't be, the header read would cost a whole read of its own (a Photos-library asset).
     val file = openImageFile(path, fileOps) ?: return@withContext fromBytes()
     file.use {
@@ -73,7 +75,7 @@ suspend fun createMediaImages(
         // Opened only for a gain map; most photos have none.
         var ranges: FileRanges? = null
         try {
-            mediaImagesFrom(it, header, byteCount, payloadKey, setting, allowFinalImage, hdr) { range ->
+            mediaImagesFrom(it, header, byteCount, payloadKey, setting, sticker, hdr) { range ->
                 (ranges ?: fileOps.openRanges(path).also { opened -> ranges = opened }).read(range.first, (range.last - range.first + 1).toInt())
             }
         } finally {
@@ -89,17 +91,22 @@ private suspend fun mediaImagesFrom(
     byteCount: Long?,
     payloadKey: String,
     setting: MediaQuality,
-    allowFinalImage: Boolean,
+    sticker: Boolean,
     hdr: Boolean,
     readRange: suspend (LongRange) -> ByteArray,
 ): MediaImages {
     val format = contentTypeFromBytes(header)
     val gif = format == "image/gif"
-    val keepsItsFile = gif || !allowFinalImage || ImageFormatDetector.isAnimated(header)
+    val animated = gif || ImageFormatDetector.isAnimated(header)
+    val keepsItsFile = animated || sticker
     val gainmap = if (hdr && setting.keepsHdr && !keepsItsFile) HdrGainmap.of(header, readRange) ?: HdrGainmap.auxiliaryOf(source) else null
     val media = gainmap.use {
         renderPlanned(source, payloadKey, displayedSize = null, gainmap) { size ->
-            val plan = planMediaImages(size, setting, makesFinalImage = !keepsItsFile)
+            val plan = if (sticker && !animated && max(size.pixelWidth, size.pixelHeight) > STICKER_MAX_EDGE) {
+                planShrunkSticker(size, setting)
+            } else {
+                planMediaImages(size, setting, makesFinalImage = !keepsItsFile)
+            }
             if (gif) plan.copy(thumbnails = emptyList()) else plan
         }
     }
@@ -150,7 +157,7 @@ private fun MediaImagePlan.toOutputs(keepsHdr: Boolean): List<ImageOutput> = bui
     thumbnails.forEach {
         add(ImageOutput(it.width, it.height, it.quality, MAX_THUMBNAIL_BYTES, overLimit = OverLimit.SHRINK, rowSize = it.rowSize, keepsHdr = it === viewed))
     }
-    finalImage?.let { add(ImageOutput(it.width, it.height, it.quality, Int.MAX_VALUE, keepsHdr = keepsHdr)) }
+    finalImage?.let { add(ImageOutput(it.width, it.height, it.quality, Int.MAX_VALUE, keepsHdr = keepsHdr, losslessIfTransparent = it.losslessIfTransparent)) }
     add(tinyOutput(tiny.width, tiny.height))
 }
 

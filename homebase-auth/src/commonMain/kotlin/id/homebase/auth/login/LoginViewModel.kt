@@ -214,7 +214,7 @@ class LoginViewModel(
                     identity = homebaseId,
                     appId = AppConfig.APP_ID,
                     appName = AppConfig.APP_NAME,
-                    appSlug = AppConfig.APP_SLUG,
+                    appSlug = AppConfig.APP.slug,
                     drives = targetDriveAccessRequest,
                     permissions = appPermissions,
                     circleDrives = circleDriveTargetRequest,
@@ -281,7 +281,8 @@ class LoginViewModel(
     private fun observeDriveStatuses() {
         viewModelScope.launch {
             driveSyncManager.driveStatuses.collect { statuses ->
-                val progresses = statuses.values.map { status ->
+                // Another app's drive is shown on its app's screen, as in the app-wide state.
+                val progresses = statuses.values.filterNot { it.ownedByApp }.map { status ->
                     when (val state = status.state) {
                         is DriveState.Initialized -> DriveProgress(
                             driveId = status.driveId.toString(),
