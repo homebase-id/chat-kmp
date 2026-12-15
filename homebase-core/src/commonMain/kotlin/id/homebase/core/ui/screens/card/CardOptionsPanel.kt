@@ -918,7 +918,8 @@ private fun BackgroundRow(
     val savedPair = saved.from?.let { from -> saved.to?.let { from to it } }.takeIf { selected == CardBackgrounds.GRADIENT }
     val customGradient = savedPair?.takeIf { !isPresetGradient(it) }
     val pairs = remember(savedPair, gradients) {
-        (listOfNotNull(savedPair?.takeIf(::isPresetGradient)) + gradients).distinctBy { (f, t) -> f.uppercase() to t.uppercase() }
+        // Picking one doesn't reorder the row under the finger; a saved one the colours no longer suit goes last.
+        (gradients + listOfNotNull(savedPair?.takeIf(::isPresetGradient))).distinctBy { (f, t) -> f.uppercase() to t.uppercase() }
     }
     // A saved photo stays shown, with its own source, even when that image is missing: the card draws it bare too.
     val photo = (images.keys.firstOrNull() ?: CardBackgrounds.PHOTO.takeIf { selected == CardBackgrounds.PHOTO })?.let { first ->
@@ -1011,9 +1012,6 @@ private fun BackgroundRow(
         tune?.let { ScrollableChoiceRow(Modifier.fillMaxWidth().holdingRoom(tuneHidden), SWATCH_ROW_INSET, Arrangement.Center, content = it) }
     }
 }
-
-private fun isPresetGradient(pair: Pair<String, String>) =
-    GRADIENTS.any { (f, t) -> f.equals(pair.first, ignoreCase = true) && t.equals(pair.second, ignoreCase = true) }
 
 // Measured but never placed: not drawn, not tappable, not read out, yet its height still counts.
 private fun Modifier.holdingRoom(hidden: Boolean): Modifier =

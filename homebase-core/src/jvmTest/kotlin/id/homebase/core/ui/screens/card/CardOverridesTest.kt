@@ -385,4 +385,12 @@ class CardOverridesTest {
         assertEquals(CardOverrides.EMPTY, unknown.prunedFor(CardDesign.LINKS))
         assertEquals(CardOverrides.EMPTY, pool.prunedFor(CardDesign.POSTER))
     }
+
+    @Test
+    fun theOwnersGradientStaysAsSetWhileAReadyMadeOneIsSwappedForOneThatReads() {
+        val custom = CardOverrides(background = "gradient", backdrop = CardBackdrop(from = "#F0F0F0", to = "#FFFFFF"))
+        assertEquals(custom.backdrop, custom.prunedFor("links").backdrop)
+        val unreadable = GRADIENTS.first { (f, t) -> custom.copy(backdrop = CardBackdrop(from = f, to = t)).prunedFor("links").backdrop?.from != f }
+        assertTrue(isPresetGradient(unreadable))
+    }
 }
