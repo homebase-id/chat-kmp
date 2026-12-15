@@ -1025,9 +1025,9 @@ private fun EditorPanel(
             )
             return@Surface
         }
+        // Bounded, not scrolled: the open tool scrolls inside the panel, under the height cap.
         Column(
             modifier = Modifier
-                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(top = metrics.edge, bottom = metrics.edge),
             verticalArrangement = Arrangement.spacedBy(metrics.gap),
@@ -1056,7 +1056,7 @@ private fun EditorPanel(
                 gap = metrics.gap,
                 hasLinks = uiState.contentItems.any { it.type == ProfileAttributeTypes.LINK && it.shown },
                 designHeight = designHeight,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
             )
         }
     }
