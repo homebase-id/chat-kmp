@@ -280,7 +280,7 @@ internal fun MomentsAdaptiveContent(
     header: (@Composable (Modifier) -> Unit)? = null,
     initialMomentIds: List<Uuid> = emptyList(),
     onInitialMomentMissing: () -> Unit = {},
-    onOpenInitialMoment: (momentId: String) -> Unit = { onOpenMoment(it, null) },
+    onOpenInitialMoment: (momentId: String) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     var initialMomentOpened by rememberSaveable { mutableStateOf(false) }
