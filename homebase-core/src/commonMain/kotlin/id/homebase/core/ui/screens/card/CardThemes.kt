@@ -186,16 +186,13 @@ internal fun CardOverrides.isReadable(design: String): Boolean {
     }
     val grounds = if (background == CardBackgrounds.GRADIENT) listOfNotNull(backdrop?.from, backdrop?.to) else listOf(colours.ground!!)
     val accent = (palette?.accent ?: spec.accent).takeIf { CardOption.ACCENT in spec.options && it.isNotEmpty() }
-    val muted = palette?.muted
-    // The web veils a statement pattern its ink can't read on; a preset muted that can't is veiled too, which this can't see.
-    val shadeReads = background !in CardBackgrounds.STATEMENTS || statementShade(colours.ground!!).let { shade ->
-        contrastRatio(colours.ink!!, shade) >= READABLE_CONTRAST && (muted == null || contrastRatio(muted, shade) >= READABLE_CONTRAST)
-    }
+    // Over a statement pattern the web sets muted text in the ink, and plates the text the ink can't read on.
+    val muted = palette?.muted?.takeIf { background !in CardBackgrounds.STATEMENTS }
     return grounds.all { ground ->
         contrastRatio(colours.ink!!, ground) >= READABLE_CONTRAST &&
             (muted == null || contrastRatio(muted, ground) >= READABLE_CONTRAST) &&
             (accent == null || contrastRatio(accent, ground) >= ACCENT_CONTRAST)
-    } && shadeReads && contrastRatio(colours.surfaceInk!!, colours.surface!!) >= READABLE_CONTRAST &&
+    } && contrastRatio(colours.surfaceInk!!, colours.surface!!) >= READABLE_CONTRAST &&
         // Collage sets its big name across the photo's print, which is drawn in the surface colour.
         (design != CardDesign.COLLAGE || contrastRatio(colours.ink!!, colours.surface!!) >= ACCENT_CONTRAST)
 }

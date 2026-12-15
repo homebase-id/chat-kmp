@@ -40,13 +40,13 @@ class CardThemesTest {
     }
 
     @Test
-    fun aStatementPatternReadsOnlyWhenTheTextReadsOnItsShade() {
+    fun aStatementPatternReadsWhereverTheInkReadsOnTheGround() {
         assertEquals("#A27130", statementShade("#E8A145"))
         assertEquals("#4D4D4D", statementShade("#000000"))
         val pool = CARD_THEMES.first { it.id == "poolside" }.overrides
-        fun card(ink: String) = pool.copy(background = "soft-dots", backdrop = null, palette = pool.palette!!.copy(ground = "#E8A145", ink = ink, muted = null, accent = "#000000"))
-        assertTrue(card("#000000").isReadable(CardDesign.LINKS))
-        assertFalse(card("#141414").isReadable(CardDesign.LINKS))
+        fun card(background: String) = pool.copy(background = background, backdrop = null, palette = pool.palette!!.copy(ground = "#E8A145", ink = "#141414", muted = "#9A6A2E", accent = "#000000"))
+        assertTrue(card("soft-dots").isReadable(CardDesign.LINKS))
+        assertFalse(card("dots").isReadable(CardDesign.LINKS))
     }
 
     @Test
