@@ -216,7 +216,7 @@ private fun QualityGroup(
 /** Lives on the gate, not a step's screen: switching steps must not count as leaving setup. */
 @Composable
 fun PhotobaseSetupLifecycle(viewModel: PhotobaseSetupViewModel) {
-    DisposableEffect(viewModel) { onDispose { viewModel.onAction(PhotobaseSetupUiAction.FinishingCancelled) } }
+    DisposableEffect(viewModel) { onDispose { viewModel.onAction(PhotobaseSetupUiAction.SetupLeft) } }
     // Not on the quality screen: it's gone before the system answers the library request.
     val requestLibraryAccess by rememberUpdatedState(
         rememberBackupLibraryAccess(canAsk = true) { viewModel.onAction(PhotobaseSetupUiAction.LibraryAccessChanged) },

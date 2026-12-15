@@ -2476,8 +2476,8 @@ fun AppNavHost(
 
                             tab<Route.Filesync>(tabRoot) {
                                 if (isAuthenticated) {
-                                    FilesyncSetupGate(onDismiss = { navController.popBackStack() }) { filesyncViewModel, _ ->
-                                        LaunchedEffect(filesyncToDo) {
+                                    FilesyncSetupGate(onDismiss = { navController.popBackStack() }) { filesyncViewModel, gate ->
+                                        if (gate.granted) LaunchedEffect(filesyncToDo) {
                                             filesyncToDo?.let(filesyncViewModel::onAction)
                                             filesyncToDo = null
                                         }
@@ -2496,8 +2496,13 @@ fun AppNavHost(
                             }
 
                             scoped<Route.FilesyncSetup> {
-                                FilesyncSetupGate(onDismiss = { navController.popBackStack() }) { _, gate ->
-                                    if (gate.granted) LaunchedEffect(Unit) { navController.popBackStack<Route.FilesyncSetup>(inclusive = true) }
+                                FilesyncSetupGate(onDismiss = { navController.popBackStack() }) { filesyncViewModel, gate ->
+                                    // Asked from a file: its Set up stays until the grant it needs is there.
+                                    if (gate.granted) {
+                                        LaunchedEffect(Unit) { navController.popBackStack<Route.FilesyncSetup>(inclusive = true) }
+                                    } else {
+                                        FilesyncOnboardingScreen(filesyncViewModel, onDismiss = { navController.popBackStack() })
+                                    }
                                 }
                             }
 

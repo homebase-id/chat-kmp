@@ -252,4 +252,17 @@ class MiniAppGateTest {
         assertFalse(gate.state.value.granted, "the new sign-in is checked, not opened on the old grant")
         assertEquals(1, mounts.load())
     }
+
+    @Test
+    fun aSignOutTakesTheDialogAwayWithTheContent() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val gate = gate()
+        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+
+        signIn(false)
+
+        gate.reaches { it.step == MiniAppStep.SetUp }
+        assertFalse(gate.permissions.uiState.value is ExtendPermissionUiState.ShowDialog, "the old sign-in's dialog over the set-up")
+    }
 }

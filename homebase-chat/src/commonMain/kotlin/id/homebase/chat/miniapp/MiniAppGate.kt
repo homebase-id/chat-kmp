@@ -68,7 +68,10 @@ class MiniAppGate(
         scope.launch {
             combine(signIn.needsSetUp, signIn.signedIn, ::Pair).flatMapLatest { (needs, signed) ->
                 declined = false
-                if (!signed) permissions.forgetVerdict()
+                if (!signed) {
+                    permissions.forgetVerdict()
+                    permissions.dismissDialog()
+                }
                 when {
                     // A sign-in wins: needsSetUp follows signedIn a moment later.
                     signed -> {

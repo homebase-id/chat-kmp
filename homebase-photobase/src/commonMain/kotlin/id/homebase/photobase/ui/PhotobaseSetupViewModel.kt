@@ -48,6 +48,7 @@ data class PhotobaseSetupUiState(
 sealed interface PhotobaseSetupUiAction {
     data object OpenedOwnerConsole : PhotobaseSetupUiAction
     data object FinishingCancelled : PhotobaseSetupUiAction
+    data object SetupLeft : PhotobaseSetupUiAction
     data class SetPhotoQuality(val quality: MediaQuality) : PhotobaseSetupUiAction
     data class SetVideoQuality(val quality: MediaQuality) : PhotobaseSetupUiAction
     data object QualityConfirmed : PhotobaseSetupUiAction
@@ -108,7 +109,12 @@ class PhotobaseSetupViewModel(
         when (action) {
             // Marked at the click, not ON_PAUSE: the dialog's own dismiss comes first.
             PhotobaseSetupUiAction.OpenedOwnerConsole -> _uiState.update { it.copy(finishing = true) }
-            PhotobaseSetupUiAction.FinishingCancelled -> _uiState.update { it.copy(finishing = false) }
+            // A no, as the dialog's Cancel is: the recheck still out can't bring the dialog back.
+            PhotobaseSetupUiAction.FinishingCancelled -> {
+                gate.permissions.cancelDialog()
+                _uiState.update { it.copy(finishing = false) }
+            }
+            PhotobaseSetupUiAction.SetupLeft -> _uiState.update { it.copy(finishing = false) }
             is PhotobaseSetupUiAction.SetPhotoQuality -> backup?.update { it.copy(photoQuality = action.quality) }
             is PhotobaseSetupUiAction.SetVideoQuality -> backup?.update { it.copy(videoQuality = action.quality) }
             // This screen only follows a fresh Photobase install, and installing it means wanting backup.

@@ -248,4 +248,20 @@ class PhotobaseSetUpSignInTest {
 
         viewModel.reaches(PhotobaseSetupStep.SetUp)
     }
+
+    @Test
+    fun cancellingFinishingKeepsTheRecheckStillOutFromAskingAgain() = runBlocking<Unit> {
+        granted = false
+        signIn(true)
+        val viewModel = viewModel()
+        viewModel.reaches(PhotobaseSetupStep.Installed)
+        viewModel.onAction(PhotobaseSetupUiAction.OpenedOwnerConsole)
+        viewModel.gate.permissions.recheckPermissions()
+
+        viewModel.onAction(PhotobaseSetupUiAction.FinishingCancelled)
+        delay(500)
+
+        assertEquals(PhotobaseSetupStep.Installed, viewModel.uiState.value.step)
+        assertFalse(viewModel.gate.permissions.uiState.value is ExtendPermissionUiState.ShowDialog, "asked again after Cancel")
+    }
 }
