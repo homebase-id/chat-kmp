@@ -56,15 +56,11 @@ private val STYLE_CORNER_SELECTED = 14.dp
 private val STYLE_RING = 2.dp
 private val STYLE_RING_GAP = 3.dp
 private val STYLE_LABEL_GAP = 4.dp
-private val STYLE_LABEL_LINE = 16.dp
 private val STYLE_SPACING = 8.dp
 private val STYLE_ROW_INSET = 12.dp
 private val STYLE_BADGE_INSET = 4.dp
 private val STYLE_BADGE_PADDING = 3.dp
 private val STYLE_BADGE_ICON = 14.dp
-
-internal fun styleRowHeight(fontScale: Float): Dp =
-    (STYLE_RING_GAP * 2 + STYLE_THUMB_HEIGHT + STYLE_LABEL_GAP + STYLE_LABEL_LINE * fontScale)
 
 /** Shuffle, the themes, the design's presets, then the owner's own colours; centred when every tile fits, otherwise a scrolling row. */
 @Composable

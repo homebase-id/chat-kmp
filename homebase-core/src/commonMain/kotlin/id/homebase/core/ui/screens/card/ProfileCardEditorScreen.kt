@@ -202,7 +202,6 @@ private val DESIGN_TILE_MIN_WIDTH = 80.dp
 private val DESIGN_TILE_MAX_WIDTH = 128.dp
 private val DESIGN_TILE_SPACING = 12.dp
 private val DESIGN_STRIP_INSET = 20.dp
-private val CAPTION_LINE = 20.dp
 // The card keeps at least the rest of the height, so the controls never shrink it out of being the hero.
 private const val PANEL_MAX_SHARE = 0.55f
 private const val HERO_PULSE_SCALE = 0.97f
@@ -980,17 +979,10 @@ private fun EditorPanel(
     val fontScale = LocalDensity.current.fontScale
     val design = uiState.design
     val isSaving = uiState.isSavingDesign
-    val grow = fontScale.coerceIn(1f, LARGE_TEXT_SCALE)
-    // Grows with the text so a large font scale shortens the preview rather than clipping the controls.
     val styles = remember(design) { cardStylesFor(design) }
     val custom = remember(styles, uiState.overrides, design) { customStyle(styles, uiState.overrides, design) }
     val coverAvailable = uiState.headerImage != null && uiState.selectedAudience == CardAudience.Public
-    val sourceRow = coverAvailable || uiState.overrides.header?.source == CardHeaders.COVER
-    val chips = remember(design, grow, sourceRow) { optionRowsHeight(design, CHIP_HEIGHT * grow, sourceRow) }
-    val control = if (styles.isEmpty()) chips else maxOf(chips, styleRowHeight(fontScale))
-    val optionsNeeded = CAPTION_LINE * fontScale + control + 8.dp + metrics.gap * 2 + TOOLBAR_HEIGHT
-    val designsNeeded = DESIGN_STRIP_HEIGHT * fontScale.coerceAtLeast(1f) + metrics.gap * 2 + TOOLBAR_HEIGHT
-    val body = maxOf(metrics.body, optionsNeeded, designsNeeded)
+    val designHeight = maxOf(DESIGN_STRIP_HEIGHT * fontScale.coerceAtLeast(1f), metrics.body - TOOLBAR_HEIGHT - metrics.gap * 2)
     val items = remember(uiState.attributes, uiState.circles, uiState.selectedAudience, uiState.cards) { uiState.contentItems }
     val backdropImages = remember(uiState.attributes, uiState.selectedAudience, uiState.headerImage) {
         listOfNotNull(
@@ -1063,7 +1055,7 @@ private fun EditorPanel(
                 coverAvailable = coverAvailable,
                 gap = metrics.gap,
                 hasLinks = uiState.contentItems.any { it.type == ProfileAttributeTypes.LINK && it.shown },
-                height = body,
+                designHeight = designHeight,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

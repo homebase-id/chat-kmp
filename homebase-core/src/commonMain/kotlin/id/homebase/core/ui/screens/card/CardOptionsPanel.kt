@@ -3,6 +3,7 @@
 package id.homebase.core.ui.screens.card
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -10,7 +11,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Texture
 import androidx.compose.ui.layout.ContentScale
 import id.homebase.core.image.HomebaseImage
@@ -316,7 +316,7 @@ internal fun CardOptionsPanel(
     onCustomColours: (CardPalette) -> Unit,
     onSelect: (String) -> Unit,
     designsEnabled: Boolean,
-    height: Dp,
+    designHeight: Dp,
     onTheme: (CardTheme) -> Unit,
     onShuffle: () -> Unit,
     modifier: Modifier = Modifier,
@@ -350,29 +350,27 @@ internal fun CardOptionsPanel(
     }
     val motion = MaterialTheme.motionScheme
     val chipHeight = CHIP_HEIGHT * LocalDensity.current.fontScale.coerceIn(1f, LARGE_TEXT_SCALE)
-    Column(modifier = modifier.height(height), verticalArrangement = Arrangement.spacedBy(gap)) {
+    // The panel is as tall as the open tool's rows, so the card above takes the rest; a change of height animates.
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
         AnimatedContent(
             targetState = current.key,
             transitionSpec = {
                 (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.96f))
                     .togetherWith(fadeOut(motion.fastEffectsSpec()))
             },
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentAlignment = Alignment.TopStart,
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.BottomCenter,
         ) { shown ->
             // The picked tool names itself in the group below, so the control stands alone here.
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxWidth().animateContentSize(motion.defaultSpatialSpec()), contentAlignment = Alignment.Center) {
                 val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
-                val rowsScroll = rememberScrollState()
-                if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, modifier = Modifier.fillMaxSize())
+                if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, modifier = Modifier.fillMaxWidth().height(designHeight))
                 else if (group.isEmpty()) CardStyleRow(
                     styles, overrides, design, enabled, designsEnabled, onStyle, onTheme, onShuffle,
                     custom = custom,
                     onCustom = { picking = ColourTarget.GROUND },
                 )
-                // Large text can outgrow the panel with the button rows shown; they scroll rather than squash.
                 else Column(
-                    modifier = Modifier.fadingEdges(rowsScroll, vertical = true).verticalScroll(rowsScroll),
                     verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
                 ) {
                     for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, coverAvailable) }) {
@@ -903,7 +901,7 @@ private fun BackgroundRow(
         ScrollableChoiceRow(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = SWATCH_ROW_INSET,
-            horizontalArrangement = Arrangement.Center,
+            horizontalArrangement = Arrangement.spacedBy(BLOCK_TILE_SPACING, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             (variants - CardBackgrounds.BACKDROPS.toSet()).forEach { id ->
@@ -1379,13 +1377,6 @@ private val TAB_GROUPS = listOf(
     listOf(CardOption.BLOCK_STYLE, CardOption.BUTTON_FILL, CardOption.BUTTON_CORNERS, CardOption.BUTTON_SHADOW),
 )
 
-internal fun optionRowsHeight(design: String, chipHeight: Dp, sourceRow: Boolean): Dp {
-    val options = CardDesignSpecs.of(design)?.options.orEmpty().let { if (sourceRow) it else it - CardOption.HEADER_SOURCE }
-    val rows = maxOf(TAB_GROUPS.first().count { it in options }, if (CardOption.BUTTON_FILL in options) 2 else 1)
-    val chips = chipHeight * rows + PHOTO_ROWS_GAP * (rows - 1)
-    val background = if (CardOption.BACKGROUND in options) BACKGROUND_TILE_HEIGHT + STYLE_ROWS_GAP + SWATCH_TARGET else 0.dp
-    return maxOf(chips, background)
-}
 
 // The tab keeps the size row's name; the header rows still come first, as the card draws them.
 private val HEADER_ROWS = setOf(CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE)
