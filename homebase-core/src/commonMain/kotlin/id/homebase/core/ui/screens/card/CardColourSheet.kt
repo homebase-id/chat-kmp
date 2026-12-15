@@ -3,6 +3,7 @@
 package id.homebase.core.ui.screens.card
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -16,6 +17,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.semantics.contentDescription
+import id.homebase.core.widget.homebaseFieldColors
+import id.homebase.core.widget.HomebaseFieldShape
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -215,30 +224,53 @@ private fun RowScope.TargetButton(label: String, hex: String, selected: Boolean,
     }
 }
 
-private val HEX_FIELD_WIDTH = 176.dp
+private const val HEX_DIGITS = 6
+private val HEX_DOT_SIZE = 22.dp
 
-private fun hexOf(text: String) = "#" + text.removePrefix("#").uppercase()
+private fun hexDigitsOf(text: String) = text.uppercase().filter { it in '0'..'9' || it in 'A'..'F' }.take(HEX_DIGITS)
 
 @Composable
 private fun HexField(value: String, enabled: Boolean, onHex: (String) -> Unit) {
-    var text by remember { mutableStateOf(value) }
+    var digits by remember { mutableStateOf(hexDigitsOf(value)) }
     // Rewriting what was just typed into its normal form would move the caret.
-    LaunchedEffect(value) { if (hexOf(text) != value) text = value }
-    val valid = CardOverrides.HEX_COLOUR.matches(hexOf(text))
+    LaunchedEffect(value) { if ("#$digits" != value) digits = hexDigitsOf(value) }
+    val complete = digits.length == HEX_DIGITS
+    val focus = LocalFocusManager.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
     OutlinedTextField(
-        value = text,
+        value = digits,
         onValueChange = { typed ->
-            text = typed.trim()
-            hexOf(text).takeIf { CardOverrides.HEX_COLOUR.matches(it) }?.let(onHex)
+            digits = hexDigitsOf(typed)
+            if (digits.length == HEX_DIGITS) onHex("#$digits")
         },
         label = { Text(stringResource(MR.string.profile_card_colours_hex)) },
-        supportingText = if (valid) null else ({ Text(stringResource(MR.string.profile_card_colours_hex_invalid)) }),
-        isError = !valid,
+        prefix = { Text("#") },
+        leadingIcon = {
+            val description = stringResource(MR.string.profile_card_colours_swatch, value)
+            Box(Modifier.semantics { contentDescription = description }) {
+                InkDot(Color(hexToArgb(value)), HEX_DOT_SIZE, edge = MaterialTheme.colorScheme.outline)
+            }
+        },
+        supportingText = if (complete) null else ({ Text(stringResource(MR.string.profile_card_colours_hex_invalid)) }),
+        isError = !complete,
         singleLine = true,
         enabled = enabled,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done, autoCorrectEnabled = false),
-        textStyle = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.width(HEX_FIELD_WIDTH),
+        interactionSource = interactionSource,
+        shape = HomebaseFieldShape,
+        colors = homebaseFieldColors(enabled, !complete, focused),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Ascii,
+            capitalization = KeyboardCapitalization.Characters,
+            imeAction = ImeAction.Done,
+            autoCorrectEnabled = false,
+        ),
+        keyboardActions = KeyboardActions(onDone = {
+            if (complete) onHex("#$digits")
+            focus.clearFocus()
+        }),
+        textStyle = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.fillMaxWidth(),
     )
 }
 
