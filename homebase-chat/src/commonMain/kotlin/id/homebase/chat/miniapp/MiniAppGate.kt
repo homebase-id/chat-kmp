@@ -14,7 +14,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -29,8 +32,6 @@ interface MiniAppSignIn {
     /** The sign-in in use, null without one, also while a locked start hasn't read the stored one yet. */
     val token: StateFlow<String?>
 
-    /** The [token] the user said no to the permission dialog on, the same for every screen of the app. */
-    val declinedOn: MutableStateFlow<String?>
     fun press(action: suspend () -> Unit)
     fun withdraw()
 }
@@ -46,6 +47,8 @@ data class MiniAppGateState(
     val granted: Boolean = false,
     val checkFailed: Boolean = false,
     val declined: Boolean = false,
+    /** Counts the hook's runs: a screen that sets itself up with the app reruns its own part on each. */
+    val installs: Int = 0,
 ) {
     /** The dialog won't come back by itself after a no, so the screen offers it. */
     val asksAgain: Boolean get() = installed == true && !granted && declined
@@ -59,7 +62,8 @@ data class MiniAppGateState(
 }
 
 /**
- * Every mini app's gate between its set-up screen and its content, on the app's own sign-in.
+ * A mini app's one gate between its set-up screen and its content, on the app's own sign-in: one per app, shared by
+ * every screen of it, on a [scope] that lives as long as the app does. It checks nothing until a screen [start]s it.
  * [onNotInstalled] runs each time it has no sign-in; [onInstalled] once it's installed and its grant reads [ownDrive],
  * and again when the whole grant lands: one run at a time and not inline, so the content doesn't wait on it.
  */
@@ -78,16 +82,23 @@ class MiniAppGate(
     private val _state = MutableStateFlow(MiniAppGateState())
     val state: StateFlow<MiniAppGateState> = _state.asStateFlow()
 
-    // A no stands until the sign-in changes or the user asks again.
-    private val declined get() = signIn.token.value.let { it != null && it == signIn.declinedOn.value }
+    // The sign-in the user said no to the dialog on: it stands until the sign-in changes or the user asks again.
+    private val declinedOn = MutableStateFlow<String?>(null)
+    private val declined get() = signIn.token.value.let { it != null && it == declinedOn.value }
 
     private val installing = Mutex()
     private val hookFailed = MutableStateFlow(false)
     private var ready = false
+    private var started = false
 
     init {
-        // Ends with its owner, as a view model's addCloseable would.
         scope.coroutineContext.job.invokeOnCompletion { permissions.close() }
+    }
+
+    /** A screen opened: from now on the app's sign-in is checked, never before. */
+    fun start() {
+        if (started) return
+        started = true
         scope.launch {
             var checkedOn: String? = null
             combine(signIn.needsSetUp, signIn.token, ::Pair).flatMapLatest { (needs, token) ->
@@ -120,7 +131,7 @@ class MiniAppGate(
                 val was = _state.value
                 _state.update { it.copy(installed = verdict.installed, granted = verdict.granted) }
                 // A grant answers the no.
-                if (verdict.granted) signIn.declinedOn.value = null
+                if (verdict.granted) declinedOn.value = null
                 if (verdict.installed == true && verdict.ready && (!ready || verdict.granted && !was.granted)) {
                     signIn.withdraw()
                     install()
@@ -134,16 +145,16 @@ class MiniAppGate(
                 .collect { failed -> _state.update { it.copy(checkFailed = failed) } }
         }
         scope.launch {
-            combine(signIn.token, signIn.declinedOn) { token, declinedOn -> token != null && token == declinedOn }
+            combine(signIn.token, declinedOn) { token, declinedOn -> token != null && token == declinedOn }
                 .collect { declined ->
                     _state.update { it.copy(declined = declined) }
-                    // A no on another screen of the app closes this one's dialog too.
-                    if (declined && permissions.uiState.value is ExtendPermissionUiState.ShowDialog) permissions.dismissDialog()
+                    // Also a check still out: it mustn't bring the dialog back once it answers.
+                    if (declined) permissions.dismissDialog()
                 }
         }
         scope.launch {
             permissions.cancelled.collect {
-                signIn.declinedOn.value = signIn.token.value
+                declinedOn.value = signIn.token.value
                 signIn.withdraw()
             }
         }
@@ -151,19 +162,20 @@ class MiniAppGate(
 
     /** "Set it up": the app's Set up first when it has no sign-in, whose sign-in checks again. */
     fun setUp() {
-        signIn.declinedOn.value = null
+        declinedOn.value = null
         signIn.press { permissions.recheckPermissions() }
     }
 
     /** Try again, and the banner's ask again after a no. */
     fun retry() {
-        signIn.declinedOn.value = null
+        declinedOn.value = null
         if (hookFailed.value) install()
         permissions.recheckPermissions()
     }
 
     // One run at a time; a failure is the check's failure, with its Try again.
     private fun install() = scope.launch {
+        _state.update { it.copy(installs = it.installs + 1) }
         installing.withLock {
             try {
                 onInstalled()
@@ -197,6 +209,15 @@ class MiniAppGate(
         permissions.uiState.value is ExtendPermissionUiState.ShowDialog -> permissions.recheckQuietly()
         else -> permissions.recheckPermissions()
     }
+
+    private val hosts = MutableStateFlow<List<Any>>(emptyList())
+
+    /** The screen of the app that shows its dialog: the last of them opened. */
+    val dialogHost: StateFlow<Any?> = hosts.map { it.lastOrNull() }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    fun hosted(host: Any) = hosts.update { it + host }
+
+    fun left(host: Any) = hosts.update { it - host }
 
     /** The set-up screen was dismissed. */
     fun dismissed() = signIn.withdraw()

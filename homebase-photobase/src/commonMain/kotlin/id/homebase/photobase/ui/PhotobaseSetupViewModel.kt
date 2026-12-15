@@ -6,11 +6,8 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.image.SendQuality
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.chat.miniapp.MiniAppGateState
-import id.homebase.api.client.drives.TargetDrive
-import id.homebase.chat.miniapp.MiniAppSignIn
 import id.homebase.chat.miniapp.MiniAppStep
 import id.homebase.photobase.backup.BackupSettings
 import id.homebase.photobase.backup.PhotoBackupController
@@ -57,20 +54,14 @@ sealed interface PhotobaseSetupUiAction {
 }
 
 /**
- * Installing Photobase is what creates the Photos drive; Photos' Set up does it, in a browser.
- * [onInstalled] mounts the drive, so the drive sync keeps the gallery's copy of it current.
- * [backup] is null where this device can't back up, and then there are no qualities to confirm.
- * [signIn] is Photos' own, which its grant is checked on.
+ * One Photos screen's set-up steps over Photos' one [gate]: installing Photobase is what creates the Photos drive;
+ * Photos' Set up does it, in a browser. [backup] is null where this device can't back up, and then there are no
+ * qualities to confirm.
  */
 class PhotobaseSetupViewModel(
-    extendPermissionViewModel: ExtendPermissionViewModel,
-    signIn: MiniAppSignIn,
-    ownDrive: TargetDrive? = null,
-    onNotInstalled: () -> Unit = {},
-    onInstalled: suspend () -> Unit = {},
+    val gate: MiniAppGate,
     private val backup: PhotoBackupController? = null,
 ) : ViewModel() {
-    val gate = MiniAppGate(extendPermissionViewModel, signIn, viewModelScope, ownDrive, onNotInstalled, onInstalled)
 
     private val _uiState = MutableStateFlow(PhotobaseSetupUiState())
     val uiState: StateFlow<PhotobaseSetupUiState> = _uiState.asStateFlow()
@@ -82,16 +73,15 @@ class PhotobaseSetupViewModel(
     private var confirmSent = false
 
     init {
-        addCloseable(extendPermissionViewModel)
         viewModelScope.launch {
             gate.state.collect { gate ->
                 _uiState.update { it.copy(gate = gate, finishing = it.finishing && !gate.granted && !gate.checkFailed && gate.installed == true) }
             }
         }
         // Cancelled in the owner console, or still missing after the return: the dialog asks again, over the content.
-        viewModelScope.launch { extendPermissionViewModel.navigateAwayRequest.collect { _uiState.update { it.copy(finishing = false) } } }
+        viewModelScope.launch { gate.permissions.navigateAwayRequest.collect { _uiState.update { it.copy(finishing = false) } } }
         viewModelScope.launch {
-            extendPermissionViewModel.uiState.filter { it is ExtendPermissionUiState.ShowDialog }.collect { _uiState.update { it.copy(finishing = false) } }
+            gate.permissions.uiState.filter { it is ExtendPermissionUiState.ShowDialog }.collect { _uiState.update { it.copy(finishing = false) } }
         }
         backup?.let { controller ->
             viewModelScope.launch {

@@ -6,18 +6,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.banner.PromptBanner
+import id.homebase.core.ui.screens.banner.TopBannerHost
 import id.homebase.resources.MR
 import id.homebase.resources.mini_app_declined_body
 import id.homebase.resources.mini_app_declined_title
@@ -38,7 +39,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /**
  * A mini app's screen behind its [gate]: checking, its [setUp] screen, or its [content] with the permission dialog on
- * top while a permission is missing, or after a no a banner offering it. [checkFailed] says what couldn't be checked, by app.
+ * top while a permission is missing, or after a no a banner above it offering it. [checkFailed] says what couldn't be checked, by app.
  */
 @Composable
 fun MiniAppGateHost(
@@ -49,8 +50,16 @@ fun MiniAppGateHost(
     content: @Composable (MiniAppGateState) -> Unit,
 ) {
     val state by gate.state.collectAsStateWithLifecycle()
+    LaunchedEffect(gate) { gate.start() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { gate.resumed() }
-    ExtendPermissionDialog(viewModel = gate.permissions, onOpenedOwnerConsole = onOpenedOwnerConsole)
+    // Two screens of the app on screen at once share one dialog: the one opened last shows it.
+    val host = remember { Any() }
+    DisposableEffect(gate) {
+        gate.hosted(host)
+        onDispose { gate.left(host) }
+    }
+    val showsDialog by gate.dialogHost.collectAsStateWithLifecycle()
+    if (showsDialog === host) ExtendPermissionDialog(viewModel = gate.permissions, onOpenedOwnerConsole = onOpenedOwnerConsole)
     Crossfade(
         targetState = state.step,
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
@@ -58,32 +67,38 @@ fun MiniAppGateHost(
         when (step) {
             MiniAppStep.Checking -> MiniAppCheckingScreen(failed = state.checkFailed, message = checkFailed, onRetry = gate::retry)
             MiniAppStep.SetUp -> setUp()
-            MiniAppStep.Installed -> Box(Modifier.fillMaxSize()) {
-                content(state)
-                val bottom = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                if (state.checkFailed) {
-                    Snackbar(
-                        modifier = bottom.padding(16.dp),
-                        action = {
-                            TextButton(onClick = gate::retry, colors = ButtonDefaults.textButtonColors(contentColor = SnackbarDefaults.actionColor)) {
-                                Text(stringResource(MR.string.mini_app_try_again))
-                            }
-                        },
-                    ) { Text(stringResource(checkFailed)) }
-                } else if (state.asksAgain) {
-                    PromptBanner(
-                        icon = Icons.Outlined.Lock,
-                        title = stringResource(MR.string.mini_app_declined_title, gate.permissions.appName),
-                        body = stringResource(MR.string.mini_app_declined_body),
-                        action = stringResource(MR.string.permissions_extend),
-                        onAction = gate::retry,
-                        modifier = bottom,
-                    )
-                }
-            }
+            MiniAppStep.Installed -> TopBannerHost(
+                value = when {
+                    state.checkFailed -> MiniAppBanner.CheckFailed
+                    state.asksAgain -> MiniAppBanner.AsksAgain
+                    else -> null
+                },
+                banner = { banner, modifier ->
+                    when (banner) {
+                        MiniAppBanner.CheckFailed -> PromptBanner(
+                            icon = Icons.Outlined.Warning,
+                            title = stringResource(checkFailed),
+                            body = null,
+                            action = stringResource(MR.string.mini_app_try_again),
+                            onAction = gate::retry,
+                            modifier = modifier,
+                        )
+                        MiniAppBanner.AsksAgain -> PromptBanner(
+                            icon = Icons.Outlined.Lock,
+                            title = stringResource(MR.string.mini_app_declined_title, gate.permissions.appName),
+                            body = stringResource(MR.string.mini_app_declined_body),
+                            action = stringResource(MR.string.permissions_extend),
+                            onAction = gate::retry,
+                            modifier = modifier,
+                        )
+                    }
+                },
+            ) { content(state) }
         }
     }
 }
+
+private enum class MiniAppBanner { CheckFailed, AsksAgain }
 
 @Composable
 private fun MiniAppCheckingScreen(failed: Boolean, message: StringResource, onRetry: () -> Unit) {

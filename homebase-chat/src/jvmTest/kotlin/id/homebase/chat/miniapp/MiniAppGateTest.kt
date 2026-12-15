@@ -14,6 +14,7 @@ import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.api.youauth.TargetDriveAccessRequest
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import androidx.lifecycle.viewModelScope
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -26,7 +27,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -66,7 +68,10 @@ class MiniAppGateTest {
     @Volatile private var answer = Answer.Granted
     private enum class Answer { Granted, Missing, Fails, DriveOnly }
 
+    @Volatile private var slow = 0L
+
     private val engine = MockEngine {
+        delay(slow)
         if (answer == Answer.Fails) return@MockEngine respondError(HttpStatusCode.ServiceUnavailable)
         val grants = if (answer == Answer.Missing) "" else grant
         val keys = if (answer == Answer.Granted) "${AppPermissionType.ReadConnections.value}" else ""
@@ -78,7 +83,6 @@ class MiniAppGateTest {
     private val signIn = object : MiniAppSignIn {
         override val needsSetUp = MutableStateFlow(true)
         override val token = MutableStateFlow<String?>(null)
-        override val declinedOn = MutableStateFlow<String?>(null)
         var setUps = 0
         override fun press(action: suspend () -> Unit) {
             if (needsSetUp.value) {
@@ -97,6 +101,7 @@ class MiniAppGateTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val eventBus = EventBus()
+    private val checkers = java.util.concurrent.CopyOnWriteArrayList<ExtendPermissionViewModel>()
     private val mounts = AtomicInt(0)
     private val notInstalled = AtomicInt(0)
 
@@ -105,11 +110,15 @@ class MiniAppGateTest {
 
     @AfterTest
     fun tearDown() {
-        scope.cancel()
+        // The permission checks run on Main: all done before Main is reset.
+        runBlocking {
+            scope.coroutineContext.job.cancelAndJoin()
+            checkers.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() }
+        }
         Dispatchers.resetMain()
     }
 
-    private suspend fun gate(ownDrive: TargetDrive? = null, onInstalled: suspend () -> Unit = { mounts.incrementAndFetch() }): MiniAppGate {
+    private suspend fun gate(ownDrive: TargetDrive? = null, opened: Boolean = true, onInstalled: suspend () -> Unit = { mounts.incrementAndFetch() }): MiniAppGate {
         val credentials = CredentialsManager()
         credentials.setActiveCredentials(ApiCredentials.create(OdinId("me.example.com"), "app-token", SecureByteArray(ByteArray(16) { 1 })))
         val permissions = ExtendPermissionViewModel(
@@ -118,8 +127,9 @@ class MiniAppGateTest {
             eventBus = eventBus,
             config = config,
             autoCheck = false,
-        )
+        ).also { checkers += it }
         return MiniAppGate(permissions, signIn, scope, ownDrive, onNotInstalled = { notInstalled.incrementAndFetch() }, onInstalled = onInstalled)
+            .also { if (opened) it.start() }
     }
 
     private suspend fun MiniAppGate.reaches(check: (MiniAppGateState) -> Boolean) = withTimeout(10.seconds) { state.first(check) }
@@ -262,18 +272,6 @@ class MiniAppGateTest {
     }
 
     @Test
-    fun aNoHoldsForEveryScreenOfTheApp() = runBlocking<Unit> {
-        saidNo()
-
-        val other = gate()
-        other.reaches { it.step == MiniAppStep.Installed }
-        delay(300)
-
-        assertFalse(asks(other))
-        assertFalse(other.state.value.granted, "it still checked")
-    }
-
-    @Test
     fun aNewSignInAsksAgain() = runBlocking<Unit> {
         val gate = saidNo()
 
@@ -360,7 +358,7 @@ class MiniAppGateTest {
         gate.resumed()
         gate.reaches { it.granted }
         assertEquals(ExtendPermissionUiState.Idle, gate.permissions.uiState.value)
-        assertEquals(null, signIn.declinedOn.value, "a grant answers the no")
+        gate.reaches { !it.declined }
 
         answer = Answer.Missing
         eventBus.emit(BackendEvent.DriveAuthorizationFailed("revoked"))
@@ -373,19 +371,64 @@ class MiniAppGateTest {
     fun theScreenOffersTheDialogAgainOnlyWhileANoStandsAndAPermissionIsMissing() = runBlocking<Unit> {
         answer = Answer.Missing
         signIn(true)
-        val first = gate()
-        first.reaches { it.step == MiniAppStep.Installed }
-        assertFalse(first.state.value.asksAgain, "the dialog asks itself")
-        first.permissions.cancelDialog()
-        first.reaches { it.asksAgain }
+        val gate = gate()
+        gate.reaches { it.step == MiniAppStep.Installed }
+        assertFalse(gate.state.value.asksAgain, "the dialog asks itself")
+        gate.permissions.cancelDialog()
+        gate.reaches { it.asksAgain }
 
-        val other = gate()
-        other.reaches { it.asksAgain }
+        gate.retry()
 
-        other.retry()
-        withTimeout(10.seconds) { other.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
-        other.reaches { !it.asksAgain }
-        first.reaches { !it.asksAgain }
+        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+        gate.reaches { !it.asksAgain }
+    }
+
+    @Test
+    fun aNoInTheOwnerConsoleKeepsACheckStillOutFromAsking() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val gate = gate()
+        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+        gate.permissions.dismissDialog()
+        slow = 500
+        val before = checks
+
+        gate.retry()
+        delay(100)
+        eventBus.emit(BackendEvent.PermissionsExtensionCanceled(requester = "test"))
+        withTimeout(10.seconds) { while (checks == before) delay(20) }
+        delay(800)
+
+        assertFalse(asks(gate), "the check that was out came back after the no")
+        assertTrue(gate.state.value.declined)
+    }
+
+    @Test
+    fun nothingIsAskedBeforeTheScreenOpens() = runBlocking<Unit> {
+        signIn(true)
+        val gate = gate(opened = false)
+        delay(300)
+
+        assertEquals(0, checks, "a gate held from sign-in checked before its screen opened")
+        assertEquals(MiniAppStep.Checking, gate.state.value.step)
+
+        gate.start()
+        gate.reaches { it.granted }
+        waitFor("mounted on open") { mounts.load() == 1 }
+    }
+
+    @Test
+    fun theScreenOpenedLastShowsTheDialog() = runBlocking<Unit> {
+        val gate = gate()
+        val first = Any()
+        val second = Any()
+
+        gate.hosted(first)
+        gate.hosted(second)
+        withTimeout(10.seconds) { gate.dialogHost.first { it === second } }
+
+        gate.left(second)
+        withTimeout(10.seconds) { gate.dialogHost.first { it === first } }
     }
 
     private val ownDrive = TargetDrive(Uuid.parseHex(driveAlias), Uuid.parseHex(driveType))
@@ -444,20 +487,6 @@ class MiniAppGateTest {
         assertTrue(steps.all { it == MiniAppStep.Installed }, "the content stayed: $steps")
     }
 
-    @Test
-    fun aNoOnOneScreenClosesTheOthersDialog() = runBlocking<Unit> {
-        answer = Answer.Missing
-        signIn(true)
-        val first = gate()
-        val other = gate()
-        withTimeout(10.seconds) { first.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
-        withTimeout(10.seconds) { other.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
-
-        first.permissions.cancelDialog()
-
-        withTimeout(10.seconds) { other.permissions.uiState.first { it !is ExtendPermissionUiState.ShowDialog } }
-    }
-
     private suspend fun saidNo(): MiniAppGate {
         answer = Answer.Missing
         signIn(true)
@@ -465,7 +494,7 @@ class MiniAppGateTest {
         gate.reaches { it.step == MiniAppStep.Installed }
         withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
         gate.permissions.cancelDialog()
-        waitFor("the no is kept") { signIn.declinedOn.value == "a" }
+        gate.reaches { it.declined }
         return gate
     }
 

@@ -132,8 +132,8 @@ class ExtendPermissionViewModel(
                     }
                     // Dismiss without rechecking — the user already said "no thanks"
                     // in the owner console, so re-prompting with the same dialog would
-                    // just be the second of two cancel taps.
-                    _uiState.value = ExtendPermissionUiState.Dismissed
+                    // just be the second of two cancel taps. A check still out mustn't bring it back either.
+                    dismissDialog()
                     _cancelled.tryEmit(Unit)
                     _navigateAwayRequest.tryEmit(Unit)
                 }

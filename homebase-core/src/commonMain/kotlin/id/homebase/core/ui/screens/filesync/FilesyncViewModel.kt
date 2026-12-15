@@ -1,8 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
-import id.homebase.core.config.FILESYNC_MINI_APP
-import id.homebase.api.youauth.AppSession
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.snapshotFlow
@@ -12,7 +10,6 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.isMissingDriveKey
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.privatedrive.FilesyncPrivateDrive
@@ -33,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.getAndUpdate
@@ -61,13 +59,13 @@ class FilesyncViewModel(
     private val repository: FilesyncRepository,
     private val uploadQueue: FilesyncUploadQueue,
     private val editor: FilesyncEditor,
-    val extendPermissionViewModel: ExtendPermissionViewModel,
+    val setUp: AppSetUp,
+    val gate: MiniAppGate,
     private val eventBus: EventBus,
     private val webDropShareFlowState: WebDropShareFlowState,
     private val filesyncShareFlowState: FilesyncShareFlowState,
     private val shareContentProcessor: ShareContentProcessor,
     private val privateDriveOptIn: PrivateDriveOptIn,
-    filesyncSession: AppSession,
     private val discussions: FilesyncDiscussions,
     filesyncSharing: FilesyncSharing,
     sharingSetup: FilesyncSharingSetup,
@@ -146,24 +144,22 @@ class FilesyncViewModel(
         send = _events::send,
     )
 
-    val setUp = AppSetUp(FILESYNC_MINI_APP, filesyncSession, privateDriveOptIn, viewModelScope)
-
     private val sharingAnswers = setOf(FilesyncSharingSetup.REQUESTER, null)
 
     private var discussionJob: Job? = null
     // In the order asked: a quick add-then-remove must reach the server in that order.
     private val reactionWrites = Mutex()
 
-    // On opening, after a Set up, or a grant that just arrived: a drive it can't read says so. Without Drive's sign-in sharing reads nothing.
-    val gate = MiniAppGate(extendPermissionViewModel, setUp, viewModelScope) {
-        loadCurrentFolder()
-        sharing.start()
-        // Not under the gate's lock: a long purge would hold the next grant back.
-        viewModelScope.launch { editor.purgeOnce() }
-    }
-
     init {
-        addCloseable(extendPermissionViewModel)
+        // Each time Drive's gate sets it up (opening, a Set up, a grant just arrived): a drive it can't read says so.
+        // Without Drive's sign-in sharing reads nothing.
+        viewModelScope.launch {
+            gate.state.map { it.installs }.distinctUntilChanged().filter { it > 0 }.collect {
+                loadCurrentFolder()
+                sharing.start()
+                launch { editor.purgeOnce() }
+            }
+        }
         viewModelScope.launch {
             eventBus.events.collect { event ->
                 when (event) {
@@ -410,7 +406,7 @@ class FilesyncViewModel(
             FilesyncUiAction.DismissLosingAccess -> sharing.dismissLosingAccess()
 
             FilesyncUiAction.MakePrivate -> {
-                val url = privateDriveOptIn.makePrivateUrl(FilesyncPrivateDrive, extendPermissionViewModel.callbackUrl())
+                val url = privateDriveOptIn.makePrivateUrl(FilesyncPrivateDrive, gate.permissions.callbackUrl())
                 if (url != null) _events.trySend(FilesyncUiEvent.OpenOwnerConsole(url))
             }
 

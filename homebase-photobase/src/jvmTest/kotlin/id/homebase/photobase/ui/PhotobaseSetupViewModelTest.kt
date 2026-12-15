@@ -5,6 +5,7 @@ import id.homebase.api.image.MediaQuality
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.chat.miniapp.MiniAppSignIn
 import id.homebase.core.config.getPhotobasePermissionExtensionConfig
 import id.homebase.core.photobase.PhotobaseProtocol
@@ -41,7 +42,6 @@ class PhotobaseSetupViewModelTest {
     private val signedIn = object : MiniAppSignIn {
         override val needsSetUp = MutableStateFlow(false)
         override val token = MutableStateFlow<String?>("photos-token")
-        override val declinedOn = MutableStateFlow<String?>(null)
         override fun press(action: suspend () -> Unit) = Unit
         override fun withdraw() = Unit
     }
@@ -73,7 +73,7 @@ class PhotobaseSetupViewModelTest {
         controller.update { it.copy(qualityUnconfirmed = true) }
         runCurrent()
         triggers.armed.clear()
-        val viewModel = PhotobaseSetupViewModel(permissions, signedIn, backup = controller)
+        val viewModel = PhotobaseSetupViewModel(MiniAppGate(permissions, signedIn, backgroundScope), backup = controller)
         runCurrent()
         return viewModel to controller
     }
@@ -141,7 +141,7 @@ class PhotobaseSetupViewModelTest {
         val controller = backupController(db, triggers, backgroundScope)
         controller.update { it.copy(qualityUnconfirmed = true, enabled = false) }
         runCurrent()
-        val viewModel = PhotobaseSetupViewModel(permissions, signedIn, backup = controller)
+        val viewModel = PhotobaseSetupViewModel(MiniAppGate(permissions, signedIn, backgroundScope), backup = controller)
         val requests = mutableListOf<Unit>()
         backgroundScope.launch { viewModel.libraryAccessRequests.collect { requests += it } }
         runCurrent()

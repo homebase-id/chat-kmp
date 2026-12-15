@@ -48,7 +48,6 @@ import id.homebase.resources.photobase_settings_open
 import id.homebase.resources.settings_photobase_icon_desc
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
-import org.koin.core.parameter.parametersOf
 
 internal class PhotoBackupLinks(val onOpenStatus: () -> Unit, val onOpenKeepOpen: () -> Unit)
 
@@ -92,7 +91,7 @@ internal fun PhotobaseSettingsScreen(
 @Composable
 internal fun PhotobaseSetupGate(onDismiss: () -> Unit, installed: @Composable () -> Unit) {
     val setUp = koinViewModel<PhotosSetUpViewModel>().setUp
-    val viewModel: PhotobaseSetupViewModel = koinViewModel { parametersOf(setUp) }
+    val viewModel: PhotobaseSetupViewModel = koinViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val signIn = rememberSignInAgainLauncher(setUp)
     val signInFailed by setUp.failed.collectAsStateWithLifecycle()

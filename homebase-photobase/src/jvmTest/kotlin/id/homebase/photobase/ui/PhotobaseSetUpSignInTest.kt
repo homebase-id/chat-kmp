@@ -8,6 +8,7 @@ import id.homebase.api.common.SecureByteArray
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.chat.miniapp.MiniAppSignIn
 import id.homebase.core.config.getPhotobasePermissionExtensionConfig
 import id.homebase.core.photobase.PhotobaseProtocol
@@ -21,9 +22,14 @@ import id.homebase.photobase.backup.PhotoBackupController
 import id.homebase.photobase.backup.RecordingTriggers
 import id.homebase.photobase.backup.backupController
 import id.homebase.photobase.backup.testDatabase
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -62,7 +68,6 @@ class PhotobaseSetUpSignInTest {
     private val signIn = object : MiniAppSignIn {
         override val needsSetUp = this@PhotobaseSetUpSignInTest.needsSetUp
         override val token = this@PhotobaseSetUpSignInTest.token
-        override val declinedOn = MutableStateFlow<String?>(null)
         override fun press(action: suspend () -> Unit) {
             if (needsSetUp.value) {
                 setUps++
@@ -84,9 +89,23 @@ class PhotobaseSetUpSignInTest {
     fun setUp() = Dispatchers.setMain(Dispatchers.Default)
 
     @AfterTest
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() {
+        // They run on Main: all done before Main is reset.
+        runBlocking {
+            scope.coroutineContext.job.cancelAndJoin()
+            created.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() }
+        }
+        Dispatchers.resetMain()
+    }
 
-    private suspend fun viewModel(backup: PhotoBackupController? = null): PhotobaseSetupViewModel {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val created = mutableListOf<ViewModel>()
+
+    private suspend fun viewModel(backup: PhotoBackupController? = null, gate: MiniAppGate? = null): PhotobaseSetupViewModel =
+        PhotobaseSetupViewModel(gate ?: gate(), backup = backup).also { created += it }
+
+    // Photos' one gate, as Koin holds it for every Photos screen.
+    private suspend fun gate(): MiniAppGate {
         val credentials = CredentialsManager()
         credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.example.com"), "photos-token", SecureByteArray(ByteArray(16) { 1 })))
         val permissions = ExtendPermissionViewModel(
@@ -95,8 +114,8 @@ class PhotobaseSetUpSignInTest {
             eventBus = EventBus(),
             config = getPhotobasePermissionExtensionConfig(),
             autoCheck = false,
-        )
-        return PhotobaseSetupViewModel(permissions, signIn, onNotInstalled = { notInstalled++ }, onInstalled = { mounts++ }, backup = backup)
+        ).also { created += it }
+        return MiniAppGate(permissions, signIn, scope, onNotInstalled = { notInstalled++ }, onInstalled = { mounts++ }).also { it.start() }
     }
 
     private suspend fun PhotobaseSetupViewModel.reaches(step: PhotobaseSetupStep) =
@@ -244,6 +263,28 @@ class PhotobaseSetUpSignInTest {
         signIn(false)
 
         viewModel.reaches(PhotobaseSetupStep.SetUp)
+    }
+
+    @Test
+    fun twoPhotosScreensShareOneGateWithOneMountAndOneNo() = runBlocking<Unit> {
+        granted = false
+        signIn(true)
+        val gate = gate()
+        val gallery = viewModel(gate = gate)
+        val settings = viewModel(gate = gate)
+        gallery.reaches(PhotobaseSetupStep.Installed)
+        settings.reaches(PhotobaseSetupStep.Installed)
+        withTimeout(10.seconds) { gate.permissions.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
+
+        settings.onAction(PhotobaseSetupUiAction.FinishingCancelled)
+        withTimeout(10.seconds) { gate.state.first { it.declined } }
+
+        assertFalse(gallery.gate.permissions.uiState.value is ExtendPermissionUiState.ShowDialog, "the other screen still asks")
+        granted = true
+        gallery.gate.resumed()
+        withTimeout(10.seconds) { gate.state.first { it.granted } }
+        delay(300)
+        assertEquals(2, mounts, "once installed, once granted: not once per screen")
     }
 
     @Test
