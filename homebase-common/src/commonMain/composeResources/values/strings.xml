@@ -3603,7 +3603,6 @@
     <string name="profile_card_colours_shade_state">Saturation %1$d percent, brightness %2$d percent</string>
     <string name="profile_card_colours_hue">Hue</string>
     <string name="profile_card_colours_contrast_status">%1$s:1 · %2$s</string>
-    <string name="profile_card_colours_readable">Readable</string>
     <string name="profile_card_colours_too_faint">Too faint</string>
     <string name="profile_card_colours_fix_short">Fix</string>
     <string name="profile_card_colours_contrast_description">%1$s, %2$s:1, %3$s. Needs %4$s:1.</string>

@@ -2462,7 +2462,6 @@
     <string name="profile_card_colours_shade_state">Mætning %1$d procent, lysstyrke %2$d procent</string>
     <string name="profile_card_colours_hue">Farvetone</string>
     <string name="profile_card_colours_contrast_status">%1$s:1 · %2$s</string>
-    <string name="profile_card_colours_readable">Læsbar</string>
     <string name="profile_card_colours_too_faint">For svag</string>
     <string name="profile_card_colours_fix_short">Ret</string>
     <string name="profile_card_colours_contrast_description">%1$s, %2$s:1, %3$s. Skal være %4$s:1.</string>
