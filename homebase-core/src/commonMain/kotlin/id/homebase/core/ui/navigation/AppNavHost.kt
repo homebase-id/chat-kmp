@@ -2123,6 +2123,12 @@ fun AppNavHost(
                                                     Route.ChatMomentDetail(route.conversationId, id, payloadKey)
                                                 )
                                             },
+                                            // Opened from a chat, Back returns to the chat, not to this list.
+                                            onOpenInitialMoment = { id ->
+                                                navController.navigate(Route.ChatMomentDetail(route.conversationId, id, null)) {
+                                                    popUpTo<Route.ChatMoments> { inclusive = true }
+                                                }
+                                            },
                                         )
                                     }
                                 }

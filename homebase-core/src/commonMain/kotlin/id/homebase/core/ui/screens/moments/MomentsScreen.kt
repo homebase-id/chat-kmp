@@ -280,6 +280,7 @@ internal fun MomentsAdaptiveContent(
     header: (@Composable (Modifier) -> Unit)? = null,
     initialMomentIds: List<Uuid> = emptyList(),
     onInitialMomentMissing: () -> Unit = {},
+    onOpenInitialMoment: (momentId: String) -> Unit = { onOpenMoment(it, null) },
 ) {
     val listState = rememberLazyListState()
     var initialMomentOpened by rememberSaveable { mutableStateOf(false) }
@@ -303,7 +304,7 @@ internal fun MomentsAdaptiveContent(
                 InitialMoment.None, InitialMoment.Wait -> return@LaunchedEffect
                 InitialMoment.Missing -> onInitialMomentMissing()
                 is InitialMoment.Open ->
-                    if (showPane) selectedMomentId = initial.id else onOpenMoment(initial.id.toString(), null)
+                    if (showPane) selectedMomentId = initial.id else onOpenInitialMoment(initial.id.toString())
             }
             initialMomentOpened = true
         }
@@ -1701,6 +1702,7 @@ fun ChatMomentsScreen(
     initialMomentIds: List<Uuid>,
     onNavigateBack: () -> Unit,
     onOpenMoment: (momentId: String, payloadKey: String?) -> Unit,
+    onOpenInitialMoment: (momentId: String) -> Unit,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(viewModel.source) {
@@ -1731,6 +1733,7 @@ fun ChatMomentsScreen(
             header = { modifier -> ChatMomentsTopAppBar(title, onNavigateBack, viewMode, feedViewModel::setViewMode, modifier) },
             initialMomentIds = initialMomentIds,
             onInitialMomentMissing = { scope.launch { snackbarHostState.showSnackbar(unavailable) } },
+            onOpenInitialMoment = onOpenInitialMoment,
         )
         SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
