@@ -42,7 +42,11 @@ fun CardOverrides.with(
         }
         copy(palette = (scheme?.applyTo(palette)?.copy(accent = accent) ?: CardPalette(accent = accent)).takeUnless { it == CardPalette() })
     }
-    CardOption.BACKGROUND -> copy(background = CardBackgrounds.known(value))
+    CardOption.BACKGROUND -> CardBackgrounds.known(value).let { picked ->
+        // The levels draw a statement and a line pattern differently, so a strength set on one doesn't carry to the other.
+        val sameKind = (picked in CardBackgrounds.STATEMENTS) == (background in CardBackgrounds.STATEMENTS)
+        copy(background = picked, backdrop = if (sameKind) backdrop else backdrop?.copy(strength = null))
+    }
     CardOption.ACCENT -> copy(palette = (palette ?: CardPalette()).copy(accent = value).takeUnless { it == CardPalette() })
     CardOption.DISPLAY_FONT -> copy(type = (type ?: CardTypeface()).copy(display = value).takeUnless { it == CardTypeface() })
     CardOption.TEXT_FONT -> copy(type = (type ?: CardTypeface()).copy(text = value).takeUnless { it == CardTypeface() })

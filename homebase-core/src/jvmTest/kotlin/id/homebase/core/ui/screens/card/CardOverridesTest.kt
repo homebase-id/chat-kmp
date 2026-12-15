@@ -385,4 +385,14 @@ class CardOverridesTest {
         assertEquals(CardOverrides.EMPTY, unknown.prunedFor(CardDesign.LINKS))
         assertEquals(CardOverrides.EMPTY, pool.prunedFor(CardDesign.POSTER))
     }
+
+    @Test
+    fun aStrengthCarriesBetweenLinePatternsButNotToABoldOne() {
+        val dots = CardOverrides(background = "dots", backdrop = CardBackdrop(strength = "subtle"))
+        assertEquals("subtle", dots.with(CardOption.BACKGROUND, "waves").backdrop?.strength)
+        assertNull(dots.with(CardOption.BACKGROUND, "bold-blobs").backdrop?.strength)
+        val blobs = CardOverrides(background = "bold-blobs", backdrop = CardBackdrop(strength = "medium"))
+        assertEquals("medium", blobs.with(CardOption.BACKGROUND, "soft-dots").backdrop?.strength)
+        assertNull(blobs.with(CardOption.BACKGROUND, "dots").backdrop?.strength)
+    }
 }
