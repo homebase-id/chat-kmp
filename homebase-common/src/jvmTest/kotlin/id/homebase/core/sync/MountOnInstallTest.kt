@@ -1,31 +1,64 @@
 package id.homebase.core.sync
 
-import id.homebase.core.config.photosLabeledDrive
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class MountOnInstallTest {
-    private val activated = mutableListOf<Any>()
+    private var mounted = false
+    private var registered = false
+    private val startupMounted = CompletableDeferred<Unit>()
+    private val calls = mutableListOf<String>()
 
-    @Test
-    fun aRegisteredDriveIsLeftToTheLoginPreMount() = runTest {
-        mountUnlessRegistered(photosLabeledDrive, mounted = false, registered = { true }, activate = { activated += it })
-
-        assertEquals(emptyList(), activated)
-    }
+    private suspend fun install() = mountOnInstall(
+        mounted = { mounted },
+        registered = { registered },
+        startupMounted = { startupMounted.await() },
+        activate = { calls += "activate" },
+        mountAgain = { calls += "mount again" },
+    )
 
     @Test
     fun anUnregisteredDriveIsActivated() = runTest {
-        mountUnlessRegistered(photosLabeledDrive, mounted = false, registered = { false }, activate = { activated += it })
+        install()
 
-        assertEquals(listOf<Any>(photosLabeledDrive), activated)
+        assertEquals(listOf("activate"), calls)
     }
 
     @Test
-    fun aMountedDriveIsNotActivatedAgain() = runTest {
-        mountUnlessRegistered(photosLabeledDrive, mounted = true, registered = { false }, activate = { activated += it })
+    fun aRegisteredMountedDriveIsLeftAlone() = runTest {
+        registered = true
+        mounted = true
 
-        assertEquals(emptyList(), activated)
+        install()
+
+        assertEquals(emptyList(), calls)
+    }
+
+    @Test
+    fun aRegisteredDriveWaitsForTheLoginPreMount() = runTest {
+        registered = true
+        val run = launch { install() }
+        runCurrent()
+        assertEquals(emptyList(), calls, "nothing before the pre-mount has run")
+
+        mounted = true
+        startupMounted.complete(Unit)
+        run.join()
+
+        assertEquals(emptyList(), calls)
+    }
+
+    @Test
+    fun aRegisteredDriveThePreMountLeftIsMountedWithoutRegisteringIt() = runTest {
+        registered = true
+        startupMounted.complete(Unit)
+
+        install()
+
+        assertEquals(listOf("mount again"), calls)
     }
 }

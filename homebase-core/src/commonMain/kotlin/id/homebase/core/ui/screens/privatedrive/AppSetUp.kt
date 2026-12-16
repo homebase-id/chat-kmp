@@ -5,6 +5,7 @@ import id.homebase.api.youauth.AppSession
 import id.homebase.chat.miniapp.MiniAppSignIn
 import id.homebase.core.config.MiniApp
 import id.homebase.core.privatedrive.PrivateDriveOptIn
+import id.homebase.core.privatedrive.SignInPages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,12 +29,14 @@ import kotlinx.coroutines.plus
  * A mini-app's own screen asking for its Set up: whether it's needed, the sign-in it opens, whether that failed, and
  * the screen's "Set it up", which runs the app's Set up first when it has no sign-in, then carries on.
  */
-class AppSetUp(
+class AppSetUp internal constructor(
     private val app: MiniApp,
     private val session: AppSession,
-    optIn: PrivateDriveOptIn,
+    pages: SignInPages,
     appScope: CoroutineScope,
 ) : MiniAppSignIn {
+    constructor(app: MiniApp, session: AppSession, optIn: PrivateDriveOptIn, appScope: CoroutineScope) : this(app, session, optIn as SignInPages, appScope)
+
     // Its gate's permission check keeps its state on Main.
     private val scope = appScope + Dispatchers.Main.immediate
 
@@ -59,7 +62,7 @@ class AppSetUp(
     private val _failures = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val failures: SharedFlow<Unit> = _failures.asSharedFlow()
 
-    private val signIn = SignInAgainAction(optIn, scope) { failed ->
+    private val signIn = SignInAgainAction(pages, scope) { failed ->
         failure.report(failed)
         if (failed) _failures.tryEmit(Unit)
     }
@@ -75,6 +78,7 @@ class AppSetUp(
         private set
 
     private var pressing: Job? = null
+    private var signingInAgain: Job? = null
     private var reading: Job? = null
 
     init {
@@ -95,7 +99,7 @@ class AppSetUp(
     /** The app's sign-in again: its Set up while it needs one, unless the stored one reads now. */
     override fun signInAgain() {
         if (!needsSetUp.value) return signIn.start()
-        scope.launch { if (!session.ready()) signIn.setUp(app, session) }
+        signingInAgain = scope.launch { if (!session.ready()) signIn.setUp(app, session) }
     }
 
     /**
@@ -115,6 +119,9 @@ class AppSetUp(
     }
 
     override fun closed() {
+        // Either may still be reading the stored sign-in, and would open a page nobody waits for.
+        pressing?.cancel()
+        signingInAgain?.cancel()
         signIn.stop()
         failure.report(false)
         blockedUrl.value = null

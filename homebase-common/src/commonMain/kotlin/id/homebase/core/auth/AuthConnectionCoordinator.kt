@@ -160,6 +160,11 @@ class AuthConnectionCoordinator(
     private val _connectionState = MutableStateFlow(AuthConnectionState())
     val connectionState: StateFlow<AuthConnectionState> = _connectionState.asStateFlow()
 
+    private val _startupMounted = MutableStateFlow(false)
+
+    /** This session's login pre-mount of the registered drives has run. */
+    val startupMounted: StateFlow<Boolean> = _startupMounted.asStateFlow()
+
     // region Headless mode — FCM-cold-wake suppression of foreground-only work.
     //
     // On Android (and iOS) the process is woken for FCM data messages before
@@ -378,6 +383,7 @@ class AuthConnectionCoordinator(
                 for (drive in initialDrives.retainGrantedDrives()) {
                     driveSyncManager.mountDrive(drive.drive.alias, drive.label, drive.ownerOdinId)
                 }
+                _startupMounted.value = true
                 logLifecycleSnapshot("drives mounted")
 
                 // Stash the FULL registry list: it's the baseline for the registry-change observer
@@ -936,6 +942,7 @@ class AuthConnectionCoordinator(
         // which is exactly what a fresh connect wants: mount from the local registry and let
         // scheduleGrantReconcile prune in the background.
         grantedDriveIds = null
+        _startupMounted.value = false
         refreshWsSubscription.cancel()
         driveRegistry.stop()
         // Close every per-owner peer websocket so a second login doesn't inherit the first user's

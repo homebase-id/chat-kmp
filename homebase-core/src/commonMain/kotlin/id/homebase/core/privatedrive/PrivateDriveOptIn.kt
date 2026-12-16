@@ -85,7 +85,7 @@ class PrivateDriveOptIn(
     private val appScope: CoroutineScope,
     private val appDrives: AppDrives,
     private val eventBus: EventBus,
-) {
+) : SignInPages {
     private val developer get() = userPreferences.preferenceState.map { it.showDeveloperMenu }.distinctUntilChanged()
 
     // Chat's keys may not hold an app's own drive; a missing sign-in is the app's Set up, never this drive's.
@@ -136,7 +136,7 @@ class PrivateDriveOptIn(
     }
 
     /** [app]'s Set up and the sign-in after it, ended by this sign-in's own result, not another's. */
-    suspend fun setUp(app: MiniApp, session: AppSession, open: suspend (url: String) -> Unit, failed: suspend () -> Unit): SetUpOutcome {
+    override suspend fun setUp(app: MiniApp, session: AppSession, open: suspend (url: String) -> Unit, failed: suspend () -> Unit): SetUpOutcome {
         val signInId = generateUuidString()
         return setUpEnded(signInId, youAuthFlowManager.signInAgainResults, eventBus.events, { session.signedIn }) {
             signInAgain(open, failed, setUp = app, signInId = signInId)
@@ -163,6 +163,8 @@ class PrivateDriveOptIn(
             signInId = signInId,
         )
     }
+
+    override suspend fun signInAgain(open: suspend (url: String) -> Unit, failed: suspend () -> Unit) = signInAgain(open, failed, setUp = null)
 
     /** [signInAgainUrl], opened: false when signed out or it failed. [setUp] first installs on its owner page, if missing. */
     suspend fun signInAgain(
@@ -246,3 +248,11 @@ internal const val SET_UP_REQUESTER = "app-setup"
 
 // Each Set up's cancel names its own sign-in, so it ends only that one; short, as it rides in every app's install URL.
 internal fun setUpRequester(signInId: String) = "$SET_UP_REQUESTER:${signInId.take(8)}"
+
+/** The owner pages a sign-in again opens. */
+interface SignInPages {
+    suspend fun signInAgain(open: suspend (url: String) -> Unit, failed: suspend () -> Unit): Boolean
+
+    /** [app]'s Set up and the sign-in after it. */
+    suspend fun setUp(app: MiniApp, session: AppSession, open: suspend (url: String) -> Unit, failed: suspend () -> Unit): SetUpOutcome
+}

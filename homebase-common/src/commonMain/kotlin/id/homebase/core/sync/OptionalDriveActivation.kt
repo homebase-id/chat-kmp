@@ -5,8 +5,8 @@ import id.homebase.api.sync.DriveSyncManager
 import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.config.LabeledDrive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlin.uuid.Uuid
 
 /**
  * The single primitive for an optional add-on drive's activation lifecycle (Vault, Moments,
@@ -63,16 +63,26 @@ class OptionalDriveActivation(
     }
 
     /** A gated app's install hook. */
-    suspend fun mountOnInstall(drive: LabeledDrive) =
-        mountUnlessRegistered(drive, isActivated(drive), driveRegistry::hasDrive, ::activate)
+    suspend fun mountOnInstall(drive: LabeledDrive) = mountOnInstall(
+        mounted = { isActivated(drive) },
+        registered = { driveRegistry.hasDrive(drive.drive.alias) },
+        startupMounted = { authConnectionCoordinator.startupMounted.first { it } },
+        activate = { activate(drive) },
+        mountAgain = { authConnectionCoordinator.mountDrive(drive, persist = false) },
+    )
 }
 
 // A registered drive is the login pre-mount's: mounted here first, it would rewrite the registry and refresh the socket.
-internal suspend fun mountUnlessRegistered(
-    drive: LabeledDrive,
-    mounted: Boolean,
-    registered: suspend (Uuid) -> Boolean,
-    activate: suspend (LabeledDrive) -> Unit,
+// One the pre-mount left unmounted (taken down since) mounts once it has run, the registry left as it is.
+internal suspend fun mountOnInstall(
+    mounted: () -> Boolean,
+    registered: suspend () -> Boolean,
+    startupMounted: suspend () -> Unit,
+    activate: suspend () -> Unit,
+    mountAgain: suspend () -> Unit,
 ) {
-    if (!mounted && !registered(drive.drive.alias)) activate(drive)
+    if (mounted()) return
+    if (!registered()) return activate()
+    startupMounted()
+    if (!mounted()) mountAgain()
 }
