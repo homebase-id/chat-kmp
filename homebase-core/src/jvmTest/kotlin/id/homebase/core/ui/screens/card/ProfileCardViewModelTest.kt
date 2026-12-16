@@ -1737,6 +1737,11 @@ class ProfileCardViewModelTest {
         assertTrue("noise" !in host.rendered.last().overrides!!.toJson()["backdrop"]!!.jsonObject)
         vm.onRedo()
         assertEquals(gradient.copy(noise = true), vm.uiState.value.overrides.backdrop)
+
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, gradient.copy(direction = "glow"))
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, gradient.copy(direction = "across"))
+        vm.onUndo()
+        assertEquals(gradient.copy(direction = "glow"), vm.uiState.value.overrides.backdrop, "an edit right after a flip is a step of its own")
     }
 
     @Test

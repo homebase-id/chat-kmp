@@ -444,9 +444,12 @@ class ProfileCardViewModel(
 
     fun onOptionSelected(option: CardOption, value: String?) = editOverrides(step = "option $option") { it.with(option, value, CardDesignSpecs.of(_uiState.value.design)?.presetOrder ?: CardDesignSpecs.ORDERED_KINDS, _uiState.value.design) }
 
-    // A switch flipped is a step of its own, not joined to the colour drag before it.
-    fun onBackdropSelected(kind: String, backdrop: CardBackdrop) =
-        editOverrides(step = "backdrop $kind ${backdrop.noise} ${backdrop.animate}") { it.withBackdrop(kind, backdrop) }
+    // A switch flipped is a step of its own, joined to no drag before or after it.
+    fun onBackdropSelected(kind: String, backdrop: CardBackdrop) {
+        val current = _uiState.value.overrides.backdrop
+        val flipped = backdrop.noise != current?.noise || backdrop.animate != current?.animate
+        editOverrides(step = if (flipped) null else "backdrop $kind") { it.withBackdrop(kind, backdrop) }
+    }
 
     internal fun onStyleSelected(style: ResolvedCardStyle) = editOverrides(covered = true) { it.withStyle(style, _uiState.value.design) }
 
