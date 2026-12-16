@@ -31,6 +31,12 @@ class ProfileCardStyleRowTest {
         CardDesign.COLLAGE to listOf("Linen", "Sage", "Mist", "Rose", "Lilac", "Kraft", "Night", "Mono", "Blue", "Slate", "Ink"),
         CardDesign.DOSSIER to listOf("Onyx", "Ink", "Moss", "Oxblood", "Graphite", "Paper", "Blueprint", "Sand", "Plum", "Mist"),
         CardDesign.LINKS to listOf("Frost", "Slate", "Mint", "Peach", "Lavender", "Navy", "Lemon", "Blue", "Cobalt", "Plum"),
+        CardDesign.BENTO to listOf("Bento", "Amber"),
+        CardDesign.COVER to listOf("Cover", "Evening"),
+        CardDesign.PASS to listOf("Boarding pass", "Red-eye"),
+        CardDesign.TABS to listOf("Folder tabs", "Archive"),
+        CardDesign.SPINE to listOf("Spine", "Ember"),
+        CardDesign.MONO to listOf("Monogram", "Noir"),
     )
 
     private fun row(design: String, fontScale: Float, dark: Boolean, check: (still: Boolean) -> Unit) =

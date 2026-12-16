@@ -132,6 +132,7 @@ private fun styleLabel(style: ResolvedCardStyle, design: String): StringResource
         CardDesign.COLLAGE -> MR.string.profile_card_style_linen
         CardDesign.DOSSIER -> MR.string.profile_card_style_onyx
         CardDesign.LINKS -> MR.string.profile_card_style_frost
+        in CardDesign.BANNER_DESIGNS -> designLabel(design)
         else -> MR.string.profile_card_style_ocean
     }
     CUSTOM_STYLE_ID -> MR.string.profile_card_style_custom

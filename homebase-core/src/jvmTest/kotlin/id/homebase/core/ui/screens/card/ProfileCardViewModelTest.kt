@@ -2130,8 +2130,8 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun theDesignPickerOffersFiveDesignsWithSimpleFirstAndCustomisable() {
-        assertEquals(5, CardDesign.all.size)
+    fun theDesignPickerOffersElevenDesignsWithSimpleFirstAndCustomisable() {
+        assertEquals(11, CardDesign.all.size)
         assertEquals(CardDesign.LINKS, CardDesign.all.first())
         val spec = CardDesignSpecs.of(CardDesign.LINKS)!!
         assertEquals(CardOption.entries.toSet(), spec.options)

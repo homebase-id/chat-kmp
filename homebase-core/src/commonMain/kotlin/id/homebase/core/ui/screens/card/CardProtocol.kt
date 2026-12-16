@@ -14,7 +14,16 @@ object CardDesign {
     const val COLLAGE = "collage"
     const val DOSSIER = "dossier"
     const val LINKS = "links"
-    val all = listOf(LINKS, POSTER, BOARD, COLLAGE, DOSSIER)
+    const val BENTO = "bento"
+    const val COVER = "cover"
+    const val PASS = "pass"
+    const val TABS = "tabs"
+    const val SPINE = "spine"
+    const val MONO = "mono"
+    val all = listOf(LINKS, POSTER, BOARD, COLLAGE, DOSSIER, BENTO, COVER, PASS, TABS, SPINE, MONO)
+
+    // Mirrors odin-js BANNER_DESIGNS: they always draw a banner, so only its image source is a choice.
+    val BANNER_DESIGNS = setOf(BENTO, COVER, PASS, TABS, SPINE, MONO)
 
     // Native copy of each page's base colour, shown until the page can be probed so the first frame already matches.
     fun baseArgb(design: String): Int = when (design) {
@@ -22,6 +31,12 @@ object CardDesign {
         COLLAGE -> 0xFFF3EADB
         DOSSIER -> 0xFF0E1013
         LINKS -> 0xFFF1F3F6
+        BENTO -> 0xFFECEEE8
+        COVER -> 0xFFF2EDE4
+        PASS -> 0xFFD7E2EC
+        TABS -> 0xFFF6EFE6
+        SPINE -> 0xFFFAFAF7
+        MONO -> 0xFFF4F1EA
         else -> 0xFF1F4E8C
     }.toInt()
 
@@ -31,6 +46,12 @@ object CardDesign {
         COLLAGE -> 0xFF3A2E22
         DOSSIER -> 0xFFE9ECF1
         LINKS -> 0xFF1B1F24
+        BENTO -> 0xFF1D211C
+        COVER -> 0xFF1A1714
+        PASS -> 0xFF12202E
+        TABS -> 0xFF2B2118
+        SPINE -> 0xFF121212
+        MONO -> 0xFF26221C
         else -> 0xFFFFFFFF
     }.toInt()
 
@@ -41,6 +62,7 @@ object CardDesign {
         surface = when (design) {
             POSTER -> posterPresetSurface(argbToHex(baseArgb(POSTER)))
             DOSSIER -> "#22262E"
+            TABS -> "#FFFDF9"
             else -> "#FFFFFF"
         },
         surfaceInk = if (design in all && design != BOARD) argbToHex(inkArgb(design)) else "#16304F",

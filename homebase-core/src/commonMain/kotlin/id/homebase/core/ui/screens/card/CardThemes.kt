@@ -23,6 +23,12 @@ import id.homebase.resources.profile_card_theme_ridge
 import id.homebase.resources.profile_card_theme_scrapbook
 import id.homebase.resources.profile_card_theme_track
 import id.homebase.resources.profile_card_theme_velvet
+import id.homebase.resources.profile_card_theme_lunchbox
+import id.homebase.resources.profile_card_theme_headline
+import id.homebase.resources.profile_card_theme_departure
+import id.homebase.resources.profile_card_theme_ledger
+import id.homebase.resources.profile_card_theme_bookshelf
+import id.homebase.resources.profile_card_theme_signet
 import kotlin.random.Random
 import org.jetbrains.compose.resources.StringResource
 
@@ -164,6 +170,12 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
         "lines", CardBackdrop(strength = 0.3), CardButtons("solid", "square", "hard"), blockStyle = "boxed",
     ),
     theme("velvet", MR.string.profile_card_theme_velvet, CardDesign.POSTER, scheme(CardDesign.POSTER, "wine"), "newsreader" to "newsreader"),
+    theme("lunchbox", MR.string.profile_card_theme_lunchbox, CardDesign.BENTO, scheme(CardDesign.BENTO, "amber", accent = "#E8B04B"), "montserrat-alt" to "montserrat"),
+    theme("headline", MR.string.profile_card_theme_headline, CardDesign.COVER, scheme(CardDesign.COVER, "evening", accent = "#F2C14E"), "archivo-black" to "newsreader"),
+    theme("departure", MR.string.profile_card_theme_departure, CardDesign.PASS, scheme(CardDesign.PASS, "redeye", accent = "#7FD4C1"), "montserrat" to "montserrat"),
+    theme("ledger", MR.string.profile_card_theme_ledger, CardDesign.TABS, scheme(CardDesign.TABS, "archive", accent = "#9BD17A"), "montserrat-alt" to "montserrat"),
+    theme("bookshelf", MR.string.profile_card_theme_bookshelf, CardDesign.SPINE, scheme(CardDesign.SPINE, "ember", accent = "#E36A3D"), "montserrat" to "montserrat"),
+    theme("signet", MR.string.profile_card_theme_signet, CardDesign.MONO, scheme(CardDesign.MONO, "noir", accent = "#C9A96E"), "newsreader" to "montserrat"),
 )
 
 internal fun CardOverrides.withTheme(theme: CardTheme, design: String): CardOverrides {

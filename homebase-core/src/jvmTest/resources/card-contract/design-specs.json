@@ -4,7 +4,13 @@
         "poster",
         "board",
         "collage",
-        "dossier"
+        "dossier",
+        "bento",
+        "cover",
+        "pass",
+        "tabs",
+        "spine",
+        "mono"
     ],
     "specs": {
         "links": {
@@ -149,6 +155,141 @@
                 "sand",
                 "plum",
                 "mist"
+            ]
+        },
+        "bento": {
+            "options": [
+                "ACCENT",
+                "BACKGROUND",
+                "BLOCK_ORDER",
+                "BUTTON_CORNERS",
+                "BUTTON_FILL",
+                "BUTTON_SHADOW",
+                "COLOURS",
+                "DISPLAY_FONT",
+                "HEADER_SOURCE",
+                "PORTRAIT_SHAPE",
+                "PORTRAIT_SIZE",
+                "SOCIALS_STYLE",
+                "TEXT_FONT"
+            ],
+            "portraitSlots": 1,
+            "schemes": [
+                "amber",
+                "matcha",
+                "custard",
+                "nori",
+                "sesame"
+            ]
+        },
+        "cover": {
+            "options": [
+                "ACCENT",
+                "BACKGROUND",
+                "BLOCK_ORDER",
+                "COLOURS",
+                "DISPLAY_FONT",
+                "HEADER_SOURCE",
+                "PORTRAIT_SHAPE",
+                "PORTRAIT_SIZE",
+                "SOCIALS_STYLE",
+                "TEXT_FONT"
+            ],
+            "portraitSlots": 1,
+            "schemes": [
+                "evening",
+                "blossom",
+                "morning",
+                "claret",
+                "gloss"
+            ]
+        },
+        "pass": {
+            "options": [
+                "ACCENT",
+                "BACKGROUND",
+                "BLOCK_ORDER",
+                "COLOURS",
+                "DISPLAY_FONT",
+                "HEADER_SOURCE",
+                "PORTRAIT_SHAPE",
+                "PORTRAIT_SIZE",
+                "SOCIALS_STYLE",
+                "TEXT_FONT"
+            ],
+            "portraitSlots": 1,
+            "schemes": [
+                "redeye",
+                "lagoon",
+                "sunrise",
+                "altitude",
+                "tarmac"
+            ]
+        },
+        "tabs": {
+            "options": [
+                "ACCENT",
+                "BACKGROUND",
+                "BLOCK_ORDER",
+                "COLOURS",
+                "DISPLAY_FONT",
+                "HEADER_SOURCE",
+                "PORTRAIT_SHAPE",
+                "PORTRAIT_SIZE",
+                "SOCIALS_STYLE",
+                "TEXT_FONT"
+            ],
+            "portraitSlots": 1,
+            "schemes": [
+                "archive",
+                "manila",
+                "memo",
+                "cabinet",
+                "drawer"
+            ]
+        },
+        "spine": {
+            "options": [
+                "ACCENT",
+                "BACKGROUND",
+                "BLOCK_ORDER",
+                "COLOURS",
+                "DISPLAY_FONT",
+                "HEADER_SOURCE",
+                "PORTRAIT_SHAPE",
+                "PORTRAIT_SIZE",
+                "SOCIALS_STYLE",
+                "TEXT_FONT"
+            ],
+            "portraitSlots": 1,
+            "schemes": [
+                "ember",
+                "cloth",
+                "parchment",
+                "indigo",
+                "binding"
+            ]
+        },
+        "mono": {
+            "options": [
+                "ACCENT",
+                "BACKGROUND",
+                "BLOCK_ORDER",
+                "COLOURS",
+                "DISPLAY_FONT",
+                "HEADER_SOURCE",
+                "PORTRAIT_SHAPE",
+                "PORTRAIT_SIZE",
+                "SOCIALS_STYLE",
+                "TEXT_FONT"
+            ],
+            "portraitSlots": 1,
+            "schemes": [
+                "noir",
+                "petal",
+                "wisteria",
+                "velour",
+                "pewter"
             ]
         }
     },
@@ -299,6 +440,48 @@
             "#E8DCC6",
             "#1E1729",
             "#EDEFF3"
+        ],
+        "bento": [
+            "#111317",
+            "#E3EADF",
+            "#F3EBCF",
+            "#15261E",
+            "#1E2126"
+        ],
+        "cover": [
+            "#0F1A2B",
+            "#F4E1DC",
+            "#DDE8F2",
+            "#2A1214",
+            "#15171C"
+        ],
+        "pass": [
+            "#18181C",
+            "#DDEFE7",
+            "#F7E3D6",
+            "#101C33",
+            "#142019"
+        ],
+        "tabs": [
+            "#131C18",
+            "#EEE3CF",
+            "#E9E2F0",
+            "#2B1419",
+            "#1F2023"
+        ],
+        "spine": [
+            "#1A1310",
+            "#E4E9EE",
+            "#F6F1D2",
+            "#121E4A",
+            "#10211A"
+        ],
+        "mono": [
+            "#0E0E0E",
+            "#F3E3E1",
+            "#E6E2F2",
+            "#221A2A",
+            "#262B33"
         ]
     },
     "schemeAccents": {
@@ -568,6 +751,198 @@
                 "#425985",
                 "#603E90",
                 "#007A59"
+            ]
+        },
+        "bento": {
+            "amber": [
+                "#E8B04B",
+                "#7FD4C1",
+                "#F26B5B",
+                "#9BB4FF"
+            ],
+            "matcha": [
+                "#1F5F8F",
+                "#2F6B4F",
+                "#7A2F5F",
+                "#8A4B14"
+            ],
+            "custard": [
+                "#1F5F8F",
+                "#8A4B14",
+                "#2F6B4F",
+                "#7A2F5F"
+            ],
+            "nori": [
+                "#E8B04B",
+                "#7FD4C1",
+                "#9BB4FF",
+                "#F26B5B"
+            ],
+            "sesame": [
+                "#E8B04B",
+                "#F26B5B",
+                "#7FD4C1",
+                "#9BB4FF"
+            ]
+        },
+        "cover": {
+            "evening": [
+                "#F2C14E",
+                "#7FD4C1",
+                "#F26B5B",
+                "#9BB4FF"
+            ],
+            "blossom": [
+                "#1F5F8F",
+                "#8A4B14",
+                "#7A2F5F",
+                "#2F6B4F"
+            ],
+            "morning": [
+                "#1F5F8F",
+                "#7A2F5F",
+                "#2F6B4F",
+                "#8A4B14"
+            ],
+            "claret": [
+                "#E8B04B",
+                "#F26B5B",
+                "#9BB4FF",
+                "#7FD4C1"
+            ],
+            "gloss": [
+                "#E8B04B",
+                "#9BB4FF",
+                "#7FD4C1",
+                "#F26B5B"
+            ]
+        },
+        "pass": {
+            "redeye": [
+                "#7FD4C1",
+                "#E8B04B",
+                "#F26B5B",
+                "#8EC5FF"
+            ],
+            "lagoon": [
+                "#1F5F8F",
+                "#7A2F5F",
+                "#8A4B14",
+                "#2F6B4F"
+            ],
+            "sunrise": [
+                "#2F6B4F",
+                "#1F5F8F",
+                "#8A4B14",
+                "#7A2F5F"
+            ],
+            "altitude": [
+                "#E8B04B",
+                "#9BB4FF",
+                "#F26B5B",
+                "#7FD4C1"
+            ],
+            "tarmac": [
+                "#7FD4C1",
+                "#E8B04B",
+                "#F26B5B",
+                "#9BB4FF"
+            ]
+        },
+        "tabs": {
+            "archive": [
+                "#9BD17A",
+                "#F2B66D",
+                "#7FC8E0",
+                "#F28B82"
+            ],
+            "manila": [
+                "#2F6B4F",
+                "#1F5F8F",
+                "#7A2F5F",
+                "#8A4B14"
+            ],
+            "memo": [
+                "#2F6B4F",
+                "#8A4B14",
+                "#1F5F8F",
+                "#7A2F5F"
+            ],
+            "cabinet": [
+                "#7FD4C1",
+                "#E8B04B",
+                "#9BB4FF",
+                "#F26B5B"
+            ],
+            "drawer": [
+                "#7FD4C1",
+                "#F26B5B",
+                "#E8B04B",
+                "#9BB4FF"
+            ]
+        },
+        "spine": {
+            "ember": [
+                "#E36A3D",
+                "#E8B04B",
+                "#7FC8E0",
+                "#9BD17A"
+            ],
+            "cloth": [
+                "#2F6B4F",
+                "#8A4B14",
+                "#7A2F5F",
+                "#1F5F8F"
+            ],
+            "parchment": [
+                "#2F6B4F",
+                "#7A2F5F",
+                "#1F5F8F",
+                "#8A4B14"
+            ],
+            "indigo": [
+                "#7FD4C1",
+                "#F26B5B",
+                "#9BB4FF",
+                "#E8B04B"
+            ],
+            "binding": [
+                "#7FD4C1",
+                "#9BB4FF",
+                "#E8B04B",
+                "#F26B5B"
+            ]
+        },
+        "mono": {
+            "noir": [
+                "#C9A96E",
+                "#9FB8D6",
+                "#D9A3A3",
+                "#A9C79A"
+            ],
+            "petal": [
+                "#2F6B4F",
+                "#7A2F5F",
+                "#8A4B14",
+                "#1F5F8F"
+            ],
+            "wisteria": [
+                "#8A4B14",
+                "#1F5F8F",
+                "#2F6B4F",
+                "#7A2F5F"
+            ],
+            "velour": [
+                "#7FD4C1",
+                "#9BB4FF",
+                "#F26B5B",
+                "#E8B04B"
+            ],
+            "pewter": [
+                "#F26B5B",
+                "#E8B04B",
+                "#7FD4C1",
+                "#9BB4FF"
             ]
         }
     }

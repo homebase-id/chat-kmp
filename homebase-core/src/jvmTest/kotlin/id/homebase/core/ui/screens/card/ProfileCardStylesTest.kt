@@ -59,6 +59,12 @@ class ProfileCardStylesTest {
             CardDesign.COLLAGE to ("#F3EADB" to "#3A2E22"),
             CardDesign.DOSSIER to ("#0E1013" to "#E9ECF1"),
             CardDesign.LINKS to ("#F1F3F6" to "#1B1F24"),
+            CardDesign.BENTO to ("#ECEEE8" to "#1D211C"),
+            CardDesign.COVER to ("#F2EDE4" to "#1A1714"),
+            CardDesign.PASS to ("#D7E2EC" to "#12202E"),
+            CardDesign.TABS to ("#F6EFE6" to "#2B2118"),
+            CardDesign.SPINE to ("#FAFAF7" to "#121212"),
+            CardDesign.MONO to ("#F4F1EA" to "#26221C"),
         )
         for (design in CardDesign.all) {
             val style = default(design)

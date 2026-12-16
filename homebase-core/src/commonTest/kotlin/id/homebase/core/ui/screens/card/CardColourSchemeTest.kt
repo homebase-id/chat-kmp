@@ -78,6 +78,12 @@ class CardColourSchemeTest {
         CardDesign.COLLAGE to Triple("#F3EADB", "#3A2E22", "#FFFFFF"),
         CardDesign.DOSSIER to Triple("#0E1013", "#E9ECF1", "#22262E"),
         CardDesign.LINKS to Triple("#F1F3F6", "#1B1F24", "#FFFFFF"),
+        CardDesign.BENTO to Triple("#ECEEE8", "#1D211C", "#FFFFFF"),
+        CardDesign.COVER to Triple("#F2EDE4", "#1A1714", "#FFFFFF"),
+        CardDesign.PASS to Triple("#D7E2EC", "#12202E", "#FFFFFF"),
+        CardDesign.TABS to Triple("#F6EFE6", "#2B2118", "#FFFDF9"),
+        CardDesign.SPINE to Triple("#FAFAF7", "#121212", "#FFFFFF"),
+        CardDesign.MONO to Triple("#F4F1EA", "#26221C", "#FFFFFF"),
     )
 
     @Test

@@ -53,7 +53,9 @@ fun CardOverrides.with(
     CardOption.PORTRAIT_SHAPE -> withPortrait { it.copy(shape = value) }
     CardOption.PORTRAIT_SIZE -> withPortrait { it.copy(size = value?.takeUnless { v -> v == CardDesignSpecs.DEFAULT_PORTRAIT_SIZE }) }
     CardOption.HEADER_LAYOUT -> copy(header = CardHeader.of(value, header?.source))
-    CardOption.HEADER_SOURCE -> copy(header = header?.let { CardHeader.of(it.layout, value) })
+    CardOption.HEADER_SOURCE -> copy(
+        header = if (design in CardDesign.BANNER_DESIGNS) value?.let { CardHeader(CardHeaders.BANNER, it) } else header?.let { CardHeader.of(it.layout, value) },
+    )
     CardOption.SOCIALS_STYLE -> copy(socials = value)
     CardOption.BLOCK_ORDER -> this
     CardOption.BLOCK_STYLE -> withBlockStyle(value, presetOrder)

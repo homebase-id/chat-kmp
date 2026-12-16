@@ -193,6 +193,12 @@ import id.homebase.resources.profile_card_design_board
 import id.homebase.resources.profile_card_design_collage
 import id.homebase.resources.profile_card_design_dossier
 import id.homebase.resources.profile_card_design_links
+import id.homebase.resources.profile_card_design_bento
+import id.homebase.resources.profile_card_design_cover
+import id.homebase.resources.profile_card_design_pass
+import id.homebase.resources.profile_card_design_tabs
+import id.homebase.resources.profile_card_design_spine
+import id.homebase.resources.profile_card_design_mono
 import id.homebase.resources.profile_card_design_poster
 import id.homebase.resources.edit
 import id.homebase.resources.profile_card_menu_edit_desc
@@ -1279,6 +1285,12 @@ internal fun designLabel(design: String): StringResource = when (design) {
     CardDesign.COLLAGE -> MR.string.profile_card_design_collage
     CardDesign.DOSSIER -> MR.string.profile_card_design_dossier
     CardDesign.LINKS -> MR.string.profile_card_design_links
+    CardDesign.BENTO -> MR.string.profile_card_design_bento
+    CardDesign.COVER -> MR.string.profile_card_design_cover
+    CardDesign.PASS -> MR.string.profile_card_design_pass
+    CardDesign.TABS -> MR.string.profile_card_design_tabs
+    CardDesign.SPINE -> MR.string.profile_card_design_spine
+    CardDesign.MONO -> MR.string.profile_card_design_mono
     else -> MR.string.profile_card_design_board
 }
 

@@ -355,9 +355,13 @@ class CardOverridesTest {
     }
 
     @Test
-    fun everyDesignKeepsItsButtonsAndTheLabelPresentation() {
+    fun everyDesignWithButtonsKeepsThemAndTheLabelPresentation() {
         val styled = CardOverrides(buttons = CardButtons("outline", "slight", "soft"))
-        for (design in CardDesign.all) assertEquals(styled.buttons, styled.prunedFor(design).buttons, design)
+        for (design in CardDesign.all) {
+            val kept = CardOption.BUTTON_FILL in CardDesignSpecs.of(design)!!.options
+            assertEquals(styled.buttons.takeIf { kept }, styled.prunedFor(design).buttons, design)
+        }
+        assertEquals(CardDesign.BANNER_DESIGNS - CardDesign.BENTO, CardDesign.all.filter { CardOption.BUTTON_FILL !in CardDesignSpecs.of(it)!!.options }.toSet())
         assertTrue("label" in CardDesignSpecs.PRESENTATIONS)
         assertTrue(CardDesignSpecs.BUTTON_PRESENTATIONS.all { it in CardDesignSpecs.PRESENTATIONS })
         // The panel draws the corner chips in the fill row, so a design offers all three parts or none.
@@ -388,10 +392,10 @@ class CardOverridesTest {
     }
 
     @Test
-    fun onlyLinksAndBoardKeepAHeader() {
+    fun onlyLinksBoardAndTheBannerDesignsKeepAHeader() {
         val banner = CardOverrides(header = CardHeader("banner", CardHeaders.COVER))
         for (design in CardDesign.all) {
-            val kept = design == CardDesign.LINKS || design == CardDesign.BOARD
+            val kept = design == CardDesign.LINKS || design == CardDesign.BOARD || design in CardDesign.BANNER_DESIGNS
             assertEquals(banner.header.takeIf { kept }, banner.prunedFor(design).header, design)
             assertEquals(banner.header.takeIf { kept }, banner.switchedTo(design).header, design)
         }

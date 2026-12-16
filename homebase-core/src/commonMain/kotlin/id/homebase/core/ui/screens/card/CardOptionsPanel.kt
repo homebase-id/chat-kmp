@@ -106,6 +106,41 @@ import id.homebase.resources.profile_card_colours_ink
 import id.homebase.resources.profile_card_colours_kraft
 import id.homebase.resources.profile_card_colours_lavender
 import id.homebase.resources.profile_card_colours_lemon
+import id.homebase.resources.profile_card_colours_fern
+import id.homebase.resources.profile_card_colours_amber
+import id.homebase.resources.profile_card_colours_press
+import id.homebase.resources.profile_card_colours_runway
+import id.homebase.resources.profile_card_colours_redeye
+import id.homebase.resources.profile_card_colours_archive
+import id.homebase.resources.profile_card_colours_folio
+import id.homebase.resources.profile_card_colours_ember
+import id.homebase.resources.profile_card_colours_vellum
+import id.homebase.resources.profile_card_colours_noir
+import id.homebase.resources.profile_card_colours_matcha
+import id.homebase.resources.profile_card_colours_custard
+import id.homebase.resources.profile_card_colours_nori
+import id.homebase.resources.profile_card_colours_sesame
+import id.homebase.resources.profile_card_colours_evening
+import id.homebase.resources.profile_card_colours_blossom
+import id.homebase.resources.profile_card_colours_morning
+import id.homebase.resources.profile_card_colours_claret
+import id.homebase.resources.profile_card_colours_gloss
+import id.homebase.resources.profile_card_colours_lagoon
+import id.homebase.resources.profile_card_colours_sunrise
+import id.homebase.resources.profile_card_colours_altitude
+import id.homebase.resources.profile_card_colours_tarmac
+import id.homebase.resources.profile_card_colours_manila
+import id.homebase.resources.profile_card_colours_memo
+import id.homebase.resources.profile_card_colours_cabinet
+import id.homebase.resources.profile_card_colours_drawer
+import id.homebase.resources.profile_card_colours_cloth
+import id.homebase.resources.profile_card_colours_parchment
+import id.homebase.resources.profile_card_colours_indigo
+import id.homebase.resources.profile_card_colours_binding
+import id.homebase.resources.profile_card_colours_petal
+import id.homebase.resources.profile_card_colours_wisteria
+import id.homebase.resources.profile_card_colours_velour
+import id.homebase.resources.profile_card_colours_pewter
 import id.homebase.resources.profile_card_colours_lilac
 import id.homebase.resources.profile_card_colours_midnight
 import id.homebase.resources.profile_card_colours_mint
@@ -427,7 +462,7 @@ internal fun CardOptionsPanel(
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
                     ) {
-                        for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, coverAvailable) }) {
+                        for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, design, coverAvailable) }) {
                             OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, { picking = ColourTarget.ACCENT }, { picking = ColourTarget.GRADIENT }, { picking = ColourTarget.GROUND }.takeIf { hasPalette }, onInk.takeIf { hasPalette }, onButtonColours, replacedBackdrop) { picking = it }
                         }
                     }
@@ -1643,8 +1678,8 @@ private val TAB_GROUPS = listOf(
 private val HEADER_ROWS = setOf(CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE)
 
 // A hero draws no portrait to size or shape.
-private fun CardOverrides.showsRow(option: CardOption, coverAvailable: Boolean): Boolean = when (option) {
-    CardOption.HEADER_SOURCE -> header != null && (coverAvailable || header.source == CardHeaders.COVER)
+private fun CardOverrides.showsRow(option: CardOption, design: String, coverAvailable: Boolean): Boolean = when (option) {
+    CardOption.HEADER_SOURCE -> (header != null || design in CardDesign.BANNER_DESIGNS) && (coverAvailable || header?.source == CardHeaders.COVER)
     CardOption.PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE -> header?.layout != CardHeaders.HERO
     else -> true
 }
@@ -1796,5 +1831,40 @@ internal fun schemeLabel(id: String): StringResource = when (id) {
     "lavender" -> MR.string.profile_card_colours_lavender
     "navy" -> MR.string.profile_card_colours_navy
     "lemon" -> MR.string.profile_card_colours_lemon
+    "fern" -> MR.string.profile_card_colours_fern
+    "amber" -> MR.string.profile_card_colours_amber
+    "press" -> MR.string.profile_card_colours_press
+    "runway" -> MR.string.profile_card_colours_runway
+    "redeye" -> MR.string.profile_card_colours_redeye
+    "archive" -> MR.string.profile_card_colours_archive
+    "folio" -> MR.string.profile_card_colours_folio
+    "ember" -> MR.string.profile_card_colours_ember
+    "vellum" -> MR.string.profile_card_colours_vellum
+    "noir" -> MR.string.profile_card_colours_noir
+    "matcha" -> MR.string.profile_card_colours_matcha
+    "custard" -> MR.string.profile_card_colours_custard
+    "nori" -> MR.string.profile_card_colours_nori
+    "sesame" -> MR.string.profile_card_colours_sesame
+    "evening" -> MR.string.profile_card_colours_evening
+    "blossom" -> MR.string.profile_card_colours_blossom
+    "morning" -> MR.string.profile_card_colours_morning
+    "claret" -> MR.string.profile_card_colours_claret
+    "gloss" -> MR.string.profile_card_colours_gloss
+    "lagoon" -> MR.string.profile_card_colours_lagoon
+    "sunrise" -> MR.string.profile_card_colours_sunrise
+    "altitude" -> MR.string.profile_card_colours_altitude
+    "tarmac" -> MR.string.profile_card_colours_tarmac
+    "manila" -> MR.string.profile_card_colours_manila
+    "memo" -> MR.string.profile_card_colours_memo
+    "cabinet" -> MR.string.profile_card_colours_cabinet
+    "drawer" -> MR.string.profile_card_colours_drawer
+    "cloth" -> MR.string.profile_card_colours_cloth
+    "parchment" -> MR.string.profile_card_colours_parchment
+    "indigo" -> MR.string.profile_card_colours_indigo
+    "binding" -> MR.string.profile_card_colours_binding
+    "petal" -> MR.string.profile_card_colours_petal
+    "wisteria" -> MR.string.profile_card_colours_wisteria
+    "velour" -> MR.string.profile_card_colours_velour
+    "pewter" -> MR.string.profile_card_colours_pewter
     else -> MR.string.profile_card_colours_midnight
 }
