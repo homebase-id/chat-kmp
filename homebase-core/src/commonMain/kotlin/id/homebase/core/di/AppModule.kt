@@ -297,7 +297,9 @@ import id.homebase.core.moments.services.MomentActionService
 import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.moments.services.MomentCommentsService
 import id.homebase.core.moments.services.MomentGroupService
+import id.homebase.core.moments.services.MomentsDriveSource
 import id.homebase.core.moments.services.MomentsFeedService
+import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.ui.screens.moments.CreateMomentGroupViewModel
 import id.homebase.core.moments.services.MomentsPostSenderService
 import id.homebase.core.moments.services.MomentsRecipientLookupService
@@ -500,6 +502,7 @@ val appModule = module {
     singleOf(::MomentsVideoSession)
     singleOf(::MomentCommentsService)
     singleOf(::MomentActionService)
+    singleOf(::MomentsDriveSource)
     singleOf(::MomentGroupService)
 
     // Native Feed services. The contact page's follow lines are Feed's too.
@@ -1579,7 +1582,15 @@ val appModule = module {
         )
     }
     viewModelOf(::CreateMomentGroupViewModel)
-    viewModelOf(::MomentsFeedViewModel)
+    viewModel { params ->
+        MomentsFeedViewModel(
+            momentsSource = params.getOrNull<MomentsSource>() ?: get<MomentsDriveSource>(),
+            ownerSessionRepository = get(),
+            authConnectionCoordinator = get(),
+            eventBus = get(),
+            momentsPreferences = get(),
+        )
+    }
 
     viewModelOf(::PostComposeViewModel)
     // Explicit (not viewModelOf) for Feed's own grant check and session.
@@ -1627,10 +1638,8 @@ val appModule = module {
         MomentDetailViewModel(
             momentId = params.get(),
             initialPayloadKey = params.getOrNull(),
-            feedService = get(),
-            commentsService = get(),
+            momentsSource = params.get(),
             postSender = get(),
-            actionService = get(),
             credentialsManager = get(),
             userPreferences = get(),
             momentGroupService = get(),

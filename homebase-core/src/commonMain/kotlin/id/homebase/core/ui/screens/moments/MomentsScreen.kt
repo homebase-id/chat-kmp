@@ -122,6 +122,7 @@ import id.homebase.core.moments.MomentsAlbumZoom
 import id.homebase.core.moments.MomentsViewMode
 import id.homebase.core.moments.services.MomentFeedItem
 import id.homebase.core.moments.services.MomentSource
+import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.moments.services.MomentsVideoSession
 import id.homebase.core.ui.screens.moments.widget.MomentDatePill
 import id.homebase.core.ui.screens.moments.widget.MomentInlineVideoTile
@@ -195,11 +196,11 @@ fun MomentsScreen(
     // the newest moment received from someone else. Re-runs when a newer one
     // arrives mid-view; cancels when the user leaves the tab (composition
     // exits), so it never clears the badge for moments seen on another screen.
-    val newestReceivedMs = remember(uiState.moments) {
-        uiState.moments.filter { it.senderOdinId != null }.maxOfOrNull { it.createdMs }
+    val newestReceived = remember(uiState.moments) {
+        uiState.moments.filter { it.senderOdinId != null }.maxByOrNull { it.createdMs }
     }
-    LaunchedEffect(newestReceivedMs) {
-        newestReceivedMs?.let { viewModel.markFeedViewed(it) }
+    LaunchedEffect(newestReceived?.createdMs) {
+        newestReceived?.let { viewModel.markFeedViewed(it) }
     }
 
     // Permission-drift detection: re-check on every screen entry. The
@@ -245,7 +246,8 @@ fun MomentsScreen(
         onAddReaction = viewModel::addReaction,
         onDeleteFailedMoment = viewModel::deleteFailedMoment,
         onDismissUpload = viewModel::dismissUpload,
-        detailPane = { momentId -> MomentDetailPaneHost(momentId) },
+        momentsSource = viewModel.momentsSource,
+        detailPane = { momentId -> MomentDetailPaneHost(momentId, viewModel.momentsSource) },
     )
 }
 
@@ -261,6 +263,7 @@ internal fun MomentsAdaptiveContent(
     onAddReaction: (Uuid, String) -> Unit,
     onDeleteFailedMoment: (Uuid) -> Unit,
     onDismissUpload: (Uuid) -> Unit,
+    momentsSource: MomentsSource,
     detailPane: @Composable (Uuid) -> Unit,
     onFeedPaneWidthChange: (Dp) -> Unit = {},
 ) {
@@ -309,6 +312,7 @@ internal fun MomentsAdaptiveContent(
                 onAddReaction = onAddReaction,
                 onDeleteFailedMoment = onDeleteFailedMoment,
                 onDismissUpload = onDismissUpload,
+                momentsSource = momentsSource,
                 listState = listState,
                 selectedMomentId = if (showPane) effectiveSelectedId else null,
                 commentsSheetOnTap = !showPane,
@@ -392,11 +396,11 @@ internal fun MomentsAdaptiveContent(
  * so clicking through moments does not accumulate view models.
  */
 @Composable
-private fun MomentDetailPaneHost(momentId: Uuid) {
+private fun MomentDetailPaneHost(momentId: Uuid, momentsSource: MomentsSource) {
     DisposableViewModelStoreOwner {
         val detailVm: MomentDetailViewModel = koinViewModel(
             key = "moment-detail-pane-$momentId",
-        ) { parametersOf(momentId, null) }
+        ) { parametersOf(momentId, null, momentsSource) }
         MomentDetailPane(
             viewModel = detailVm,
             onNavigateBack = null,
@@ -428,6 +432,7 @@ private fun CompactMomentsLayout(
     onAddReaction: (Uuid, String) -> Unit,
     onDeleteFailedMoment: (Uuid) -> Unit,
     onDismissUpload: (Uuid) -> Unit,
+    momentsSource: MomentsSource,
     listState: LazyListState,
     selectedMomentId: Uuid?,
     commentsSheetOnTap: Boolean,
@@ -505,6 +510,7 @@ private fun CompactMomentsLayout(
                         listState = listState,
                         onDeleteFailedMoment = onDeleteFailedMoment,
                         onDismissUpload = onDismissUpload,
+                        momentsSource = momentsSource,
                         modifier = columnModifier,
                     ) }
                     MomentsViewMode.Album -> FeedColumn { columnModifier -> MomentsAlbumGrid(
@@ -519,6 +525,7 @@ private fun CompactMomentsLayout(
                     ) }
                     MomentsViewMode.Reels -> MomentsReelsView(
                         moments = moments,
+                        momentsSource = momentsSource,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -554,6 +561,7 @@ private fun MomentsFeedList(
     capMediaHeight: Boolean = false,
     onDeleteFailedMoment: (Uuid) -> Unit = {},
     onDismissUpload: (Uuid) -> Unit = {},
+    momentsSource: MomentsSource,
     listState: LazyListState,
     modifier: Modifier = Modifier,
 ) {
@@ -730,6 +738,7 @@ private fun MomentsFeedList(
         MomentCommentsSheetHost(
             momentId = sheetMomentId,
             sheetState = commentsSheetState,
+            momentsSource = momentsSource,
             onDismiss = { commentsMomentId = null },
         )
     }
@@ -741,6 +750,7 @@ private fun MomentsFeedList(
     if (reactorsMomentId != null) {
         MomentReactionsSheetHost(
             momentId = reactorsMomentId,
+            momentsSource = momentsSource,
             onDismiss = { reactionsMomentId = null },
         )
     }
@@ -761,12 +771,13 @@ private fun MomentsFeedList(
 private fun MomentCommentsSheetHost(
     momentId: Uuid,
     sheetState: SheetState,
+    momentsSource: MomentsSource,
     onDismiss: () -> Unit,
 ) {
     DisposableViewModelStoreOwner {
         val detailVm: MomentDetailViewModel = koinViewModel(
             key = "moment-comments-sheet-$momentId",
-        ) { parametersOf(momentId, null) }
+        ) { parametersOf(momentId, null, momentsSource) }
         val uiState by detailVm.uiState.collectAsStateWithLifecycle()
         // Deleting the moment from the sheet's description menu does an
         // optimistic local remove, so the feed card vanishes on its own. There's
@@ -889,12 +900,13 @@ private fun MomentCommentsMediaBand(
 @Composable
 private fun MomentReactionsSheetHost(
     momentId: Uuid,
+    momentsSource: MomentsSource,
     onDismiss: () -> Unit,
 ) {
     DisposableViewModelStoreOwner {
         val detailVm: MomentDetailViewModel = koinViewModel(
             key = "moment-reactions-sheet-$momentId",
-        ) { parametersOf(momentId, null) }
+        ) { parametersOf(momentId, null, momentsSource) }
         val uiState by detailVm.uiState.collectAsStateWithLifecycle()
         LaunchedEffect(momentId) {
             detailVm.onAction(MomentDetailUiAction.OpenReactionsSheet)
