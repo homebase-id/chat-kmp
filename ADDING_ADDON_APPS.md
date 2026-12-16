@@ -773,7 +773,8 @@ Reference: `SettingsScreen.kt`, `VaultSettingsScreen.kt`, `VaultSettingsViewMode
 built from `AppsPage.entries` (`AppsPage.kt`), whose order Settings → Apps, the navigation
 bar and the Apps tab all follow. So:
 
-1. Add `AppsPage.Foo` to the enum at the app's place in that order.
+1. Add `AppsPage.Foo(Route.Foo)` to the enum at the app's place in that order. The route is the app the
+   page belongs to, which its Open row and its Apps-tab card lead to.
 2. Add its row in `AppsPage.row()` (`AppsSettingsScreen.kt`):
 
 ```kotlin
