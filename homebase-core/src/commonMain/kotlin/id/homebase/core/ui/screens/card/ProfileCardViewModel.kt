@@ -60,6 +60,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import id.homebase.resources.MR
+import id.homebase.resources.profile_card_background_colours_replaced_photo
+import id.homebase.resources.profile_card_background_colours_replaced_wallpaper
+import id.homebase.resources.profile_card_background_palette_replaced_photo
+import id.homebase.resources.profile_card_background_palette_replaced_wallpaper
+import id.homebase.resources.profile_card_snackbar_colours_replaced_photo
+import id.homebase.resources.profile_card_snackbar_colours_replaced_wallpaper
+import id.homebase.resources.profile_card_snackbar_palette_replaced_photo
+import id.homebase.resources.profile_card_snackbar_palette_replaced_wallpaper
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.decodeToImageBitmap
 import id.homebase.core.ui.screens.profile.computeAttributeEdit
@@ -163,8 +173,15 @@ data class ContentWrite(
     val removal: Boolean = false,
 )
 
-/** The wallpaper or photo the last palette pick, or Your colours' background or text colour, took the card off. */
-data class ReplacedBackdrop(val kind: String, val byPalette: Boolean)
+data class ReplacedBackdrop(val kind: String, val byPalette: Boolean) {
+    /** The Background tab's note and the snackbar's message. */
+    fun messages(): Pair<StringResource, StringResource> = when {
+        byPalette && kind == CardBackgrounds.PHOTO -> MR.string.profile_card_background_palette_replaced_photo to MR.string.profile_card_snackbar_palette_replaced_photo
+        byPalette -> MR.string.profile_card_background_palette_replaced_wallpaper to MR.string.profile_card_snackbar_palette_replaced_wallpaper
+        kind == CardBackgrounds.PHOTO -> MR.string.profile_card_background_colours_replaced_photo to MR.string.profile_card_snackbar_colours_replaced_photo
+        else -> MR.string.profile_card_background_colours_replaced_wallpaper to MR.string.profile_card_snackbar_colours_replaced_wallpaper
+    }
+}
 
 sealed interface ProfileCardEvent {
     data class ShareImage(val path: String, val fileName: String) : ProfileCardEvent

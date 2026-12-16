@@ -75,8 +75,9 @@ data class CardOverrides(
                         source = o.strictString("source")?.takeIf { it in CardBackgrounds.SOURCES },
                         dim = o.strictString("dim")?.takeIf { it in CardBackgrounds.DIMS },
                         id = o.strictString("id")?.takeIf { wallpaperOf(it) != null },
-                        stops = (o["stops"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
-                            ?.takeIf { stops -> stops.size in 3..4 && stops.all { it != null && HEX_COLOUR.matches(it) } }?.filterNotNull(),
+                        stops = (o["stops"] as? JsonArray)?.let { raw ->
+                            raw.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf(HEX_COLOUR::matches) }.takeIf { it.size == raw.size && it.size in 3..4 }
+                        },
                         noise = o.strictBoolean("noise")?.takeIf { it },
                         animate = o.strictBoolean("animate")?.takeIf { it },
                     )

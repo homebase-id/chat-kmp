@@ -179,10 +179,6 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.resources.profile_card_import_undo
-import id.homebase.resources.profile_card_snackbar_palette_replaced_photo
-import id.homebase.resources.profile_card_snackbar_palette_replaced_wallpaper
-import id.homebase.resources.profile_card_snackbar_colours_replaced_photo
-import id.homebase.resources.profile_card_snackbar_colours_replaced_wallpaper
 import id.homebase.resources.profile_card_import_public_confirm
 import id.homebase.resources.profile_card_make_public_message
 import id.homebase.resources.profile_card_make_public_title
@@ -352,7 +348,7 @@ private fun ProfileCardEditor(
                 }
                 is ProfileCardEvent.BackdropReplaced -> launch {
                     val result = snackbarHostState.showSnackbar(
-                        message = TranslationUtil.getString(event.replaced.snackbar()),
+                        message = TranslationUtil.getString(event.replaced.messages().second),
                         actionLabel = importUndo,
                         withDismissAction = true,
                     )
@@ -1445,11 +1441,4 @@ private fun DiscardDialog(onKeep: () -> Unit, onDiscard: () -> Unit) {
         confirmButton = { TextButton(onClick = onDiscard) { Text(stringResource(MR.string.profile_card_discard_confirm)) } },
         dismissButton = { TextButton(onClick = onKeep) { Text(stringResource(MR.string.profile_card_discard_keep)) } },
     )
-}
-
-private fun ReplacedBackdrop.snackbar(): StringResource = when {
-    byPalette && kind == CardBackgrounds.PHOTO -> MR.string.profile_card_snackbar_palette_replaced_photo
-    byPalette -> MR.string.profile_card_snackbar_palette_replaced_wallpaper
-    kind == CardBackgrounds.PHOTO -> MR.string.profile_card_snackbar_colours_replaced_photo
-    else -> MR.string.profile_card_snackbar_colours_replaced_wallpaper
 }

@@ -286,7 +286,7 @@ internal fun MeshGradient.backdrop(kept: CardBackdrop) = kept.copy(from = stops.
 
 internal fun CardBackdrop.gradientStops(): List<String> = stops ?: listOfNotNull(from, to)
 
-private fun List<String>.sameColours(other: List<String>) = size == other.size && zip(other).all { (a, b) -> a.equals(b, ignoreCase = true) }
+internal fun List<String>.sameColours(other: List<String>) = size == other.size && zip(other).all { (a, b) -> a.equals(b, ignoreCase = true) }
 
 internal fun CardBackdrop.isMesh(mesh: MeshGradient) = stops?.sameColours(mesh.stops) == true
 
@@ -295,8 +295,7 @@ internal fun CardBackdrop.readableWith(ink: Color, accent: Color?): CardBackdrop
     return gradientsReadableWith(ink, accent).firstOrNull()?.let { (f, t) -> copy(from = f, to = t, stops = null) }
 }
 
-internal fun isPresetGradient(pair: Pair<String, String>) =
-    GRADIENTS.any { (f, t) -> f.equals(pair.first, ignoreCase = true) && t.equals(pair.second, ignoreCase = true) }
+internal fun isPresetGradient(pair: Pair<String, String>) = GRADIENTS.any { it.toList().sameColours(pair.toList()) }
 
 internal fun CardBackdrop.isPresetGradient(): Boolean = from != null && to != null &&
     if (stops != null) MESH_GRADIENTS.any(::isMesh) else isPresetGradient(from to to)
@@ -331,7 +330,7 @@ internal fun DrawScope.drawGradient(stops: List<Color>, direction: String, mesh:
 
 private fun DrawScope.ellipse(center: Offset, rx: Float, ry: Float, brush: (Offset, Float) -> Brush) =
     scale(1f, ry / rx, pivot = center) {
-        val top = center.y - (center.y) * rx / ry
+        val top = center.y - center.y * rx / ry
         drawRect(brush(center, rx), topLeft = Offset(0f, top), size = Size(size.width, size.height * rx / ry))
     }
 

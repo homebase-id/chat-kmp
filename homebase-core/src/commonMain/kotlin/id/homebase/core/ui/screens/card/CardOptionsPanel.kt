@@ -73,8 +73,6 @@ import kotlin.math.roundToInt
 import id.homebase.resources.profile_card_pattern_strength
 import id.homebase.resources.profile_card_pattern_strength_state
 import id.homebase.resources.profile_card_pattern_colour
-import id.homebase.resources.profile_card_background_colours_replaced_photo
-import id.homebase.resources.profile_card_background_colours_replaced_wallpaper
 import id.homebase.resources.profile_card_background_category_gradient
 import id.homebase.resources.profile_card_background_category_image
 import id.homebase.resources.profile_card_background_category_pattern
@@ -248,8 +246,6 @@ import id.homebase.resources.profile_card_option_block_order
 import id.homebase.resources.profile_card_option_block_style
 import id.homebase.resources.profile_card_tool_style
 import id.homebase.resources.profile_card_tool_design
-import id.homebase.resources.profile_card_background_palette_replaced_wallpaper
-import id.homebase.resources.profile_card_background_palette_replaced_photo
 import id.homebase.resources.profile_card_tool_palette
 import id.homebase.resources.profile_card_option_design
 import id.homebase.resources.profile_card_option_presets
@@ -385,7 +381,7 @@ internal fun CardOptionsPanel(
     val close = { yourColours = false; picking = null }
     val onAccent = { hex: String -> onOption(CardOption.ACCENT, hex) }
     val onGradient = { from: String -> onBackdrop(CardBackgrounds.GRADIENT, overrides.customGradient(design, from)) }
-    val onPattern = { hex: String -> overrides.background?.takeIf(CardBackgrounds::isPattern)?.let { onBackdrop(it, (overrides.backdrop ?: CardBackdrop()).copy(colour = hex)) } ?: Unit }
+    val onPattern: (String) -> Unit = { hex -> overrides.background?.takeIf(CardBackgrounds::isPattern)?.let { onBackdrop(it, (overrides.backdrop ?: CardBackdrop()).copy(colour = hex)) } }
     // Wider than a phone, a dialog would cover the card being coloured.
     val pickInPanel = adaptiveSheetIsWide()
     // Read as it opens, so the sheet keeps its height while the panel behind it changes.
@@ -968,7 +964,7 @@ private fun BackgroundRow(
             ) { Text(stringResource(backgroundCategoryLabel(it)), style = MaterialTheme.typography.labelLarge, maxLines = 1) }
         }
         if (replacedBackdrop != null) Text(
-            text = stringResource(replacedBackdrop.note()),
+            text = stringResource(replacedBackdrop.messages().first),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = OPTION_SIDE_INSET),
@@ -1022,13 +1018,6 @@ private fun BackgroundRow(
             }
         }
     }
-}
-
-private fun ReplacedBackdrop.note(): StringResource = when {
-    byPalette && kind == CardBackgrounds.PHOTO -> MR.string.profile_card_background_palette_replaced_photo
-    byPalette -> MR.string.profile_card_background_palette_replaced_wallpaper
-    kind == CardBackgrounds.PHOTO -> MR.string.profile_card_background_colours_replaced_photo
-    else -> MR.string.profile_card_background_colours_replaced_wallpaper
 }
 
 @Composable
@@ -1094,7 +1083,7 @@ private fun GradientSection(
                 val kept = saved.takeIf { picked } ?: CardBackdrop()
                 GRADIENTS.forEach { (from, to) ->
                     val backdrop = kept.copy(from = from, to = to, direction = direction, stops = null)
-                    GradientSwatch(backdrop, savedPair != null && saved.stops == null && isSamePair(savedPair, from to to), enabled, onBackdrop)
+                    GradientSwatch(backdrop, picked && saved.stops == null && saved.gradientStops().sameColours(listOf(from, to)), enabled, onBackdrop)
                 }
                 MESH_GRADIENTS.forEach { mesh -> GradientSwatch(mesh.backdrop(kept), savedPair != null && saved.isMesh(mesh), enabled, onBackdrop) }
             }
@@ -1127,8 +1116,6 @@ private fun GradientSwatch(backdrop: CardBackdrop, selected: Boolean, enabled: B
     description = stringResource(MR.string.profile_card_gradient_swatch, backdrop.from, backdrop.to!!),
     onClick = { onBackdrop(CardBackgrounds.GRADIENT, backdrop) },
 ) { BackdropPreview(CardBackgrounds.GRADIENT, backdrop, emptyMap()) }
-
-private fun isSamePair(a: Pair<String, String>, b: Pair<String, String>) = a.first.equals(b.first, ignoreCase = true) && a.second.equals(b.second, ignoreCase = true)
 
 @Composable
 private fun GradientSwitch(title: StringResource, hint: StringResource, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
@@ -1267,7 +1254,7 @@ internal fun BackdropPreview(kind: String, backdrop: CardBackdrop, images: Map<S
         HomebaseImage(imageData = image, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = PHOTO_DIM[backdrop.dim] ?: 0f)))
     } else if (backdrop.from != null && backdrop.to != null) {
-        val stops = backdrop.gradientStops().map { Color(hexToArgb(it)) }
+        val stops = remember(backdrop) { backdrop.gradientStops().map { Color(hexToArgb(it)) } }
         Canvas(Modifier.fillMaxSize()) { drawGradient(stops, backdrop.direction ?: CardBackgrounds.DEFAULT_DIRECTION, mesh = backdrop.stops != null) }
     }
 }
