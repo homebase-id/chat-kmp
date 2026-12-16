@@ -9,6 +9,7 @@ import id.homebase.core.config.FEED_MINI_APP
 import id.homebase.core.config.MiniApp
 import id.homebase.core.privatedrive.SetUpOutcome
 import id.homebase.core.privatedrive.SignInPages
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +29,8 @@ import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.time.Duration.Companion.seconds
 
 // The gate doesn't count a screen dropped while the user is on the set-up page as leaving.
@@ -59,12 +62,31 @@ class AppSetUpOnPageTest {
         main.close()
     }
 
-    private suspend fun onThePage(): AppSetUp {
+    private suspend fun pressed(windowOpens: Boolean): AppSetUp {
         val setUp = AppSetUp(FEED_MINI_APP, session, pages, scope)
-        scope.launch { setUp.openSignIn.collect {} }
+        val browser = SignInAgainLauncher(launch = { windowOpens }, onCallback = {}, blocked = setUp.blockedUrl, onOpened = setUp::pageOpened)
+        val asked = CompletableDeferred<Unit>()
+        scope.launch {
+            setUp.openSignIn.collect { url ->
+                withContext(main) { browser.open(url) }
+                asked.complete(Unit)
+            }
+        }
         withContext(main) { setUp.press {} }
-        withTimeout(5.seconds) { setUp.onPage.first { it } }
+        withTimeout(5.seconds) { asked.await() }
         return setUp
+    }
+
+    private suspend fun onThePage(): AppSetUp = pressed(windowOpens = true).also { setUp ->
+        withTimeout(5.seconds) { setUp.onPage.first { it } }
+    }
+
+    @Test
+    fun aWindowTheBrowserBlockedIsNotThePage() = runBlocking<Unit> {
+        val setUp = pressed(windowOpens = false)
+
+        assertFalse(setUp.onPage.value)
+        assertEquals("https://frodo.example.com/owner/appreg", setUp.blockedUrl.value)
     }
 
     @Test

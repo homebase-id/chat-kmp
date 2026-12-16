@@ -14,6 +14,7 @@ class MountOnInstallTest {
     private var mounted = false
     private var registered = false
     private var refused = false
+    private var denied = false
     private val loginMount = MutableStateFlow(LoginMount.Mounting)
     private val calls = mutableListOf<String>()
 
@@ -28,6 +29,10 @@ class MountOnInstallTest {
         mountAgain = {
             calls += "mount again"
             mounted = !refused
+        },
+        mountDenied = {
+            calls += "mount denied"
+            mounted = denied
         },
     )
 
@@ -114,7 +119,7 @@ class MountOnInstallTest {
         refused = true
 
         assertFailsWith<IllegalStateException> { install() }
-        assertEquals(listOf("activate"), calls)
+        assertEquals(listOf("activate", "mount denied"), calls)
     }
 
     @Test
@@ -124,7 +129,7 @@ class MountOnInstallTest {
         loginMount.value = LoginMount.Mounted
 
         assertFailsWith<IllegalStateException> { install() }
-        assertEquals(listOf("mount again"), calls)
+        assertEquals(listOf("mount again", "mount denied"), calls)
     }
 
     @Test
@@ -149,5 +154,17 @@ class MountOnInstallTest {
         run.join()
 
         assertEquals(listOf("mount again"), calls)
+    }
+
+    @Test
+    fun aDriveDeniedOnAnOlderGrantIsMountedAgainOnceTheGrantReadsIt() = runTest {
+        registered = true
+        refused = true
+        denied = true
+        loginMount.value = LoginMount.Mounted
+
+        install()
+
+        assertEquals(listOf("mount again", "mount denied"), calls)
     }
 }

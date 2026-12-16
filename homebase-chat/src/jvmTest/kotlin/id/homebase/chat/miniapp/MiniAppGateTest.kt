@@ -254,6 +254,34 @@ class MiniAppGateTest {
     }
 
     @Test
+    fun reinstallRunsTheHookAgainOnASignInItSucceededOn() = runBlocking<Unit> {
+        answer = Answer.Granted
+        signIn(true)
+        val gate = gate()
+        gate.reaches { it.granted && it.hookRun?.count == 1 }
+
+        gate.reinstall()
+
+        gate.reaches { it.hookRun?.count == 2 }
+        assertEquals(2, mounts.load())
+    }
+
+    @Test
+    fun reinstallWaitsForAGrantThatReadsTheDrive() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val gate = gate(ownDrive = ownDrive)
+        gate.reaches { it.step == MiniAppStep.Installed }
+        delay(300)
+        val before = mounts.load()
+
+        gate.reinstall()
+        delay(300)
+
+        assertEquals(before, mounts.load())
+    }
+
+    @Test
     fun aResumeWhileAPermissionIsMissingChecksAgainAndRunsTheHookAgainOnceItLands() = runBlocking<Unit> {
         answer = Answer.Missing
         signIn(true)

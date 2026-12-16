@@ -1058,6 +1058,12 @@ class AuthConnectionCoordinator(
     private fun Uuid.ownedByApp() = appDrives.appOf(this) != null
 
 
+    /** An app's own drive denied on an older grant, mounted again as a sign-in brings it back: for a grant that reads it now. */
+    suspend fun mountDenied(drive: LabeledDrive) {
+        val denied = driveSyncManager.deniedDrives.value[drive.drive.alias] ?: return
+        if (driveSyncManager.mountDrive(drive.drive.alias, denied, onlyIfDenied = true)) refreshWsSubscription.trigger()
+    }
+
     // A new sign-in brings its drives back: one denied on the old token is mounted again, the rest synced.
     private suspend fun appSignedIn(app: AppClient) {
         if (credentialsManager.getActiveCredentials() == null) return

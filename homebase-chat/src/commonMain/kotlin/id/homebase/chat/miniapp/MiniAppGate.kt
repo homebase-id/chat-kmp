@@ -298,9 +298,14 @@ class MiniAppGate(
     /** Try again after a failed check or hook: a no, and the owner console still open, stand. */
     fun retry() {
         if (running == null && hosts.value.isNotEmpty()) return start()
-        val token = signIn.token.value
-        if (hookFailed.value && ready && _state.value.installed == true && token != null) install(token)
+        if (hookFailed.value) reinstall()
         permissions.refresh()
+    }
+
+    /** The hook again on this sign-in, failed or not, while the app is installed and its grant reads its drive. */
+    fun reinstall() {
+        val token = signIn.token.value
+        if (ready && _state.value.installed == true && token != null) install(token)
     }
 
     /** The "needs more access" banner: a no is taken back, and the dialog asks again. */

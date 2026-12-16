@@ -69,6 +69,7 @@ class OptionalDriveActivation(
         loginMounted = { authConnectionCoordinator.loginMount.awaitMounted() },
         activate = { activate(drive) },
         mountAgain = { authConnectionCoordinator.mountDrive(drive, persist = false) },
+        mountDenied = { authConnectionCoordinator.mountDenied(drive) },
     )
 }
 
@@ -80,6 +81,7 @@ internal suspend fun mountOnInstall(
     loginMounted: suspend () -> Unit,
     activate: suspend () -> Unit,
     mountAgain: suspend () -> Unit,
+    mountDenied: suspend () -> Unit,
 ) {
     if (mounted()) return
     if (registered()) {
@@ -90,6 +92,7 @@ internal suspend fun mountOnInstall(
     } else {
         activate()
     }
-    // A drive its app was refused isn't mounted, and the hook fails so its gate offers Try again.
+    // Refused on an older grant: the gate runs the hook only once the grant reads it, so it's mounted again.
+    if (!mounted()) mountDenied()
     check(mounted()) { "The drive wasn't mounted" }
 }

@@ -21,7 +21,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
@@ -73,7 +72,12 @@ class AppSetUp internal constructor(
     override val onPage: StateFlow<Boolean> = _onPage.asStateFlow()
 
     /** Collected by the screen showing now; kept until one does. */
-    val openSignIn: Flow<String> = signIn.open.onEach { _onPage.value = true }
+    val openSignIn: Flow<String> = signIn.open
+
+    /** The window [openSignIn] asked for opened: one the browser blocked leaves the user on the app's screen. */
+    internal fun pageOpened() {
+        _onPage.value = true
+    }
 
     /**
      * The user pressed "Set it up" and it hasn't ended: a granted permission check activates the app only then, since
