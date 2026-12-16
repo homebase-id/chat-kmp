@@ -106,28 +106,9 @@ jobs:
           security delete-keychain apple-wwdr.keychain 2>/dev/null || true
           rm -rf ~/Library/Developer/Xcode/DerivedData/iosApp-*
 
-      # The Mac has only Apple's expired WWDR intermediate (G1), and codesign can't chain the distribution
-      # certificate without a current one (errSecInternalComponent). GitHub's runners ship them.
-      - name: Apple's WWDR intermediates
-        run: |
-          pw=$(uuidgen)
-          security create-keychain -p "$pw" apple-wwdr.keychain
-          security set-keychain-settings apple-wwdr.keychain
-          security unlock-keychain -p "$pw" apple-wwdr.keychain
-          while read -r g sha; do
-            curl -sSfL -o "$RUNNER_TEMP/wwdr-$g.cer" "https://www.apple.com/certificateauthority/AppleWWDRCA$g.cer"
-            echo "$sha  $RUNNER_TEMP/wwdr-$g.cer" | shasum -a 256 -c -
-            security add-certificates -k apple-wwdr.keychain "$RUNNER_TEMP/wwdr-$g.cer"
-          done <<'CERTS'
-          G3 dcf21878c77f4198e4b4614f03d696d89c66c66008d4244e1b99161aac91601f
-          G4 ea4757885538dd8cb59ff4556f676087d83c85e70902c122e42c0808b5bce14c
-          G5 53fd008278e5a595fe1e908ae9c5e5675f26243264a5a6438c023e3ce2870760
-          G6 bdd4ed6e74691f0c2bfd01be0296197af1379e0418e2d300efa9c3bef642ca30
-          CERTS
-          # The build action appends its signing keychain to this list.
-          security list-keychains -d user -s apple-wwdr.keychain $(security list-keychains -d user | tr -d '"')
-
       - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/apple-wwdr
 
       - name: Set up Java 17
         uses: actions/setup-java@v5
