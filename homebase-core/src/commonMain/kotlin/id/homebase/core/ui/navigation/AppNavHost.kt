@@ -2409,7 +2409,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.WebDrop> {
+                            tab<Route.WebDrop>(tabRoot) {
                                 if (isAuthenticated) {
                                     val webDropViewModel: WebDropViewModel = koinViewModel()
                                     val webDropLifecycle = LocalLifecycleOwner.current
