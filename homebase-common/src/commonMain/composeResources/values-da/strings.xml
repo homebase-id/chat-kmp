@@ -3025,6 +3025,7 @@
     <string name="profile_card_gradient_glow">Glød</string>
     <string name="profile_card_photo_source_photo">Profilbillede</string>
     <string name="profile_card_photo_source_header">Topbillede</string>
+    <string name="profile_card_photo_dim">Dæmpning</string>
     <string name="profile_card_photo_dim_light">Let dæmpning</string>
     <string name="profile_card_photo_dim_medium">Middel dæmpning</string>
     <string name="profile_card_photo_dim_strong">Kraftig dæmpning</string>
@@ -3062,7 +3063,7 @@
     <string name="profile_card_background_category_gradient">Forløb</string>
     <string name="profile_card_background_category_image">Billede</string>
     <string name="profile_card_background_category_plain">Ensfarvet</string>
-    <string name="profile_card_background_plain_hint">Vælg farven under Palet</string>
+    <string name="profile_card_background_colour">Baggrundsfarve</string>
     <string name="profile_card_gradient_premade">Færdige</string>
     <string name="profile_card_gradient_colour">Gradientfarve</string>
     <string name="profile_card_gradient_direction">Gradientretning</string>
