@@ -104,6 +104,9 @@
         ],
         "bento": [
             "none",
+            "soft-dots",
+            "halftone-camo",
+            "bold-blobs",
             "gradient",
             "photo",
             "wallpaper",
@@ -121,6 +124,9 @@
         ],
         "cover": [
             "none",
+            "soft-dots",
+            "halftone-camo",
+            "bold-blobs",
             "gradient",
             "photo",
             "wallpaper",
@@ -138,6 +144,9 @@
         ],
         "pass": [
             "none",
+            "soft-dots",
+            "halftone-camo",
+            "bold-blobs",
             "gradient",
             "photo",
             "wallpaper",
@@ -155,6 +164,9 @@
         ],
         "tabs": [
             "none",
+            "soft-dots",
+            "halftone-camo",
+            "bold-blobs",
             "gradient",
             "photo",
             "wallpaper",
@@ -172,6 +184,9 @@
         ],
         "spine": [
             "none",
+            "soft-dots",
+            "halftone-camo",
+            "bold-blobs",
             "gradient",
             "photo",
             "wallpaper",
@@ -189,6 +204,9 @@
         ],
         "mono": [
             "none",
+            "soft-dots",
+            "halftone-camo",
+            "bold-blobs",
             "gradient",
             "photo",
             "wallpaper",
