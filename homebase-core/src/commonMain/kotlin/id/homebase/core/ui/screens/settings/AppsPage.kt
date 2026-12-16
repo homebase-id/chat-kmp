@@ -17,7 +17,7 @@ import id.homebase.core.ui.screens.moments.MomentsSettingsScreen
 import id.homebase.core.ui.screens.vault.settings.VaultSettingsScreen
 import org.koin.compose.viewmodel.koinViewModel
 
-/** In the order Settings → Apps lists them, which the bar follows. [appRoute]: the app the page belongs to, which its Open row leads to. */
+/** In the order Settings → Apps lists them, which the bar and the Apps tab follow; its Open row leads to [appRoute]. */
 internal enum class AppsPage(val appRoute: Route) {
     Chat(Route.ChatList),
     Photobase(Route.Photobase),

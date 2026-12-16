@@ -1060,7 +1060,7 @@ Copy this into your PR description and tick off each wiring point:
       `AppNavHost`
 - [ ] `tab<Route.Foo>(tabRoot)` and the other `Route.Foo…` entries + event-collecting `LaunchedEffect`
 - [ ] `AppLink.Foo` entry
-- [ ] `AppsPage.Foo` at the app's place in the one order, with its row in `AppsPage.row()`, wired in both `AppNavHost` and `SettingsPaneHost`
+- [ ] `AppsPage.Foo(Route.Foo)` at the app's place in the one order, with its row in `AppsPage.row()`, wired in both `AppNavHost` and `SettingsPaneHost`
 - [ ] Apps launcher (`HomeScreen`) card in `AppCard` (always visible)
 - [ ] (Optional) `FooBiometricAuth` expect + three actuals
 - [ ] (Optional) `auth/FooBiometricGate.kt` extracted from screen
