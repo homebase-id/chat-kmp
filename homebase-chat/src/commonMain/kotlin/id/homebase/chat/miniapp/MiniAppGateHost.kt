@@ -118,7 +118,7 @@ fun MiniAppGateHost(
             MiniAppStep.SetUp -> setUp()
             MiniAppStep.Installed -> TopBannerHost(
                 value = when {
-                    state.checkFailed -> MiniAppBanner.CheckFailed
+                    state.checkFailed && !state.offline -> MiniAppBanner.CheckFailed
                     !prompts -> null
                     browser.blockedUrl != null -> MiniAppBanner.SignInBlocked
                     state.signInFailed -> MiniAppBanner.SignInFailed

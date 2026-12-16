@@ -5,7 +5,7 @@ import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.youauth.PermissionCheckResult
 import id.homebase.api.youauth.PermissionExtensionConfig
-import id.homebase.api.youauth.missingPermissions
+import id.homebase.api.youauth.readMissingPermissions
 import id.homebase.api.youauth.SecurityContextProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
@@ -22,8 +22,7 @@ class MiniAppGrant(
     /** The verdict on the sign-in in use; null without one, or when it changed during the check. Throws when the server can't say. */
     suspend fun check(): PermissionCheckResult? {
         val active = credentials.getActiveCredentials() ?: return null
-        val verdict = securityContext.missingPermissions(active.domain, config)
-        if (verdict == PermissionCheckResult.Unknown) error("The security context couldn't be read")
+        val verdict = securityContext.readMissingPermissions(active.domain, config)
         return verdict.takeIf { credentials.getActiveCredentials()?.clientAccessToken == active.clientAccessToken }
     }
 
@@ -38,4 +37,7 @@ class MiniAppGrant(
 
     /** A drive 403'd: the grant may have changed. */
     val authorizationFailures: Flow<Unit> = eventBus.events.filterIsInstance<BackendEvent.DriveAuthorizationFailed>().map { }
+
+    /** Connected to the server again. */
+    val reconnected: Flow<Unit> = eventBus.events.filterIsInstance<BackendEvent.ConnectionOnline>().map { }
 }

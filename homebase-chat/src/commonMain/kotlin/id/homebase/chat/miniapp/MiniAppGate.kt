@@ -2,6 +2,7 @@ package id.homebase.chat.miniapp
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.TargetDrive
+import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.util.compareStringUuId
 import id.homebase.api.youauth.MissingPermissionsResult
 import id.homebase.api.youauth.PermissionCheckResult
@@ -89,6 +90,8 @@ data class MiniAppGateState(
     /** A verdict on the sign-in in use found a permission missing. */
     val missing: Boolean = false,
     val checkFailed: Boolean = false,
+    /** Every failure was a lost connection: the content shows without a banner, and it tries again once connected. */
+    val offline: Boolean = false,
     val declined: Boolean = false,
     /** Gone to the owner console from the dialog, and not back with a fresh verdict yet. */
     val away: Boolean = false,
@@ -157,11 +160,11 @@ class MiniAppGate(
     // The last verdict on the sign-in in use, Unknown until one is checked; one check at a time.
     private val _verdict = MutableStateFlow<PermissionCheckResult>(PermissionCheckResult.Unknown)
     val verdict: StateFlow<PermissionCheckResult> = _verdict.asStateFlow()
-    private val checkFailed = MutableStateFlow(false)
+    private val checkFailed = MutableStateFlow<Failure?>(null)
     private var checking: Job? = null
 
     private val installing = Mutex()
-    private val hookFailed = MutableStateFlow(false)
+    private val hookFailed = MutableStateFlow<Failure?>(null)
     private var ready = false
     private var opens = 0
 
@@ -202,14 +205,18 @@ class MiniAppGate(
                 // A screen's Try again, or the next one opening, starts it over.
                 Logger.e(throwable = e, tag = TAG) { "The gate stopped: ${e.message}" }
                 if (running === run) running = null
-                _state.update { it.copy(checkFailed = true) }
+                _state.update { it.copy(checkFailed = true, offline = false) }
                 run.cancel()
             }
         }
         run.launch {
             // Without a sign-in a check can only fail.
-            combine(checkFailed, hookFailed, signIn.needsSetUp, signIn.token) { failed, hook, needs, token -> (failed || hook) && !needs && token != null }
-                .collect { failed -> _state.update { it.copy(checkFailed = failed) } }
+            combine(checkFailed, hookFailed, signIn.needsSetUp, signIn.token) { check, hook, needs, token ->
+                listOfNotNull(check, hook).takeIf { !needs && token != null }.orEmpty()
+            }.collect { failed -> _state.update { it.copy(checkFailed = failed.isNotEmpty(), offline = failed.isNotEmpty() && Failure.Other !in failed) } }
+        }
+        run.launch {
+            grant.reconnected.collect { if (_state.value.offline) retry() }
         }
         run.launch {
             signIn.failed.collect { failed -> _state.update { it.copy(signInFailed = failed) } }
@@ -227,7 +234,7 @@ class MiniAppGate(
     // The verdicts on the app's sign-in, applied as they come.
     private fun verdicts() = combine(signIn.needsSetUp, signIn.token, ::Pair).flatMapLatest { (needs, token) ->
         if (token != checkedOn) {
-            hookFailed.value = false
+            hookFailed.value = null
             away.value = false
         }
         // Another sign-in, or none: its own check answers, not the last one's.
@@ -324,7 +331,7 @@ class MiniAppGate(
     /** Try again after a failed check or hook: a no, and the owner console still open, stand. */
     fun retry() {
         if (running == null && hosts.value.isNotEmpty()) return start()
-        if (hookFailed.value) reinstall()
+        if (hookFailed.value != null) reinstall()
         refresh()
     }
 
@@ -383,7 +390,7 @@ class MiniAppGate(
             // A hook waiting on something that won't come for this sign-in gives the lock up when the sign-in changes.
             val ran = merge(flow { emit(mount()) }, signIn.token.filter { it != token }.map { false }).first()
             if (!ran || signIn.token.value != token) return
-            hookFailed.value = false
+            hookFailed.value = null
             _state.update { now ->
                 if (now.installed != true) return@update now
                 now.copy(hookRun = MiniAppHookRun(token, (now.hookRun?.count ?: 0) + 1))
@@ -392,7 +399,7 @@ class MiniAppGate(
             throw e
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "Setting up the installed app failed: ${e.message}" }
-            if (signIn.token.value == token) hookFailed.value = true
+            if (signIn.token.value == token) hookFailed.value = e.failure()
         }
     }
 
@@ -417,7 +424,7 @@ class MiniAppGate(
     }
 
     private suspend fun check() {
-        checkFailed.value = false
+        checkFailed.value = null
         try {
             val verdict = grant.check() ?: return
             // A Missing verdict's URL builder never compares equal: one asking the same leaves the last in place.
@@ -426,7 +433,7 @@ class MiniAppGate(
             throw e
         } catch (e: Exception) {
             Logger.e(throwable = e, tag = TAG) { "Checking the app's grant failed: ${e.message}" }
-            checkFailed.value = true
+            checkFailed.value = e.failure()
         }
     }
 
@@ -479,3 +486,7 @@ internal val PermissionCheckResult.details get() = (this as? PermissionCheckResu
 
 private fun MissingPermissionsResult.asksTheSame(other: MissingPermissionsResult?) =
     other != null && missingDrives == other.missingDrives && unreadableDrives == other.unreadableDrives && missingPermissions == other.missingPermissions
+
+private enum class Failure { Offline, Other }
+
+private fun Exception.failure() = if (isTransientNetworkFailure()) Failure.Offline else Failure.Other
