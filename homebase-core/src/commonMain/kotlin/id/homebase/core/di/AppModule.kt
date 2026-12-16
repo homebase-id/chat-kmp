@@ -1703,7 +1703,7 @@ val appModule = module {
     viewModel(CirclePermissionQualifier) {
         // A new circle is Contacts': checked on its sign-in, or on this app's until an older identity's Contacts is signed in.
         if (contacts().session.signedIn) {
-            ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
+            ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), recheckOnAuthorizationFailure = false)
         } else {
             ExtendPermissionViewModel(get(), get(), get(), getCirclePermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
         }
@@ -1856,7 +1856,7 @@ val appModule = module {
             mounts = mountsOf(EMAIL_APP),
         )
     }
-    viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig(), autoCheck = false) }
+    viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig()) }
     viewModelOf(::SettingsViewModel)
     viewModel {
         val cards = get<ProfileCardSource>()
@@ -2179,9 +2179,9 @@ private fun Scope.feed() = get<AppClients>().of(FEED_APP.slug)
 
 private fun Scope.contacts() = get<AppClients>().of(CONTACTS_APP.slug)
 
-/** A mini-app's own permission check: on its own sign-in, against [config], its own registration. */
-private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true, recheckOnAuthorizationFailure: Boolean = true) =
-    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck, recheckOnAuthorizationFailure) }
+/** A mini-app's own permission check, run when asked: on its own sign-in, against [config], its own registration. */
+private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, recheckOnAuthorizationFailure: Boolean = true) =
+    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck = false, recheckOnAuthorizationFailure) }
 
 private fun Scope.mountsOf(app: HomebaseApp, mount: (suspend () -> Unit)? = null): List<MiniAppDrive> {
     val activation = get<OptionalDriveActivation>()
