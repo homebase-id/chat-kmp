@@ -4,7 +4,6 @@ import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.auth.CredentialsManager
 import io.ktor.client.HttpClient
 
-/** [NUDGE]: an upgrade the owner may put off; [REQUIRED]: one the app insists on. */
 enum class UpgradeStatus { NONE, NUDGE, REQUIRED, RUNNING }
 
 /**
