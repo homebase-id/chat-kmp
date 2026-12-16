@@ -35,8 +35,7 @@ import org.jetbrains.compose.resources.stringResource
 /** The set-up screen of an app with none of its own: it's off on this device, and Set up turns it on. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppSetUpScreen(app: MiniApp, icon: ImageVector, setUp: AppSetUp, gate: MiniAppGate) {
-    val signIn = rememberSignInAgainLauncher(setUp)
+fun AppSetUpScreen(app: MiniApp, icon: ImageVector, setUp: AppSetUp, signIn: SignInAgainLauncher, gate: MiniAppGate) {
     val failed by setUp.failed.collectAsStateWithLifecycle()
     val name = stringResource(app.label)
     Scaffold(topBar = { TopAppBar(title = { Text(name) }) }) { innerPadding ->

@@ -21,7 +21,7 @@ import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.chat.miniapp.MiniAppGate
-import id.homebase.chat.miniapp.MiniAppSignIn
+import id.homebase.core.TestMiniAppSignIn
 import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.core.config.getVaultPermissionExtensionConfig
 import id.homebase.core.config.vaultLabeledDrive
@@ -45,7 +45,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
@@ -87,15 +86,7 @@ class VaultGateShareTest {
             autoCheck = false, recheckOnAuthorizationFailure = false, showsDialog = false,
         )
     }
-    private val signIn = object : MiniAppSignIn {
-        override val needsSetUp = MutableStateFlow(true)
-        override val token = MutableStateFlow<String?>(null)
-        override val failed = MutableStateFlow(false)
-        override val onPage = MutableStateFlow(false)
-        override fun press(action: suspend () -> Unit) = Unit
-        override fun withdraw() = Unit
-        override fun signInAgain() = Unit
-    }
+    private val signIn = TestMiniAppSignIn()
 
     @BeforeTest
     fun setUp() = Dispatchers.setMain(main)
@@ -194,9 +185,7 @@ class VaultGateShareTest {
 
         online = true
         credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.example.com"), "vault-token", SecureByteArray(ByteArray(16) { 1 })))
-        signIn.needsSetUp.value = false
-        signIn.token.value = "vault-token"
-        signIn.onPage.value = false
+        signIn.signedIn("vault-token")
         gate.hosted(Any())
         gate.start()
         withTimeout(5.seconds) { gate.granted() }
@@ -209,8 +198,7 @@ class VaultGateShareTest {
     fun aShareLeftOfflineOnAnInstalledVaultIsKept() = runBlocking {
         val file = draft()
         credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.example.com"), "vault-token", SecureByteArray(ByteArray(16) { 1 })))
-        signIn.needsSetUp.value = false
-        signIn.token.value = "vault-token"
+        signIn.signedIn("vault-token")
 
         leftAt(installed = true, onDevice = true)
         delay(300)

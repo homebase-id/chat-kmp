@@ -40,16 +40,16 @@ import id.homebase.resources.location_onboarding_setup
 import id.homebase.resources.location_onboarding_title
 import id.homebase.resources.menu_back
 import org.jetbrains.compose.resources.stringResource
-import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
+import id.homebase.core.ui.screens.privatedrive.SignInAgainLauncher
 import id.homebase.core.ui.screens.privatedrive.AppSetUpButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocationOnboardingScreen(
     viewModel: LocationViewModel,
+    signIn: SignInAgainLauncher,
     onNavigateBack: () -> Unit,
 ) {
-    val signIn = rememberSignInAgainLauncher(viewModel.setUp)
     val signInFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
 
     Scaffold(

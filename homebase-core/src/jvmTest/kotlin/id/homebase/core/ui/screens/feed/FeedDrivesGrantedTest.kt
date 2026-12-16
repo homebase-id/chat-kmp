@@ -9,7 +9,7 @@ import id.homebase.api.common.SecureByteArray
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.chat.miniapp.MiniAppGate
-import id.homebase.chat.miniapp.MiniAppSignIn
+import id.homebase.core.TestMiniAppSignIn
 import id.homebase.core.config.FEED_APP
 import id.homebase.core.config.LabeledDrive
 import id.homebase.core.config.feedAppRegistration
@@ -28,7 +28,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
@@ -58,14 +57,7 @@ class FeedDrivesGrantedTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mounted = CopyOnWriteArraySet<LabeledDrive>()
 
-    private val signIn = object : MiniAppSignIn {
-        override val needsSetUp = MutableStateFlow(true)
-        override val token = MutableStateFlow<String?>(null)
-        override val failed = MutableStateFlow(false)
-        override fun press(action: suspend () -> Unit) = Unit
-        override fun withdraw() = Unit
-        override fun signInAgain() = Unit
-    }
+    private val signIn = TestMiniAppSignIn()
 
     private lateinit var check: ExtendPermissionViewModel
 
@@ -81,10 +73,7 @@ class FeedDrivesGrantedTest {
         }).also { it.start() }
     }
 
-    private fun signIn() {
-        signIn.token.value = "feed-token"
-        signIn.needsSetUp.value = false
-    }
+    private fun signIn() = signIn.signedIn("feed-token")
 
     private suspend fun waitFor(drives: Set<LabeledDrive>) = withTimeout(5.seconds) { while (mounted != drives) delay(20) }
 

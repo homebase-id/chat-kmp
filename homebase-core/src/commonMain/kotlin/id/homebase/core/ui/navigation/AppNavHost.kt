@@ -1318,11 +1318,12 @@ fun AppNavHost(
                                             .getStateFlow(SCROLL_TO_TOP_KEY, false)
                                             .collectAsStateWithLifecycle()
                                         val feedViewModel: FeedTimelineViewModel = koinViewModel()
+                                        val feedSignIn = rememberSignInAgainLauncher(feedViewModel.setUp)
                                         MiniAppGateHost(
                                             gate = feedViewModel.gate,
                                             appLabel = FEED_MINI_APP.label,
-                                            browser = rememberSignInAgainLauncher(feedViewModel.setUp),
-                                            setUp = { AppSetUpScreen(FEED_MINI_APP, TopLevelRoute.Feed.outlinedIcon, feedViewModel.setUp, feedViewModel.gate) },
+                                            browser = feedSignIn,
+                                            setUp = { AppSetUpScreen(FEED_MINI_APP, TopLevelRoute.Feed.outlinedIcon, feedViewModel.setUp, feedSignIn, feedViewModel.gate) },
                                         ) {
                                             FeedTimelineScreen(
                                                 viewModel = feedViewModel,
@@ -1406,12 +1407,13 @@ fun AppNavHost(
                             tab<Route.ContactBook>(tabRoot) {
                                 if (contactBookViewModel != null) {
                                     val callsListState = rememberLazyListState()
+                                    val contactsSignIn = rememberSignInAgainLauncher(contactBookViewModel.setUp)
                                     MiniAppGateHost(
                                         gate = contactBookViewModel.gate,
                                         appLabel = CONTACTS_MINI_APP.label,
-                                        browser = rememberSignInAgainLauncher(contactBookViewModel.setUp),
+                                        browser = contactsSignIn,
                                         setUp = {
-                                            AppSetUpScreen(CONTACTS_MINI_APP, TopLevelRoute.ContactBook.outlinedIcon, contactBookViewModel.setUp, contactBookViewModel.gate)
+                                            AppSetUpScreen(CONTACTS_MINI_APP, TopLevelRoute.ContactBook.outlinedIcon, contactBookViewModel.setUp, contactsSignIn, contactBookViewModel.gate)
                                         },
                                     ) {
                                         ContactBookScreen(
@@ -2194,13 +2196,15 @@ fun AppNavHost(
 
                             tab<Route.Location>(tabRoot) {
                                 if (locationViewModel != null) {
+                                    val locationSignIn = rememberSignInAgainLauncher(locationViewModel.setUp)
                                     MiniAppGateHost(
                                         gate = locationViewModel.gate,
                                         appLabel = LOCATION_MINI_APP.label,
-                                        browser = rememberSignInAgainLauncher(locationViewModel.setUp),
+                                        browser = locationSignIn,
                                         setUp = {
                                             LocationOnboardingScreen(
                                                 viewModel = locationViewModel,
+                                                signIn = locationSignIn,
                                                 onNavigateBack = { navController.popBackStack() },
                                             )
                                         },
