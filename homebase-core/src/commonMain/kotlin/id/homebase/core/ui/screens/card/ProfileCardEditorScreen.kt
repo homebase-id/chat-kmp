@@ -1060,7 +1060,7 @@ private fun EditorPanel(
     val backdropImages = remember(uiState.attributes, uiState.selectedAudience, uiState.headerImage) {
         listOfNotNull(
             uiState.attributes.photoFor(uiState.selectedAudience)?.photoImageData()?.let { CardBackgrounds.PHOTO to it },
-            uiState.headerImage?.let { CardBackgrounds.HEADER to it },
+            uiState.headerImage?.takeIf { uiState.coverAvailable }?.let { CardBackgrounds.HEADER to it },
         ).toMap()
     }
     // Not state: read only when the colour sheet opens, so placing the panel recomposes nothing.

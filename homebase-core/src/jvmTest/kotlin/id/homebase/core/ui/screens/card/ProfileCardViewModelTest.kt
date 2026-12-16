@@ -393,6 +393,25 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun undoKeepsTheFieldsSavedSinceThatStep() = runTest(dispatcher) {
+        val host = FakeHost()
+        val vm = viewModel(host, FakeSource(profile, posts = { listOf(cardPost("p1")) }))
+        advanceUntilIdle()
+        vm.onThemeSelected(CARD_THEMES.first { it.id == "orchard" })
+        vm.onThemeSelected(CARD_THEMES.first { it.id == "broadsheet" })
+        advanceUntilIdle()
+
+        vm.onSectionShown(CARD_SECTION_POSTS, false)
+        advanceUntilIdle()
+        vm.onUndo()
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.overrides.isTheme(CARD_THEMES.first { it.id == "orchard" }, CardDesign.LINKS))
+        assertEquals(listOf(CARD_SECTION_POSTS), vm.uiState.value.overrides.fields?.hiddenSections)
+        assertEquals(emptyList(), host.rendered.last().data.posts)
+    }
+
+    @Test
     fun aLayoutKeepsTheLookAndUndoTakesItBack() = runTest(dispatcher) {
         val host = FakeHost()
         val vm = viewModel(host, FakeSource(profile))
@@ -745,6 +764,23 @@ class ProfileCardViewModelTest {
         host.send(CardEvent.Edges(topArgb = null, bottomArgb = null))
 
         assertFalse(vm.uiState.value.isSwitchingDesign)
+    }
+
+    @Test
+    fun anUndoBeforeTheSwitchedDesignRendersLiftsItsStill() = runTest(dispatcher) {
+        val host = FakeHost().apply { onPaintRequest = { send(CardEvent.Painted) } }
+        val vm = viewModel(host, FakeSource(profile))
+        backgroundScope.launch { vm.paintWhileAttached {} }
+        vm.onDesignCoverDrawn(true)
+        host.send(CardEvent.Ready(layout = CardDesign.POSTER, ms = 1))
+        val rendered = host.rendered.size
+
+        vm.onDesignSelected(CardDesign.DOSSIER)
+        vm.onUndo()
+        vm.onDesignCoverShown(assertNotNull(vm.designCover.value))
+
+        assertEquals(rendered, host.rendered.size, "the card already shows the design undone to")
+        assertFalse(vm.uiState.value.isSwitchingDesign, "no paint is coming, so the still must not stay over the card")
     }
 
     @Test
@@ -1369,6 +1405,22 @@ class ProfileCardViewModelTest {
 
         vm.onDesignSelected(CardDesign.COVER)
         advanceUntilIdle()
+        vm.onDesignSelected(CardDesign.LINKS)
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.overrides.header)
+    }
+
+    @Test
+    fun aSavedBannerDefaultDoesNotFollowTheCardBackToAHeaderLayout() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile + publicCardAttribute))
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.coverAvailable)
+        vm.onDesignSelected(CardDesign.COVER)
+        vm.onSaveDesign()
+        advanceUntilIdle()
+        assertEquals(CardHeader(CardHeaders.BANNER, CardHeaders.PHOTO), vm.uiState.value.savedOverrides.header)
+
         vm.onDesignSelected(CardDesign.LINKS)
         advanceUntilIdle()
 

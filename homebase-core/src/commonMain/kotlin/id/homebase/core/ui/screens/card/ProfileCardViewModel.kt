@@ -437,7 +437,7 @@ class ProfileCardViewModel(
         // The banner default stored for a card that can't show the cover isn't the owner's pick, so it doesn't follow to another layout.
         val autoBanner = state.design in CardDesign.BANNER_DESIGNS && !state.coverAvailable && state.overrides.header == CardHeader(CardHeaders.BANNER, state.bannerSource)
         val kept = if (autoBanner && design !in CardDesign.BANNER_DESIGNS) state.overrides.copy(header = null) else state.overrides
-        val switched = if (kept.isEmpty() && (state.previewOverrides == null || autoBanner)) null else kept.switchedTo(design).readableOn(design)
+        val switched = if (kept.isEmpty() && state.previewOverrides == null && !autoBanner) null else kept.switchedTo(design).readableOn(design)
         // A banner layout defaults to the home page cover, which a circle card can't show.
         val drawable = if (design !in CardDesign.BANNER_DESIGNS || state.coverAvailable || switched?.header?.source != null) switched
         else (switched ?: CardOverrides.EMPTY).with(CardOption.HEADER_SOURCE, state.bannerSource, design = design)
@@ -570,8 +570,10 @@ class ProfileCardViewModel(
         lastStep = null
         expireReplacement()
         publishSteps()
-        if (state.copy(previewDesign = step.design).design != state.design) return showDesign(step.design, step.overrides)
-        _uiState.update { it.copy(previewDesign = step.design, previewOverrides = step.overrides, shuffled = false, replacedBackdrop = null) }
+        // Fields are saved as they change, so a step brings back only the design.
+        val overrides = step.overrides?.copy(fields = state.selectedCard?.overrides?.fields)
+        if (state.copy(previewDesign = step.design).design != state.design) return showDesign(step.design, overrides)
+        _uiState.update { it.copy(previewDesign = step.design, previewOverrides = overrides, shuffled = false, replacedBackdrop = null) }
         renderOptionEdit()
     }
 
@@ -1371,6 +1373,9 @@ class ProfileCardViewModel(
             if (payload != lastRendered) {
                 lastRendered = payload
                 if (_uiState.value.isExporting) renderDeferredByExport = true else _host.value?.render(payload)
+            } else if (!reloadingPage) {
+                // Nothing new to paint, so a still held for this render would never lift.
+                _uiState.update { it.copy(isSwitchingDesign = false) }
             }
         }
     }
