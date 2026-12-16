@@ -51,7 +51,6 @@ import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
 import kotlin.time.Clock
 import kotlin.test.Test
-import kotlin.time.Duration.Companion.seconds
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -118,15 +117,14 @@ class PhotoGalleryViewModelTest {
             touchedDays = library.touched,
             reading = StandardTestDispatcher(testScheduler),
         )
-        // The screen collects the days while it's shown.
-        // As PhotoGalleryScreen collects them.
-        val screen = launch {
-            launch { viewModel.library.collect { } }
-            viewModel.albumName.collect { }
-        }
-        advanceUntilIdle()
-        return viewModel to screen
+        return viewModel to shown(viewModel)
     }
+
+    // What PhotoGalleryScreen collects while it's shown.
+    private fun TestScope.shown(viewModel: PhotoGalleryViewModel): Job = launch {
+        launch { viewModel.library.collect { } }
+        viewModel.albumName.collect { }
+    }.also { advanceUntilIdle() }
 
     @Test
     fun theDaysOnScreenAndAMarginAroundThemAreRead() = runTest {
@@ -623,13 +621,7 @@ class PhotoGalleryViewModelTest {
             reading = StandardTestDispatcher(testScheduler),
             albumSource = albums,
         )
-        // As PhotoGalleryScreen collects them.
-        val screen = launch {
-            launch { viewModel.library.collect { } }
-            viewModel.albumName.collect { }
-        }
-        advanceUntilIdle()
-        return viewModel to screen
+        return viewModel to shown(viewModel)
     }
 
     @Test
@@ -1253,7 +1245,7 @@ class PhotoGalleryViewModelTest {
         val listening = launch { viewModel.events.collect { events += it } }
 
         screen.cancel()
-        advanceTimeBy(6.seconds)
+        advanceTimeBy(5_001)
         advanceUntilIdle()
         // The real list is shared while subscribed: each subscriber keeps it reading on every sync round.
         assertEquals(0, albums.albums.subscriptionCount.value, "a hidden gallery keeps the album list read")
