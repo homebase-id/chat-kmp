@@ -1025,6 +1025,30 @@ class MiniAppGateTest {
     }
 
     @Test
+    fun aRecheckAskingTheSameIsNotANewVerdictForADeniedDrive() = runBlocking<Unit> {
+        answer = Answer.DriveOnly
+        val denied = MutableSharedFlow<Boolean>(replay = 1)
+        var mountedNow = true
+        signIn(true)
+        gate(ownDrive = ownDrive, mounted = { mountedNow }, denied = denied)
+        waitFor("installed") { mounts.load() == 1 }
+
+        mountedNow = false
+        denied.emit(true)
+        waitFor("mounted again") { mounts.load() == 2 }
+        val checked = checks
+        eventBus.emit(BackendEvent.DriveAuthorizationFailed("denied again"))
+        waitFor("checked again") { checks > checked }
+        delay(100)
+        denied.emit(false)
+        delay(100)
+        denied.emit(true)
+        delay(300)
+
+        assertEquals(2, mounts.load(), "a check that asks the same mounted again")
+    }
+
+    @Test
     fun aShareIntoTheAppWaitsOnlyForItsOwnDrive() = runBlocking<Unit> {
         answer = Answer.DriveOnly
         signIn(true)

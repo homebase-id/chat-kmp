@@ -38,7 +38,7 @@ class PhotobaseSetupViewModelTest {
     private val db = testDatabase()
     private val triggers = RecordingTriggers()
     private val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
-    private val permissions by lazy { permissions() }
+    private val grant = CredentialsManager().let { MiniAppGrant(SecurityContextProvider(http, it), it, EventBus(), getPhotobasePermissionExtensionConfig()) }
     private val signedIn = object : MiniAppSignIn {
         override val needsSetUp = MutableStateFlow(false)
         override val token = MutableStateFlow<String?>("photos-token")
@@ -58,17 +58,12 @@ class PhotobaseSetupViewModelTest {
         db.close()
     }
 
-    private fun permissions(): MiniAppGrant {
-        val credentials = CredentialsManager()
-        return MiniAppGrant(SecurityContextProvider(http, credentials), credentials, EventBus(), getPhotobasePermissionExtensionConfig())
-    }
-
     private fun TestScope.newInstall(): Pair<PhotobaseSetupViewModel, PhotoBackupController> {
         val controller = backupController(db, triggers, backgroundScope)
         controller.update { it.copy(qualityUnconfirmed = true) }
         runCurrent()
         triggers.armed.clear()
-        val viewModel = PhotobaseSetupViewModel(MiniAppGate(permissions, signedIn, backgroundScope), backup = controller)
+        val viewModel = PhotobaseSetupViewModel(MiniAppGate(grant, signedIn, backgroundScope), backup = controller)
         runCurrent()
         return viewModel to controller
     }
@@ -136,7 +131,7 @@ class PhotobaseSetupViewModelTest {
         val controller = backupController(db, triggers, backgroundScope)
         controller.update { it.copy(qualityUnconfirmed = true, enabled = false) }
         runCurrent()
-        val viewModel = PhotobaseSetupViewModel(MiniAppGate(permissions, signedIn, backgroundScope), backup = controller)
+        val viewModel = PhotobaseSetupViewModel(MiniAppGate(grant, signedIn, backgroundScope), backup = controller)
         val requests = mutableListOf<Unit>()
         backgroundScope.launch { viewModel.libraryAccessRequests.collect { requests += it } }
         runCurrent()

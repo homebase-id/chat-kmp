@@ -93,11 +93,11 @@ fun MiniAppGateHost(
     val prompts = gate.dialogHost.collectAsStateWithLifecycle().value == entry.id && presence.shown.lastOrNull() === shown
     val verdict by gate.verdict.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
-    verdict.missing?.dialog(gate.grant.config.appName)?.takeIf { prompts && state.asking }?.let {
+    verdict.details?.takeIf { prompts && state.asking }?.let { missing ->
         ExtendPermissionAlert(
-            state = it,
+            state = missing.dialog(gate.grant.config.appName),
             onExtend = {
-                verdict.missing?.buildExtendPermissionUrl?.invoke()?.let { url ->
+                missing.buildExtendPermissionUrl().let { url ->
                     gate.openedOwnerConsole()
                     uriHandler.openUrl(url) {
                         OpenUrlFailures.report()

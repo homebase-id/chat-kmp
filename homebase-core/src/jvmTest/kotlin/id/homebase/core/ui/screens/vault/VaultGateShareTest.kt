@@ -78,7 +78,7 @@ class VaultGateShareTest {
         },
     )
     private val credentials = CredentialsManager()
-    private val check = MiniAppGrant(SecurityContextProvider(http, credentials), credentials, EventBus(), getVaultPermissionExtensionConfig())
+    private val grant = MiniAppGrant(SecurityContextProvider(http, credentials), credentials, EventBus(), getVaultPermissionExtensionConfig())
     private val signIn = TestMiniAppSignIn()
 
     @BeforeTest
@@ -104,7 +104,7 @@ class VaultGateShareTest {
     }
 
     private suspend fun leftAt(installed: Boolean, onDevice: Boolean = false) {
-        val gate = MiniAppGate(check, signIn, scope, ownDrive = vaultLabeledDrive.drive, onDevice = { onDevice })
+        val gate = MiniAppGate(grant, signIn, scope, ownDrive = vaultLabeledDrive.drive, onDevice = { onDevice })
         val screen = Any()
         gate.hosted(screen)
         gate.start()
@@ -129,7 +129,7 @@ class VaultGateShareTest {
         // The navigation's lifecycles are the compose test's to drive, on its own Main.
         Dispatchers.resetMain()
         val file = draft()
-        val gate = MiniAppGate(check, signIn, scope, ownDrive = vaultLabeledDrive.drive)
+        val gate = MiniAppGate(grant, signIn, scope, ownDrive = vaultLabeledDrive.drive)
         val browser = object : MiniAppBrowser {
             override val blockedUrl: String? = null
             override fun open(url: String) = Unit
@@ -162,7 +162,7 @@ class VaultGateShareTest {
     @Test
     fun aShareLeftAtTheSetUpScreenWaitsForTheSignIn() = runBlocking {
         val file = draft()
-        val gate = MiniAppGate(check, signIn, scope, ownDrive = vaultLabeledDrive.drive)
+        val gate = MiniAppGate(grant, signIn, scope, ownDrive = vaultLabeledDrive.drive)
         val screen = Any()
         gate.hosted(screen)
         gate.start()
