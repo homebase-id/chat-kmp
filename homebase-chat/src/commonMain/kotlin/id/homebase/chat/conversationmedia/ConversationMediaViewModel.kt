@@ -19,6 +19,7 @@ import id.homebase.chat.conversationsettings.collectConversationOverview
 import id.homebase.chat.conversationsettings.collectLocations
 import id.homebase.chat.services.ChatMessageStream
 import id.homebase.chat.services.ChatProtocol
+import id.homebase.chat.widget.preview.audioCopyNamedByItsBytes
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.ui.navigation.Route
 import id.homebase.core.util.saveFileName
@@ -166,9 +167,10 @@ class ConversationMediaViewModel(
                     cache = false,
                 )
                 if (success) {
+                    val copyPath = audioCopyNamedByItsBytes(filePath, fileOperationsProvider)
                     _uiState.update {
                         it.copy(
-                            decryptedFiles = (it.decryptedFiles + (key to filePath)).toPersistentMap(),
+                            decryptedFiles = (it.decryptedFiles + (key to copyPath)).toPersistentMap(),
                         )
                     }
                 }
