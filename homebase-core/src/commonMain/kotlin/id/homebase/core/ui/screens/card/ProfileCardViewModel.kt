@@ -1085,16 +1085,22 @@ class ProfileCardViewModel(
         val host = _host.value ?: return
         if (!host.isPageStale() || capturingTiles || reloadJob?.isActive == true || _uiState.value.isExporting) return
         reloadJob = viewModelScope.launch {
+            val before = _designCover.value
             coverOutgoingDesign()
-            if (_host.value !== host || !host.isLoaded.value) {
-                _designCover.value = null
-                _uiState.update { it.copy(isSwitchingDesign = false) }
-                return@launch
-            }
+            // Desktop and web take no still; an earlier design switch's still must not stand in for this card.
+            if (_designCover.value === before) _designCover.value = null
+            if (_host.value !== host || !host.isLoaded.value) return@launch liftReloadCover()
             reloadingPage = true
             host.reload()
-            withTimeoutOrNull(CARD_LOADED_TIMEOUT) { host.isLoaded.first { it } }
+            // Tile capture waits on this job, so it must not end before the reloaded page answers its first render.
+            withTimeoutOrNull(CARD_LOADED_TIMEOUT) { host.isLoaded.first { it }; readyCount.first { it > 0 } } ?: liftReloadCover()
         }
+    }
+
+    private fun liftReloadCover() {
+        reloadingPage = false
+        _designCover.value = null
+        _uiState.update { it.copy(isSwitchingDesign = false) }
     }
 
     fun onEditorClosed() {

@@ -63,6 +63,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
@@ -2380,7 +2381,7 @@ class ProfileCardViewModelTest {
 
         host.stale = true
         vm.onEditorResumed()
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(1, host.reloads)
         assertNotNull(vm.designCover.value, "the still stays up while the page reloads")
         assertTrue(vm.uiState.value.isSwitchingDesign)
@@ -2389,6 +2390,24 @@ class ProfileCardViewModelTest {
         host.isLoaded.value = true
         host.send(CardEvent.Ready(layout = CardDesign.BOARD, ms = 1))
         assertTrue(vm.uiState.value.isCardReady)
+    }
+
+    @Test
+    fun aReloadThatNeverLoadsLiftsItsStill() = runTest(dispatcher) {
+        val (vm, host, _) = boardVm()
+        host.send(CardEvent.Ready(layout = CardDesign.BOARD, ms = 1))
+        host.stale = true
+        vm.onEditorResumed()
+        advanceUntilIdle()
+        assertEquals(1, host.reloads)
+        assertNull(vm.designCover.value)
+        assertFalse(vm.uiState.value.isSwitchingDesign)
+    }
+
+    @Test
+    fun bentoShowsItsButtonRowsAndTheOtherBannerDesignsHaveNone() {
+        assertTrue(showsButtons(CardDesign.BENTO, CardOverrides.EMPTY))
+        for (design in CardDesign.BANNER_DESIGNS - CardDesign.BENTO) assertFalse(CardOption.BUTTON_FILL in CardDesignSpecs.of(design)!!.options, design)
     }
 
     @Test

@@ -90,7 +90,9 @@ object CardDesignSpecs {
         if (buttons) BANNER_OPTIONS + BUTTON_OPTIONS else BANNER_OPTIONS,
         portraitSlots = 1,
         presetOrder = listOf("links", "moments"),
-        defaults = mapOf(CardOption.HEADER_SOURCE to CardHeaders.COVER, CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to fonts.first, CardOption.TEXT_FONT to fonts.second, CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to shape, CardOption.SOCIALS_STYLE to "glyphs"),
+        defaults = mapOf(CardOption.HEADER_SOURCE to CardHeaders.COVER, CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to fonts.first, CardOption.TEXT_FONT to fonts.second, CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to shape, CardOption.SOCIALS_STYLE to "glyphs") +
+            // Not a choice on these designs, but Bento's preset boxes are buttons, which is what shows its button rows.
+            listOfNotNull((CardOption.BLOCK_STYLE to "boxed").takeIf { buttons }),
         accent = accent,
         presetAccents = (listOf(accent) + PRESET_GROUND_ACCENTS).distinct().take(4),
         schemes = schemes,
