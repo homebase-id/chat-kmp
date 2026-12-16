@@ -123,6 +123,7 @@ class HsvColourPickerTest {
                                 onAccent = {},
                                 onGradient = {},
                                 onPattern = {},
+                                onColourFix = {},
                                 picking = ColourTarget.GROUND,
                                 fromRows = panel,
                                 onPick = {},

@@ -211,7 +211,7 @@ internal fun CardOverrides.isTheme(theme: CardTheme, design: String): Boolean = 
 
 // A photo or wallpaper brings its own readable ink; only the buttons stay the palette's.
 internal fun CardOverrides.isReadable(design: String): Boolean {
-    val spec = CardDesignSpecs.of(design) ?: return false
+    if (CardDesignSpecs.of(design) == null) return false
     if (background == CardBackgrounds.PHOTO) return true
     val colours = pickedColours(design)
     if (background == CardBackgrounds.WALLPAPER) {
@@ -219,10 +219,9 @@ internal fun CardOverrides.isReadable(design: String): Boolean {
         return contrastRatio(colours.surfaceInk!!, colours.surface!!) >= READABLE_CONTRAST &&
             (design != CardDesign.COLLAGE || ink == null || contrast(ink, Color(hexToArgb(colours.surface!!))) >= ACCENT_CONTRAST)
     }
-    val grounds = if (background == CardBackgrounds.GRADIENT) backdrop?.gradientStops().orEmpty() else listOf(colours.ground!!)
-    val accent = (palette?.accent ?: spec.accent).takeIf { CardOption.ACCENT in spec.options && it.isNotEmpty() }
+    val accent = checkedAccent(design)
     val muted = palette?.muted
-    return grounds.all { ground ->
+    return textGrounds(design).all { ground ->
         contrastRatio(colours.ink!!, ground) >= READABLE_CONTRAST &&
             (muted == null || contrastRatio(muted, ground) >= READABLE_CONTRAST) &&
             (accent == null || contrastRatio(accent, ground) >= ACCENT_CONTRAST)

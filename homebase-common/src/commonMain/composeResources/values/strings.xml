@@ -2861,6 +2861,11 @@
     <string name="profile_card_tool_style">Style</string>
     <string name="profile_card_tool_layout">Layout</string>
     <string name="profile_card_tool_themes">Themes</string>
+    <string name="profile_card_fix_white_text">Use white text</string>
+    <string name="profile_card_fix_dark_text">Use dark text</string>
+    <string name="profile_card_fix_lighter_accent">Lighter accent</string>
+    <string name="profile_card_fix_darker_accent">Darker accent</string>
+    <string name="profile_card_fix_colours">Fix colours</string>
     <string name="profile_card_tool_palette">Palette</string>
     <string name="profile_card_style_ocean">Ocean</string>
     <string name="profile_card_style_espresso">Espresso</string>

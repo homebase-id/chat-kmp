@@ -3122,6 +3122,11 @@
     <string name="profile_card_option_block_order">Sektionernes rækkefølge</string>
     <string name="profile_card_tool_layout">Layout</string>
     <string name="profile_card_tool_themes">Temaer</string>
+    <string name="profile_card_fix_white_text">Brug hvid tekst</string>
+    <string name="profile_card_fix_dark_text">Brug mørk tekst</string>
+    <string name="profile_card_fix_lighter_accent">Lysere accent</string>
+    <string name="profile_card_fix_darker_accent">Mørkere accent</string>
+    <string name="profile_card_fix_colours">Ret farver</string>
     <string name="profile_card_tool_palette">Palet</string>
     <string name="profile_card_style_ocean">Hav</string>
     <string name="profile_card_style_espresso">Espresso</string>

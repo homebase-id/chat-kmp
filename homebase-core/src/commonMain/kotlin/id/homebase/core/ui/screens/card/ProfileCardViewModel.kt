@@ -500,6 +500,15 @@ class ProfileCardViewModel(
         editReplacingBackdrop(byPalette = false, step = "colours") { o -> o.withCustomColours(colours, design).let { if (covered) it.plainIfOver(o.background, design) else it } }
     }
 
+    // Text and accent together, so a fix is one undo step.
+    internal fun onColourFix(fix: ColourFix) {
+        val design = _uiState.value.design
+        editOverrides { o ->
+            val inked = fix.ink?.let { o.withCustomColours(o.pickedColours(design).copy(ink = it), design) } ?: o
+            fix.accent?.let { inked.with(CardOption.ACCENT, it) } ?: inked
+        }
+    }
+
     fun onButtonColours(colours: CardPalette) = editOverrides(step = "button colours") { it.withButtonColours(colours, _uiState.value.design) }
 
     fun onBlockOrderChanged(kinds: List<String>?) = editOverrides { it.withBlockOrder(kinds) }

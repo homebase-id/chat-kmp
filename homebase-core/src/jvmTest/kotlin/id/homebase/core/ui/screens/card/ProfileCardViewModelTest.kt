@@ -1914,15 +1914,34 @@ class ProfileCardViewModelTest {
         val start = vm.uiState.value.overrides
         val accent = start.shownAccent(CardDesign.BOARD)
         val ink = androidx.compose.ui.graphics.Color(hexToArgb(start.pickedColours(CardDesign.BOARD).ink!!))
-        val mesh = MESH_GRADIENTS.first { !readsOn(ink, null, *it.stops.toTypedArray()) && readableInkOn(it.stops, accent) != null }
+        val mesh = MESH_GRADIENTS.first { !readsOn(ink, null, *it.stops.toTypedArray()) && colourFix(start.pickedColours(CardDesign.BOARD).ink!!, accent, it.stops)?.accent == null }
         vm.onBackdropSelected(CardBackgrounds.GRADIENT, mesh.backdrop(CardBackdrop()))
         val before = vm.uiState.value.overrides
-        val fix = readableInkOn(mesh.stops, accent)!!
+        val fix = before.colourFix(CardDesign.BOARD)!!
 
-        vm.onCustomColours(before.pickedColours(CardDesign.BOARD).copy(ink = fix))
+        vm.onColourFix(fix)
         val after = vm.uiState.value.overrides
         assertEquals(mesh.stops, after.backdrop?.stops, "the picked mesh stays")
         assertTrue(readsOn(androidx.compose.ui.graphics.Color(hexToArgb(after.pickedColours(CardDesign.BOARD).ink!!)), accent?.let { androidx.compose.ui.graphics.Color(hexToArgb(it)) }, *mesh.stops.toTypedArray()))
+
+        vm.onUndo()
+        assertEquals(before, vm.uiState.value.overrides)
+    }
+
+    @Test
+    fun aFaintAccentAndTextAreFixedTogetherInOneStep() = runTest(dispatcher) {
+        val (vm, _, _) = boardVm()
+        advanceUntilIdle()
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, CardBackdrop(from = "#3B2418", to = "#5C3A24"))
+        vm.onOptionSelected(CardOption.ACCENT, "#5A3A2A")
+        val before = vm.uiState.value.overrides
+        val fix = assertNotNull(before.colourFix(CardDesign.BOARD))
+        assertNotNull(fix.accent)
+
+        vm.onColourFix(fix)
+        val after = vm.uiState.value.overrides
+        assertNull(after.colourFix(CardDesign.BOARD))
+        assertEquals(CardBackgrounds.GRADIENT, after.background)
 
         vm.onUndo()
         assertEquals(before, vm.uiState.value.overrides)
