@@ -163,7 +163,7 @@ data class ProfileCardUiState(
     // The editor's ground shows under the live view, so it keeps the painted card's colour until the next design paints.
     val paintedBottomArgb: Int? get() = edges[paintedEdgeKey ?: edgeKey]?.bottomArgb ?: paletteGround
     val canShare: Boolean get() = isCardReady && !isExporting
-    val canSaveDesign: Boolean get() = hasUnsavedChanges && !isSavingDesign && !isCardBusy && !isCircleReadOnly
+    val canSaveDesign: Boolean get() = hasUnsavedChanges && !isSavingDesign && !isCardBusy && !isCircleReadOnly && !isUploadingOwnPhoto
 }
 
 data class CardCircle(
@@ -594,8 +594,8 @@ class ProfileCardViewModel(
                     CardBackgrounds.PHOTO,
                     CardBackdrop(source = CardBackgrounds.OWN, dim = state.overrides.backdrop?.dim ?: CardBackgrounds.DEFAULT_DIM),
                 )
-                OwnPhotoUse.BANNER -> withPhoto.with(CardOption.HEADER_SOURCE, CardHeaders.OWN)
-            }.prunedFor(state.design)
+                OwnPhotoUse.BANNER -> withPhoto.with(CardOption.HEADER_SOURCE, CardHeaders.OWN, design = state.design)
+            }.prunedAfter(state.overrides, state.design)
             _uiState.update {
                 it.copy(
                     previewOverrides = used,
@@ -1189,9 +1189,7 @@ class ProfileCardViewModel(
                     hasLocalPublicDesign = true,
                     previewDesign = newerPick,
                     previewOverrides = it.previewOverrides.takeIf { newerPick != null },
-                    cards = it.cards.map { card ->
-                        if (card.audience != CardAudience.Public) card else card.withDesign(design, overrides)
-                    },
+                    cards = it.cards.withPublicSaved(design, overrides),
                 )
                 else it.copy(isSavingDesign = false)
             }
@@ -1568,6 +1566,19 @@ class ProfileCardViewModel(
     // Null while the profile hasn't loaded, so the repository reads instead of mistaking "not loaded" for "no card stored".
     private fun storedCards(): List<ProfileCard>? =
         if (content == null) null else _uiState.value.cards.filter { it.id != Uuid.NIL }
+
+    // A circle card borrowing the Public card follows it, as /card does; a stale copy would keep the replaced photo looking shared.
+    private fun List<ProfileCard>.withPublicSaved(design: String, overrides: CardOverrides?): List<ProfileCard> {
+        val before = firstOrNull { it.audience == CardAudience.Public } ?: return this
+        val after = before.withDesign(design, overrides)
+        return map { card ->
+            when {
+                card.audience == CardAudience.Public -> after
+                card.isDefault && card.design == before.design && card.overrides == before.overrides -> card.copy(design = after.design, overrides = after.overrides)
+                else -> card
+            }
+        }
+    }
 
     private fun keepWritten(written: ProfileCard) {
         _uiState.update { state ->

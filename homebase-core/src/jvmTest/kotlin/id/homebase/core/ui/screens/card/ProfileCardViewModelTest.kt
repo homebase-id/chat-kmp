@@ -561,9 +561,9 @@ class ProfileCardViewModelTest {
     }
 
     // Reading the picked file hops to IO, so the rest of the upload runs off the test scheduler: wait on the state, not on idle.
-    private suspend fun ProfileCardViewModel.uploadOwnPhoto(bus: CropResultBus, file: PlatformFile, fileId: String) {
+    private suspend fun ProfileCardViewModel.uploadOwnPhoto(bus: CropResultBus, file: PlatformFile, fileId: String, use: OwnPhotoUse = OwnPhotoUse.BACKGROUND) {
         val cropper = CoroutineScope(Dispatchers.Unconfined).async { events.first { it is ProfileCardEvent.NavigateToCropper } }
-        onOwnPhotoPicked(file, OwnPhotoUse.BACKGROUND)
+        onOwnPhotoPicked(file, use)
         val request = (cropper.await() as ProfileCardEvent.NavigateToCropper).requestId
         bus.postResult(request, ImageResult(byteArrayOf(1), ImageSize(1, 1), ImageSize(1, 1)))
         uiState.first { !it.isUploadingOwnPhoto && it.overrides.ownPhoto?.fileId == fileId }
@@ -586,6 +586,57 @@ class ProfileCardViewModelTest {
 
         assertEquals(listOf(CardOwnPhoto("photo-2", "key")), photos.deleted.first { it.isNotEmpty() })
         assertEquals(CardOwnPhoto("photo-1", "key"), vm.uiState.value.savedOverrides.ownPhoto)
+    }
+
+    @Test
+    fun aBannerUploadOnABannerDesignWithNoStoredBannerPutsThePhotoInTheBanner() = runTest(dispatcher) {
+        val cover = HomebaseImageData(driveId = Uuid.random(), fileId = Uuid.random(), payloadKey = "hdr", keyHeader = KeyHeader.empty())
+        val bus = CropResultBus()
+        val vm = ProfileCardViewModel(FakeSource(profile, defaults = { CardSiteDefaults(header = cover) }), FakePhotoStore(), bus) { FakeHost() }.also { it.startHost() }
+        advanceUntilIdle()
+        vm.onDesignSelected(CardDesign.BENTO)
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.overrides.header)
+        val file = PlatformFile(kotlin.io.path.createTempFile().toFile().apply { writeBytes(byteArrayOf(1)) })
+
+        vm.uploadOwnPhoto(bus, file, "photo-1", OwnPhotoUse.BANNER)
+
+        assertEquals(CardHeader(CardHeaders.BANNER, CardHeaders.OWN), vm.uiState.value.overrides.header)
+    }
+
+    @Test
+    fun aReplacedPublicPhotoIsDeletedThoughACircleCardBorrowsThePublicCard() = runTest(dispatcher) {
+        val photos = FakePhotoStore()
+        val bus = CropResultBus()
+        val store = FakeCardStore(keepWrites = true)
+        val source = FakeSource(profile, cardRepository = CardRepository(store)).apply {
+            liveCards = { store.attributes }
+            circleList = listOf(CardCircle("book-club", "Book club"))
+        }
+        val vm = ProfileCardViewModel(source, photos, bus) { FakeHost() }.also { it.startHost() }
+        advanceUntilIdle()
+        val file = PlatformFile(kotlin.io.path.createTempFile().toFile().apply { writeBytes(byteArrayOf(1)) })
+
+        vm.uploadOwnPhoto(bus, file, "photo-1")
+        val first = async { vm.events.first { it == ProfileCardEvent.DesignSaved } }
+        vm.onSaveDesign()
+        first.await()
+        source.awaitCardWrites(1)
+        vm.onPhotoChanged()
+        vm.uiState.first { s -> s.cards.any { it.audience is CardAudience.Circle && it.overrides.ownPhoto?.fileId == "photo-1" } }
+        vm.uploadOwnPhoto(bus, file, "photo-2")
+        val second = async { vm.events.first { it == ProfileCardEvent.DesignSaved } }
+        vm.onSaveDesign()
+        second.await()
+
+        assertEquals(listOf(CardOwnPhoto("photo-1", "key")), photos.deleted.first { it.isNotEmpty() })
+    }
+
+    @Test
+    fun saveWaitsForAnOwnPhotoUpload() {
+        val state = ProfileCardUiState(previewOverrides = CardOverrides(socials = "bar"))
+        assertTrue(state.canSaveDesign)
+        assertFalse(state.copy(isUploadingOwnPhoto = true).canSaveDesign)
     }
 
     @Test
