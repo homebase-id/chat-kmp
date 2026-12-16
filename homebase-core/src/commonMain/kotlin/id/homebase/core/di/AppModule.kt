@@ -150,6 +150,7 @@ import id.homebase.core.contacts.ConnectionCacheRepository
 import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.outbox.OptimisticWriter
+import id.homebase.chat.services.outbox.LocalAppDataLocks
 import id.homebase.core.contacts.ConnectionRequestService
 import id.homebase.core.ChatNotificationActions
 import id.homebase.core.NotificationActionBridge
@@ -1036,6 +1037,7 @@ val appModule = module {
     }
 
     factoryOf(::PayloadBundleEncryptionService) bind PayloadBundleEncryptor::class
+    single { LocalAppDataLocks() }
     factoryOf(::OptimisticWriter)
     // Adapts chat's OptimisticWriter onto the upload pipeline's OptimisticLocalWriter port, so
     // the shared UploadService writes optimistic rows without homebase-upload depending on chat.
@@ -1597,6 +1599,7 @@ val appModule = module {
             conversationStream = get(),
             contactService = get(),
             ownerSessionRepository = get(),
+            conversationService = get(),
         )
     }
     viewModel { params ->

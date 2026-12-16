@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.MarkChatRead
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.DropdownMenu
@@ -94,6 +95,7 @@ import id.homebase.core.util.usesPointerUx
 import id.homebase.core.widget.ListItemActionNormalIcon
 import id.homebase.core.widget.ReactionMenu
 import id.homebase.resources.MR
+import id.homebase.resources.moments_label
 import id.homebase.resources.chat_archive
 import id.homebase.resources.chat_clear
 import id.homebase.resources.chat_delete
@@ -155,6 +157,7 @@ fun ConversationMenu(
     onIntroduceEveryone: () -> Unit,
     onMarkAsRead: (() -> Unit)? = null,
     onBlock: (() -> Unit)? = null,
+    onMoments: (() -> Unit)? = null,
 ) {
     DropdownMenu(
         shape = RoundedCornerShape(Dimens.Message.cornerRadius),
@@ -183,6 +186,14 @@ fun ConversationMenu(
             onClick = onSearch,
             text = { Text(text = stringResource(MR.string.search)) },
             leadingIcon = { Icon(imageVector = Icons.Filled.Search, contentDescription = null) })
+
+        if (onMoments != null) {
+            DropdownMenuItem(
+                onClick = onMoments,
+                text = { Text(text = stringResource(MR.string.moments_label)) },
+                leadingIcon = { Icon(imageVector = Icons.Outlined.AutoAwesome, contentDescription = null) },
+            )
+        }
 
         if (onMarkAsRead != null) {
             DropdownMenuItem(

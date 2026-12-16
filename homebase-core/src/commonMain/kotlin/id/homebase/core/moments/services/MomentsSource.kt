@@ -64,6 +64,9 @@ interface MomentsSource {
     /** Records that the user has seen received moments up to [upTo]; monotonic, best-effort. */
     suspend fun markViewed(upTo: MomentFeedItem)
 
+    /** [moment]'s detail page is showing; a source that keeps per-moment seen state records it here. */
+    suspend fun markShown(moment: MomentFeedItem) = Unit
+
     /** How the detail menu takes [moment] away ([deleteMoment]). */
     fun removal(moment: MomentFeedItem): MomentRemoval =
         MomentRemoval(label = MR.string.moments_detail_menu_delete, confirms = true, failure = null)

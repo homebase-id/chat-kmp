@@ -833,6 +833,9 @@ fun ConversationContent(
                             },
                         )
                         CallActionButtons(callStarter)
+                        uiState.unseenMoments?.takeIf { it.unseenCount > 0 }?.let { moments ->
+                            MomentsButton(moments.unseenCount) { onUiAction(ConversationListUiAction.OpenMoment(listOf(moments.openAt))) }
+                        }
                         IconButton(onClick = { showConversationMenu = true }) {
                             Icon(
                                 imageVector = Icons.Default.MoreVert,
@@ -857,6 +860,12 @@ fun ConversationContent(
                                 showConversationMenu = false
                                 onUiAction(ConversationListUiAction.SearchMessagesClicked)
                             },
+                            onMoments = if (uiState.momentsInChat) {
+                                {
+                                    showConversationMenu = false
+                                    onUiAction(ConversationListUiAction.OpenMoment(emptyList()))
+                                }
+                            } else null,
                             onDelete = {
                                 showConversationMenu = false
                                 onUiAction(
