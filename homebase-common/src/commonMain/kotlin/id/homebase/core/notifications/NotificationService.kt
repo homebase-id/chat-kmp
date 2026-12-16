@@ -45,6 +45,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -304,11 +306,10 @@ class NotificationService(
 
     init {
         startListening()
-        // Clear message counts when user opens a conversation
         scope.launch {
-            ActiveConversation.conversation.collect { id ->
-                if (id != null) clearConversationNotifications(id.toString(), ClearReason.Opened)
-            }
+            combine(ActiveConversation.conversation, ActiveConversation.chatsInFront) { id, inFront -> id.takeIf { inFront } }
+                .distinctUntilChanged()
+                .collect { id -> if (id != null) clearConversationNotifications(id.toString(), ClearReason.Opened) }
         }
         scope.launch {
             replacedSignIns.collect { handOverPush(it, pushHandover) }
@@ -693,17 +694,17 @@ class NotificationService(
     }
 
     /**
-     * The user is looking at [conversationId]: the chat list or that conversation is on screen. No
-     * chat alerts then, on any platform: Android and desktop check before posting, iOS in `willPresent`
-     * via [shouldPresentInForeground]. Web's service worker shows every push and can't ask.
+     * The user is looking at [conversationId]: it's open in Chats. No alert for it then, on any platform: Android and
+     * desktop check before posting, iOS in `willPresent` via [shouldPresentInForeground]. Web's service worker shows
+     * every push and can't ask.
      */
     private fun isViewing(conversationId: String): Boolean =
-        ActiveConversation.isDisplayingChatList.value ||
+        ActiveConversation.chatsInFront.value &&
             conversationId == ActiveConversation.conversation.value?.toString()
 
     private fun suppressedWhileViewing(conversationId: String?): Boolean {
         if (conversationId == null || !isAppInForeground || !isViewing(conversationId)) return false
-        Logger.d(tag = "NotificationService") { "Suppressing notification — user is on chat screen" }
+        Logger.d(tag = "NotificationService") { "Suppressing notification — its conversation is open" }
         counts.clear(conversationId)
         return true
     }
@@ -756,8 +757,7 @@ class NotificationService(
         if (appId != AppConfig.APP.id.toString()) return null
         // Moments posts/comments ride on the chat appId (this is the chat app) but
         // are not conversations. Excluding them keeps moment pushes from being
-        // suppressed while the user is on the chat list, counted into a chat
-        // conversation's summary, or cancelled as chat notifications.
+        // counted into a chat conversation's summary or cancelled as chat notifications.
         if (isMomentsPush(notification.options.typeId, notification.options.tagId)) return null
         return notification.options.typeId
     }
