@@ -2495,7 +2495,7 @@ fun AppNavHost(
                             }
 
                             scoped<Route.FilesyncSetup> {
-                                FilesyncSetupGate(onDismiss = { navController.popBackStack() }) { filesyncViewModel, gate ->
+                                FilesyncSetupGate(onDismiss = { navController.popBackStack() }, onBack = { navController.popBackStack() }) { filesyncViewModel, gate ->
                                     // Asked from a file: its Set up stays until the grant it needs is there.
                                     if (gate.granted) {
                                         LaunchedEffect(Unit) { navController.popBackStack<Route.FilesyncSetup>(inclusive = true) }
@@ -2914,13 +2914,14 @@ private fun DriveSignedIn(onNeedsSetUp: () -> Unit, content: @Composable () -> U
 }
 
 @Composable
-private fun FilesyncSetupGate(onDismiss: () -> Unit, installed: @Composable (FilesyncViewModel, MiniAppGateState) -> Unit) {
+private fun FilesyncSetupGate(onDismiss: () -> Unit, onBack: (() -> Unit)? = null, installed: @Composable (FilesyncViewModel, MiniAppGateState) -> Unit) {
     val filesyncViewModel: FilesyncViewModel = koinViewModel()
     MiniAppGateHost(
         gate = filesyncViewModel.gate,
         checkFailed = MR.string.filesync_check_failed,
         browser = rememberSignInAgainLauncher(filesyncViewModel.setUp),
         setUp = { FilesyncOnboardingScreen(filesyncViewModel, onDismiss) },
+        onBack = onBack,
     ) { installed(filesyncViewModel, it) }
 }
 

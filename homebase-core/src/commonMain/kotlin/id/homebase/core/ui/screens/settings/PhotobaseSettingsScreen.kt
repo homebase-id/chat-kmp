@@ -64,7 +64,7 @@ internal fun PhotobaseSettingsScreen(
     if (backup == null) {
         PhotobaseSettingsUi(uiState, viewModel::onAction, onBack, onOpenPhotos, intervalRow = null, backupSection = null)
     } else {
-        PhotobaseSetupGate(onDismiss = onBack) {
+        PhotobaseSetupGate(onDismiss = onBack, onBack = onBack) {
             val photobaseViewModel: PhotobaseSettingsViewModel = koinViewModel()
             val photobaseUiState by photobaseViewModel.uiState.collectAsStateWithLifecycle()
             val snackbar = remember { SnackbarHostState() }
@@ -89,7 +89,7 @@ internal fun PhotobaseSettingsScreen(
 }
 
 @Composable
-internal fun PhotobaseSetupGate(onDismiss: () -> Unit, installed: @Composable () -> Unit) {
+internal fun PhotobaseSetupGate(onDismiss: () -> Unit, onBack: (() -> Unit)? = null, installed: @Composable () -> Unit) {
     val setUp = koinViewModel<PhotosSetUpViewModel>().setUp
     val viewModel: PhotobaseSetupViewModel = koinViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -109,6 +109,7 @@ internal fun PhotobaseSetupGate(onDismiss: () -> Unit, installed: @Composable ()
                 setUpButton = { AppSetUpButton(MR.string.photobase_onboarding_setup, signInFailed, signIn, onSetUp = viewModel.gate::setUp) },
             )
         },
+        onBack = onBack,
     ) {
         Crossfade(
             targetState = uiState.step,

@@ -41,12 +41,20 @@ import id.homebase.resources.sign_in_again_continue
 import id.homebase.resources.sign_in_again_failed
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import id.homebase.resources.menu_back
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 
 /**
  * A mini app's screen behind its [gate]: checking, its [setUp] screen, or its [content] with the permission dialog on
  * top while a permission is missing, or a banner above it offering it while the dialog doesn't ask. [checkFailed] says what
  * couldn't be checked, by app. Of two screens of the app on screen at once, the one opened last asks and prompts.
- * [browser] opens the app's sign-in again.
+ * [browser] opens the app's sign-in again. [onBack] leaves a pushed route's checking screen, which has no other way out.
  */
 @Composable
 fun MiniAppGateHost(
@@ -54,6 +62,7 @@ fun MiniAppGateHost(
     checkFailed: StringResource,
     browser: MiniAppBrowser,
     setUp: @Composable () -> Unit,
+    onBack: (() -> Unit)? = null,
     content: @Composable (MiniAppGateState) -> Unit,
 ) {
     val state by gate.state.collectAsStateWithLifecycle()
@@ -88,7 +97,7 @@ fun MiniAppGateHost(
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
     ) { step ->
         when (step) {
-            MiniAppStep.Checking -> MiniAppCheckingScreen(failed = state.checkFailed, message = checkFailed, onRetry = gate::retry)
+            MiniAppStep.Checking -> MiniAppCheckingScreen(failed = state.checkFailed, message = checkFailed, onRetry = gate::retry, onBack = onBack)
             MiniAppStep.SetUp -> setUp()
             MiniAppStep.Installed -> TopBannerHost(
                 value = when {
@@ -142,8 +151,28 @@ fun MiniAppGateHost(
 
 private enum class MiniAppBanner { CheckFailed, SignInBlocked, SignInFailed, AsksAgain }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MiniAppCheckingScreen(failed: Boolean, message: StringResource, onRetry: () -> Unit) {
+internal fun MiniAppCheckingScreen(failed: Boolean, message: StringResource, onRetry: () -> Unit, onBack: (() -> Unit)?) {
+    if (onBack == null) return MiniAppChecking(failed, message, onRetry)
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(MR.string.menu_back))
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Box(Modifier.padding(padding).consumeWindowInsets(padding)) { MiniAppChecking(failed, message, onRetry) }
+    }
+}
+
+@Composable
+private fun MiniAppChecking(failed: Boolean, message: StringResource, onRetry: () -> Unit) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         if (failed) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
