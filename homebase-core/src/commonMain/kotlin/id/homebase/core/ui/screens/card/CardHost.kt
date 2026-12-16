@@ -25,6 +25,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.coroutines.supervisedScope
 import id.homebase.api.util.truncateToCodePoints
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -43,6 +44,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 internal val CARD_LOADED_TIMEOUT = 10.seconds
+
+// The page lives as long as the app, so a newer card bundle on the host shows only once the page is reloaded.
+internal val CARD_PAGE_MAX_AGE = 5.minutes
 
 internal enum class CardPageHost(val param: String) { APP("app"), FRAME("frame") }
 
@@ -75,6 +79,10 @@ interface CardHost {
 
     // A narrow page exports what it shows, so a host with no snapshot() is laid out at a tile's size while it captures tiles.
     fun sizeForTiles(on: Boolean) {}
+
+    /** True once the loaded page is older than [CARD_PAGE_MAX_AGE]; [reload] loads it afresh, as at start. */
+    fun isPageStale(): Boolean = false
+    fun reload() {}
 
     // Callers keep the image (tiles, covers), so each call must return a new one, never a reused buffer.
     suspend fun snapshot(): ImageBitmap?
@@ -157,7 +165,7 @@ internal object CardLog {
     fun error(message: String) = Logger.e(tag = TAG) { message }
 }
 
-internal abstract class CardHostBase(protected val pageUrl: String) : CardHost {
+internal abstract class CardHostBase(protected val pageUrl: String, private val clock: TimeSource = TimeSource.Monotonic) : CardHost {
     private val _events = MutableSharedFlow<CardEvent>(
         extraBufferCapacity = 16,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -175,6 +183,7 @@ internal abstract class CardHostBase(protected val pageUrl: String) : CardHost {
     private var paintRequested: TimeMark? = null
     private var mainFrameSettled = false
     private var loadedTimeout: Job? = null
+    private var loadedAt: TimeMark? = null
 
     protected abstract fun loadUrl(url: String)
     protected abstract fun send(command: CardCommand)
@@ -182,9 +191,16 @@ internal abstract class CardHostBase(protected val pageUrl: String) : CardHost {
 
     protected fun loadPage() {
         _isLoaded.value = false
+        loadedAt = null
         mainFrameSettled = false
         loadedTimeout?.cancel()
         loadUrl(pageUrl)
+    }
+
+    override fun isPageStale(): Boolean = loadedAt?.let { it.elapsedNow() > CARD_PAGE_MAX_AGE } == true
+
+    override fun reload() {
+        if (scope.isActive) loadPage()
     }
 
     override fun render(payload: CardPayload) {
@@ -277,6 +293,7 @@ internal abstract class CardHostBase(protected val pageUrl: String) : CardHost {
     private fun onLoaded() {
         CardLog.info("loaded")
         loadedTimeout?.cancel()
+        loadedAt = clock.markNow()
         _isLoaded.value = true
         hostStyle?.let(::send)
         // Covers a render queued before load and a page that reloaded under a rendered card.

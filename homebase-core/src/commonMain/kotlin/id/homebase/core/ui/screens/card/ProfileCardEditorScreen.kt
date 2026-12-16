@@ -145,6 +145,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.SnackbarResult
@@ -317,6 +319,8 @@ private fun ProfileCardEditor(
     if (confirmDiscard) {
         DiscardDialog(onKeep = { confirmDiscard = false }, onDiscard = { confirmDiscard = false; closeDesign() })
     }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onEditorResumed() }
 
     LaunchedEffect(viewModel) {
         var replacementSnackbar: Job? = null

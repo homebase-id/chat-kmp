@@ -406,6 +406,8 @@ class ProfileCardViewModel(
     private val _introTiles = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     val introTiles: StateFlow<Map<String, ImageBitmap>> = _introTiles.asStateFlow()
     private var hostJob: Job? = null
+    private var reloadJob: Job? = null
+    private var reloadingPage = false
     private var loadJob: Job? = null
     private var postsJob: Job? = null
     private var renderJob: Job? = null
@@ -1058,6 +1060,17 @@ class ProfileCardViewModel(
 
     private fun withCircleSupport(state: ProfileCardUiState) = state.copy(circleCardsSupported = source.supportsCircleCards)
 
+    // On the editor's resume: a stale page reloads under a still of the card, which lifts once the reloaded card paints.
+    fun onEditorResumed() {
+        val host = _host.value ?: return
+        if (!host.isPageStale() || reloadJob?.isActive == true || _uiState.value.isExporting) return
+        reloadJob = viewModelScope.launch {
+            reloadingPage = true
+            coverOutgoingDesign()
+            host.reload()
+        }
+    }
+
     fun onEditorClosed() {
         dropUndo()
     }
@@ -1135,7 +1148,11 @@ class ProfileCardViewModel(
         }
         viewModelScope.launch {
             host.isLoaded.collect { loaded ->
-                if (!loaded) {
+                if (!loaded && reloadingPage) {
+                    reloadingPage = false
+                    _uiState.update { it.copy(isCardReady = false) }
+                    readyCount.value = 0
+                } else if (!loaded) {
                     _designCover.value = null
                     _uiState.update { it.copy(isCardReady = false, isSwitchingDesign = false) }
                     readyCount.value = 0

@@ -115,6 +115,14 @@ class ProfileCardViewModelTest {
         override fun dispose() {
             disposed = true
         }
+        var stale = false
+        var reloads = 0
+        override fun isPageStale() = stale
+        override fun reload() {
+            reloads++
+            stale = false
+            isLoaded.value = false
+        }
 
         fun send(event: CardEvent) = check(emitted.tryEmit(event))
     }
@@ -2340,6 +2348,27 @@ class ProfileCardViewModelTest {
 
         assertEquals("dots", vm.uiState.value.overrides.background)
         assertNull(vm.uiState.value.replacedBackdrop)
+    }
+
+    @Test
+    fun aStalePageReloadsUnderAStillWhenTheEditorResumesAndAFreshOneDoesNot() = runTest(dispatcher) {
+        val (vm, host, _) = boardVm()
+        host.send(CardEvent.Ready(layout = CardDesign.BOARD, ms = 1))
+
+        vm.onEditorResumed()
+        assertEquals(0, host.reloads)
+
+        host.stale = true
+        vm.onEditorResumed()
+        advanceUntilIdle()
+        assertEquals(1, host.reloads)
+        assertNotNull(vm.designCover.value, "the still stays up while the page reloads")
+        assertTrue(vm.uiState.value.isSwitchingDesign)
+        assertFalse(vm.uiState.value.isCardReady)
+
+        host.isLoaded.value = true
+        host.send(CardEvent.Ready(layout = CardDesign.BOARD, ms = 1))
+        assertTrue(vm.uiState.value.isCardReady)
     }
 
     @Test
