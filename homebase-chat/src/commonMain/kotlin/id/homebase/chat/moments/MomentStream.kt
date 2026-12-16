@@ -10,6 +10,10 @@ import id.homebase.chat.services.ChatMessagesData
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
@@ -24,15 +28,17 @@ import kotlin.uuid.Uuid
 
 /** One moment in a conversation's stream, resolved to the media it shows. */
 data class ChatMoment(
-    val momentMessageId: Uuid,
-    val sharedBy: OdinId?,
-    val sharedAt: Instant,
+    val message: MessageUiModel,
     val description: String?,
     /** The message holding the media: the moment itself, or the message it marks. */
     val source: MessageUiModel,
     val payloads: List<PayloadDescriptor>,
     val sourceHashes: Map<String, Uuid>,
-)
+) {
+    val momentMessageId: Uuid get() = message.id
+    val sharedBy: OdinId? get() = message.originalAuthor
+    val sharedAt: Instant get() = message.userDate
+}
 
 /** Every moment in a conversation, read from the local database. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -41,35 +47,103 @@ class MomentStream(
     private val conversations: ConversationParticipantLookup,
 ) {
 
-    /** My stream, newest first: what I hid is left out; see [resolveMoments]. */
+    /**
+     * My stream, newest first: only sent moments, and what I hid is left out; see [resolveMoments]. My retractions
+     * still sending already count, as in [conversationMoments].
+     */
     suspend fun momentsIn(conversationId: Uuid, self: OdinId? = null): List<ChatMoment> {
-        val (moments, targets) = load(conversationId)
-        return resolveMoments(moments, targets, retractionsIn(moments, targets, self), leaveOutHidden = true)
+        val (all, targets) = load(conversationId)
+        val byId = all.associateBy { it.id }
+        val retracted = honouredRetractions(all, { byId[it] ?: targets[it] }, self, countMyUnsent = true)
+        return resolveMoments(all.filter { it.isOnServer }, targets, retracted, leaveOutHidden = true)
     }
 
     /**
      * Reread when the chat database changes for the conversation (a batch for it, a finished sync, an upload
      * ending) and when a moment in its loaded window changes; a failed read is logged and skipped.
      */
-    fun conversationMomentsFlow(conversationId: Uuid, self: OdinId?): Flow<ConversationMoments> {
-        val window = chatMessageStream.observeMessages(conversationId)
+    fun conversationMomentsFlow(conversationId: Uuid, self: OdinId?): Flow<ConversationMoments> =
+        reread(conversationId, momentChanges(conversationId)) { conversationMoments(conversationId, self) }
+
+    /**
+     * [momentsIn], reread as [conversationMomentsFlow] is (my own optimistic writes, a reaction or a hide, arrive as
+     * a batch for the conversation), and read at once: the chat may not have loaded a window. A first read that
+     * fails gives null, so the viewer isn't left loading; the next change reads again.
+     */
+    fun momentsFlow(conversationId: Uuid, self: OdinId?): Flow<List<ChatMoment>?> =
+        reread(conversationId, momentChanges(conversationId), readAtOnce = true, onFirstFailure = { null }) {
+            momentsIn(conversationId, self)
+        }
+
+    /** [repliesTo], read at once and reread only on a change in this conversation: a batch for it, or a reply in its window. */
+    fun repliesFlow(conversationId: Uuid, messages: List<MessageUiModel>): Flow<Map<Uuid, List<MessageUiModel>>> {
+        val changes = merge(
+            chatMessageStream.conversationBatches(conversationId),
+            windowChanges(conversationId) { window ->
+                window.filter { it.messageAppData.replyPreview != null }.map { Triple(it.id, it.isDeleted, it.versionTag) }
+            },
+        )
+        return reread(conversationId, changes, readAtOnce = true) { repliesTo(conversationId, messages) }
+    }
+
+    /**
+     * The replies in the chat quoting each of [messages], by the id they quote, newest first: one read of the
+     * conversation, newest first, back to the oldest of them, since replies come after what they quote.
+     */
+    suspend fun repliesTo(conversationId: Uuid, messages: List<MessageUiModel>): Map<Uuid, List<MessageUiModel>> {
+        val oldest = messages.minOfOrNull { it.userDate } ?: return emptyMap()
+        val ids = messages.mapTo(HashSet()) { it.id }
+        val exitedAt = conversations.getConversationById(conversationId)?.exitedAt
+        val read = mutableListOf<MessageUiModel>()
+        var cursor: QueryBatchCursor? = null
+        do {
+            val page = chatMessageStream.fetchMessages(conversationId = conversationId, cursor = cursor)
+            read += page.records
+            cursor = page.cursor
+        } while (page.hasMoreRows && page.records.lastOrNull()?.let { it.userDate >= oldest } == true)
+        return repliesIn(read, ids, exitedAt)
+    }
+
+    private fun momentChanges(conversationId: Uuid): Flow<Unit> = merge(
+        windowChanges(conversationId) { window ->
+            window.filter { it.dataType == ChatProtocol.ChatMomentMessageDataType }
+                .map { WindowMoment(it.id, it.isDeleted, it.isPendingSend, it.isFailedSend, it.isMomentHidden, it.momentDescriptor()) }
+        },
+        chatMessageStream.databaseChanges(conversationId),
+    )
+
+    private fun windowChanges(conversationId: Uuid, key: (List<MessageUiModel>) -> Any): Flow<Unit> =
+        chatMessageStream.observeMessages(conversationId)
             .filterIsInstance<ChatMessagesData.Messages>()
-            .map { data ->
-                data.window.messages
-                    .filter { it.dataType == ChatProtocol.ChatMomentMessageDataType }
-                    .map { WindowMoment(it.id, it.isDeleted, it.isPendingSend, it.isFailedSend, it.isMomentHidden, it.momentDescriptor()) }
-            }
+            .map { key(it.window.messages) }
             .distinctUntilChanged()
-        return merge(window.map { }, chatMessageStream.databaseChanges(conversationId))
-            .transformLatest {
+            .map { }
+
+    private fun <T> reread(
+        conversationId: Uuid,
+        changes: Flow<Unit>,
+        readAtOnce: Boolean = false,
+        onFirstFailure: (() -> T)? = null,
+        read: suspend () -> T,
+    ): Flow<T> = flow {
+        var hasRead = false
+        val start = if (readAtOnce) flowOf(Unit) else emptyFlow()
+        emitAll(
+            merge(start, changes).transformLatest {
                 try {
-                    emit(conversationMoments(conversationId, self))
+                    emit(read())
+                    hasRead = true
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Logger.w(tag = "MomentStream", throwable = e) { "Couldn't read the moments of $conversationId" }
+                    if (!hasRead && onFirstFailure != null) {
+                        hasRead = true
+                        emit(onFirstFailure())
+                    }
                 }
-            }
+            },
+        )
     }
 
     suspend fun message(id: Uuid): MessageUiModel? = chatMessageStream.getMessage(id)
@@ -138,9 +212,7 @@ internal fun resolveMoments(
         val payloads = source.momentMedia()
             .filter { descriptor.keys.covers(it.key) && !retracted.takes(moment.id, it.key) }
         ChatMoment(
-            momentMessageId = moment.id,
-            sharedBy = moment.originalAuthor,
-            sharedAt = moment.userDate,
+            message = moment,
             description = descriptor.description,
             source = source,
             payloads = payloads,
@@ -208,9 +280,9 @@ internal fun List<String>?.covers(key: String): Boolean = this == null || key in
 internal fun MessageUiModel.creditedTo(self: OdinId?): OdinId? = if (isFromActiveUser(self)) self else originalAuthor
 
 // Who posted it in this chat, a forwarder for a forward; the server leaves the sender off my own messages. Null: nobody known.
-internal fun MessageUiModel.postedBy(self: OdinId?): OdinId? = sender ?: if (isFromActiveUser(self)) self else originalAuthor
+fun MessageUiModel.postedBy(self: OdinId?): OdinId? = sender ?: if (isFromActiveUser(self)) self else originalAuthor
 
-internal fun MessageUiModel.isPostedBy(self: OdinId?): Boolean = postedBy(self)?.let { it == self } == true
+fun MessageUiModel.isPostedBy(self: OdinId?): Boolean = postedBy(self)?.let { it == self } == true
 
 internal fun MessageUiModel.momentDescriptor(): MomentDescriptor? = (messageContent as? MessageContent.Moment)?.descriptor
 
@@ -259,6 +331,13 @@ internal fun momentsInWindow(window: List<MessageUiModel>, self: OdinId?): Momen
     }
     return MomentsInWindow(leftOut, plain)
 }
+
+/** The replies among [messages] quoting one of [ids], by the id quoted; not deleted and not past the exit cutoff. */
+internal fun repliesIn(messages: List<MessageUiModel>, ids: Set<Uuid>, exitedAt: Instant?): Map<Uuid, List<MessageUiModel>> =
+    messages
+        .filter { !it.isDeleted && !it.isHiddenByExit(exitedAt) }
+        .mapNotNull { reply -> reply.messageAppData.replyPreview?.replyUniqueId?.takeIf { it in ids }?.let { it to reply } }
+        .groupBy({ it.first }, { it.second })
 
 /** What makes two moments' items the same picture: its source hash, else the payload itself. */
 fun momentMediaKey(sourceHash: Uuid?, sourceMessageId: Uuid, payloadKey: String): Any =

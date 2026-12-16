@@ -5,7 +5,9 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.OdinId
 import id.homebase.core.moments.services.MomentCommentItem
 import id.homebase.core.moments.services.MomentFeedItem
+import id.homebase.core.moments.services.MomentsLoad
 import id.homebase.core.moments.services.MomentsSource
+import id.homebase.core.moments.services.view
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,8 +40,8 @@ internal fun testMoment(
 )
 
 internal class FakeMomentsSource(moments: List<MomentFeedItem> = emptyList()) : MomentsSource {
-    override val feed = MutableStateFlow(moments)
-    override val isLoaded = MutableStateFlow(true)
+    override val load = MutableStateFlow(MomentsLoad(moments, MomentsLoad.State.Loaded))
+    override val feed = load.view { it.moments }
     override val pendingLocalPreviews: StateFlow<ImmutableMap<Uuid, Any>> = MutableStateFlow(persistentMapOf())
     override fun commentsFor(momentId: Uuid): StateFlow<List<MomentCommentItem>> = MutableStateFlow(emptyList())
     override suspend fun getReactionsForMoment(momentId: Uuid) = emptyList<id.homebase.core.widget.EmojiReaction>()

@@ -1214,7 +1214,7 @@ fun ConversationContent(
                                         ) {
                                             MomentStatusLine(
                                                 line = item,
-                                                onClick = { onUiAction(ConversationListUiAction.OpenMoment(item.messageIds.last())) },
+                                                onClick = { onUiAction(ConversationListUiAction.OpenMoment(item.messageIds)) },
                                             )
                                         }
                                     }

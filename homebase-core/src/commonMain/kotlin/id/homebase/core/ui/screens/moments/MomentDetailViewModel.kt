@@ -206,6 +206,8 @@ class MomentDetailViewModel(
             (match.senderOdinId == null || (self != null && match.senderOdinId == self))
         MomentDetailUiState(
             moment = match,
+            offers = momentsSource.offers,
+            removal = match?.let(momentsSource::removal),
             isLoading = match == null,
             pendingLocalPreviewModel = local.pendingLocalPreviewModel,
             fullScreenOverlay = overlay,
@@ -320,6 +322,14 @@ class MomentDetailViewModel(
         contacts: List<ContactUiModel>,
         self: OdinId?,
     ): SharedWithDisplay? {
+        moment.inChat?.let { chat ->
+            return SharedWithDisplay.InChat(
+                sharedBy = moment.senderOdinId?.displayName(contacts),
+                sentBy = chat.sentBy?.displayName(contacts),
+                isMarked = chat.isMarked,
+                sharedAtMs = moment.createdMs,
+            )
+        }
         val source = moment.source
 
         // Chat-conversation source: one entry, conversation title (with a
@@ -490,7 +500,10 @@ class MomentDetailViewModel(
                 toggleCommentReaction(action.commentId, action.emoji)
 
             MomentDetailUiAction.RequestDeleteMoment ->
-                _screenLocal.update { it.copy(showDeleteDialog = true) }
+                if (uiState.value.removal?.confirms == false) deleteMoment(forEveryone = true)
+                else _screenLocal.update { it.copy(showDeleteDialog = true) }
+
+            MomentDetailUiAction.ShowInChat -> momentsSource.showInChat(momentId)
 
             MomentDetailUiAction.DismissDeleteDialog ->
                 _screenLocal.update { it.copy(showDeleteDialog = false) }
@@ -522,7 +535,7 @@ class MomentDetailViewModel(
             MomentDetailUiAction.RequestAddRecipients -> {
                 // Author-only: widening the audience of a moment you received
                 // isn't a thing — only the original author can re-distribute.
-                if (!uiState.value.isMine) return
+                if (!uiState.value.isMine || !momentsSource.offers.audienceTools) return
                 _screenLocal.update { it.copy(showAddRecipientsSheet = true) }
             }
 
@@ -755,7 +768,7 @@ class MomentDetailViewModel(
         if (!expanded) return
 
         val current = uiState.value
-        if (!current.isMine) return
+        if (!current.isMine || !momentsSource.offers.audienceTools) return
         if (_screenLocal.value.transferHistoryLoaded) return
         if (_screenLocal.value.isTransferHistoryLoading) return
 

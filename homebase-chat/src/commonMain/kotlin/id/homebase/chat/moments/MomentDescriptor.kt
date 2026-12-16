@@ -70,5 +70,5 @@ data class MomentDescriptor(
     }
 }
 
-private fun String.toDescription(): String? =
+internal fun String.toDescription(): String? =
     trim().ifEmpty { null }?.truncateToCodePoints(MomentDescriptor.MAX_DESCRIPTION_CODEPOINTS)

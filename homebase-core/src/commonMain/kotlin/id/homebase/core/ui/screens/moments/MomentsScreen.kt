@@ -48,6 +48,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.PhotoAlbum
 import androidx.compose.material.icons.outlined.Slideshow
@@ -82,6 +83,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -139,6 +141,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.material3.SnackbarHostState
+import id.homebase.resources.moments_chat_moment_unavailable
+import androidx.compose.foundation.layout.navigationBarsPadding
+import org.jetbrains.compose.resources.getString
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.runtime.rememberUpdatedState
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.resources.MR
 import kotlin.time.Instant
@@ -148,6 +156,9 @@ import id.homebase.resources.moments_empty_action
 import id.homebase.resources.moments_empty_body
 import id.homebase.resources.moments_feed_indicator_private
 import id.homebase.resources.moments_label
+import id.homebase.resources.moments_empty_none
+import id.homebase.resources.you
+import id.homebase.resources.menu_back
 import id.homebase.resources.moments_post_open
 import id.homebase.resources.moments_view_album
 import id.homebase.resources.moments_view_menu
@@ -266,8 +277,13 @@ internal fun MomentsAdaptiveContent(
     momentsSource: MomentsSource,
     detailPane: @Composable (Uuid) -> Unit,
     onFeedPaneWidthChange: (Dp) -> Unit = {},
+    header: (@Composable (Modifier) -> Unit)? = null,
+    initialMomentIds: List<Uuid> = emptyList(),
+    onInitialMomentMissing: () -> Unit = {},
+    onOpenInitialMoment: (momentId: String) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
+    var initialMomentOpened by rememberSaveable { mutableStateOf(false) }
     // Follows the stored width, and leads it during a drag so the store is written once per gesture.
     var feedPaneWidth by remember(uiState.feedPaneWidth) { mutableStateOf(uiState.feedPaneWidth) }
     var selectedMomentId by remember { mutableStateOf<Uuid?>(null) }
@@ -282,8 +298,19 @@ internal fun MomentsAdaptiveContent(
             momentIds.isNotEmpty() &&
             MomentsLayoutSpec.showsDetailPane(availableWidth)
         val wide = availableWidth >= MomentsLayoutSpec.FeedMaxWidth
-        // Pins the default so a newly synced moment cannot swap the pane mid-draft.
-        LaunchedEffect(showPane, effectiveSelectedId) {
+        LaunchedEffect(showPane, momentIds, uiState.isLoading, uiState.loadFailed) {
+            if (initialMomentOpened) return@LaunchedEffect
+            when (val initial = initialMoment(initialMomentIds, momentIds, uiState.isLoading, uiState.loadFailed)) {
+                InitialMoment.None, InitialMoment.Wait -> return@LaunchedEffect
+                InitialMoment.Missing -> onInitialMomentMissing()
+                is InitialMoment.Open ->
+                    if (showPane) selectedMomentId = initial.id else onOpenInitialMoment(initial.id.toString())
+            }
+            initialMomentOpened = true
+        }
+        // Pins the default so a newly synced moment cannot swap the pane mid-draft; the initial moment goes first.
+        LaunchedEffect(showPane, effectiveSelectedId, initialMomentOpened) {
+            if (initialMomentIds.isNotEmpty() && !initialMomentOpened) return@LaunchedEffect
             if (showPane && effectiveSelectedId != null && selectedMomentId != effectiveSelectedId) {
                 selectedMomentId = effectiveSelectedId
             }
@@ -318,6 +345,7 @@ internal fun MomentsAdaptiveContent(
                 commentsSheetOnTap = !showPane,
                 wide = wide,
                 createInTopBar = showPane,
+                header = header,
                 columnInset = if (showPane || viewMode == MomentsViewMode.Reels) {
                     0.dp
                 } else {
@@ -438,6 +466,7 @@ private fun CompactMomentsLayout(
     commentsSheetOnTap: Boolean,
     wide: Boolean,
     createInTopBar: Boolean,
+    header: (@Composable (Modifier) -> Unit)?,
     columnInset: Dp,
     modifier: Modifier = Modifier,
 ) {
@@ -445,7 +474,7 @@ private fun CompactMomentsLayout(
     Scaffold(
         modifier = modifier,
         topBar = {
-            MomentsTopAppBar(
+            if (header != null) header(Modifier.padding(horizontal = columnInset)) else MomentsTopAppBar(
                 ownerSession = ownerSession,
                 connectionStatus = connectionStatus,
                 driveIsSyncing = driveIsSyncing,
@@ -454,13 +483,13 @@ private fun CompactMomentsLayout(
                 onViewModeChange = onViewModeChange,
                 onProfileClick = onProfileClick,
                 wide = wide,
-                onCreateMoment = if (createInTopBar) onCreateMoment else null,
+                onCreateMoment = if (createInTopBar && momentsSource.offers.create) onCreateMoment else null,
                 modifier = Modifier.padding(horizontal = columnInset),
             )
         },
         floatingActionButton = {
             // The empty state carries its own add button.
-            if (!createInTopBar && (!wide || moments.isNotEmpty() || isLoading)) {
+            if (momentsSource.offers.create && !createInTopBar && (!wide || moments.isNotEmpty() || isLoading)) {
                 FloatingActionButton(
                     onClick = onCreateMoment,
                     // Lifted off the bottom edge a touch so it doesn't sit on top
@@ -483,7 +512,11 @@ private fun CompactMomentsLayout(
             if (isLoading) {
                 Box(modifier = contentModifier, contentAlignment = Alignment.Center) { LoadingIndicator() }
             } else {
-                EmptyMomentsState(wide = wide, onCreateMoment = onCreateMoment, modifier = contentModifier)
+                EmptyMomentsState(
+                    wide = wide,
+                    onCreateMoment = onCreateMoment.takeIf { momentsSource.offers.create },
+                    modifier = contentModifier,
+                )
             }
         } else {
             val motion = MaterialTheme.motionScheme
@@ -779,13 +812,21 @@ private fun MomentCommentsSheetHost(
             key = "moment-comments-sheet-$momentId",
         ) { parametersOf(momentId, null, momentsSource) }
         val uiState by detailVm.uiState.collectAsStateWithLifecycle()
+        val removalFailure by rememberUpdatedState(uiState.removal?.failure)
+        val snackbarHostState = remember { SnackbarHostState() }
         // Deleting the moment from the sheet's description menu does an
         // optimistic local remove, so the feed card vanishes on its own. There's
         // no nav target to pop here (unlike the reels view), so just close the
         // sheet so it doesn't linger over the now-deleted moment.
         LaunchedEffect(detailVm) {
             detailVm.events.collect { event ->
-                if (event is MomentDetailUiEvent.MomentDeleted) onDismiss()
+                when (event) {
+                    is MomentDetailUiEvent.MomentDeleted -> onDismiss()
+                    is MomentDetailUiEvent.DeleteFailed -> removalFailure?.let { failure ->
+                        launch { snackbarHostState.showRemovalFailed(failure, event.message) }
+                    }
+                    else -> Unit
+                }
             }
         }
         MomentCommentsSheet(
@@ -793,6 +834,7 @@ private fun MomentCommentsSheetHost(
             onAction = detailVm::onAction,
             onDismiss = onDismiss,
             sheetState = sheetState,
+            snackbarHostState = snackbarHostState,
         )
     }
 }
@@ -1444,7 +1486,7 @@ private fun MomentFeedItem.isPrivate(self: OdinId?): Boolean {
 @Composable
 private fun EmptyMomentsState(
     wide: Boolean,
-    onCreateMoment: () -> Unit,
+    onCreateMoment: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     if (!wide) {
@@ -1497,22 +1539,24 @@ private fun EmptyMomentsState(
                 modifier = Modifier.padding(top = 32.dp),
             )
             Text(
-                text = stringResource(MR.string.moments_empty_body),
+                text = stringResource(if (onCreateMoment != null) MR.string.moments_empty_body else MR.string.moments_empty_none),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp),
             )
-            FilledTonalButton(
-                onClick = onCreateMoment,
-                modifier = Modifier.padding(top = 24.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = null,
-                    modifier = Modifier.padding(end = 8.dp),
-                )
-                Text(text = stringResource(MR.string.moments_empty_action))
+            if (onCreateMoment != null) {
+                FilledTonalButton(
+                    onClick = onCreateMoment,
+                    modifier = Modifier.padding(top = 24.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
+                    Text(text = stringResource(MR.string.moments_empty_action))
+                }
             }
         }
     }
@@ -1602,6 +1646,97 @@ private fun MomentsTopAppBar(
             }
         },
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatMomentsTopAppBar(
+    title: String,
+    onNavigateBack: () -> Unit,
+    viewMode: MomentsViewMode,
+    onViewModeChange: (MomentsViewMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TopAppBar(
+        modifier = modifier,
+        navigationIcon = {
+            IconButton(onClick = onNavigateBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(MR.string.menu_back),
+                )
+            }
+        },
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        actions = { MomentsViewModeMenu(selected = viewMode, onSelect = onViewModeChange) },
+    )
+}
+
+internal sealed interface InitialMoment {
+    data object None : InitialMoment
+    /** Not read yet, the read failed, or it came back empty: a later read decides. */
+    data object Wait : InitialMoment
+    data object Missing : InitialMoment
+    data class Open(val id: Uuid) : InitialMoment
+}
+
+/** The first of [requested] that is in [momentIds]. */
+internal fun initialMoment(requested: List<Uuid>, momentIds: List<Uuid>, isLoading: Boolean, loadFailed: Boolean): InitialMoment =
+    when {
+        requested.isEmpty() -> InitialMoment.None
+        isLoading || loadFailed || momentIds.isEmpty() -> InitialMoment.Wait
+        else -> requested.firstOrNull { it in momentIds }?.let(InitialMoment::Open) ?: InitialMoment.Missing
+    }
+
+/** One chat's moments in the Moments viewer, from [ChatMomentsViewModel.source], opened at the first of [initialMomentIds] it has. */
+@Composable
+fun ChatMomentsScreen(
+    viewModel: ChatMomentsViewModel,
+    initialMomentIds: List<Uuid>,
+    onNavigateBack: () -> Unit,
+    onOpenMoment: (momentId: String, payloadKey: String?) -> Unit,
+    onOpenInitialMoment: (momentId: String) -> Unit,
+) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(viewModel.source) {
+        viewModel.source.notices.collect { notice -> launch { snackbarHostState.showSnackbar(getString(notice)) } }
+    }
+    val unavailable = stringResource(MR.string.moments_chat_moment_unavailable)
+    val scope = rememberCoroutineScope()
+    val feedViewModel: MomentsFeedViewModel = koinViewModel { parametersOf(viewModel.source) }
+    val uiState by feedViewModel.uiState.collectAsStateWithLifecycle()
+    val chat by viewModel.chat.collectAsStateWithLifecycle()
+    val title = chat?.getDisplayName(stringResource(MR.string.you)) ?: stringResource(MR.string.moments_label)
+    val viewMode = if (isDesktopOrWeb() && uiState.viewMode == MomentsViewMode.Reels) MomentsViewMode.Timeline else uiState.viewMode
+    Box(Modifier.fillMaxSize()) {
+        MomentsAdaptiveContent(
+            uiState = uiState,
+            viewMode = viewMode,
+            onViewModeChange = feedViewModel::setViewMode,
+            onAlbumZoomChange = feedViewModel::setAlbumZoom,
+            onFeedPaneWidthChange = feedViewModel::setFeedPaneWidth,
+            onCreateMoment = {},
+            onProfileClick = {},
+            onOpenMoment = onOpenMoment,
+            onAddReaction = feedViewModel::addReaction,
+            onDeleteFailedMoment = {},
+            onDismissUpload = {},
+            momentsSource = viewModel.source,
+            detailPane = { momentId -> MomentDetailPaneHost(momentId, viewModel.source) },
+            header = { modifier -> ChatMomentsTopAppBar(title, onNavigateBack, viewMode, feedViewModel::setViewMode, modifier) },
+            initialMomentIds = initialMomentIds,
+            onInitialMomentMissing = { scope.launch { snackbarHostState.showSnackbar(unavailable) } },
+            onOpenInitialMoment = onOpenInitialMoment,
+        )
+        SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+    }
 }
 
 @Composable

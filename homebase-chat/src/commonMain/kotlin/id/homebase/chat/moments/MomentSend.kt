@@ -202,7 +202,7 @@ suspend fun ChatMessageSenderService.unmarkMoment(
 ): MomentUnmarkResult {
     val moments = momentStream.conversationMoments(target.conversationId, self)
     val changes = planMomentUnmark(target, moments.mine[target.id].orEmpty(), payloadKeys)
-    val retractions = if (target.isPostedBy(self)) planMomentRetractions(moments.others[target.id].orEmpty(), payloadKeys) else emptyList()
+    val retractions = othersMarksRetractions(target, payloadKeys, moments, self)
     if (changes.isEmpty() && retractions.isEmpty()) return MomentUnmarkResult.NothingToRemove
     val work = changes.map { change ->
         suspend {
@@ -211,13 +211,24 @@ suspend fun ChatMessageSenderService.unmarkMoment(
                 is MarkChange.Edit -> narrowMark(change, momentStream)
             }
         }
-    } + retractions.map { retraction ->
+    } + retractions
+    return if (allStandAlone(work)) MomentUnmarkResult.Removed else MomentUnmarkResult.Incomplete
+}
+
+/** When [target] is mine, a retraction of [payloadKeys]' item (null: all) from each of everyone else's marks of it. */
+private fun ChatMessageSenderService.othersMarksRetractions(
+    target: MessageUiModel,
+    payloadKeys: List<String>?,
+    moments: ConversationMoments,
+    self: OdinId?,
+): List<suspend () -> Boolean> {
+    if (!target.isPostedBy(self)) return emptyList()
+    return planMomentRetractions(moments.others[target.id].orEmpty(), payloadKeys).map { retraction ->
         suspend {
             sendMomentRetraction(retraction, target.conversationId)
             true
         }
     }
-    return if (allStandAlone(work)) MomentUnmarkResult.Removed else MomentUnmarkResult.Incomplete
 }
 
 internal suspend fun ChatMessageSenderService.sendMomentRetraction(retraction: MomentRetraction, conversationId: Uuid) {
@@ -261,6 +272,50 @@ private suspend fun allStandAlone(work: List<suspend () -> Boolean>): Boolean = 
             }
         }
     }.awaitAll().all { it }
+}
+
+enum class ViewerRemovalResult { Removed, OthersMarksKept }
+
+/**
+ * Takes [moment] out of my stream as [viewerRemoval] decides; throws when it couldn't. Removing my share, or my mark
+ * of my own photos, then takes them out of everyone else's marks, as [unmarkMoment] does from the chat; a retraction
+ * that fails there leaves my moment removed and gives [ViewerRemovalResult.OthersMarksKept].
+ */
+suspend fun ChatMessageSenderService.removeFromViewer(
+    moment: ChatMoment,
+    momentStream: MomentStream,
+    actions: ChatMessageActionService,
+    self: OdinId?,
+): ViewerRemovalResult {
+    val id = moment.momentMessageId
+    val conversationId = moment.message.conversationId
+    val removal = moment.viewerRemoval(self)
+    val othersMarks = when (removal) {
+        MomentViewerRemoval.RetractShare -> moment.message to null
+        MomentViewerRemoval.DeleteMark -> moment.source to moment.message.momentDescriptor()?.keys
+        else -> null
+    }?.let { (target, keys) -> othersMarksRetractions(target, keys, momentStream.conversationMoments(conversationId, self), self) }
+    when (removal) {
+        MomentViewerRemoval.RetractShare -> editMomentDescriptor(id, momentStream) { it.copy(retracted = true) }
+        MomentViewerRemoval.DeleteMark -> check(actions.deleteMessage(id, deleteForEveryone = true)) { "The mark $id wasn't deleted" }
+        MomentViewerRemoval.RetractMark -> sendMomentRetraction(MomentRetraction(id, null), conversationId)
+        MomentViewerRemoval.Hide -> actions.hideMoment(id)
+    }
+    return if (othersMarks == null || allStandAlone(othersMarks)) ViewerRemovalResult.Removed else ViewerRemovalResult.OthersMarksKept
+}
+
+/** Edits my moment's description in place; [description] is trimmed and capped as a share's is. */
+suspend fun ChatMessageSenderService.describeMoment(momentId: Uuid, description: String, momentStream: MomentStream) =
+    editMomentDescriptor(momentId, momentStream) { it.copy(description = description.toDescription()) }
+
+private suspend fun ChatMessageSenderService.editMomentDescriptor(
+    momentId: Uuid,
+    momentStream: MomentStream,
+    change: (MomentDescriptor) -> MomentDescriptor,
+) {
+    val message = momentStream.message(momentId) ?: error("The moment $momentId is gone")
+    val descriptor = message.momentDescriptor() ?: error("The moment $momentId has no descriptor")
+    updateMomentDescriptor(message, change(descriptor))
 }
 
 private suspend fun ChatMessageSenderService.narrowMark(change: MarkChange.Edit, momentStream: MomentStream): Boolean {
