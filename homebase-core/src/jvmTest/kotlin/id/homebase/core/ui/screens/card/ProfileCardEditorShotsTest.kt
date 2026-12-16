@@ -191,6 +191,8 @@ class ProfileCardEditorShotsTest {
         Shot("18b-rtl-design", base, rtl = true),
         Shot("19-wide-design", base, widthDp = 900, heightDp = 820),
         Shot("19b-wide-customise", edited, widthDp = 900, heightDp = 820, act = tool("Section order")),
+        Shot("19c-wide-socials", edited, widthDp = 900, heightDp = 820, act = tool("Social links style")),
+        Shot("19d-wide-background", edited, widthDp = 900, heightDp = 820, act = tool("Background pattern")),
         Shot("20-small-phone-customise", edited, widthDp = 360, heightDp = 640, act = tool("Section order")),
         Shot("21-small-phone-design", base.copy(previewDesign = CardDesign.DOSSIER), widthDp = 360, heightDp = 640),
         Shot("22-small-phone-fonts", edited, widthDp = 360, heightDp = 640, act = tool("Body font")),
