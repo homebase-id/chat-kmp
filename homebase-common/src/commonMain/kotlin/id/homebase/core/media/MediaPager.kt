@@ -1,11 +1,15 @@
 package id.homebase.core.media
 
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
@@ -31,6 +35,8 @@ fun MediaPager(
     pageCount: Int,
     modifier: Modifier = Modifier,
     state: PagerState = rememberPagerState(initialPage = 0) { pageCount },
+    orientation: Orientation = Orientation.Horizontal,
+    reverseLayout: Boolean = false,
     beyondViewportPageCount: Int = 1,
     userScrollEnabled: Boolean = true,
     pageSpacing: Dp = 24.dp,
@@ -46,41 +52,88 @@ fun MediaPager(
         Box(modifier.fillMaxSize()) { pageContent(0) }
         return
     }
-    HorizontalPager(
-        state = state,
-        modifier = modifier.fillMaxSize(),
-        beyondViewportPageCount = beyondViewportPageCount,
-        // A one-page pager can't move, yet its snap would swallow the fling of a pager around it.
-        userScrollEnabled = userScrollEnabled && state.pageCount > 1,
-        pageSpacing = pageSpacing,
-        flingBehavior = flingBehavior,
-        key = key,
-        pageContent = { page -> pageContent(page) },
-    )
+    // A one-page pager can't move, yet its snap would swallow the fling of a pager around it.
+    val canScroll = userScrollEnabled && state.pageCount > 1
+    when (orientation) {
+        Orientation.Horizontal -> HorizontalPager(
+            state = state,
+            modifier = modifier.fillMaxSize(),
+            beyondViewportPageCount = beyondViewportPageCount,
+            userScrollEnabled = canScroll,
+            pageSpacing = pageSpacing,
+            reverseLayout = reverseLayout,
+            flingBehavior = flingBehavior,
+            key = key,
+            pageContent = { page -> pageContent(page) },
+        )
+        Orientation.Vertical -> VerticalPager(
+            state = state,
+            modifier = modifier.fillMaxSize(),
+            beyondViewportPageCount = beyondViewportPageCount,
+            userScrollEnabled = canScroll,
+            pageSpacing = pageSpacing,
+            reverseLayout = reverseLayout,
+            flingBehavior = flingBehavior,
+            key = key,
+            pageContent = { page -> pageContent(page) },
+        )
+    }
 }
 
 fun KeyEvent.isPlainKeyDown(): Boolean =
     type == KeyEventType.KeyDown && !isCtrlPressed && !isMetaPressed && !isAltPressed && !isShiftPressed
 
-internal fun KeyEvent.pagerArrowStep(layoutDirection: LayoutDirection): Int {
+internal fun KeyEvent.pagerArrowStep(
+    layoutDirection: LayoutDirection,
+    orientation: Orientation,
+    reverseLayout: Boolean,
+): Int {
     if (!isPlainKeyDown()) return 0
-    val step = when (key) {
-        Key.DirectionRight -> 1
-        Key.DirectionLeft -> -1
-        else -> return 0
+    val step = when (orientation) {
+        Orientation.Horizontal -> when (key) {
+            Key.DirectionRight -> 1
+            Key.DirectionLeft -> -1
+            else -> return 0
+        }.let { if (layoutDirection == LayoutDirection.Rtl) -it else it }
+        Orientation.Vertical -> when (key) {
+            Key.DirectionDown -> 1
+            Key.DirectionUp -> -1
+            else -> return 0
+        }
     }
-    return if (layoutDirection == LayoutDirection.Rtl) -step else step
+    return if (reverseLayout) -step else step
 }
 
+/** Arrow keys page the [MediaPager] drawn with the same [orientation] and [reverseLayout]: Left/Right, or Up/Down. */
 @Composable
-fun Modifier.pagerArrowKeys(state: PagerState): Modifier {
+fun Modifier.pagerArrowKeys(
+    state: PagerState,
+    orientation: Orientation = Orientation.Horizontal,
+    reverseLayout: Boolean = false,
+): Modifier {
     val scope = rememberCoroutineScope()
     val layoutDirection = LocalLayoutDirection.current
     return onKeyEvent { event ->
-        val step = event.pagerArrowStep(layoutDirection)
+        val step = event.pagerArrowStep(layoutDirection, orientation, reverseLayout)
         val target = state.targetPage + step
         if (step == 0 || target !in 0 until state.pageCount) return@onKeyEvent false
         scope.launch { state.animateScrollToPage(target) }
         true
     }
 }
+
+/**
+ * For a bar drawn over a [MediaPager] as its sibling, where the pager's own gestures don't reach: a drag or a
+ * wheel scroll on the bar pages the pager as it would on the pager, while taps stay with the bar.
+ */
+@Composable
+fun Modifier.pagesPager(
+    state: PagerState,
+    orientation: Orientation = Orientation.Horizontal,
+    reverseLayout: Boolean = false,
+): Modifier = scrollable(
+    state = state,
+    orientation = orientation,
+    reverseDirection = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, orientation, reverseLayout),
+    flingBehavior = rememberQueuedPageFling(state),
+)
