@@ -84,6 +84,7 @@ import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.event.EventDateChip
 import id.homebase.chat.event.rememberEventTimes
 import id.homebase.chat.event.rememberViewerLocalDate
+import id.homebase.chat.moments.asShownMessage
 import id.homebase.chat.services.ChatDeliveryStatus
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
@@ -218,6 +219,7 @@ fun SentMessageBubble(
     onCopyText: (String) -> Unit = {},
     onCopyImage: ((payloadKey: String) -> Unit)? = null,
     stickerActions: StickerMenuActions? = null,
+    momentActions: MomentMenuActions? = null,
 ) {
     var popupMode by remember { mutableStateOf(MessagePopupMode.None) }
     // The gallery image the menu was opened on, if any.
@@ -229,6 +231,7 @@ fun SentMessageBubble(
         popupMode = mode
     }
     val popupTransition = updateTransition(popupMode, label = "messagePopup")
+    val momentEntry = momentActions?.entryFor(menuImageKey)
     val handback = rememberBubbleHandback()
     SideEffect { handback.active = popupTransition.shownMode == MessagePopupMode.All }
     var showEmojiPicker by remember { mutableStateOf(false) }
@@ -355,6 +358,11 @@ fun SentMessageBubble(
                                 { popupMode = MessagePopupMode.None; copy(key) }
                             }
                         },
+                        momentEntry = momentEntry,
+                        onMoment = {
+                            popupMode = MessagePopupMode.None
+                            momentEntry?.let { momentActions?.onClick(it, menuImageKey) }
+                        },
                         stickerActions = stickerActions?.let { a ->
                             StickerMenuActions(
                                 isSaved = a.isSaved,
@@ -419,7 +427,7 @@ fun SentMessageBubble(
                             modifier = Modifier
                                 .bottomInset(animateReactionPillInset(message.reactionPreview != null))
                                 .onSizeChanged { bubbleWidthPx = it.width },
-                            message = message,
+                            message = message.asShownMessage(),
                             decryptedFiles = decryptedFiles,
                             liveControls = liveControls,
                             sentByYou = true,
@@ -499,7 +507,7 @@ fun SentMessageBubbleDisplayOnly(
                     else 26.dp
                 )
                 .onSizeChanged { bubbleWidthPx = it.width },
-            message = message,
+            message = message.asShownMessage(),
             decryptedFiles = persistentMapOf(),
             sentByYou = true,
             onMediaClick = {},
@@ -586,6 +594,7 @@ fun ReceivedMessageBubble(
     onCopyText: (String) -> Unit = {},
     onCopyImage: ((payloadKey: String) -> Unit)? = null,
     stickerActions: StickerMenuActions? = null,
+    momentActions: MomentMenuActions? = null,
 ) {
     var popupMode by remember { mutableStateOf(MessagePopupMode.None) }
     // The gallery image the menu was opened on, if any.
@@ -597,6 +606,7 @@ fun ReceivedMessageBubble(
         popupMode = mode
     }
     val popupTransition = updateTransition(popupMode, label = "messagePopup")
+    val momentEntry = momentActions?.entryFor(menuImageKey)
     val handback = rememberBubbleHandback()
     SideEffect { handback.active = popupTransition.shownMode == MessagePopupMode.All }
     var showEmojiPicker by remember { mutableStateOf(false) }
@@ -708,7 +718,7 @@ fun ReceivedMessageBubble(
                                 modifier = Modifier
                                     .bottomInset(pillInset)
                                     .onSizeChanged { bubbleWidthPx = it.width },
-                                message = message,
+                                message = message.asShownMessage(),
                                 decryptedFiles = decryptedFiles,
                             liveControls = liveControls,
                                 sentByYou = false,
@@ -859,6 +869,11 @@ fun ReceivedMessageBubble(
                                 { popupMode = MessagePopupMode.None; copy(key) }
                             }
                         },
+                        momentEntry = momentEntry,
+                        onMoment = {
+                            popupMode = MessagePopupMode.None
+                            momentEntry?.let { momentActions?.onClick(it, menuImageKey) }
+                        },
                         stickerActions = stickerActions?.let { a ->
                             StickerMenuActions(
                                 isSaved = a.isSaved,
@@ -955,7 +970,7 @@ fun ReceivedMessageBubbleDisplayOnly(
                     else 26.dp
                 )
                 .onSizeChanged { bubbleWidthPx = it.width },
-            message = message,
+            message = message.asShownMessage(),
             decryptedFiles = persistentMapOf(),
             sentByYou = false,
             onMediaClick = {},

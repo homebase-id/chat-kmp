@@ -129,6 +129,12 @@ The bin is a photo with `archivalStatus = 2`, so every day query also filters on
   builds it at its first start with this version: 1.5 s on this 562 MB database, inside the database open at
   startup. A device with no photos still reads the table, but builds an empty index.
 
+### 2026-12-09, a third band: copies from an app (JVM query plans only)
+
+Copies from an app add 20-22 (`PhotobaseProtocol.FromAppStatus`), so the archive and the bin read three
+statuses and an album six. `PhotoDaysWrapperTest` now pins both: three statuses keep `IdxPhotoShelf` on every
+shelf query, and six give the tagged queries the same plans as two. No new index; not measured on a phone.
+
 ### 2026-12-08, the archive and the bin hold two statuses (JVM query plans only)
 
 A photo from a phone app folder has its shelf's status plus 10 (`PhotobaseProtocol.PhoneFolderStatus`): 10 in its

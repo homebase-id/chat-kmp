@@ -77,7 +77,7 @@ fun CallEventBubble(
 ) {
     val colors = MaterialTheme.colorScheme
     if (descriptor == null) {
-        CallEventLayout(
+        EventBubbleLayout(
             modifier, shape, containerColor, contentColor,
             icon = Icons.Outlined.Update, iconTint = contentColor.copy(alpha = 0.72f),
             title = stringResource(MR.string.call_event_unparseable), titleStyle = MaterialTheme.typography.bodyMedium,
@@ -95,7 +95,7 @@ fun CallEventBubble(
     val subtitle = CallSubtitle(kind, duration, duration?.let { stringResource(MR.string.call_event_duration, kind, it) })
 
     val callBackLabel = stringResource(MR.string.call_call_back)
-    CallEventLayout(
+    EventBubbleLayout(
         modifier, shape, containerColor, contentColor,
         icon = icon,
         iconTint = if (visual.missed) colors.error else contentColor.copy(alpha = 0.72f),
@@ -122,7 +122,7 @@ fun CallEventBubble(
 }
 
 @Composable
-private fun CallEventLayout(
+internal fun EventBubbleLayout(
     modifier: Modifier,
     shape: Shape,
     containerColor: Color,
@@ -164,7 +164,7 @@ private fun CallEventLayout(
     }
 }
 
-private class CallSubtitle(val kind: String, val duration: String?, val joined: String?)
+internal class CallSubtitle(val kind: String, val duration: String?, val joined: String?)
 
 /**
  * One rule at every width and font scale: the timestamp always rides at the trailing end of the last line.

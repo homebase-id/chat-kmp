@@ -2,6 +2,7 @@ package id.homebase.chat.services
 
 import id.homebase.api.client.drives.files.DriveOutboxUploader
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -40,7 +41,7 @@ class DeleteMessageCancelsPendingTest {
                 filePaths = null,
             )
 
-            service.deleteMessage(messageId, deleteForEveryone = true)
+            assertTrue(service.deleteMessage(messageId, deleteForEveryone = true), "a cancelled create counts as deleted")
 
             val rows = fixture.drainOutbox()
             assertTrue(
@@ -88,7 +89,7 @@ class DeleteMessageCancelsPendingTest {
             // Simulate the worker holding the row mid-upload.
             checkNotNull(fixture.dbm.outbox.checkout())
 
-            service.deleteMessage(messageId, deleteForEveryone = true)
+            assertFalse(service.deleteMessage(messageId, deleteForEveryone = true), "a refused delete reports nothing deleted")
 
             val row = fixture.dbm.outbox.selectByDriveAndUnique(fixture.chatDriveId, messageId)
             assertNotNull(row, "the in-flight create row must survive")
@@ -127,7 +128,7 @@ class DeleteMessageCancelsPendingTest {
                 filePaths = null,
             )
 
-            service.deleteMessage(messageId, deleteForEveryone = true)
+            assertTrue(service.deleteMessage(messageId, deleteForEveryone = true), "a server delete counts as deleted")
 
             val rows = fixture.drainOutbox()
             assertTrue(
@@ -138,6 +139,19 @@ class DeleteMessageCancelsPendingTest {
                 rows.any { it.uploadType == DriveOutboxUploader.DeleteFile },
                 "a message already on the server must STILL be deleted there",
             )
+        }
+    }
+
+    @Test
+    fun delete_withoutALocalRow_isNotQueued_andReportsNothingDeleted() = runTest {
+        ChatMessageActionServiceTestFixture().use { fixture ->
+            val service = fixture.build(scope = this)
+            val convoId = fixture.seedOneOnOneConversation(other = "alice.test")
+            val messageId = Uuid.random()
+            fixture.seedMessage(conversationId = convoId, senderDomain = fixture.testDomain, userDateMs = 100L, id = messageId)
+
+            assertFalse(service.deleteMessage(messageId, deleteForEveryone = true), "a delete that isn't queued deleted nothing")
+            assertTrue(fixture.drainOutbox().none { it.uploadType == DriveOutboxUploader.DeleteFile })
         }
     }
 }

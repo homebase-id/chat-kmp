@@ -33,9 +33,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -189,6 +191,27 @@ class ChatMessageStream(
                 ChatMessagesData.Messages(window)
             }
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), ChatMessagesData.Initializing)
+
+    /** The chat database may have changed for [conversationId]: a batch touching it, a finished sync, an upload ending. */
+    fun databaseChanges(conversationId: Uuid): Flow<Unit> = eventBus.events
+        .filter { event ->
+            when (event) {
+                is BackendEvent.DataEvent.BatchReceived -> event.touches(conversationId)
+                is BackendEvent.DriveEvent.Stopped -> event.driveId == chatDrive && event.totalCount > 0
+                is BackendEvent.OutboxEvent.ItemCompleted -> event.driveId == chatDrive
+                is BackendEvent.OutboxEvent.OutboxItemDropped -> event.driveId == chatDrive
+                else -> false
+            }
+        }
+        .map { }
+
+    /** A batch touching [conversationId]: one pushed live, or my own optimistic write. */
+    fun conversationBatches(conversationId: Uuid): Flow<Unit> = eventBus.events
+        .filter { it is BackendEvent.DataEvent.BatchReceived && it.touches(conversationId) }
+        .map { }
+
+    private fun BackendEvent.DataEvent.BatchReceived.touches(conversationId: Uuid) =
+        driveId == chatDrive && batchData.any { it.fileMetadata.appData.groupId == conversationId }
 
     fun hasCachedMessages(conversationId: Uuid): Boolean =
         paginatedState.hasCachedMessages(conversationId)
@@ -462,7 +485,10 @@ class ChatMessageStream(
 
     /** [messageId] as held by the cached in-memory window, without a DB read. */
     fun messageInWindow(conversationId: Uuid, messageId: Uuid): MessageUiModel? =
-        paginatedState.getWindow(conversationId)?.messages?.firstOrNull { it.id == messageId }
+        messagesInWindow(conversationId).firstOrNull { it.id == messageId }
+
+    fun messagesInWindow(conversationId: Uuid): List<MessageUiModel> =
+        paginatedState.getWindow(conversationId)?.messages.orEmpty()
 
     /**
      * Load a centered page of messages around [messageUniqueId]. Used to
