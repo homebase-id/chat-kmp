@@ -96,11 +96,11 @@ import kotlin.math.floor
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-internal enum class ColourTarget(val label: StringResource) {
+internal enum class ColourTarget(val label: StringResource, val isButton: Boolean = false) {
     GROUND(MR.string.profile_card_colours_target_ground),
     INK(MR.string.profile_card_colours_target_ink),
-    SURFACE(MR.string.profile_card_colours_target_surface),
-    SURFACE_INK(MR.string.profile_card_colours_target_surface_ink),
+    SURFACE(MR.string.profile_card_colours_target_surface, isButton = true),
+    SURFACE_INK(MR.string.profile_card_colours_target_surface_ink, isButton = true),
     ACCENT(MR.string.profile_card_tool_accent),
     GRADIENT(MR.string.profile_card_gradient_colour),
 }
@@ -181,12 +181,12 @@ internal fun CardColourPicker(
     modifier: Modifier = Modifier,
 ) {
     val accent = overrides.shownAccent(design) ?: CardDesignSpecs.accentsFor(design, overrides.valueOf(CardOption.COLOURS)).firstOrNull()
-    val buttons = picking == ColourTarget.SURFACE || picking == ColourTarget.SURFACE_INK
-    val colours = (if (buttons) overrides.buttonColours(design) else overrides.pickedColours(design)).copy(accent = accent)
+    val forButtons = picking?.isButton == true
+    val colours = (if (forButtons) overrides.buttonColours(design) else overrides.pickedColours(design)).copy(accent = accent)
     // The accent is its own option, so it never rides along with the four colours.
     val pick = { edited: CardPalette ->
         if (edited.accent != colours.accent) edited.accent?.let(onAccent)
-        else if (edited != colours) (if (buttons) onButtonColours else onColours)(edited.copy(accent = null))
+        else if (edited != colours) (if (forButtons) onButtonColours else onColours)(edited.copy(accent = null))
     }
     if (picking == null) {
         SheetColumn(stringResource(MR.string.profile_card_colours_custom_title), onClose, 8.dp, modifier) {

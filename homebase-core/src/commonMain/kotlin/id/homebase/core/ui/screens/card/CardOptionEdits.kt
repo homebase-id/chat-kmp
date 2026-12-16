@@ -40,7 +40,7 @@ fun CardOverrides.with(
             val offered = if (scheme == null) design?.let { CardDesignSpecs.accentsFor(it, null) }.orEmpty() else scheme.accents
             if (offered.any { it.equals(saved, ignoreCase = true) }) saved else if (scheme == null) null else scheme.accents.first()
         }
-        // A scheme brings its own button colours, as it did when they lived in the palette.
+        // A scheme brings its own button colours.
         copy(
             palette = (scheme?.applyTo(palette)?.copy(accent = accent) ?: CardPalette(accent = accent)).takeUnless { it == CardPalette() },
             buttons = buttons?.copy(colour = null, textColour = null)?.orNull(),
