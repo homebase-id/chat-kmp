@@ -475,7 +475,6 @@ val PhoneFoldersQualifier = named("phoneFolders")
 val FeedAppPermissionQualifier = named("feedAppPermission")
 val MomentsPermissionQualifier = named("momentsPermission")
 val StickerPermissionQualifier = named("stickerPermission")
-val LocationPermissionQualifier = named("locationPermission")
 
 val appModule = module {
     single { UserPreferences(get()) }
@@ -1482,11 +1481,9 @@ val appModule = module {
     viewModelOf(::FeedSettingsViewModel)
     viewModelOf(::ChatSettingsViewModel)
     viewModelOf(::FilesyncSettingsViewModel)
-    viewModel(LocationPermissionQualifier) { ownPermissionCheck(LOCATION_APP, getLocationPermissionExtensionConfig()) }
     viewModel {
         LocationViewModel(
             locationPreferences = get(),
-            locationPermissionViewModel = get(LocationPermissionQualifier),
             optionalDriveActivation = get(),
             trackingCoordinator = get(),
             pointStore = get(),
