@@ -2202,4 +2202,4 @@ private fun Scope.onDevice(drive: TargetDrive): suspend () -> Boolean {
 }
 
 private fun Scope.grantOf(app: HomebaseApp, config: PermissionExtensionConfig) =
-    get<AppClients>().of(app.slug).let { MiniAppGrant(it.grant, it.session.credentials, get(), config) }
+    get<AppClients>().of(app.slug).let { MiniAppGrant(it.grant, it.session.credentials, get(), config, get<AuthConnectionCoordinator>().isOnline) }

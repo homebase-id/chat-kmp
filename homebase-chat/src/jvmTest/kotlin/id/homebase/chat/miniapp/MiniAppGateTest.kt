@@ -1,5 +1,6 @@
 package id.homebase.chat.miniapp
 
+import id.homebase.api.client.FailureKind
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.TargetDrive
@@ -37,6 +38,7 @@ import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import java.net.UnknownHostException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -95,7 +97,7 @@ class MiniAppGateTest {
         val answer = answer
         delay(slow)
         if (answer == Answer.Fails) return@MockEngine respondError(HttpStatusCode.ServiceUnavailable)
-        if (answer == Answer.Offline) throw java.net.UnknownHostException("me.example.com")
+        if (answer == Answer.Offline) throw UnknownHostException("me.example.com")
         val grants = if (answer == Answer.Missing) "" else grant
         val keys = if (answer == Answer.Granted) "${AppPermissionType.ReadConnections.value}" else ""
         val body = """{ "caller": { "odinId": "me.example.com", "securityLevel": "app" }, "permissionContext": { "permissionGroups": [ { "driveGrants": [ $grants ], "permissionSet": { "keys": [ $keys ] } } ] } }"""
@@ -141,6 +143,7 @@ class MiniAppGateTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val eventBus = EventBus()
+    private val online = MutableStateFlow(false)
     private val mounts = AtomicInt(0)
     private val notInstalled = AtomicInt(0)
 
@@ -177,7 +180,7 @@ class MiniAppGateTest {
     ): MiniAppGate {
         signInWith("app-token")
         return MiniAppGate(
-            MiniAppGrant(SecurityContextProvider(HttpClient(engine), credentials), credentials, eventBus, config), signIn, scope,
+            MiniAppGrant(SecurityContextProvider(HttpClient(engine), credentials), credentials, eventBus, config, online), signIn, scope,
             mounts = listOf(MiniAppDrive(ownDrive ?: TargetDrive(Uuid.random(), Uuid.random()), mounted, denied, onDevice, mount)),
             onNotInstalled = { notInstalled.incrementAndFetch() },
         )
@@ -385,7 +388,7 @@ class MiniAppGateTest {
 
         gate.resumed()
 
-        gate.reaches { it.step == MiniAppStep.Installed && it.checkFailed && !it.offline }
+        gate.reaches { it.step == MiniAppStep.Installed && it.checkFailure == FailureKind.Server }
         answer = Answer.Granted
         gate.retry()
         gate.reaches { it.granted && !it.checkFailed }
@@ -398,10 +401,10 @@ class MiniAppGateTest {
 
         gate.resumed()
 
-        gate.reaches { it.step == MiniAppStep.Installed && it.checkFailed && it.offline }
+        gate.reaches { it.step == MiniAppStep.Installed && it.checkFailure == FailureKind.Network }
         answer = Answer.Granted
-        eventBus.emit(BackendEvent.ConnectionOnline)
-        gate.reaches { it.granted && !it.checkFailed && !it.offline }
+        online.value = true
+        gate.reaches { it.granted && !it.checkFailed }
     }
 
     @Test
@@ -409,7 +412,7 @@ class MiniAppGateTest {
         val gate = saidNo()
         val before = checks
 
-        eventBus.emit(BackendEvent.ConnectionOnline)
+        online.value = true
         delay(300)
 
         assertEquals(before, checks, "a connection back checked again with nothing failed")

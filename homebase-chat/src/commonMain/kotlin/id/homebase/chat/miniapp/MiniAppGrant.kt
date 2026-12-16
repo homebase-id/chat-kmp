@@ -8,6 +8,9 @@ import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.readMissingPermissions
 import id.homebase.api.youauth.SecurityContextProvider
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
@@ -18,6 +21,8 @@ class MiniAppGrant(
     private val credentials: CredentialsManager,
     private val eventBus: EventBus,
     val config: PermissionExtensionConfig,
+    // The own server's connection only: a peer's coming back says nothing about the check's.
+    online: StateFlow<Boolean> = MutableStateFlow(false),
 ) {
     /** The verdict on the sign-in in use; null without one, or when it changed during the check. Throws when the server can't say. */
     suspend fun check(): PermissionCheckResult? {
@@ -38,6 +43,5 @@ class MiniAppGrant(
     /** A drive 403'd: the grant may have changed. */
     val authorizationFailures: Flow<Unit> = eventBus.events.filterIsInstance<BackendEvent.DriveAuthorizationFailed>().map { }
 
-    /** Connected to the server again. */
-    val reconnected: Flow<Unit> = eventBus.events.filterIsInstance<BackendEvent.ConnectionOnline>().map { }
+    val reconnected: Flow<Unit> = online.drop(1).filter { it }.map { }
 }
