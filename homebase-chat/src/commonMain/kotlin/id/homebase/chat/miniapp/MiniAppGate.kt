@@ -135,6 +135,7 @@ class MiniAppGate(
     private val installing = Mutex()
     private val hookFailed = MutableStateFlow(false)
     private var ready = false
+    private var opens = 0
 
     // The checks and hook, while a screen of the app is open: nothing of it runs with none.
     private var running: CoroutineScope? = null
@@ -144,6 +145,15 @@ class MiniAppGate(
 
     init {
         scope.coroutineContext.job.invokeOnCompletion { permissions.close() }
+        // With no screen open: a sign-in other than the one last checked, or none, leaves nothing of it for the next screen.
+        scope.launch {
+            signIn.token.collect { token ->
+                if (running == null && token != checkedOn) {
+                    away.value = false
+                    _state.value = MiniAppGateState()
+                }
+            }
+        }
     }
 
     /** A screen opened: the app's sign-in is checked while one is, never before and never after. */
@@ -152,6 +162,8 @@ class MiniAppGate(
         if (running != null) return
         val run = scope + SupervisorJob(scope.coroutineContext.job)
         running = run
+        // The hook ran on this sign-in already, or is still running from the last screen.
+        ready = _state.value.hookRun != null || installing.isLocked
         run.launch {
             try {
                 verdicts().collect()
@@ -250,14 +262,11 @@ class MiniAppGate(
         ready = verdict.ready
     }
 
-    // What a run found goes with it: the next screen may open on another sign-in, and a hook cut short runs again.
+    // What a run found stays for the next screen on the same sign-in; another sign-in starts over (see init).
     private fun stop() {
         running?.cancel()
         running = null
         if (!_state.value.granted) onLeftUngranted()
-        ready = false
-        away.value = false
-        _state.value = MiniAppGateState()
         signIn.closed()
     }
 
@@ -298,6 +307,7 @@ class MiniAppGate(
 
     /** The dialog opened the owner console: it doesn't ask while the user is there. */
     fun openedOwnerConsole() {
+        opens++
         away.value = true
         // At once, for a screen marking itself away on the same click.
         _state.update { it.copy(away = true) }
@@ -305,9 +315,11 @@ class MiniAppGate(
 
     // Back from the owner console: the dialog waits for a verdict fetched now, or a grant just given would ask.
     private fun back() {
+        val open = opens
         scope.launch {
             permissions.refreshNow()
-            away.value = false
+            // Gone to the console again meanwhile: still away.
+            if (opens == open) away.value = false
         }
     }
 

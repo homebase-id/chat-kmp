@@ -33,14 +33,14 @@ class PhotobaseSetupStepTest {
 
     @Test
     fun backFromTheOwnerConsoleShowsFinishingNotPhotos() {
-        assertEquals(PhotobaseSetupStep.Finishing, PhotobaseSetupUiState(missing, finishing = true).step)
+        assertEquals(PhotobaseSetupStep.Finishing, PhotobaseSetupUiState(missing.copy(away = true)).step)
     }
 
     @Test
     fun theRecheckFindingTheGrantLeavesFinishing() {
         assertEquals(
             PhotobaseSetupStep.ConfirmQuality,
-            PhotobaseSetupUiState(granted, finishing = true, qualityUnconfirmed = true).step,
+            PhotobaseSetupUiState(granted.copy(away = true), qualityUnconfirmed = true).step,
         )
     }
 

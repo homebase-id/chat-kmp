@@ -24,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -216,7 +215,6 @@ private fun QualityGroup(
 /** Lives on the gate, not a step's screen: switching steps must not count as leaving setup. */
 @Composable
 fun PhotobaseSetupLifecycle(viewModel: PhotobaseSetupViewModel) {
-    DisposableEffect(viewModel) { onDispose { viewModel.onAction(PhotobaseSetupUiAction.SetupLeft) } }
     // Not on the quality screen: it's gone before the system answers the library request.
     val requestLibraryAccess by rememberUpdatedState(
         rememberBackupLibraryAccess(canAsk = true) { viewModel.onAction(PhotobaseSetupUiAction.LibraryAccessChanged) },

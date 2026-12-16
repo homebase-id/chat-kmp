@@ -54,7 +54,6 @@ fun MiniAppGateHost(
     checkFailed: StringResource,
     browser: MiniAppBrowser,
     setUp: @Composable () -> Unit,
-    onOpenedOwnerConsole: (() -> Unit)? = null,
     content: @Composable (MiniAppGateState) -> Unit,
 ) {
     val state by gate.state.collectAsStateWithLifecycle()
@@ -79,7 +78,6 @@ fun MiniAppGateHost(
                         OpenUrlFailures.report()
                         gate.ownerConsoleDidNotOpen()
                     }
-                    onOpenedOwnerConsole?.invoke()
                 }
             },
             onCancel = gate::decline,

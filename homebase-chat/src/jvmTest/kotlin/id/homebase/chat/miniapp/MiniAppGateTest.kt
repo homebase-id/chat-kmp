@@ -777,7 +777,7 @@ class MiniAppGateTest {
     }
 
     @Test
-    fun aHookStartedBeforeTheLastScreenLeftFinishesAndRunsAgainOnTheNextOpen() = runBlocking<Unit> {
+    fun aHookStartedBeforeTheLastScreenLeftFinishesAndIsNotRunAgainOnTheNextOpen() = runBlocking<Unit> {
         signIn(true)
         val hooks = AtomicInt(0)
         val gate = gate(opened = false) {
@@ -793,10 +793,52 @@ class MiniAppGateTest {
         gate.left(screen)
         waitFor("the hook finished with no screen") { mounts.load() == 1 }
 
+        gate.reaches { it.hookRun != null }
         gate.hosted(Any())
         gate.start()
-        waitFor("the hook ran again") { mounts.load() == 2 }
-        gate.reaches { it.hookRun != null }
+        delay(500)
+        assertEquals(1, mounts.load(), "the hook ran again on the same sign-in")
+    }
+
+    @Test
+    fun aScreenOpeningAgainOnTheSameSignInShowsWhatTheLastOneHad() = runBlocking<Unit> {
+        signIn(true)
+        val gate = gate(opened = false)
+        val screen = Any()
+        gate.hosted(screen)
+        gate.start()
+        gate.reaches { it.granted && it.hookRun != null }
+        val checked = checks
+        gate.left(screen)
+
+        val steps = java.util.concurrent.CopyOnWriteArrayList<MiniAppStep>()
+        val watching = scope.launch { gate.state.collect { steps += it.step } }
+        gate.hosted(Any())
+        gate.start()
+        waitFor("checked again quietly") { checks > checked }
+        delay(300)
+        watching.cancel()
+
+        assertEquals(listOf(MiniAppStep.Installed), steps.distinct(), "the spinner showed on the same sign-in")
+        assertEquals(1, mounts.load(), "the hook ran again on the same sign-in")
+    }
+
+    @Test
+    fun aSlowReturnDoesNotEndANewerVisitToTheOwnerConsole() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val gate = gate()
+        gate.reaches { it.asking }
+        gate.openedOwnerConsole()
+        slow = 500
+        gate.resumed()
+        delay(100)
+
+        gate.openedOwnerConsole()
+        delay(800)
+
+        assertTrue(gate.state.value.away, "the earlier return ended the newer visit")
+        assertFalse(gate.state.value.asking)
     }
 
     @Test
@@ -840,7 +882,7 @@ class MiniAppGateTest {
         signIn(true, token = "b")
         gate.hosted(Any())
 
-        assertEquals(MiniAppStep.Checking, gate.state.value.step)
+        gate.reaches { it.step == MiniAppStep.Checking }
         assertFalse(gate.state.value.granted)
         assertEquals(null, gate.state.value.hookRun)
         gate.start()

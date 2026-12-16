@@ -100,7 +100,6 @@ internal fun PhotobaseSetupGate(onDismiss: () -> Unit, installed: @Composable ()
         gate = viewModel.gate,
         checkFailed = MR.string.photobase_check_failed,
         browser = signIn,
-        onOpenedOwnerConsole = { viewModel.onAction(PhotobaseSetupUiAction.OpenedOwnerConsole) },
         setUp = {
             PhotobaseOnboardingScreen(
                 onDismiss = {

@@ -272,7 +272,6 @@ class PhotobaseSetUpSignInTest {
         val viewModel = viewModel()
         viewModel.reaches(PhotobaseSetupStep.Installed)
         viewModel.gate.openedOwnerConsole()
-        viewModel.onAction(PhotobaseSetupUiAction.OpenedOwnerConsole)
         viewModel.reaches(PhotobaseSetupStep.Finishing)
 
         signIn(false)
@@ -309,7 +308,6 @@ class PhotobaseSetUpSignInTest {
         val viewModel = viewModel()
         viewModel.reaches(PhotobaseSetupStep.Installed)
         viewModel.gate.openedOwnerConsole()
-        viewModel.onAction(PhotobaseSetupUiAction.OpenedOwnerConsole)
         viewModel.gate.permissions.refresh()
 
         viewModel.onAction(PhotobaseSetupUiAction.FinishingCancelled)
@@ -320,13 +318,27 @@ class PhotobaseSetUpSignInTest {
     }
 
     @Test
+    fun anOwnerConsoleThatDidNotOpenEndsFinishingAndAsksAgain() = runBlocking<Unit> {
+        granted = false
+        signIn(true)
+        val viewModel = viewModel()
+        viewModel.reaches(PhotobaseSetupStep.Installed)
+        viewModel.gate.openedOwnerConsole()
+        viewModel.reaches(PhotobaseSetupStep.Finishing)
+
+        viewModel.gate.ownerConsoleDidNotOpen()
+
+        viewModel.reaches(PhotobaseSetupStep.Installed)
+        withTimeout(10.seconds) { viewModel.gate.state.first { it.asking } }
+    }
+
+    @Test
     fun backFromTheOwnerConsoleWithoutAnAnswerEndsFinishingAndAsksAgain() = runBlocking<Unit> {
         granted = false
         signIn(true)
         val viewModel = viewModel()
         viewModel.reaches(PhotobaseSetupStep.Installed)
         viewModel.gate.openedOwnerConsole()
-        viewModel.onAction(PhotobaseSetupUiAction.OpenedOwnerConsole)
         viewModel.reaches(PhotobaseSetupStep.Finishing)
 
         viewModel.gate.resumed()

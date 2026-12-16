@@ -24,8 +24,6 @@ enum class PhotobaseSetupStep { Checking, SetUp, Finishing, ConfirmQuality, Inst
 
 data class PhotobaseSetupUiState(
     val gate: MiniAppGateState = MiniAppGateState(),
-    /** Away in the owner console, or back and waiting on the recheck: the last verdict is stale. */
-    val finishing: Boolean = false,
     val qualityUnconfirmed: Boolean = false,
     val quality: SendQuality = BackupSettings().let { SendQuality(it.photoQuality, it.videoQuality) },
 ) {
@@ -34,7 +32,8 @@ data class PhotobaseSetupUiState(
             MiniAppStep.Checking -> PhotobaseSetupStep.Checking
             MiniAppStep.SetUp -> PhotobaseSetupStep.SetUp
             MiniAppStep.Installed -> when {
-                !gate.granted -> if (finishing) PhotobaseSetupStep.Finishing else PhotobaseSetupStep.Installed
+                // Away in the owner console, or back and waiting on the recheck: the last verdict is stale.
+                !gate.granted -> if (gate.away && !gate.checkFailed) PhotobaseSetupStep.Finishing else PhotobaseSetupStep.Installed
                 qualityUnconfirmed -> PhotobaseSetupStep.ConfirmQuality
                 else -> PhotobaseSetupStep.Installed
             }
@@ -42,9 +41,7 @@ data class PhotobaseSetupUiState(
 }
 
 sealed interface PhotobaseSetupUiAction {
-    data object OpenedOwnerConsole : PhotobaseSetupUiAction
     data object FinishingCancelled : PhotobaseSetupUiAction
-    data object SetupLeft : PhotobaseSetupUiAction
     data class SetPhotoQuality(val quality: MediaQuality) : PhotobaseSetupUiAction
     data class SetVideoQuality(val quality: MediaQuality) : PhotobaseSetupUiAction
     data object QualityConfirmed : PhotobaseSetupUiAction
@@ -72,10 +69,7 @@ class PhotobaseSetupViewModel(
 
     init {
         viewModelScope.launch {
-            gate.state.collect { gate ->
-                // Ends once back from the owner console with a verdict: still missing, the dialog asks again over the content.
-                _uiState.update { it.copy(gate = gate, finishing = it.finishing && gate.away && !gate.granted && !gate.checkFailed && gate.installed == true) }
-            }
+            gate.state.collect { gate -> _uiState.update { it.copy(gate = gate) } }
         }
         backup?.let { controller ->
             viewModelScope.launch {
@@ -93,14 +87,8 @@ class PhotobaseSetupViewModel(
 
     fun onAction(action: PhotobaseSetupUiAction) {
         when (action) {
-            // Marked at the click, not ON_PAUSE, after the gate marked the user away.
-            PhotobaseSetupUiAction.OpenedOwnerConsole -> _uiState.update { it.copy(finishing = true) }
             // A no, as the dialog's Cancel is.
-            PhotobaseSetupUiAction.FinishingCancelled -> {
-                gate.decline()
-                _uiState.update { it.copy(finishing = false) }
-            }
-            PhotobaseSetupUiAction.SetupLeft -> _uiState.update { it.copy(finishing = false) }
+            PhotobaseSetupUiAction.FinishingCancelled -> gate.decline()
             is PhotobaseSetupUiAction.SetPhotoQuality -> backup?.update { it.copy(photoQuality = action.quality) }
             is PhotobaseSetupUiAction.SetVideoQuality -> backup?.update { it.copy(videoQuality = action.quality) }
             // This screen only follows a fresh Photobase install, and installing it means wanting backup.
