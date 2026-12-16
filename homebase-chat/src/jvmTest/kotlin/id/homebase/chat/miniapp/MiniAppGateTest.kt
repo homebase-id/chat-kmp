@@ -14,6 +14,17 @@ import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.api.youauth.TargetDriveAccessRequest
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import id.homebase.resources.MR
+import id.homebase.resources.mini_app_try_again
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -151,7 +162,13 @@ class MiniAppGateTest {
     private suspend fun signInWith(token: String) =
         credentials.setActiveCredentials(ApiCredentials.create(OdinId("me.example.com"), token, SecureByteArray(ByteArray(16) { 1 })))
 
-    private suspend fun gate(ownDrive: TargetDrive? = null, opened: Boolean = true, onDevice: suspend () -> Boolean = { false }, onInstalled: suspend () -> Unit = { mounts.incrementAndFetch() }): MiniAppGate {
+    private suspend fun gate(
+        ownDrive: TargetDrive? = null,
+        opened: Boolean = true,
+        onDevice: suspend () -> Boolean = { false },
+        ownDriveMount: OwnDriveMount? = null,
+        onInstalled: suspend () -> Unit = { mounts.incrementAndFetch() },
+    ): MiniAppGate {
         signInWith("app-token")
         val permissions = ExtendPermissionViewModel(
             securityContextProvider = SecurityContextProvider(HttpClient(engine), credentials),
@@ -162,7 +179,10 @@ class MiniAppGateTest {
             recheckOnAuthorizationFailure = false,
             showsDialog = false,
         ).also { checkers += it }
-        return MiniAppGate(permissions, signIn, scope, ownDrive, onDevice, onNotInstalled = { notInstalled.incrementAndFetch() }, onLeftUngranted = { leftUngranted.incrementAndFetch() }, onInstalled = onInstalled)
+        return MiniAppGate(
+            permissions, signIn, scope, ownDrive, onDevice, ownDriveMount,
+            onNotInstalled = { notInstalled.incrementAndFetch() }, onLeftUngranted = { leftUngranted.incrementAndFetch() }, onInstalled = onInstalled,
+        )
             .also { if (opened) it.start() }
     }
 
@@ -998,6 +1018,84 @@ class MiniAppGateTest {
         gate.resumed()
         gate.reaches { it.granted }
         assertFalse(signIn.onPage.value)
+    }
+
+    @Test
+    fun aScreenLeftWhileASignInAgainIsStillCheckedKeepsWhatWaitsOnItsSetUp() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true, token = "a")
+        val gate = gate()
+        val screen = Any()
+        gate.hosted(screen)
+        gate.reaches { it.missing }
+        slow = 2_000
+
+        signIn(true, token = "b")
+        gate.reaches { it.installed == true && !it.missing }
+        gate.left(screen)
+
+        assertEquals(0, leftUngranted.load())
+    }
+
+    @Test
+    fun aDriveDeniedWhileTheGrantStillReadsItIsMountedAgain() = runBlocking<Unit> {
+        val denied = MutableStateFlow(false)
+        signIn(true)
+        gate(ownDrive = ownDrive, ownDriveMount = OwnDriveMount(mounted = { !denied.value }, denied = denied))
+        waitFor("installed") { mounts.load() == 1 }
+
+        denied.value = true
+
+        waitFor("mounted again") { mounts.load() == 2 }
+    }
+
+    @Test
+    fun aDriveLostWhileNoScreenWasOpenIsMountedAgainOnTheNextOne() = runBlocking<Unit> {
+        var mountedNow = true
+        signIn(true)
+        val gate = gate(ownDrive = ownDrive, ownDriveMount = OwnDriveMount(mounted = { mountedNow }, denied = MutableStateFlow(false)))
+        val screen = Any()
+        gate.hosted(screen)
+        waitFor("installed") { mounts.load() == 1 }
+        gate.left(screen)
+
+        mountedNow = false
+        gate.hosted(Any())
+        gate.start()
+
+        waitFor("mounted again") { mounts.load() == 2 }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun aScreenRedrawnOnTheSameEntryIsNotLeft() {
+        val gate = runBlocking { gate(opened = false) }
+        val entry = object : ViewModelStoreOwner {
+            override val viewModelStore = ViewModelStore()
+        }
+        val browser = object : MiniAppBrowser {
+            override val blockedUrl: String? = null
+            override fun open(url: String) = Unit
+        }
+        var shown by mutableStateOf(true)
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalViewModelStoreOwner provides entry) {
+                    if (shown) MiniAppGateHost(gate, MR.string.mini_app_try_again, browser, setUp = {}) {}
+                }
+            }
+            waitForIdle()
+            // A rotation: the activity's composition goes and comes back, its navigation entry stays.
+            shown = false
+            waitForIdle()
+            shown = true
+            waitForIdle()
+            assertEquals(0, signIn.closed.load())
+
+            entry.viewModelStore.clear()
+            waitForIdle()
+            assertEquals(1, signIn.closed.load())
+        }
     }
 
     @Test

@@ -10,6 +10,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -68,6 +69,9 @@ interface MiniAppSignIn {
 
 enum class MiniAppStep { Checking, SetUp, Installed }
 
+/** An app's own drive on this device: whether it's mounted now, and whether a 403 has taken it. */
+class OwnDriveMount(val mounted: () -> Boolean, val denied: Flow<Boolean>)
+
 data class MiniAppHookRun(val token: String, val count: Int)
 
 /**
@@ -117,6 +121,8 @@ class MiniAppGate(
     private val ownDrive: TargetDrive? = null,
     /** Whether the app's drive is on this device already: a check that can't reach the server opens on what it has. */
     private val onDevice: suspend () -> Boolean = { false },
+    /** [ownDrive] on this device: [onInstalled] runs again when a 403 takes it while the grant still reads it. */
+    private val ownDriveMount: OwnDriveMount? = null,
     private val onNotInstalled: () -> Unit = {},
     /** The app's last screen left while it wasn't granted: what was waiting on the set up is dropped. */
     private val onLeftUngranted: () -> Unit = {},
@@ -202,6 +208,7 @@ class MiniAppGate(
         run.launch { permissions.cancelled.collect { decline() } }
         run.launch { permissions.returned.collect { back() } }
         run.launch { permissions.recheckOnAuthorizationFailures() }
+        ownDriveMount?.let { drive -> run.launch { drive.denied.filter { it }.collect { reinstall() } } }
     }
 
     // The verdicts on the app's sign-in, applied as they come.
@@ -269,7 +276,8 @@ class MiniAppGate(
         }
         // A grant answers the no.
         if (verdict.granted) declinedOn.value = null
-        if (verdict.installed == true && verdict.ready && (!ready || verdict.granted && !was.granted)) {
+        val lost = ownDriveMount?.mounted?.invoke() == false && !installing.isLocked
+        if (verdict.installed == true && verdict.ready && (!ready || verdict.granted && !was.granted || lost)) {
             signIn.withdraw()
             install(verdict.token!!)
         }
@@ -282,8 +290,10 @@ class MiniAppGate(
     private fun stop() {
         running?.cancel()
         running = null
-        // A screen closed while the user is in the owner console or on a sign-in page (Android dropping the activity) isn't left.
-        if (!_state.value.away && !signIn.onPage.value && !_state.value.granted) onLeftUngranted()
+        // A screen closed while the user is in the owner console or on a sign-in page (Android dropping the activity) isn't left,
+        // nor one whose sign-in's check hasn't answered: only a verdict that the app isn't set up or lacks a permission drops.
+        val now = _state.value
+        if (!now.away && !signIn.onPage.value && (now.missing || now.installed == false)) onLeftUngranted()
         if (using) signIn.closed()
         using = false
     }

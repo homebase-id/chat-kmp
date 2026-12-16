@@ -2,6 +2,7 @@ package id.homebase.core.sync
 
 import id.homebase.core.auth.LoginMount
 import id.homebase.core.auth.awaitMounted
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -9,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class MountOnInstallTest {
     private var mounted = false
@@ -80,15 +82,15 @@ class MountOnInstallTest {
     }
 
     @Test
-    fun aDriveTakenOutOfTheRegistryWhileWaitingIsNotMounted() = runTest {
+    fun aDriveTakenOutOfTheRegistryWhileWaitingFailsTheHook() = runTest {
         registered = true
-        val run = launch { install() }
+        val run = async { runCatching { install() } }
         runCurrent()
 
         registered = false
         loginMount.value = LoginMount.Mounted
-        run.join()
 
+        assertTrue(run.await().exceptionOrNull() is IllegalStateException)
         assertEquals(emptyList(), calls)
     }
 

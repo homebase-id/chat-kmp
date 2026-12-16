@@ -55,6 +55,7 @@ class SignInAgainLauncher internal constructor(
     private val onCallback: (String) -> Unit,
     blocked: MutableState<String?> = mutableStateOf(null),
     private val onOpened: () -> Unit = {},
+    private val onClosed: () -> Unit = {},
 ) : MiniAppBrowser {
     override var blockedUrl by blocked
         private set
@@ -66,8 +67,9 @@ class SignInAgainLauncher internal constructor(
     /** Whether the window opened; a blocked one isn't kept for the banner's next press. */
     fun tryOpen(url: String): Boolean = launch(url).also { opened ->
         if (!opened) return@also
-        BrowserLauncher.onAuthBrowserOpened(url, onCallback)
+        // Before iOS's sheet starts: one that fails at once reports its close after this.
         onOpened()
+        BrowserLauncher.onAuthBrowserOpened(url, onCallback, onClosed)
     }
 }
 
@@ -185,7 +187,7 @@ fun AppKeyPrompt(apps: List<MiniApp>, failed: Boolean, signIn: SignInAgainLaunch
 fun rememberSignInAgainLauncher(setUp: AppSetUp, optIn: PrivateDriveOptIn = koinInject()): SignInAgainLauncher {
     val launch = rememberAuthBrowserLauncher()
     // One blocked window per app, whichever of its screens the sign-in reached.
-    val signIn = remember(launch, optIn, setUp) { SignInAgainLauncher(launch, optIn::completeSignIn, setUp.blockedUrl, setUp::pageOpened) }
+    val signIn = remember(launch, optIn, setUp) { SignInAgainLauncher(launch, optIn::completeSignIn, setUp.blockedUrl, setUp::pageOpened, setUp::returned) }
     LaunchedEffect(setUp, signIn) { setUp.openSignIn.collect(signIn::open) }
     return signIn
 }

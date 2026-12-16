@@ -7,7 +7,7 @@ package id.homebase.core.auth
  * Custom Tabs launching is handled by [id.homebase.core.ui.auth.rememberAuthBrowserLauncher].
  */
 actual object BrowserLauncher {
-    actual fun onAuthBrowserOpened(url: String, onCallbackUrl: (String) -> Unit) {
+    actual fun onAuthBrowserOpened(url: String, onCallbackUrl: (String) -> Unit, onClosed: () -> Unit) {
         // Android uses deep link callback - no server setup needed
         // Custom Tabs launching is handled by AuthBrowserLauncher composable
     }

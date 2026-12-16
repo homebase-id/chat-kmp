@@ -23,7 +23,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.mutableStateListOf
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.chat.widget.ExtendPermissionAlert
@@ -68,13 +71,14 @@ fun MiniAppGateHost(
     val state by gate.state.collectAsStateWithLifecycle()
     LaunchedEffect(gate) { gate.start() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { gate.resumed() }
+    val presence = viewModel(key = "MiniAppGatePresence:${gate.hashCode()}") { MiniAppGatePresence(gate) }
     // Two screens of the app on screen at once share one dialog: the one opened last shows it.
-    val host = remember { Any() }
-    DisposableEffect(gate) {
-        gate.hosted(host)
-        onDispose { gate.left(host) }
+    val shown = remember { Any() }
+    DisposableEffect(presence) {
+        presence.shown += shown
+        onDispose { presence.shown -= shown }
     }
-    val prompts = gate.dialogHost.collectAsStateWithLifecycle().value === host
+    val prompts = gate.dialogHost.collectAsStateWithLifecycle().value === presence && presence.shown.lastOrNull() === shown
     val missing by gate.permissions.missing.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
     missing?.takeIf { prompts && state.asking }?.let {
@@ -195,4 +199,17 @@ interface MiniAppBrowser {
     val blockedUrl: String?
 
     fun open(url: String)
+}
+
+// A screen of the app is open while its navigation entry is: rotating or recreating the activity redraws it, not leaves.
+internal class MiniAppGatePresence(private val gate: MiniAppGate) : ViewModel() {
+    val shown = mutableStateListOf<Any>()
+
+    init {
+        gate.hosted(this)
+    }
+
+    override fun onCleared() {
+        gate.left(this)
+    }
 }

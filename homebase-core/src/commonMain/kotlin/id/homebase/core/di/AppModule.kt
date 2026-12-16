@@ -331,6 +331,7 @@ import id.homebase.core.sync.RegistryDriveFileType
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.chat.miniapp.MiniAppGate
+import id.homebase.chat.miniapp.OwnDriveMount
 import id.homebase.core.config.PHOTOS_MINI_APP
 import id.homebase.core.config.FILESYNC_MINI_APP
 import id.homebase.core.connections.ConnectRequestViewModel
@@ -1668,6 +1669,7 @@ val appModule = module {
             get<kotlinx.coroutines.CoroutineScope>(),
             ownDrive = photosLabeledDrive.drive,
             onDevice = onDevice(photosLabeledDrive.drive),
+            ownDriveMount = ownDriveMount(photosLabeledDrive.drive),
             onNotInstalled = get<PhotobaseUninstallCleanup>()::onNotInstalled,
             onInstalled = { get<OptionalDriveActivation>().mountOnInstall(photosLabeledDrive) },
         )
@@ -1758,6 +1760,7 @@ val appModule = module {
             // Mounts nothing: Drive's own part waits on it until the grant reads Drive's drive.
             ownDrive = FilesyncProtocol.App.drives.single(),
             onDevice = onDevice(FilesyncProtocol.App.drives.single()),
+            ownDriveMount = ownDriveMount(FilesyncProtocol.App.drives.single()),
             // A share left at set up mustn't open the picker once it's done another day.
             onLeftUngranted = get<FilesyncShareFlowState>()::clear,
         )
@@ -2093,6 +2096,11 @@ private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensi
     get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck, recheckOnAuthorizationFailure) }
 
 // Synced here, or in this device's copy of the registry: what an app opens on offline.
+private fun Scope.ownDriveMount(drive: TargetDrive): OwnDriveMount {
+    val drives = get<DriveSyncManager>()
+    return OwnDriveMount(mounted = { drive.alias in drives.driveStatuses.value }, denied = drives.deniedDrives.map { drive.alias in it })
+}
+
 private fun Scope.onDevice(drive: TargetDrive): suspend () -> Boolean {
     val statuses = get<DriveSyncManager>().driveStatuses
     val registry = get<DriveRegistry>()
