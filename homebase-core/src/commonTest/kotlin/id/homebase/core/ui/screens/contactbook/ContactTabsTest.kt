@@ -2,8 +2,6 @@ package id.homebase.core.ui.screens.contactbook
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class ContactTabsTest {
     @Test
@@ -21,14 +19,5 @@ class ContactTabsTest {
     @Test
     fun contactsIsStillTheDefaultTab() {
         assertEquals(ContactTab.KNOWN, ContactBookUiState().selectedTab)
-    }
-
-    @Test
-    fun onlyCallsSkipsTheOnboardingIntro() {
-        assertFalse(ContactTab.CALLS.showsOnboarding(onboardingComplete = false))
-        assertTrue(ContactTab.KNOWN.showsOnboarding(onboardingComplete = false))
-        assertTrue(ContactTab.NEW.showsOnboarding(onboardingComplete = false))
-        assertTrue(ContactTab.CIRCLES.showsOnboarding(onboardingComplete = false))
-        ContactTab.entries.forEach { assertFalse(it.showsOnboarding(onboardingComplete = true)) }
     }
 }

@@ -32,7 +32,7 @@ private const val NOTIFIED_IDS_CAP = 500
  * notifications from FCM/APNs and go through [NotificationService.onFcmMessageReceived]
  * — desktop has no push channel, so this bridge fabricates the same payload shape
  * from live messages so the rest of the notification pipeline (foreground suppression,
- * in-app banner, per-conversation count summary, chime cooldown, click navigation)
+ * per-conversation count summary, chime cooldown, click navigation)
  * is shared across all platforms.
  */
 class DesktopChatNotificationBridge(
@@ -41,7 +41,7 @@ class DesktopChatNotificationBridge(
     private val credentialsManager: CredentialsManager,
     private val scope: CoroutineScope,
 ) {
-    private val chatAppIdDashed: String = Uuid.parse(AppConfig.APP_ID).toString()
+    private val chatAppIdDashed: String = AppConfig.APP.id.toString()
     private val chatDriveId: Uuid = chatTargetDrive.alias
 
     @Volatile

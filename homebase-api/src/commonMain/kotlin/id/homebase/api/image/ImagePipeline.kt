@@ -31,6 +31,8 @@ data class ImageOutput(
      * so it shows bright on an HDR screen and as itself elsewhere.
      */
     val keepsHdr: Boolean = false,
+    /** PNG instead of [format] when any pixel isn't opaque. */
+    val losslessIfTransparent: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_MIN_QUALITY = 40
@@ -204,10 +206,12 @@ internal suspend fun renderFrom(
                 val scaled = scaleDown(current, output.width, output.height)
                 if (scaled !== current) current.close()
                 current = scaled
-                rendered[index] = gainmap?.takeIf { output.keepsHdr }?.let { hdrWithinLimit(current, output, it, size) } ?: when {
-                    output.keepColorProfile -> encodeWithin(current, output)
-                    else -> encodeInSrgb(current, output)
-                }
+                rendered[index] = gainmap?.takeIf { output.keepsHdr }?.let { hdrWithinLimit(current, output, it, size) }
+                    ?: current.takeIf { output.losslessIfTransparent }?.let { pngIfTransparent(it) }
+                    ?: when {
+                        output.keepColorProfile -> encodeWithin(current, output)
+                        else -> encodeInSrgb(current, output)
+                    }
             }
         } finally {
             current.close()
@@ -254,6 +258,12 @@ private inline fun PipelineBitmap.replacedBy(
     next(this)
 } finally {
     if (this !== keepOpen) close()
+}
+
+private fun pngIfTransparent(bitmap: PipelineBitmap): RenderedImage? {
+    val png = bitmap.encode(ImageFormat.PNG, 100)
+    val pixels = ImageUtils.decodeToArgb(png)?.pixels ?: return null
+    return RenderedImage(png, bitmap.width, bitmap.height, 100, ImageFormat.PNG).takeIf { pixels.any { it ushr 24 != 0xFF } }
 }
 
 private suspend fun encodeInSrgb(bitmap: PipelineBitmap, output: ImageOutput): RenderedImage {

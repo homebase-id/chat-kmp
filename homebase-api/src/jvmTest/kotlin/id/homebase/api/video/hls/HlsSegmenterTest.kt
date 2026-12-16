@@ -107,7 +107,7 @@ class HlsSegmenterTest {
         val segmented = assertNotNull(HlsSegmenter.segmentAndEncrypt(fileOps, fixture("moov_first.mp4"), keyHeader))
         val reader = payloadReaderServing(File(segmented.segmentsPath).readBytes(), File(cache, "reader").absolutePath)
         val segments = HlsSegments(File(segmented.playlistPath).readText())
-        for (at in listOf(PayloadLocation.Own(Uuid.random(), Uuid.random()), PayloadLocation.Peer(PeerFileRef(OdinId("sam.dotyou.cloud"), Uuid.random()), Uuid.random()))) {
+        for (at in listOf(PayloadLocation.Own(Uuid.random(), Uuid.random()), PayloadLocation.Peer(PeerFileRef(OdinId("sam.dotyou.cloud"), Uuid.random(), app = null), Uuid.random()))) {
             // The IV comes from the playlist, as a player reads it; the key from the payload's key header.
             val video = reader.videoAccess(at)
             val ts = segments.all.map {

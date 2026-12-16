@@ -67,6 +67,7 @@ fun LocationTileHomeContent(
     onOpenHistory: () -> Unit,
     onOpenLiveSharing: () -> Unit,
     onOpenSettings: () -> Unit,
+    privateDriveBanners: @Composable () -> Unit = {},
 ) {
     val tiles = deriveLocationTiles(uiState, Clock.System.now().toEpochMilliseconds())
     val pressToSetUp = stringResource(MR.string.location_tile_press_to_set_up)
@@ -81,6 +82,7 @@ fun LocationTileHomeContent(
     ) {
         Spacer(modifier = Modifier.height(12.dp))
         Column(modifier = Modifier.widthIn(max = 560.dp)) {
+            privateDriveBanners()
             AnimatedVisibility(
                 visible = uiState.trackingAvailable && !(uiState.whileInUseGranted && uiState.alwaysGranted),
                 enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),

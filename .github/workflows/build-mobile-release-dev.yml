@@ -110,19 +110,9 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Make gradlew executable
-        run: chmod +x gradlew
-
       # setup-xcode needs sudo, which the Mac mini's runner account doesn't have without a password.
       - name: Pick Xcode 26.3
         run: echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV"
-
-      # DerivedData cache intentionally NOT used: restoring pre-signed
-      # `.framework` artifacts collides with
-      # the new run's signing identity and `codesign`'s
-      # validate-then-replace path on a previously-signed nested framework
-      # can hang for hours on Apple Silicon runners (Xcode 26.x). Saves a
-      # few minutes on a hit, costs 5h of CI minutes on a miss — not worth it.
 
       - name: Set iOS version
         run: |
@@ -161,7 +151,7 @@ jobs:
           COMPILER_INDEX_STORE_ENABLE = NO
           XCEOF
 
-      # CI-only memory tuning, set for GitHub's 7 GB macos-15 runner. Appended at build
+      # CI-only memory tuning, sized on GitHub's 7 GB runner, not re-measured on the Mac mini. Appended at build
       # time so the repo's gradle.properties stays untouched for local dev;
       # in a Java properties file the LAST occurrence of a key wins.
       # Rollback: delete this step and the "Upload JVM OOM diagnostics" step.
@@ -179,13 +169,13 @@ jobs:
 
           # --- CI-only overrides (appended by "Apply iOS CI memory overrides") ---
           # Gradle daemon only orchestrates this build; don't let it compete
-          # with the Kotlin/Native compiler for the runner's 7 GB of RAM.
+          # with the Kotlin/Native compiler for memory.
           org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/Users/runner/work/jvm-dumps -XX:ErrorFile=/Users/runner/work/jvm-dumps/hs_err_pid%p.log
           kotlin.daemon.jvmargs=-Xmx3g -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/Users/runner/work/jvm-dumps -XX:ErrorFile=/Users/runner/work/jvm-dumps/hs_err_pid%p.log
-          # One K/N task at a time; incremental-native caches are dead weight
-          # on a one-shot runner.
+          # One K/N task at a time.
           kotlin.native.gradle.workers.max=1
-          kotlin.incremental.native=false
+          # PR checks on this Mac build with another Xcode; their cached outputs mustn't reach a release.
+          org.gradle.caching=false
           # Run each K/N compilation in a fresh short-lived process so the
           # release link starts with a clean heap instead of inheriting
           # accumulated daemon heap (build-mobile-release-prod.yml build
@@ -194,8 +184,7 @@ jobs:
           # 12g: matches build-mobile-release-prod.yml's tuning (run
           # 28881233018's GC log proved the release link's peak working set
           # needs more headroom than 8g to avoid G1 "GC overhead limit
-          # exceeded" thrashing). 12g exceeds the runner's 7 GB RAM; macOS
-          # swap absorbs it.
+          # exceeded" thrashing).
           kotlin.native.jvmArgs=-Xmx12g -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/Users/runner/work/jvm-dumps -Xlog:gc*:file=/Users/runner/work/jvm-dumps/kn-gc-%p.log -XX:ErrorFile=/Users/runner/work/jvm-dumps/hs_err_pid%p.log
           # Skip the K/N LTO phase that owns the bulk of the release link's
           # peak heap (~2 GB of live set, and growing with the app). Matches
@@ -315,6 +304,6 @@ jobs:
           security delete-keychain ios-build.keychain || true
           # The build action made its keychain the default one.
           security default-keychain -d user -s login.keychain || true
-          rm -rf ios-build*.p12 ios-build*.cer ios-build-*.mobileprovision fastlane
+          rm -rf ios-build*.p12 ios-build*.cer ios-build-*.mobileprovision fastlane "$RUNNER_TEMP/private_keys"
           rm -rf /Users/runner/work/jvm-dumps ~/Library/Developer/Xcode/DerivedData/iosApp-*
           find ~/Library/Developer/Xcode/Archives -name '*.xcarchive' -newer "$RUNNER_TEMP/job-start" -prune -exec rm -rf {} + 2>/dev/null || true

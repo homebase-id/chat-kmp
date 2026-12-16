@@ -21,8 +21,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.auth.rememberBiometricUnlock
 import id.homebase.core.ui.screens.auth.rememberStopPrivacyOverlay
 import id.homebase.core.ui.screens.vault.components.VaultLockedContent
@@ -36,7 +34,6 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun VaultBiometricGate(
     vaultPreferences: VaultPreferences,
-    vaultExtendPermissionViewModel: ExtendPermissionViewModel,
     onExpired: () -> Unit,
     isPickerActive: Boolean,
     onPickerHandled: () -> Unit,
@@ -61,7 +58,7 @@ fun VaultBiometricGate(
 
     val isPrivacyOverlayVisible = rememberStopPrivacyOverlay(biometricsEnabled && needsComposePrivacyOverlay)
 
-    // Lifecycle observer: track backgrounding and recheck permissions on resume
+    // Lifecycle observer: track backgrounding, to ask again on resume
     val lifecycleOwner = LocalLifecycleOwner.current
     var hasBeenBackgrounded by remember { mutableStateOf(false) }
     DisposableEffect(lifecycleOwner) {
@@ -81,7 +78,6 @@ fun VaultBiometricGate(
                     if (isPickerActive) {
                         onPickerHandled()
                     } else {
-                        vaultExtendPermissionViewModel.recheckPermissions()
                         if (hasBeenBackgrounded &&
                             vaultPreferences.biometricsEnabled.value &&
                             !vaultPreferences.isAuthSessionValid()
@@ -96,8 +92,6 @@ fun VaultBiometricGate(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-
-    ExtendPermissionDialog(viewModel = vaultExtendPermissionViewModel)
 
     val unlockFade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val unlockScale = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()

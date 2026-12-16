@@ -105,7 +105,10 @@ class Base64BytesTest {
         val json = """{"base64SharedSecretCipher":"AAEC","base64SharedSecretIv":"$ivB64","base64ClientAuthTokenCipher":"/+4=","base64ClientAuthTokenIv":"$ivB64"}"""
         val parsed = OdinSystemSerializer.deserialize<YouAuthTokenResponse>(json)
         assertContentEquals(byteArrayOf(0, 1, 2), parsed.base64SharedSecretCipher.bytes)
-        assertEquals(Json.parseToJsonElement(json), Json.parseToJsonElement(OdinSystemSerializer.serialize(parsed)))
+        // A server that doesn't know also_apps sends no apps.
+        assertEquals(emptyList(), parsed.apps)
+        val written = json.dropLast(1) + ""","apps":[]}"""
+        assertEquals(Json.parseToJsonElement(written), Json.parseToJsonElement(OdinSystemSerializer.serialize(parsed)))
     }
 
     @Test

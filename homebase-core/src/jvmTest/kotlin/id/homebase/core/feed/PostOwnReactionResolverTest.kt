@@ -206,6 +206,19 @@ class PostOwnReactionResolverTest {
     }
 
     @Test
+    fun resolve_keepsAToggleMadeWhileItsReadWasUnderWay() = runResolverTest {
+        val post = post(preview = preview("😆" to 1))
+        roster.reactors(post.fileId, other to "😆")
+        val resolver = resolver()
+        roster.duringRead = { resolver.applyLocalToggle(post, "❤️") }
+
+        resolver.resolve(listOf(post), limit = 10)
+
+        assertEquals(1, roster.requests)
+        assertEquals(listOf("❤️"), resolver.ownReactions.value[post.fileId])
+    }
+
+    @Test
     fun overlay_leavesAnUnresolvedPostExactlyAsTheHeaderDescribesIt() = runResolverTest {
         val post = post(preview = preview("❤️" to 7))
         assertEquals(post, post.withOwnReactions(null))
@@ -256,6 +269,8 @@ class PostOwnReactionResolverTest {
 
         var failing = false
 
+        var duringRead: () -> Unit = {}
+
         fun reactors(fileId: Uuid, vararg reactions: Pair<OdinId, String>) {
             byFile[fileId] = reactions.map { (odinId, emoji) ->
                 GroupReactionItem(
@@ -269,6 +284,7 @@ class PostOwnReactionResolverTest {
 
         val engine = MockEngine { request ->
             requests++
+            duringRead()
             if (failing) {
                 respondError(HttpStatusCode.InternalServerError)
             } else {

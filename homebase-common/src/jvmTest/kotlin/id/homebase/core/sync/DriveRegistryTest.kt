@@ -35,6 +35,7 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -475,6 +476,16 @@ class DriveRegistryTest {
 
         assertEquals(listOf(feedLabeledDrive.drive.alias), drives.map { it.drive.alias })
         assertEquals(1, recorder.fetchCount)
+        db.close()
+    }
+
+    @Test
+    fun aCorruptServerRegistryCantSayWhetherADriveIsNew() = runTest {
+        val db = createTestDatabaseManager()
+        val recorder = WriteRecorder(existingServerFile = buildFile(RegistryDriveFileType, REGISTRY_UNIQUE_ID, content = "not json"))
+        val registry = buildRegistry(db, recorder = recorder)
+
+        assertFails { registry.serverHasDrive(feedLabeledDrive.drive.alias) }
         db.close()
     }
 

@@ -22,7 +22,11 @@ class ChannelPostQueryService(
     private val databaseManager: DatabaseManager,
     private val credentialsManager: CredentialsManager,
     private val driveQueryProvider: DriveQueryProvider,
+    // Feed's sign-in, read again when a start with a locked keychain couldn't.
+    private val loadFeedSignIn: suspend () -> Unit = {},
 ) {
+    private suspend fun query(): DriveQueryProvider = driveQueryProvider.also { loadFeedSignIn() }
+
 
     companion object {
         private const val TAG = "ChannelPostQueryService"
@@ -54,7 +58,7 @@ class ChannelPostQueryService(
             ),
             resultOptionsRequest = QueryBatchResultOptionsRequest(maxRecords = 1, includeMetadataHeader = true),
         )
-        val file = driveQueryProvider.queryBatch(driveId = channelId, request = request, ownerOdinId = author)
+        val file = query().queryBatch(driveId = channelId, request = request, ownerOdinId = author)
             .searchResults.firstOrNull { !it.isSoftDeleted() }
         Logger.d(tag = TAG) { "getPostFromAuthor: owner=$author channel=$channelId gtid=$globalTransitId found=${file != null}" }
         return file?.toFeedPostItem()?.copy(
@@ -117,7 +121,7 @@ class ChannelPostQueryService(
                 sorting = QueryBatchSortField.UserDate,
             ),
         )
-        val response = driveQueryProvider.queryBatch(
+        val response = query().queryBatch(
             driveId = channelId,
             request = request,
             ownerOdinId = ownerOdinId,

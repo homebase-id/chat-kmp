@@ -224,7 +224,8 @@ class DriveFileProviderCached(
         driveId: Uuid,
         fileId: Uuid,
         key: String,
-    ): ByteApiResponse = delegate.getPayloadBytesRawNetwork(driveId, fileId, key)
+        via: DriveFileHttpProvider = delegate,
+    ): ByteApiResponse = via.getPayloadBytesRawNetwork(driveId, fileId, key)
 
     // Holder counts per file; immutable map replaced under ephemeralMutex like notFoundCache.
     @Volatile private var ephemeralFiles: Map<Uuid, Int> = emptyMap()
@@ -261,9 +262,10 @@ class DriveFileProviderCached(
             key: String,
             options: PayloadOperationOptions = PayloadOperationOptions(),
             onDownloadProgress: ((Float) -> Unit)? = null,
+            via: DriveFileHttpProvider = delegate,
     ): ByteApiResponse {
         if (fileId in ephemeralFiles) {
-            return delegate.getPayloadBytesRawNetwork(driveId, fileId, key, options, onDownloadProgress)
+            return via.getPayloadBytesRawNetwork(driveId, fileId, key, options, onDownloadProgress)
         }
         val cacheKey = buildPayloadCacheKey(driveId, fileId, key, options.chunkStart, options.chunkLength)
         // The ONE routing decision (#845): range-shaped requests live in the
@@ -273,7 +275,7 @@ class DriveFileProviderCached(
         // playback miss AND pollute the payload LRU.
         val cache = if (options.chunkStart != null) hlsChunkDiskCache else payloadDiskCache
         return readThrough(cache, cacheKey, payloadSemaphore, "PayloadIO", version = options.lastModified) {
-            delegate.getPayloadBytesRawNetwork(driveId, fileId, key, options, onDownloadProgress)
+            via.getPayloadBytesRawNetwork(driveId, fileId, key, options, onDownloadProgress)
         }
     }
 
@@ -284,6 +286,7 @@ class DriveFileProviderCached(
             keyHeader: KeyHeader,
             onDownloadProgress: ((Float) -> Unit)? = null,
             lastModified: Long? = null,
+            via: DriveFileHttpProvider = delegate,
     ): BytesResponse? {
         val raw =
                 getPayloadBytesRaw(
@@ -292,6 +295,7 @@ class DriveFileProviderCached(
                         key = key,
                         options = PayloadOperationOptions(lastModified = lastModified),
                         onDownloadProgress = onDownloadProgress,
+                        via = via,
                 )
 
         if (raw.status == 404) throw NotFoundException()
@@ -309,7 +313,8 @@ class DriveFileProviderCached(
             onProgress: ((Float) -> Unit)? = null,
             cache: Boolean = false,
             lastModified: Long? = null,
-    ): Boolean = streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, cache, lastModified) { fileOps.writeDownload(outputPath, it) }
+            via: DriveFileHttpProvider = delegate,
+    ): Boolean = streamPayloadDecrypted(driveId, fileId, key, keyHeader, onProgress, cache, lastModified, via = via) { fileOps.writeDownload(outputPath, it) }
 
     /** Whether the payload cache holds an entry for the payload whose header reads; one that doesn't is left to readThrough, which refetches it. */
     fun hasCachedPayload(driveId: Uuid, fileId: Uuid, key: String): Boolean {
@@ -339,8 +344,9 @@ class DriveFileProviderCached(
             cache: Boolean = false,
             lastModified: Long? = null,
             segments: HlsSegments? = null,
+            via: DriveFileHttpProvider = delegate,
             consume: suspend (Flow<ByteArray>) -> Unit,
-    ): Boolean = streamPayloadStored(driveId, fileId, key, onProgress, cache, lastModified) { body ->
+    ): Boolean = streamPayloadStored(driveId, fileId, key, onProgress, cache, lastModified, via = via) { body ->
         consume(body.bytes.decryptedPayload(body.encrypted, keyHeader, segments))
     }
 
@@ -352,15 +358,16 @@ class DriveFileProviderCached(
             onProgress: ((Float) -> Unit)? = null,
             cache: Boolean = false,
             lastModified: Long? = null,
+            via: DriveFileHttpProvider = delegate,
             consume: suspend (StreamedBody) -> Unit,
     ): Boolean {
-        if (fileId in ephemeralFiles) return delegate.streamPayloadBody(driveId, fileId, key, onProgress, lastModified, consume)
+        if (fileId in ephemeralFiles) return via.streamPayloadBody(driveId, fileId, key, onProgress, lastModified, consume)
         val cacheKey = buildPayloadCacheKey(driveId, fileId, key, null, null)
         val snapshot = payloadDiskCache.openSnapshot(cacheKey.toDiskKey())?.takeIfHolds(lastModified)
                 ?: return if (cache) {
-                    streamIntoCache(driveId, fileId, key, cacheKey, onProgress, lastModified, consume)
+                    streamIntoCache(driveId, fileId, key, cacheKey, onProgress, lastModified, via, consume)
                 } else {
-                    delegate.streamPayloadBody(driveId, fileId, key, onProgress, lastModified, consume)
+                    via.streamPayloadBody(driveId, fileId, key, onProgress, lastModified, consume)
                 }
 
         return snapshot.use { snap ->
@@ -403,10 +410,11 @@ class DriveFileProviderCached(
             cacheKey: String,
             onProgress: ((Float) -> Unit)?,
             lastModified: Long?,
+            via: DriveFileHttpProvider = delegate,
             consume: suspend (StreamedBody) -> Unit,
     ): Boolean {
         val startedGeneration = generation
-        return delegate.streamPayloadBody(driveId, fileId, key, onProgress, lastModified) { body ->
+        return via.streamPayloadBody(driveId, fileId, key, onProgress, lastModified) { body ->
             val size = body.contentLength
             // Without a stated size a body cut short can't be told from a whole one.
             val editor = if (size != null && size in 1..PayloadSizePolicy.RENDER_LIMIT_BYTES) {
@@ -460,12 +468,13 @@ class DriveFileProviderCached(
             payloadKey: String,
             width: Int,
             height: Int,
-            lastModified: Long? = null
+            lastModified: Long? = null,
+            via: DriveFileHttpProvider = delegate,
     ): ByteApiResponse {
         val cacheKey = buildThumbCacheKey(driveId, fileId, payloadKey, width, height, lastModified)
         val cancelWhenUnwatched = dedicatedThumbFor(driveId)?.cancelWhenUnwatched == true
         return readThrough(thumbCacheFor(driveId), cacheKey, thumbnailSemaphore, "ThumbIO", cancelWhenUnwatched) {
-            delegate.getThumbBytesRawNetwork(driveId, fileId, payloadKey, width, height, lastModified)
+            via.getThumbBytesRawNetwork(driveId, fileId, payloadKey, width, height, lastModified)
         }
     }
 
@@ -635,7 +644,8 @@ class DriveFileProviderCached(
             keyHeader: KeyHeader,
             width: Int,
             height: Int,
-            lastModified: Long? = null
+            lastModified: Long? = null,
+            via: DriveFileHttpProvider = delegate,
     ): BytesResponse? {
         val raw =
                 getThumbBytesRaw(
@@ -644,7 +654,8 @@ class DriveFileProviderCached(
                         payloadKey = payloadKey,
                         width = width,
                         height = height,
-                        lastModified = lastModified
+                        lastModified = lastModified,
+                        via = via,
                 )
 
         if (raw.status == 404) throw NotFoundException()

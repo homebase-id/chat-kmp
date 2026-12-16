@@ -17,6 +17,7 @@ import id.homebase.api.client.profile.ProfileVisibility
 import id.homebase.api.client.websockets.PublicProfileArtifact
 import id.homebase.api.common.OdinId
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.file.fileSuffixFromBytes
 import id.homebase.api.image.ImageFormat
 import id.homebase.api.image.ImageUtils
 import id.homebase.api.image.ThumbnailInstruction
@@ -231,7 +232,7 @@ class ProfileAvatarEditViewModel(
         pendingCroppedBytes[slot] = bytes
         // Written only so the preview can render via the same PlatformFile/Coil path the rest of
         // the app uses — the upload itself reads pendingCroppedBytes directly.
-        val tempPath = fileOperationsProvider.writeBytesToTempFile(bytes, "profile_avatar_", ".jpg")
+        val tempPath = fileOperationsProvider.writeBytesToTempFile(bytes, "profile_avatar_", fileSuffixFromBytes(bytes))
         updateTier(slot) {
             it.copy(
                 // A freshly-picked photo supersedes any staged removal for this tier.

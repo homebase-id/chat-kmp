@@ -47,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -83,6 +84,7 @@ import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.event.EventDateChip
 import id.homebase.chat.event.rememberEventTimes
 import id.homebase.chat.event.rememberViewerLocalDate
+import id.homebase.chat.moments.asShownMessage
 import id.homebase.chat.services.ChatDeliveryStatus
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
@@ -217,15 +219,19 @@ fun SentMessageBubble(
     onCopyText: (String) -> Unit = {},
     onCopyImage: ((payloadKey: String) -> Unit)? = null,
     stickerActions: StickerMenuActions? = null,
+    momentActions: MomentMenuActions? = null,
 ) {
     var popupMode by remember { mutableStateOf(MessagePopupMode.None) }
     // The gallery image the menu was opened on, if any.
     var menuImageKey by remember { mutableStateOf<String?>(null) }
-    fun openPopup(mode: MessagePopupMode, imageKey: String? = null) {
+    var textMenu by remember { mutableStateOf<MessageTextMenu?>(null) }
+    fun openPopup(mode: MessagePopupMode, imageKey: String? = null, text: MessageTextMenu? = null) {
         menuImageKey = imageKey
+        textMenu = text
         popupMode = mode
     }
     val popupTransition = updateTransition(popupMode, label = "messagePopup")
+    val momentEntry = momentActions?.entryFor(menuImageKey)
     val handback = rememberBubbleHandback()
     SideEffect { handback.active = popupTransition.shownMode == MessagePopupMode.All }
     var showEmojiPicker by remember { mutableStateOf(false) }
@@ -248,6 +254,10 @@ fun SentMessageBubble(
     val openReactionBar: (() -> Unit)? =
         if (onAddReaction != null && policy.allowInlineReactions && !message.isDeleted) {
             { popupMode = MessagePopupMode.Reaction }
+        } else null
+    val openTextMenu: ((MessageTextMenu) -> Unit)? =
+        if (onMessageInfo != null && !message.isDeleted) {
+            { openPopup(MessagePopupMode.Menu, text = it) }
         } else null
 
     Row(
@@ -338,10 +348,20 @@ fun SentMessageBubble(
                             popupMode = MessagePopupMode.None
                             onCopyText(agentUiConversation.copyText(message) ?: message.content)
                         },
+                        onCopyLink = textMenu?.link?.let { link ->
+                            { popupMode = MessagePopupMode.None; onCopyText(link) }
+                        },
+                        onReact = openReactionBar?.takeIf { usesPointerUx() },
+                        at = textMenu?.positionInRoot,
                         onCopyImage = onCopyImage?.let { copy ->
                             message.copyImageTarget(menuImageKey)?.let { key ->
                                 { popupMode = MessagePopupMode.None; copy(key) }
                             }
+                        },
+                        momentEntry = momentEntry,
+                        onMoment = {
+                            popupMode = MessagePopupMode.None
+                            momentEntry?.let { momentActions?.onClick(it, menuImageKey) }
                         },
                         stickerActions = stickerActions?.let { a ->
                             StickerMenuActions(
@@ -402,42 +422,44 @@ fun SentMessageBubble(
                         Modifier.onSecondaryPress { openPopup(MessagePopupMode.Menu) }
                     },
                 ) {
-                    MessageBubbleRaw(
-                        modifier = Modifier
-                            .bottomInset(animateReactionPillInset(message.reactionPreview != null))
-                            .onSizeChanged { bubbleWidthPx = it.width },
-                        message = message,
-                        decryptedFiles = decryptedFiles,
-                        liveControls = liveControls,
-                        sentByYou = true,
-                        showVoiceNoteSender = true,
-                        currentOdinId = currentOdinId,
-                        clusterPosition = clusterPosition,
-                        isGroupConversation = isGroupConversation,
-                        onLongClick = { longPressPopup() },
-                        onMediaLongClick = { longPressPopup(it.key) },
-                        onMediaSecondaryPress = if (onMessageInfo != null && !message.isDeleted) { payload ->
-                            openPopup(MessagePopupMode.Menu, payload.key)
-                        } else null,
-                        onDoubleClick = openReactionBar,
-                        onMediaClick = onMediaClick,
-                        onClickMessageId = onClickMessageId,
-                        onClickReply = onClickReply,
-                        onRequestDecryptedFile = onRequestDecryptedFile,
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedVisibilityScope = animatedVisibilityScope,
-                        downloadingFiles = downloadingFiles,
-                        onShowMoreClick = onShowMore,
-                        isPendingSend = message.isPendingSend,
-                        uploadStatus = uploadStatus,
-                        replyMessages = replyMessages,
-                        searchQuery = searchQuery,
-                        isCurrentSearchResult = isCurrentSearchResult,
-                        chainCap = chainCap,
-                        onSaveContactCard = onSaveContactCard,
-                        onOpenFileShare = onOpenFileShare,
-                        onMessageIdentity = onMessageIdentity,
-                    )
+                    CompositionLocalProvider(LocalMessageTextMenu provides openTextMenu) {
+                        MessageBubbleRaw(
+                            modifier = Modifier
+                                .bottomInset(animateReactionPillInset(message.reactionPreview != null))
+                                .onSizeChanged { bubbleWidthPx = it.width },
+                            message = message.asShownMessage(),
+                            decryptedFiles = decryptedFiles,
+                            liveControls = liveControls,
+                            sentByYou = true,
+                            showVoiceNoteSender = true,
+                            currentOdinId = currentOdinId,
+                            clusterPosition = clusterPosition,
+                            isGroupConversation = isGroupConversation,
+                            onLongClick = { longPressPopup() },
+                            onMediaLongClick = { longPressPopup(it.key) },
+                            onMediaSecondaryPress = if (onMessageInfo != null && !message.isDeleted) { payload ->
+                                openPopup(MessagePopupMode.Menu, payload.key)
+                            } else null,
+                            onDoubleClick = openReactionBar,
+                            onMediaClick = onMediaClick,
+                            onClickMessageId = onClickMessageId,
+                            onClickReply = onClickReply,
+                            onRequestDecryptedFile = onRequestDecryptedFile,
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            downloadingFiles = downloadingFiles,
+                            onShowMoreClick = onShowMore,
+                            isPendingSend = message.isPendingSend,
+                            uploadStatus = uploadStatus,
+                            replyMessages = replyMessages,
+                            searchQuery = searchQuery,
+                            isCurrentSearchResult = isCurrentSearchResult,
+                            chainCap = chainCap,
+                            onSaveContactCard = onSaveContactCard,
+                            onOpenFileShare = onOpenFileShare,
+                            onMessageIdentity = onMessageIdentity,
+                        )
+                    }
                     AnimatedReactionPill(
                         message = message,
                         bubbleWidthPx = bubbleWidthPx,
@@ -485,7 +507,7 @@ fun SentMessageBubbleDisplayOnly(
                     else 26.dp
                 )
                 .onSizeChanged { bubbleWidthPx = it.width },
-            message = message,
+            message = message.asShownMessage(),
             decryptedFiles = persistentMapOf(),
             sentByYou = true,
             onMediaClick = {},
@@ -572,15 +594,19 @@ fun ReceivedMessageBubble(
     onCopyText: (String) -> Unit = {},
     onCopyImage: ((payloadKey: String) -> Unit)? = null,
     stickerActions: StickerMenuActions? = null,
+    momentActions: MomentMenuActions? = null,
 ) {
     var popupMode by remember { mutableStateOf(MessagePopupMode.None) }
     // The gallery image the menu was opened on, if any.
     var menuImageKey by remember { mutableStateOf<String?>(null) }
-    fun openPopup(mode: MessagePopupMode, imageKey: String? = null) {
+    var textMenu by remember { mutableStateOf<MessageTextMenu?>(null) }
+    fun openPopup(mode: MessagePopupMode, imageKey: String? = null, text: MessageTextMenu? = null) {
         menuImageKey = imageKey
+        textMenu = text
         popupMode = mode
     }
     val popupTransition = updateTransition(popupMode, label = "messagePopup")
+    val momentEntry = momentActions?.entryFor(menuImageKey)
     val handback = rememberBubbleHandback()
     SideEffect { handback.active = popupTransition.shownMode == MessagePopupMode.All }
     var showEmojiPicker by remember { mutableStateOf(false) }
@@ -611,6 +637,10 @@ fun ReceivedMessageBubble(
     val openReactionBar: (() -> Unit)? =
         if (onAddReaction != null && policy.allowInlineReactions && !message.isDeleted) {
             { popupMode = MessagePopupMode.Reaction }
+        } else null
+    val openTextMenu: ((MessageTextMenu) -> Unit)? =
+        if (onMessageInfo != null && !message.isDeleted) {
+            { openPopup(MessagePopupMode.Menu, text = it) }
         } else null
 
     val pillInset = animateReactionPillInset(message.reactionPreview != null)
@@ -683,43 +713,45 @@ fun ReceivedMessageBubble(
                             Modifier.onSecondaryPress { openPopup(MessagePopupMode.Menu) }
                         },
                     ) {
-                        MessageBubbleRaw(
-                            modifier = Modifier
-                                .bottomInset(pillInset)
-                                .onSizeChanged { bubbleWidthPx = it.width },
-                            message = message,
-                            decryptedFiles = decryptedFiles,
-                        liveControls = liveControls,
-                            sentByYou = false,
-                            showVoiceNoteSender = true,
-                            currentOdinId = currentOdinId,
-                            clusterPosition = clusterPosition,
-                            authorName = if (renderAuthorName && hasVisibleBackground) authorNameTxt
-                            else null,
-                            authorColor = if (renderAuthorName && hasVisibleBackground) finalAuthorColor
-                            else null,
-                            onLongClick = { longPressPopup() },
-                            onMediaLongClick = { longPressPopup(it.key) },
-                            onMediaSecondaryPress = if (onMessageInfo != null && !message.isDeleted) { payload ->
-                                openPopup(MessagePopupMode.Menu, payload.key)
-                            } else null,
-                            onDoubleClick = openReactionBar,
-                            onMediaClick = onMediaClick,
-                            onClickMessageId = onClickMessageId,
-                            onClickReply = onClickReply,
-                            onRequestDecryptedFile = onRequestDecryptedFile,
-                            sharedTransitionScope = sharedTransitionScope,
-                            animatedVisibilityScope = animatedVisibilityScope,
-                            downloadingFiles = downloadingFiles,
-                            onShowMoreClick = onShowMore,
-                            replyMessages = replyMessages,
-                            searchQuery = searchQuery,
-                            isCurrentSearchResult = isCurrentSearchResult,
-                            chainCap = chainCap,
-                            onSaveContactCard = onSaveContactCard,
-                            onOpenFileShare = onOpenFileShare,
-                            onMessageIdentity = onMessageIdentity,
-                        )
+                        CompositionLocalProvider(LocalMessageTextMenu provides openTextMenu) {
+                            MessageBubbleRaw(
+                                modifier = Modifier
+                                    .bottomInset(pillInset)
+                                    .onSizeChanged { bubbleWidthPx = it.width },
+                                message = message.asShownMessage(),
+                                decryptedFiles = decryptedFiles,
+                            liveControls = liveControls,
+                                sentByYou = false,
+                                showVoiceNoteSender = true,
+                                currentOdinId = currentOdinId,
+                                clusterPosition = clusterPosition,
+                                authorName = if (renderAuthorName && hasVisibleBackground) authorNameTxt
+                                else null,
+                                authorColor = if (renderAuthorName && hasVisibleBackground) finalAuthorColor
+                                else null,
+                                onLongClick = { longPressPopup() },
+                                onMediaLongClick = { longPressPopup(it.key) },
+                                onMediaSecondaryPress = if (onMessageInfo != null && !message.isDeleted) { payload ->
+                                    openPopup(MessagePopupMode.Menu, payload.key)
+                                } else null,
+                                onDoubleClick = openReactionBar,
+                                onMediaClick = onMediaClick,
+                                onClickMessageId = onClickMessageId,
+                                onClickReply = onClickReply,
+                                onRequestDecryptedFile = onRequestDecryptedFile,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                downloadingFiles = downloadingFiles,
+                                onShowMoreClick = onShowMore,
+                                replyMessages = replyMessages,
+                                searchQuery = searchQuery,
+                                isCurrentSearchResult = isCurrentSearchResult,
+                                chainCap = chainCap,
+                                onSaveContactCard = onSaveContactCard,
+                                onOpenFileShare = onOpenFileShare,
+                                onMessageIdentity = onMessageIdentity,
+                            )
+                        }
                         AnimatedReactionPill(
                             message = message,
                             bubbleWidthPx = bubbleWidthPx,
@@ -827,10 +859,20 @@ fun ReceivedMessageBubble(
                             popupMode = MessagePopupMode.None
                             onCopyText(agentUiConversation.copyText(message) ?: message.content)
                         },
+                        onCopyLink = textMenu?.link?.let { link ->
+                            { popupMode = MessagePopupMode.None; onCopyText(link) }
+                        },
+                        onReact = openReactionBar?.takeIf { usesPointerUx() },
+                        at = textMenu?.positionInRoot,
                         onCopyImage = onCopyImage?.let { copy ->
                             message.copyImageTarget(menuImageKey)?.let { key ->
                                 { popupMode = MessagePopupMode.None; copy(key) }
                             }
+                        },
+                        momentEntry = momentEntry,
+                        onMoment = {
+                            popupMode = MessagePopupMode.None
+                            momentEntry?.let { momentActions?.onClick(it, menuImageKey) }
                         },
                         stickerActions = stickerActions?.let { a ->
                             StickerMenuActions(
@@ -928,7 +970,7 @@ fun ReceivedMessageBubbleDisplayOnly(
                     else 26.dp
                 )
                 .onSizeChanged { bubbleWidthPx = it.width },
-            message = message,
+            message = message.asShownMessage(),
             decryptedFiles = persistentMapOf(),
             sentByYou = false,
             onMediaClick = {},

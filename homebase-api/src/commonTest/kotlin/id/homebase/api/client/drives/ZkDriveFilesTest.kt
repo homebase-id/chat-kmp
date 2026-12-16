@@ -1,5 +1,6 @@
 package id.homebase.api.client.drives
 
+import id.homebase.api.MemoryStore
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.ByteArrayUtil
@@ -52,7 +53,7 @@ class ZkDriveFilesTest {
 
     @BeforeTest
     fun inMemory() {
-        ZkKeyStore.storage = MemoryZkStorage()
+        ZkKeyStore.storage = MemoryStore()
     }
 
     @AfterTest

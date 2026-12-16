@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.location.history
 
+import id.homebase.api.sync.database.BufferedLocationPoint
+
 data class LocationHistoryUiState(
     /** Device-local midnight of the shown day, epoch ms. */
     val dayStartMs: Long = 0L,
@@ -8,6 +10,8 @@ data class LocationHistoryUiState(
     val showMapTiles: Boolean = false,
     /** Whether personal location history is on — drives the empty-state "turn on tracking" hint. */
     val allowLocationHistory: Boolean = false,
+    /** Peer mode: the contact's last known position, whichever day is shown. */
+    val peerLastFix: BufferedLocationPoint? = null,
 )
 
 sealed interface LocationHistoryUiAction {

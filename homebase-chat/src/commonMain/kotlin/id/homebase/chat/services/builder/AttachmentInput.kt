@@ -25,7 +25,7 @@ data class AttachmentInput(
      * auto-detection: a shared/normal image is never stickered without this opt-in (#854).
      */
     val forceSticker: Boolean = false,
-    /** The app's own id for the picture, used as its source hash instead of the file's (UPLOADS.md section 3.8). */
+    /** Its source hash when known up front: the app's own id for the picture (UPLOADS.md section 3.8), or the one [MessageAttachmentBuilder.sourceHashes] already read. */
     val sourceHash: Uuid? = null,
 )
 

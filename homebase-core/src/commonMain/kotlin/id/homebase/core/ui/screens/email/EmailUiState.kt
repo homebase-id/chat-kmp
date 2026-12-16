@@ -49,7 +49,7 @@ data class EmailUiState(
 }
 
 sealed interface EmailUiAction {
-    /** "Set it up" — opens the extend-permissions dialog. */
+    /** "Set it up": Email's own Set up first when it has no sign-in, then the extend-permissions dialog. */
     data object SetupClicked : EmailUiAction
 
     /** "Dismiss" on onboarding: hide the toolbar icon; Home keeps the entry. */
@@ -72,17 +72,12 @@ sealed interface EmailUiAction {
 }
 
 sealed interface EmailUiEvent {
-    /** The email drive is mounted — setup can proceed. */
-    data object Activated : EmailUiEvent
-
     data object CloseOnboarding : EmailUiEvent
 
     /** Thunderbird could not be launched — almost always because it is not installed. */
     data class MailClientUnavailable(val displayName: String) : EmailUiEvent
 
-    data class OpenSignIn(val url: String) : EmailUiEvent
     data class OpenOwnerConsole(val url: String) : EmailUiEvent
-    data object SignInAgainFailed : EmailUiEvent
 }
 
 sealed interface EmailError {

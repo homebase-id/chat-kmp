@@ -19,26 +19,17 @@ data class PermissionExtensionConfig(
      * dead port.
      */
     val returnUrl: () -> String,
-    val install: AppInstall? = null,
     /** Which mini-app asks: the owner console's return carries it, so only this config's checker answers to it. */
     val requester: String,
 ) {
     fun callbackUrl(): String = returnUrl().withQueryParam(PermissionCallback.REQUESTER_PARAM, requester)
 }
 
-/**
- * The app that owns the requested drives. Until it is installed, the owner is sent to install it
- * instead: the owner console would otherwise create its drives for this app, which can't be undone.
- */
-class AppInstall(
-    val registration: AppRegistrationParams,
-    /** Throws when it can't tell. A wrong "no" re-registers an installed app, replacing its keys. */
-    val isInstalled: suspend () -> Boolean,
-)
-
 /** Result of missing permission check. */
 data class MissingPermissionsResult(
     val missingDrives: List<TargetDriveAccessRequest>,
+    /** Of [missingDrives], those the grant can't even read: Read alone lets the app sync a drive. */
+    val unreadableDrives: List<TargetDriveAccessRequest>,
     val missingPermissions: List<AppPermissionType>,
     /**
      * Builds the extend-permission URL with a freshly-resolved `returnUrl` on
@@ -46,8 +37,6 @@ data class MissingPermissionsResult(
      * carries the live callback-server port.
      */
     val buildExtendPermissionUrl: () -> String,
-    /** The app the URL installs instead, when the owning app isn't installed yet. */
-    val installs: String? = null,
 )
 
 sealed interface PermissionCheckResult {
@@ -76,24 +65,7 @@ class PermissionExtensionManager(
             Logger.w(tag = TAG) { "Could not fetch security context" }
             return PermissionCheckResult.Unknown
         }
-        val result = getMissingPermissions(config, context)
-        val install = config.install
-        if (result !is PermissionCheckResult.Missing || install == null || install.isInstalled()) return result
-
-        Logger.i(tag = TAG) { "${install.registration.name} isn't installed; installing it first" }
-        return PermissionCheckResult.Missing(
-            result.details.copy(
-                // Installing returns straight into the grant, so the owner makes one trip to the console, not two.
-                buildExtendPermissionUrl = {
-                    install.registration.url(
-                        host = hostIdentity,
-                        returnUrl = result.details.buildExtendPermissionUrl(),
-                        cancelUrl = config.callbackUrl().withQueryParam("status", "canceled"),
-                    )
-                },
-                installs = install.registration.name,
-            )
-        )
+        return getMissingPermissions(config, context)
     }
 
     internal fun getMissingPermissions(
@@ -113,16 +85,17 @@ class PermissionExtensionManager(
                 group.permissionSet?.keys ?: emptyList()
             }
 
+        fun grantsOn(requestedDrive: TargetDriveAccessRequest) =
+            uniqueDriveGrants.filter { grant -> drivesEqual(grant.permissionedDrive.drive, requestedDrive) }
+
+        fun hasKey(requestedDrive: TargetDriveAccessRequest) = !requestedDrive.requireStorageKey ||
+                DrivePermission.Read !in requestedDrive.permissions ||
+                context.canDecrypt(requestedDrive.alias, requestedDrive.type)
+
         // Find missing drives
         val missingDrives =
             config.drives.filter { requestedDrive ->
-                val matchingGrants =
-                    uniqueDriveGrants.filter { grant ->
-                        drivesEqual(
-                            grant.permissionedDrive.drive,
-                            requestedDrive
-                        )
-                    }
+                val matchingGrants = grantsOn(requestedDrive)
 
                 val requestingPermission =
                     requestedDrive.permissions.sumOf { it.value }
@@ -134,12 +107,11 @@ class PermissionExtensionManager(
                             }
                         allPermissions >= requestingPermission
                     }
-                val hasKey = !requestedDrive.requireStorageKey ||
-                        DrivePermission.Read !in requestedDrive.permissions ||
-                        context.canDecrypt(requestedDrive.alias, requestedDrive.type)
-
-                !hasAccess || !hasKey
+                !hasAccess || !hasKey(requestedDrive)
             }
+        val unreadableDrives = missingDrives.filter { requestedDrive ->
+            grantsOn(requestedDrive).none { DrivePermission.Read in it.permissionedDrive.permission } || !hasKey(requestedDrive)
+        }
 
         // Find missing app permissions
         val missingPermissions =
@@ -156,6 +128,7 @@ class PermissionExtensionManager(
         return PermissionCheckResult.Missing(
             MissingPermissionsResult(
                 missingDrives = missingDrives,
+                unreadableDrives = unreadableDrives,
                 missingPermissions = missingPermissions,
                 buildExtendPermissionUrl = {
                     getExtendPermissionUrl(
@@ -202,19 +175,6 @@ class PermissionExtensionManager(
 
     companion object {
         private const val TAG = "PermissionExtensionManager"
-
-        /**
-         * Create a PermissionExtensionManager from an OdinClient.
-         */
-        fun create(
-            securityContextProvider: SecurityContextProvider,
-            hostIdentity: String
-        ): PermissionExtensionManager {
-            return PermissionExtensionManager(
-                securityContextProvider = securityContextProvider,
-                hostIdentity = hostIdentity
-            )
-        }
     }
 }
 

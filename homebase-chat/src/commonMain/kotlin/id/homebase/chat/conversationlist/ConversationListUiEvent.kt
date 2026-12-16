@@ -64,6 +64,9 @@ sealed interface ConversationListUiEvent {
 
     data class NavigateToFileShare(val sharer: OdinId?, val circleId: Uuid) : ConversationListUiEvent
 
+    /** The conversation's moments in the Moments viewer, at [momentId]. */
+    data class NavigateToMoments(val conversationId: Uuid, val momentIds: List<Uuid>) : ConversationListUiEvent
+
     /** Hand a received contact card to the contact editor in :homebase-core. */
     data class NavigateToSaveContactCard(
         val descriptor: ContactCardDescriptor,

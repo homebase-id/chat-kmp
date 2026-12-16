@@ -226,14 +226,14 @@ class ContactAppDataTest {
             """{"appData":{"$appIdHyphenated":"bulk"}}""".encodeToByteArray()
         }
         // appId given dashless; the lookup normalizes to the canonical hyphenated map key.
-        assertEquals("bulk", repo(okEngine, reader).loadAppExtData(bulkContact(true), appIdDashless))
+        assertEquals("bulk", repo(okEngine, reader).loadAppExtData(bulkContact(true), listOf(appIdDashless)).single())
     }
 
     @Test
     fun loadAppExtData_skipsFetch_whenPayloadAbsent() = runTest {
         var fetched = false
         val reader = ContactPayloadReader { _, _, _ -> fetched = true; null }
-        assertNull(repo(okEngine, reader).loadAppExtData(bulkContact(false), appIdHyphenated))
+        assertNull(repo(okEngine, reader).loadAppExtData(bulkContact(false), listOf(appIdHyphenated)).single())
         assertFalse(fetched, "no payload key → no fetch")
     }
 

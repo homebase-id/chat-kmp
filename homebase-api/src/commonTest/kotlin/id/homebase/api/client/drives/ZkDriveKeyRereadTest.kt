@@ -1,5 +1,6 @@
 package id.homebase.api.client.drives
 
+import id.homebase.api.MemoryStore
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.NetworkException
 import id.homebase.api.client.NotFoundException
@@ -59,7 +60,7 @@ class ZkDriveKeyRereadTest {
 
     @BeforeTest
     fun setUp() {
-        ZkKeyStore.storage = MemoryZkStorage()
+        ZkKeyStore.storage = MemoryStore()
         ZkKeyStore.timeSource = clock
         ZkKeyStore.useServer(fetchGrant = { reads++; server ?: throw unreachable() }, resync = { resynced += it })
     }
@@ -81,11 +82,11 @@ class ZkDriveKeyRereadTest {
     )
 
     private suspend fun savedFromAnEarlierRun(key: ByteArray) {
-        val saved = MemoryZkStorage()
+        val saved = MemoryStore()
         ZkKeyStore.storage = saved
         ZkKeyStore.saveAppKey(appKey)
         ZkKeyStore.openDriveKeys(grant(key))
-        ZkKeyStore.storage = MemoryZkStorage(saved.values.toMutableMap())
+        ZkKeyStore.storage = MemoryStore(saved.values.toMutableMap())
         resynced.clear()
     }
 

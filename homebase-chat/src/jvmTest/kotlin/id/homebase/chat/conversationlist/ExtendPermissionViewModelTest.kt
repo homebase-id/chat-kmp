@@ -84,7 +84,7 @@ class ExtendPermissionViewModelTest {
 
     private fun jsonEngine(body: String) = MockEngine { respondJson(body) }
 
-    private suspend fun viewModel(engine: MockEngine, eventBus: EventBus = EventBus()): ExtendPermissionViewModel {
+    private suspend fun viewModel(engine: MockEngine, eventBus: EventBus = EventBus(), autoCheck: Boolean = true): ExtendPermissionViewModel {
         val credentials = CredentialsManager()
         credentials.setActiveCredentials(
             ApiCredentials.create(
@@ -98,6 +98,7 @@ class ExtendPermissionViewModelTest {
             credentialsManager = credentials,
             eventBus = eventBus,
             config = config,
+            autoCheck = autoCheck,
         )
     }
 

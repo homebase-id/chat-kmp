@@ -127,7 +127,7 @@ the long-press menu shows. The dispatcher reads it once
 hard-coded `if (is X)` checks anywhere in the menu code, so this is the
 single point where you decide what users can do with your message.
 
-The seven flags:
+The eight flags:
 
 | Flag | Controls |
 |---|---|
@@ -137,13 +137,14 @@ The seven flags:
 | `allowShare` | "Share" / copy text |
 | `allowInlineReactions` | Emoji quick-strip on long-press + "Add reaction" hover icon |
 | `allowCopy` | "Copy" entry — copies the message text |
+| `allowPin` | "Pin" / "Unpin" entry — off for a kind whose sent form has no menu to unpin it (Moment) |
 | `allowReactionDetails` | "Show all reactions" — per-emoji reactor breakdown sheet |
 
 Two presets in the `MessageContent` companion:
 
-- **`Standard`** — all seven true. Used by plain text + media messages (the
+- **`Standard`** — all eight true. Used by plain text + media messages (the
   `messageContent == null` fall-through in `MessageItem.kt:49`).
-- **`StructuredOneShot`** — turns off six flags and leaves `allowCopy` at its default of true, so Copy still shows. The default for typed kinds.
+- **`StructuredOneShot`** — turns off six flags and leaves `allowCopy` and `allowPin` at their default of true, so Copy and Pin still show. The default for typed kinds.
 
 ### How to override
 
@@ -544,7 +545,7 @@ For a kind whose media must stay private, as ViewOnce's does:
 ## Moment (`dataType = 221`)
 
 A moment is a chat photo, video or set of them that someone marked as worth keeping. It is a
-typed kind with two shapes, told apart by `target`:
+typed kind with three shapes, told apart by `target` and `retracts`:
 
 - **Shared as a moment.** The message carries the photos and videos as `chat_web0..n` payloads,
   built exactly as a media message's (`sourceHashes = true`). The text written with them is the
@@ -564,11 +565,31 @@ typed kind with two shapes, told apart by `target`:
   {"schemaVersion":1,"target":"0d6f…","keys":["chat_web1"],"sh":{"chat_web1":"9c41…"}}
   ```
 
+- **A retraction.** No payloads, never a row. `retracts` is the `uniqueId` of a moment message in
+  the same conversation; `keys` names which of the photos it shows to take out (absent: all of
+  them). It is how the photo's owner removes a moment someone else made from their photo, since
+  they can't change or delete that member's message. It is quiet exactly as the other shapes are
+  (same `dataType`).
+
+  ```json
+  {"schemaVersion":1,"retracts":"7a21…","keys":["chat_web1"]}
+  ```
+
+A shared moment its sender removed carries `"retracted":true`: its message is edited in place
+through the ordinary message update, keeping its photos, description and `sh`. It is no longer a
+moment anywhere, and in the chat it is an ordinary photo or video bubble (its description as the
+text), with the flag on or off, with a plain message's actions except edit (`Moment.actions`).
+Forwarding a shared moment sends an ordinary media message (`dataType` 0, its description as the
+text, its `sh` kept), so a forward never makes a moment elsewhere and pushes and counts as unread
+like any message. An older app reading it ignores the field, which is the accepted
+cost of a dev-flag feature.
+
 No id, author or time: the envelope has them (the sharer is `originalAuthor`; the photo's owner is
 the target's author). `description` is capped at 280 code points and `keys`/`sh` at
 `MaxPayloadsPerFile` (25) entries, about 2.6 KB at most, far under `MaxHeaderContentBytes`.
 `sh` is read leniently, like `MessageAppData.sh`: an entry that isn't a UUID drops only itself.
-`isValid()` refuses a blank `keys` entry, `keys` without a `target`, and both over their caps.
+`isValid()` refuses a blank `keys` entry, `keys` without a `target` or `retracts`, both over their
+caps, `target` together with `retracts`, and `retracted` on anything but a shared moment.
 
 **Shown as a status line, never a bubble.** With the developer flag "Moments in chat" on, the
 conversation shows a moment as one line in the status-message style: "Anna shared a moment".
@@ -576,10 +597,13 @@ Moments in a row by the same sharer collapse into one line with a count ("Anna s
 until any other message or status line comes between; tapping it hands the newest moment's id to
 `ConversationListUiAction.OpenMoment`. A run also ends at a new day. A mark whose loaded target is deleted or has lost the chosen
 photos drops out of the line; one whose target isn't loaded still counts, so the line can count a
-moment the stream later drops (missing target, duplicate photo). With the flag off, or with a descriptor that doesn't parse,
+moment the stream later drops (missing target, duplicate photo). A retraction never shows. A mark I
+hid, or that a loaded retraction from its photo's owner takes all of, drops out of the line; a
+shared moment that is retracted, hidden by me or wholly retracted by its owner is a photo bubble
+instead. Only loaded retractions are seen by the line, like loaded targets. With the flag off, or with a descriptor that doesn't parse,
 the message is a bubble showing the Unknown chip, which is also what an older app shows. The flag
 is `DeveloperPreferences.momentsInChatEnabled`, off by default, in the developer menu; it hides
-every chat moment feature until the strip and the viewer are in.
+every chat moment feature until the Moments button and the viewer are in.
 
 **Quiet.** A moment never knocks on the conversation's door:
 
@@ -595,8 +619,24 @@ ones. A marked moment whose target isn't here (or is deleted, or has none of the
 is skipped. A source hash appears once in the stream: a photo already in an earlier moment is left
 out of a later one, and a later moment left with nothing is skipped. The check trusts the sender's
 hash; the earliest by the server's time wins, and a target's own hashes beat a mark's copies.
-Moments and targets past the conversation's exit cutoff are left out.
-A mark never beats the moment message it marks. Between two different moments of one photo the
+Moments and targets past the conversation's exit cutoff are left out. A retracted shared moment is
+left out, and so are the photos a retraction takes out of a moment, before duplicates are dropped,
+so a later moment of the same photo that isn't retracted can show it.
+A mark never beats the moment message it marks.
+
+**Whose retraction counts.** A retraction is honoured only when whoever posted it is the photo's
+owner: whoever posted the message here (its `sender`, null being me), so a forwarder owns their
+forward. For a mark, that is the marked message's poster; for a shared moment, its own (who would
+normally retract it with `retracted` instead). Anyone else's retraction, an unsent one, one of a retraction, and one of a
+moment that isn't here change nothing; an unsent retraction keeps its bubble with retry. Retractions of one moment add up; one naming no `keys` takes it all.
+
+**Hide for me.** Anyone can hide a moment for themselves. It is a local tag on the moment message
+(`ChatProtocol.MomentHiddenTag`, `MessageUiModel.isMomentHidden`), written the way a message pin
+is (`ChatMessageActionService.hideMoment`: the optimistic tag write, then an
+update-local-metadata-tags outbox row), so it syncs across my own devices and never reaches
+anyone else. My stream (`momentsIn`) leaves hidden moments out, before duplicates are dropped; the
+chat-wide facts the menu decides on (`ConversationMoments`) don't, so a hidden photo still counts
+against a duplicate mark. There is no unhide yet. Between two different moments of one photo the
 winner goes by each viewer's server time, so it can differ per viewer.
 
 **Sending.** `ChatMessageSenderService.shareMoment` and `.markMoment` (`moments/MomentSend.kt`)
@@ -604,3 +644,193 @@ send the two shapes. Photos' selection sends the shared shape ("Share as moment"
 picked from the recipient list, an optional description, the Moments send quality, and each item's Photos ID
 as its source hash. Its `ActionPolicy` is `StructuredOneShot`.
 
+**Marking afterwards.** With the flag on, the message long-press menu (own and received) starts
+with a moment entry, decided by `momentMenuEntry` (`moments/MomentMark.kt`) for the item
+long-pressed in a multi-item message, else for the whole set:
+
+- **"Mark as moment"** on a message with moment media (`momentMedia()`: the photos and videos of a
+  plain message or a moment; never stickers, a link preview, a location map or another typed
+  kind's art such as an event cover) that is on the server, not deleted, and not a moment message
+  itself.
+- **"Remove from moments"** instead, when my sent marks show that item in the stream (or, for the
+  whole set, any item); a mark of mine whose photo someone else's earlier moment shows doesn't
+  count. Every sent mark of mine of the message that names the item changes (`planMomentUnmark`),
+  whether or not it shows anything: for the whole set it is deleted; for one item it is edited in
+  place through the ordinary message update to name only its other items (its `sh` narrowed to
+  match), or deleted when it named no other. Marks are metadata only; the marked message stays.
+  Each change stands alone; unless every one went through (a delete counts only once queued), a
+  snackbar says the remove didn't finish, and with no mark to change, that there was nothing to
+  remove.
+- **"Remove from moments" by the photo's owner.** On a message I posted here (as for
+  retractions), when every item is shown by my marks or named by someone else's mark (`ConversationMoments.others`:
+  their sent marks of it, less what honoured retractions took), Remove also sends a retraction for
+  each of their marks naming the item (`planMomentRetractions`: for the whole set, the whole mark;
+  for one item, that item, or the whole mark when it named only that). My own marks change as
+  above. Each retraction is sent on its own and counts like a mark change. My retractions still
+  sending already take their marks out of `others`, so Remove isn't offered, or sent, twice.
+- **"Hide for me"** on someone else's message, when no item is shown by my marks, every item is
+  named by another member's mark, and one of theirs naming it isn't hidden yet. When only marks I hid cover
+  it, there is no entry: it is still a moment for the duplicate check, and there is no unhide. It hides each of their
+  marks naming the item, whole (a mark is hidden as one moment, not per photo). Each hide stands
+  alone; a snackbar says it's hidden, or that it didn't finish.
+- **A shared moment** offers nothing here, since a status line has no menu: its Remove and Hide
+  are in the viewer's detail menu (below).
+- **Never a Photos copy.** Removing or hiding a moment never touches a copy in the Photos library.
+- **Only sent marks are moments.** Sent means its create reached the server
+  (`MessageUiModel.isOnServer`): an edit re-adds the pending tag, but a mark whose edit is pending or
+  failed is still on the server and stays a moment and in the status line. A mark whose create is
+  still sending or failed shows as its own bubble with retry and delete, so it never turns the
+  entry into Remove. A mark of mine still sending does
+  count against a duplicate.
+- **Not before the first read.** Until the conversation's moments are read, the menu has no moment
+  entry and a mark is refused.
+- **No duplicates.** Items already in the chat's stream (same source hash, else same message and
+  payload key, `momentMediaKey`) are left out of the mark. With none left, nothing is sent and a
+  snackbar says it's already a moment. A mark just sent joins the held state's media keys at once,
+  so a quick second tap finds it.
+- **One at a time.** While a mark or remove of a message runs, its menu has no moment entry and a
+  second start is ignored. Success says so in a snackbar, since the status line can be far from
+  the message; a failure names the step and passes the server's reason on (UI_BEHAVIORS.md).
+
+**Sharing from the attachment editor.** With the flag on, the full-screen attachment editor of a
+conversation shows a "Share as moment" switch in its tool row, after the quality chip, off by default.
+While it's on, the destination label reads "Moment for <chat>" and the caption hint "Describe this
+moment". In a window under 600dp wide the quality chip drops its name, so the row fits on one line.
+
+- **Only photos and videos.** The switch is offered by `canShareAsMoment`, the rule `shareMoment`
+  enforces (`isPhotoOrVideo` on the content type the send gives each item, never a sticker), so it
+  never offers a set the send refuses. It is hidden while view-once is on; view-once is hidden
+  while the switch is on. Adding an item that doesn't qualify hides the switch and turns it off. The
+  chat-list camera, which picks its recipient later, has no switch.
+- **Send shares one moment.** With the switch on, Send shares the set as one moment (`shareMoment`)
+  instead of a message, and the caption is its description. A reply being written stays in the
+  composer.
+- **The Moments quality for this send.** Turning it on starts this send at the Moments app's send
+  quality (`SendQualityApp.Moments`, HD by default, which is how a Standard chat setting moves to
+  HD; assumed to be the intent). The quality chip then changes this send's quality, not a setting,
+  and turning the moment off restores the chat setting. The quality still goes through
+  `UserUploadBuilder` as for any send.
+- **Pointing instead of copying** (`shareOrMarkMoment`, planned by `planMomentShare`). Each item's
+  source hash is read off the main thread by the builder's own rule (UPLOADS.md section 3.8), once:
+  the shared items carry it into the build. An item someone else in this conversation already sent
+  (a loaded message, on the server, not deleted, not a moment message) is not uploaded again but
+  marked, one mark per message, credited to its sender, planned by the menu's `planMomentMark`. A
+  match must also agree with the payload: the same kind (photo or video), the same shape within 2%,
+  no larger than the pick (the same size when it was sent untouched), for a video the same length
+  within a second when both are known, and the pick rendered upright at the payload's inline
+  preview size within a mean difference of 24 per channel of that preview (`looksLike`; a video
+  compares its poster). These catch a mistaken match, not a deliberate one: **pointing trusts the
+  other member's message** (its hash, size and preview are theirs to write), so a member who has my
+  photo can make a pointed moment show their copy, credited to them. A pick that fails a check,
+  whose size is unknown, or that was trimmed or edited is shared. An unedited pick is left out when
+  my own moments already hold its hash (`ConversationMoments.myMediaKeys`), or when someone else's
+  moment holds it and the same checks pass against that moment's payload
+  (`ConversationMoments.othersMedia`); otherwise it is shared. An item whose hash can't be read is
+  shared, and before the moments are read everything is. Only the loaded messages and the held
+  `ConversationMoments` are looked at, so a match beyond the loaded window is sent as a copy.
+- **Order and outcome.** Video posters are made first, as for any send. The shared part is built
+  and sent first, then the marks, each on its own; `MomentMarkHandler.markForShare` plans each mark
+  against the moments held then (those the share read, if the chat has switched since) and says
+  whether it was sent, already a moment, busy (a mark
+  or remove of that message is running) or unchecked (the moments weren't read); busy and unchecked
+  count as failed. The caption
+  goes with the shared part, else with the first mark sent. The outcome is shared, already a
+  moment (nothing sent), partly shared (naming the part that failed and the reason) or failed, each
+  with its own snackbar.
+- **Work in progress.** While a share runs (`MessageListUiState.sharingMomentIn`, the conversation,
+  set before the work and cleared in a `finally`), that conversation's editor stays open: Send shows
+  a spinner described as "Sharing…" and is disabled for as long as the share runs, and the caption,
+  quality chip, moment switch, add-more, item removal, crop, draw, trim and the sticker toggle are
+  disabled, and anything that would change the set there (a drop, a paste, an edit) is ignored
+  (`changesEditorSetOf`). A second share in that conversation is ignored. My shared moment counts
+  as mine while it is still sending, and the moments held take its hashes as soon as it is queued
+  (`ConversationMoments.withShared`). The
+  message placeholder isn't used: it draws a message bubble, and a moment is a status line. A share
+  in another conversation runs on its own (`sharingMomentIn` is a set). When everything went, or
+  the new photos went and only some marks failed, the editor that shared closes and the caption
+  clears if it is still the one sent. When marks went but the new photos failed, that editor stays
+  open holding only the items that went nowhere, caption kept unless a mark carried it. Already a moment or failed leaves
+  both, to try again.
+
+`ConversationMoments` (my sent marks by the message they mark, and the stream's media keys) is
+read from the database when the conversation opens, whenever the chat database changes for it
+(`ChatMessageStream.databaseChanges`: a batch for it, a finished sync, an upload ending) and
+whenever a moment in its loaded window changes.
+
+
+**The viewer from a chat.** With the flag on, tapping a moment status line (`OpenMoment`) opens the
+Moments app's viewer (Timeline, Album and Reels, the detail pager, reactions and comments) filtered
+to that chat, at the first moment of the tapped line's run still in the stream (none: the viewer
+opens at the top and says the moment is no longer available): `Route.ChatMoments`, whose detail is `Route.ChatMomentDetail`,
+both fed by one `ChatMomentsSource` (homebase-core, `moments/services/ChatMomentsSource.kt`) held
+by the feed's back-stack entry. Its header is a back arrow and the chat's name (as the chat's own
+header names it), with no app bottom bar; `offers.create` is false, so there is no create button.
+
+- **What it shows.** `MomentStream.momentsFlow` (my stream as `momentsIn` reads it: sent moments
+  only, with my retractions still sending already counted, resolved, deduplicated, retractions honoured, what I hid left out), re-read on the same
+  signals as `ConversationMoments`, my own optimistic writes (a reaction, a hide) included. The
+  source gives the viewer one `MomentsLoad` (the moments and Loading, Loaded or Failed) so the list
+  and the spinner can't disagree; a first read that fails ends the spinner and the next change reads
+  again. Each moment's media are the payloads it resolved to: its own for a shared
+  moment, the marked message's chosen ones for a mark. Timeline sorts by when it became a moment,
+  Album by when its photos were sent.
+- **Who and when.** The detail's audience line is "Shared by <who made it a moment>" (as in R1 of
+  #2833: Anna's photo marked by Ben reads "Shared by Ben"), with "Sent by <the photo's poster>"
+  under it for a mark, and when it was shared. "Show in chat" returns to the conversation and jumps
+  to the status line of a shared moment, or to the marked message (`selectConversationOnChatList`
+  with the message id, as the conversation media screen does).
+- **One set of reactions and comments**, the message's own: the shared moment's, or for a mark,
+  the marked message's. Reactions are chat reactions on that message (`toggleReaction`,
+  `getReactions`), which post nothing in the chat. Comments are that message's replies in the chat
+  (`MomentStream.repliesTo`: one read of the conversation, newest first, back to the oldest
+  moment's message, grouped by the message each reply quotes, not deleted; re-read only on a change
+  in this conversation; see OPTIMIZE.md), read-only: posting one from the viewer would send a chat reply, a
+  bubble in the chat, so the viewer has no composer (`MomentsSource.offers.newComments` is false)
+  and no "be the first" line. A reply can be reacted to; editing and deleting replies stays in the
+  chat. Counts show as in the Moments app; nothing prompts.
+- **Remove and Hide** in the detail menu, decided by `ChatMoment.viewerRemoval` and described to
+  the viewer by `MomentsSource.removal` (its label, no dialog, its failure text): on my shared
+  moment, Remove edits it to `retracted`; on my mark, Remove deletes the mark; either one, on photos
+  I posted, then retracts everyone else's marks of them, as Remove in the chat does; on someone
+  else's mark of my photo, Remove sends a retraction of the whole mark; otherwise Hide for me (the
+  local tag). No dialog: the moment leaves the stream and the detail closes; a failure keeps it and
+  says why. Once my own moment is gone the removal counts as done: a retraction of others' marks
+  that fails says so on its own (`MomentsSource.notices`), not as "couldn't remove".
+- **Editing the description** is the sharer's, as in the Moments app: it edits the moment message's
+  descriptor in place through the ordinary message update.
+- **What it doesn't offer.** Adding people and the delivery list (`offers.audienceTools` false),
+  posting comments and upload progress (`offers.uploads` false: a moment's
+  sending shows in the chat). Saving and sharing a photo or video work as in the Moments app, from the chat
+  drive. Videos play inline with the Moments viewer's own player.
+
+**The Moments button and the other ways in.** With the flag on, a chat with moments in my stream
+(`momentsIn`) shows a Moments icon button in its top bar, beside ⋮, while any of them is unseen;
+otherwise ⋮ → Moments is the way in.
+
+- **What it shows** (`unseenMoments`, `moments/UnseenMoments.kt`). A moment is unseen when someone
+  else posted it and the server stamped it (`created`, which the sender can't set) after the chat's
+  seen-up-to. The icon is tinted primary with a badge and reads as a plural count ("3 new moments")
+  to a screen reader.
+- **Tap** opens the viewer (`OpenMoment`) at the oldest unseen moment, or the newest with none
+  unseen. **⋮ → Moments**, next to Search, opens the whole stream at the top.
+- **One read.** `MomentStream.conversationMomentsFlow` gives the chat's `ConversationMoments` and
+  its unseen moments (`MomentsInChat`) from one read per change; the count follows the seen-up-to
+  (`ConversationParticipantLookup.momentsSeenUpToFlow`) without a reread.
+- **Seen state** is a watermark per chat: `momentsSeenUpTo` in the conversation file's
+  `localAppData.content` (`ConversationLocalAppDataJson`), the owner-private content that already
+  carries `lastReadTime` and the draft. It syncs across my own devices that way and never reaches
+  anyone else. A moment is seen once its detail page is shown (the settled pager page, the wide
+  pane, Reels): `MomentDetailViewModel.markShown` calls `MomentsSource.markShown`, which only
+  `ChatMomentsSource` keeps (the Moments tab's badge is unchanged); for a moment someone else posted
+  it hands its `created` to `ConversationService.markMomentsSeen`, which does nothing unless that is
+  past the stored value (the conversation file's, not the merged model's, so a value another
+  device's write dropped is written again, as the later of it and the merged value) or its last push
+  failed to queue, then writes optimistically and queues the push. Every
+  write of that content (draft, read marker, seen-up-to) stamps and queues under one lock per
+  conversation, shared app-wide (`LocalAppDataLocks`), so no write drops another's field and the
+  pushes queue in stamp order. It only
+  moves forward, and the conversation merges keep the later of the two values. Being a watermark, opening a moment marks the older ones seen too, and
+  the wide pane and Reels, which start on the newest, mark everything. Like every field of that
+  content, two devices writing it at once can lose one write: the last push wins the whole content.
+  An older app on another of my devices doesn't know the field, so its next write of that content
+  (a read, a draft) drops it, and moments read as unseen again until that device updates.

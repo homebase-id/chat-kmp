@@ -1,6 +1,8 @@
 package id.homebase.chat.moments
 
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.common.OdinId
+import id.homebase.api.client.drives.files.LocalAppMetadata
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.services.ChatMessageStreamTestFixture
@@ -12,11 +14,15 @@ import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.content.MessageContentParser
 import id.homebase.chat.services.mapToMessageData
 import id.homebase.chat.services.uniqueId
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -193,5 +199,69 @@ class MomentStreamTest {
         moment(4_000, anna, marking(before, keys = null, hashes = mapOf("chat_web0" to hashC)))
 
         assertEquals(listOf(kept), stream.momentsIn(conversationId).map { it.momentMessageId })
+    }
+
+    @Test
+    fun momentsFlow_rereadsOnMyOptimisticHide() = runTest {
+        val f = ChatMessageStreamTestFixture.build(this)
+        try {
+            val photos = f.mediaMessage(1_000, anna, mapOf("chat_web0" to hashA))
+            val marked = f.moment(2_000, ben, marking(photos, null))
+            val reads = Channel<List<Uuid>>(Channel.UNLIMITED)
+            val collecting = backgroundScope.launch {
+                MomentStream(f.stream, conversations).momentsFlow(ChatMessageStreamTestFixture.conversationId, null)
+                    .collect { moments -> reads.send(moments.orEmpty().map { it.momentMessageId }) }
+            }
+            assertEquals(listOf(marked), reads.receive())
+
+            f.optimisticWriter.updateLocalTags(ChatMessageStreamTestFixture.chatDriveId, marked, listOf(ChatProtocol.MomentHiddenTag))
+
+            // The empty window's first value may read again first; no change at all would hang here.
+            while (reads.receive().isNotEmpty()) Unit
+            collecting.cancel()
+        } finally {
+            f.close()
+        }
+    }
+
+    @Test
+    fun momentsFlow_aFailedFirstReadGivesNull() = runTest {
+        val f = ChatMessageStreamTestFixture.build(this)
+        f.close()
+        val first = MomentStream(f.stream, conversations).momentsFlow(ChatMessageStreamTestFixture.conversationId, null).first()
+        assertNull(first)
+    }
+
+    private suspend fun ChatMessageStreamTestFixture.sending(at: Long, author: String, descriptor: MomentDescriptor, payloads: List<PayloadDescriptor> = emptyList()) {
+        val content = MessageContentParser.serialize(MessageContent.Moment(descriptor))
+        val file = buildMessageFile(at, author = author).with(ChatProtocol.ChatMomentMessageDataType, content, payloads)
+        commit(
+            file.copy(
+                fileMetadata = file.fileMetadata.copy(
+                    versionTag = null,
+                    localAppData = LocalAppMetadata(tags = listOf(ChatProtocol.isPendingSendTag)),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun momentsIn_leavesOutAMomentStillSending() = withStream { stream ->
+        val sent = moment(1_000, anna, MomentDescriptor.shared("Sent", mapOf("chat_web0" to hashA)), media("chat_web0"))
+        sending(2_000, anna, MomentDescriptor.shared("Sending", mapOf("chat_web0" to hashB)), media("chat_web0"))
+
+        assertEquals(listOf(sent), stream.momentsIn(ChatMessageStreamTestFixture.conversationId).map { it.momentMessageId })
+    }
+
+    @Test
+    fun momentsIn_myRetractionStillSendingAlreadyTakesTheMark() = withStream { stream ->
+        val photos = mediaMessage(1_000, anna, mapOf("chat_web0" to hashA))
+        val marked = moment(2_000, ben, marking(photos, null))
+        val conversationId = ChatMessageStreamTestFixture.conversationId
+        assertEquals(listOf(marked), stream.momentsIn(conversationId, OdinId(anna)).map { it.momentMessageId })
+
+        sending(3_000, anna, MomentDescriptor.retracting(marked, null))
+
+        assertEquals(emptyList(), stream.momentsIn(conversationId, OdinId(anna)))
     }
 }

@@ -9,6 +9,7 @@ import id.homebase.upload.PayloadBundle
 import id.homebase.upload.UploadOptions
 import id.homebase.upload.UploadSource
 import id.homebase.upload.UserUploadBuilder
+import kotlin.uuid.Uuid
 
 object MessageAttachmentBuilder {
 
@@ -43,6 +44,14 @@ object MessageAttachmentBuilder {
             fileOps = fileOperationsProvider,
             pdfPageRenderer = { path, width -> generatePdfThumbnailFromFile(path, width)?.thumbnailBytes },
         ) { index -> payloadKeyFactory(index, attachments[index]) }
+
+    /** Each attachment's source hash as [build] would give it, or null; nothing is built. */
+    suspend fun sourceHashes(attachments: List<AttachmentInput>, fileOperationsProvider: FileOperationsProvider): List<Uuid?> =
+        UserUploadBuilder.sourceHashes(
+            sources = attachments.map { it.toUploadSource() },
+            options = SendQuality.Standard.uploadOptions(),
+            fileOps = fileOperationsProvider,
+        )
 }
 
 private fun AttachmentInput.toUploadSource() = UploadSource(
