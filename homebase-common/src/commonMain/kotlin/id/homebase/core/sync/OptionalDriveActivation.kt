@@ -63,7 +63,7 @@ class OptionalDriveActivation(
     }
 
     /** A gated app's install hook; [first] runs just before it registers the drive. */
-    suspend fun mountOnInstall(drive: LabeledDrive, first: () -> Unit = {}) = mountOnInstall(
+    suspend fun mountOnInstall(drive: LabeledDrive, first: suspend () -> Unit = {}) = mountOnInstall(
         mounted = { isActivated(drive) },
         registered = { driveRegistry.hasDrive(drive.drive.alias) },
         loginMounted = { authConnectionCoordinator.loginMount.awaitMounted() },

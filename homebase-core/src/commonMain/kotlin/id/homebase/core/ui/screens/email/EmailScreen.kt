@@ -77,7 +77,7 @@ fun EmailScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val setupStep by viewModel.setupStep.collectAsStateWithLifecycle()
     val setupState by setupViewModel.uiState.collectAsStateWithLifecycle()
-    val hookRan = viewModel.gate.state.collectAsStateWithLifecycle().value.hookRun != null
+    val missing = viewModel.gate.state.collectAsStateWithLifecycle().value.missing
     val snackbarHostState = remember { SnackbarHostState() }
     val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
     val uriHandler = getUriHandler()
@@ -122,7 +122,7 @@ fun EmailScreen(
                     noServer = uiState.serverHasNoEmail,
                     installed = installed,
                     step = setupStep,
-                    hookRan = hookRan,
+                    missing = missing,
                 )
                 Crossfade(body, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) { shown ->
                     when (shown) {
@@ -176,7 +176,7 @@ fun EmailScreen(
                             onAction = setupViewModel::onAction,
                             onRun = { mode ->
                                 // Only the dialog gives the permissions; the drive comes with them.
-                                if (setupStep == EmailSetupStep.NeedsPermissions) {
+                                if (setupStep == EmailSetupStep.NeedsPermissions || setupStep == EmailSetupStep.NeedsDrive) {
                                     viewModel.gate.askAgain()
                                 } else {
                                     setupViewModel.runSetup(
@@ -196,23 +196,24 @@ fun EmailScreen(
 
 internal enum class EmailBody { Busy, StatusUnavailable, NoServer, Onboarding, Home, Setup }
 
-// Until the hook has run on this sign-in the drive may be mounting, and a drive it left is the login pre-mount's.
+// Without the permissions or the drive, Run has nothing of its own to do: it asks again when the check found one
+// missing; otherwise the check, the hook or the drive's mount is still coming.
 internal fun emailBody(
     resolving: Boolean,
     statusUnavailable: Boolean,
     noServer: Boolean,
     installed: Boolean,
     step: EmailSetupStep,
-    hookRan: Boolean,
+    missing: Boolean,
 ): EmailBody = when {
     resolving -> EmailBody.Busy
     statusUnavailable -> EmailBody.StatusUnavailable
     noServer -> EmailBody.NoServer
     !installed -> EmailBody.Onboarding
     step == EmailSetupStep.Complete -> EmailBody.Home
-    step == EmailSetupStep.NeedsDrive -> EmailBody.Busy
-    step == EmailSetupStep.NeedsPermissions && !hookRan -> EmailBody.Busy
-    else -> EmailBody.Setup
+    step != EmailSetupStep.NeedsPermissions && step != EmailSetupStep.NeedsDrive -> EmailBody.Setup
+    missing -> EmailBody.Setup
+    else -> EmailBody.Busy
 }
 
 @Composable

@@ -127,6 +127,8 @@ class MiniAppGate(
     private val onNotInstalled: () -> Unit = {},
     /** The app's last screen left while it wasn't granted: what was waiting on the set up is dropped. */
     private val onLeftUngranted: () -> Unit = {},
+    /** The app's last screen left from its set-up screen. */
+    private val onLeftNotSetUp: () -> Unit = {},
     private val onInstalled: suspend () -> Unit = {},
 ) {
     private data class Verdict(
@@ -300,6 +302,7 @@ class MiniAppGate(
         // nor one whose sign-in's check hasn't answered: only a verdict that the app isn't set up or lacks a permission drops.
         val now = _state.value
         if (!now.away && !signIn.onPage.value && (now.missing || now.installed == false)) onLeftUngranted()
+        if (now.installed == false) onLeftNotSetUp()
         if (using) signIn.closed()
         using = false
     }

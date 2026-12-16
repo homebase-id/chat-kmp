@@ -1663,8 +1663,8 @@ val appModule = module {
             onDevice = onDevice(vaultLabeledDrive.drive),
             ownDriveMount = ownDriveMount(vaultLabeledDrive.drive),
             // A share left at set up mustn't be added once it's done another day.
-            onLeftUngranted = get<VaultShareFlowState>()::clear,
-            onInstalled = VaultInstall(get<OptionalDriveActivation>(), get(), get(), get<AppSetUp>(VaultAppQualifier).token)::invoke,
+            onLeftNotSetUp = get<VaultShareFlowState>()::clear,
+            onInstalled = VaultInstall(get<OptionalDriveActivation>(), get(), get(), get(), get<AppSetUp>(VaultAppQualifier).token)::invoke,
         )
     }
     viewModel(CirclePermissionQualifier) {

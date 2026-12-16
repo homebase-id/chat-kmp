@@ -16,8 +16,11 @@ import id.homebase.core.share.SharedContentDescriptor
 import id.homebase.core.share.SharedContentType
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respondError
-import io.ktor.http.HttpStatusCode
+import id.homebase.api.client.auth.ApiCredentials
+import id.homebase.api.common.OdinId
+import id.homebase.api.common.SecureByteArray
+import kotlinx.coroutines.delay
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,6 +39,8 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 class VaultGateShareTest {
@@ -43,8 +48,9 @@ class VaultGateShareTest {
     private val shares = VaultShareFlowState(ShareContentProcessor(storage))
     private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val http = HttpClient(MockEngine { respondError(HttpStatusCode.NotFound) })
-    private val check = CredentialsManager().let {
+    private val http = HttpClient(MockEngine { throw IOException("offline") })
+    private val credentials = CredentialsManager()
+    private val check = credentials.let {
         ExtendPermissionViewModel(
             SecurityContextProvider(http, it), it, EventBus(), getVaultPermissionExtensionConfig(),
             autoCheck = false, recheckOnAuthorizationFailure = false, showsDialog = false,
@@ -74,26 +80,48 @@ class VaultGateShareTest {
         main.close()
     }
 
-    @Test
-    fun aShareLeftAtTheSetUpScreenIsDropped() = runBlocking {
-        val processor = ShareContentProcessor(storage)
+    private fun draft(): File {
         val name = "vault-left/0/a.jpg"
-        val file = File(processor.resolveFilePath(name)).apply { parentFile.mkdirs(); writeText("x") }
+        val file = File(ShareContentProcessor(storage).resolveFilePath(name)).apply { parentFile.mkdirs(); writeText("x") }
         shares.setDraft(
             VaultShareDraft(
                 listOf(platformFileFromPath(file.path)), emptyList(),
                 SharedContentDescriptor(contentType = SharedContentType.FILE, fileNames = listOf(name), mimeTypes = listOf("image/jpeg")),
             ),
         )
-        val gate = MiniAppGate(check, signIn, scope, ownDrive = vaultLabeledDrive.drive, onLeftUngranted = shares::clear)
-        val screen = Any()
+        return file
+    }
 
+    private suspend fun leftAt(installed: Boolean, onDevice: Boolean = false) {
+        val gate = MiniAppGate(check, signIn, scope, ownDrive = vaultLabeledDrive.drive, onDevice = { onDevice }, onLeftNotSetUp = shares::clear)
+        val screen = Any()
         gate.hosted(screen)
         gate.start()
-        withTimeout(5.seconds) { gate.state.first { it.installed == false } }
+        withTimeout(5.seconds) { gate.state.first { it.installed == installed } }
         gate.left(screen)
+    }
+
+    @Test
+    fun aShareLeftAtTheSetUpScreenIsDropped() = runBlocking {
+        val file = draft()
+
+        leftAt(installed = false)
 
         withTimeout(5.seconds) { shares.pending.first { it == null } }
         assertFalse(file.exists())
+    }
+
+    @Test
+    fun aShareLeftOfflineOnAnInstalledVaultIsKept() = runBlocking {
+        val file = draft()
+        credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.example.com"), "vault-token", SecureByteArray(ByteArray(16) { 1 })))
+        signIn.needsSetUp.value = false
+        signIn.token.value = "vault-token"
+
+        leftAt(installed = true, onDevice = true)
+        delay(300)
+
+        assertNotNull(shares.pending.value)
+        assertTrue(file.exists())
     }
 }

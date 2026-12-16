@@ -4,6 +4,7 @@ import id.homebase.core.config.vaultDefaultSections
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
@@ -11,6 +12,7 @@ import kotlin.uuid.Uuid
 class VaultInstallTest {
     private var mounted = false
     private var registered = false
+    private var onServer: Boolean? = false
     private var failCreates = 0
     private val made = mutableSetOf<Uuid>()
     private var signIn: String? = "a"
@@ -22,6 +24,7 @@ class VaultInstallTest {
                 registered = true
             }
         },
+        registeredOnServer = { onServer ?: throw IllegalStateException("offline") },
         sectionIds = { made.toSet() },
         createSection = { id, _ -> (failCreates-- <= 0).also { if (it) made += id } },
         signIn = { signIn },
@@ -64,6 +67,26 @@ class VaultInstallTest {
 
         install()
 
+        assertEquals(emptySet(), made)
+    }
+
+    @Test
+    fun aVaultOnlyTheServerKnowsGetsNoSections() = runBlocking {
+        onServer = true
+
+        install()
+
+        assertTrue(mounted)
+        assertEquals(emptySet(), made)
+    }
+
+    @Test
+    fun withoutTheServerNothingIsMountedOrMade() = runBlocking {
+        onServer = null
+
+        assertFailsWith<IllegalStateException> { install() }
+
+        assertFalse(mounted)
         assertEquals(emptySet(), made)
     }
 

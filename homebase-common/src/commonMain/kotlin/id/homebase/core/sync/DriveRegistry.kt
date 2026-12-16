@@ -232,6 +232,11 @@ class DriveRegistry(
         return merged
     }
 
+    /** Whether the server's registry lists [driveId]; throws when the server can't be asked. */
+    suspend fun serverHasDrive(driveId: Uuid): Boolean =
+        getFileHeaderByUid(SystemDriveConstants.chatDrive.alias, REGISTRY_UNIQUE_ID)
+            ?.let { parseRegistryContent(it) }.orEmpty().any { it.drive.alias == driveId }
+
     private suspend fun fetchServerRegistry(): List<LabeledDrive>? =
         fetchServerRegistryFile()?.let { parseRegistryContent(it) }
 

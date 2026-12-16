@@ -24,18 +24,22 @@ internal suspend fun DriveRegistry.hasVault(): Boolean {
  * on the same sign-in only.
  */
 internal class VaultInstall(
-    private val mount: suspend (first: () -> Unit) -> Unit,
+    private val mount: suspend (first: suspend () -> Unit) -> Unit,
+    /** Throws when the server can't be asked. */
+    private val registeredOnServer: suspend () -> Boolean,
     private val sectionIds: suspend () -> Set<Uuid>,
     private val createSection: suspend (id: Uuid, content: VaultSectionContent) -> Boolean,
     private val signIn: () -> String?,
 ) {
     constructor(
         activation: OptionalDriveActivation,
+        registry: DriveRegistry,
         stream: VaultStream,
         service: VaultService,
         signIn: StateFlow<String?>,
     ) : this(
         mount = { first -> activation.mountOnInstall(vaultLabeledDrive, first) },
+        registeredOnServer = { registry.serverHasDrive(vaultLabeledDrive.drive.alias) },
         sectionIds = { stream.loadAll(); stream.sections.value.map { it.sectionId }.toSet() },
         createSection = { id, content -> service.createSection(id, content) },
         signIn = { signIn.value },
@@ -45,9 +49,13 @@ internal class VaultInstall(
 
     suspend operator fun invoke() {
         val on = signIn()
+        // This device's registry may not have another device's vault yet: only the server's says it's new, and
+        // without it nothing is mounted, so the gate's Try again decides again.
         mount {
-            sectionsOwedOn = on
-            Logger.i(tag = TAG) { "activation: mounting the drive for the first time" }
+            if (!registeredOnServer()) {
+                sectionsOwedOn = on
+                Logger.i(tag = TAG) { "activation: mounting the drive for the first time" }
+            }
         }
         if (on == null || sectionsOwedOn != on) {
             sectionsOwedOn = null
