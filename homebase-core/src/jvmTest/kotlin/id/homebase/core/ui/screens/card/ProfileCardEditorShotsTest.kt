@@ -511,7 +511,7 @@ class ProfileCardEditorShotsTest {
         ),
         polishCustomise(
             "p38-background-strength",
-            base.copy(previewDesign = CardDesign.BOARD, previewOverrides = CardOverrides(background = "dots", backdrop = CardBackdrop(strength = "bold"))),
+            base.copy(previewDesign = CardDesign.BOARD, previewOverrides = CardOverrides(background = "dots", backdrop = CardBackdrop(strength = 1.0))),
             tool("Background pattern"),
         ),
         polishCustomise(

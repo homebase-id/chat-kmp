@@ -145,13 +145,13 @@
         {
             "background": "dots",
             "backdrop": {
-                "strength": "medium"
+                "strength": 0.6
             }
         },
         {
             "background": "dots",
             "backdrop": {
-                "strength": "bold"
+                "strength": 1
             }
         },
         {

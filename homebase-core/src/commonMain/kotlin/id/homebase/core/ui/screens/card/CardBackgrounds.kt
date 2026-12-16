@@ -47,6 +47,9 @@ import id.homebase.resources.profile_card_background_contours
 import id.homebase.resources.profile_card_background_halftone
 import id.homebase.resources.profile_card_background_sparkles
 import id.homebase.resources.profile_card_background_speckle
+import kotlin.math.roundToInt
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import org.jetbrains.compose.resources.StringResource
 
 object CardBackgrounds {
@@ -61,8 +64,16 @@ object CardBackgrounds {
     val DIMS get() = PHOTO_DIM.keys.toList()
     const val DEFAULT_DIRECTION = "down"
     const val DEFAULT_DIM = "medium"
-    val STRENGTHS get() = PATTERN_PREVIEW_ALPHA.keys.toList()
-    const val DEFAULT_STRENGTH = "subtle"
+    const val MIN_STRENGTH = 0.1
+    const val DEFAULT_STRENGTH = 0.3
+    // A card saved with a name draws as it did.
+    private val NAMED_STRENGTHS = mapOf("subtle" to DEFAULT_STRENGTH, "medium" to 0.6, "bold" to 1.0)
+
+    /** The web's patternStrength: a number clamped to 0.1..1 at 2 decimals, or a legacy name. */
+    fun strengthOf(value: JsonPrimitive): Double? =
+        if (value.isString) NAMED_STRENGTHS[value.content] else value.doubleOrNull?.takeIf { it.isFinite() }?.let(::roundedStrength)
+
+    fun roundedStrength(value: Double): Double = (value.coerceIn(MIN_STRENGTH, 1.0) * 100).roundToInt() / 100.0
 
     fun isPattern(id: String?): Boolean = id != null && id != NONE && id !in BACKDROPS
     private val SHARED = listOf("dots", "waves", "lines", "rings", "grid", "checker", "zigzag", "confetti", "contours", "halftone", "sparkles")
@@ -335,10 +346,15 @@ internal val BACKGROUND_TILE_HEIGHT = 72.dp
 
 internal val PHOTO_DIM = mapOf("light" to 0.25f, "medium" to 0.45f, "strong" to 0.65f)
 
-// The tiles draw patterns in the ink, stronger than the card's accent wash, so the steps read at tile size.
-internal val PATTERN_PREVIEW_ALPHA = mapOf("subtle" to 0.22f, "medium" to 0.42f, "bold" to 0.7f)
-
-internal fun patternPreviewAlpha(strength: String?): Float = PATTERN_PREVIEW_ALPHA[strength] ?: PATTERN_PREVIEW_ALPHA.getValue(CardBackgrounds.DEFAULT_STRENGTH)
+// The tiles draw patterns in the ink, stronger than the card's accent wash, so the strength reads at tile size: 0.22 at 0.3, 0.42 at 0.6, 0.7 at 1.
+internal fun patternPreviewAlpha(strength: Double?): Float {
+    val s = (strength ?: CardBackgrounds.DEFAULT_STRENGTH).toFloat()
+    return when {
+        s >= 0.6f -> 0.42f + (s - 0.6f) * 0.7f
+        s >= 0.3f -> 0.22f + (s - 0.3f) * 2f / 3f
+        else -> s * 0.22f / 0.3f
+    }
+}
 
 @Composable
 internal fun BackgroundTileFrame(
@@ -371,7 +387,7 @@ internal fun BackgroundTile(
     ground: Color,
     ink: Color,
     description: String,
-    strength: String? = null,
+    strength: Double? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) = BackgroundTileFrame(selected, enabled, description, onClick, modifier) {

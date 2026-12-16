@@ -81,7 +81,7 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme(
         "track", MR.string.profile_card_theme_track, CardDesign.LINKS,
         palette("#1A56B8", "#FFFFFF", "#DCE6FA", "#FFFFFF", "#0E2A5C", accent = "#FFFFFF"), "montserrat-alt" to "montserrat",
-        "lines", CardBackdrop(strength = "bold"), CardButtons("solid", "square", "none"), blockStyle = "label",
+        "lines", CardBackdrop(strength = 1.0), CardButtons("solid", "square", "none"), blockStyle = "label",
     ),
     theme(
         "concrete", MR.string.profile_card_theme_concrete, CardDesign.LINKS,
@@ -106,7 +106,7 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme(
         "court", MR.string.profile_card_theme_court, CardDesign.LINKS,
         palette("#1268AE", "#FFFFFF", "#DDEBF7", "#FFFFFF", "#0B3A5C", accent = "#FFD27A"), "montserrat-alt" to "montserrat",
-        "rings", CardBackdrop(strength = "subtle"), CardButtons("solid", "pill", "soft"), blockStyle = "label",
+        "rings", CardBackdrop(strength = 0.3), CardButtons("solid", "pill", "soft"), blockStyle = "label",
     ),
     theme(
         "neon", MR.string.profile_card_theme_neon, CardDesign.LINKS,
@@ -121,7 +121,7 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme(
         "cloud", MR.string.profile_card_theme_cloud, CardDesign.LINKS,
         palette("#F5F7FD", "#2F3FB0", "#4A56A8", "#F5F7FD", "#2F3FB0", accent = "#2F3FB0"), "montserrat" to "montserrat",
-        "contours", CardBackdrop(strength = "subtle"), CardButtons("outline", "pill", "none"), blockStyle = "label",
+        "contours", CardBackdrop(strength = 0.3), CardButtons("outline", "pill", "none"), blockStyle = "label",
     ),
     theme(
         "pastel", MR.string.profile_card_theme_pastel, CardDesign.LINKS,
@@ -146,7 +146,7 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme(
         "blueprint", MR.string.profile_card_theme_blueprint, CardDesign.BOARD,
         palette("#12365B", "#EAF2FB", "#A3BBD4", "#1E4A78", "#EAF2FB", accent = "#F2B84B"), "space-mono" to "space-mono",
-        "grid", CardBackdrop(strength = "medium"), CardButtons("outline", "square", "none"), portraitShape = "square", header = CardHeaders.BANNER,
+        "grid", CardBackdrop(strength = 0.6), CardButtons("outline", "square", "none"), portraitShape = "square", header = CardHeaders.BANNER,
     ),
     theme(
         "scrapbook", MR.string.profile_card_theme_scrapbook, CardDesign.COLLAGE,
@@ -156,12 +156,12 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme(
         "lantern", MR.string.profile_card_theme_lantern, CardDesign.COLLAGE,
         scheme(CardDesign.COLLAGE, "night", accent = "#F2B84B").copy(surface = "#3A332C", surfaceInk = "#F0E8DC"), "caveat" to "montserrat",
-        "confetti", CardBackdrop(strength = "subtle"), CardButtons("glass", "pill", "none"),
+        "confetti", CardBackdrop(strength = 0.3), CardButtons("glass", "pill", "none"),
     ),
     theme(
         "broadsheet", MR.string.profile_card_theme_broadsheet, CardDesign.DOSSIER,
         scheme(CardDesign.DOSSIER, "paper", accent = "#B4553A"), "newsreader" to "newsreader",
-        "lines", CardBackdrop(strength = "subtle"), CardButtons("solid", "square", "hard"), blockStyle = "boxed",
+        "lines", CardBackdrop(strength = 0.3), CardButtons("solid", "square", "hard"), blockStyle = "boxed",
     ),
     theme("velvet", MR.string.profile_card_theme_velvet, CardDesign.POSTER, scheme(CardDesign.POSTER, "wine"), "newsreader" to "newsreader"),
 )
@@ -221,7 +221,7 @@ private val FONT_PAIRS = listOf(
 private const val SHUFFLE_TRIES = 50
 
 // A bold pattern runs through the writing, so only a theme picks it.
-private val SHUFFLE_STRENGTHS = CardBackgrounds.STRENGTHS - "bold"
+private val SHUFFLE_STRENGTHS = listOf(CardBackgrounds.DEFAULT_STRENGTH, 0.6)
 
 // The preset is stored as no background, as the Background row stores it.
 internal fun CardOverrides.withBackground(kind: String, design: String) =

@@ -47,9 +47,6 @@ import id.homebase.resources.profile_card_gradient_down
 import id.homebase.resources.profile_card_gradient_glow
 import id.homebase.resources.profile_card_gradient_swatch
 import id.homebase.resources.profile_card_photo_dim_light
-import id.homebase.resources.profile_card_pattern_bold
-import id.homebase.resources.profile_card_pattern_medium
-import id.homebase.resources.profile_card_pattern_subtle
 import id.homebase.resources.profile_card_photo_dim_medium
 import id.homebase.resources.profile_card_photo_dim_sample
 import id.homebase.resources.profile_card_photo_dim_strong
@@ -74,6 +71,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.ui.semantics.stateDescription
 import kotlin.math.roundToInt
 import id.homebase.resources.profile_card_pattern_strength
+import id.homebase.resources.profile_card_pattern_strength_state
 import id.homebase.resources.profile_card_background_category_gradient
 import id.homebase.resources.profile_card_background_category_image
 import id.homebase.resources.profile_card_background_category_pattern
@@ -1212,11 +1210,10 @@ private fun BackdropTile(
 }
 
 @Composable
-private fun PatternStrength(current: String?, enabled: Boolean, onPick: (String?) -> Unit) {
-    val strengths = CardBackgrounds.STRENGTHS
-    val index = strengths.indexOf(current ?: CardBackgrounds.DEFAULT_STRENGTH).coerceAtLeast(0)
+private fun PatternStrength(current: Double?, enabled: Boolean, onPick: (Double?) -> Unit) {
+    val value = current ?: CardBackgrounds.DEFAULT_STRENGTH
     val label = stringResource(MR.string.profile_card_pattern_strength)
-    val state = stringResource(strengthLabel(strengths[index]))
+    val state = stringResource(MR.string.profile_card_pattern_strength_state, (value * 100).roundToInt())
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = OPTION_SIDE_INSET),
         verticalAlignment = Alignment.CenterVertically,
@@ -1224,13 +1221,12 @@ private fun PatternStrength(current: String?, enabled: Boolean, onPick: (String?
     ) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Slider(
-            value = index.toFloat(),
-            onValueChange = { value ->
-                val picked = strengths[value.roundToInt()]
-                if (picked != strengths[index]) onPick(picked.takeIf { it != CardBackgrounds.DEFAULT_STRENGTH })
+            value = value.toFloat(),
+            onValueChange = { moved ->
+                val picked = CardBackgrounds.roundedStrength(moved.toDouble())
+                if (picked != value) onPick(picked.takeIf { it != CardBackgrounds.DEFAULT_STRENGTH })
             },
-            valueRange = 0f..strengths.lastIndex.toFloat(),
-            steps = strengths.size - 2,
+            valueRange = CardBackgrounds.MIN_STRENGTH.toFloat()..1f,
             enabled = enabled,
             modifier = Modifier.weight(1f).semantics {
                 contentDescription = label
@@ -1318,12 +1314,6 @@ private fun directionLabel(direction: String): StringResource = when (direction)
     "across" -> MR.string.profile_card_gradient_across
     "glow" -> MR.string.profile_card_gradient_glow
     else -> MR.string.profile_card_gradient_down
-}
-
-private fun strengthLabel(strength: String): StringResource = when (strength) {
-    "medium" -> MR.string.profile_card_pattern_medium
-    "bold" -> MR.string.profile_card_pattern_bold
-    else -> MR.string.profile_card_pattern_subtle
 }
 
 private fun dimLabel(dim: String): StringResource = when (dim) {

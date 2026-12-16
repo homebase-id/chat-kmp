@@ -3055,10 +3055,8 @@
     <string name="profile_card_wallpaper_lagoon">Lagune</string>
     <string name="profile_card_wallpaper_dusk">Skumring</string>
     <string name="profile_card_wallpaper_noir">Noir</string>
-    <string name="profile_card_pattern_subtle">Diskret mønster</string>
-    <string name="profile_card_pattern_medium">Tydeligt mønster</string>
-    <string name="profile_card_pattern_bold">Kraftigt mønster</string>
     <string name="profile_card_pattern_strength">Styrke</string>
+    <string name="profile_card_pattern_strength_state">%1$d procent</string>
     <string name="profile_card_background_category_pattern">Mønster</string>
     <string name="profile_card_background_category_gradient">Forløb</string>
     <string name="profile_card_background_category_image">Billede</string>

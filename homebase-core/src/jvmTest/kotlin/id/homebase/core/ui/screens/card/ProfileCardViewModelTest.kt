@@ -1779,6 +1779,32 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aStrengthDragWritesNumbersAndUndoesAsOneStep() = runTest(dispatcher) {
+        val (vm, host, _) = boardVm()
+        advanceUntilIdle()
+        vm.onOptionSelected(CardOption.BACKGROUND, "dots")
+
+        listOf(0.35, 0.42, 0.57).forEach { vm.onBackdropSelected("dots", CardBackdrop(strength = it)) }
+        assertEquals(0.57, vm.uiState.value.overrides.backdrop?.strength)
+        assertEquals(JsonPrimitive(0.57), host.rendered.last().overrides!!.toJson()["backdrop"]!!.jsonObject["strength"])
+
+        vm.onUndo()
+        assertEquals("dots", vm.uiState.value.overrides.background)
+        assertNull(vm.uiState.value.overrides.backdrop, "the drag is one step")
+    }
+
+    @Test
+    fun aCardSavedWithANamedStrengthOpensAtItsNumber() = runTest(dispatcher) {
+        val stored = Json.parseToJsonElement("""{"design":"board","overrides":{"background":"dots","backdrop":{"strength":"medium"}}}""").jsonObject
+        val (vm, host, _) = boardVm(FakeCardStore(listOf(profileCardAttribute(stored))))
+        advanceUntilIdle()
+
+        assertEquals(0.6, vm.uiState.value.overrides.backdrop?.strength)
+        vm.onOptionSelected(CardOption.DISPLAY_FONT, "caveat")
+        assertEquals(JsonPrimitive(0.6), host.rendered.last().overrides!!.toJson()["backdrop"]!!.jsonObject["strength"])
+    }
+
+    @Test
     fun aMeshPickWritesItsStopsAndATwoColourOrCustomGradientRemovesThem() = runTest(dispatcher) {
         val (vm, host, _) = boardVm()
         advanceUntilIdle()

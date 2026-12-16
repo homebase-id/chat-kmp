@@ -68,7 +68,7 @@ data class CardOverrides(
                 background = CardBackgrounds.known(json.strictString("background")),
                 backdrop = json.field("backdrop") { o ->
                     CardBackdrop(
-                        strength = o.strictString("strength")?.takeIf { it in CardBackgrounds.STRENGTHS },
+                        strength = (o["strength"] as? JsonPrimitive)?.let(CardBackgrounds::strengthOf),
                         from = o.colour("from"), to = o.colour("to"),
                         direction = o.strictString("direction")?.takeIf { it in CardBackgrounds.DIRECTIONS },
                         source = o.strictString("source")?.takeIf { it in CardBackgrounds.SOURCES },
@@ -187,7 +187,7 @@ data class CardFields(val order: List<String>? = null, val hidden: List<String>?
 /** How a pattern, "gradient", "photo" or "wallpaper" [CardOverrides.background] is drawn; see odin-js `cards/overrides.ts` for the format. */
 @Serializable
 data class CardBackdrop(
-    val strength: String? = null,
+    @Serializable(with = CardNumberSerializer::class) val strength: Double? = null,
     val from: String? = null,
     val to: String? = null,
     val direction: String? = null,

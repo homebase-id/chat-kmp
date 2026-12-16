@@ -179,7 +179,7 @@ class CardDesignMatrixGoldenTest {
             CardOverrides(background = CardBackgrounds.GRADIENT, backdrop = CardBackdrop(from = from, to = to, direction = direction))
         } + CardBackgrounds.DIMS.mapIndexed { i, dim ->
             CardOverrides(background = CardBackgrounds.PHOTO, backdrop = CardBackdrop(source = CardBackgrounds.SOURCES[i % 2], dim = dim))
-        } + CardBackgrounds.STRENGTHS.drop(1).map { CardOverrides(background = "dots", backdrop = CardBackdrop(strength = it)) } +
+        } + listOf(0.6, 1.0).map { CardOverrides(background = "dots", backdrop = CardBackdrop(strength = it)) } +
             CardBackgrounds.DIMS.map { CardOverrides(background = CardBackgrounds.WALLPAPER, backdrop = CardBackdrop(dim = it, id = CARD_WALLPAPERS.first().id)) } +
             CardOverrides(background = CardBackgrounds.NONE)
         val json = buildJsonObject {
