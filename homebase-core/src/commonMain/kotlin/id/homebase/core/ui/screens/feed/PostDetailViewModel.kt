@@ -1,9 +1,6 @@
 package id.homebase.core.ui.screens.feed
 
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
-import id.homebase.core.privatedrive.PrivateDriveOptIn
-import id.homebase.api.youauth.AppSession
-import id.homebase.core.config.FEED_MINI_APP
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
@@ -84,11 +81,9 @@ class PostDetailViewModel(
     private val permissionService: FeedPermissionService,
     private val driveSyncManager: DriveSyncManager,
     private val channelPostQueryService: ChannelPostQueryService,
-    feedSession: AppSession,
-    privateDriveOptIn: PrivateDriveOptIn,
+    val setUp: AppSetUp,
     private val origin: PostOrigin? = null,
 ) : ViewModel() {
-    val setUp = AppSetUp(FEED_MINI_APP, feedSession, privateDriveOptIn, viewModelScope)
 
 
     private val _selfOdinId = MutableStateFlow<OdinId?>(null)

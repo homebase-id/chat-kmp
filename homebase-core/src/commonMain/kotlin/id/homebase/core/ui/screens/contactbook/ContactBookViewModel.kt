@@ -2,9 +2,6 @@
 
 package id.homebase.core.ui.screens.contactbook
 
-import id.homebase.api.youauth.AppSession
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.chat.conversationlist.checkOnEachSignIn
 import id.homebase.core.config.AppConfig
 import id.homebase.core.contacts.RequestDirection
 import id.homebase.core.contacts.pendingRequestDirection
@@ -32,7 +29,6 @@ import id.homebase.core.contacts.ConnectionRequestService
 import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.auth.toConnectionStatus
 import id.homebase.core.avatars.AppConnectionStatus
-import id.homebase.core.config.contactTargetDrive
 import id.homebase.core.contactbook.ContactOverrideStore
 import id.homebase.core.ui.screens.contactbook.model.ContactBookEntry
 import id.homebase.core.ui.screens.contactbook.model.ContactBookSource
@@ -54,6 +50,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import id.homebase.chat.miniapp.MiniAppGate
+import id.homebase.core.ui.screens.privatedrive.AppSetUp
 
 /**
  * Unlike the optional add-ons (Vault, Moments, Location, Stickers), the Contact Book has
@@ -79,8 +77,8 @@ class ContactBookViewModel(
     ownerSessionRepository: OwnerSessionRepository,
     authConnectionCoordinator: AuthConnectionCoordinator,
     eventBus: EventBus,
-    private val contacts: AppSession,
-    val contactsPermission: ExtendPermissionViewModel,
+    val setUp: AppSetUp,
+    val gate: MiniAppGate,
 ) : ViewModel() {
 
     private val _selectedTab = MutableStateFlow(ContactTab.KNOWN)
@@ -110,11 +108,7 @@ class ContactBookViewModel(
 
     private val _header = MutableStateFlow(HeaderBundle())
 
-    /** Contacts' own permission check, while the tab is shown: this view model lives for the whole session. */
-    suspend fun checkOwnPermissions(): Nothing = contactsPermission.checkOnEachSignIn(contacts.signIn)
-
     init {
-        addCloseable(contactsPermission)
         // Make the screen self-sufficient: load the contact list on entry rather than
         // relying on the post-auth bootstrap (onPostAuthenticated -> start()), which can be
         // skipped by the headless/foreground promotion race and leave the list spinning.

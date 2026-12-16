@@ -15,7 +15,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -24,17 +23,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.location.LocationUiAction
 import id.homebase.core.ui.screens.location.LocationViewModel
 import id.homebase.resources.MR
@@ -46,32 +40,17 @@ import id.homebase.resources.location_onboarding_setup
 import id.homebase.resources.location_onboarding_title
 import id.homebase.resources.menu_back
 import org.jetbrains.compose.resources.stringResource
+import id.homebase.core.ui.screens.privatedrive.SignInAgainLauncher
+import id.homebase.core.ui.screens.privatedrive.AppSetUpButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocationOnboardingScreen(
     viewModel: LocationViewModel,
+    signIn: SignInAgainLauncher,
     onNavigateBack: () -> Unit,
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val lifecycleOwner = LocalLifecycleOwner.current
-    // Re-checking permissions on every ON_RESUME would surface the missing-permissions
-    // dialog before the user has confirmed they want to set Location up. Only re-check
-    // (and render the dialog) once the user has tapped Set it up.
-    DisposableEffect(lifecycleOwner, uiState.setupInitiated) {
-        if (!uiState.setupInitiated) return@DisposableEffect onDispose { }
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.locationExtendPermissionViewModel.recheckPermissions()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    if (uiState.setupInitiated) {
-        ExtendPermissionDialog(viewModel = viewModel.locationExtendPermissionViewModel)
-    }
+    val signInFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -125,12 +104,7 @@ fun LocationOnboardingScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(40.dp))
-            FilledTonalButton(
-                onClick = { viewModel.onAction(LocationUiAction.SetupClicked) },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(MR.string.location_onboarding_setup))
-            }
+            AppSetUpButton(MR.string.location_onboarding_setup, signInFailed, signIn, onSetUp = viewModel.gate::setUp)
             Spacer(modifier = Modifier.height(8.dp))
             TextButton(
                 onClick = { viewModel.onAction(LocationUiAction.DismissOnboardingClicked) },

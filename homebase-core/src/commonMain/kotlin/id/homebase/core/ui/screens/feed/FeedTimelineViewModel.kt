@@ -6,13 +6,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.common.OdinId
-import id.homebase.api.youauth.AppSession
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.chat.conversationlist.installedOnOwnSignIn
-import id.homebase.core.config.FEED_MINI_APP
 import id.homebase.core.contacts.ContactService
-import id.homebase.core.config.feedLabeledDrive
-import id.homebase.core.config.publicChannelLabeledDrive
 import id.homebase.core.feed.services.ChannelDefinitionService
 import id.homebase.core.feed.services.ChannelDefinition
 import id.homebase.core.feed.services.FeedPostItem
@@ -25,7 +19,6 @@ import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.feed.services.withOwnReactions
-import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.resources.MR
@@ -48,6 +41,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import kotlin.uuid.Uuid
+import id.homebase.chat.miniapp.MiniAppGate
 
 // isLoading is seeded directly in the MutableStateFlow, not via a stateIn(WhileSubscribed) default, so the
 // spinner doesn't flash back on every re-subscription.
@@ -61,13 +55,9 @@ class FeedTimelineViewModel(
     private val ownerSession: OwnerSessionRepository,
     private val senderService: FeedPostSenderService,
     private val reportingUrlProvider: ReportingUrlProvider,
-    val feedAppPermissionViewModel: ExtendPermissionViewModel,
-    private val optionalDriveActivation: OptionalDriveActivation,
-    feedSession: AppSession,
-    privateDriveOptIn: PrivateDriveOptIn,
+    val setUp: AppSetUp,
+    val gate: MiniAppGate,
 ) : ViewModel() {
-
-    val setUp = AppSetUp(FEED_MINI_APP, feedSession, privateDriveOptIn, viewModelScope)
 
     private val _uiState = MutableStateFlow(FeedTimelineUiState(isLoading = true))
     val uiState: StateFlow<FeedTimelineUiState> = _uiState.asStateFlow()
@@ -98,10 +88,6 @@ class FeedTimelineViewModel(
 
     private var reactionWindow = REACTION_WINDOW
 
-    // One-shot guard: the drives only read as mounted once activate()'s mount lands, so a second grant
-    // emission in that window would re-enter. Same latch MomentsViewModel uses.
-    private var activationKicked = false
-
     companion object {
         private const val TAG = "FeedTimelineViewModel"
 
@@ -109,7 +95,6 @@ class FeedTimelineViewModel(
     }
 
     init {
-        addCloseable(feedAppPermissionViewModel)
         // Idempotent. AppModule.onPostAuthenticated normally starts the service, but that hook never fires on
         // a session-restore launch, leaving a returning user with an empty feed until a full relogin.
         timelineService.start()
@@ -177,23 +162,7 @@ class FeedTimelineViewModel(
                 }
             }
         }
-        viewModelScope.launch {
-            feedAppPermissionViewModel.installedOnOwnSignIn(setUp.needsSetUp, setUp.signedIn, onNeedsSetUp = {}, onUnsigned = {})
-                .filter { it == true }
-                .collect {
-                    if (!activationKicked && !feedDrivesMounted()) {
-                        activationKicked = true
-                        optionalDriveActivation.activate(feedLabeledDrive)
-                        optionalDriveActivation.activate(publicChannelLabeledDrive)
-                    }
-                }
-        }
-        viewModelScope.launch { feedAppPermissionViewModel.cancelled.collect { setUp.withdraw() } }
     }
-
-    private fun feedDrivesMounted(): Boolean =
-        optionalDriveActivation.isActivated(feedLabeledDrive) &&
-            optionalDriveActivation.isActivated(publicChannelLabeledDrive)
 
     private fun overlayOwnReactions(posts: List<FeedPostItem>): List<FeedPostItem> {
         val resolved = ownReactionResolver.ownReactions.value

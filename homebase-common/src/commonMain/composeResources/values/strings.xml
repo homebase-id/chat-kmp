@@ -3462,9 +3462,6 @@
     <string name="location_make_private">Make your location history private, so that only you and your emergency contacts can read it</string>
     <string name="location_app_sign_in_title">Sign in again to use emergency access</string>
     <string name="location_app_sign_in_body">Location needs one more sign-in on this device to share your history with your emergency contacts and read theirs. Nothing on this device is deleted.</string>
-    <string name="location_app_permissions_title">Let Location reach your emergency contacts</string>
-    <string name="location_app_permissions_body">Location needs your OK, once, to exchange keys with your emergency contacts and to read their history when they need help.</string>
-    <string name="location_app_permissions_action">Allow</string>
     <string name="location_sign_in_again_title">Sign in again to keep your location history</string>
     <string name="location_sign_in_again_body">Your location history is now private, and this device needs one more sign-in to get its key. Until then, new positions stay on this device.</string>
     <string name="file_preview_docx_simplified">Simplified preview</string>

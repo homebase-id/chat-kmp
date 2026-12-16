@@ -1,8 +1,6 @@
 package id.homebase.core.ui.screens.location
 
 import id.homebase.core.config.LOCATION_MINI_APP
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -12,16 +10,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.location.LocationAppNeeds
-import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
 import id.homebase.core.ui.screens.privatedrive.SignInAgainPrompt
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.util.getUriHandler
 import id.homebase.resources.MR
-import id.homebase.resources.location_app_permissions_action
-import id.homebase.resources.location_app_permissions_body
-import id.homebase.resources.location_app_permissions_title
 import id.homebase.resources.location_app_sign_in_body
 import id.homebase.resources.location_app_sign_in_title
 import id.homebase.resources.location_label
@@ -41,6 +35,7 @@ fun LocationScreen(
     onOpenSettings: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val granted = viewModel.gate.state.collectAsStateWithLifecycle().value.granted
     val signIn = rememberSignInAgainLauncher()
     val uriHandler = getUriHandler()
     LaunchedEffect(viewModel) {
@@ -86,20 +81,11 @@ fun LocationScreen(
                             onSignInAgain = { viewModel.onAction(LocationUiAction.SignInAgainClicked) },
                         )
                     }
-                    if (uiState.appPermissionPage != null && uiState.appNeeds != LocationAppNeeds.SetUp) {
-                        PromptBanner(
-                            icon = Icons.Outlined.Lock,
-                            title = stringResource(MR.string.location_app_permissions_title),
-                            body = stringResource(MR.string.location_app_permissions_body),
-                            action = stringResource(MR.string.location_app_permissions_action),
-                            onAction = { viewModel.onAction(LocationUiAction.GrantAppPermissionsClicked) },
-                        )
-                    }
                     PrivateDriveBanners(
                         // Converting before the Location app is signed in and permitted would leave contacts nothing to read. A
                         // missing key is the app's own "sign in again" above.
                         state = uiState.privateDrive.copy(needsSignIn = false)
-                            .let { if (!uiState.appReady) it.copy(offerMakePrivate = false) else it },
+                            .let { if (!uiState.appReady || !granted) it.copy(offerMakePrivate = false) else it },
                         makePrivateText = MR.string.location_make_private,
                         signInTitle = MR.string.location_sign_in_again_title,
                         signInBody = MR.string.location_sign_in_again_body,

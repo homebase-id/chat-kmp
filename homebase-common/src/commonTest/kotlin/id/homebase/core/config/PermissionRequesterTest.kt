@@ -16,7 +16,6 @@ class PermissionRequesterTest {
         getFeedAppPermissionExtensionConfig(),
         getContactsAppPermissionExtensionConfig(),
         getLocationPermissionExtensionConfig(),
-        getLocationAppPermissionExtensionConfig(),
     )
 
     @Test

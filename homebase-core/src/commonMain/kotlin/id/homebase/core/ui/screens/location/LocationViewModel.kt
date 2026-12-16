@@ -7,7 +7,6 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.common.OdinId
-import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.livelocation.LiveLocationReceiveStore
@@ -22,7 +21,6 @@ import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.contacts.ContactService
 import id.homebase.core.contacts.ContactUiModel
 import id.homebase.core.contacts.toContactUiModel
-import id.homebase.core.location.LocationAppGrant
 import id.homebase.core.location.LocationAppNeeds
 import id.homebase.core.location.LocationAppPermissions
 import id.homebase.core.location.LocationEmergencyShares
@@ -56,6 +54,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import id.homebase.chat.miniapp.MiniAppGate
+import id.homebase.core.ui.screens.privatedrive.AppSetUp
 
 private const val TAG = "LocationViewModel"
 
@@ -81,6 +81,8 @@ class LocationViewModel(
     private val privateDriveOptIn: PrivateDriveOptIn,
     private val appPermissions: LocationAppPermissions,
     private val emergencyShares: LocationEmergencyShares,
+    val setUp: AppSetUp,
+    val gate: MiniAppGate,
 ) : ViewModel() {
 
     /**
@@ -111,9 +113,6 @@ class LocationViewModel(
 
     private val _events = MutableSharedFlow<LocationUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<LocationUiEvent> = _events.asSharedFlow()
-
-    val locationExtendPermissionViewModel: ExtendPermissionViewModel
-        get() = locationPermissionViewModel
 
     // Synchronous one-shot guard for the auto-activate collector below — see MomentsViewModel.
     private var activationKicked = false
@@ -192,26 +191,7 @@ class LocationViewModel(
                         // passive launch-time autoCheck grant. mountDrive registers the drive
                         // (persist=true) and mounts it; the drive appearing in driveStatuses
                         // flips isActivated true. It does not move the user.
-                        val initiatedByUser = _uiState.value.setupInitiated
                         optionalDriveActivation.activate(locationLabeledDrive)
-                        _uiState.update {
-                            it.copy(isCheckingPermissions = false, setupInitiated = false)
-                        }
-                        if (initiatedByUser) {
-                            _events.tryEmit(LocationUiEvent.Activated)
-                        }
-                    }
-                }
-        }
-
-        // Resetting setupInitiated on every Dismissed transition (Cancel button, outside-tap,
-        // or owner-console cancellation) ensures the next visit to onboarding starts clean.
-        viewModelScope.launch {
-            locationPermissionViewModel.uiState
-                .filter { it is ExtendPermissionUiState.Dismissed }
-                .collect {
-                    _uiState.update {
-                        it.copy(isCheckingPermissions = false, setupInitiated = false)
                     }
                 }
         }
@@ -398,8 +378,6 @@ class LocationViewModel(
             LocationUiAction.MakePrivateClicked ->
                 privateDriveOptIn.makePrivateUrl(LocationPrivateDrive, locationPermissionViewModel.callbackUrl())
                     ?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
-            LocationUiAction.GrantAppPermissionsClicked ->
-                uiState.value.appPermissionPage?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
             LocationUiAction.SignInAgainClicked -> if (signingIn?.isActive != true) signingIn = viewModelScope.launch {
                 _uiState.update { it.copy(appSignInFailed = false) }
                 privateDriveOptIn.signInAgain(
@@ -408,33 +386,8 @@ class LocationViewModel(
                     setUp = LOCATION_MINI_APP.takeIf { _uiState.value.appNeeds == LocationAppNeeds.SetUp },
                 )
             }
-            LocationUiAction.SetupClicked -> viewModelScope.launch {
-                // Already-granted paths must complete synchronously: the
-                // permissionsGranted StateFlow is already `true` on a re-login
-                // whose drive grant survived, so the auto-activate collector in
-                // init (filter { it }) will never fire again — waiting for it
-                // leaves Setup visibly doing nothing (observed on emulator:
-                // four taps, dialog stuck at Idle, no navigation).
-                when {
-                    isActivated.value -> {
-                        _events.tryEmit(LocationUiEvent.Activated)
-                    }
-
-                    locationPermissionViewModel.permissionsGranted.value -> {
-                        optionalDriveActivation.activate(locationLabeledDrive)
-                        _events.tryEmit(LocationUiEvent.Activated)
-                    }
-
-                    else -> {
-                        _uiState.update {
-                            it.copy(isCheckingPermissions = true, setupInitiated = true)
-                        }
-                        locationPermissionViewModel.recheckPermissions()
-                    }
-                }
-            }
-
             LocationUiAction.DismissOnboardingClicked -> {
+                gate.dismissed()
                 viewModelScope.launch {
                     locationPreferences.setIconVisible(false)
                     _events.tryEmit(LocationUiEvent.CloseOnboarding)
@@ -609,16 +562,14 @@ class LocationViewModel(
     private fun refreshAppStatus() {
         appStatus?.cancel()
         appStatus = viewModelScope.launch {
-            val identity = credentialsManager.getActiveCredentials()?.domain ?: return@launch
+            credentialsManager.getActiveCredentials() ?: return@launch
             val needs = appPermissions.needs()
-            val grant = appPermissions.check(identity)
             _uiState.update {
                 it.copy(
-                    appPermissionPage = (grant as? LocationAppGrant.Missing)?.ownerPage,
                     appNeeds = needs,
                     // A failure to start belonged to the prompt shown then.
                     appSignInFailed = it.appSignInFailed && needs == it.appNeeds,
-                    appReady = needs == null && grant == LocationAppGrant.Granted,
+                    appReady = needs == null,
                 )
             }
             // A process that started on a background wake runs its upkeep once Location is open in the foreground.

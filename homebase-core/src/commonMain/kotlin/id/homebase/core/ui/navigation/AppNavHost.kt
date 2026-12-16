@@ -69,13 +69,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
@@ -391,6 +391,11 @@ import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.session.identityViewModel
 import id.homebase.core.session.rememberIdentityViewModelStoreOwner
+import id.homebase.core.ui.screens.privatedrive.AppSetUpScreen
+import id.homebase.core.config.LOCATION_MINI_APP
+import id.homebase.core.config.CONTACTS_MINI_APP
+import id.homebase.core.config.FEED_MINI_APP
+import id.homebase.core.ui.screens.feed.FeedTimelineViewModel
 
 // Set on the current destination when its already-selected bottom-nav / rail item is re-tapped.
 private const val SCROLL_TO_TOP_KEY = "scrollToTop"
@@ -1023,7 +1028,6 @@ fun AppNavHost(
     LaunchedEffect(locationViewModel) {
         locationViewModel?.events?.collect { event ->
             when (event) {
-                LocationUiEvent.Activated -> Unit
                 LocationUiEvent.CloseOnboarding -> navController.popBackStack()
 
                 is LocationUiEvent.OpenPeerHistory -> navController.navigate(
@@ -1313,30 +1317,39 @@ fun AppNavHost(
                                         val scrollFeedToTop by entry.savedStateHandle
                                             .getStateFlow(SCROLL_TO_TOP_KEY, false)
                                             .collectAsStateWithLifecycle()
-                                        FeedTimelineScreen(
-                                            viewModel = koinViewModel(),
-                                            onNavigateToDetail = {
-                                                navController.navigate(Route.PostDetail(it.toString()))
-                                            },
-                                            onOpenQuoted = { navController.navigate(it) },
-                                            onNavigateToFollowing = {
-                                                navController.navigate(Route.Following)
-                                            },
-                                            onNavigateToComposer = {
-                                                navController.navigate(Route.PostCompose())
-                                            },
-                                            onRepost = { post ->
-                                                val json = post.toEmbeddedPostJson()
-                                                navController.navigate(Route.PostCompose(embeddedPostJson = json))
-                                            },
-                                            onAuthorClick = {
-                                                navController.navigateToIdentity(it.domainName)
-                                            },
-                                            scrollToTop = scrollFeedToTop,
-                                            onScrollToTopHandled = {
-                                                entry.savedStateHandle[SCROLL_TO_TOP_KEY] = false
-                                            },
-                                        )
+                                        val feedViewModel: FeedTimelineViewModel = koinViewModel()
+                                        val feedSignIn = rememberSignInAgainLauncher(feedViewModel.setUp)
+                                        MiniAppGateHost(
+                                            gate = feedViewModel.gate,
+                                            appLabel = FEED_MINI_APP.label,
+                                            browser = feedSignIn,
+                                            setUp = { AppSetUpScreen(FEED_MINI_APP, TopLevelRoute.Feed.outlinedIcon, feedViewModel.setUp, feedSignIn, feedViewModel.gate) },
+                                        ) {
+                                            FeedTimelineScreen(
+                                                viewModel = feedViewModel,
+                                                onNavigateToDetail = {
+                                                    navController.navigate(Route.PostDetail(it.toString()))
+                                                },
+                                                onOpenQuoted = { navController.navigate(it) },
+                                                onNavigateToFollowing = {
+                                                    navController.navigate(Route.Following)
+                                                },
+                                                onNavigateToComposer = {
+                                                    navController.navigate(Route.PostCompose())
+                                                },
+                                                onRepost = { post ->
+                                                    val json = post.toEmbeddedPostJson()
+                                                    navController.navigate(Route.PostCompose(embeddedPostJson = json))
+                                                },
+                                                onAuthorClick = {
+                                                    navController.navigateToIdentity(it.domainName)
+                                                },
+                                                scrollToTop = scrollFeedToTop,
+                                                onScrollToTopHandled = {
+                                                    entry.savedStateHandle[SCROLL_TO_TOP_KEY] = false
+                                                },
+                                            )
+                                        }
                                     } else {
                                         // Legacy WebView feed — user opted out of the native feed.
                                         FeedScreen(viewModel = koinViewModel())
@@ -1394,8 +1407,19 @@ fun AppNavHost(
                             tab<Route.ContactBook>(tabRoot) {
                                 if (contactBookViewModel != null) {
                                     val callsListState = rememberLazyListState()
+                                    val contactsSignIn = rememberSignInAgainLauncher(contactBookViewModel.setUp)
                                     ContactBookScreen(
                                         viewModel = contactBookViewModel,
+                                        contactsGate = { tabContent ->
+                                            MiniAppGateHost(
+                                                gate = contactBookViewModel.gate,
+                                                appLabel = CONTACTS_MINI_APP.label,
+                                                browser = contactsSignIn,
+                                                setUp = {
+                                                    AppSetUpScreen(CONTACTS_MINI_APP, TopLevelRoute.ContactBook.outlinedIcon, contactBookViewModel.setUp, contactsSignIn, contactBookViewModel.gate, titled = false)
+                                                },
+                                            ) { tabContent() }
+                                        },
                                         connectRequestViewModel = koinViewModel(),
                                         calls = if (callsAvailable) {
                                             CallsTabSlot(
@@ -2173,13 +2197,19 @@ fun AppNavHost(
 
                             tab<Route.Location>(tabRoot) {
                                 if (locationViewModel != null) {
-                                    val locationActivated by locationViewModel.isActivated.collectAsStateWithLifecycle()
-                                    if (!locationActivated) {
-                                        LocationOnboardingScreen(
-                                            viewModel = locationViewModel,
-                                            onNavigateBack = { navController.popBackStack() },
-                                        )
-                                    } else {
+                                    val locationSignIn = rememberSignInAgainLauncher(locationViewModel.setUp)
+                                    MiniAppGateHost(
+                                        gate = locationViewModel.gate,
+                                        appLabel = LOCATION_MINI_APP.label,
+                                        browser = locationSignIn,
+                                        setUp = {
+                                            LocationOnboardingScreen(
+                                                viewModel = locationViewModel,
+                                                signIn = locationSignIn,
+                                                onNavigateBack = { navController.popBackStack() },
+                                            )
+                                        },
+                                    ) {
                                         LocationScreen(
                                             viewModel = locationViewModel,
                                             onOpenEmergency = { navController.navigate(Route.LocationEmergency) },

@@ -1,15 +1,11 @@
 package id.homebase.core.location
 
-import co.touchlab.kermit.Logger
-import id.homebase.api.common.OdinId
 import id.homebase.api.youauth.AppClients
-import id.homebase.api.youauth.PermissionCheckResult
 import id.homebase.core.config.LOCATION_APP
-import id.homebase.core.config.getLocationAppPermissionExtensionConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 
-/** What the Location app's own registration lacks for emergency access, checked on its own token. */
+/** What the Location app's own sign-in lacks for emergency access: its permissions are its gate's. */
 class LocationAppPermissions(apps: AppClients, private val shares: LocationEmergencyShares) {
     private val location = apps.of(LOCATION_APP.slug)
 
@@ -30,28 +26,6 @@ class LocationAppPermissions(apps: AppClients, private val shares: LocationEmerg
     } catch (e: Exception) {
         null
     }
-
-    /** Whether the Location app has what emergency access needs: granted, missing (with the owner page), or unknown. */
-    suspend fun check(identity: OdinId): LocationAppGrant = try {
-        if (!location.session.ready()) LocationAppGrant.Unknown
-        else when (val result = location.missingPermissions(identity, getLocationAppPermissionExtensionConfig())) {
-            PermissionCheckResult.AllGranted -> LocationAppGrant.Granted
-            is PermissionCheckResult.Missing -> LocationAppGrant.Missing(result.details.buildExtendPermissionUrl())
-            PermissionCheckResult.Unknown -> LocationAppGrant.Unknown
-        }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Logger.w(e, "LocationAppPermissions") { "The Location app's permissions couldn't be checked" }
-        LocationAppGrant.Unknown
-    }
 }
 
 enum class LocationAppNeeds { SetUp, SignInAgain }
-
-sealed interface LocationAppGrant {
-    data object Granted : LocationAppGrant
-    data class Missing(val ownerPage: String) : LocationAppGrant
-    /** Signed out, offline, or the check failed: neither offered nor assumed. */
-    data object Unknown : LocationAppGrant
-}

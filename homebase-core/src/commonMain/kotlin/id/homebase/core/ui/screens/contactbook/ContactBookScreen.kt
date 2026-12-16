@@ -1,6 +1,5 @@
 package id.homebase.core.ui.screens.contactbook
 
-import id.homebase.chat.widget.ExtendPermissionDialog
 import androidx.compose.animation.AnimatedContent
 import org.jetbrains.compose.resources.pluralStringResource
 import androidx.compose.material3.Surface
@@ -48,11 +47,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -100,6 +99,12 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 
+/** Calls run on Chat's sign-in: only the contact book's own tabs wait for Contacts' set up. */
+@Composable
+internal fun ContactBookTab(tab: ContactTab, contactsGate: @Composable (@Composable () -> Unit) -> Unit, content: @Composable () -> Unit) {
+    if (tab == ContactTab.CALLS) content() else contactsGate(content)
+}
+
 /** The Calls tab, supplied by the chat module so this screen needs none of its types. */
 class CallsTabSlot(
     val missedCount: Int,
@@ -110,6 +115,7 @@ class CallsTabSlot(
 @Composable
 fun ContactBookScreen(
     viewModel: ContactBookViewModel,
+    contactsGate: @Composable (@Composable () -> Unit) -> Unit,
     connectRequestViewModel: ConnectRequestViewModel,
     calls: CallsTabSlot?,
     onProfileClick: () -> Unit,
@@ -124,8 +130,6 @@ fun ContactBookScreen(
     val inviteMessage = uiState.ownerSession?.let {
         stringResource(MR.string.contactbook_invite_message, CREATE_ACCOUNT_URL, it.odinId.domainName)
     }
-    ExtendPermissionDialog(viewModel = viewModel.contactsPermission)
-    LaunchedEffect(viewModel) { viewModel.checkOwnPermissions() }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -321,29 +325,31 @@ fun ContactBookScreen(
                     tabSlideFade.transform(targetState.ordinal > initialState.ordinal)
                 },
             ) { tab ->
-                when (tab) {
-                    ContactTab.CALLS -> calls?.content?.invoke(snackbarHostState)
-                    ContactTab.KNOWN -> ContactBookContent(
-                        uiState = uiState,
-                        onAction = viewModel::onAction,
-                        listState = knownListState,
-                        onInviteClick = { showInviteSheet = true }.takeIf { inviteMessage != null },
-                        onShareCardClick = onShareCard,
-                    )
-                    ContactTab.NEW -> ContactBookContent(
-                        uiState = uiState,
-                        onAction = viewModel::onAction,
-                        showNew = true,
-                        listState = newListState,
-                    )
-                    ContactTab.CIRCLES -> CirclesTabContent(
-                        onNewCircle = newCircle,
-                        circles = uiState.circles,
-                        loading = uiState.circlesLoading,
-                        onAction = viewModel::onAction,
-                        candidateCount = uiState.enrollmentCandidateCount,
-                        listState = circlesListState,
-                    )
+                ContactBookTab(tab, contactsGate) {
+                    when (tab) {
+                        ContactTab.CALLS -> calls?.content?.invoke(snackbarHostState)
+                        ContactTab.KNOWN -> ContactBookContent(
+                            uiState = uiState,
+                            onAction = viewModel::onAction,
+                            listState = knownListState,
+                            onInviteClick = { showInviteSheet = true }.takeIf { inviteMessage != null },
+                            onShareCardClick = onShareCard,
+                        )
+                        ContactTab.NEW -> ContactBookContent(
+                            uiState = uiState,
+                            onAction = viewModel::onAction,
+                            showNew = true,
+                            listState = newListState,
+                        )
+                        ContactTab.CIRCLES -> CirclesTabContent(
+                            onNewCircle = newCircle,
+                            circles = uiState.circles,
+                            loading = uiState.circlesLoading,
+                            onAction = viewModel::onAction,
+                            candidateCount = uiState.enrollmentCandidateCount,
+                            listState = circlesListState,
+                        )
+                    }
                 }
             }
         }
