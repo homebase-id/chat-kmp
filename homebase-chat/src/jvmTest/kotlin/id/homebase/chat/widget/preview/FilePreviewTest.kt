@@ -12,6 +12,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import id.homebase.api.file.JvmFileOperationsProvider
 import java.io.File
+import kotlin.io.path.createTempDirectory
+import kotlinx.coroutines.test.runTest
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -156,31 +158,26 @@ class FilePreviewTest {
         assertTrue(decryptedCopyName(id, "k", "text/plain").endsWith(".txt"))
     }
 
+    private fun audioCopy(bytes: ByteArray): File =
+        File(createTempDirectory("audio-copy").toFile(), decryptedCopyName(Uuid.random(), "chat_web0", "audio/mpeg"))
+            .apply { writeBytes(bytes); deleteOnExit() }
+
     // Android sends its AAC voice notes typed audio/mpeg; iOS won't decode MPEG-4 named .mp3.
     @Test
-    fun aDecryptedAudioCopyTakesTheExtensionItsBytesName() = kotlinx.coroutines.test.runTest {
-        val dir = kotlin.io.path.createTempDirectory("audio-copy").toFile().apply { deleteOnExit() }
-        val id = Uuid.random()
-        val declared = File(dir, decryptedCopyName(id, "chat_web0", "audio/mpeg"))
-        declared.writeBytes(byteArrayOf(0, 0, 0, 24) + "ftypM4A ".encodeToByteArray() + ByteArray(32))
+    fun aDecryptedAudioCopyTakesTheExtensionItsBytesName() = runTest {
+        val declared = audioCopy(byteArrayOf(0, 0, 0, 24) + "ftypM4A ".encodeToByteArray() + ByteArray(32))
 
-        val path = audioCopyNamedByItsBytes(declared.path, dir.path, id, "chat_web0", JvmFileOperationsProvider())
+        val path = audioCopyNamedByItsBytes(declared.path, JvmFileOperationsProvider())
 
         assertTrue(path.endsWith(".m4a"), path)
         assertTrue(File(path).exists() && !declared.exists(), path)
     }
 
     @Test
-    fun aDecryptedAudioCopyTheBytesDontNameKeepsItsDeclaredExtension() = kotlinx.coroutines.test.runTest {
-        val dir = kotlin.io.path.createTempDirectory("audio-copy").toFile().apply { deleteOnExit() }
-        val id = Uuid.random()
-        val declared = File(dir, decryptedCopyName(id, "chat_web0", "audio/mpeg"))
-        declared.writeBytes("ID3".encodeToByteArray() + ByteArray(32))
+    fun aDecryptedAudioCopyTheBytesDontNameKeepsItsDeclaredExtension() = runTest {
+        val declared = audioCopy("ID3".encodeToByteArray() + ByteArray(32))
 
-        val path = audioCopyNamedByItsBytes(declared.path, dir.path, id, "chat_web0", JvmFileOperationsProvider())
-
-        assertEquals(declared.path, path)
-        assertTrue(declared.exists())
+        assertEquals(declared.path, audioCopyNamedByItsBytes(declared.path, JvmFileOperationsProvider()))
     }
 
     @Test

@@ -29,8 +29,8 @@ import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.viewonce.ViewOnceActions
 import id.homebase.chat.viewonce.viewOnceViewerFor
-import id.homebase.chat.widget.preview.chatChipPreviewKind
 import id.homebase.chat.widget.preview.audioCopyNamedByItsBytes
+import id.homebase.chat.widget.preview.chatChipPreviewKind
 import id.homebase.chat.widget.preview.decryptedCopyName
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.localization.TranslationUtil
@@ -325,8 +325,8 @@ internal class MediaDownloadHandler(
                         "encrypted payload requires key header"
                     )).bytes
 
-                val downloads = AppCacheDirs.scratchPath(fileOperationsProvider.getCacheDirectory(), AppCacheDirs.DOWNLOADS)
-                var filePath = "$downloads/" + decryptedCopyName(message.fileId, action.payloadKey, payload.contentType)
+                val filePath = "${AppCacheDirs.scratchPath(fileOperationsProvider.getCacheDirectory(), AppCacheDirs.DOWNLOADS)}/" +
+                    decryptedCopyName(message.fileId, action.payloadKey, payload.contentType)
 
                 val success = payloadReader.toFile(
                     at = PayloadLocation.Own(chatTargetDrive.alias, message.fileId),
@@ -337,11 +337,11 @@ internal class MediaDownloadHandler(
                 )
 
                 if (success) {
-                    if (payload.isAudio()) filePath = audioCopyNamedByItsBytes(filePath, downloads, message.fileId, action.payloadKey, fileOperationsProvider)
+                    val copyPath = if (payload.isAudio()) audioCopyNamedByItsBytes(filePath, fileOperationsProvider) else filePath
                     val decryptedFiles =
                         messagesUiState.value.decryptedFiles.toMutableMap()
                     decryptedFiles[DecryptedFileKey(message.fileId, action.payloadKey)] =
-                        filePath
+                        copyPath
                     messagesUiState.update { it.copy(decryptedFiles = decryptedFiles.toPersistentMap()) }
                 } else {
                     Logger.e(tag = "DecryptFile") {
