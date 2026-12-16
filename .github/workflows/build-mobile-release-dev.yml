@@ -174,6 +174,8 @@ jobs:
           kotlin.daemon.jvmargs=-Xmx3g -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/Users/runner/work/jvm-dumps -XX:ErrorFile=/Users/runner/work/jvm-dumps/hs_err_pid%p.log
           # One K/N task at a time.
           kotlin.native.gradle.workers.max=1
+          # PR checks on this Mac build with another Xcode; their cached outputs mustn't reach a release.
+          org.gradle.caching=false
           # Run each K/N compilation in a fresh short-lived process so the
           # release link starts with a clean heap instead of inheriting
           # accumulated daemon heap (build-mobile-release-prod.yml build
@@ -302,6 +304,6 @@ jobs:
           security delete-keychain ios-build.keychain || true
           # The build action made its keychain the default one.
           security default-keychain -d user -s login.keychain || true
-          rm -rf ios-build*.p12 ios-build*.cer ios-build-*.mobileprovision fastlane
+          rm -rf ios-build*.p12 ios-build*.cer ios-build-*.mobileprovision fastlane "$RUNNER_TEMP/private_keys"
           rm -rf /Users/runner/work/jvm-dumps ~/Library/Developer/Xcode/DerivedData/iosApp-*
           find ~/Library/Developer/Xcode/Archives -name '*.xcarchive' -newer "$RUNNER_TEMP/job-start" -prune -exec rm -rf {} + 2>/dev/null || true
