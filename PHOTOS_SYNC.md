@@ -253,6 +253,24 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
 - **Viewer:** `FullScreenMediaViewer` as is, plus chat-kmp's video player. It lives in
   `homebase-chat` and is keyed by `messageId`, so `homebase-photobase` depends on `homebase-chat` and
   passes file IDs as message IDs. Untangle this before lifting Photobase out of chat-kmp.
+- **Where a photo shows: its archival status.** Plain values, matched exactly. Each shelf has a base
+  (0 library, 1 archive, 2 bin), and a photo that didn't come from the user's own camera roll carries a
+  band on top, which it keeps as it's archived, binned and restored, so restoring puts it back where it
+  came from:
+
+  | Status | Meaning | Shows in |
+  | --- | --- | --- |
+  | 0, 1, 2 | The user's own photo: library, archived, binned | the timeline, Archive, Bin |
+  | 10, 11, 12 | From a phone app folder (`PhoneFolderStatus`) | its phone folder, Archive, Bin |
+  | 20, 21, 22 | From an app, e.g. a moment copied from chat (`FromAppStatus`) | its albums, Archive, Bin |
+
+  The timeline shows only 0. Albums show the library and archive statuses of every band, so a copy
+  from chat shows in its Moments album and never in the main grid. Nothing writes the app band yet;
+  "Add to library" will move 20 to 0, and archiving, binning and leaving an album must work from an
+  album for these copies, since no other gallery shows them.
+  `ArchivalStatus` keeps a number this app doesn't name, so an app that doesn't know a band still
+  writes it back unchanged; one from before that change (2026-12-08) reads it as 0, so nothing writes
+  a new band until a release that knows it has shipped.
 - **Live and motion photos:** the viewer plays the clip once when the photo opens, then cross-fades
   to the still; on the web, where a clip can't play, it shows the largest thumbnail (THUMBNAILS.md,
   "Live and motion photos").

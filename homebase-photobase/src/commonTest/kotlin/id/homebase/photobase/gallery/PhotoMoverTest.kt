@@ -333,19 +333,24 @@ class PhotoMoverTest {
 
     private val inFolder = PhotoShelf.Library.inPhoneFolder
 
-    @Test
-    fun aPhoneFolderPhotoKeepsItsFolderThroughTheArchiveAndTheBin() = runTest {
-        val photo = photo(inFolder)
+    private suspend fun keepsItsBandThroughTheArchiveAndTheBin(start: ArchivalStatus) {
+        val photo = photo(start)
 
         mover.move(listOf(photo.fileId), PhotoShelf.Library, PhotoShelf.Archive)
-        assertEquals(ArchivalStatus(11), statusOnServer(photo))
+        assertEquals(ArchivalStatus(start.value + 1), statusOnServer(photo))
         device[photo.fileId] = server.files.getValue(photo.fileId)
         mover.move(listOf(photo.fileId), PhotoShelf.Archive, PhotoShelf.Bin)
-        assertEquals(ArchivalStatus(12), statusOnServer(photo))
+        assertEquals(ArchivalStatus(start.value + 2), statusOnServer(photo))
         device[photo.fileId] = server.files.getValue(photo.fileId)
         assertEquals(PhotoMoveResult(done = 1), mover.move(listOf(photo.fileId), PhotoShelf.Bin, PhotoShelf.Library).counts())
-        assertEquals(inFolder, statusOnServer(photo), "back in its folder, not on the timeline")
+        assertEquals(start, statusOnServer(photo), "back where it came from, not on the timeline")
     }
+
+    @Test
+    fun aPhoneFolderPhotoKeepsItsFolderThroughTheArchiveAndTheBin() = runTest { keepsItsBandThroughTheArchiveAndTheBin(inFolder) }
+
+    @Test
+    fun anAppsCopyKeepsItsOriginThroughTheArchiveAndTheBin() = runTest { keepsItsBandThroughTheArchiveAndTheBin(PhotoShelf.Library.fromApp) }
 
     @Test
     fun restoringABinOfBothKindsSendsEachPhotoBackWhereItCameFrom() = runTest {
