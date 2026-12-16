@@ -577,10 +577,12 @@ private fun OptionControl(
         }
         CardOption.HEADER_SOURCE -> LabelledGroup(MR.string.profile_card_group_banner_image) {
             val stored = overrides.valueOf(option)
-            val sources = CardHeaders.SOURCES.filter { it != CardHeaders.COVER || coverAvailable || stored == it }
+            val imageBackground = overrides.background.coversColours()
+            val sources = bannerSourceChoices(CardHeaders.SOURCES, coverAvailable, stored, imageBackground)
+            val resolved = stored ?: CardDesignSpecs.selectedValue(design, option, null).takeIf { it in sources } ?: bannerSource
             SegmentedChoices(
                 values = sources,
-                selected = stored ?: CardDesignSpecs.selectedValue(design, option, null).takeIf { it in sources } ?: bannerSource,
+                selected = bannerSourceShown(resolved, imageBackground),
                 enabled = enabled,
                 chipHeight = GROUP_TARGET,
                 reveal = false,
@@ -1685,6 +1687,13 @@ private val TAB_GROUPS = listOf(
 
 // The tab keeps the size row's name; the header rows still come first, as the card draws them.
 private val HEADER_ROWS = setOf(CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE)
+
+// The web draws no banner from the profile photo over an image background, so there it reads as None; the stored value stays for when the background changes.
+internal fun bannerSourceChoices(all: List<String?>, coverAvailable: Boolean, stored: String?, imageBackground: Boolean): List<String?> =
+    all.filter { (it != CardHeaders.COVER || coverAvailable || stored == it) && !(imageBackground && it == CardHeaders.PHOTO) }
+
+internal fun bannerSourceShown(source: String?, imageBackground: Boolean): String? =
+    if (imageBackground && source == CardHeaders.PHOTO) CardHeaders.NONE else source
 
 // A hero draws no portrait to size or shape.
 private fun CardOverrides.showsRow(option: CardOption, design: String): Boolean = when (option) {

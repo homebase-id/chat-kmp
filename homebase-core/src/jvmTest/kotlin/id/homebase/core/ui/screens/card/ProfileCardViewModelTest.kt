@@ -2439,6 +2439,17 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun overAnImageBackgroundTheBannerImageRowDropsProfilePhotoAndShowsAStoredPhotoAsNone() {
+        val all = CardHeaders.SOURCES
+        assertEquals(listOf(CardHeaders.NONE, CardHeaders.PHOTO, CardHeaders.COVER), bannerSourceChoices(all, coverAvailable = true, stored = null, imageBackground = false))
+        assertEquals(listOf(CardHeaders.NONE, CardHeaders.COVER), bannerSourceChoices(all, coverAvailable = true, stored = null, imageBackground = true))
+        assertEquals(listOf(CardHeaders.NONE), bannerSourceChoices(all, coverAvailable = false, stored = CardHeaders.PHOTO, imageBackground = true))
+        assertEquals(CardHeaders.NONE, bannerSourceShown(CardHeaders.PHOTO, imageBackground = true))
+        assertEquals(CardHeaders.PHOTO, bannerSourceShown(CardHeaders.PHOTO, imageBackground = false))
+        assertEquals(CardHeaders.COVER, bannerSourceShown(CardHeaders.COVER, imageBackground = true))
+    }
+
+    @Test
     fun aStalePageReloadsUnderAStillWhenTheEditorResumesAndAFreshOneDoesNot() = runTest(dispatcher) {
         val (vm, host, _) = boardVm()
         host.send(CardEvent.Ready(layout = CardDesign.BOARD, ms = 1))
