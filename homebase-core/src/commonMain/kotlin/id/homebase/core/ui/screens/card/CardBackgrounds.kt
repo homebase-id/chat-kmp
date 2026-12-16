@@ -85,10 +85,8 @@ object CardBackgrounds {
 
     fun isPattern(id: String?): Boolean = id != null && id != NONE && id !in BACKDROPS
 
-    /** In the ground and its [statementShade], whole at bold (their default) and toned down below it. */
+    /** In the ground and its [statementShade], whole at full strength (their default) and toned down below it. */
     val STATEMENTS = listOf("soft-dots", "halftone-camo", "bold-blobs")
-
-    fun takesStrength(id: String?, design: String): Boolean = isPattern(id) && id != presetFor(design)
 
     fun defaultStrength(id: String?): Double = if (id in STATEMENTS) 1.0 else DEFAULT_STRENGTH
     private val SHARED = listOf("dots", "waves", "lines", "rings", "grid", "checker", "zigzag", "confetti", "contours", "halftone", "sparkles")
@@ -253,8 +251,8 @@ private const val CAMO_CORE = 0.6f
 
 private fun DrawScope.blobPath(blob: FloatArray, k: Float = 1f): Path {
     val n = blob.size / 2
-    val cx = (0 until n).sumOf { blob[it * 2].toDouble() }.toFloat() / n
-    val cy = (0 until n).sumOf { blob[it * 2 + 1].toDouble() }.toFloat() / n
+    val cx = (0 until n).map { blob[it * 2] }.average().toFloat()
+    val cy = (0 until n).map { blob[it * 2 + 1] }.average().toFloat()
     val points = List(n) { Offset((cx + (blob[it * 2] - cx) * k) * size.width, (cy + (blob[it * 2 + 1] - cy) * k) * size.height) }
     fun mid(i: Int) = (points[i % n] + points[(i + 1) % n]) / 2f
     return Path().apply {
