@@ -315,7 +315,7 @@ import id.homebase.chat.services.calling.history.CallHistoryService
 import id.homebase.chat.services.calling.history.callsBadgeVisible
 import kotlinx.coroutines.flow.MutableStateFlow
 import id.homebase.resources.location_label
-import id.homebase.resources.location_emergency_action_failed
+import id.homebase.resources.location_emergency_remove_failed
 import id.homebase.resources.location_locate_not_shared_yet
 import id.homebase.resources.location_locate_partly_shared
 import id.homebase.resources.location_contacts_need_update
@@ -1007,7 +1007,6 @@ fun AppNavHost(
 
     // Translate Location onboarding one-shot events into nav-stack changes.
     val locateFetchFailedMsg = stringResource(MR.string.location_locate_fetch_failed)
-    val emergencyContactActionFailedMsg = stringResource(MR.string.location_emergency_action_failed)
     LaunchedEffect(locationViewModel) {
         locationViewModel?.events?.collect { event ->
             when (event) {
@@ -1025,8 +1024,8 @@ fun AppNavHost(
                     duration = SnackbarDuration.Long,
                 )
 
-                LocationUiEvent.EmergencyContactActionFailed -> snackbarHostState.showSnackbar(
-                    message = emergencyContactActionFailedMsg,
+                is LocationUiEvent.EmergencyContactRemoveFailed -> snackbarHostState.showSnackbar(
+                    message = getString(MR.string.location_emergency_remove_failed, event.name),
                     duration = SnackbarDuration.Long,
                 )
 

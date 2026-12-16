@@ -1970,7 +1970,7 @@
     <string name="location_emergency_remove_cd">Remove %1$s</string>
     <string name="location_emergency_remove_confirm_title">Remove emergency contact?</string>
     <string name="location_emergency_remove_confirm_body">%1$s will no longer be able to locate you in an emergency.</string>
-    <string name="location_emergency_action_failed">Something went wrong. Please try again.</string>
+    <string name="location_emergency_remove_failed">Couldn't remove %1$s from your emergency contacts. Try again.</string>
     <string name="location_device_this_device">This device</string>
     <string name="location_device_no_fix">No recent location</string>
     <string name="location_device_unnamed">Device %1$s</string>
