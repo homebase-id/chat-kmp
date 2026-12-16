@@ -304,6 +304,15 @@ sealed class MessageListContentModel(val id: String) {
     data object Header : MessageListContentModel("header")
     data class Section(val date: LocalDate) : MessageListContentModel(date.toString())
     data class System(val text: String, val userDate: Instant, val index: Int) : MessageListContentModel("system-$index")
+
+    /** One status line for moments in a row by one sharer; keyed by the first so the row survives the run growing. */
+    data class Moment(
+        val messageIds: List<Uuid>,
+        val sharer: OdinId?,
+        val sharerName: String,
+        val sharedByYou: Boolean,
+        val userDate: Instant,
+    ) : MessageListContentModel("moment-${messageIds.first()}")
     data class Message(
         val message: MessageUiModel,
         val clusterPosition: MessageClusterPosition = MessageClusterPosition.ALONE,

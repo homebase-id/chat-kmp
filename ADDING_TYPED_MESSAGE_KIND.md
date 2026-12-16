@@ -510,7 +510,7 @@ Make `summaryLine()` (or whatever you named it) good and you're done.
 ## Payload-bearing typed kinds
 
 `sendNewTypedMessage(..., payloadBundle = bundle)` lets a typed kind carry media.
-Three kinds do:
+Four kinds do:
 
 - **Event cover photo** (`event/EventComposerSheet.kt`): an optional image under
   `chat_web0`, rendered above the card.
@@ -518,6 +518,8 @@ Three kinds do:
   `chat_web0`, which only the viewer may ever load.
 - **AgentUi** (`dataType = 219`, `agentui/`): an agent-sent JSON tree under `agent_ui` plus images
   under `chat_web0..9`; see `AGENT_UI.md`. It has no composer or attachment entry.
+- **Moment** (`dataType = 221`, `moments/`): a moment shared as one carries its photos and videos
+  under `chat_web0..n`, as a media message does; see "Moment" below.
 
 A kind whose content is usually small but can outgrow the header (AgentUi) can carry it either
 way: an optional field in the descriptor when the encrypted descriptor still fits
@@ -538,3 +540,65 @@ For a kind whose media must stay private, as ViewOnce's does:
 - Make `collectConversationOverview` skip the kind, and refuse it in
   `forwardMessage`.
 - Leave `ChatMediaAutoSaveRules` alone: it already rejects any `dataType != 0`.
+
+## Moment (`dataType = 221`)
+
+A moment is a chat photo, video or set of them that someone marked as worth keeping. It is a
+typed kind with two shapes, told apart by `target`:
+
+- **Shared as a moment.** The message carries the photos and videos as `chat_web0..n` payloads,
+  built exactly as a media message's (`sourceHashes = true`). The text written with them is the
+  descriptor's `description`, and the payloads' source hashes ride in its `sh`.
+
+  ```json
+  {"schemaVersion":1,"description":"Temple at dawn","sh":{"chat_web0":"5b0e…","chat_web1":"9c41…"}}
+  ```
+
+- **Marked afterwards.** No payloads. `target` is the `uniqueId` of an earlier message in the same
+  conversation, the same reference a reply quotes (`ReplyPreview.replyUniqueId`); `keys` names
+  which of its payloads (absent: all its photos and videos); `sh` copies the target's source
+  hashes for those keys when it has them. It is a message of its own because a member can't change
+  someone else's message.
+
+  ```json
+  {"schemaVersion":1,"target":"0d6f…","keys":["chat_web1"],"sh":{"chat_web1":"9c41…"}}
+  ```
+
+No id, author or time: the envelope has them (the sharer is `originalAuthor`; the photo's owner is
+the target's author). `description` is capped at 280 code points and `keys`/`sh` at
+`MaxPayloadsPerFile` (25) entries, about 2.6 KB at most, far under `MaxHeaderContentBytes`.
+`sh` is read leniently, like `MessageAppData.sh`: an entry that isn't a UUID drops only itself.
+`isValid()` refuses a blank `keys` entry, `keys` without a `target`, and both over their caps.
+
+**Shown as a status line, never a bubble.** With the developer flag "Moments in chat" on, the
+conversation shows a moment as one line in the status-message style: "Anna shared a moment".
+Moments in a row by the same sharer collapse into one line with a count ("Anna shared 3 moments")
+until any other message or status line comes between; tapping it hands the newest moment's id to
+`ConversationListUiAction.OpenMoment`. A run also ends at a new day. A mark whose loaded target is deleted or has lost the chosen
+photos drops out of the line; one whose target isn't loaded still counts, so the line can count a
+moment the stream later drops (missing target, duplicate photo). With the flag off, or with a descriptor that doesn't parse,
+the message is a bubble showing the Unknown chip, which is also what an older app shows. The flag
+is `DeveloperPreferences.momentsInChatEnabled`, off by default, in the developer menu; it hides
+every chat moment feature until the strip and the viewer are in.
+
+**Quiet.** A moment never knocks on the conversation's door:
+
+- No push: `MessageContent.Moment.pushesToRecipient` is false, so `sendNewTypedMessage` sends it
+  without an app notification.
+- Not unread and no reorder: `leavesConversationRow` is true for a moment, so the live bump skips
+  it, and the cold-load queries in `ChatReadCount.sq` exclude `dataType` 221 next to 202 and 220.
+  The unread counts already count only `dataType = 0`.
+
+**Stream.** `MomentStream.momentsIn(conversationId)` reads the conversation's moments from the
+local database, newest first, each resolved to its media: its own payloads, or the target's chosen
+ones. A marked moment whose target isn't here (or is deleted, or has none of the chosen payloads)
+is skipped. A source hash appears once in the stream: a photo already in an earlier moment is left
+out of a later one, and a later moment left with nothing is skipped. The check trusts the sender's
+hash; the earliest by the server's time wins, and a target's own hashes beat a mark's copies.
+Moments and targets past the conversation's exit cutoff are left out.
+A mark never beats the moment message it marks. Between two different moments of one photo the
+winner goes by each viewer's server time, so it can differ per viewer.
+
+**Sending.** `ChatMessageSenderService.shareMoment` and `.markMoment` (`moments/MomentSend.kt`)
+send the two shapes; there is no send UI yet. Its `ActionPolicy` is `StructuredOneShot`.
+

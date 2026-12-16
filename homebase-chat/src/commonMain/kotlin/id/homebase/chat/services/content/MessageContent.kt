@@ -10,6 +10,7 @@ import id.homebase.chat.fileshare.FileShareDescriptor
 import id.homebase.chat.dice.DiceRollDescriptor
 import id.homebase.chat.event.EventDescriptor
 import id.homebase.chat.groodle.GroodleDescriptor
+import id.homebase.chat.moments.MomentDescriptor
 import id.homebase.chat.poll.PollDescriptor
 import id.homebase.chat.services.builder.LocationPreviewDescriptor
 import id.homebase.chat.viewonce.ViewOnceDescriptor
@@ -261,6 +262,15 @@ sealed interface MessageContent {
         override val notificationLabel: String get() = UNPARSEABLE_AGENT_ACTION_LABEL
 
         // A tap in a group must not buzz everyone's phone; the agent reads the message from the drive.
+        override val pushesToRecipient: Boolean get() = false
+    }
+
+    /** A moment (ADDING_TYPED_MESSAGE_KIND.md, "Moment"). [descriptor] follows the [Event.descriptor] nullability contract. */
+    data class Moment(val descriptor: MomentDescriptor?) : MessageContent {
+        override val displayLabel: String get() = descriptor?.summaryLine() ?: MomentDescriptor.LABEL
+        override val notificationLabel: String get() = MomentDescriptor.LABEL
+
+        // Shared, not sent: no push.
         override val pushesToRecipient: Boolean get() = false
     }
 

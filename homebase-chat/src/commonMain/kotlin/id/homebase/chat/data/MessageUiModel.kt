@@ -112,6 +112,9 @@ data class MessageUiModel(
      */
     val messageContent: MessageContent? = null,
 
+    /** `appData.dataType`, kept on a deleted message too, whose [messageContent] is gone. */
+    val dataType: Int = 0,
+
     val hasMore: Boolean
 ) {
     fun isAuthoredBy(domain: OdinId?): Boolean = (originalAuthor == domain)
