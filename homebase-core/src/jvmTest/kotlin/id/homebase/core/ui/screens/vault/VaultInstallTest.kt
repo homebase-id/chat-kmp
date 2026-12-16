@@ -15,7 +15,7 @@ class VaultInstallTest {
     private var onServer: Boolean? = false
     private var failCreates = 0
     private val made = mutableSetOf<Uuid>()
-    private var signIn: String? = "a"
+    private var identity: String? = "frodo.example.com"
     private val install = VaultInstall(
         mount = { first ->
             if (!mounted && !registered) {
@@ -27,7 +27,7 @@ class VaultInstallTest {
         registeredOnServer = { onServer ?: throw IllegalStateException("offline") },
         sectionIds = { made.toSet() },
         createSection = { id, _ -> (failCreates-- <= 0).also { if (it) made += id } },
-        signIn = { signIn },
+        identity = { identity },
     )
     private val defaults = vaultDefaultSections.map { it.first }.toSet()
 
@@ -51,11 +51,11 @@ class VaultInstallTest {
     }
 
     @Test
-    fun aFailedFirstRunIsNotMadeUpOnAnotherSignIn() = runBlocking {
+    fun aFailedFirstRunIsNotMadeUpForAnotherIdentity() = runBlocking {
         failCreates = 1
         assertFailsWith<IllegalStateException> { install() }
 
-        signIn = "b"
+        identity = "samwise.example.com"
         install()
 
         assertEquals(emptySet(), made)

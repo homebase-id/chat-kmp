@@ -1664,7 +1664,7 @@ val appModule = module {
             ownDriveMount = ownDriveMount(vaultLabeledDrive.drive),
             // A share left at set up mustn't be added once it's done another day.
             onLeftNotSetUp = get<VaultShareFlowState>()::clear,
-            onInstalled = VaultInstall(get<OptionalDriveActivation>(), get(), get(), get(), get<AppSetUp>(VaultAppQualifier).token)::invoke,
+            onInstalled = VaultInstall(get<OptionalDriveActivation>(), get(), get(), get(), get<CredentialsManager>())::invoke,
         )
     }
     viewModel(CirclePermissionQualifier) {

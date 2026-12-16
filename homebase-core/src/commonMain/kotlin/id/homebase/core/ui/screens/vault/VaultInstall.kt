@@ -6,7 +6,7 @@ import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.sync.DriveRegistry
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.vault.model.VaultSectionContent
-import kotlinx.coroutines.flow.StateFlow
+import id.homebase.api.client.auth.CredentialsManager
 import kotlin.uuid.Uuid
 
 private const val TAG = "VaultInstall"
@@ -21,7 +21,7 @@ internal suspend fun DriveRegistry.hasVault(): Boolean {
 /**
  * Mounts the Vault drive; its default sections come with the first mount only. Whether it's the first is decided before
  * the mount writes the registry, and kept until the sections are made: a run that fails between makes them on the retry,
- * on the same sign-in only.
+ * also after a new Vault sign-in, for the same identity only.
  */
 internal class VaultInstall(
     private val mount: suspend (first: suspend () -> Unit) -> Unit,
@@ -29,26 +29,26 @@ internal class VaultInstall(
     private val registeredOnServer: suspend () -> Boolean,
     private val sectionIds: suspend () -> Set<Uuid>,
     private val createSection: suspend (id: Uuid, content: VaultSectionContent) -> Boolean,
-    private val signIn: () -> String?,
+    private val identity: suspend () -> String?,
 ) {
     constructor(
         activation: OptionalDriveActivation,
         registry: DriveRegistry,
         stream: VaultStream,
         service: VaultService,
-        signIn: StateFlow<String?>,
+        credentials: CredentialsManager,
     ) : this(
         mount = { first -> activation.mountOnInstall(vaultLabeledDrive, first) },
         registeredOnServer = { registry.serverHasDrive(vaultLabeledDrive.drive.alias) },
         sectionIds = { stream.loadAll(); stream.sections.value.map { it.sectionId }.toSet() },
         createSection = { id, content -> service.createSection(id, content) },
-        signIn = { signIn.value },
+        identity = { credentials.getActiveCredentials()?.domain?.domainName },
     )
 
     private var sectionsOwedOn: String? = null
 
     suspend operator fun invoke() {
-        val on = signIn()
+        val on = identity()
         // This device's registry may not have another device's vault yet: only the server's says it's new, and
         // without it nothing is mounted, so the gate's Try again decides again.
         mount {

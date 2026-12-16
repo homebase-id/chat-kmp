@@ -176,14 +176,10 @@ fun EmailScreen(
                             uiState = setupState,
                             onAction = setupViewModel::onAction,
                             onRun = { mode ->
-                                // Only the dialog gives the permissions; a drive still missing after the hook is tried again.
-                                if (gateState.missing) {
-                                    viewModel.gate.askAgain()
-                                } else if (setupStep == EmailSetupStep.NeedsPermissions || setupStep == EmailSetupStep.NeedsDrive) {
-                                    viewModel.gate.retry()
-                                    viewModel.onAction(EmailUiAction.RefreshStatusClicked)
-                                } else {
-                                    setupViewModel.runSetup(
+                                when (emailRun(setupStep, gateState.missing)) {
+                                    EmailRun.AskAgain -> viewModel.gate.askAgain()
+                                    EmailRun.Reinstall -> viewModel.gate.reinstall()
+                                    EmailRun.RunSetup -> setupViewModel.runSetup(
                                         mode = mode,
                                         currentStep = viewModel::currentSetupStep,
                                         refresh = { viewModel.refreshStatusNow() },
@@ -199,6 +195,16 @@ fun EmailScreen(
 }
 
 internal enum class EmailBody { Busy, StatusUnavailable, NoServer, Onboarding, Home, Setup }
+
+internal enum class EmailRun { AskAgain, Reinstall, RunSetup }
+
+// Only the dialog gives the permissions, and a drive its grant doesn't read; a drive dropped after the hook (a 403)
+// comes back on the hook again, whose run refreshes the status. The server's steps are the checklist's own.
+internal fun emailRun(step: EmailSetupStep, missing: Boolean): EmailRun = when (step) {
+    EmailSetupStep.NeedsPermissions -> EmailRun.AskAgain
+    EmailSetupStep.NeedsDrive -> if (missing) EmailRun.AskAgain else EmailRun.Reinstall
+    else -> EmailRun.RunSetup
+}
 
 // Without the permissions or the drive, Run has nothing of its own to do: it asks again when the check found one
 // missing, and tries again when the hook ran and left no drive; otherwise the check or the hook is still coming.

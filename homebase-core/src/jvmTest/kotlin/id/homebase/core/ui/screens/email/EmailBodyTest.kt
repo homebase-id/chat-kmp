@@ -27,6 +27,20 @@ class EmailBodyTest {
     }
 
     @Test
+    fun runAsksForPermissionsAndMountsTheDriveAgainBeforeTheServersSteps() {
+        assertEquals(EmailRun.AskAgain, emailRun(EmailSetupStep.NeedsPermissions, missing = false))
+        assertEquals(EmailRun.AskAgain, emailRun(EmailSetupStep.NeedsDrive, missing = true))
+        assertEquals(EmailRun.Reinstall, emailRun(EmailSetupStep.NeedsDrive, missing = false))
+    }
+
+    @Test
+    fun runOnTheServersStepsRunsTheSetupWhateverIsMissing() {
+        for (step in listOf(EmailSetupStep.NeedsMailbox, EmailSetupStep.NeedsKey, EmailSetupStep.NeedsAppPassword)) {
+            assertEquals(EmailRun.RunSetup, emailRun(step, missing = true), "$step")
+        }
+    }
+
+    @Test
     fun theServersStepsShowTheChecklistWhateverTheGate() {
         assertEquals(EmailBody.Setup, body(EmailSetupStep.NeedsMailbox, missing = false))
         assertEquals(EmailBody.Home, body(EmailSetupStep.Complete, missing = true))
