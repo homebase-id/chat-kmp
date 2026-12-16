@@ -2,6 +2,9 @@
     "variants": {
         "links": [
             "none",
+            "soft-dots",
+            "halftone-camo",
+            "bold-blobs",
             "gradient",
             "photo",
             "wallpaper",
@@ -20,6 +23,9 @@
         ],
         "poster": [
             "none",
+            "soft-dots",
+            "halftone-camo",
+            "bold-blobs",
             "circles",
             "dots",
             "waves",
@@ -35,6 +41,9 @@
         ],
         "board": [
             "circles",
+            "soft-dots",
+            "halftone-camo",
+            "bold-blobs",
             "gradient",
             "photo",
             "wallpaper",
@@ -53,6 +62,9 @@
         ],
         "collage": [
             "speckle",
+            "soft-dots",
+            "halftone-camo",
+            "bold-blobs",
             "gradient",
             "photo",
             "wallpaper",
@@ -72,6 +84,9 @@
         ],
         "dossier": [
             "none",
+            "soft-dots",
+            "halftone-camo",
+            "bold-blobs",
             "gradient",
             "photo",
             "wallpaper",
@@ -89,6 +104,9 @@
         ],
         "bento": [
             "none",
+            "soft-dots",
+            "halftone-camo",
+            "bold-blobs",
             "gradient",
             "photo",
             "wallpaper",
@@ -106,6 +124,9 @@
         ],
         "cover": [
             "none",
+            "soft-dots",
+            "halftone-camo",
+            "bold-blobs",
             "gradient",
             "photo",
             "wallpaper",
@@ -123,6 +144,9 @@
         ],
         "pass": [
             "none",
+            "soft-dots",
+            "halftone-camo",
+            "bold-blobs",
             "gradient",
             "photo",
             "wallpaper",
@@ -140,6 +164,9 @@
         ],
         "tabs": [
             "none",
+            "soft-dots",
+            "halftone-camo",
+            "bold-blobs",
             "gradient",
             "photo",
             "wallpaper",
@@ -157,6 +184,9 @@
         ],
         "spine": [
             "none",
+            "soft-dots",
+            "halftone-camo",
+            "bold-blobs",
             "gradient",
             "photo",
             "wallpaper",
@@ -174,6 +204,9 @@
         ],
         "mono": [
             "none",
+            "soft-dots",
+            "halftone-camo",
+            "bold-blobs",
             "gradient",
             "photo",
             "wallpaper",

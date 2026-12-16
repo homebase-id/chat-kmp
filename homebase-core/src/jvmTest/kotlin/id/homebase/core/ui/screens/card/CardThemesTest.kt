@@ -41,6 +41,16 @@ class CardThemesTest {
     }
 
     @Test
+    fun aStatementPatternReadsWhereverTheInkReadsOnTheGround() {
+        assertEquals("#A27130", statementShade("#E8A145"))
+        assertEquals("#4D4D4D", statementShade("#000000"))
+        val pool = CARD_THEMES.first { it.id == "poolside" }.overrides
+        fun card(background: String) = pool.copy(background = background, backdrop = null, palette = pool.palette!!.copy(ground = "#E8A145", ink = "#141414", muted = "#9A6A2E", accent = "#000000"))
+        assertTrue(card("soft-dots").isReadable(CardDesign.LINKS))
+        assertFalse(card("dots").isReadable(CardDesign.LINKS))
+    }
+
+    @Test
     fun themesAreUniqueAndCoverEveryDesign() {
         assertEquals(CARD_THEMES.size, CARD_THEMES.map { it.id }.toSet().size)
         assertEquals(CARD_THEMES.size, CARD_THEMES.map { it.overrides }.toSet().size)

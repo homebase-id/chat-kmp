@@ -46,7 +46,11 @@ fun CardOverrides.with(
             buttons = buttons?.copy(colour = null, textColour = null)?.orNull(),
         )
     }
-    CardOption.BACKGROUND -> copy(background = CardBackgrounds.known(value))
+    CardOption.BACKGROUND -> CardBackgrounds.known(value).let { picked ->
+        // A statement and a line pattern draw strength and colour differently, so neither carries from one to the other.
+        val sameKind = (picked in CardBackgrounds.STATEMENTS) == (background in CardBackgrounds.STATEMENTS)
+        copy(background = picked, backdrop = if (sameKind) backdrop else backdrop?.copy(strength = null, colour = null))
+    }
     CardOption.ACCENT -> copy(palette = (palette ?: CardPalette()).copy(accent = value).takeUnless { it == CardPalette() })
     CardOption.DISPLAY_FONT -> copy(type = (type ?: CardTypeface()).copy(display = value).takeUnless { it == CardTypeface() })
     CardOption.TEXT_FONT -> copy(type = (type ?: CardTypeface()).copy(text = value).takeUnless { it == CardTypeface() })

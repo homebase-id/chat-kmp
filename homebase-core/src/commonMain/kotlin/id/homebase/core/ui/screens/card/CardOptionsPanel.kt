@@ -1053,10 +1053,11 @@ private fun BackgroundRow(
                     }
                     val tunable = CardBackgrounds.isPattern(selected)
                     if (tunable) Box(Modifier.holdingRoom(selected == preset)) {
-                        PatternStrength(saved.strength, enabled) { onBackdrop(selected!!, saved.copy(strength = it)) }
+                        PatternStrength(saved.strength, CardBackgrounds.defaultStrength(selected), enabled) { onBackdrop(selected!!, saved.copy(strength = it)) }
                     }
                     onBackgroundColour?.let { BackgroundColourRow(colours.ground!!, enabled, it) }
-                    if (tunable) Box(Modifier.holdingRoom(selected == preset)) {
+                    // A statement pattern draws in a shade of the ground, never in a chosen colour.
+                    if (tunable && selected !in CardBackgrounds.STATEMENTS) Box(Modifier.holdingRoom(selected == preset)) {
                         ColourRow(stringResource(MR.string.profile_card_pattern_colour), overrides.patternColour(design), enabled, Modifier.padding(horizontal = OPTION_SIDE_INSET), onPatternColour)
                     }
                 }
@@ -1298,8 +1299,8 @@ private fun BackdropTile(
 }
 
 @Composable
-private fun PatternStrength(current: Double?, enabled: Boolean, onPick: (Double?) -> Unit) {
-    val value = current ?: CardBackgrounds.DEFAULT_STRENGTH
+private fun PatternStrength(current: Double?, default: Double, enabled: Boolean, onPick: (Double?) -> Unit) {
+    val value = current ?: default
     val label = stringResource(MR.string.profile_card_pattern_strength)
     val state = stringResource(MR.string.profile_card_pattern_strength_state, (value * 100).roundToInt())
     Row(
@@ -1312,7 +1313,7 @@ private fun PatternStrength(current: Double?, enabled: Boolean, onPick: (Double?
             value = value.toFloat(),
             onValueChange = { moved ->
                 val picked = CardBackgrounds.roundedStrength(moved.toDouble())
-                if (picked != value) onPick(picked.takeIf { it != CardBackgrounds.DEFAULT_STRENGTH })
+                if (picked != value) onPick(picked.takeIf { it != default })
             },
             valueRange = CardBackgrounds.MIN_STRENGTH.toFloat()..1f,
             enabled = enabled,

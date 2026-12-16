@@ -418,6 +418,23 @@ class CardOverridesTest {
     }
 
     @Test
+    fun aStrengthCarriesBetweenLinePatternsButNotToABoldOne() {
+        val dots = CardOverrides(background = "dots", backdrop = CardBackdrop(strength = 0.3))
+        assertEquals(0.3, dots.with(CardOption.BACKGROUND, "waves").backdrop?.strength)
+        assertNull(dots.with(CardOption.BACKGROUND, "bold-blobs").backdrop?.strength)
+        val blobs = CardOverrides(background = "bold-blobs", backdrop = CardBackdrop(strength = 0.6))
+        assertEquals(0.6, blobs.with(CardOption.BACKGROUND, "soft-dots").backdrop?.strength)
+        assertNull(blobs.with(CardOption.BACKGROUND, "dots").backdrop?.strength)
+    }
+
+    @Test
+    fun aPatternColourDoesNotCarryToAStatementPattern() {
+        val dots = CardOverrides(background = "dots", backdrop = CardBackdrop(colour = "#FF0000"))
+        assertEquals("#FF0000", dots.with(CardOption.BACKGROUND, "waves").backdrop?.colour)
+        assertNull(dots.with(CardOption.BACKGROUND, "bold-blobs").backdrop?.colour)
+    }
+
+    @Test
     fun theOwnersGradientStaysAsSetWhileAReadyMadeOneIsSwappedForOneThatReads() {
         val custom = CardOverrides(background = "gradient", backdrop = CardBackdrop(from = "#F0F0F0", to = "#FFFFFF"))
         assertEquals(custom.backdrop, custom.prunedFor("links").backdrop)

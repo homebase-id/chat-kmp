@@ -217,7 +217,8 @@ internal fun CardOverrides.isReadable(design: String): Boolean {
             (design != CardDesign.COLLAGE || ink == null || contrast(ink, Color(hexToArgb(colours.surface!!))) >= ACCENT_CONTRAST)
     }
     val accent = checkedAccent(design)
-    val muted = palette?.muted
+    // Over a statement pattern the web sets muted text in the ink, and plates the text the ink can't read on.
+    val muted = palette?.muted?.takeIf { background !in CardBackgrounds.STATEMENTS }
     return textGrounds(design).all { ground ->
         contrastRatio(colours.ink!!, ground) >= READABLE_CONTRAST &&
             (muted == null || contrastRatio(muted, ground) >= READABLE_CONTRAST) &&

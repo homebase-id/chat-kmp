@@ -2711,6 +2711,9 @@
     <string name="profile_card_background_contours">Contours</string>
     <string name="profile_card_background_halftone">Halftone</string>
     <string name="profile_card_background_sparkles">Sparkles</string>
+    <string name="profile_card_background_soft_dots">Soft dots</string>
+    <string name="profile_card_background_halftone_camo">Halftone camo</string>
+    <string name="profile_card_background_bold_blobs">Bold blobs</string>
     <string name="profile_card_background_speckle">Speckle</string>
     <string name="profile_card_background_none">No pattern</string>
     <string name="profile_card_background_gradient">Gradient</string>
