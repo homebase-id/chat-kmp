@@ -78,6 +78,12 @@
     <string name="plan_title">Plan &amp; storage</string>
     <string name="plan_public_page_on">Public home page: On</string>
     <string name="plan_public_page_off">Public home page: Off</string>
+    <string name="public_page_nudge_title">Your home page is ready to go live 🎉</string>
+    <string name="public_page_nudge_body">Get verified with %1$s and show the world your public page. It only takes a minute.</string>
+    <string name="public_page_nudge_action">Let's go</string>
+    <string name="public_page_nudge_later">Remind me in a week</string>
+    <string name="public_page_nudge_never">Don't show again</string>
+    <string name="plan_public_page_title">Public home page</string>
     <string name="plan_free_up_title">Free up space</string>
     <string name="plan_free_up_body">Photos, videos and files from all your Homebase apps count toward your storage. Deleting them frees space within about a minute.</string>
     <string name="plan_free_up_button">See what each app stores</string>
@@ -155,8 +161,10 @@
     <string name="emoji_all">All・</string>
 
     <!-- Pending upgrade -->
-    <string name="pending_upgrade_snackbar_message">Your identity requires a data upgrade</string>
-    <string name="pending_upgrade_snackbar_action">Upgrade</string>
+    <string name="pending_upgrade_card_title">A quick upgrade for your identity ✨</string>
+    <string name="pending_upgrade_card_body">Run it in your owner console so new contacts can reach you and everything keeps working. It only takes a minute.</string>
+    <string name="pending_upgrade_card_action">Upgrade now</string>
+    <string name="pending_upgrade_card_later">Later</string>
     <string name="pending_upgrade_title">Data upgrade required</string>
     <string name="pending_upgrade_message">Your identity needs a data upgrade. Until you run it, new contacts can't message you, and other features may stop working. It takes a minute in your owner console.</string>
     <string name="pending_upgrade_confirm">Upgrade Now</string>

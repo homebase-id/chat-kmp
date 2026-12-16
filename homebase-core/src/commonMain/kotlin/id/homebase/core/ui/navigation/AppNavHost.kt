@@ -35,6 +35,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.navigation.NavGraphBuilder
 import id.homebase.chat.conversationlist.chatOwnsWindow
+import id.homebase.chat.conversationlist.chatShowsConversationPane
 import id.homebase.chat.conversationlist.showsViewOnceViewer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -289,6 +290,8 @@ import id.homebase.core.ui.screens.vault.note.VaultNoteEditorViewModel
 import id.homebase.core.ui.screens.vault.onboarding.VaultOnboardingScreen
 import id.homebase.core.ui.screens.banner.TopBannerHost
 import id.homebase.core.ui.screens.storage.StorageFullHost
+import id.homebase.core.ui.screens.nudge.DataUpgradeCard
+import id.homebase.core.ui.screens.nudge.PublicPageNudge
 import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptHost
 import id.homebase.core.ui.screens.storage.StorageSettingsScreen
 import id.homebase.core.ui.screens.widget.RichTextExample
@@ -344,6 +347,7 @@ import id.homebase.core.feed.services.toEmbeddedPostJson
 import id.homebase.core.util.OpenUrlFailures
 import id.homebase.core.util.showSaveFailed
 import id.homebase.core.util.getUriHandler
+import id.homebase.core.util.keyboardAsState
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.core.util.isWeb
 import id.homebase.core.util.isExpandedLayout
@@ -382,9 +386,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.TextButton
 import id.homebase.core.upgrade.PendingUpgradeState
 import androidx.compose.ui.window.DialogProperties
-import id.homebase.resources.pending_upgrade_snackbar_message
 import id.homebase.resources.profile_card_nfc_shared
-import id.homebase.resources.pending_upgrade_snackbar_action
 import id.homebase.resources.pending_upgrade_title
 import id.homebase.resources.database_upgrade_snackbar
 import id.homebase.resources.pending_upgrade_message
@@ -493,6 +495,8 @@ fun AppNavHost(
     // Above the NavHost: the picker pops right after starting, and its permission prompt must outlive it.
     val peerCallStarter = rememberPeerCallStarter()
     val showNavigationRail = isExpandedLayout()
+    // Read in tabRoot: a State, so the keyboard's animation frames don't recompose this whole host.
+    val keyboardOpen = keyboardAsState()
     val topLevelRoutes = remember(
         showNavigationRail,
         momentsIconVisible,
@@ -540,8 +544,6 @@ fun AppNavHost(
     val openChats: () -> Unit = { navController.openApp(Route.ChatList) }
     val uriHandler = getUriHandler()
     val snackbarHostState = remember { SnackbarHostState() }
-    val snackbarMessage = stringResource(MR.string.pending_upgrade_snackbar_message)
-    val snackbarAction = stringResource(MR.string.pending_upgrade_snackbar_action)
 
     var hasNotificationPermission by remember { mutableStateOf(false) }
     val permissionManager = createPermissionsManager { type, status, _ ->
@@ -631,26 +633,45 @@ fun AppNavHost(
         val ownsWindow = entryOwnsWindow(entry, showNavigationRail, isVaultOverlayOpen, viewers)
         val barPadding = if (showNavigationRail || ownsWindow) 0.dp else bottomBarPadding
         // A viewer on a wide window keeps the rail, not the banners above it.
-        val showUpdate = uiState.updateAvailable && !ownsWindow && !viewers.open
-        val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && !ownsWindow && !viewers.open
+        val chromeVisible = !ownsWindow && !viewers.open
+        val showUpdate = uiState.updateAvailable && chromeVisible
+        val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && chromeVisible
+        // Not under a conversation or the keyboard, where it would push the screen up.
+        val nudgeRoom = chromeVisible && !keyboardOpen.value && !entryShowsConversationPane(entry, showNavigationRail)
         Column(
             modifier = Modifier
                 .consumeWindowInsets(PaddingValues(bottom = barPadding))
                 .padding(bottom = barPadding),
         ) {
-            TopBannerHost(
-                visible = showUpdate,
-                banner = { modifier ->
-                    UpdateAvailableBanner(
-                        modifier = modifier,
-                        versionName = uiState.updateAvailableVersion,
-                        onUpdateClick = { viewModel.triggerUpdate() },
-                    )
-                },
-            ) {
-                TopBannerHost(visible = showUpgradeRunning, banner = { modifier -> UpgradeRunningStrip(modifier = modifier) }) {
-                    CompositionLocalProvider(LocalScreenViewers provides viewers, content = content)
+            val showsNudge = entry.destination.hasRoute<Route.Feed>() || entry.destination.hasRoute<Route.Email>()
+            Box(modifier = Modifier.weight(1f)) {
+                TopBannerHost(
+                    visible = showUpdate,
+                    banner = { modifier ->
+                        UpdateAvailableBanner(
+                            modifier = modifier,
+                            versionName = uiState.updateAvailableVersion,
+                            onUpdateClick = { viewModel.triggerUpdate() },
+                        )
+                    },
+                ) {
+                    TopBannerHost(visible = showUpgradeRunning, banner = { modifier -> UpgradeRunningStrip(modifier = modifier) }) {
+                        CompositionLocalProvider(LocalScreenViewers provides viewers, content = content)
+                    }
                 }
+            }
+            DataUpgradeCard(
+                upgradeUrl = (pendingUpgradeState as? PendingUpgradeState.ShowCard)?.upgradeUrl,
+                enabled = nudgeRoom,
+                onLater = viewModel::putOffUpgrade,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+            if (showsNudge) {
+                PublicPageNudge(
+                    identityViewModels = identityViewModels,
+                    enabled = nudgeRoom && !uiState.updateAvailable && pendingUpgradeState is PendingUpgradeState.None,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
             }
         }
     }
@@ -1175,20 +1196,6 @@ fun AppNavHost(
                     modifier = Modifier.padding(top = if (railVisible || paintsUnderTitleBar) 0.dp else topInset),
                 ) {
                     if (isOnTopLevelScreen) {
-                        val pendingUpgrade = uiState.pendingUpgrade
-                        if (pendingUpgrade is PendingUpgradeState.ShowSnackbar && !isChatComposerOpen) {
-                            LaunchedEffect(pendingUpgrade) {
-                                val result = snackbarHostState.showSnackbar(
-                                    message = snackbarMessage,
-                                    actionLabel = snackbarAction,
-                                    duration = SnackbarDuration.Long,
-                                )
-                                if (result == SnackbarResult.ActionPerformed) {
-                                    uriHandler.openUrl(pendingUpgrade.upgradeUrl)
-                                }
-                            }
-                        }
-
                         // Shown once per process after DatabaseManager wipes the local DB on a
                         // schema-version bump. Tells the user why their conversations / vault /
                         // feed appear empty while DriveSync repopulates from the server.
@@ -1203,7 +1210,7 @@ fun AppNavHost(
                             }
                         }
 
-                        if (pendingUpgrade is PendingUpgradeState.ShowDialog) {
+                        if (pendingUpgradeState is PendingUpgradeState.ShowDialog) {
                             AlertDialog(
                                 onDismissRequest = {},
                                 properties = DialogProperties(
@@ -1213,7 +1220,7 @@ fun AppNavHost(
                                 title = { Text(stringResource(MR.string.pending_upgrade_title)) },
                                 text = { Text(stringResource(MR.string.pending_upgrade_message)) },
                                 confirmButton = {
-                                    TextButton(onClick = { uriHandler.openUrl(pendingUpgrade.upgradeUrl) }) {
+                                    TextButton(onClick = { uriHandler.openUrl(pendingUpgradeState.upgradeUrl) }) {
                                         Text(stringResource(MR.string.pending_upgrade_confirm))
                                     }
                                 },
@@ -2947,6 +2954,15 @@ private fun entryOwnsWindow(
         else -> false
     }
     return ownState || (!isExpanded && viewers?.open == true)
+}
+
+@Composable
+private fun entryShowsConversationPane(entry: NavBackStackEntry, isExpanded: Boolean): Boolean {
+    if (!entry.destination.hasRoute(Route.ChatList::class)) return false
+    val chat: ConversationListViewModel = koinViewModel(viewModelStoreOwner = entry)
+    val ui = chat.uiState.collectAsStateWithLifecycle()
+    val shows by remember(chat, isExpanded) { derivedStateOf { chatShowsConversationPane(ui.value, isExpanded) } }
+    return shows
 }
 
 @Composable

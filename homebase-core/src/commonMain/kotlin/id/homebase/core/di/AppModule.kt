@@ -288,6 +288,7 @@ import id.homebase.core.moments.MomentsPreferences
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import id.homebase.core.ui.screens.nudge.PublicPageNudgeViewModel
 import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptViewModel
 import id.homebase.photobase.backup.BackupDrive
 import id.homebase.photobase.backup.BackupPauseReason
@@ -788,6 +789,7 @@ val appModule = module {
         val homebaseImageLoader: HomebaseImageLoader = get()
         val fileOps: FileOperationsProvider = get()
         val pendingUpgradeManager: PendingUpgradeManager = get()
+        val storageQuota: StorageQuota = get()
         YouAuthFlowManager(
             driveSyncManager = get(),
             credentialsManager = get(),
@@ -843,6 +845,8 @@ val appModule = module {
                         }
                     }
                 pendingUpgradeManager.reset()
+                // A singleton, and a failed refresh keeps what it had: the next identity must not see this one's plan.
+                storageQuota.reset()
             },
         )
     }
@@ -869,6 +873,7 @@ val appModule = module {
         scoped { PostComposeShareFlowState(get()) }.onClose { it?.clear() }
         scoped { KeptArticlePage() }.onClose { dropKeptFeedWebView() }
         viewModelOf(::DriveSyncPromptViewModel)
+        viewModelOf(::PublicPageNudgeViewModel)
         viewModelOf(::MomentAudienceViewModel)
     }
 

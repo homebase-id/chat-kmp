@@ -8,6 +8,7 @@ import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -27,7 +28,8 @@ fun dataUpgradeUrl(domainName: String, returnUrl: String): String = buildString 
 
 sealed interface PendingUpgradeState {
     data object None : PendingUpgradeState
-    data class ShowSnackbar(val upgradeUrl: String, val epoch: Long = 0) : PendingUpgradeState
+    data class ShowCard(val upgradeUrl: String) : PendingUpgradeState
+    data object PutOff : PendingUpgradeState
     data class ShowDialog(val upgradeUrl: String, val epoch: Long = 0) : PendingUpgradeState
     data class UpgradeRunning(val epoch: Long = 0) : PendingUpgradeState
 }
@@ -42,6 +44,7 @@ class PendingUpgradeManager(
     val state: StateFlow<PendingUpgradeState> = _state.asStateFlow()
 
     private var dialogLogged = false
+    private var putOff = false
     private var epoch = 0L
 
     suspend fun checkUpgrade() {
@@ -97,13 +100,20 @@ class PendingUpgradeManager(
             }
             PendingUpgradeState.ShowDialog(upgradeUrl, nextEpoch)
         } else {
-            Logger.d(tag = TAG) { "Upgrade pending for $elapsedDays days — showing snackbar" }
-            PendingUpgradeState.ShowSnackbar(upgradeUrl, nextEpoch)
+            Logger.d(tag = TAG) { "Upgrade pending for $elapsedDays days — ${if (putOff) "card put off" else "showing card"}" }
+            if (putOff) PendingUpgradeState.PutOff else PendingUpgradeState.ShowCard(upgradeUrl)
         }
+    }
+
+    /** "Later" on the card: put away until the app starts again; the dialog still comes on time. */
+    fun later() {
+        putOff = true
+        _state.update { if (it is PendingUpgradeState.ShowCard) PendingUpgradeState.PutOff else it }
     }
 
     fun reset() {
         Logger.d(tag = TAG) { "Resetting upgrade state (logout)" }
+        putOff = false
         SharedPreferences.remove(KEY_FIRST_SEEN_MS)
         _state.value = PendingUpgradeState.None
     }
