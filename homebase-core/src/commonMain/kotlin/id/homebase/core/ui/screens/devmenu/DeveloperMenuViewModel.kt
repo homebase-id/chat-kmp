@@ -13,11 +13,12 @@ import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.drives.query.FileQueryParams
-import id.homebase.api.client.peer.temporal.TemporalDriveReadProvider
 import id.homebase.api.common.OdinId
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.database.DatabaseManager
+import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.YouAuthFlowManager
+import id.homebase.core.config.LOCATION_APP
 import id.homebase.core.config.locationLabeledDrive
 import id.homebase.core.notifications.RichNotificationData
 import id.homebase.core.notifications.RichNotificationDisplayer
@@ -40,7 +41,7 @@ class DeveloperMenuViewModel(
     private val driveSyncManager: DriveSyncManager,
     private val databaseManager: DatabaseManager,
     private val credentialsManager: CredentialsManager,
-    private val temporalDriveReadProvider: TemporalDriveReadProvider,
+    apps: AppClients,
     private val serverIpStore: ServerIpStore,
     private val youAuthFlowManager: YouAuthFlowManager,
     private val developerPreferences: DeveloperPreferences,
@@ -55,6 +56,8 @@ class DeveloperMenuViewModel(
         // location drive (via an emergency circle); `verify` works regardless.
         private const val TEST_PEER = "frodo.baggins.demo.rocks"
     }
+
+    private val temporalDriveReadProvider = apps.of(LOCATION_APP.slug).temporal
 
     private val _uiState = MutableStateFlow(DeveloperMenuUiState())
     val uiState: StateFlow<DeveloperMenuUiState> = _uiState.asStateFlow()

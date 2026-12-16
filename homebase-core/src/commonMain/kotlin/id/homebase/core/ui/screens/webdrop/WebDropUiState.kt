@@ -10,9 +10,6 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 data class WebDropUiState(
-    /** null while the drive mount state is still resolving. */
-    val driveActivated: Boolean? = null,
-    val setupInitiated: Boolean = false,
     val drops: List<DropRow> = emptyList(),
     val isLoaded: Boolean = false,
     val composeOpen: Boolean = false,
@@ -31,6 +28,7 @@ data class WebDropUiState(
 
 sealed interface WebDropUiAction {
     data object SetupClicked : WebDropUiAction
+    data object SignInAgain : WebDropUiAction
     data object OpenCompose : WebDropUiAction
     data object DismissOnboardingClicked : WebDropUiAction
     data class FilesPicked(val files: List<PickedDropFile>) : WebDropUiAction
@@ -57,6 +55,7 @@ sealed interface WebDropUiEvent {
 
 sealed interface WebDropError {
     data object CreateFailed : WebDropError
+    data object NeedsSetUp : WebDropError
     data object TooManyFiles : WebDropError
 
     /** A picked file could not be read back at create time; it has been removed from the pick list. */

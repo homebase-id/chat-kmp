@@ -10,7 +10,6 @@ import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalUuidApi::class)
 data class VaultUiState(
-    val isCheckingPermissions: Boolean = false,
     val isLoading: Boolean = true,
     val isSyncing: Boolean = false,
     val sections: List<VaultSection> = emptyList(),
@@ -174,7 +173,6 @@ sealed interface VaultUiAction {
 }
 
 sealed interface VaultUiEvent {
-    data object Activated : VaultUiEvent
     data object CloseOnboarding : VaultUiEvent
     data class ShareFileReady(
         val filePath: String,
@@ -192,7 +190,6 @@ sealed interface VaultUiEvent {
     data class OpenNoteEditor(val sectionId: Uuid, val entryId: Uuid? = null) : VaultUiEvent
     data class NavigateToCropper(val requestId: Uuid) : VaultUiEvent
     data class NavigateToDrawer(val requestId: Uuid) : VaultUiEvent
-    data class OpenSignIn(val url: String) : VaultUiEvent
     data class OpenOwnerConsole(val url: String) : VaultUiEvent
 }
 
@@ -213,7 +210,6 @@ sealed interface VaultError {
     data class WebDropTooManyFiles(val max: Int) : VaultError
     data object DownloadPageFailed : VaultError
     data object OutboxUploadFailed : VaultError
-    data object SignInAgainFailed : VaultError
     data object EditPageFailed : VaultError
     data object OpenEditorFailed : VaultError
 }

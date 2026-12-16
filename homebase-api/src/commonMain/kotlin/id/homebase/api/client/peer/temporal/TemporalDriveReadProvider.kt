@@ -1,5 +1,8 @@
 package id.homebase.api.client.peer.temporal
 
+import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.ExternalFileKey
+import id.homebase.api.client.drives.files.decryptPayload
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.PayloadSizePolicy
@@ -87,6 +90,8 @@ class TemporalDriveReadProvider(
         peer: OdinId,
         driveId: Uuid,
         request: QueryBatchRequest,
+        /** Opens a file shared with a circle of [peer]'s: its key header is the share's, not one this reader holds. */
+        externalFileKey: ExternalFileKey? = null,
     ): QueryBatchResponse {
         val creds = requireCreds()
         val url = apiUrl(creds.domain, "/peer/$peer/drives/$driveId/temporal/query-batch")
@@ -106,7 +111,7 @@ class TemporalDriveReadProvider(
             }
             throw e
         }
-        val batch = driveQueryProvider.mapQueryBatchResponse(response.body, creds.secret)
+        val batch = driveQueryProvider.mapQueryBatchResponse(response.body, creds.secret, externalFileKey)
         Logger.i(tag = TAG) {
             "temporalQueryBatch: OK peer=${peer.domainName} drive=$driveId → ${batch.searchResults.size} files (hasMore=${batch.hasMoreRows})"
         }
@@ -149,6 +154,8 @@ class TemporalDriveReadProvider(
         driveId: Uuid,
         fileId: Uuid,
         payloadKey: String,
+        /** A shared file's payload comes with no key header: the file's key, under this payload's IV. */
+        payloadKeyHeader: KeyHeader? = null,
     ): BytesResponse? {
         require(payloadKey.isNotBlank()) { "payloadKey must be defined" }
         val creds = requireCreds()
@@ -165,7 +172,8 @@ class TemporalDriveReadProvider(
         }
         throwForFailure(response)
 
-        val decrypted = driveFileProvider.decryptBytes(response.headers, response.bytes)
+        val decrypted = payloadKeyHeader?.decryptPayload(response.headers, response.bytes)
+            ?: driveFileProvider.decryptBytes(response.headers, response.bytes)
         Logger.i(tag = TAG) {
             "temporalGetPayload: OK file=$fileId key=$payloadKey → ${decrypted.size} bytes (${response.contentType})"
         }

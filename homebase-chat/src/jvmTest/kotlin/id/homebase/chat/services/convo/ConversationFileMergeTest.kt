@@ -242,4 +242,30 @@ class ConversationFileMergeTest {
         assertEquals(ConversationState.Removed, result.merged.conversationState)
         assertEquals(now, result.merged.exitedAt)
     }
+
+    @Test
+    fun momentsSeenUpTo_takesTheLaterOfMemoryAndFile() {
+        val earlier = Instant.fromEpochMilliseconds(1_000L)
+        val later = Instant.fromEpochMilliseconds(2_000L)
+        fun merged(inMemory: Instant?, onFile: Instant?) = mergeConversationFileUpdate(
+            existing = existing().copy(momentsSeenUpTo = inMemory),
+            incoming = incomingFile(latestMs = 10_000L).copy(momentsSeenUpTo = onFile),
+            now = now,
+        ).merged.momentsSeenUpTo
+
+        assertEquals(later, merged(earlier, later))
+        assertEquals(later, merged(later, earlier))
+        assertEquals(earlier, merged(null, earlier))
+        assertEquals(earlier, merged(earlier, null))
+    }
+
+    @Test
+    fun momentsSeenUpTo_reloadKeepsTheLater() {
+        val earlier = Instant.fromEpochMilliseconds(1_000L)
+        val later = Instant.fromEpochMilliseconds(2_000L)
+        val disk = incomingFile(latestMs = 10_000L).copy(momentsSeenUpTo = earlier)
+        val prior = existing().copy(momentsSeenUpTo = later)
+        assertEquals(later, mergeReloadedConversationRow(disk, prior).merged.momentsSeenUpTo)
+        assertEquals(later, mergeReloadedConversationRow(disk.copy(momentsSeenUpTo = later), prior.copy(momentsSeenUpTo = null)).merged.momentsSeenUpTo)
+    }
 }

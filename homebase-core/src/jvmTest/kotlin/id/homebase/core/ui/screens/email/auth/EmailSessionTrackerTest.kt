@@ -12,7 +12,7 @@ import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.core.email.EmailPreferences
 import id.homebase.core.feed.newInMemoryJdbcDriver
 import id.homebase.core.ui.navigation.Route
-import id.homebase.core.ui.navigation.switchTab
+import id.homebase.core.ui.navigation.openApp
 import kotlinx.coroutines.Dispatchers
 import kotlin.test.Test
 import kotlin.test.assertFalse
@@ -29,8 +29,6 @@ class EmailSessionTrackerTest {
         override fun now(): Instant = current
         operator fun plusAssign(delta: Duration) { current += delta }
     }
-
-    private val tabs = listOf(Route.ChatList, Route.Email)
 
     private fun ComposeUiTest.host(prefs: EmailPreferences): NavHostController {
         lateinit var nav: NavHostController
@@ -63,16 +61,16 @@ class EmailSessionTrackerTest {
         val clock = MutableClock(Instant.fromEpochMilliseconds(1_000_000_000L))
         val prefs = prefs(clock)
         val nav = host(prefs)
-        act { nav.switchTab(Route.Email, tabs) }
+        act { nav.openApp(Route.Email) }
         act { nav.navigate(Route.EmailSecrets) }
         act { prefs.recordAuthSuccess() }
         assertTrue(prefs.isEmailScreenActive)
 
-        act { nav.switchTab(Route.ChatList, tabs) }
+        act { nav.openApp(Route.ChatList) }
         assertFalse(prefs.isEmailScreenActive)
 
         clock += 6.minutes
-        act { nav.switchTab(Route.Email, tabs) }
+        act { nav.openApp(Route.Email) }
         assertFalse(prefs.isEmailScreenActive)
         assertTrue(prefs.requiresUnlock())
     }
@@ -82,7 +80,7 @@ class EmailSessionTrackerTest {
         val clock = MutableClock(Instant.fromEpochMilliseconds(1_000_000_000L))
         val prefs = prefs(clock)
         val nav = host(prefs)
-        act { nav.switchTab(Route.Email, tabs) }
+        act { nav.openApp(Route.Email) }
         act { nav.navigate(Route.EmailSecrets) }
         act { prefs.recordAuthSuccess() }
         act { nav.popBackStack() }
@@ -98,7 +96,7 @@ class EmailSessionTrackerTest {
         val clock = MutableClock(Instant.fromEpochMilliseconds(1_000_000_000L))
         val prefs = prefs(clock)
         val nav = host(prefs)
-        act { nav.switchTab(Route.Email, tabs) }
+        act { nav.openApp(Route.Email) }
         act { nav.navigate(Route.EmailSecrets) }
         act { prefs.recordAuthSuccess() }
 

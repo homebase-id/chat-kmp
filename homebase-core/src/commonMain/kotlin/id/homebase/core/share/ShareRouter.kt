@@ -10,7 +10,7 @@ import id.homebase.core.session.getOrNull
 import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
 import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
-import id.homebase.core.ui.screens.vault.VaultShareDraft
+import id.homebase.core.ui.screens.vault.VaultSharedFile
 import id.homebase.core.ui.screens.vault.VaultShareFlowState
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
@@ -137,10 +137,10 @@ class ShareRouter(
             Logger.w(tag = TAG) { "Vault share: no pending files, or they are for a conversation" }
             return navigator.navigateToSharePicker()
         }
-        val (images, documents) = descriptor.fileNames.zip(descriptor.mimeTypes)
-            .map { (name, mime) -> platformFileFromPath(shareContentProcessor.resolveFilePath(name)) to mime }
-            .partition { (_, mime) -> mime.startsWith("image/") }
-        vaultShareFlowState.setDraft(VaultShareDraft(images.map { it.first }, documents.map { it.first }, descriptor))
+        val files = descriptor.fileNames.zip(descriptor.mimeTypes) { name, mime ->
+            VaultSharedFile(platformFileFromPath(shareContentProcessor.resolveFilePath(name)), mime.startsWith("image/"))
+        }
+        vaultShareFlowState.setDraft(files, share = descriptor)
         navigator.navigateToVaultAdd()
     }
 

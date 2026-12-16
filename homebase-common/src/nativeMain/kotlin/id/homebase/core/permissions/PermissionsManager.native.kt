@@ -279,41 +279,27 @@ class IOSPermissionsManager(val onPermissionResult: (PermissionType, PermissionS
         onPermissionStatus: (PermissionType, PermissionStatus, Boolean) -> Unit
     ) {
         log.i { "askGalleryPermission $permission status=$status" }
-        when (status) {
-            PHAuthorizationStatusAuthorized -> {
-                onPermissionStatus(permission, PermissionStatus.GRANTED, false)
-            }
-
-            PHAuthorizationStatusLimited -> {
-                // Show picker to select more photos when already in limited mode
-                if (permission == PermissionType.GALLERY_LIMITED) {
-                    presentWhenMainWindowIsKey { presenter ->
-                        log.i { "presenting limited picker from ${presenter::class.simpleName}" }
-                        PHPhotoLibrary.sharedPhotoLibrary().presentLimitedLibraryPickerFromViewController(presenter) { ids ->
-                            log.i { "limited picker done, ${ids?.size ?: 0} selected" }
-                        }
-                    }
-                }
-                onPermissionStatus(PermissionType.GALLERY_LIMITED, PermissionStatus.GRANTED, true)
-            }
-
+        val answer = when (status) {
             PHAuthorizationStatusNotDetermined -> {
                 PHPhotoLibrary.requestAuthorizationForAccessLevel(PHAccessLevelReadWrite) { newStatus ->
                     askGalleryPermission(newStatus, permission, onPermissionStatus)
                 }
+                return
             }
-
-            PHAuthorizationStatusDenied -> {
-                onPermissionStatus(permission, PermissionStatus.DENIED, false)
-            }
-
-            // Screen Time or a device profile: never prompts, as the camera's Restricted reports.
-            PHAuthorizationStatusRestricted -> {
-                onPermissionStatus(permission, PermissionStatus.DENIED, true)
-            }
-
+            PHAuthorizationStatusAuthorized -> IosGalleryAnswer.Full
+            PHAuthorizationStatusLimited -> IosGalleryAnswer.Limited
+            PHAuthorizationStatusDenied, PHAuthorizationStatusRestricted -> IosGalleryAnswer.Denied
             else -> error("Unknown gallery status $status")
         }
+        if (answer == IosGalleryAnswer.Limited && permission == PermissionType.GALLERY_LIMITED) {
+            presentWhenMainWindowIsKey { presenter ->
+                log.i { "presenting limited picker from ${presenter::class.simpleName}" }
+                PHPhotoLibrary.sharedPhotoLibrary().presentLimitedLibraryPickerFromViewController(presenter) { ids ->
+                    log.i { "limited picker done, ${ids?.size ?: 0} selected" }
+                }
+            }
+        }
+        iosGalleryReports(answer, permission).forEach { onPermissionStatus(it.permission, it.status, it.deniedForGood) }
     }
 
     private fun askNotificationPermission(

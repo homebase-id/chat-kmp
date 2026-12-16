@@ -83,6 +83,9 @@ fun extensionForContentType(contentType: String?): String {
         ?: "bin"
 }
 
+// For a temp file of edited image bytes: the send path types it by its name.
+fun fileSuffixFromBytes(bytes: ByteArray): String = "." + extensionForContentType(contentTypeFromBytes(bytes))
+
 /** The platform's type when it gives one, else the name's. */
 fun resolveContentType(fileName: String?, platformMimeType: String? = null): String =
     platformMimeType?.takeUnless(::isUntyped) ?: detectContentTypeFromExtensionOrHint(fileName)

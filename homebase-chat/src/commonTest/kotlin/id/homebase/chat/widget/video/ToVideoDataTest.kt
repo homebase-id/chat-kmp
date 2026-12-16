@@ -28,7 +28,7 @@ class ToVideoDataTest {
 
     @Test
     fun theConverterCarriesWhereTheBytesLiveAndWhereTheyAreDecrypted() {
-        val peer = PeerFileRef(OdinId("sam.dotyou.cloud"), Uuid.random())
+        val peer = PeerFileRef(OdinId("sam.dotyou.cloud"), Uuid.random(), app = null)
         val overlay = overlay(peer, AppCacheDirs.VIEW_ONCE)
 
         val video = overlay.toVideoData()

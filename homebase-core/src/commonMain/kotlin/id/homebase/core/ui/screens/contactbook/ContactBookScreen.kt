@@ -47,11 +47,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -81,7 +81,6 @@ import id.homebase.resources.contactbook_label
 import id.homebase.resources.contactbook_requests_banner_more
 import id.homebase.resources.contactbook_requests_banner_one
 import id.homebase.resources.contactbook_search_hint
-import id.homebase.core.ui.screens.contactbook.onboarding.ContactBookOnboardingContent
 import id.homebase.resources.contactbook_tab_calls
 import id.homebase.resources.calls_new_call
 import id.homebase.resources.contactbook_tab_circles
@@ -100,6 +99,12 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 
+/** Calls run on Chat's sign-in: only the contact book's own tabs wait for Contacts' set up. */
+@Composable
+internal fun ContactBookTab(tab: ContactTab, contactsGate: @Composable (@Composable () -> Unit) -> Unit, content: @Composable () -> Unit) {
+    if (tab == ContactTab.CALLS) content() else contactsGate(content)
+}
+
 /** The Calls tab, supplied by the chat module so this screen needs none of its types. */
 class CallsTabSlot(
     val missedCount: Int,
@@ -110,8 +115,8 @@ class CallsTabSlot(
 @Composable
 fun ContactBookScreen(
     viewModel: ContactBookViewModel,
+    contactsGate: @Composable (@Composable () -> Unit) -> Unit,
     connectRequestViewModel: ConnectRequestViewModel,
-    onboardingComplete: Boolean,
     calls: CallsTabSlot?,
     onProfileClick: () -> Unit,
     onOpenConversation: (Uuid) -> Unit,
@@ -120,7 +125,6 @@ fun ContactBookScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val tabs = contactTabs(calls != null)
     val shown = uiState.selectedTab.takeIf { it in tabs } ?: ContactTab.KNOWN
-    val onboarding = shown.showsOnboarding(onboardingComplete)
     val snackbarHostState = remember { SnackbarHostState() }
     var showInviteSheet by rememberSaveable { mutableStateOf(false) }
     val inviteMessage = uiState.ownerSession?.let {
@@ -137,18 +141,15 @@ fun ContactBookScreen(
                 ContactBookUiEvent.OpenEnrollmentCandidates -> { /* navigation handled in AppNavHost */ }
                 is ContactBookUiEvent.Error ->
                     snackbarHostState.showSnackbar(getString(event.error.messageRes()))
-                ContactBookUiEvent.CloseOnboarding -> { /* handled in AppNavHost */ }
                 ContactBookUiEvent.ReviewCompleted -> Unit
             }
         }
     }
 
-    // Returning from the member picker (or elsewhere) asks the server for fresh circle data;
-    // the ViewModel's circles collector picks up the change.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshOpenCircle()
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.resumed()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -265,7 +266,7 @@ fun ContactBookScreen(
                             }
                         },
                         actions = {
-                            if (shown != ContactTab.CALLS && !onboarding) {
+                            if (shown != ContactTab.CALLS) {
                                 IconButton(onClick = { searchActive = true }) {
                                     Icon(
                                         Icons.Filled.Search,
@@ -281,7 +282,6 @@ fun ContactBookScreen(
         floatingActionButton = {
             ContactBookFab(
                 shown = shown,
-                onboarding = onboarding,
                 onAdd = { viewModel.onAction(ContactBookUiAction.AddClicked) },
                 onNewCall = { viewModel.onAction(ContactBookUiAction.TabSelected(ContactTab.KNOWN)) },
             )
@@ -323,33 +323,31 @@ fun ContactBookScreen(
                     tabSlideFade.transform(targetState.ordinal > initialState.ordinal)
                 },
             ) { tab ->
-                if (tab.showsOnboarding(onboardingComplete)) {
-                    ContactBookOnboardingContent(viewModel = viewModel)
-                    return@AnimatedContent
-                }
-                when (tab) {
-                    ContactTab.CALLS -> calls?.content?.invoke(snackbarHostState)
-                    ContactTab.KNOWN -> ContactBookContent(
-                        uiState = uiState,
-                        onAction = viewModel::onAction,
-                        listState = knownListState,
-                        onInviteClick = { showInviteSheet = true }.takeIf { inviteMessage != null },
-                        onShareCardClick = onShareCard,
-                    )
-                    ContactTab.NEW -> ContactBookContent(
-                        uiState = uiState,
-                        onAction = viewModel::onAction,
-                        showNew = true,
-                        listState = newListState,
-                    )
-                    ContactTab.CIRCLES -> CirclesTabContent(
-                        onNewCircle = newCircle,
-                        circles = uiState.circles,
-                        loading = uiState.circlesLoading,
-                        onAction = viewModel::onAction,
-                        candidateCount = uiState.enrollmentCandidateCount,
-                        listState = circlesListState,
-                    )
+                ContactBookTab(tab, contactsGate) {
+                    when (tab) {
+                        ContactTab.CALLS -> calls?.content?.invoke(snackbarHostState)
+                        ContactTab.KNOWN -> ContactBookContent(
+                            uiState = uiState,
+                            onAction = viewModel::onAction,
+                            listState = knownListState,
+                            onInviteClick = { showInviteSheet = true }.takeIf { inviteMessage != null },
+                            onShareCardClick = onShareCard,
+                        )
+                        ContactTab.NEW -> ContactBookContent(
+                            uiState = uiState,
+                            onAction = viewModel::onAction,
+                            showNew = true,
+                            listState = newListState,
+                        )
+                        ContactTab.CIRCLES -> CirclesTabContent(
+                            onNewCircle = newCircle,
+                            circles = uiState.circles,
+                            loading = uiState.circlesLoading,
+                            onAction = viewModel::onAction,
+                            candidateCount = uiState.enrollmentCandidateCount,
+                            listState = circlesListState,
+                        )
+                    }
                 }
             }
         }
@@ -424,14 +422,14 @@ fun ContactBookScreen(
 }
 
 @Composable
-internal fun ContactBookFab(shown: ContactTab, onboarding: Boolean, onAdd: () -> Unit, onNewCall: () -> Unit) {
+internal fun ContactBookFab(shown: ContactTab, onAdd: () -> Unit, onNewCall: () -> Unit) {
     val enter = scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec())
     val exit = scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
     // Composing a brand-new connection request to any Homebase ID doesn't need its own
     // FAB entry point — Add Contact already offers "Send connection request" once an
     // entered ID resolves to someone not yet connected.
     AnimatedVisibility(
-        visible = (shown == ContactTab.KNOWN || shown == ContactTab.NEW) && !onboarding,
+        visible = shown == ContactTab.KNOWN || shown == ContactTab.NEW,
         enter = enter,
         exit = exit,
     ) {

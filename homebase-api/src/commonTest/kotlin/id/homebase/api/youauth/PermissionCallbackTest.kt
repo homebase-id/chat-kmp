@@ -39,4 +39,10 @@ class PermissionCallbackTest {
     fun aMalformedUrlDoesntThrow() {
         assertEquals(PermissionCallback(canceled = false, requester = null), PermissionCallback.parse("homebase-fchat://permission-callback?status=%zz"))
     }
+
+    @Test
+    fun aCanceledUrlParsesBackAsCanceledForItsRequester() {
+        val url = PermissionCallback.canceledUrl("http://localhost:52870/permission-callback", requester = "app-setup")
+        assertEquals(PermissionCallback(canceled = true, requester = "app-setup"), PermissionCallback.parse(url))
+    }
 }

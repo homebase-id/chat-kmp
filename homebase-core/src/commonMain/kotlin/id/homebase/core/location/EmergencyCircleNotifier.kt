@@ -26,6 +26,7 @@ class EmergencyCircleNotifier(
     private val connectionService: ConnectionService,
     private val conversationService: ConversationService,
     private val scope: CoroutineScope,
+    private val emergencyShares: LocationEmergencyShares,
 ) {
     private var started = false
 
@@ -60,6 +61,8 @@ class EmergencyCircleNotifier(
             Logger.i { "EmergencyCircleNotifier: granted $domain — sending designation" }
             scope.launch { conversationService.sendEmergencyContactDesignation(OdinId(domain)) }
         }
+        // A new member gets their copy of the circle's key, once their own Location drive is zero knowledge.
+        if (delta.granted.isNotEmpty()) emergencyShares.upkeepIn(scope, sealOnly = true)
         delta.revoked.forEach { domain ->
             Logger.i { "EmergencyCircleNotifier: revoked $domain — sending revocation" }
             scope.launch { conversationService.sendEmergencyContactRevocation(OdinId(domain)) }

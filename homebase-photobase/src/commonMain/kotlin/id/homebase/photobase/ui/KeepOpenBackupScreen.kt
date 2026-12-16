@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.util.KeepScreenOn
+import id.homebase.photobase.backup.canStartBackup
 import id.homebase.resources.MR
 import id.homebase.resources.photobase_keep_open_body
 import id.homebase.resources.photobase_keep_open_done
@@ -32,7 +33,8 @@ fun KeepOpenBackupScreen(viewModel: BackupSettingsViewModel, onDone: () -> Unit)
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val status = uiState.status
     KeepScreenOn(active = true)
-    LaunchedEffect(Unit) { viewModel.onAction(BackupSettingsUiAction.BackUpNow) }
+    // Opened during a backup the user started, it only keeps the screen on: a second start would replace that run's handle.
+    LaunchedEffect(Unit) { if (viewModel.uiState.value.status.canStartBackup) viewModel.onAction(BackupSettingsUiAction.BackUpNow) }
     Box(
         modifier = Modifier
             .fillMaxSize()

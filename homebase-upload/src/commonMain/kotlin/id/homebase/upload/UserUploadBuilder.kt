@@ -9,8 +9,7 @@ import id.homebase.api.client.drives.files.DescriptorContent
 import id.homebase.api.client.drives.files.DescriptorContentSeal
 import id.homebase.api.client.drives.files.DescriptorContentV1
 import id.homebase.api.client.drives.files.PayloadFile
-import id.homebase.api.crypto.PhotoUniqueId
-import id.homebase.api.crypto.blake3Digest
+import id.homebase.api.crypto.sourceHashOrNull
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.withResolvedFile
 import id.homebase.api.image.ImageSize
@@ -24,6 +23,9 @@ import id.homebase.api.video.toVideoQuality
 import co.touchlab.kermit.Logger
 import kotlin.coroutines.cancellation.CancellationException
 import id.homebase.api.coroutines.cpuDispatcher
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -57,6 +59,8 @@ data class UploadSource(
     val inputBlobUrl: String? = null,
     /** Files only: what the app keeps on the payload for itself, such as a note's preview (`x`). */
     val appContent: String? = null,
+    /** The source hash [UserUploadBuilder.sourceHashes] already read for this file; the build doesn't read it again. */
+    val sourceHash: Uuid? = null,
 )
 
 data class UploadOptions(
@@ -98,14 +102,7 @@ object UserUploadBuilder {
     ): PayloadBundle = coroutineScope {
         val keys = sources.indices.map(payloadKey)
         val contentTypes = sources.map { contentTypeOf(it, options, fileOps) }
-        val cpu = cpuDispatcher()
-        // A pick of many long videos would otherwise export and hash them all at once.
-        val hashing = Semaphore(2)
-        val hashes = sources.indices.map { i ->
-            if (options.sourceHashes && takesSourceHash(sources[i], contentTypes[i], fileOps, canReadVideo)) {
-                async(cpu) { hashing.withPermit { sourceHash(sources[i].path, fileOps) } }
-            } else null
-        }
+        val hashes = if (options.sourceHashes) startSourceHashes(sources, contentTypes, fileOps, canReadVideo) else sources.map { null }
         val built = sources.mapIndexed { index, source ->
             buildOne(source, contentTypes[index], index, keys[index], options, fileOps, pdfPageRenderer, canReadVideo)
         }
@@ -115,6 +112,34 @@ object UserUploadBuilder {
             previewThumbs = built.mapNotNull { it.thumbs?.preview },
             sourceHashes = keys.zip(hashes).mapNotNull { (key, hash) -> hash?.await()?.let { key to it } }.toMap(),
         )
+    }
+
+    /** Each source's hash as [build] would give it with [UploadOptions.sourceHashes], or null; nothing is built. */
+    suspend fun sourceHashes(
+        sources: List<UploadSource>,
+        options: UploadOptions,
+        fileOps: FileOperationsProvider,
+        canReadVideo: (contentType: String) -> Boolean = VideoCompressionService::canRead,
+    ): List<Uuid?> = coroutineScope {
+        val contentTypes = sources.map { contentTypeOf(it, options, fileOps) }
+        startSourceHashes(sources, contentTypes, fileOps, canReadVideo).map { it?.await() }
+    }
+
+    private suspend fun CoroutineScope.startSourceHashes(
+        sources: List<UploadSource>,
+        contentTypes: List<String>,
+        fileOps: FileOperationsProvider,
+        canReadVideo: (contentType: String) -> Boolean,
+    ): List<Deferred<Uuid?>?> {
+        val cpu = cpuDispatcher()
+        // A pick of many long videos would otherwise export and hash them all at once.
+        val hashing = Semaphore(2)
+        return sources.indices.map { i ->
+            if (takesSourceHash(sources[i], contentTypes[i], fileOps, canReadVideo)) {
+                sources[i].sourceHash?.let { CompletableDeferred(it) }
+                    ?: async(cpu) { hashing.withPermit { sourceHash(sources[i].path, fileOps) } }
+            } else null
+        }
     }
 
     // The bytes decide an untyped file's type with the current format only; a library image's decode names its own.
@@ -134,7 +159,7 @@ object UserUploadBuilder {
         source.sticker -> false
         contentType.startsWith("image/") || source.libraryKind == LibraryKind.IMAGE -> true
         contentType.startsWith("audio/") || source.appContent != null -> false
-        // Hashing an iOS library video here exports it whole before the send is queued, and the encryption step exports it again.
+        // Hashing an iOS library video here would export it whole; the encryption step hashes the copy it exports anyway.
         fileOps.isPhotoLibraryAsset(source.path) -> false
         else -> source.libraryKind == LibraryKind.VIDEO || canReadVideo(contentType)
     }
@@ -209,6 +234,7 @@ object UserUploadBuilder {
                     stripMetadata = options.metadata == MetadataPolicy.STRIP || (source.photoClip && original == null),
                     skipVideoProcessing = original != null || kind == DescriptorContentV1.Kind.FILE,
                     photoClip = source.photoClip,
+                    sourceHashWhenResolved = options.sourceHashes && isVideo && original == null && source.sourceHash == null && fileOps.isPhotoLibraryAsset(source.path),
                 )
                 Built(
                     payload,
@@ -266,7 +292,7 @@ object UserUploadBuilder {
             source.sticker -> DescriptorContent.descriptorContentFromImage(
                 isSticker = true,
                 // Read directly: a sticker that can't be read fails its build, as it always has.
-                format = thumbs.sourceFormat ?: contentTypeFromBytes(fileOps.readFileHeaderBytes(source.path)),
+                format = sentFinalImage?.format?.contentType ?: thumbs.sourceFormat ?: contentTypeFromBytes(fileOps.readFileHeaderBytes(source.path)),
             )
             recordedQuality != null || finalSize != null -> DescriptorContent.descriptorContentFromImage(
                 isSticker = false,
@@ -292,9 +318,7 @@ object UserUploadBuilder {
     // A Photos asset is hashed from the file it resolves to, not from PhotoKit's whole-asset read.
     private suspend fun sourceHash(path: String, fileOps: FileOperationsProvider): Uuid? =
         try {
-            fileOps.withResolvedFile(path, resolve = fileOps.isPhotoLibraryAsset(path)) {
-                PhotoUniqueId.fromContentDigests(listOf(fileOps.blake3Digest(it)))
-            }
+            fileOps.withResolvedFile(path, resolve = fileOps.isPhotoLibraryAsset(path)) { fileOps.sourceHashOrNull(it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

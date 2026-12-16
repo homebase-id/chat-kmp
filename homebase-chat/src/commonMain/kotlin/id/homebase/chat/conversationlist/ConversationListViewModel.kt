@@ -98,6 +98,9 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
+import id.homebase.chat.moments.momentsInWindow
+import id.homebase.chat.moments.MomentThumbnail
+import id.homebase.chat.moments.MomentsInChat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -111,6 +114,9 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -155,7 +161,7 @@ enum class ConversationLoadTrigger {
     Unknown,
 }
 
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ConversationListViewModel(
     private val reportingUrlProvider: ReportingUrlProvider,
     private val conversationStream: ConversationStream,
@@ -197,6 +203,7 @@ class ConversationListViewModel(
     private val albumSaver: id.homebase.core.util.AlbumSaver,
     private val vaultFileSaver: id.homebase.core.vault.VaultFileSaver? = null,
     private val developerPreferences: id.homebase.core.settings.DeveloperPreferences,
+    private val momentStream: id.homebase.chat.moments.MomentStream,
 ) : ViewModel() {
 
     companion object {
@@ -231,6 +238,7 @@ class ConversationListViewModel(
                 .distinctByEmoji()
                 .toPersistentList(),
             sendQuality = userPreferences.sendQuality(SendQualityApp.Chat),
+            momentSendQuality = userPreferences.sendQuality(SendQualityApp.Moments),
         )
     )
     val messagesUiState: StateFlow<MessageListUiState> = _messagesUiState.asStateFlow()
@@ -240,6 +248,7 @@ class ConversationListViewModel(
     val messagesSearchTextState = TextFieldState()
     val messageInputTextState = RichTextState().applyDefaultStyling()
     private var currentConversationJob: Job? = null
+    private var momentThumbnails: Map<Uuid, MomentThumbnail> = emptyMap()
 
     // Conversations whose next message emission should land the user at the
     // newest message (set by the ScrollToLatest action, consumed once in the
@@ -320,6 +329,10 @@ class ConversationListViewModel(
         dispatch = ::onAction,
     )
 
+    private val momentConfirmations = MomentSendConfirmations(viewModelScope, eventBus.events, chatTargetDrive.alias) {
+        sendEvent(ShowInfoMessage(it))
+    }
+
     // ensureThumbnail closes over `this`, resolving `attachmentHandler` at call time
     // — that's fine because attachmentHandler is initialized further down in the same
     // class body and the lambda is only invoked by user-action paths after both are
@@ -342,6 +355,10 @@ class ConversationListViewModel(
         sendEvent = ::sendEvent,
         dispatch = ::onAction,
         ensureThumbnail = { f -> attachmentHandler.ensureThumbnail(f) },
+        markMomentForShare = { pointer, description, moments, onSending ->
+            momentMarkHandler.markForShare(pointer, description, moments, onSending)
+        },
+        momentConfirmations = momentConfirmations,
     )
 
     private val attachmentHandler: AttachmentHandler = AttachmentHandler(
@@ -360,6 +377,17 @@ class ConversationListViewModel(
         sendSticker = { conversationId, bytes, contentType ->
             stickerCreator.send(conversationId, bytes, contentType)
         },
+    )
+
+    private val momentMarkHandler = MomentMarkHandler(
+        scope = viewModelScope,
+        messagesUiState = _messagesUiState,
+        momentStream = momentStream,
+        chatMessageSenderService = chatMessageSenderService,
+        chatMessageActionService = chatMessageActionService,
+        self = { credentialsManager.getActiveDomain() },
+        sendEvent = ::sendEvent,
+        confirmations = momentConfirmations,
     )
 
     private val conversationLifecycleHandler = ConversationLifecycleHandler(
@@ -551,10 +579,38 @@ class ConversationListViewModel(
 
     init {
         addCloseable(stickerPermissionViewModel)
+        viewModelScope.launch {
+            developerPreferences.momentsInChatEnabled.collect { on -> _messagesUiState.update { it.copy(momentsInChat = on) } }
+        }
+        viewModelScope.launch {
+            combine(_uiState.map { it.selectedConversationId }, developerPreferences.momentsInChatEnabled) { id, on ->
+                id.takeIf { on }
+            }
+                .distinctUntilChanged()
+                .flatMapLatest { id ->
+                    flow<MomentsInChat?> {
+                        emit(null)
+                        if (id != null) emitAll(momentStream.conversationMomentsFlow(id, credentialsManager.getActiveDomain()))
+                    }
+                }
+                .collect { inChat ->
+                    // The window's rows read this inside their own update, so set it first.
+                    momentThumbnails = inChat?.thumbnails.orEmpty()
+                    _messagesUiState.update {
+                        it.copy(
+                            moments = inChat?.moments,
+                            unseenMoments = inChat?.unseen,
+                            messages = it.messages.withMomentThumbnails(momentThumbnails).toPersistentList(),
+                        )
+                    }
+                }
+        }
         // This view model lives as long as the Chats tab: follow the setting, which Settings → Apps → Chats also writes.
         viewModelScope.launch {
             userPreferences.preferenceState.collect { prefs ->
-                _messagesUiState.update { it.copy(sendQuality = prefs.sendQuality(SendQualityApp.Chat)) }
+                _messagesUiState.update {
+                    it.copy(sendQuality = prefs.sendQuality(SendQualityApp.Chat), momentSendQuality = prefs.sendQuality(SendQualityApp.Moments))
+                }
             }
         }
         optionalDriveActivation?.let { activation ->
@@ -1243,6 +1299,7 @@ class ConversationListViewModel(
     }
 
     fun onAction(action: ConversationListUiAction) {
+        if (action.changesEditorSetOf()?.let { it in _messagesUiState.value.sharingMomentIn } == true) return
         when (action) {
             is ConversationListUiAction.RetryInitialSync -> retryInitialSync()
 
@@ -1521,7 +1578,12 @@ class ConversationListViewModel(
             }
 
             is ConversationListUiAction.OpenReplyTarget -> messageActionsHandler.handleOpenReplyTarget(action)
-            is ConversationListUiAction.OpenMoment -> Unit
+            is ConversationListUiAction.OpenMoment -> _uiState.value.selectedConversationId?.let { conversationId ->
+                sendEvent(ConversationListUiEvent.NavigateToMoments(conversationId, action.momentMessageIds))
+            }
+            is ConversationListUiAction.MarkMoment -> momentMarkHandler.mark(action.message, action.payloadKeys)
+            is ConversationListUiAction.RemoveMoment -> momentMarkHandler.unmark(action.message, action.payloadKeys)
+            is ConversationListUiAction.HideMoment -> momentMarkHandler.hide(action.message, action.payloadKeys)
 
             ConversationListUiAction.DismissEventDetailFromReply -> messageActionsHandler.handleDismissEventDetailFromReply()
 
@@ -1577,6 +1639,7 @@ class ConversationListViewModel(
             is ConversationListUiAction.ToggleReaction -> messageActionsHandler.handleToggleReaction(action)
 
             is ConversationListUiAction.SendFile -> messageActionsHandler.handleSendFile(action)
+            is ConversationListUiAction.ShareMoment -> messageActionsHandler.handleShareMoment(action)
 
             is ConversationListUiAction.AttachPlatformFile -> attachmentHandler.handleAttachPlatformFile(action)
 
@@ -1643,7 +1706,6 @@ class ConversationListViewModel(
                 _messagesUiState.update { it.copy(uiSheet = MessageListUiSheet.PinnedMessages) }
 
             is ConversationListUiAction.TogglePinMessage -> viewModelScope.launch {
-                // delete-style: allowed for every kind, independent of ActionPolicy.
                 val isPinned = chatMessageStream.getMessage(action.messageId)?.isPinned ?: false
                 if (isPinned) chatMessageActionService.unpinMessage(action.messageId, dismiss = true)
                 else chatMessageActionService.pinMessage(action.messageId, manual = true)
@@ -2302,7 +2364,7 @@ class ConversationListViewModel(
                             _messagesUiState.update {
                                 it.copy(
                                     isLoadingMessages = false,
-                                    messages = messagesModels.toPersistentList(),
+                                    messages = messagesModels.withMomentThumbnails(momentThumbnails).toPersistentList(),
                                     agentUiReplies = agentUiReplies.toPersistentList(),
                                     scrollPosition = newScroll
                                         ?: it.scrollPosition?.takeIf { pos -> pos.triggerScroll },
@@ -2433,11 +2495,11 @@ class ConversationListViewModel(
             ?.conversation?.exitedAt
 
     private fun isExcludedFromView(conversationId: Uuid, messageId: Uuid): Boolean {
-        val message = chatMessageStream.messageInWindow(conversationId, messageId) ?: return false
+        val window = chatMessageStream.messagesInWindow(conversationId)
+        val message = window.firstOrNull { it.id == messageId } ?: return false
         return message.isHiddenByExit(exitedAtFor(conversationId)) ||
-            message.isLeftOutMoment(developerPreferences.momentsInChatEnabled.value) {
-                chatMessageStream.messageInWindow(conversationId, it)
-            }
+            (developerPreferences.momentsInChatEnabled.value &&
+                messageId in momentsInWindow(window, _uiState.value.ownerSession?.odinId).leftOut)
     }
 
     private fun logJumpTargetLookup(

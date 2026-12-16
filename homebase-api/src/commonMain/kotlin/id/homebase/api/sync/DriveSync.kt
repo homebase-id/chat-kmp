@@ -42,7 +42,8 @@ import kotlin.uuid.Uuid
 class DriveSync internal constructor(
     private val identityId: Uuid,
     private val driveId: Uuid,
-    private val driveQueryProvider: DriveQueryProvider, // TODO: <- can we get rid of this?
+    // Asked for each round: which sign-in reads the drive can change.
+    private val driveQueryProvider: () -> DriveQueryProvider,
     private val databaseManager: DatabaseManager,
     private val eventBus: EventBus,
     scope: CoroutineScope? = null,
@@ -280,6 +281,8 @@ class DriveSync internal constructor(
     }
 
     private suspend fun performSync(round: Round, prefetched: QueryBatchResponse?, startedEmitted: Boolean) {
+        // One sign-in for the whole round: the next round takes the drive's owner as it is then.
+        val query = driveQueryProvider()
         var totalCount by round::totalCount
         var queryBatchResponse: QueryBatchResponse? = null
         var pendingDbJob by round::pendingDbJob
@@ -298,7 +301,7 @@ class DriveSync internal constructor(
             //     next fresh sync. totalCount carries forward so the windowed
             //     Progress counts continue upward (DriveSyncManager's monotonic
             //     `>= current.count` guard would otherwise swallow the first one).
-            totalCount = runInitialQueries(startCount = totalCount)
+            totalCount = runInitialQueries(query, startCount = totalCount)
 
             // (b) Seed the windowed crawl floor. fromStartPoint sets paging.time
             //     only; OldestFirst makes the first page return rows changed after
@@ -326,7 +329,7 @@ class DriveSync internal constructor(
                 try {
                     if (!fromPrefetch) killroy.value = false // Atomic
                     queryBatchResponse = pendingPrefetch
-                        ?: driveQueryProvider.queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
+                        ?: query.queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
                     pendingPrefetch = null
 
                     if (queryBatchResponse.cursorState != null)
@@ -445,7 +448,7 @@ class DriveSync internal constructor(
      * not block message sync. The next fresh sync re-runs these (idempotent
      * upserts), so nothing is lost.
      */
-    private suspend fun runInitialQueries(startCount: Int): Int {
+    private suspend fun runInitialQueries(query: DriveQueryProvider, startCount: Int): Int {
         if (policy.initialQueries.isEmpty()) return startCount
         var runningTotal = startCount
 
@@ -466,7 +469,7 @@ class DriveSync internal constructor(
 
                 val response = try {
                     killroy.value = false // Atomic
-                    driveQueryProvider.queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
+                    query.queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

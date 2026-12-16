@@ -2,8 +2,6 @@ package id.homebase.core.notifications
 
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.eventbus.EventBus
-import id.homebase.api.client.notifications.PushNotificationApi
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.youauth.YouAuthState
@@ -17,8 +15,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -31,14 +27,11 @@ import kotlin.test.assertNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NotificationServiceRegistrationTest {
-    private class FixedTokenBackend : NotificationBackend {
+    private class FixedTokenBackend : NoopNotificationBackend() {
         var listener: NotificationListener? = null
         override fun addListener(listener: NotificationListener) { this.listener = listener }
-        override fun setLogger(log: (String) -> Unit) = Unit
-        override fun showLocalNotification(id: Int, title: String, body: String, payloadData: Map<String, String>) = Unit
         var token: String? = "fcm-token"
         override suspend fun getPushToken(): String? = token
-        override suspend fun deletePushToken() = Unit
     }
 
     private class Process(
@@ -69,20 +62,7 @@ class NotificationServiceRegistrationTest {
             setActiveCredentials(ApiCredentials.create(OdinId("frodo.test"), "token", SecureByteArray(ByteArray(16) { 1 })))
         }
         val backend = FixedTokenBackend()
-        val service = NotificationService(
-            api = PushNotificationApi(httpClient, credentials),
-            scope = scope,
-            contactInfo = unusedContactInfo(),
-            userPreferences = prefs,
-            credentialsManager = credentials,
-            pendingNotificationTap = PendingNotificationTap(scope = scope),
-            notificationBackend = backend,
-            eventBus = EventBus(),
-            authState = MutableStateFlow(authState),
-            replacedSignIns = emptyFlow(),
-            httpClient = httpClient,
-            hasPush = true,
-        )
+        val service = notificationService(scope, httpClient, credentials, backend, prefs, authState, hasPush = true)
         return Process(service, backend, scope, credentials).also { processes += it }
     }
 

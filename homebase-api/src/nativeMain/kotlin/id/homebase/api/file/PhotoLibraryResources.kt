@@ -15,6 +15,12 @@ import platform.Photos.PHAssetResourceDataRequestID
 import platform.Photos.PHAssetResourceManager
 import platform.Photos.PHAssetResourceRequestOptions
 import platform.Photos.PHAssetResourceType
+import platform.Photos.PHAssetResourceTypeFullSizePairedVideo
+import platform.Photos.PHAssetResourceTypeFullSizePhoto
+import platform.Photos.PHAssetResourceTypeFullSizeVideo
+import platform.Photos.PHAssetResourceTypePairedVideo
+import platform.Photos.PHAssetResourceTypePhoto
+import platform.Photos.PHAssetResourceTypeVideo
 import platform.UniformTypeIdentifiers.UTType
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -22,8 +28,14 @@ import kotlin.coroutines.resumeWithException
 /** Reading a Photos-library asset's own resources to files: shared by the send path and Photos backup. */
 object PhotoLibraryResources {
     /** The [preferred] resource (a full-size edit) when there is one, else the [fallback] (the original). */
-    fun pick(resources: List<PHAssetResource>, preferred: PHAssetResourceType, fallback: PHAssetResourceType): PHAssetResource? =
+    private fun pick(resources: List<PHAssetResource>, preferred: PHAssetResourceType, fallback: PHAssetResourceType): PHAssetResource? =
         resources.firstOrNull { it.type == preferred } ?: resources.firstOrNull { it.type == fallback }
+
+    fun photo(resources: List<PHAssetResource>) = pick(resources, PHAssetResourceTypeFullSizePhoto, PHAssetResourceTypePhoto)
+
+    fun video(resources: List<PHAssetResource>) = pick(resources, PHAssetResourceTypeFullSizeVideo, PHAssetResourceTypeVideo)
+
+    fun pairedVideo(resources: List<PHAssetResource>) = pick(resources, PHAssetResourceTypeFullSizePairedVideo, PHAssetResourceTypePairedVideo)
 
     fun contentTypeOf(resource: PHAssetResource): String =
         UTType.typeWithIdentifier(resource.uniformTypeIdentifier)?.preferredMIMEType ?: "application/octet-stream"

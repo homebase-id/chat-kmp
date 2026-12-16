@@ -99,6 +99,9 @@ data class MessageUiModel(
      *  — the user manually unpinned it, so auto-pin must not resurrect it. */
     val isAutoPinDismissed: Boolean = false,
 
+    /** Carries [id.homebase.chat.services.ChatProtocol.MomentHiddenTag]: I hid this moment for myself. */
+    val isMomentHidden: Boolean = false,
+
     /** True when this message carries [id.homebase.chat.services.ChatProtocol.ManualPinnedTag]
      *  — a deliberate manual pin, so auto-expiry pruning must leave it alone. */
     val isManuallyPinned: Boolean = false,
@@ -118,6 +121,9 @@ data class MessageUiModel(
     val hasMore: Boolean
 ) {
     fun isAuthoredBy(domain: OdinId?): Boolean = (originalAuthor == domain)
+
+    /** Its create reached the server. An edit re-adds the pending tag (a failed one, the failed tag), but the server's versionTag stays. */
+    val isOnServer: Boolean get() = versionTag != Uuid.NIL || (!isPendingSend && !isFailedSend)
 
     fun isEditableBy(domain: OdinId?): Boolean = isAuthoredBy(domain) && actionPolicy.allowEdit
 

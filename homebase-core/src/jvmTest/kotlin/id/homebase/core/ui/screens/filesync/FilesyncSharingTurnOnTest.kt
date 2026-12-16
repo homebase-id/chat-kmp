@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.youauth.AppSession
+import id.homebase.core.filesync.FilesyncProtocol
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -12,17 +14,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import id.homebase.api.client.UnauthorizedException
-import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
-import id.homebase.api.common.SecureByteArray
 import id.homebase.core.ui.screens.privatedrive.SignInAgainLauncher
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -42,6 +41,9 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import id.homebase.api.youauth.AppSignIn
+import id.homebase.api.youauth.AppSignIns
+import kotlin.io.encoding.Base64
 
 /** Turning sharing on opens up to two pages in the browser, and a browser opens a window only from a press. */
 @OptIn(ExperimentalCoroutinesApi::class, ExperimentalTestApi::class)
@@ -80,14 +82,12 @@ class FilesyncSharingTurnOnTest {
     @Volatile private var answer = HttpStatusCode.ServiceUnavailable
     private val http = HttpClient(MockEngine { respondError(answer) })
     private val appCredentials = CredentialsManager()
-    private val sharing = filesyncSharing(http, appCredentials)
-
-    @BeforeTest
-    fun keepTheSignInInMemory() = keepFilesyncSignInInMemory()
+    private val filesyncSession = AppSession(FilesyncProtocol.App)
+    private val sharing = filesyncSharing(http, appCredentials, session = filesyncSession)
 
     @AfterTest
     fun signOut() {
-        runBlocking { FilesyncSession.forget() }
+        runBlocking { filesyncSession.show(null) }
         http.close()
     }
 
@@ -105,7 +105,7 @@ class FilesyncSharingTurnOnTest {
     private fun opened() = events.tryReceive().getOrNull()
 
     private suspend fun signInToFilesync() =
-        FilesyncSession.use(ApiCredentials.create(frodo, "filesync-token", SecureByteArray(ByteArray(16) { 2 })), ByteArray(16) { 3 })
+        filesyncSession.show(AppSignIns(frodo, mapOf("filesync" to AppSignIn("filesync-token", Base64.encode(ByteArray(16) { 2 }), Base64.encode(ByteArray(16) { 3 })))))
 
     private suspend fun theSignInWindowReturns() {
         signInToFilesync()
@@ -221,7 +221,7 @@ class FilesyncSharingTurnOnTest {
         steps.refused = true
         controller.resumed()
         withContext(Dispatchers.Default) { withTimeout(10.seconds) { while (state.needsPermission) delay(10.milliseconds) } }
-        assertFalse(FilesyncSession.signedIn.value)
+        assertFalse(filesyncSession.signedIn)
 
         steps.refused = false
         val reads = steps.reads
@@ -248,7 +248,7 @@ class FilesyncSharingTurnOnTest {
         val controller = controller()
         controller.signedInAndThePermissionPageBlocked()
 
-        FilesyncSession.forget()
+        filesyncSession.show(null)
 
         assertNull(controller.turnOn())
         assertEquals(FilesyncUiEvent.OpenSharingPage(signInPage), opened())

@@ -63,9 +63,6 @@ sealed interface MomentComposeUiAction {
         val trimEndMs: Long?,
     ) : MomentComposeUiAction
 
-    /** Save the current attachment to device storage. */
-    data class SaveFile(val file: AttachmentPendingFile) : MomentComposeUiAction
-
     /** Bind decoded duration / poster-frame bytes to a video attachment. */
     data class VideoMetadataResolved(
         val attachmentId: Uuid,
@@ -96,6 +93,5 @@ sealed interface MomentComposeUiEvent {
     data object NavigateToAudience : MomentComposeUiEvent
     data class NavigateToCropper(val requestId: Uuid) : MomentComposeUiEvent
     data class NavigateToDrawer(val requestId: Uuid) : MomentComposeUiEvent
-    data class SaveFileToDevice(val filePath: String, val fileName: String) : MomentComposeUiEvent
     data class ShowError(val message: String) : MomentComposeUiEvent
 }

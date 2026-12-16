@@ -833,6 +833,9 @@ fun ConversationContent(
                             },
                         )
                         CallActionButtons(callStarter)
+                        uiState.unseenMoments?.takeIf { it.unseenCount > 0 }?.let { moments ->
+                            MomentsButton(moments.unseenCount) { onUiAction(ConversationListUiAction.OpenMoment(listOf(moments.openAt))) }
+                        }
                         IconButton(onClick = { showConversationMenu = true }) {
                             Icon(
                                 imageVector = Icons.Default.MoreVert,
@@ -857,6 +860,12 @@ fun ConversationContent(
                                 showConversationMenu = false
                                 onUiAction(ConversationListUiAction.SearchMessagesClicked)
                             },
+                            onMoments = if (uiState.momentsInChat) {
+                                {
+                                    showConversationMenu = false
+                                    onUiAction(ConversationListUiAction.OpenMoment(emptyList()))
+                                }
+                            } else null,
                             onDelete = {
                                 showConversationMenu = false
                                 onUiAction(
@@ -1214,7 +1223,7 @@ fun ConversationContent(
                                         ) {
                                             MomentStatusLine(
                                                 line = item,
-                                                onClick = { onUiAction(ConversationListUiAction.OpenMoment(item.messageIds.last())) },
+                                                onClick = { onUiAction(ConversationListUiAction.OpenMoment(item.messageIds)) },
                                             )
                                         }
                                     }
@@ -1278,6 +1287,10 @@ fun ConversationContent(
                                                 ownLiveShareUntilMs = uiState.ownLiveShareUntilMs,
                                                 onCopyText = copyToClipboard,
                                                 savedStickerSourceIds = savedStickerSourceIds,
+                                                momentsInChat = uiState.momentsInChat,
+                                                myMarks = uiState.moments?.let { it.mine[item.message.id].orEmpty() },
+                                                othersMarks = uiState.moments?.others?.get(item.message.id).orEmpty(),
+                                                momentBusy = item.message.id in uiState.momentsBusy,
                                             )
                                         }
                                     }

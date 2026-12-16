@@ -6,6 +6,7 @@ import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.database.DatabaseManager
+import id.homebase.api.youauth.AppDrives
 import id.homebase.chat.services.convo.ConversationService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -54,6 +55,7 @@ class LiveDefragSource(
     private val credentialsManager: CredentialsManager,
     private val databaseManager: DatabaseManager,
     private val driveFileProvider: DriveFileProvider,
+    private val appDrives: AppDrives,
     private val conversationService: ConversationService,
     private val mapToBasicProbe: (suspend (HomebaseFile) -> Throwable?)? = null,
     private val decodeMessageContentProbe: (suspend (HomebaseFile) -> Throwable?)? = null,
@@ -720,7 +722,7 @@ class LiveDefragSource(
 
     override suspend fun hardDelete(driveId: Uuid, fileId: Uuid): Boolean {
         val remoteOk = runCatching {
-            driveFileProvider.hardDeleteFile(driveId = driveId, fileId = fileId)
+            (appDrives.appOf(driveId)?.also { it.session.ready() }?.files ?: driveFileProvider).hardDeleteFile(driveId = driveId, fileId = fileId)
         }.getOrElse {
             Logger.w(tag = tag, throwable = it) {
                 "hardDeleteFile failed for drive=$driveId file=$fileId"

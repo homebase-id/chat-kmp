@@ -5,17 +5,28 @@ import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.Md5
 import id.homebase.api.youauth.AppCircleDeclaration
-import id.homebase.api.youauth.AppInstall
 import id.homebase.api.youauth.AppPermissionType
 import id.homebase.api.youauth.AppRegistrationParams
 import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.DriveSharingModel
+import id.homebase.api.youauth.HomebaseApp
 import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.TargetDriveAccessRequest
 import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.photobase.PhotobaseProtocol
+import id.homebase.resources.MR
+import id.homebase.resources.location_label
+import id.homebase.resources.email_label
+import id.homebase.resources.webdrop_label
+import id.homebase.resources.photobase_label
+import id.homebase.resources.vault_label
+import id.homebase.resources.filesync_label
+import id.homebase.resources.nav_feed
+import id.homebase.resources.contacts
+import kotlin.time.Duration.Companion.days
 import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
+import org.jetbrains.compose.resources.StringResource
 
 /**
  * A drive the app mounts for sync, paired with a human-readable label.
@@ -38,16 +49,13 @@ data class LabeledDrive(
  * LoginViewModel (for initial auth) and HomeViewModel (for permission checking).
  */
 object AppConfig {
-    const val APP_ID = "2d78140138044b57b4aad8e4e2ef39f4"
-
     const val APP_NAME = "Homebase - Chat"
 
-    /**
-     * App slug, sent as `as` in the YouAuth permission request. The server no longer derives a slug
-     * from [APP_NAME] when it has to register the app, and "chat" is the slug odin-core's built-in
-     * Chat app already owns (`SystemAppConstants.ChatAppId`), so this must stay "chat".
-     */
-    const val APP_SLUG = "chat"
+    // The slug is odin-core's built-in Chat app's (SystemAppConstants.ChatAppId), so it must stay "chat".
+    val APP = HomebaseApp("chat", Uuid.parse("2d781401-3804-4b57-b4aa-d8e4e2ef39f4"))
+
+    // The id as the registration and permission requests write it.
+    val APP_ID: String = APP.id.toHexString()
 
     // Deep link scheme for returning from permission extension
     const val DEEP_LINK_SCHEME = "homebase-fchat"
@@ -122,6 +130,11 @@ const val COMMUNITY_APP_ID = "77ed6136-6b33-4654-8088-3d89c91e6065"
  */
 const val CONTACTS_APP_ID = "a1a7bd26-7f52-461f-98cf-1f0ec969d97a"
 
+// Contacts' and the owner's well-known circles, the same on every identity.
+const val FAMILY_CIRCLE_ID = "cefc4f7cbc8c34762e0f76703e7e174e"
+const val FRIENDS_CIRCLE_ID = "3d594614f445f6b00014e9b77730b833"
+const val WORK_CIRCLE_ID = "0f9263536b9fc61ada745644735bfd8f"
+
 // Drive slugs and drive type slugs. Every drive named in a permission request must carry both: the
 // server requires them rather than deriving them. These are the names odin-core already holds for
 // the built-in drives this app asks for — see `BuiltinDrives` (`DriveSlug` / `DriveTypeSlug`) in
@@ -140,7 +153,7 @@ private const val PUBLIC_CHANNEL_DRIVE_SLUG = "posts"
 private const val CHANNEL_DRIVE_TYPE_SLUG = "channel"
 private const val EMAIL_DRIVE_SLUG = "email"
 private const val EMAIL_DRIVE_TYPE_SLUG = "email"
-private const val LOCATION_DRIVE_SLUG = "location"
+const val LOCATION_DRIVE_SLUG = "location"
 private const val LOCATION_DRIVE_TYPE_SLUG = "location"
 private const val MOMENTS_DRIVE_SLUG = "moments"
 
@@ -250,6 +263,14 @@ val photosLabeledDrive = LabeledDrive(
     label = "Photos",
 )
 
+private val appLabeledDrives = listOf(
+    vaultLabeledDrive, webDropLabeledDrive, feedLabeledDrive, publicChannelLabeledDrive, locationLabeledDrive, photosLabeledDrive, emailLabeledDrive,
+    contactLabeledDrive, profileLabeledDrive, filesyncLabeledDrive,
+).associateBy { it.drive }
+
+/** The drives a mini app mounts on this device: its own, under the label the registry keeps them by. */
+val HomebaseApp.labeledDrives: List<LabeledDrive> get() = drives.map { appLabeledDrives.getValue(it) }
+
 // Default vault sections — stable UUIDs so re-running onboarding is idempotent
 val vaultDefaultSections = listOf(
     Uuid.parse("6da3968b-0edf-41f0-a136-0492034030e2") to "Passports",
@@ -272,11 +293,29 @@ val appPermissions: List<AppPermissionType> =
         AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf,
         AppPermissionType.SendPushNotifications,
         AppPermissionType.SendIntroductions,
-        // Required to write the owner's standard-profile attributes (in-app profile editor);
-        // without it PUT /api/v2/profile/attributes returns 403. Paired with the ProfileDrive
-        // Read grant below, which lets the editor read current values to prefill the form.
+        // The profile editor's writes, on this app's sign-in until an older identity's Contacts is signed in.
         AppPermissionType.ManageProfile,
     )
+
+// Contacts' two drives: alias, type and slugs. Each request sets what it asks for on them.
+private val contactDriveRequest = TargetDriveAccessRequest(
+    alias = contactTargetDrive.alias.toString(),
+    type = contactTargetDrive.type.toString(),
+    name = " ",
+    description = " ",
+    permissions = emptyList(),
+    driveSlug = CONTACT_DRIVE_SLUG,
+    driveTypeSlug = CONTACT_DRIVE_TYPE_SLUG,
+)
+private val profileDriveRequest = TargetDriveAccessRequest(
+    alias = profileLabeledDrive.drive.alias.toString(),
+    type = profileLabeledDrive.drive.type.toString(),
+    name = "Profile Drive",
+    description = "Drive which contains your profile information",
+    permissions = emptyList(),
+    driveSlug = PROFILE_DRIVE_SLUG,
+    driveTypeSlug = PROFILE_DRIVE_TYPE_SLUG,
+)
 
 // Target drive access requests (general — excludes feed drive)
 val targetDriveAccessRequest: List<TargetDriveAccessRequest> =
@@ -294,28 +333,6 @@ val targetDriveAccessRequest: List<TargetDriveAccessRequest> =
                 ),
             driveSlug = CHAT_DRIVE_SLUG,
             driveTypeSlug = CHAT_DRIVE_TYPE_SLUG,
-        ),
-        TargetDriveAccessRequest(
-            alias = contactTargetDrive.alias.toString(),
-            type = contactTargetDrive.type.toString(),
-            name = " ",
-            description = " ",
-            permissions = listOf(DrivePermission.Read, DrivePermission.Write),
-            driveSlug = CONTACT_DRIVE_SLUG,
-            driveTypeSlug = CONTACT_DRIVE_TYPE_SLUG,
-        ),
-        // Read-only grant on the ProfileDrive so the in-app profile editor can read the owner's
-        // current standard-profile attributes (id + versionTag + values) to prefill the form.
-        // Writes don't need drive Write here — they go through the ManageProfile-gated
-        // /api/v2/profile/attributes endpoint, not a direct drive upload.
-        TargetDriveAccessRequest(
-            alias = profileLabeledDrive.drive.alias.toString(),
-            type = profileLabeledDrive.drive.type.toString(),
-            name = "Profile Drive",
-            description = "Drive which contains your profile information",
-            permissions = listOf(DrivePermission.Read),
-            driveSlug = PROFILE_DRIVE_SLUG,
-            driveTypeSlug = PROFILE_DRIVE_TYPE_SLUG,
         ),
     )
 
@@ -345,22 +362,8 @@ val emailTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     )
 )
 
-// Mandatory drives — always mounted; required for the chat app to function.
-// Chat and Contacts power messaging.
-// See ADDING_ADDON_APPS.md §"Mandatory vs Optional Drives" for the full model.
-//
-// Profile drive is synced like Chat/Contacts so the owner's standard-profile attributes
-// (fileType=77) are indexed locally and available offline (#1105). Display name / avatar
-// continue to come from the public `https://{odinId}/pub/profile` endpoint
-// (PublicProfileProviderCached) — that's a separate, cache-backed path.
-// The feed + public-channel drives are deliberately NOT here. Everything in this list is exempt from
-// AuthConnectionCoordinator's read-grant filter and from drivesToPrune, which is only sound for drives
-// [targetDriveAccessRequest] grants at login. The feed drives are granted by the separate
-// [feedTargetDriveAccessRequest] extend-permissions flow, so listing them here puts an ungranted drive on the
-// WebSocket subscription — the server then closes the socket and the whole session loses live chat. They
-// activate through
-// OptionalDriveActivation like Moments/Vault instead; once registered, the login pre-mount
-// loop mounts them on every device and the sync engine drains the transit inbox as before.
+// Mounted on every device: names and avatars come from Contacts' drives, which sync on Contacts' own sign-in.
+// See ADDING_ADDON_APPS.md §"Mandatory vs Optional Drives".
 val mandatorySyncDrives: List<LabeledDrive> =
     listOf(
         chatLabeledDrive,
@@ -368,8 +371,8 @@ val mandatorySyncDrives: List<LabeledDrive> =
         profileLabeledDrive,
     )
 
-// Feed-specific permission config
-val feedTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
+// Feed's two drives: alias, type and slugs. [feedAppRegistration] sets what it asks for on them.
+private val feedTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     TargetDriveAccessRequest(
         alias = feedTargetDrive.alias.toString(),
         type = feedTargetDrive.type.toString(),
@@ -394,25 +397,6 @@ val feedTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
         driveTypeSlug = CHANNEL_DRIVE_TYPE_SLUG,
     ),
 )
-
-val feedAppPermissions: List<AppPermissionType> = listOf(
-    AppPermissionType.ManageFeed,
-    AppPermissionType.PublishStaticContent,
-    AppPermissionType.ReadCircleMembers,
-    AppPermissionType.ReadWhoIFollow,
-    AppPermissionType.ReadMyFollowers
-)
-
-fun getFeedPermissionExtensionConfig(): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
-        drives = feedTargetDriveAccessRequest,
-        permissions = feedAppPermissions,
-        returnUrl = ::returnUrl,
-        requester = "feed",
-    )
-}
 
 // Moments-specific permission config — drive-only, no extra app permissions.
 // React is required for the moment + comment reaction toggle endpoint
@@ -474,29 +458,12 @@ fun getPermissionExtensionConfig(): PermissionExtensionConfig {
     )
 }
 
-fun getVaultPermissionExtensionConfig(): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
-        drives = vaultTargetDriveAccessRequest,
-        permissions = emptyList(),
-        returnUrl = ::returnUrl,
-        requester = "vault",
-    )
-}
+fun getVaultPermissionExtensionConfig(): PermissionExtensionConfig =
+    VAULT_MINI_APP.permissionExtensionConfig(requester = "vault")
 
 // Creating a circle grants Read on the profile drive, which the server only allows with its storage key.
 val circleCreateDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
-    TargetDriveAccessRequest(
-        alias = profileLabeledDrive.drive.alias.toString(),
-        type = profileLabeledDrive.drive.type.toString(),
-        name = "Profile Drive",
-        description = "Drive which contains your profile information",
-        permissions = listOf(DrivePermission.Read),
-        driveSlug = PROFILE_DRIVE_SLUG,
-        driveTypeSlug = PROFILE_DRIVE_TYPE_SLUG,
-        requireStorageKey = true,
-    ),
+    profileDriveRequest.copy(permissions = listOf(DrivePermission.Read), requireStorageKey = true),
 )
 
 fun getCirclePermissionExtensionConfig(): PermissionExtensionConfig {
@@ -510,16 +477,8 @@ fun getCirclePermissionExtensionConfig(): PermissionExtensionConfig {
     )
 }
 
-fun getEmailPermissionExtensionConfig(): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
-        drives = emailTargetDriveAccessRequest,
-        permissions = emptyList(),
-        returnUrl = ::returnUrl,
-        requester = "email",
-    )
-}
+fun getEmailPermissionExtensionConfig(): PermissionExtensionConfig =
+    EMAIL_MINI_APP.permissionExtensionConfig(requester = "email")
 
 // Stickers-specific permission config — drive-only, no extra app permissions.
 // Mirrors the Vault/Moments optional-drive permission shape; the Stickers drive is
@@ -537,6 +496,25 @@ val stickerTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     )
 )
 
+/** Built in on the server: odin-core EmailApp. Its mail routes take any caller with Read and Write on its drive. */
+val EMAIL_APP = HomebaseApp("email", Uuid.parse("4027937f-8a90-4f60-a5c3-18b850398482"), listOf(emailLabeledDrive.drive))
+
+/** Built in on the server: odin-core VaultApp. */
+// odin-core's DrivePermission.ReadWrite, which its app definitions grant: an app holds what its circle hands on.
+val ODIN_READ_WRITE = listOf(DrivePermission.Read, DrivePermission.Write, DrivePermission.React, DrivePermission.Comment)
+
+val VAULT_APP = HomebaseApp("vault", Uuid.parse("6d38d41a-99f5-4f45-a591-9862d83e1fc8"), listOf(vaultLabeledDrive.drive))
+
+/** Built in on the server: odin-core LocationApp. */
+val LOCATION_APP = HomebaseApp("location", Uuid.parse("177d78f6-4084-45f3-b6d1-1f4735936fac"), listOf(locationLabeledDrive.drive))
+val WEBDROP_APP = HomebaseApp("webdrop", Uuid.parse("17bbd664-eed2-44d9-a66c-ddd310762b32"), listOf(webDropLabeledDrive.drive))
+
+/** Built in on the server: odin-core FeedApp, whose registration the web Feed app shares. */
+val FEED_APP = HomebaseApp("feed", Uuid.parse(FEED_APP_ID), listOf(feedLabeledDrive.drive, publicChannelLabeledDrive.drive))
+
+/** Built in on the server: odin-core ContactsApp, installed on every identity. */
+val CONTACTS_APP = HomebaseApp("contacts", Uuid.parse(CONTACTS_APP_ID), listOf(contactLabeledDrive.drive, profileLabeledDrive.drive))
+
 // Location-specific permission config — drive-only, no extra app permissions.
 // Mirrors the Vault/Moments optional-drive permission shape.
 val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
@@ -548,8 +526,13 @@ val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
         permissions = listOf(DrivePermission.Read, DrivePermission.Write),
         driveSlug = LOCATION_DRIVE_SLUG,
         driveTypeSlug = LOCATION_DRIVE_TYPE_SLUG,
+        // A drive this request creates, before the owner's browser does, is Private Share like the server's own.
+        sharingModel = DriveSharingModel.SelectiveShare,
     )
 )
+
+// Transit read: emergency reads, its circle key copies, and contacts' drive keys; older identities grant it once.
+val locationAppPermissions = listOf(AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf)
 
 val webDropTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     TargetDriveAccessRequest(
@@ -561,59 +544,140 @@ val webDropTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
         driveSlug = WEBDROP_DRIVE_SLUG,
         driveTypeSlug = WEBDROP_DRIVE_TYPE_SLUG,
         allowAnonymousRead = true,
+        // Anyone reads a drop by the id its link carries; nobody but the owner lists them.
+        blockEnumeration = true,
     )
 )
 
-// Must match the desktop's own registration exactly (filesync app.rs, permission_request).
-private val filesyncDrive = TargetDriveAccessRequest(
-    alias = filesyncLabeledDrive.drive.alias.toString(),
-    type = filesyncLabeledDrive.drive.type.toString(),
-    name = filesyncLabeledDrive.label,
-    description = "Files synced with your computers by Homebase Filesync",
-    permissions = listOf(DrivePermission.Read, DrivePermission.Write, DrivePermission.React, DrivePermission.Comment),
-    driveSlug = FilesyncProtocol.DriveSlug,
-    driveTypeSlug = FilesyncProtocol.DriveTypeSlug,
-    sharingModel = DriveSharingModel.SelectiveShare,
-)
-
-// Not synced: the browser lists folders over the network, so the drive is never mounted.
-// Grant only: Filesync owns the drive, and installing Filesync is what creates it.
-val filesyncTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(filesyncDrive.copy(grantOnly = true))
-
-val filesyncAppRegistration = AppRegistrationParams(
-    appId = "03ae1a49cdae483f9da7fedc0e8f20b9",
-    name = "Homebase Filesync",
-    appSlug = FilesyncProtocol.AppSlug,
-    drives = listOf(filesyncDrive),
+/** Email as its Set up registers it, after odin-core's EmailApp. */
+val emailAppRegistration = AppRegistrationParams(
+    appId = EMAIL_APP.id.toHexString(),
+    name = "Homebase - Email",
+    appSlug = EMAIL_APP.slug,
+    drives = emailTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE, sharingModel = DriveSharingModel.Private) },
     circles = listOf(
         AppCircleDeclaration(
-            slug = FilesyncProtocol.CircleSlug,
-            name = "Filesync",
-            description = "People who can see the files you share through Homebase Filesync",
-            emoji = "📁",
-            drives = listOf(
-                // No Write: drive Write lets a member add files anywhere, whatever their share rows say.
-                filesyncDrive.copy(
-                    permissions = listOf(DrivePermission.Read, DrivePermission.React, DrivePermission.Comment),
-                    driveTypeSlug = null,
-                    grantOnly = true,
-                ),
-            ),
-        )
+            id = Uuid.parse("e210f78d-11b7-473f-9ca8-a837f7da369d"),
+            slug = "email",
+            name = "Email",
+            description = "Members can use your email drive",
+            emoji = "✉️",
+            drives = emailTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE, grantOnly = true) },
+        ),
     ),
 )
 
-fun getFilesyncPermissionExtensionConfig(isInstalled: suspend () -> Boolean): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
-        drives = filesyncTargetDriveAccessRequest,
-        permissions = emptyList(),
-        returnUrl = ::returnUrl,
-        requester = "filesync",
-        install = AppInstall(filesyncAppRegistration, isInstalled),
-    )
-}
+/** Vault as its Set up registers it, after odin-core's VaultApp. */
+val vaultAppRegistration = AppRegistrationParams(
+    appId = VAULT_APP.id.toHexString(),
+    name = "Homebase - Vault",
+    appSlug = VAULT_APP.slug,
+    drives = vaultTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE, sharingModel = DriveSharingModel.Private) },
+    circles = listOf(
+        AppCircleDeclaration(
+            id = Uuid.parse("d6529de8-b0e9-4da5-a1f6-76f272da8346"),
+            slug = "vault",
+            name = "Vault",
+            description = "Members can use your vault",
+            emoji = "🔒",
+            drives = vaultTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE, grantOnly = true) },
+        ),
+    ),
+    permissions = listOf(AppPermissionType.ReadConnections, AppPermissionType.SendPushNotifications),
+)
+
+/** Location as its Set up registers it, after odin-core's LocationApp: an install is the whole definition, circles too. */
+val locationAppRegistration = AppRegistrationParams(
+    appId = LOCATION_APP.id.toHexString(),
+    name = "Homebase - Location",
+    appSlug = LOCATION_APP.slug,
+    drives = locationTargetDriveAccessRequest.map {
+        it.copy(permissions = ODIN_READ_WRITE, attributes = mapOf("temporalReadMaxAgeSeconds" to 7.days.inWholeSeconds.toString()))
+    },
+    circles = listOf(
+        AppCircleDeclaration(
+            id = Uuid.parseHex(EMERGENCY_LOCATION_CIRCLE_ID),
+            slug = "emergency",
+            name = "Emergency Location Access",
+            description = "Contains identities granted read access to your location in an emergency",
+            emoji = "🚨",
+            drives = locationTargetDriveAccessRequest.map { it.copy(permissions = listOf(DrivePermission.ConditionalTemporalRead), grantOnly = true) },
+        ),
+    ),
+    permissions = locationAppPermissions,
+)
+
+/** WebDrop as its Set up registers it, after odin-core's WebDropApp: its permission keys mirror Chat's. */
+val webDropAppRegistration = AppRegistrationParams(
+    appId = WEBDROP_APP.id.toHexString(),
+    name = "Homebase - Webdrop",
+    appSlug = WEBDROP_APP.slug,
+    drives = webDropTargetDriveAccessRequest.map { it.copy(permissions = ODIN_READ_WRITE) },
+    circles = listOf(
+        AppCircleDeclaration(
+            id = Uuid.parse("a510f814-c605-4a5c-8bdd-cc0fbd2f627a"),
+            slug = "webdrop",
+            name = "Webdrop",
+            description = "Members can drop files to you",
+            emoji = "📥",
+            drives = webDropTargetDriveAccessRequest.map {
+                it.copy(permissions = listOf(DrivePermission.Write, DrivePermission.React), grantOnly = true)
+            },
+        ),
+    ),
+    // odin-core's WebDropApp's keys (its ManageContacts is left out: nothing here has it or uses it). Not Chat's list,
+    // which changes for Chat's own reasons.
+    permissions = listOf(
+        AppPermissionType.ReadConnections,
+        AppPermissionType.ReadConnectionRequests,
+        AppPermissionType.ReadCircleMembers,
+        AppPermissionType.SendDataToOtherIdentitiesOnMyBehalf,
+        AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf,
+        AppPermissionType.SendPushNotifications,
+        AppPermissionType.SendIntroductions,
+        AppPermissionType.ManageProfile,
+    ),
+)
+
+/** Feed as odin-core's FeedApp defines it, but its Stickers grant: Stickers is Chat's drive. */
+val feedAppRegistration = AppRegistrationParams(
+    appId = FEED_APP.id.toHexString(),
+    name = "Homebase - Feed",
+    appSlug = FEED_APP.slug,
+    drives = feedTargetDriveAccessRequest.let { (feed, posts) ->
+        listOf(
+            feed.copy(permissions = ODIN_READ_WRITE, name = "Feed"),
+            posts.copy(permissions = ODIN_READ_WRITE, name = "Public Posts", allowAnonymousRead = true, allowSubscriptions = true),
+        )
+    },
+    circles = listOf(
+        AppCircleDeclaration(
+            id = Uuid.parse("cb29850c-d326-480b-9c91-deb0fbf061d7"),
+            slug = "feed",
+            name = "Feed",
+            description = "Members can post to your feed",
+            emoji = "📣",
+            drives = feedTargetDriveAccessRequest.let { (feed, posts) ->
+                listOf(
+                    feed.copy(permissions = listOf(DrivePermission.Write, DrivePermission.React), grantOnly = true),
+                    posts.copy(permissions = listOf(DrivePermission.Read), grantOnly = true),
+                )
+            },
+        ),
+    ),
+    permissions = listOf(
+        AppPermissionType.ReadConnections,
+        AppPermissionType.ReadConnectionRequests,
+        AppPermissionType.ReadCircleMembers,
+        AppPermissionType.ReadWhoIFollow,
+        AppPermissionType.ReadMyFollowers,
+        AppPermissionType.ManageFeed,
+        AppPermissionType.SendDataToOtherIdentitiesOnMyBehalf,
+        AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf,
+        AppPermissionType.PublishStaticContent,
+        AppPermissionType.SendPushNotifications,
+    ),
+)
 
 private val photosDrive = TargetDriveAccessRequest(
     alias = photosLabeledDrive.drive.alias.toString(),
@@ -627,13 +691,10 @@ private val photosDrive = TargetDriveAccessRequest(
     sharingModel = DriveSharingModel.SelectiveShare,
 )
 
-// Grant only: Photobase owns the drive, and installing Photobase is what creates it.
-val photosTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(photosDrive.copy(grantOnly = true))
-
 val photobaseAppRegistration = AppRegistrationParams(
-    appId = PhotobaseProtocol.AppId,
+    appId = PhotobaseProtocol.App.id.toHexString(),
     name = "Homebase Photos",
-    appSlug = PhotobaseProtocol.AppSlug,
+    appSlug = PhotobaseProtocol.App.slug,
     drives = listOf(photosDrive),
     circles = listOf(
         AppCircleDeclaration(
@@ -652,39 +713,142 @@ val photobaseAppRegistration = AppRegistrationParams(
     ),
 )
 
-fun getPhotobasePermissionExtensionConfig(isInstalled: suspend () -> Boolean): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
-        drives = photosTargetDriveAccessRequest,
-        permissions = emptyList(),
-        returnUrl = ::returnUrl,
-        requester = "photobase",
-        install = AppInstall(photobaseAppRegistration, isInstalled),
-    )
-}
+// Must match the desktop's own registration exactly (filesync app.rs, permission_request).
+private val filesyncDrive = TargetDriveAccessRequest(
+    alias = filesyncLabeledDrive.drive.alias.toString(),
+    type = filesyncLabeledDrive.drive.type.toString(),
+    name = filesyncLabeledDrive.label,
+    description = "Files synced with your computers by Homebase Filesync",
+    permissions = listOf(DrivePermission.Read, DrivePermission.Write, DrivePermission.React, DrivePermission.Comment),
+    driveSlug = FilesyncProtocol.DriveSlug,
+    driveTypeSlug = FilesyncProtocol.DriveTypeSlug,
+    sharingModel = DriveSharingModel.SelectiveShare,
+)
 
-fun getWebDropPermissionExtensionConfig(): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
-        drives = webDropTargetDriveAccessRequest,
-        permissions = emptyList(),
-        returnUrl = ::returnUrl,
-        requester = "webdrop",
-    )
-}
+/** What sharing needs from Drive's own grant: the connections it picks people from. */
+val filesyncSharingPermissions = listOf(AppPermissionType.ReadConnections)
 
-fun getLocationPermissionExtensionConfig(): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
-        drives = locationTargetDriveAccessRequest,
-        permissions = emptyList(),
-        returnUrl = ::returnUrl,
-        requester = "location",
-    )
-}
+val filesyncAppRegistration = AppRegistrationParams(
+    appId = FilesyncProtocol.App.id.toHexString(),
+    name = "Homebase Filesync",
+    appSlug = FilesyncProtocol.App.slug,
+    drives = listOf(filesyncDrive),
+    // The transit keys as the desktop's own registration asks for them.
+    permissions = filesyncSharingPermissions + listOf(
+        AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf,
+        AppPermissionType.SendDataToOtherIdentitiesOnMyBehalf,
+    ),
+    circles = listOf(
+        AppCircleDeclaration(
+            slug = FilesyncProtocol.CircleSlug,
+            name = "Filesync",
+            description = "People who can see the files you share through Homebase Filesync",
+            emoji = "📁",
+            drives = listOf(
+                // No Write: drive Write lets a member add files anywhere, whatever their share rows say.
+                filesyncDrive.copy(
+                    permissions = listOf(DrivePermission.Read, DrivePermission.React, DrivePermission.Comment),
+                    driveTypeSlug = null,
+                    grantOnly = true,
+                ),
+            ),
+        )
+    ),
+)
+
+/** Contacts as odin-core's ContactsApp defines it: people, connections, introductions, its circles and the profile. */
+val contactsAppRegistration = AppRegistrationParams(
+    appId = CONTACTS_APP.id.toHexString(),
+    name = "Homebase - Contacts",
+    appSlug = CONTACTS_APP.slug,
+    drives = listOf(
+        contactDriveRequest.copy(permissions = ODIN_READ_WRITE, name = "Contacts"),
+        profileDriveRequest.copy(permissions = ODIN_READ_WRITE, name = "Standard Profile Info", allowAnonymousRead = true),
+    ),
+    circles = listOf(
+        AppCircleDeclaration(
+            id = Uuid.parse(FRIENDS_CIRCLE_ID),
+            slug = "friends",
+            name = "Friends",
+            description = "Your friends",
+            emoji = "🤝",
+            drives = listOf(profileDriveRequest.copy(permissions = listOf(DrivePermission.Read), grantOnly = true)),
+        ),
+    ),
+    permissions = listOf(
+        AppPermissionType.ReadConnections,
+        AppPermissionType.ReadConnectionRequests,
+        AppPermissionType.ReadCircleMembers,
+        AppPermissionType.ManageContacts,
+        AppPermissionType.ManageProfile,
+        AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf,
+        AppPermissionType.SendIntroductions,
+    ),
+)
+
+data class MiniApp(val app: HomebaseApp, val registration: AppRegistrationParams, val label: StringResource)
+
+// The app's own registration, checked on its own sign-in: Chat has no part in an app's drive.
+fun MiniApp.permissionExtensionConfig(
+    requester: String,
+    // Grants only: a drive that's missing comes back with the app's Set up, never from here.
+    drives: List<TargetDriveAccessRequest> = registration.drives.map { it.copy(grantOnly = true) },
+    permissions: List<AppPermissionType> = registration.permissions,
+) = PermissionExtensionConfig(
+    appId = registration.appId,
+    appName = registration.name,
+    drives = drives,
+    permissions = permissions,
+    returnUrl = ::returnUrl,
+    requester = requester,
+)
+
+val LOCATION_MINI_APP = MiniApp(LOCATION_APP, locationAppRegistration, MR.string.location_label)
+val VAULT_MINI_APP = MiniApp(VAULT_APP, vaultAppRegistration, MR.string.vault_label)
+val EMAIL_MINI_APP = MiniApp(EMAIL_APP, emailAppRegistration, MR.string.email_label)
+val WEBDROP_MINI_APP = MiniApp(WEBDROP_APP, webDropAppRegistration, MR.string.webdrop_label)
+val PHOTOS_MINI_APP = MiniApp(PhotobaseProtocol.App, photobaseAppRegistration, MR.string.photobase_label)
+val FILESYNC_MINI_APP = MiniApp(FilesyncProtocol.App, filesyncAppRegistration, MR.string.filesync_label)
+val FEED_MINI_APP = MiniApp(FEED_APP, feedAppRegistration, MR.string.nav_feed)
+val CONTACTS_MINI_APP = MiniApp(CONTACTS_APP, contactsAppRegistration, MR.string.contacts)
+
+val MINI_APPS = listOf(
+    LOCATION_MINI_APP, VAULT_MINI_APP, EMAIL_MINI_APP, WEBDROP_MINI_APP, PHOTOS_MINI_APP, FILESYNC_MINI_APP, FEED_MINI_APP,
+    CONTACTS_MINI_APP,
+)
+
+fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == app }
+
+fun chatPermissionRequests(): List<PermissionExtensionConfig> = listOf(
+    getPermissionExtensionConfig(),
+    getMomentsPermissionExtensionConfig(),
+    getStickerPermissionExtensionConfig(),
+)
+
+// An older identity reaches these on Chat's sign-in until its Contacts is signed in.
+fun contactsDrivesOnChatUntilSignedIn(): Set<Uuid> = CONTACTS_APP.drives.map { it.alias }.toSet()
+
+fun drivesChatAsksFor(): Set<Uuid> =
+    chatPermissionRequests().flatMap { it.drives + it.circleDrives.orEmpty() }.mapNotNull { Uuid.parseOrNull(it.alias) }.toSet()
+
+// The drive only: what sharing needs besides is asked when sharing is turned on (FilesyncSharingSetup).
+fun getFilesyncPermissionExtensionConfig() = FILESYNC_MINI_APP.permissionExtensionConfig(requester = "filesync", permissions = emptyList())
+
+fun getPhotobasePermissionExtensionConfig(): PermissionExtensionConfig =
+    PHOTOS_MINI_APP.permissionExtensionConfig(requester = "photobase")
+
+fun getWebDropPermissionExtensionConfig(): PermissionExtensionConfig =
+    WEBDROP_MINI_APP.permissionExtensionConfig(requester = "webdrop")
+
+fun getFeedAppPermissionExtensionConfig(): PermissionExtensionConfig =
+    FEED_MINI_APP.permissionExtensionConfig(requester = "feed-app")
+
+fun getContactsAppPermissionExtensionConfig(): PermissionExtensionConfig =
+    CONTACTS_MINI_APP.permissionExtensionConfig(requester = "contacts-app")
+
+fun getLocationPermissionExtensionConfig(): PermissionExtensionConfig =
+    // Location's drive request, not a grant: the owner page may make a missing drive.
+    LOCATION_MINI_APP.permissionExtensionConfig(requester = "location", drives = locationTargetDriveAccessRequest)
 
 fun getStickerPermissionExtensionConfig(): PermissionExtensionConfig {
     return PermissionExtensionConfig(

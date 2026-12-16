@@ -2,6 +2,7 @@
 
 package id.homebase.core.contactbook
 
+import id.homebase.core.ui.screens.contactbook.model.ContactFieldOverlay
 import id.homebase.api.client.contacts.Contact
 import id.homebase.api.client.contacts.ContactContent
 import id.homebase.api.client.contacts.ContactsProvider
@@ -51,18 +52,34 @@ class ContactOverrideStoreTest {
 
     // Not backgroundScope: advanceUntilIdle does not run background work, so a store hosted there
     // would make no progress between assertions.
-    private fun TestScope.store(read: suspend (Contact) -> String?): ContactOverrideStore {
+    private fun TestScope.store(
+        write: suspend (Uuid, Uuid, String?, String?) -> Uuid? = { _, _, _, _ -> null },
+        read: suspend (Contact) -> String?,
+    ): ContactOverrideStore {
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler))
         storeScopes += scope
         return ContactOverrideStore(
             eventBus = EventBus(),
             scope = scope,
             readOverride = read,
-            writeOverride = { _, _, _ -> null },
+            writeOverride = write,
         )
     }
 
     private fun overlayJson(givenName: String) = """{"givenName":"$givenName"}"""
+
+    @Test
+    fun `a save is given the blob hydrate read, to be stamped after it`() = runTest {
+        val ada = contact()
+        val read = """{"givenName":"Ada","savedAt":500}"""
+        val given = mutableListOf<String?>()
+        val store = store(write = { _, _, _, last -> given += last; Uuid.random() }) { read }
+
+        store.hydrateAll(listOf(ada))
+        store.save(ada.uniqueId, ada.versionTag!!, ContactFieldOverlay(givenName = "Grace"))
+
+        assertEquals(listOf<String?>(read), given)
+    }
 
     @Test
     fun `every override is readable the moment hydrateAll returns`() = runTest {

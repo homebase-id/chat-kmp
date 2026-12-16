@@ -839,7 +839,6 @@ class ConversationStream(
         // loads (cold start, reconnect).
         if (result.isNewlyRemoved) {
             optimisticWriter.stampConversationExitedAt(chatDrive, existing.id)
-                ?.let { outboxSync.enqueueLatest(it) }
         }
 
         _conversations.update { current ->
@@ -1471,6 +1470,9 @@ class ConversationStream(
     override fun getConversationById(conversationId: Uuid): ConversationUiModel? {
         return _conversations.value.items.firstOrNull { it.id == conversationId }
     }
+
+    override fun momentsSeenUpToFlow(conversationId: Uuid): Flow<Instant?> =
+        _conversations.map { data -> data.items.firstOrNull { it.id == conversationId }?.momentsSeenUpTo }.distinctUntilChanged()
 
     // region lastRead dirty tracking — the in-memory list is the source of
     // truth; the entity (ConversationUiModel) owns the transitions (dirty is
