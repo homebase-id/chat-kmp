@@ -521,16 +521,17 @@ fun AppNavHost(
     val selectedTab = backStack.currentTabRoot()?.destination
     // The rail's avatar opens Settings, so it takes the selection for as long as the pane floats over the tab.
     val settingsOpen = currentDestination?.hasRoute(Route.Settings::class) == true
-    val onContactsTab = selectedTab?.hasRoute(Route.ContactBook::class) == true
-    // The view model outlives the tab; Contacts always opens on its first tab.
-    LaunchedEffect(onContactsTab) {
-        if (!onContactsTab) contactBookViewModel?.onAction(ContactBookUiAction.TabSelected(ContactTab.KNOWN))
+    // Contacts keeps its tab, but asked for by name it doesn't open on Calls, which has its own card.
+    val openContactBook: () -> Unit = {
+        if (contactBookViewModel?.uiState?.value?.selectedTab == ContactTab.CALLS) {
+            contactBookViewModel.onAction(ContactBookUiAction.TabSelected(ContactTab.KNOWN))
+        }
+        navController.openApp(Route.ContactBook)
     }
-    val openContactBook: () -> Unit = { navController.openApp(Route.ContactBook) }
     // Not a route argument: openApp restores the saved Contacts entry, which keeps its old arguments.
     val openCalls: () -> Unit = {
         contactBookViewModel?.onAction(ContactBookUiAction.TabSelected(ContactTab.CALLS))
-        openContactBook()
+        navController.openApp(Route.ContactBook)
     }
     val openMoments: () -> Unit = { navController.openApp(Route.Moments) }
     val openLocation: () -> Unit = { navController.openApp(Route.Location) }
@@ -768,7 +769,13 @@ fun AppNavHost(
         onOpenKeepOpen = { navController.navigate(Route.PhotoBackupKeepOpen) { launchSingleTop = true } },
     ).takeIf { photoBackupSupported }
     val appsPageLinks = AppsPageLinks(
-        onOpenApp = { page -> if (page == AppsPage.Calls) openCalls() else navController.openApp(page.appRoute) },
+        onOpenApp = { page ->
+            when (page) {
+                AppsPage.Calls -> openCalls()
+                AppsPage.Contacts -> openContactBook()
+                else -> navController.openApp(page.appRoute)
+            }
+        },
         onOpenEmailModeSwitch = { navController.navigate(Route.EmailModeSwitch) },
         callsAvailable = callsAvailable,
         photoBackup = photoBackupLinks,

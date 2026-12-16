@@ -417,10 +417,7 @@ class ContactBookViewModel(
         when (action) {
             is ContactBookUiAction.TabSelected -> {
                 _selectedTab.value = action.tab
-                if (action.tab == ContactTab.CIRCLES) {
-                    if (_circles.value.isEmpty() && !_circlesLoading.value) loadCircles()
-                    refreshEnrollmentCandidates()
-                }
+                if (action.tab == ContactTab.CIRCLES) refreshCirclesTab()
             }
             is ContactBookUiAction.CircleClicked -> handleCircleClicked(action.circle)
             ContactBookUiAction.CircleMembersDismiss -> _circleMembers.value = null
@@ -634,9 +631,15 @@ class ContactBookViewModel(
      * Still worth doing: pending membership now rides the circle bundle, so the collector picks
      * up any change on its own — but only once something asks the server. This is that ask.
      */
-    fun refreshOpenCircle() {
-        if (_circleMembers.value == null) return
-        viewModelScope.launch { connectionService.refresh() }
+    // Back on screen: the circles tab and an open circle ask the server again; the collectors pick up the change.
+    fun resumed() {
+        if (_selectedTab.value == ContactTab.CIRCLES) refreshCirclesTab()
+        if (_circleMembers.value != null) viewModelScope.launch { connectionService.refresh() }
+    }
+
+    private fun refreshCirclesTab() {
+        if (_circles.value.isEmpty() && !_circlesLoading.value) loadCircles()
+        refreshEnrollmentCandidates()
     }
 
     private fun handleCircleEnabledChanged(circleIdRaw: String, enabled: Boolean) {

@@ -146,12 +146,10 @@ fun ContactBookScreen(
         }
     }
 
-    // Returning from the member picker (or elsewhere) asks the server for fresh circle data;
-    // the ViewModel's circles collector picks up the change.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshOpenCircle()
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.resumed()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
