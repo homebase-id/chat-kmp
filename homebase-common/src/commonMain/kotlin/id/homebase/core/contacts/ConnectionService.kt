@@ -98,7 +98,7 @@ class ConnectionService(
     private val scope: CoroutineScope,
     private val cache: ConnectionCacheRepository,
     // Contacts' sign-in: it holds Profile's key, which its circles and a review's grants need.
-    private val asContacts: ConnectionNetworkProvider = provider,
+    private val asContacts: ConnectionNetworkProvider,
     private val contactsSignedIn: () -> Boolean = { true },
 ) {
     // Only the owning app enables, disables or deletes a circle: Contacts' wait for its sign-in.

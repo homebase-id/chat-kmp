@@ -24,6 +24,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
@@ -36,6 +38,8 @@ class ConnectionRequestService(
     private val eventBus: EventBus,
     private val scope: CoroutineScope,
     private val cache: ConnectionCacheRepository,
+    // Contacts' sign-in, the only one its requests go on.
+    private val contactsSignIn: StateFlow<String?>,
 ) {
     private val _incomingRequests =
         MutableStateFlow<List<IncomingConnectionRequestUiModel>>(emptyList())
@@ -81,6 +85,7 @@ class ConnectionRequestService(
     }
 
     init {
+        scope.launch { contactsSignIn.drop(1).filterNotNull().collect { launchRefresh() } }
         scope.launch {
             eventBus.events.collect { event ->
                 // Never do blocking IO inside a SharedFlow collect body: on partial
@@ -140,6 +145,7 @@ class ConnectionRequestService(
     }
 
     private suspend fun refresh() {
+        if (contactsSignIn.value == null) return
         val incoming = fetchIncomingRequests()
         val outgoing = fetchOutgoingRequests()
         val incomingOk = incoming != null

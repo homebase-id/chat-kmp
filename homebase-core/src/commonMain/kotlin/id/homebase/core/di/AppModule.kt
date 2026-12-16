@@ -418,7 +418,6 @@ import id.homebase.core.config.getFeedAppPermissionExtensionConfig
 import id.homebase.core.config.getContactsAppPermissionExtensionConfig
 import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.MINI_APPS
-import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.contactsDrivesChatStillHolds
 import id.homebase.core.config.VAULT_APP
 import id.homebase.core.location.LocationEmergencyShares
@@ -458,7 +457,6 @@ import id.homebase.core.share.IncomingLinks
 import id.homebase.core.share.ShareRouter
 import id.homebase.core.session.IdentitySessionQualifier
 
-val CirclePermissionQualifier = named("circlePermission")
 // Each mini app's one sign-in and gate, shared by all its screens.
 val FilesyncAppQualifier = named("filesyncApp")
 val PhotosAppQualifier = named("photosApp")
@@ -1245,7 +1243,7 @@ val appModule = module {
             dataUpgradeReturnUrl = ::dataUpgradeReturnUrl,
         )
     }
-    singleOf(::ConnectionRequestService)
+    single { ConnectionRequestService(get(), get(), get(), get(), get(), get(), contacts().session.signIn) }
     single<NotificationActions> { ChatNotificationActions(get(), get(), get(), get()) }
     singleOf(::NotificationActionBridge)
     singleOf(::VaultStream)
@@ -1701,12 +1699,11 @@ val appModule = module {
             mounts = mountsOf(VAULT_APP, VaultInstall(get<OptionalDriveActivation>(), get(), get(), get(), get<CredentialsManager>(), get<AppClients>().of(VAULT_APP.slug).files)::invoke),
         )
     }
-    viewModel(CirclePermissionQualifier) {
-        ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
-    }
     single<UserCircleBackend> { DefaultUserCircleBackend(get(), get()) }
     single { UserCircleService(get()) }
-    viewModel { CreateCircleViewModel(get(), ExtendPermissionCircleAccess(get(CirclePermissionQualifier))) }
+    viewModel {
+        CreateCircleViewModel(get(), ExtendPermissionCircleAccess(ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)))
+    }
     single(WebDropAppQualifier) { AppSetUp(WEBDROP_MINI_APP, get<AppClients>().of(WEBDROP_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(WebDropAppQualifier) {
         MiniAppGate(

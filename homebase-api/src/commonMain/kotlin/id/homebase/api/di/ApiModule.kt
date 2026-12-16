@@ -3,6 +3,7 @@ package id.homebase.api.di
 import org.koin.core.qualifier.named
 import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.AppDrives
+import id.homebase.api.youauth.AppNotSignedIn
 import id.homebase.api.youauth.DriveKeys
 import id.homebase.api.youauth.ZkKeyStore
 import co.touchlab.kermit.Logger
@@ -75,7 +76,7 @@ import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.bind
 import org.koin.dsl.module
 
-/** The contact, profile and connection calls' sign-in: Contacts' own once it's signed in here. */
+/** The contact, profile and connection calls' sign-in: Contacts' own, never this app's. */
 val ContactsCredentials = named("contactsCredentials")
 
 val apiModule = module {
@@ -148,10 +149,10 @@ val apiModule = module {
         val koin = getKoin()
         // Resolved on first read: the app clients are built after the reader's first users.
         val appDrives by lazy { koin.getOrNull<AppDrives>() }
-        // An app with no sign-in here reads nothing until it's set up: this app holds no grant on its drives.
+        // An app with no sign-in here reads nothing until it's set up.
         PayloadReader(
             get(), get(), get(),
-            appFiles = { drive -> appDrives?.appOf(drive)?.also { it.session.ready() }?.files },
+            appFiles = { drive -> appDrives?.appOf(drive)?.let { if (it.session.ready()) it.files else throw AppNotSignedIn(it.session.app.slug) } },
             appPeerFiles = { app -> koin.get<AppClients>().of(app).also { it.session.ready() }.peerFiles },
         )
     }
