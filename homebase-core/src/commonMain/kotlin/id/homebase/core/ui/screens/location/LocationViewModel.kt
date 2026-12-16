@@ -21,7 +21,6 @@ import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.contacts.ContactService
 import id.homebase.core.contacts.ContactUiModel
 import id.homebase.core.contacts.toContactUiModel
-import id.homebase.core.location.LocationAppGrant
 import id.homebase.core.location.LocationAppNeeds
 import id.homebase.core.location.LocationAppPermissions
 import id.homebase.core.location.LocationEmergencyShares
@@ -379,8 +378,6 @@ class LocationViewModel(
             LocationUiAction.MakePrivateClicked ->
                 privateDriveOptIn.makePrivateUrl(LocationPrivateDrive, locationPermissionViewModel.callbackUrl())
                     ?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
-            LocationUiAction.GrantAppPermissionsClicked ->
-                uiState.value.appPermissionPage?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
             LocationUiAction.SignInAgainClicked -> if (signingIn?.isActive != true) signingIn = viewModelScope.launch {
                 _uiState.update { it.copy(appSignInFailed = false) }
                 privateDriveOptIn.signInAgain(
@@ -565,16 +562,14 @@ class LocationViewModel(
     private fun refreshAppStatus() {
         appStatus?.cancel()
         appStatus = viewModelScope.launch {
-            val identity = credentialsManager.getActiveCredentials()?.domain ?: return@launch
+            credentialsManager.getActiveCredentials() ?: return@launch
             val needs = appPermissions.needs()
-            val grant = appPermissions.check(identity)
             _uiState.update {
                 it.copy(
-                    appPermissionPage = (grant as? LocationAppGrant.Missing)?.ownerPage,
                     appNeeds = needs,
                     // A failure to start belonged to the prompt shown then.
                     appSignInFailed = it.appSignInFailed && needs == it.appNeeds,
-                    appReady = needs == null && grant == LocationAppGrant.Granted,
+                    appReady = needs == null,
                 )
             }
             // A process that started on a background wake runs its upkeep once Location is open in the foreground.

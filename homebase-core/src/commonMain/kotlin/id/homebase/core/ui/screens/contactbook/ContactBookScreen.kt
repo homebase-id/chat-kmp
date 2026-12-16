@@ -99,6 +99,12 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 
+/** Calls run on Chat's sign-in: only the contact book's own tabs wait for Contacts' set up. */
+@Composable
+internal fun ContactBookTab(tab: ContactTab, contactsGate: @Composable (@Composable () -> Unit) -> Unit, content: @Composable () -> Unit) {
+    if (tab == ContactTab.CALLS) content() else contactsGate(content)
+}
+
 /** The Calls tab, supplied by the chat module so this screen needs none of its types. */
 class CallsTabSlot(
     val missedCount: Int,
@@ -109,6 +115,7 @@ class CallsTabSlot(
 @Composable
 fun ContactBookScreen(
     viewModel: ContactBookViewModel,
+    contactsGate: @Composable (@Composable () -> Unit) -> Unit,
     connectRequestViewModel: ConnectRequestViewModel,
     calls: CallsTabSlot?,
     onProfileClick: () -> Unit,
@@ -318,29 +325,31 @@ fun ContactBookScreen(
                     tabSlideFade.transform(targetState.ordinal > initialState.ordinal)
                 },
             ) { tab ->
-                when (tab) {
-                    ContactTab.CALLS -> calls?.content?.invoke(snackbarHostState)
-                    ContactTab.KNOWN -> ContactBookContent(
-                        uiState = uiState,
-                        onAction = viewModel::onAction,
-                        listState = knownListState,
-                        onInviteClick = { showInviteSheet = true }.takeIf { inviteMessage != null },
-                        onShareCardClick = onShareCard,
-                    )
-                    ContactTab.NEW -> ContactBookContent(
-                        uiState = uiState,
-                        onAction = viewModel::onAction,
-                        showNew = true,
-                        listState = newListState,
-                    )
-                    ContactTab.CIRCLES -> CirclesTabContent(
-                        onNewCircle = newCircle,
-                        circles = uiState.circles,
-                        loading = uiState.circlesLoading,
-                        onAction = viewModel::onAction,
-                        candidateCount = uiState.enrollmentCandidateCount,
-                        listState = circlesListState,
-                    )
+                ContactBookTab(tab, contactsGate) {
+                    when (tab) {
+                        ContactTab.CALLS -> calls?.content?.invoke(snackbarHostState)
+                        ContactTab.KNOWN -> ContactBookContent(
+                            uiState = uiState,
+                            onAction = viewModel::onAction,
+                            listState = knownListState,
+                            onInviteClick = { showInviteSheet = true }.takeIf { inviteMessage != null },
+                            onShareCardClick = onShareCard,
+                        )
+                        ContactTab.NEW -> ContactBookContent(
+                            uiState = uiState,
+                            onAction = viewModel::onAction,
+                            showNew = true,
+                            listState = newListState,
+                        )
+                        ContactTab.CIRCLES -> CirclesTabContent(
+                            onNewCircle = newCircle,
+                            circles = uiState.circles,
+                            loading = uiState.circlesLoading,
+                            onAction = viewModel::onAction,
+                            candidateCount = uiState.enrollmentCandidateCount,
+                            listState = circlesListState,
+                        )
+                    }
                 }
             }
         }

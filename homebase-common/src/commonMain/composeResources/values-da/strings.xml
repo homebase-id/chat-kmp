@@ -2367,9 +2367,6 @@
     <string name="location_make_private">Gør din placeringshistorik privat, så kun du og dine nødkontakter kan læse den</string>
     <string name="location_app_sign_in_title">Log ind igen for at bruge nødadgang</string>
     <string name="location_app_sign_in_body">Placering skal logge ind én gang til på denne enhed for at dele din historik med dine nødkontakter og læse deres. Intet på denne enhed slettes.</string>
-    <string name="location_app_permissions_title">Lad Placering nå dine nødkontakter</string>
-    <string name="location_app_permissions_body">Placering skal have dit OK én gang for at udveksle nøgler med dine nødkontakter og læse deres historik, når de har brug for hjælp.</string>
-    <string name="location_app_permissions_action">Tillad</string>
     <string name="location_sign_in_again_title">Log ind igen for at beholde din placeringshistorik</string>
     <string name="location_sign_in_again_body">Din placeringshistorik er nu privat, og denne enhed skal logge ind én gang til for at få nøglen. Indtil da bliver nye positioner på denne enhed.</string>
     <string name="keystore_unavailable_title">Kan ikke åbne din sikre lagring</string>

@@ -823,17 +823,6 @@ fun contactsDrivesOnChatUntilSignedIn(): Set<Uuid> = CONTACTS_APP.drives.map { i
 fun drivesChatAsksFor(): Set<Uuid> =
     chatPermissionRequests().flatMap { it.drives + it.circleDrives.orEmpty() }.mapNotNull { Uuid.parseOrNull(it.alias) }.toSet()
 
-/** Location's own registration as LocationAppPermissions checks it: its drive grant only, answered to "location-app". */
-fun getLocationAppPermissionExtensionConfig(): PermissionExtensionConfig = PermissionExtensionConfig(
-    appId = LOCATION_APP.id.toHexString(),
-    appName = "Location",
-    // Its own drive, which its own sign-in syncs and writes: a grant missing there is asked for here.
-    drives = locationTargetDriveAccessRequest.map { it.copy(grantOnly = true) },
-    permissions = locationAppPermissions,
-    returnUrl = ::returnUrl,
-    requester = "location-app",
-)
-
 // The drive only: what sharing needs besides is asked when sharing is turned on (FilesyncSharingSetup).
 fun getFilesyncPermissionExtensionConfig() = FILESYNC_MINI_APP.permissionExtensionConfig(requester = "filesync", permissions = emptyList())
 

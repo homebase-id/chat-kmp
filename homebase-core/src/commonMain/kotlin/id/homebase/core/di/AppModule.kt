@@ -1712,9 +1712,14 @@ val appModule = module {
         )
     }
     single(ContactsAppQualifier) { AppSetUp(CONTACTS_MINI_APP, contacts().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
-    // Chat's contacts drive is Contacts' too: nothing of its own to mount.
+    // Chat's contacts drive is Contacts' too: nothing of its own to mount, and its data is on the device.
     single(ContactsAppQualifier) {
-        MiniAppGate(gateCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig()), get<AppSetUp>(ContactsAppQualifier), get<kotlinx.coroutines.CoroutineScope>())
+        MiniAppGate(
+            gateCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig()),
+            get<AppSetUp>(ContactsAppQualifier),
+            get<kotlinx.coroutines.CoroutineScope>(),
+            onDevice = onDevice(SystemDriveConstants.contactDrive),
+        )
     }
     single(LocationAppQualifier) { AppSetUp(LOCATION_MINI_APP, get<AppClients>().of(LOCATION_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(LocationAppQualifier) {

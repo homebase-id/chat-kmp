@@ -11,13 +11,11 @@ import id.homebase.core.ui.screens.location.history.DeviceTrace
 data class LocationUiState(
     /** Making the history private, and the sign-in that follows it. */
     val privateDrive: PrivateDriveState = PrivateDriveState(),
-    /** The owner page that gives the Location app what emergency access needs; null when it has it. */
-    val appPermissionPage: String? = null,
     /** The Location app isn't signed in on this device, or has no key for its private drive yet: emergency access and uploads wait. */
     val appNeeds: LocationAppNeeds? = null,
     /** Location's Set up or sign-in again couldn't start. */
     val appSignInFailed: Boolean = false,
-    /** The Location app's sign-in and permissions have been checked, and it has both: making the history private can share it. */
+    /** The Location app's sign-in has been checked and needs nothing; its permissions are its gate's. */
     val appReady: Boolean = false,
     // Main-screen state
     val activated: Boolean = false,
@@ -121,7 +119,6 @@ data class IncomingShareRow(
 
 sealed interface LocationUiAction {
     data object MakePrivateClicked : LocationUiAction
-    data object GrantAppPermissionsClicked : LocationUiAction
     data object SignInAgainClicked : LocationUiAction
     data object DismissOnboardingClicked : LocationUiAction
     data class SetAllowLocationHistory(val enabled: Boolean) : LocationUiAction

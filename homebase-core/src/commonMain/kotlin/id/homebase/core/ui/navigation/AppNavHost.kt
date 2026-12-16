@@ -1408,58 +1408,59 @@ fun AppNavHost(
                                 if (contactBookViewModel != null) {
                                     val callsListState = rememberLazyListState()
                                     val contactsSignIn = rememberSignInAgainLauncher(contactBookViewModel.setUp)
-                                    MiniAppGateHost(
-                                        gate = contactBookViewModel.gate,
-                                        appLabel = CONTACTS_MINI_APP.label,
-                                        browser = contactsSignIn,
-                                        setUp = {
-                                            AppSetUpScreen(CONTACTS_MINI_APP, TopLevelRoute.ContactBook.outlinedIcon, contactBookViewModel.setUp, contactsSignIn, contactBookViewModel.gate)
+                                    ContactBookScreen(
+                                        viewModel = contactBookViewModel,
+                                        contactsGate = { tabContent ->
+                                            MiniAppGateHost(
+                                                gate = contactBookViewModel.gate,
+                                                appLabel = CONTACTS_MINI_APP.label,
+                                                browser = contactsSignIn,
+                                                setUp = {
+                                                    AppSetUpScreen(CONTACTS_MINI_APP, TopLevelRoute.ContactBook.outlinedIcon, contactBookViewModel.setUp, contactsSignIn, contactBookViewModel.gate, titled = false)
+                                                },
+                                            ) { tabContent() }
                                         },
-                                    ) {
-                                        ContactBookScreen(
-                                            viewModel = contactBookViewModel,
-                                            connectRequestViewModel = koinViewModel(),
-                                            calls = if (callsAvailable) {
-                                                CallsTabSlot(
-                                                    missedCount = callsMissedCount,
-                                                    content = { callsSnackbarHostState ->
-                                                        CallsTab(
-                                                            viewModel = koinViewModel(),
-                                                            snackbarHostState = callsSnackbarHostState,
-                                                            onStartCall = { peer, video -> peerCallStarter?.start(peer.domainName, video) },
-                                                            onOpenConversation = { conversationId, messageId ->
-                                                                navController.selectConversationOnChatList(conversationId, messageId = messageId)
-                                                                openChats()
-                                                            },
-                                                            onOpenContact = { peer -> navController.navigateToIdentity(peer.domainName) },
-                                                            onFindContact = {
-                                                                contactBookViewModel.onAction(ContactBookUiAction.TabSelected(ContactTab.KNOWN))
-                                                            },
-                                                            listState = callsListState,
-                                                        )
-                                                    },
-                                                )
-                                            } else {
-                                                null
-                                            },
-                                            onProfileClick = {
+                                        connectRequestViewModel = koinViewModel(),
+                                        calls = if (callsAvailable) {
+                                            CallsTabSlot(
+                                                missedCount = callsMissedCount,
+                                                content = { callsSnackbarHostState ->
+                                                    CallsTab(
+                                                        viewModel = koinViewModel(),
+                                                        snackbarHostState = callsSnackbarHostState,
+                                                        onStartCall = { peer, video -> peerCallStarter?.start(peer.domainName, video) },
+                                                        onOpenConversation = { conversationId, messageId ->
+                                                            navController.selectConversationOnChatList(conversationId, messageId = messageId)
+                                                            openChats()
+                                                        },
+                                                        onOpenContact = { peer -> navController.navigateToIdentity(peer.domainName) },
+                                                        onFindContact = {
+                                                            contactBookViewModel.onAction(ContactBookUiAction.TabSelected(ContactTab.KNOWN))
+                                                        },
+                                                        listState = callsListState,
+                                                    )
+                                                },
+                                            )
+                                        } else {
+                                            null
+                                        },
+                                        onProfileClick = {
+                                            navController.navigate(Route.Settings)
+                                        },
+                                        onOpenConversation = { conversationId ->
+                                            navController.selectConversationOnChatList(conversationId)
+                                            openChats()
+                                        },
+                                        onShareCard = {
+                                            // Desktop and web show the card in the Settings pane, inside the window's layout.
+                                            if (isDesktopOrWeb()) {
+                                                SettingsPaneRequest.openProfileCard()
                                                 navController.navigate(Route.Settings)
-                                            },
-                                            onOpenConversation = { conversationId ->
-                                                navController.selectConversationOnChatList(conversationId)
-                                                openChats()
-                                            },
-                                            onShareCard = {
-                                                // Desktop and web show the card in the Settings pane, inside the window's layout.
-                                                if (isDesktopOrWeb()) {
-                                                    SettingsPaneRequest.openProfileCard()
-                                                    navController.navigate(Route.Settings)
-                                                } else {
-                                                    navController.navigate(Route.ProfileCard)
-                                                }
-                                            }.takeIf { profileCardEnabled },
-                                        )
-                                    }
+                                            } else {
+                                                navController.navigate(Route.ProfileCard)
+                                            }
+                                        }.takeIf { profileCardEnabled },
+                                    )
                                 }
                             }
 
