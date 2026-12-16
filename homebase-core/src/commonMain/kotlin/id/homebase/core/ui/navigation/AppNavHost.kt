@@ -226,7 +226,6 @@ import id.homebase.core.ui.screens.settings.SettingsCategory
 import id.homebase.core.ui.screens.settings.AppsPage
 import id.homebase.core.ui.screens.settings.AppsPageContent
 import id.homebase.core.ui.screens.settings.AppsPageLinks
-import id.homebase.core.ui.screens.settings.appRoute
 import id.homebase.core.ui.screens.settings.AppsSettingsActions
 import id.homebase.core.ui.screens.settings.appsPage
 import id.homebase.core.ui.screens.settings.route

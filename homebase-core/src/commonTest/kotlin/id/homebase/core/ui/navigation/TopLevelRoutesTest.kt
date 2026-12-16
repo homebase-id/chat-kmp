@@ -9,7 +9,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import id.homebase.core.ui.assets.Apps
 import id.homebase.core.ui.screens.settings.AppsPage
-import id.homebase.core.ui.screens.settings.appRoute
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.resources.MR
 import id.homebase.resources.nav_apps
