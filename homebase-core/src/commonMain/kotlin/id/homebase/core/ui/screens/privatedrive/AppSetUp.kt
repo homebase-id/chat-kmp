@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
@@ -64,11 +65,15 @@ class AppSetUp internal constructor(
 
     private val signIn = SignInAgainAction(pages, scope) { failed ->
         failure.report(failed)
+        if (failed) _onPage.value = false
         if (failed) _failures.tryEmit(Unit)
     }
 
+    private val _onPage = MutableStateFlow(false)
+    override val onPage: StateFlow<Boolean> = _onPage.asStateFlow()
+
     /** Collected by the screen showing now; kept until one does. */
-    val openSignIn: Flow<String> = signIn.open
+    val openSignIn: Flow<String> = signIn.open.onEach { _onPage.value = true }
 
     /**
      * The user pressed "Set it up" and it hasn't ended: a granted permission check activates the app only then, since
@@ -85,6 +90,7 @@ class AppSetUp internal constructor(
         // Nothing else reads it again until a press or a screen opening: without this a screen waiting for it would wait for good.
         read()
         scope.launch { signedIn.filter { it }.collect { unread.value = false } }
+        scope.launch { session.signIn.filterNotNull().collect { _onPage.value = false } }
     }
 
     private fun read() {
@@ -116,6 +122,10 @@ class AppSetUp internal constructor(
             requested = true
             action()
         }
+    }
+
+    override fun returned() {
+        _onPage.value = false
     }
 
     override fun closed() {

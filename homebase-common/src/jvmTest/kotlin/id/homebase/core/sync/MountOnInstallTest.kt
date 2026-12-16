@@ -53,6 +53,31 @@ class MountOnInstallTest {
     }
 
     @Test
+    fun aPreMountAfterAnErrorMountsItOnce() = runTest {
+        registered = true
+        val run = launch { install() }
+        runCurrent()
+
+        startupMounted.complete(Unit)
+        run.join()
+
+        assertEquals(listOf("mount again"), calls)
+    }
+
+    @Test
+    fun aDriveTakenOutOfTheRegistryWhileWaitingIsNotMounted() = runTest {
+        registered = true
+        val run = launch { install() }
+        runCurrent()
+
+        registered = false
+        startupMounted.complete(Unit)
+        run.join()
+
+        assertEquals(emptyList(), calls)
+    }
+
+    @Test
     fun aRegisteredDriveThePreMountLeftIsMountedWithoutRegisteringIt() = runTest {
         registered = true
         startupMounted.complete(Unit)

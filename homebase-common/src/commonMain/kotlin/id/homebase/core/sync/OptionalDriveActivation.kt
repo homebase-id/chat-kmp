@@ -84,5 +84,6 @@ internal suspend fun mountOnInstall(
     if (mounted()) return
     if (!registered()) return activate()
     startupMounted()
-    if (!mounted()) mountAgain()
+    // Its gate stops the wait on another sign-in; a drive taken out of the registry meanwhile isn't this one's to mount.
+    if (!mounted() && registered()) mountAgain()
 }

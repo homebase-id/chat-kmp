@@ -29,6 +29,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -88,6 +89,10 @@ class MiniAppGateTest {
         val opened = AtomicInt(0)
         val closed = AtomicInt(0)
         override val failed = MutableStateFlow(false)
+        override val onPage = MutableStateFlow(false)
+        override fun returned() {
+            onPage.value = false
+        }
         override fun signInAgain() = Unit
         override fun closed() {
             closed.incrementAndFetch()
@@ -938,6 +943,58 @@ class MiniAppGateTest {
         gate.left(screen)
 
         assertEquals(1, leftUngranted.load())
+    }
+
+    @Test
+    fun aScreenDroppedWhileTheUserIsOnTheSetUpPageIsNotLeft() = runBlocking<Unit> {
+        signIn(false)
+        val gate = gate()
+        val screen = Any()
+        gate.hosted(screen)
+        gate.reaches { it.installed == false }
+        signIn.onPage.value = true
+
+        gate.left(screen)
+        assertEquals(0, leftUngranted.load())
+
+        signIn(true)
+        val back = Any()
+        gate.hosted(back)
+        gate.start()
+        gate.resumed()
+        gate.reaches { it.granted }
+        assertFalse(signIn.onPage.value)
+    }
+
+    @Test
+    fun aScreenDroppedWhileTheUserIsInTheOwnerConsoleIsNotLeft() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val gate = gate()
+        val screen = Any()
+        gate.hosted(screen)
+        gate.reaches { it.asking }
+        gate.openedOwnerConsole()
+
+        gate.left(screen)
+
+        assertEquals(0, leftUngranted.load())
+    }
+
+    @Test
+    fun aHookWaitingOnAnotherSignInLetsTheNextOneRun() = runBlocking<Unit> {
+        signIn(true, token = "a")
+        val gate = gate {
+            if (signIn.token.value == "a") awaitCancellation()
+            mounts.incrementAndFetch()
+        }
+        waitFor("a's hook started") { signIn.token.value == "a" && gate.state.value.installed == true }
+        delay(200)
+
+        signIn(true, token = "b")
+
+        gate.reaches { it.hookRun?.token == "b" }
+        assertEquals(1, mounts.load())
     }
 
     @Test

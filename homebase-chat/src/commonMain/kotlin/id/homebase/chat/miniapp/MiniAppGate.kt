@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.flowOf
@@ -46,6 +49,12 @@ interface MiniAppSignIn {
     fun press(action: suspend () -> Unit)
     fun withdraw()
     fun signInAgain()
+
+    /** The user is on the app's set-up or sign-in page: from its opening until a sign-in, a failure or [returned]. */
+    val onPage: StateFlow<Boolean> get() = notOnPage
+
+    /** Back on the app's screen. */
+    fun returned() {}
 
     /** A screen of the app opened: a stored sign-in that couldn't be read is read again. */
     fun opened() {}
@@ -266,7 +275,8 @@ class MiniAppGate(
     private fun stop() {
         running?.cancel()
         running = null
-        if (!_state.value.granted) onLeftUngranted()
+        // A screen closed while the user is in the owner console or on a sign-in page (Android dropping the activity) isn't left.
+        if (!_state.value.away && !signIn.onPage.value && !_state.value.granted) onLeftUngranted()
         signIn.closed()
     }
 
@@ -331,8 +341,9 @@ class MiniAppGate(
 
     private suspend fun runHook(token: String) {
         try {
-            onInstalled()
-            if (signIn.token.value != token) return
+            // A hook waiting on something that won't come for this sign-in gives the lock up when the sign-in changes.
+            val ran = merge(flow { onInstalled(); emit(true) }, signIn.token.filter { it != token }.map { false }).first()
+            if (!ran || signIn.token.value != token) return
             hookFailed.value = false
             _state.update { now ->
                 if (now.installed != true) return@update now
@@ -353,6 +364,7 @@ class MiniAppGate(
 
     /** Back on the screen: back from the owner console, or a permission still missing is checked again. */
     fun resumed() {
+        signIn.returned()
         val now = _state.value
         when {
             now.away -> back()
@@ -380,3 +392,5 @@ class MiniAppGate(
 private fun String.sameDrive(id: Uuid) = compareStringUuId(this, id.toString())
 
 private const val TAG = "MiniAppGate"
+
+private val notOnPage: StateFlow<Boolean> = MutableStateFlow(false)
