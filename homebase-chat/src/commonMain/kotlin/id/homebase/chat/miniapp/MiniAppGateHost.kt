@@ -25,6 +25,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableStateListOf
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -66,12 +70,19 @@ fun MiniAppGateHost(
     browser: MiniAppBrowser,
     setUp: @Composable () -> Unit,
     onBack: (() -> Unit)? = null,
+    declinedBody: StringResource? = null,
     content: @Composable (MiniAppGateState) -> Unit,
 ) {
     val state by gate.state.collectAsStateWithLifecycle()
     LaunchedEffect(gate) { gate.start() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { gate.resumed() }
     val presence = viewModel(key = "MiniAppGatePresence:${gate.hashCode()}") { MiniAppGatePresence(gate) }
+    val entry = LocalLifecycleOwner.current.lifecycle
+    val navHost = LocalMiniAppNavHost.current
+    DisposableEffect(presence, entry) {
+        presence.attach(entry, navHost)
+        onDispose {}
+    }
     // Two screens of the app on screen at once share one dialog: the one opened last shows it.
     val shown = remember { Any() }
     DisposableEffect(presence) {
@@ -141,7 +152,7 @@ fun MiniAppGateHost(
                         MiniAppBanner.AsksAgain -> PromptBanner(
                             icon = Icons.Outlined.Lock,
                             title = stringResource(MR.string.mini_app_declined_title, gate.permissions.appName),
-                            body = stringResource(MR.string.mini_app_declined_body),
+                            body = stringResource(declinedBody ?: MR.string.mini_app_declined_body),
                             action = stringResource(MR.string.permissions_extend),
                             onAction = gate::askAgain,
                             modifier = modifier,
@@ -201,15 +212,39 @@ interface MiniAppBrowser {
     fun open(url: String)
 }
 
-// A screen of the app is open while its navigation entry is: rotating or recreating the activity redraws it, not leaves.
+/** The lifecycle of what hosts the navigation: a screen's entry going while it stays is the screen leaving. */
+val LocalMiniAppNavHost = staticCompositionLocalOf<Lifecycle?> { null }
+
+// A screen of the app is open while its navigation entry is on the back stack: a pop or a tab switch saving it leaves,
+// a rotation, which takes the entry with what hosts the navigation, doesn't.
 internal class MiniAppGatePresence(private val gate: MiniAppGate) : ViewModel() {
     val shown = mutableStateListOf<Any>()
+    private var hosted = false
+    private val entries = mutableListOf<Pair<Lifecycle, LifecycleObserver>>()
 
-    init {
-        gate.hosted(this)
+    fun attach(entry: Lifecycle, navHost: Lifecycle?) {
+        if (!hosted) {
+            hosted = true
+            gate.hosted(this)
+        }
+        if (navHost == null || entries.any { it.first === entry }) return
+        val observer = LifecycleEventObserver { _, event ->
+            if (event != Lifecycle.Event.ON_DESTROY) return@LifecycleEventObserver
+            entries.removeAll { it.first === entry }
+            if (navHost.currentState != Lifecycle.State.DESTROYED) leave()
+        }
+        entries += entry to observer
+        entry.addObserver(observer)
+    }
+
+    private fun leave() {
+        if (!hosted) return
+        hosted = false
+        gate.left(this)
     }
 
     override fun onCleared() {
-        gate.left(this)
+        entries.forEach { (entry, observer) -> entry.removeObserver(observer) }
+        leave()
     }
 }

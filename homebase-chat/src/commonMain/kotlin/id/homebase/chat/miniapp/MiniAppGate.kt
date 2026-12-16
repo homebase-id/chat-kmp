@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
@@ -69,7 +70,7 @@ interface MiniAppSignIn {
 
 enum class MiniAppStep { Checking, SetUp, Installed }
 
-/** An app's own drive on this device: whether it's mounted now, and whether a 403 has taken it. */
+/** The drive an app's hook mounts on this device: whether it's mounted now, and whether a 403 has taken it. */
 class OwnDriveMount(val mounted: () -> Boolean, val denied: Flow<Boolean>)
 
 data class MiniAppHookRun(val token: String, val count: Int)
@@ -208,7 +209,10 @@ class MiniAppGate(
         run.launch { permissions.cancelled.collect { decline() } }
         run.launch { permissions.returned.collect { back() } }
         run.launch { permissions.recheckOnAuthorizationFailures() }
-        ownDriveMount?.let { drive -> run.launch { drive.denied.filter { it }.collect { reinstall() } } }
+        ownDriveMount?.let { drive ->
+            // Once per verdict: a mount the server 403s again waits for the next check.
+            run.launch { drive.denied.distinctUntilChanged().filter { it }.collect { if (remountAllowed) { remountAllowed = false; reinstall() } } }
+        }
     }
 
     // The verdicts on the app's sign-in, applied as they come.
@@ -276,6 +280,7 @@ class MiniAppGate(
         }
         // A grant answers the no.
         if (verdict.granted) declinedOn.value = null
+        remountAllowed = true
         val lost = ownDriveMount?.mounted?.invoke() == false && !installing.isLocked
         if (verdict.installed == true && verdict.ready && (!ready || verdict.granted && !was.granted || lost)) {
             signIn.withdraw()
@@ -285,6 +290,7 @@ class MiniAppGate(
     }
 
     private var using = false
+    private var remountAllowed = true
 
     // What a run found stays for the next screen on the same sign-in; another sign-in starts over (see init).
     private fun stop() {
@@ -380,9 +386,17 @@ class MiniAppGate(
         }
     }
 
-    /** Until the whole grant is there: writing, as a share into the app does, needs it. */
+    /** Until the whole grant is there. */
     suspend fun granted() {
         state.first { it.granted }
+    }
+
+    /** Until the grant has all the app asks on its own drive: writing into it, as a share into the app does, needs no more. */
+    suspend fun ownDriveGranted() {
+        val drive = checkNotNull(ownDrive) { "The app has no drive of its own" }
+        combine(state, permissions.missing) { now, missing ->
+            now.granted || now.missing && missing != null && missing.missingDriveAliases.none { it.sameDrive(drive.alias) }
+        }.first { it }
     }
 
     /** Back on the screen: back from the owner console, or a permission still missing is checked again. */

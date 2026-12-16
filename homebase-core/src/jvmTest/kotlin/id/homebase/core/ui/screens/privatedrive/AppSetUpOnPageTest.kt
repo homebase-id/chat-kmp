@@ -14,7 +14,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
@@ -39,6 +38,7 @@ class AppSetUpOnPageTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val session = AppSession(FEED_APP)
     private var failSetUp = false
+    private val outcome = CompletableDeferred<SetUpOutcome>()
     private val pages = object : SignInPages {
         override suspend fun signInAgain(open: suspend (url: String) -> Unit, failed: suspend () -> Unit) = false
 
@@ -48,7 +48,7 @@ class AppSetUpOnPageTest {
                 return SetUpOutcome.Failed
             }
             open("https://frodo.example.com/owner/appreg")
-            awaitCancellation()
+            return outcome.await()
         }
     }
 
@@ -64,7 +64,8 @@ class AppSetUpOnPageTest {
 
     private suspend fun pressed(windowOpens: Boolean): AppSetUp {
         val setUp = AppSetUp(FEED_MINI_APP, session, pages, scope)
-        val browser = SignInAgainLauncher(launch = { windowOpens }, onCallback = {}, blocked = setUp.blockedUrl, onOpened = setUp::pageOpened)
+        val browser = SignInAgainLauncher(launch = { windowOpens }, onCallback = {}, blocked = setUp.blockedUrl, onOpened = setUp::pageOpened, onClosed = setUp::returned)
+        launcher = browser
         val asked = CompletableDeferred<Unit>()
         scope.launch {
             setUp.openSignIn.collect { url ->
@@ -76,6 +77,8 @@ class AppSetUpOnPageTest {
         withTimeout(5.seconds) { asked.await() }
         return setUp
     }
+
+    private lateinit var launcher: SignInAgainLauncher
 
     private suspend fun onThePage(): AppSetUp = pressed(windowOpens = true).also { setUp ->
         withTimeout(5.seconds) { setUp.onPage.first { it } }
@@ -108,6 +111,24 @@ class AppSetUpOnPageTest {
         val setUp = onThePage()
 
         setUp.returned()
+
+        withTimeout(5.seconds) { setUp.onPage.first { !it } }
+    }
+
+    @Test
+    fun aSetUpCancelledOnTheOwnerPageEndsIt() = runBlocking<Unit> {
+        val setUp = onThePage()
+
+        outcome.complete(SetUpOutcome.Cancelled)
+
+        withTimeout(5.seconds) { setUp.onPage.first { !it } }
+    }
+
+    @Test
+    fun aURLBackFromThePageThatBringsNoSignInEndsIt() = runBlocking<Unit> {
+        val setUp = onThePage()
+
+        launcher.returnedWith("homebase-fchat://authorization-code-callback?error=access_denied")
 
         withTimeout(5.seconds) { setUp.onPage.first { !it } }
     }

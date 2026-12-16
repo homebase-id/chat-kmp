@@ -69,7 +69,13 @@ class SignInAgainLauncher internal constructor(
         if (!opened) return@also
         // Before iOS's sheet starts: one that fails at once reports its close after this.
         onOpened()
-        BrowserLauncher.onAuthBrowserOpened(url, onCallback, onClosed)
+        BrowserLauncher.onAuthBrowserOpened(url, ::returnedWith, onClosed)
+    }
+
+    /** Back from the page with [url], whether or not it brings a sign-in. */
+    internal fun returnedWith(url: String) {
+        onCallback(url)
+        onClosed()
     }
 }
 

@@ -62,7 +62,7 @@ class AppSetUp internal constructor(
     private val _failures = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val failures: SharedFlow<Unit> = _failures.asSharedFlow()
 
-    private val signIn = SignInAgainAction(pages, scope) { failed ->
+    private val signIn = SignInAgainAction(pages, scope, cancelled = { _onPage.value = false }) { failed ->
         failure.report(failed)
         if (failed) _onPage.value = false
         if (failed) _failures.tryEmit(Unit)

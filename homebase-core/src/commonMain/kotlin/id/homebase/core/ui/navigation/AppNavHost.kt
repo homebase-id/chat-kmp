@@ -363,6 +363,7 @@ import androidx.navigation.toRoute
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import id.homebase.resources.MR
+import id.homebase.resources.filesync_share_waits_for_access
 import id.homebase.resources.filesync_check_failed
 import id.homebase.resources.nav_moments
 import org.jetbrains.compose.resources.StringResource
@@ -2916,12 +2917,14 @@ private fun DriveSignedIn(onNeedsSetUp: () -> Unit, content: @Composable () -> U
 @Composable
 private fun FilesyncSetupGate(onDismiss: () -> Unit, onBack: (() -> Unit)? = null, installed: @Composable (FilesyncViewModel, MiniAppGateState) -> Unit) {
     val filesyncViewModel: FilesyncViewModel = koinViewModel()
+    val shareWaits by filesyncViewModel.shareWaits.collectAsStateWithLifecycle()
     MiniAppGateHost(
         gate = filesyncViewModel.gate,
         checkFailed = MR.string.filesync_check_failed,
         browser = rememberSignInAgainLauncher(filesyncViewModel.setUp),
         setUp = { FilesyncOnboardingScreen(filesyncViewModel, onDismiss) },
         onBack = onBack,
+        declinedBody = MR.string.filesync_share_waits_for_access.takeIf { shareWaits },
     ) { installed(filesyncViewModel, it) }
 }
 

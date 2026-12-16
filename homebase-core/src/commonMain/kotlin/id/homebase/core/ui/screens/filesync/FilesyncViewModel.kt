@@ -109,10 +109,20 @@ class FilesyncViewModel(
         releaseIncomingShare()
     }
 
-    // Collected only while the screen is started, and once Filesync has its whole grant: the upload needs it.
+    private val _shareWaits = MutableStateFlow(false)
+
+    /** A share into Drive waits for the grant to write Drive's drive. */
+    val shareWaits: StateFlow<Boolean> = _shareWaits.asStateFlow()
+
+    // Collected only while the screen is started.
     suspend fun receiveSharedFiles() {
         filesyncShareFlowState.pending.filterNotNull().collect {
-            gate.granted()
+            _shareWaits.value = true
+            try {
+                gate.ownDriveGranted()
+            } finally {
+                _shareWaits.value = false
+            }
             val shared = filesyncShareFlowState.consume() ?: return@collect
             releaseIncomingShare()
             incomingShare = shared.share

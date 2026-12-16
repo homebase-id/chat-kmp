@@ -20,6 +20,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
+import androidx.compose.runtime.Composable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -42,6 +53,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -1050,6 +1062,58 @@ class MiniAppGateTest {
     }
 
     @Test
+    fun aDriveTheServerKeepsDenyingIsMountedAgainOncePerVerdict() = runBlocking<Unit> {
+        val denied = MutableSharedFlow<Boolean>(replay = 1)
+        var mountedNow = true
+        signIn(true)
+        val gate = gate(ownDrive = ownDrive, ownDriveMount = OwnDriveMount(mounted = { mountedNow }, denied = denied))
+        val screen = Any()
+        gate.hosted(screen)
+        waitFor("installed") { mounts.load() == 1 }
+
+        mountedNow = false
+        denied.emit(true)
+        waitFor("mounted again") { mounts.load() == 2 }
+        denied.emit(true)
+        denied.emit(false)
+        delay(100)
+        denied.emit(true)
+        delay(300)
+        assertEquals(2, mounts.load(), "the same verdict mounts again once")
+
+        gate.left(screen)
+        gate.hosted(Any())
+        gate.start()
+        waitFor("a new verdict mounts again") { mounts.load() == 3 }
+    }
+
+    @Test
+    fun aShareIntoTheAppWaitsOnlyForItsOwnDrive() = runBlocking<Unit> {
+        answer = Answer.DriveOnly
+        signIn(true)
+        val gate = gate(ownDrive = ownDrive)
+        gate.reaches { it.missing }
+
+        withTimeout(10.seconds) { gate.ownDriveGranted() }
+    }
+
+    @Test
+    fun aShareWaitsWhileTheGrantLacksTheOwnDrive() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val gate = gate(ownDrive = ownDrive)
+        gate.reaches { it.missing }
+        val share = async { gate.ownDriveGranted() }
+        delay(300)
+        assertFalse(share.isCompleted, "it can't write the drive yet")
+
+        answer = Answer.Granted
+        gate.resumed()
+
+        withTimeout(10.seconds) { share.await() }
+    }
+
+    @Test
     fun aDriveLostWhileNoScreenWasOpenIsMountedAgainOnTheNextOne() = runBlocking<Unit> {
         var mountedNow = true
         signIn(true)
@@ -1070,18 +1134,12 @@ class MiniAppGateTest {
     @Test
     fun aScreenRedrawnOnTheSameEntryIsNotLeft() {
         val gate = runBlocking { gate(opened = false) }
-        val entry = object : ViewModelStoreOwner {
-            override val viewModelStore = ViewModelStore()
-        }
-        val browser = object : MiniAppBrowser {
-            override val blockedUrl: String? = null
-            override fun open(url: String) = Unit
-        }
+        val entry = activity()
         var shown by mutableStateOf(true)
         runComposeUiTest {
             setContent {
                 CompositionLocalProvider(LocalViewModelStoreOwner provides entry) {
-                    if (shown) MiniAppGateHost(gate, MR.string.mini_app_try_again, browser, setUp = {}) {}
+                    if (shown) MiniAppGateHost(gate, MR.string.mini_app_try_again, noBrowser, setUp = {}) {}
                 }
             }
             waitForIdle()
@@ -1093,6 +1151,110 @@ class MiniAppGateTest {
             assertEquals(0, signIn.closed.load())
 
             entry.viewModelStore.clear()
+            waitForIdle()
+            assertEquals(1, signIn.closed.load())
+        }
+    }
+
+    private class NavHostOwner : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+    }
+
+    private val noBrowser = object : MiniAppBrowser {
+        override val blockedUrl: String? = null
+        override fun open(url: String) = Unit
+    }
+
+    @Composable
+    private fun AppOnNavHost(gate: MiniAppGate, host: LifecycleOwner, activity: ViewModelStoreOwner, start: String, onNav: (NavHostController) -> Unit) {
+        CompositionLocalProvider(LocalLifecycleOwner provides host, LocalViewModelStoreOwner provides activity) {
+            val nav = rememberNavController()
+            onNav(nav)
+            CompositionLocalProvider(LocalMiniAppNavHost provides host.lifecycle) {
+                NavHost(nav, startDestination = start) {
+                    composable("app") { MiniAppGateHost(gate, MR.string.mini_app_try_again, noBrowser, setUp = {}) {} }
+                    composable("other") {}
+                }
+            }
+        }
+    }
+
+    private fun activity() = object : ViewModelStoreOwner {
+        override val viewModelStore = ViewModelStore()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun aTabSwitchSavingTheScreensEntryLeavesItAndComingBackOpensIt() {
+        // The navigation's lifecycles are the compose test's to drive, on its own Main.
+        Dispatchers.resetMain()
+        val gate = runBlocking { gate(opened = false) }
+        lateinit var nav: NavHostController
+        runComposeUiTest {
+            setContent { AppOnNavHost(gate, NavHostOwner(), activity(), start = "app") { nav = it } }
+            waitForIdle()
+            assertEquals(1, signIn.used.load())
+
+            runOnIdle { nav.navigate("other") { popUpTo("app") { inclusive = true; saveState = true } } }
+            waitForIdle()
+            assertEquals(1, signIn.closed.load())
+
+            runOnIdle { nav.navigate("app") { popUpTo("other") { inclusive = true }; restoreState = true } }
+            waitForIdle()
+            assertEquals(2, signIn.used.load())
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun aPoppedScreenLeaves() {
+        // The navigation's lifecycles are the compose test's to drive, on its own Main.
+        Dispatchers.resetMain()
+        val gate = runBlocking { gate(opened = false) }
+        lateinit var nav: NavHostController
+        runComposeUiTest {
+            setContent { AppOnNavHost(gate, NavHostOwner(), activity(), start = "other") { nav = it } }
+            runOnIdle { nav.navigate("app") }
+            waitForIdle()
+            assertEquals(1, signIn.used.load())
+
+            runOnIdle { nav.popBackStack() }
+            waitForIdle()
+            assertEquals(1, signIn.closed.load())
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun aRecreatedActivityKeepsTheScreen() {
+        Dispatchers.resetMain()
+        val gate = runBlocking { gate(opened = false) }
+        var host = NavHostOwner()
+        val activity = activity()
+        var saved = SaveableStateRegistry(null) { true }
+        var shown by mutableStateOf(true)
+        lateinit var nav: NavHostController
+        runComposeUiTest {
+            setContent {
+                if (shown) CompositionLocalProvider(LocalSaveableStateRegistry provides saved) {
+                    AppOnNavHost(gate, host, activity, start = "app") { nav = it }
+                }
+            }
+            waitForIdle()
+
+            // A rotation: the activity saves, goes with its lifecycle, and a new one restores what it saved.
+            val state = runOnIdle { saved.performSave() }
+            runOnIdle { host.lifecycle.currentState = Lifecycle.State.DESTROYED }
+            shown = false
+            waitForIdle()
+            host = NavHostOwner()
+            saved = SaveableStateRegistry(state) { true }
+            shown = true
+            waitForIdle()
+            assertEquals(0, signIn.closed.load())
+            assertEquals(1, signIn.used.load())
+
+            runOnIdle { nav.navigate("other") { popUpTo("app") { inclusive = true } } }
             waitForIdle()
             assertEquals(1, signIn.closed.load())
         }
