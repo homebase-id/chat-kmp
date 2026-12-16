@@ -1706,7 +1706,6 @@ class ConversationListViewModel(
                 _messagesUiState.update { it.copy(uiSheet = MessageListUiSheet.PinnedMessages) }
 
             is ConversationListUiAction.TogglePinMessage -> viewModelScope.launch {
-                // delete-style: allowed for every kind, independent of ActionPolicy.
                 val isPinned = chatMessageStream.getMessage(action.messageId)?.isPinned ?: false
                 if (isPinned) chatMessageActionService.unpinMessage(action.messageId, dismiss = true)
                 else chatMessageActionService.pinMessage(action.messageId, manual = true)

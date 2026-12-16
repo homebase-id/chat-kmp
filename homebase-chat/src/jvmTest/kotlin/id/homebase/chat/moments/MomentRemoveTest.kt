@@ -217,7 +217,7 @@ class MomentRemoveTest {
     @Test
     fun aTakenBackShare_actsLikeAPlainPhotoMessage_exceptEdit() {
         assertEquals(ActionPolicy.Standard.copy(allowEdit = false), shared(anna, retracted = true).actionPolicy)
-        assertEquals(ActionPolicy.StructuredOneShot, shared(anna).actionPolicy)
+        assertEquals(ActionPolicy.StructuredOneShot.copy(allowCopy = false, allowPin = false), shared(anna).actionPolicy)
     }
 
     @Test
