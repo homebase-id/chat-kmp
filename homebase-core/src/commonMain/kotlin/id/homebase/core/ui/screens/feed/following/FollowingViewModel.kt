@@ -2,9 +2,6 @@ package id.homebase.core.ui.screens.feed.following
 
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.drop
-import id.homebase.core.config.FEED_MINI_APP
-import id.homebase.api.youauth.AppSession
-import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -40,11 +37,8 @@ class FollowingViewModel(
     private val followProvider: FollowProvider,
     private val contactService: ContactService,
     private val connectionService: ConnectionService,
-    feedSession: AppSession,
-    privateDriveOptIn: PrivateDriveOptIn,
+    val setUp: AppSetUp,
 ) : ViewModel() {
-
-    val setUp = AppSetUp(FEED_MINI_APP, feedSession, privateDriveOptIn, viewModelScope)
 
     // Following is on Feed's sign-in: without one, say so rather than the exception's text.
     private fun failed(t: Throwable, odinId: String) =

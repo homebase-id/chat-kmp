@@ -9,7 +9,6 @@ import id.homebase.core.ui.screens.location.devices.LocationDeviceInfo
 import id.homebase.core.ui.screens.location.history.DeviceTrace
 
 data class LocationUiState(
-    val isCheckingPermissions: Boolean = false,
     /** Making the history private, and the sign-in that follows it. */
     val privateDrive: PrivateDriveState = PrivateDriveState(),
     /** The owner page that gives the Location app what emergency access needs; null when it has it. */
@@ -20,7 +19,6 @@ data class LocationUiState(
     val appSignInFailed: Boolean = false,
     /** The Location app's sign-in and permissions have been checked, and it has both: making the history private can share it. */
     val appReady: Boolean = false,
-    val setupInitiated: Boolean = false,
     // Main-screen state
     val activated: Boolean = false,
     val allowLocationHistory: Boolean = false,
@@ -122,7 +120,6 @@ data class IncomingShareRow(
 )
 
 sealed interface LocationUiAction {
-    data object SetupClicked : LocationUiAction
     data object MakePrivateClicked : LocationUiAction
     data object GrantAppPermissionsClicked : LocationUiAction
     data object SignInAgainClicked : LocationUiAction
@@ -159,7 +156,6 @@ sealed interface LocationUiAction {
 }
 
 sealed interface LocationUiEvent {
-    data object Activated : LocationUiEvent
     data object CloseOnboarding : LocationUiEvent
 
     /** Emergency retrieval succeeded — open the history viewer in peer mode. */

@@ -46,12 +46,12 @@ import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import id.homebase.core.feed.services.authorOdinId
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -59,10 +59,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.FullScreenOverlay
-import id.homebase.chat.widget.ExtendPermissionDialog
-import id.homebase.core.config.FEED_MINI_APP
-import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
-import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.feed.services.ChannelDefinition
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
@@ -170,14 +166,8 @@ fun FeedTimelineScreen(
         }
     }
 
-    val signIn = rememberSignInAgainLauncher(viewModel.setUp)
-    val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
     // Media that failed on Feed's missing sign-in loads again once it has one.
     val feedSignedIn by viewModel.setUp.signedIn.collectAsStateWithLifecycle()
-    val setUpFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
-    if (!needsSetUp) {
-        ExtendPermissionDialog(viewModel = viewModel.feedAppPermissionViewModel)
-    }
 
     // Above the media host, which drops its content while a photo is open: the collector and the dialog's state
     // must outlive that, and a rejection can land after the sheet is gone.
@@ -222,18 +212,14 @@ fun FeedTimelineScreen(
                         },
                         scrollBehavior = scrollBehavior,
                     )
-                    if (needsSetUp) AppSetUpPrompt(listOf(FEED_MINI_APP), setUpFailed, signIn, onSetUp = viewModel.setUp::signInAgain)
                 }
             },
             floatingActionButton = {
-                // A post written before Set up would sit held on Feed's missing sign-in.
-                if (!needsSetUp) {
-                    ExtendedFloatingActionButton(
-                        onClick = onNavigateToComposer,
-                        icon = { Icon(imageVector = Icons.Rounded.Edit, contentDescription = null) },
-                        text = { Text(stringResource(MR.string.feed_timeline_compose_action)) },
-                    )
-                }
+                ExtendedFloatingActionButton(
+                    onClick = onNavigateToComposer,
+                    icon = { Icon(imageVector = Icons.Rounded.Edit, contentDescription = null) },
+                    text = { Text(stringResource(MR.string.feed_timeline_compose_action)) },
+                )
             },
             snackbarHost = { SnackbarHost(snackbarHostState) },
         ) { innerPadding ->

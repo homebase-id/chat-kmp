@@ -361,6 +361,7 @@ import id.homebase.core.ui.screens.contactbook.enrollment.EnrollmentCandidatesVi
 import id.homebase.core.ui.screens.devmenu.DeveloperMenuViewModel
 import id.homebase.core.ui.screens.devmenu.scheduledpush.DeveloperScheduledPushTestViewModel
 import id.homebase.core.ui.screens.feed.FeedViewModel
+import id.homebase.core.ui.screens.feed.installFeed
 import id.homebase.core.ui.screens.help.HelpViewModel
 import id.homebase.core.ui.screens.home.HomeViewModel
 import id.homebase.core.ui.screens.loading.AppLoadingViewModel
@@ -407,6 +408,9 @@ import id.homebase.core.config.getFilesyncPermissionExtensionConfig
 import id.homebase.core.location.EmergencyCircleNotifier
 import id.homebase.core.config.EMAIL_APP
 import id.homebase.core.config.FEED_APP
+import id.homebase.core.config.FEED_MINI_APP
+import id.homebase.core.config.CONTACTS_MINI_APP
+import id.homebase.core.config.LOCATION_MINI_APP
 import id.homebase.core.config.getFeedAppPermissionExtensionConfig
 import id.homebase.core.config.getContactsAppPermissionExtensionConfig
 import id.homebase.core.config.CONTACTS_APP
@@ -457,10 +461,12 @@ val PhotosAppQualifier = named("photosApp")
 val VaultAppQualifier = named("vaultApp")
 val WebDropAppQualifier = named("webDropApp")
 val EmailAppQualifier = named("emailApp")
+val FeedAppQualifier = named("feedApp")
+val ContactsAppQualifier = named("contactsApp")
+val LocationAppQualifier = named("locationApp")
 val PhoneFoldersQualifier = named("phoneFolders")
 
 val FeedAppPermissionQualifier = named("feedAppPermission")
-val ContactsAppPermissionQualifier = named("contactsAppPermission")
 val MomentsPermissionQualifier = named("momentsPermission")
 val StickerPermissionQualifier = named("stickerPermission")
 val LocationPermissionQualifier = named("locationPermission")
@@ -1484,6 +1490,8 @@ val appModule = module {
             privateDriveOptIn = get(),
             appPermissions = get(),
             emergencyShares = get(),
+            setUp = get(LocationAppQualifier),
+            gate = get(LocationAppQualifier),
         )
     }
     viewModelOf(::EmergencyContactPickerViewModel)
@@ -1534,8 +1542,8 @@ val appModule = module {
             ownerSessionRepository = get(),
             authConnectionCoordinator = get(),
             eventBus = get(),
-            contacts = contacts().session,
-            contactsPermission = get(ContactsAppPermissionQualifier),
+            setUp = get(ContactsAppQualifier),
+            gate = get(ContactsAppQualifier),
         )
     }
     // Manual block: circleId/circleName arrive as Koin runtime parameters from the
@@ -1603,14 +1611,12 @@ val appModule = module {
             ownerSession = get(),
             senderService = get(),
             reportingUrlProvider = get(),
-            feedAppPermissionViewModel = get(FeedAppPermissionQualifier),
-            optionalDriveActivation = get(),
-            feedSession = feed().session,
-            privateDriveOptIn = get(),
+            setUp = get(FeedAppQualifier),
+            gate = get(FeedAppQualifier),
         )
     }
     viewModel {
-        FollowingViewModel(get(), get(), get(), get(), feedSession = feed().session, privateDriveOptIn = get())
+        FollowingViewModel(get(), get(), get(), get(), setUp = get(FeedAppQualifier))
     }
     viewModel { ArticleWebViewModel(feed().session, get()) }
     viewModel { params ->
@@ -1628,8 +1634,7 @@ val appModule = module {
             permissionService = get(),
             driveSyncManager = get(),
             channelPostQueryService = get(),
-            feedSession = feed().session,
-            privateDriveOptIn = get(),
+            setUp = get(FeedAppQualifier),
             origin = params.getOrNull(),
         )
     }
@@ -1690,6 +1695,38 @@ val appModule = module {
             onDevice = onDevice(webDropLabeledDrive.drive),
             ownDriveMount = ownDriveMount(webDropLabeledDrive.drive),
             onInstalled = { activation.mountOnInstall(webDropLabeledDrive) },
+        )
+    }
+    single(FeedAppQualifier) { AppSetUp(FEED_MINI_APP, feed().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
+    single(FeedAppQualifier) {
+        val activation = get<OptionalDriveActivation>()
+        val check = gateCheck(FEED_APP, getFeedAppPermissionExtensionConfig())
+        MiniAppGate(
+            check,
+            get<AppSetUp>(FeedAppQualifier),
+            get<kotlinx.coroutines.CoroutineScope>(),
+            ownDrive = feedLabeledDrive.drive,
+            onDevice = onDevice(feedLabeledDrive.drive),
+            ownDriveMount = ownDriveMount(feedLabeledDrive.drive),
+            onInstalled = { installFeed(check.unreadableDrives.value) { activation.mountOnInstall(it) } },
+        )
+    }
+    single(ContactsAppQualifier) { AppSetUp(CONTACTS_MINI_APP, contacts().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
+    // Chat's contacts drive is Contacts' too: nothing of its own to mount.
+    single(ContactsAppQualifier) {
+        MiniAppGate(gateCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig()), get<AppSetUp>(ContactsAppQualifier), get<kotlinx.coroutines.CoroutineScope>())
+    }
+    single(LocationAppQualifier) { AppSetUp(LOCATION_MINI_APP, get<AppClients>().of(LOCATION_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
+    single(LocationAppQualifier) {
+        val activation = get<OptionalDriveActivation>()
+        MiniAppGate(
+            gateCheck(LOCATION_APP, getLocationPermissionExtensionConfig()),
+            get<AppSetUp>(LocationAppQualifier),
+            get<kotlinx.coroutines.CoroutineScope>(),
+            ownDrive = locationLabeledDrive.drive,
+            onDevice = onDevice(locationLabeledDrive.drive),
+            ownDriveMount = ownDriveMount(locationLabeledDrive.drive),
+            onInstalled = { activation.mountOnInstall(locationLabeledDrive) },
         )
     }
     single(PhotosAppQualifier) { AppSetUp(PHOTOS_MINI_APP, photos().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
@@ -1810,7 +1847,6 @@ val appModule = module {
         )
     }
     viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig(), autoCheck = false) }
-    viewModel(ContactsAppPermissionQualifier) { ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), autoCheck = false) }
     viewModelOf(::SettingsViewModel)
     viewModel {
         val cards = get<ProfileCardSource>()
