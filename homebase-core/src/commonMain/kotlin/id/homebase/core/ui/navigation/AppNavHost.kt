@@ -396,9 +396,6 @@ import id.homebase.core.config.CONTACTS_MINI_APP
 import id.homebase.core.config.FEED_MINI_APP
 import id.homebase.core.ui.screens.feed.FeedTimelineViewModel
 
-// Set on the current destination when its already-selected bottom-nav / rail item is re-tapped.
-private const val SCROLL_TO_TOP_KEY = "scrollToTop"
-
 // Set on the ChatList entry by the rail's Archive action; the list pane owns the archived
 // view as state, so it cannot be reached by navigating to a route.
 private const val SHOW_ARCHIVED_KEY = "showArchived"
@@ -1094,15 +1091,7 @@ fun AppNavHost(
                                 )
                             },
                             selected = isSelected,
-                            onClick = {
-                                // Re-tapping the tab on screen scrolls to the top.
-                                if (isSelected && chromeDestination?.hasRoute(topLevelRoute.route::class) == true) {
-                                    navController.currentBackStackEntry
-                                        ?.savedStateHandle?.set(SCROLL_TO_TOP_KEY, true)
-                                } else {
-                                    navController.openApp(topLevelRoute.route)
-                                }
-                            },
+                            onClick = { navController.openApp(topLevelRoute.route) },
                         )
                     }
                 }
@@ -1140,23 +1129,14 @@ fun AppNavHost(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                             topLevelRoutes.forEach { topLevelRoute ->
-                                val isSelected = !settingsOpen &&
-                                    selectedTab?.hasRoute(topLevelRoute.route::class) == true
                                 RailItem(
                                     topLevelRoute = topLevelRoute,
-                                    selected = isSelected,
+                                    selected = !settingsOpen && selectedTab?.hasRoute(topLevelRoute.route::class) == true,
                                     showMomentsBadge = momentsUnseenCount > 0,
                                     showCallsBadge = callsBadge,
                                     showEmailBadge = emailUnreadCount > 0,
                                     showLocationBadge = locationAttention,
-                                    onClick = {
-                                        if (isSelected && chromeDestination?.hasRoute(topLevelRoute.route::class) == true) {
-                                            navController.currentBackStackEntry
-                                                ?.savedStateHandle?.set(SCROLL_TO_TOP_KEY, true)
-                                        } else {
-                                            navController.openApp(topLevelRoute.route)
-                                        }
-                                    })
+                                    onClick = { navController.openApp(topLevelRoute.route) })
                             }
                             }
 
@@ -1285,14 +1265,11 @@ fun AppNavHost(
                                 }
                             }
 
-                            tab<Route.Feed>(tabRoot) { entry ->
+                            tab<Route.Feed>(tabRoot) {
                                 if (isAuthenticated) {
                                     // Read on each Feed entry so the Settings toggle takes effect on return.
                                     val useNativeFeed = koinInject<UserPreferences>().useNativeFeed
                                     if (useNativeFeed) {
-                                        val scrollFeedToTop by entry.savedStateHandle
-                                            .getStateFlow(SCROLL_TO_TOP_KEY, false)
-                                            .collectAsStateWithLifecycle()
                                         val feedViewModel: FeedTimelineViewModel = koinViewModel()
                                         val feedSignIn = rememberSignInAgainLauncher(feedViewModel.setUp)
                                         MiniAppGateHost(
@@ -1319,10 +1296,6 @@ fun AppNavHost(
                                                 },
                                                 onAuthorClick = {
                                                     navController.navigateToIdentity(it.domainName)
-                                                },
-                                                scrollToTop = scrollFeedToTop,
-                                                onScrollToTopHandled = {
-                                                    entry.savedStateHandle[SCROLL_TO_TOP_KEY] = false
                                                 },
                                             )
                                         }
@@ -2380,11 +2353,8 @@ fun AppNavHost(
                                 }
                             }
 
-                            tab<Route.Vault>(tabRoot) { entry ->
+                            tab<Route.Vault>(tabRoot) {
                                 if (vaultViewModel != null) {
-                                    val scrollVaultToTop by entry.savedStateHandle
-                                        .getStateFlow(SCROLL_TO_TOP_KEY, false)
-                                        .collectAsStateWithLifecycle()
                                     MiniAppGateHost(
                                         gate = vaultViewModel.gate,
                                         appLabel = MR.string.vault_label,
@@ -2404,10 +2374,6 @@ fun AppNavHost(
                                             },
                                             onNavigateToDrawer = { requestId ->
                                                 navController.navigate(Route.Draw(requestId.toString()))
-                                            },
-                                            scrollToTop = scrollVaultToTop,
-                                            onScrollToTopHandled = {
-                                                entry.savedStateHandle[SCROLL_TO_TOP_KEY] = false
                                             },
                                         )
                                     }

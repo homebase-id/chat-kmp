@@ -107,8 +107,6 @@ fun FeedTimelineScreen(
     onRepost: (FeedPostItem) -> Unit,
     onAuthorClick: (OdinId) -> Unit,
     onOpenQuoted: (Route.PostDetail) -> Unit,
-    scrollToTop: Boolean = false,
-    onScrollToTopHandled: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
@@ -136,16 +134,8 @@ fun FeedTimelineScreen(
     // Pure view state, so it lives here rather than in the VM; null == closed.
     var overlay by remember { mutableStateOf<FullScreenOverlay?>(null) }
     var overlayPost by remember { mutableStateOf<FeedPostItem?>(null) }
-    // Above [FeedMediaFullScreenHost]: the scroll-to-top effect, outside it, drives the list.
     val listState = rememberLazyListState()
     WarmArticlePage(uiState.posts, listState)
-
-    LaunchedEffect(scrollToTop) {
-        if (scrollToTop) {
-            listState.animateScrollToItem(0)
-            onScrollToTopHandled()
-        }
-    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->

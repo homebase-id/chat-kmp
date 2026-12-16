@@ -13,6 +13,8 @@ internal fun NavDestination?.isTopLevelRoute(): Boolean = this != null && apps.a
 internal fun List<NavBackStackEntry>.currentTabRoot(): NavBackStackEntry? = lastOrNull { it.destination.isTopLevelRoute() }
 
 internal fun NavController.openApp(app: Route) {
+    // Navigating to the app on screen would swap in a copy of its entry, restarting its collectors and gate.
+    if (currentBackStackEntry?.destination?.hasRoute(app::class) == true) return
     // Whatever was pushed over the app being left (Settings, a pane) is not part of its saved stack:
     // restoring it would bring it back the next time the app opens.
     currentBackStack.value.currentTabRoot()?.let { popBackStack(it.destination.id, inclusive = false) }

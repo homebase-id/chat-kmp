@@ -128,9 +128,6 @@ fun VaultScreen(
     onNavigateToCropper: (Uuid) -> Unit = {},
     onNavigateToDrawer: (Uuid) -> Unit = {},
     onNavigateToWebDrop: () -> Unit = {},
-    /** Set by the host when the already-selected Vault tab is re-tapped. */
-    scrollToTop: Boolean = false,
-    onScrollToTopHandled: () -> Unit = {},
 ) {
     val vaultPreferences = koinInject<VaultPreferences>()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
@@ -149,13 +146,6 @@ fun VaultScreen(
     // vertical vaultListState hoist above; keyed by sectionId. Stale entries for
     // deleted sections are harmless (sections are few).
     val sectionRowStates = remember { mutableMapOf<Uuid, LazyListState>() }
-
-    LaunchedEffect(scrollToTop) {
-        if (scrollToTop) {
-            vaultListState.animateScrollToItem(0)
-            onScrollToTopHandled()
-        }
-    }
 
     var pendingError by remember { mutableStateOf<VaultError?>(null) }
 
