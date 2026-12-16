@@ -74,6 +74,8 @@ data class CardOverrides(
                         source = o.strictString("source")?.takeIf { it in CardBackgrounds.SOURCES },
                         dim = o.strictString("dim")?.takeIf { it in CardBackgrounds.DIMS },
                         id = o.strictString("id")?.takeIf { wallpaperOf(it) != null },
+                        stops = (o["stops"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+                            ?.takeIf { stops -> stops.size in 3..4 && stops.all { it != null && HEX_COLOUR.matches(it) } }?.filterNotNull(),
                         noise = o.strictBoolean("noise")?.takeIf { it },
                         animate = o.strictBoolean("animate")?.takeIf { it },
                     )
@@ -192,12 +194,13 @@ data class CardBackdrop(
     val source: String? = null,
     val dim: String? = null,
     val id: String? = null,
+    val stops: List<String>? = null,
     val noise: Boolean? = null,
     val animate: Boolean? = null,
 ) {
     /** Only the fields [kind] reads, so the wire never carries another kind's leftovers. */
     fun forKind(kind: String): CardBackdrop? = when (kind) {
-        CardBackgrounds.GRADIENT -> CardBackdrop(from = from, to = to, direction = direction, noise = noise.takeIf { it == true }, animate = animate.takeIf { it == true })
+        CardBackgrounds.GRADIENT -> CardBackdrop(from = from, to = to, direction = direction, stops = stops, noise = noise.takeIf { it == true }, animate = animate.takeIf { it == true })
             .takeIf { from != null && to != null }
         CardBackgrounds.PHOTO -> CardBackdrop(source = source, dim = dim).takeUnless { it == CardBackdrop() }
         CardBackgrounds.WALLPAPER -> CardBackdrop(dim = dim, id = id).takeIf { id != null }

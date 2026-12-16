@@ -195,7 +195,7 @@ internal fun CardOverrides.isReadable(design: String): Boolean {
         return contrastRatio(colours.surfaceInk!!, colours.surface!!) >= READABLE_CONTRAST &&
             (design != CardDesign.COLLAGE || ink == null || contrast(ink, Color(hexToArgb(colours.surface!!))) >= ACCENT_CONTRAST)
     }
-    val grounds = if (background == CardBackgrounds.GRADIENT) listOfNotNull(backdrop?.from, backdrop?.to) else listOf(colours.ground!!)
+    val grounds = if (background == CardBackgrounds.GRADIENT) backdrop?.gradientStops().orEmpty() else listOf(colours.ground!!)
     val accent = (palette?.accent ?: spec.accent).takeIf { CardOption.ACCENT in spec.options && it.isNotEmpty() }
     val muted = palette?.muted
     return grounds.all { ground ->

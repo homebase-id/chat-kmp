@@ -251,15 +251,44 @@ internal fun contrast(a: Color, b: Color): Float {
     return (light + 0.05f) / (dark + 0.05f)
 }
 
+/** A ready-made mesh: a blend of its stops in [direction] under soft glows of all but the first (odin-js parts/Background.tsx). */
+internal class MeshGradient(val stops: List<String>, val direction: String)
+
+// Append only, as GRADIENTS.
+internal val MESH_GRADIENTS = listOf(
+    MeshGradient(listOf("#C8B6FF", "#E7C6FF", "#FFC8DD", "#FFD6A5"), "diagonal"),
+    MeshGradient(listOf("#FFD6A5", "#FFADAD", "#FFC6FF"), "glow"),
+    MeshGradient(listOf("#CDEAE5", "#9ED8DB", "#B8E0D2", "#EAF4F4"), "across"),
+    MeshGradient(listOf("#0B1E3F", "#1B998B", "#7F5AF0", "#2CB67D"), "down"),
+    MeshGradient(listOf("#FFB4A2", "#E5989B", "#B5838D", "#FFCDB2"), "down"),
+    MeshGradient(listOf("#FFF3B0", "#FFD166", "#F4A261"), "diagonal"),
+    MeshGradient(listOf("#3C0D3E", "#8E2C6E", "#F15BB5", "#6A0572"), "glow"),
+    MeshGradient(listOf("#E0FBFC", "#C2F0E4", "#B9FBC0"), "across"),
+    MeshGradient(listOf("#1F1D36", "#3F3351", "#864879"), "down"),
+    MeshGradient(listOf("#0D0628", "#240046", "#5A189A", "#9D4EDD"), "glow"),
+    MeshGradient(listOf("#F5EBE0", "#E3D5CA", "#D5BDAF", "#FFF1E6"), "diagonal"),
+    MeshGradient(listOf("#FFCDB2", "#FF8C69", "#FFB4A2", "#FFE5D9"), "across"),
+)
+
+/** The web needs from and to beside the stops, as the first and last, so an older reader draws a two-colour gradient. */
+internal fun MeshGradient.backdrop(kept: CardBackdrop) = kept.copy(from = stops.first(), to = stops.last(), direction = direction, stops = stops)
+
+internal fun CardBackdrop.gradientStops(): List<String> = stops ?: listOfNotNull(from, to)
+
+private fun List<String>.sameColours(other: List<String>) = size == other.size && zip(other).all { (a, b) -> a.equals(b, ignoreCase = true) }
+
+internal fun CardBackdrop.isMesh(mesh: MeshGradient) = stops?.sameColours(mesh.stops) == true
+
 internal fun CardBackdrop.readableWith(ink: Color, accent: Color?): CardBackdrop? {
-    if (readsOn(ink, accent, from!!, to!!)) return this
-    return gradientsReadableWith(ink, accent).firstOrNull()?.let { (f, t) -> copy(from = f, to = t) }
+    if (readsOn(ink, accent, *gradientStops().toTypedArray())) return this
+    return gradientsReadableWith(ink, accent).firstOrNull()?.let { (f, t) -> copy(from = f, to = t, stops = null) }
 }
 
 internal fun isPresetGradient(pair: Pair<String, String>) =
     GRADIENTS.any { (f, t) -> f.equals(pair.first, ignoreCase = true) && t.equals(pair.second, ignoreCase = true) }
 
-internal fun CardBackdrop.isPresetGradient(): Boolean = from != null && to != null && isPresetGradient(from to to)
+internal fun CardBackdrop.isPresetGradient(): Boolean = from != null && to != null &&
+    if (stops != null) MESH_GRADIENTS.any(::isMesh) else isPresetGradient(from to to)
 
 internal fun gradientsReadableWith(ink: Color, accent: Color? = null): List<Pair<String, String>> =
     GRADIENTS.filter { (from, to) -> readsOn(ink, accent, from, to) }
@@ -268,26 +297,39 @@ internal fun readsOn(ink: Color, accent: Color?, vararg stops: String) = stops.m
     contrast(ink, it) >= READABLE && (accent == null || contrast(accent, it) >= READABLE_GRAPHIC)
 }
 
-/** Mirrors odin-js parts/Background.tsx: what the web draws for each direction. */
-internal fun DrawScope.drawGradient(from: Color, to: Color, direction: String) {
+/** Mirrors odin-js parts/Background.tsx: what the web draws for each direction, with a mesh's glows over the blend. */
+internal fun DrawScope.drawGradient(stops: List<Color>, direction: String, mesh: Boolean = false) {
     val w = size.width
     val h = size.height
-    val brush = when (direction) {
-        "glow" -> {
-            // CSS radial-gradient(130% 90% at 50% 0%) is an ellipse: a circle of the x radius squashed on y.
-            val rx = w * 1.3f
-            val ry = h * 0.9f
-            scale(1f, ry / rx, pivot = Offset(w / 2f, 0f)) {
-                drawRect(Brush.radialGradient(listOf(from, to), center = Offset(w / 2f, 0f), radius = rx), size = Size(w, h * rx / ry))
-            }
-            return
-        }
-        "diagonal" -> Brush.linearGradient(listOf(from, to), start = Offset.Zero, end = Offset(w, h))
-        "across" -> Brush.horizontalGradient(listOf(from, to))
-        else -> Brush.verticalGradient(listOf(from, to))
+    when (direction) {
+        // CSS radial-gradient(130% 90% at 50% 0%) is an ellipse: a circle of the x radius squashed on y.
+        "glow" -> ellipse(Offset(w / 2f, 0f), w * 1.3f, h * 0.9f) { center, radius -> Brush.radialGradient(stops, center, radius) }
+        "diagonal" -> drawRect(Brush.linearGradient(stops, start = Offset.Zero, end = Offset(w, h)))
+        "across" -> drawRect(Brush.horizontalGradient(stops))
+        else -> drawRect(Brush.verticalGradient(stops))
     }
-    drawRect(brush)
+    if (!mesh) return
+    // CSS paints the first layer on top, so the glows go down last to first; each fades to its own colour at no alpha.
+    val glows = MESH_GLOWS[direction] ?: MESH_GLOWS.getValue(CardBackgrounds.DEFAULT_DIRECTION)
+    stops.drop(1).zip(glows).asReversed().forEach { (colour, at) ->
+        ellipse(Offset(w * at.x, h * at.y), w * 0.6f, h * 0.5f) { center, radius ->
+            Brush.radialGradient(0f to colour, 0.7f to colour.copy(alpha = 0f), center = center, radius = radius)
+        }
+    }
 }
+
+private fun DrawScope.ellipse(center: Offset, rx: Float, ry: Float, brush: (Offset, Float) -> Brush) =
+    scale(1f, ry / rx, pivot = center) {
+        val top = center.y - (center.y) * rx / ry
+        drawRect(brush(center, rx), topLeft = Offset(0f, top), size = Size(size.width, size.height * rx / ry))
+    }
+
+private val MESH_GLOWS = mapOf(
+    "down" to listOf(Offset(0.15f, 0.18f), Offset(0.85f, 0.52f), Offset(0.25f, 0.88f)),
+    "diagonal" to listOf(Offset(0.88f, 0.12f), Offset(0.12f, 0.58f), Offset(0.72f, 0.92f)),
+    "across" to listOf(Offset(0.22f, 0.82f), Offset(0.58f, 0.14f), Offset(0.94f, 0.68f)),
+    "glow" to listOf(Offset(0.18f, 0.12f), Offset(0.84f, 0.28f), Offset(0.5f, 0.86f)),
+)
 
 internal val BACKGROUND_TILE_HEIGHT = 72.dp
 

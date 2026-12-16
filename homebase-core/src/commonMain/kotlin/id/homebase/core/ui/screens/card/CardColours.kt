@@ -182,6 +182,7 @@ internal fun CardOverrides.customGradient(design: String, from: String): CardBac
         from = from,
         to = gradientEndFor(from, pickedColours(design).ink!!, shownAccent(design)),
         direction = kept.direction ?: CardBackgrounds.DEFAULT_DIRECTION,
+        stops = null,
     )
 }
 

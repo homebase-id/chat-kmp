@@ -1040,9 +1040,9 @@ private fun GradientSection(
     val ink = Color(hexToArgb(colours.ink!!))
     val accent = overrides.shownAccent(design)?.let { Color(hexToArgb(it)) }
     val savedPair = saved.from?.let { from -> saved.to?.let { from to it } }.takeIf { picked }
-    val custom = savedPair != null && !isPresetGradient(savedPair)
+    val custom = savedPair != null && !saved.isPresetGradient()
     val direction = saved.direction ?: CardBackgrounds.DEFAULT_DIRECTION
-    val faint = savedPair != null && !custom && !readsOn(ink, accent, savedPair.first, savedPair.second)
+    val faint = savedPair != null && !custom && !readsOn(ink, accent, *saved.gradientStops().toTypedArray())
     var mode by remember(design) { mutableStateOf(if (custom) GRADIENT_CUSTOM else GRADIENT_PREMADE) }
     Column(verticalArrangement = Arrangement.spacedBy(STYLE_ROWS_GAP)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1073,16 +1073,12 @@ private fun GradientSection(
                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val kept = saved.takeIf { picked } ?: CardBackdrop()
                 GRADIENTS.forEach { (from, to) ->
-                    val backdrop = (saved.takeIf { picked } ?: CardBackdrop()).copy(from = from, to = to, direction = direction)
-                    Swatch(
-                        fill = Color(hexToArgb(from)),
-                        selected = savedPair?.let { (f, t) -> f.equals(from, ignoreCase = true) && t.equals(to, ignoreCase = true) } == true,
-                        enabled = enabled,
-                        description = stringResource(MR.string.profile_card_gradient_swatch, from, to),
-                        onClick = { onBackdrop(CardBackgrounds.GRADIENT, backdrop) },
-                    ) { BackdropPreview(CardBackgrounds.GRADIENT, backdrop, emptyMap()) }
+                    val backdrop = kept.copy(from = from, to = to, direction = direction, stops = null)
+                    GradientSwatch(backdrop, savedPair != null && saved.stops == null && isSamePair(savedPair, from to to), enabled, onBackdrop)
                 }
+                MESH_GRADIENTS.forEach { mesh -> GradientSwatch(mesh.backdrop(kept), savedPair != null && saved.isMesh(mesh), enabled, onBackdrop) }
             }
         }
         if (picked) {
@@ -1104,6 +1100,17 @@ private fun GradientSection(
         }
     }
 }
+
+@Composable
+private fun GradientSwatch(backdrop: CardBackdrop, selected: Boolean, enabled: Boolean, onBackdrop: (String, CardBackdrop) -> Unit) = Swatch(
+    fill = Color(hexToArgb(backdrop.from!!)),
+    selected = selected,
+    enabled = enabled,
+    description = stringResource(MR.string.profile_card_gradient_swatch, backdrop.from, backdrop.to!!),
+    onClick = { onBackdrop(CardBackgrounds.GRADIENT, backdrop) },
+) { BackdropPreview(CardBackgrounds.GRADIENT, backdrop, emptyMap()) }
+
+private fun isSamePair(a: Pair<String, String>, b: Pair<String, String>) = a.first.equals(b.first, ignoreCase = true) && a.second.equals(b.second, ignoreCase = true)
 
 @Composable
 private fun GradientSwitch(title: StringResource, hint: StringResource, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
@@ -1244,9 +1251,8 @@ internal fun BackdropPreview(kind: String, backdrop: CardBackdrop, images: Map<S
         HomebaseImage(imageData = image, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = PHOTO_DIM[backdrop.dim] ?: 0f)))
     } else if (backdrop.from != null && backdrop.to != null) {
-        val from = Color(hexToArgb(backdrop.from))
-        val to = Color(hexToArgb(backdrop.to))
-        Canvas(Modifier.fillMaxSize()) { drawGradient(from, to, backdrop.direction ?: CardBackgrounds.DEFAULT_DIRECTION) }
+        val stops = backdrop.gradientStops().map { Color(hexToArgb(it)) }
+        Canvas(Modifier.fillMaxSize()) { drawGradient(stops, backdrop.direction ?: CardBackgrounds.DEFAULT_DIRECTION, mesh = backdrop.stops != null) }
     }
 }
 

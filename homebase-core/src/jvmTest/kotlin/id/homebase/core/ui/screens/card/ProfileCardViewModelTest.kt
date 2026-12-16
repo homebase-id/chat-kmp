@@ -69,6 +69,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -1775,6 +1776,47 @@ class ProfileCardViewModelTest {
         vm.onBackdropSelected(CardBackgrounds.GRADIENT, gradient.copy(direction = "across"))
         vm.onUndo()
         assertEquals(gradient.copy(direction = "glow"), vm.uiState.value.overrides.backdrop, "an edit right after a flip is a step of its own")
+    }
+
+    @Test
+    fun aMeshPickWritesItsStopsAndATwoColourOrCustomGradientRemovesThem() = runTest(dispatcher) {
+        val (vm, host, _) = boardVm()
+        advanceUntilIdle()
+        val mesh = MESH_GRADIENTS.first()
+
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, mesh.backdrop(CardBackdrop()))
+        val picked = vm.uiState.value.overrides.backdrop!!
+        assertEquals(mesh.stops, picked.stops)
+        assertEquals(mesh.stops.first(), picked.from)
+        assertEquals(mesh.stops.last(), picked.to)
+        assertEquals(mesh.direction, picked.direction)
+        val sent = host.rendered.last().overrides!!.toJson()["backdrop"]!!.jsonObject
+        assertEquals(mesh.stops.map(::JsonPrimitive), sent["stops"]!!.jsonArray.toList())
+
+        vm.onUndo()
+        assertNull(vm.uiState.value.overrides.backdrop, "the mesh pick is one step")
+        vm.onRedo()
+
+        val (from, to) = GRADIENTS.first()
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, picked.copy(from = from, to = to, stops = null))
+        assertNull(vm.uiState.value.overrides.backdrop?.stops)
+        assertTrue("stops" !in host.rendered.last().overrides!!.toJson()["backdrop"]!!.jsonObject, "no stops are sent for a two-colour gradient")
+
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, mesh.backdrop(CardBackdrop()))
+        val custom = vm.uiState.value.overrides.customGradient(CardDesign.BOARD, "#336699")
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, custom)
+        assertNull(vm.uiState.value.overrides.backdrop?.stops, "a custom gradient is two colours")
+        assertEquals("#336699", vm.uiState.value.overrides.backdrop?.from)
+    }
+
+    @Test
+    fun aMeshTheInkMissesOnAnyStopIsSwappedForATwoColourOneThatReads() {
+        val dark = androidx.compose.ui.graphics.Color(0xFF111111)
+        val mesh = MeshGradient(listOf("#FFFFFF", "#000000", "#FFFFFF"), "down").backdrop(CardBackdrop())
+        assertTrue(readsOn(dark, null, mesh.from!!, mesh.to!!), "the ends alone read")
+        val swapped = assertNotNull(mesh.readableWith(dark, null))
+        assertNull(swapped.stops)
+        assertTrue(readsOn(dark, null, swapped.from!!, swapped.to!!))
     }
 
     @Test
