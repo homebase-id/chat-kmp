@@ -73,8 +73,11 @@ class PendingUpgradeManager(
             return
         }
 
+        // A nudge never escalates, and keeps no first sighting: a required step after it gets its own week.
+        val nudge = status == UpgradeStatus.NUDGE
+        if (nudge) SharedPreferences.remove(KEY_FIRST_SEEN_MS)
         var firstSeenMs = SharedPreferences.getLong(KEY_FIRST_SEEN_MS)
-        if (firstSeenMs == 0L) {
+        if (firstSeenMs == 0L && !nudge) {
             firstSeenMs = clock.now().toEpochMilliseconds()
             SharedPreferences.putLong(KEY_FIRST_SEEN_MS, firstSeenMs)
             Logger.d(tag = TAG) { "First upgrade detection recorded at $firstSeenMs" }
@@ -92,7 +95,7 @@ class PendingUpgradeManager(
         val elapsedDays = (nowMs - firstSeenMs) / (1000 * 60 * 60 * 24)
 
         val nextEpoch = ++epoch
-        _state.value = if (nowMs - firstSeenMs >= ESCALATION_THRESHOLD_MS) {
+        _state.value = if (!nudge && nowMs - firstSeenMs >= ESCALATION_THRESHOLD_MS) {
             Logger.i(tag = TAG) { "Upgrade pending for $elapsedDays days — escalating to dialog" }
             if (!dialogLogged) {
                 dialogLogged = true
@@ -100,7 +103,7 @@ class PendingUpgradeManager(
             }
             PendingUpgradeState.ShowDialog(upgradeUrl, nextEpoch)
         } else {
-            Logger.d(tag = TAG) { "Upgrade pending for $elapsedDays days — ${if (putOff) "card put off" else "showing card"}" }
+            Logger.d(tag = TAG) { "Upgrade ($status) pending — ${if (putOff) "card put off" else "showing card"}" }
             if (putOff) PendingUpgradeState.PutOff else PendingUpgradeState.ShowCard(upgradeUrl)
         }
     }
