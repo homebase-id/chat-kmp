@@ -6,6 +6,7 @@ import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.sync.DriveRegistry
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.vault.model.VaultSectionContent
+import kotlin.uuid.Uuid
 
 private const val TAG = "VaultInstall"
 
@@ -16,21 +17,40 @@ internal suspend fun DriveRegistry.hasVault(): Boolean {
     return found
 }
 
-/** Mounts the Vault drive; its default sections come with the first mount only. */
-internal suspend fun installVault(
-    optionalDriveActivation: OptionalDriveActivation,
-    driveRegistry: DriveRegistry,
-    vaultStream: VaultStream,
-    vaultService: VaultService,
+/**
+ * Mounts the Vault drive; its default sections come with the first mount only. Whether it's the first is decided before
+ * the mount writes the registry, and kept until the sections are made: a run that fails between makes them on the retry.
+ */
+internal class VaultInstall(
+    private val isMounted: () -> Boolean,
+    private val registered: suspend () -> Boolean,
+    private val mount: suspend () -> Unit,
+    private val sectionIds: suspend () -> Set<Uuid>,
+    private val createSection: suspend (id: Uuid, content: VaultSectionContent) -> Boolean,
 ) {
-    if (optionalDriveActivation.isActivated(vaultLabeledDrive)) return
-    val firstTime = !driveRegistry.hasVault()
-    Logger.i(tag = TAG) { "activation: mounting drive (first time=$firstTime)" }
-    optionalDriveActivation.activate(vaultLabeledDrive)
-    if (!firstTime) return
-    vaultStream.loadAll()
-    val existingIds = vaultStream.sections.value.map { it.sectionId }.toSet()
-    vaultDefaultSections.forEachIndexed { index, (id, title) ->
-        if (id !in existingIds) vaultService.createSection(id, VaultSectionContent(title, index))
+    constructor(activation: OptionalDriveActivation, registry: DriveRegistry, stream: VaultStream, service: VaultService) : this(
+        isMounted = { activation.isActivated(vaultLabeledDrive) },
+        registered = { registry.hasVault() },
+        mount = { activation.activate(vaultLabeledDrive) },
+        sectionIds = { stream.loadAll(); stream.sections.value.map { it.sectionId }.toSet() },
+        createSection = { id, content -> service.createSection(id, content) },
+    )
+
+    private var sectionsOwed = false
+
+    suspend operator fun invoke() {
+        if (!isMounted()) {
+            if (!registered()) sectionsOwed = true
+            Logger.i(tag = TAG) { "activation: mounting drive (first time=$sectionsOwed)" }
+            mount()
+        }
+        if (!sectionsOwed) return
+        val existing = sectionIds()
+        val made = vaultDefaultSections.withIndex().all { (index, section) ->
+            section.first in existing || createSection(section.first, VaultSectionContent(section.second, index))
+        }
+        // The gate's Try again runs this again.
+        check(made) { "Vault's default sections weren't all made" }
+        sectionsOwed = false
     }
 }

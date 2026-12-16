@@ -340,7 +340,7 @@ import id.homebase.core.config.EMAIL_MINI_APP
 import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.config.webDropLabeledDrive
 import id.homebase.core.config.emailLabeledDrive
-import id.homebase.core.ui.screens.vault.installVault
+import id.homebase.core.ui.screens.vault.VaultInstall
 import id.homebase.core.connections.ConnectRequestViewModel
 import id.homebase.core.image.HomebaseImageLoader
 import id.homebase.core.image.ImageSize
@@ -1660,8 +1660,9 @@ val appModule = module {
             get<AppSetUp>(VaultAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             ownDrive = vaultLabeledDrive.drive,
+            onDevice = onDevice(vaultLabeledDrive.drive),
             ownDriveMount = ownDriveMount(vaultLabeledDrive.drive),
-            onInstalled = { installVault(get(), get(), get(), get()) },
+            onInstalled = VaultInstall(get<OptionalDriveActivation>(), get(), get(), get())::invoke,
         )
     }
     viewModel(CirclePermissionQualifier) {
@@ -1683,6 +1684,7 @@ val appModule = module {
             get<AppSetUp>(WebDropAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             ownDrive = webDropLabeledDrive.drive,
+            onDevice = onDevice(webDropLabeledDrive.drive),
             ownDriveMount = ownDriveMount(webDropLabeledDrive.drive),
             onInstalled = { activation.activate(webDropLabeledDrive) },
         )
@@ -1799,6 +1801,7 @@ val appModule = module {
             get<AppSetUp>(EmailAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             ownDrive = emailLabeledDrive.drive,
+            onDevice = onDevice(emailLabeledDrive.drive),
             ownDriveMount = ownDriveMount(emailLabeledDrive.drive),
             onInstalled = { activation.activate(emailLabeledDrive) },
         )
