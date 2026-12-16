@@ -2,10 +2,11 @@
 
 package id.homebase.core.ui.screens.vault
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.widget.ScreenBackHandler
-import id.homebase.resources.sign_in_again_failed
 import id.homebase.resources.vault_make_private
 import id.homebase.resources.vault_sign_in_again_body
 import id.homebase.resources.vault_sign_in_again_title
@@ -21,9 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedVisibility
@@ -58,10 +57,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -70,7 +67,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.widget.MediaAttachmentEditor
 import id.homebase.core.ui.screens.vault.auth.VaultBiometricGate
@@ -108,7 +104,6 @@ import id.homebase.resources.vault_label
 import id.homebase.resources.vault_move_to_section_failed
 import id.homebase.resources.vault_permission_cancel
 import id.homebase.resources.vault_rename_action
-import id.homebase.resources.vault_rename_title
 import id.homebase.resources.vault_section_delete
 import id.homebase.resources.vault_section_delete_confirm_message
 import id.homebase.resources.vault_section_delete_confirm_title
@@ -126,7 +121,6 @@ import org.koin.compose.koinInject
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun VaultScreen(
-    vaultExtendPermissionViewModel: ExtendPermissionViewModel,
     viewModel: VaultViewModel,
     onNavigateToSettings: () -> Unit,
     onNavigateToChats: () -> Unit,
@@ -134,9 +128,6 @@ fun VaultScreen(
     onNavigateToCropper: (Uuid) -> Unit = {},
     onNavigateToDrawer: (Uuid) -> Unit = {},
     onNavigateToWebDrop: () -> Unit = {},
-    /** Set by the host when the already-selected Vault tab is re-tapped. */
-    scrollToTop: Boolean = false,
-    onScrollToTopHandled: () -> Unit = {},
 ) {
     val vaultPreferences = koinInject<VaultPreferences>()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
@@ -156,16 +147,9 @@ fun VaultScreen(
     // deleted sections are harmless (sections are few).
     val sectionRowStates = remember { mutableMapOf<Uuid, LazyListState>() }
 
-    LaunchedEffect(scrollToTop) {
-        if (scrollToTop) {
-            vaultListState.animateScrollToItem(0)
-            onScrollToTopHandled()
-        }
-    }
-
     var pendingError by remember { mutableStateOf<VaultError?>(null) }
 
-    val signIn = rememberSignInAgainLauncher()
+    val signIn = rememberSignInAgainLauncher(viewModel.setUp)
 
     pendingError?.let { error ->
         val message = resolveVaultError(error)
@@ -200,9 +184,7 @@ fun VaultScreen(
                 }
                 is VaultUiEvent.NavigateToCropper -> onNavigateToCropper(event.requestId)
                 is VaultUiEvent.NavigateToDrawer -> onNavigateToDrawer(event.requestId)
-                is VaultUiEvent.OpenSignIn -> signIn.open(event.url)
                 is VaultUiEvent.OpenOwnerConsole -> fileSystemHandler.openUrl(event.url)
-                is VaultUiEvent.Activated,
                 is VaultUiEvent.CloseOnboarding -> { /* handled elsewhere */ }
             }
         }
@@ -315,23 +297,18 @@ fun VaultScreen(
 
     VaultBiometricGate(
         vaultPreferences = vaultPreferences,
-        vaultExtendPermissionViewModel = vaultExtendPermissionViewModel,
         onExpired = onNavigateToChats,
         isPickerActive = isPickerActive,
         onPickerHandled = { isPickerActive = false },
     ) {
         val pendingShare by viewModel.pendingShare.collectAsStateWithLifecycle()
-        val soleSection = uiState.sections.singleOrNull()
+        // Asked even with one section: a share may have waited through the set up, and comes back on a later visit.
         if (pendingShare != null && !uiState.isLoading && uiState.pendingEditor == null) {
-            if (soleSection != null) {
-                LaunchedEffect(pendingShare) { viewModel.onAction(VaultUiAction.AddSharedFiles(soleSection.sectionId)) }
-            } else {
-                VaultShareSectionDialog(
-                    sections = uiState.sections,
-                    onPick = { viewModel.onAction(VaultUiAction.AddSharedFiles(it)) },
-                    onDismiss = { viewModel.onAction(VaultUiAction.DismissShare) },
-                )
-            }
+            VaultShareSectionDialog(
+                sections = uiState.sections,
+                onPick = { viewModel.onAction(VaultUiAction.AddSharedFiles(it)) },
+                onDismiss = { viewModel.onAction(VaultUiAction.DismissShare) },
+            )
         }
         val showGridChrome = uiState.fullScreenOverlay == null && uiState.pendingEditor == null
         val motion = MaterialTheme.motionScheme
@@ -573,9 +550,7 @@ fun VaultScreen(
 
     // New Section bottom sheet
     if (showNewSectionSheet) {
-        val sheetState = rememberBottomSheetState(SheetValue.Hidden)
         VaultNewSectionSheet(
-            sheetState = sheetState,
             existingSectionNames = uiState.sections.map { it.title }.toSet(),
             onAdd = { title ->
                 viewModel.onAction(VaultUiAction.AddSection(title))
@@ -736,7 +711,6 @@ private fun resolveVaultError(error: VaultError): String = when (error) {
     is VaultError.UpdateLabelFailed -> stringResource(MR.string.vault_error_update_label, error.fileName)
     VaultError.DownloadPageFailed -> stringResource(MR.string.vault_error_download_page)
     VaultError.OutboxUploadFailed -> stringResource(MR.string.vault_error_outbox_upload)
-    VaultError.SignInAgainFailed -> stringResource(MR.string.sign_in_again_failed)
     VaultError.EditPageFailed -> stringResource(MR.string.vault_error_edit_page)
     VaultError.OpenEditorFailed -> stringResource(MR.string.vault_error_open_editor)
     VaultError.WebDropPrepareFailed -> stringResource(MR.string.vault_error_webdrop_prepare)

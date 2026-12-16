@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.youauth.AppSession
 import id.homebase.api.client.HttpClientProvider
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.ApiCredentials
@@ -93,7 +94,8 @@ class CollabFolderLiveTest {
 
         // Tom reads them through his circles: format 3, opened by the global transit id
         useKeys(writeOnly = tomJson.obj("filesyncDrive").str("writeOnlyPrivateKeyPkcs8"))
-        val sharing = filesyncSharing(http, asTom, DriveUploadProvider(http, asTom, fileOps))
+        val tomsDrive = AppSession(FilesyncProtocol.App).also { drive -> asTom.getActiveCredentials()?.let { drive.credentials.setActiveCredentials(it) } }
+        val sharing = filesyncSharing(http, asTom, tomsDrive, DriveUploadProvider(http, asTom, fileOps))
         val peer = PeerDriveQueryProvider(http, asTom)
         val listed = sharing.sharedBy(pippin).associate { (node, handle) -> node.nodeId to (node to handle) }
         val (folderNode, folderHandle) = listed.getValue(folderId)

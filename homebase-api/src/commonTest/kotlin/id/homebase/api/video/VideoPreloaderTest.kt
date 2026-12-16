@@ -149,7 +149,7 @@ class VideoPreloaderTest {
         val stub = VideoMetadata(mimeType = "video/mp4", isDescriptorContentComplete = true, isSegmented = false, key = metadataKey, fileSize = 1024)
         val fake = FakeVideoPrefetchDriveAccess()
 
-        newPreloader(fake).preload(playerData(stub).copy(peer = PeerFileRef(OdinId("sam.dotyou.cloud"), Uuid.random())))
+        newPreloader(fake).preload(playerData(stub).copy(peer = PeerFileRef(OdinId("sam.dotyou.cloud"), Uuid.random(), app = null)))
 
         assertTrue(fake.calls.isEmpty(), "${fake.calls}")
     }

@@ -1,11 +1,8 @@
 package id.homebase.core.ui.screens.openedfile
 
-import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.coroutines.supervisedScope
 import id.homebase.api.youauth.PermissionCheckResult
-import id.homebase.api.youauth.PermissionExtensionManager
-import id.homebase.api.youauth.SecurityContextProvider
+import id.homebase.api.youauth.AppClient
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
 import id.homebase.core.clipboard.platformFileFromPath
@@ -28,12 +25,10 @@ import kotlin.uuid.Uuid
 
 class DefaultOpenedFileGateway(
     youAuth: YouAuthFlowManager,
-    private val drives: DriveQueryProvider,
     private val repository: FilesyncRepository,
     private val queue: FilesyncUploadQueue,
     private val preferences: FilesyncPreferences,
-    private val credentials: CredentialsManager,
-    private val securityContext: SecurityContextProvider,
+    private val drive: AppClient,
 ) : OpenedFileGateway {
 
     override val signedIn: StateFlow<Boolean> = youAuth.authState
@@ -42,11 +37,11 @@ class DefaultOpenedFileGateway(
 
     override val errors: Flow<FilesyncError> get() = queue.errors.map { it.error }
 
-    // The check Filesync itself runs: installed on the drive, and this token holds the drive grant.
+    // The check Drive itself runs: signed in, and its own token holds the drive grant.
     override suspend fun filesyncReady(): Boolean {
-        val active = credentials.getActiveCredentials() ?: return false
-        val config = getFilesyncPermissionExtensionConfig(isInstalled = { drives.isAppRegistered(FilesyncProtocol.App.slug) })
-        return PermissionExtensionManager.create(securityContext, active.domain.domainName).getMissingPermissions(config) == PermissionCheckResult.AllGranted
+        if (!drive.session.ready()) return false
+        val identity = drive.session.credentials.getActiveCredentials()?.domain ?: return false
+        return drive.missingPermissions(identity, getFilesyncPermissionExtensionConfig()) == PermissionCheckResult.AllGranted
     }
 
     override suspend fun rememberedFolder(): List<FilesyncCrumb>? {

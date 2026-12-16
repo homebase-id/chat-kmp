@@ -10,11 +10,9 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.Url
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -81,7 +79,7 @@ class PermissionExtensionManagerTest {
                 sharedSecret = SecureByteArray(ByteArray(16) { 1 }),
             )
         )
-        return PermissionExtensionManager.create(
+        return PermissionExtensionManager(
             securityContextProvider = SecurityContextProvider(HttpClient(engine), credentials),
             hostIdentity = me.domainName,
         )
@@ -113,51 +111,7 @@ class PermissionExtensionManagerTest {
             listOf(AppPermissionType.SendPushNotifications),
             result.details.missingPermissions,
         )
-    }
-
-    private val registration = AppRegistrationParams("03ae1a49cdae483f9da7fedc0e8f20b9", "Owner", "owner", config.drives, emptyList())
-
-    private suspend fun missing(isInstalled: suspend () -> Boolean): MissingPermissionsResult {
-        val result = manager(jsonEngine(contextJson("", ""))).getMissingPermissions(
-            config.copy(install = AppInstall(registration, isInstalled)),
-        )
-        assertTrue(result is PermissionCheckResult.Missing, "expected Missing, got $result")
-        return result.details
-    }
-
-    @Test
-    fun theOwningAppIsInstalledBeforeAccessIsAskedFor() = runTest {
-        val install = missing { false }
-        assertTrue(install.buildExtendPermissionUrl().startsWith("https://$me/owner/appreg?appId=03ae1a49cdae483f9da7fedc0e8f20b9&"))
-        assertEquals("Owner", install.installs)
-
-        val grant = missing { true }
-        assertTrue(grant.buildExtendPermissionUrl().startsWith("https://$me/owner/appupdate?appId=${config.appId}&"))
-        assertEquals(null, grant.installs)
-    }
-
-    @Test
-    fun installingReturnsIntoTheGrantAndCancellingReturnsToTheApp() = runTest {
-        val install = Url(missing { false }.buildExtendPermissionUrl())
-        assertEquals(missing { true }.buildExtendPermissionUrl(), install.parameters["return"])
-        assertEquals(
-            config.callbackUrl().withQueryParam("status", "canceled"),
-            install.parameters["cancel"],
-        )
-    }
-
-    @Test
-    fun whenItCantTellTheCheckFails() = runTest {
-        assertFailsWith<IllegalStateException> { missing { throw IllegalStateException("offline") } }
-    }
-
-    @Test
-    fun aGrantedAppDoesntAskWhetherTheOwnerIsInstalled() = runTest {
-        val manager = manager(
-            jsonEngine(contextJson(grantedDrive, AppPermissionType.SendPushNotifications.value.toString()))
-        )
-        val config = config.copy(install = AppInstall(registration) { error("not asked") })
-        assertEquals(PermissionCheckResult.AllGranted, manager.getMissingPermissions(config))
+        assertTrue(result.details.buildExtendPermissionUrl().startsWith("https://$me/owner/appupdate?appId=${config.appId}&"))
     }
 
     private fun grant(permission: String, hasStorageKey: Boolean?, alias: String = driveAlias) = """

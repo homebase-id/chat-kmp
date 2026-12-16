@@ -1,13 +1,21 @@
 package id.homebase.api.youauth
 
+import id.homebase.api.client.follow.FollowProvider
+import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
+import id.homebase.api.client.drives.files.DriveFileHttpProvider
+import id.homebase.api.client.drives.files.DriveFileOperationsProvider
 import id.homebase.api.client.drives.files.DriveFileProvider
+import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
+import id.homebase.api.client.peer.PeerDriveUploadProvider
+import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
 import id.homebase.api.client.peer.temporal.TemporalDriveReadProvider
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.common.OdinId
 import io.ktor.client.HttpClient
+import kotlin.uuid.Uuid
 
 /** A mini-app's own clients: what it sends and reads goes with its own token and its own drive keys. */
 class AppClient(
@@ -16,12 +24,18 @@ class AppClient(
     fileOperations: FileOperationsProvider,
     driveCache: DriveFileProviderCached,
 ) {
-    private val grant = SecurityContextProvider(httpClient, session.credentials)
+    val grant = SecurityContextProvider(httpClient, session.credentials)
+    val follows = FollowProvider(httpClient, session.credentials, loadSignIn = { session.ready() })
     val driveKeys = AppDriveKeys(session, grant::readSecurityContext)
     val uploads = DriveUploadProvider(httpClient, session.credentials, fileOperations, driveKeys)
     val files = DriveFileProvider(httpClient, session.credentials, driveCache, driveKeys)
     val query = DriveQueryProvider(httpClient, session.credentials, driveKeys)
     val temporal = TemporalDriveReadProvider(httpClient, session.credentials, query, files)
+    val reactions = DriveFileGroupReactionProvider(httpClient, session.credentials)
+    val fileHttp = DriveFileHttpProvider(httpClient, session.credentials)
+    val peerFiles = PeerFileByGlobalTransitProvider(httpClient, session.credentials, fileHttp, driveCache)
+    val operations = DriveFileOperationsProvider(httpClient, session.credentials)
+    val peerUploads = PeerDriveUploadProvider(httpClient, session.credentials, fileOperations)
 
     suspend fun signOutIfRefused(): Boolean = session.signOutIfRefused { grant.readSecurityContext() }
 
@@ -31,11 +45,18 @@ class AppClient(
 }
 
 /** The clients of every app the sign-in names besides this one. */
-class AppClients(apps: Map<String, AppClient> = emptyMap()) {
-    constructor(flow: YouAuthFlowManager, httpClient: HttpClient, fileOperations: FileOperationsProvider, driveCache: DriveFileProviderCached) :
-        this(flow.alsoApps.associate { it.app.slug to AppClient(it, httpClient, fileOperations, driveCache) })
+class AppClients(apps: Map<String, AppClient> = emptyMap(), sharedUntilSignedIn: Set<Uuid> = emptySet()) {
+    constructor(
+        flow: YouAuthFlowManager,
+        httpClient: HttpClient,
+        fileOperations: FileOperationsProvider,
+        driveCache: DriveFileProviderCached,
+        sharedUntilSignedIn: Set<Uuid>,
+    ) : this(flow.alsoApps.associate { it.app.slug to AppClient(it, httpClient, fileOperations, driveCache) }, sharedUntilSignedIn)
 
     private val apps = apps.mapKeys { it.key.lowercase() }
+
+    val drives = AppDrives(this.apps.values.flatMap { client -> client.session.app.drives.map { it to client } }, sharedUntilSignedIn)
 
     fun of(clientId: String): AppClient = find(clientId) ?: throw UnknownApp(clientId)
 
@@ -44,3 +65,22 @@ class AppClients(apps: Map<String, AppClient> = emptyMap()) {
 
 /** Work for an app this version's sign-in doesn't name: no sign-in here can ever send it. */
 class UnknownApp(clientId: String) : IllegalStateException("$clientId isn't one of the apps this sign-in names")
+
+/**
+ * The drives each app owns, synced, uploaded to and heard on that app's sign-in only. A drive in [sharedUntilSignedIn]
+ * this app still holds grants on: it stays on this app's token until its owner is signed in.
+ */
+class AppDrives(owners: List<Pair<TargetDrive, AppClient>> = emptyList(), private val sharedUntilSignedIn: Set<Uuid> = emptySet()) {
+    init {
+        require(owners.map { it.first.alias }.toSet().size == owners.size) { "a drive has one owning app" }
+    }
+
+    private val byAlias = owners.associate { (drive, app) -> drive.alias to app }
+
+    fun appOf(drive: Uuid): AppClient? = byAlias[drive]?.takeUnless { drive in sharedUntilSignedIn && !it.session.signedIn }
+
+    val apps: Map<AppClient, List<TargetDrive>> = owners.groupBy({ it.second }, { it.first })
+
+    /** Loads each app's sign-in, as a start whose keychain was locked couldn't yet. */
+    suspend fun load() = apps.keys.forEach { it.session.ready() }
+}

@@ -1,23 +1,22 @@
 package id.homebase.core.ui.screens.location
 
-import id.homebase.core.privatedrive.PrivateDriveState
-import id.homebase.core.contacts.ContactUiModel
 import id.homebase.core.contactbook.LocateVerifyStatus
+import id.homebase.core.contacts.ContactUiModel
+import id.homebase.core.location.LocationAppNeeds
 import id.homebase.core.location.LocationMapProvider
+import id.homebase.core.privatedrive.PrivateDriveState
 import id.homebase.core.ui.screens.location.devices.LocationDeviceInfo
 import id.homebase.core.ui.screens.location.history.DeviceTrace
 
 data class LocationUiState(
-    val isCheckingPermissions: Boolean = false,
     /** Making the history private, and the sign-in that follows it. */
     val privateDrive: PrivateDriveState = PrivateDriveState(),
-    /** The owner page that gives the Location app what emergency access needs; null when it has it. */
-    val appPermissionPage: String? = null,
     /** The Location app isn't signed in on this device, or has no key for its private drive yet: emergency access and uploads wait. */
-    val appSignInNeeded: Boolean = false,
-    /** The Location app's sign-in and permissions have been checked, and it has both: making the history private can share it. */
+    val appNeeds: LocationAppNeeds? = null,
+    /** Location's Set up or sign-in again couldn't start. */
+    val appSignInFailed: Boolean = false,
+    /** The Location app's sign-in has been checked and needs nothing; its permissions are its gate's. */
     val appReady: Boolean = false,
-    val setupInitiated: Boolean = false,
     // Main-screen state
     val activated: Boolean = false,
     val allowLocationHistory: Boolean = false,
@@ -119,9 +118,7 @@ data class IncomingShareRow(
 )
 
 sealed interface LocationUiAction {
-    data object SetupClicked : LocationUiAction
     data object MakePrivateClicked : LocationUiAction
-    data object GrantAppPermissionsClicked : LocationUiAction
     data object SignInAgainClicked : LocationUiAction
     data object DismissOnboardingClicked : LocationUiAction
     data class SetAllowLocationHistory(val enabled: Boolean) : LocationUiAction
@@ -156,7 +153,6 @@ sealed interface LocationUiAction {
 }
 
 sealed interface LocationUiEvent {
-    data object Activated : LocationUiEvent
     data object CloseOnboarding : LocationUiEvent
 
     /** Emergency retrieval succeeded — open the history viewer in peer mode. */
@@ -180,6 +176,4 @@ sealed interface LocationUiEvent {
     data class OpenOwnerConsole(val url: String) : LocationUiEvent
 
     data class OpenSignIn(val url: String) : LocationUiEvent
-
-    data object SignInAgainFailed : LocationUiEvent
 }

@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 fun PromptBanner(
     icon: ImageVector,
     title: String,
-    body: String,
+    body: String?,
     action: String,
     onAction: () -> Unit,
     modifier: Modifier = Modifier,
@@ -39,7 +39,7 @@ fun PromptBanner(
             Icon(imageVector = icon, contentDescription = null)
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = title, style = MaterialTheme.typography.titleSmall)
-                Text(text = body, style = MaterialTheme.typography.bodySmall)
+                body?.let { Text(text = it, style = MaterialTheme.typography.bodySmall) }
             }
             TextButton(onClick = onAction) { Text(action) }
         }

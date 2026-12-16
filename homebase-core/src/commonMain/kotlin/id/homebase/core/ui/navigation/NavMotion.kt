@@ -30,18 +30,6 @@ internal expect object PlatformNavMotion {
 
 internal enum class RouteMotion { Push, Tab, Modal, Fade, Redirect }
 
-internal fun NavDestination?.isTopLevelRoute(): Boolean {
-    return this?.hasRoute(Route.ChatList::class) == true ||
-            this?.hasRoute(Route.Feed::class) == true ||
-            this?.hasRoute(Route.Moments::class) == true ||
-            this?.hasRoute(Route.Home::class) == true ||
-            this?.hasRoute(Route.Vault::class) == true ||
-            this?.hasRoute(Route.Filesync::class) == true ||
-            this?.hasRoute(Route.Photobase::class) == true ||
-            this?.hasRoute(Route.Email::class) == true ||
-            this?.hasRoute(Route.Location::class) == true ||
-            this?.hasRoute(Route.ContactBook::class) == true
-}
 
 // Pages a top-level screen's own sidebar switches between: on a wide window the rail stays beside them.
 internal fun NavDestination?.isSidebarPlace(): Boolean {

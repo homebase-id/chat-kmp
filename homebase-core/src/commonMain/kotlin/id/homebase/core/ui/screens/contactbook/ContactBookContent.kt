@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.contactbook
 
+import id.homebase.resources.contactbook_follow_load_failed
+import id.homebase.resources.contactbook_follow_needs_feed
 import id.homebase.core.contacts.RequestDirection
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -74,6 +76,7 @@ fun ContactBookContent(
     // Follow filters and badges, from the same lists the Following screen uses
     val followGraph = koinInject<FollowGraph>()
     val follows by followGraph.state.collectAsStateWithLifecycle()
+    val feedNeedsSetUp by followGraph.needsSetUp.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { followGraph.ensureLoaded() }
     val filter = uiState.filter
 
@@ -124,8 +127,15 @@ fun ContactBookContent(
 
                     showNew -> CenterText(stringResource(MR.string.contactbook_new_empty))
 
-                    filter == ContactFilter.FOLLOWING || filter == ContactFilter.FOLLOWERS ->
-                        CenterText(stringResource(MR.string.contactbook_follow_filter_empty))
+                    filter == ContactFilter.FOLLOWING || filter == ContactFilter.FOLLOWERS -> CenterText(
+                        stringResource(
+                            when {
+                                follows.isLoaded || follows.errorMessage == null -> MR.string.contactbook_follow_filter_empty
+                                feedNeedsSetUp -> MR.string.contactbook_follow_needs_feed
+                                else -> MR.string.contactbook_follow_load_failed
+                            },
+                        ),
+                    )
 
                     filter == ContactFilter.CIRCLES ->
                         CenterText(stringResource(MR.string.contactbook_circles_filter_empty))

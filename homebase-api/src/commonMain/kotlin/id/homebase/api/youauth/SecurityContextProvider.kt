@@ -6,7 +6,10 @@ import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import io.ktor.client.HttpClient
+import kotlin.uuid.Uuid
 import kotlin.coroutines.cancellation.CancellationException
+import id.homebase.api.serialization.OdinSystemSerializer
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -40,6 +43,18 @@ class SecurityContextProvider(httpClient: HttpClient, credentialsManager: Creden
 
     /** As [getSecurityContext], with the failure thrown as it is: a server answer isn't a network failure. */
     suspend fun readSecurityContext(): SecurityContext = readContext("/auth/context")
+
+    /** Gives up this app's grants on [driveIds]; never adds, and the server skips any it must keep. */
+    suspend fun dropGrants(driveIds: List<Uuid>) {
+        val creds = requireCreds()
+        val response = encryptedPostJson(
+            url = apiUrl(creds.domain, "/app-drive-management/drop-grants"),
+            token = creds.accessToken,
+            jsonBody = OdinSystemSerializer.serialize(DropGrantsRequest(driveIds)),
+            secret = creds.secret,
+        )
+        throwForFailure(response)
+    }
 
     /**
      * What [odinId] grants the signed-in identity. Null on any failure, including a 404 from a server
@@ -202,3 +217,6 @@ fun getUniqueDrivesWithHighestPermission(grants: List<DriveGrant>): List<DriveGr
         result
     }
 }
+
+@Serializable
+internal data class DropGrantsRequest(val driveIds: List<Uuid>)

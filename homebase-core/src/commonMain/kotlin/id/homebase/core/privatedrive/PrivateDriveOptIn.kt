@@ -2,12 +2,32 @@
 
 package id.homebase.core.privatedrive
 
-import id.homebase.api.generateUuidString
+import kotlinx.coroutines.flow.SharedFlow
+import id.homebase.api.youauth.SignInAgainResult
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
+import id.homebase.api.youauth.AppSession
+import id.homebase.api.client.eventbus.BackendEvent
+import id.homebase.api.client.eventbus.EventBus
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.mapLatest
+import id.homebase.api.youauth.AppDrives
+import id.homebase.api.youauth.AppClient
+import id.homebase.api.youauth.PermissionCallback
+import id.homebase.api.common.OdinId
 import co.touchlab.kermit.Logger
+import id.homebase.api.generateUuidString
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.core.config.AppConfig
+import id.homebase.core.config.MiniApp
+import id.homebase.core.config.returnUrl
 import id.homebase.core.config.appPermissions
 import id.homebase.core.config.circleDriveTargetRequest
 import id.homebase.core.config.emailLabeledDrive
@@ -15,16 +35,15 @@ import id.homebase.core.config.locationLabeledDrive
 import id.homebase.core.config.targetDriveAccessRequest
 import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.filesync.FilesyncProtocol
-import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.core.settings.UserPreferences
 import io.ktor.http.formUrlEncode
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
-import kotlinx.coroutines.async
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -55,25 +74,44 @@ val LocationPrivateDrive = PrivateDrive(
     offeredToEveryone = true,
 )
 
-// Only its sign-in state is used: Photos offers no "make private".
-val PhotosPrivateDrive = PrivateDrive(PhotobaseProtocol.DriveAlias, redeal = emptyList())
-
 /** [needsSignIn]: the drive is private and this device signed in before it could get the key. [offerMakePrivate]: while it isn't private. */
 data class PrivateDriveState(val needsSignIn: Boolean = false, val offerMakePrivate: Boolean = false)
 
 /** A mini-app's way to make its drive zero knowledge in the owner console, and to sign in again for the key. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PrivateDriveOptIn(
     private val youAuthFlowManager: YouAuthFlowManager,
     private val userPreferences: UserPreferences,
     private val appScope: CoroutineScope,
-) {
-    fun state(drive: PrivateDrive): Flow<PrivateDriveState> = combine(
+    private val appDrives: AppDrives,
+    private val eventBus: EventBus,
+) : SignInPages {
+    private val developer get() = userPreferences.preferenceState.map { it.showDeveloperMenu }.distinctUntilChanged()
+
+    // Chat's keys may not hold an app's own drive; a missing sign-in is the app's Set up, never this drive's.
+    private fun appDriveState(drive: PrivateDrive, app: AppClient): Flow<PrivateDriveState> = combine(
+        combine(app.session.signIn, signedInAgain.onStart { emit(Unit) }, developer) { token, _, developer -> token to developer }
+            .mapLatest { (token, developer) ->
+                val zeroKnowledge = token == null || try {
+                    app.driveKeys.isZeroKnowledgeDrive(drive.alias)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    true
+                }
+                (developer || drive.offeredToEveryone) && !zeroKnowledge
+            },
+        app.driveKeys.lockedDrives,
+    ) { offerMakePrivate, locked -> PrivateDriveState(needsSignIn = drive.alias in locked, offerMakePrivate = offerMakePrivate) }
+        .distinctUntilChanged()
+
+    fun state(drive: PrivateDrive): Flow<PrivateDriveState> = appDrives.appOf(drive.alias)?.let { appDriveState(drive, it) } ?: combine(
         ZkKeyStore.lockedDrives,
         ZkKeyStore.zeroKnowledgeDrives,
         userPreferences.preferenceState.map { it.showDeveloperMenu }.distinctUntilChanged(),
     ) { locked, zeroKnowledge, developer -> privateDriveState(drive, locked, zeroKnowledge, developer) }.distinctUntilChanged()
 
-    fun currentState(drive: PrivateDrive): PrivateDriveState = privateDriveState(
+    fun currentState(drive: PrivateDrive): PrivateDriveState = if (appDrives.appOf(drive.alias) != null) PrivateDriveState() else privateDriveState(
         drive,
         ZkKeyStore.lockedDrives.value,
         ZkKeyStore.zeroKnowledgeDrives.value,
@@ -82,8 +120,27 @@ class PrivateDriveOptIn(
 
     /** Reads the app's grants now; whether this device then opens [drive]. On the app's scope: a screen left meanwhile mustn't cut the key store's write short. */
     fun reread(drive: PrivateDrive): Deferred<Boolean> = appScope.async(Dispatchers.Default) {
-        ZkKeyStore.reread()
-        ZkKeyStore.driveKey(drive.alias) != null
+        val app = appDrives.appOf(drive.alias) ?: run {
+            ZkKeyStore.reread()
+            return@async ZkKeyStore.driveKey(drive.alias) != null
+        }
+        // An app's own drive is in its own grant, which Chat's keys don't hold.
+        app.driveKeys.forget()
+        try {
+            app.driveKeys.openingKey(drive.alias) != null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** [app]'s Set up and the sign-in after it, ended by this sign-in's own result, not another's. */
+    override suspend fun setUp(app: MiniApp, session: AppSession, open: suspend (url: String) -> Unit, failed: suspend () -> Unit): SetUpOutcome {
+        val signInId = generateUuidString()
+        return setUpEnded(signInId, youAuthFlowManager.signInAgainResults, eventBus.events, { session.signedIn }) {
+            signInAgain(open, failed, setUp = app, signInId = signInId)
+        }
     }
 
     /** Each sign-in again that finished: what a screen read before may have changed. */
@@ -92,8 +149,8 @@ class PrivateDriveOptIn(
     private val signedInIdentity get() = (youAuthFlowManager.authState.value as? YouAuthState.Authenticated)?.identity
 
     /** Null when signed out. */
-    suspend fun signInAgainUrl(signInId: String = generateUuidString()): String? {
-        val identity = signedInIdentity ?: return null
+    suspend fun signInAgainUrl(signInId: String = generateUuidString(), identity: OdinId? = signedInIdentity): String? {
+        identity ?: return null
         return youAuthFlowManager.authorize(
             identity = identity,
             appId = AppConfig.APP_ID,
@@ -107,18 +164,32 @@ class PrivateDriveOptIn(
         )
     }
 
-    /** [signInAgainUrl], opened. Nothing happens when signed out. */
-    suspend fun signInAgain(open: suspend (url: String) -> Unit, failed: suspend () -> Unit) {
+    override suspend fun signInAgain(open: suspend (url: String) -> Unit, failed: suspend () -> Unit) = signInAgain(open, failed, setUp = null)
+
+    /** [signInAgainUrl], opened: false when signed out or it failed. [setUp] first installs on its owner page, if missing. */
+    suspend fun signInAgain(
+        open: suspend (url: String) -> Unit,
+        failed: suspend () -> Unit,
+        setUp: MiniApp? = null,
+        signInId: String = generateUuidString(),
+    ): Boolean {
         val url = try {
-            signInAgainUrl() ?: return
+            val identity = signedInIdentity ?: return false
+            // Before the sign-in's URL: on desktop returnUrl() starts the callback server its redirect must name.
+            // Short: the sign-in's URL twice, wrapped once more by a login, is over the server's 8 KB request line.
+            val canceled = if (setUp == null) "" else PermissionCallback.canceledUrl(returnUrl(), requester = setUpRequester(signInId))
+            val signIn = signInAgainUrl(signInId, identity) ?: return false
+            // An installed app's owner page only says so and goes on.
+            setUp?.registration?.url(identity.domainName, returnUrl = signIn, cancelUrl = canceled) ?: signIn
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.e(e, TAG) { "Couldn't start signing in again" }
             failed()
-            return
+            return false
         }
         open(url)
+        return true
     }
 
     /** The owner console's password page, which converts [drive] and returns to [returnUrl]. Null when signed out. */
@@ -126,9 +197,45 @@ class PrivateDriveOptIn(
         signedInIdentity?.let { makePrivateUrl(it.domainName, drive, returnUrl) }
 
     fun completeSignIn(url: String) {
+        // A cancelled Set up comes back through the sign-in's session on iOS, whose scheme it shares: told as elsewhere.
+        PermissionCallback.parse(url).takeIf { it.requester?.startsWith(SET_UP_REQUESTER) == true }?.let { eventBus.tryEmit(it.event); return }
         // Main, as every other caller: the flow's pending sign-ins aren't guarded against two threads.
         appScope.launch(Dispatchers.Main) { youAuthFlowManager.handleCallback(url) }
     }
+}
+
+/** [SignedIn]: the app is signed in. [Failed]: it couldn't start, or its sign-in ended without the app. */
+enum class SetUpOutcome { SignedIn, Cancelled, Failed }
+
+/** [start]s a Set up's sign-in and waits for it: see [PrivateDriveOptIn.setUp]. [events] may replay one from before. */
+internal suspend fun setUpEnded(
+    signInId: String,
+    results: Flow<SignInAgainResult>,
+    events: SharedFlow<BackendEvent>,
+    signedIn: () -> Boolean,
+    start: suspend () -> Boolean,
+): SetUpOutcome = coroutineScope {
+    // The bus replays its last event, from before this Set up.
+    val cancels = events.drop(events.replayCache.size)
+    val ended = async(start = CoroutineStart.UNDISPATCHED) {
+        merge(
+            // Replaced by a newer sign-in again, or ended by a sign-out: nothing failed here.
+            results.filter { it.signInId == signInId }.map {
+                when {
+                    it.signedIn -> SetUpOutcome.SignedIn
+                    it.dropped -> SetUpOutcome.Cancelled
+                    else -> SetUpOutcome.Failed
+                }
+            },
+            cancels.filterIsInstance<BackendEvent.PermissionsExtensionCanceled>().filter { it.requester == setUpRequester(signInId) }
+                .map { SetUpOutcome.Cancelled },
+        ).first()
+    }
+    if (!start()) {
+        ended.cancel()
+        return@coroutineScope SetUpOutcome.Failed
+    }
+    ended.await().let { if (it == SetUpOutcome.SignedIn && !signedIn()) SetUpOutcome.Failed else it }
 }
 
 internal fun privateDriveState(drive: PrivateDrive, locked: Set<Uuid>, zeroKnowledge: Set<Uuid>, developer: Boolean) =
@@ -136,3 +243,16 @@ internal fun privateDriveState(drive: PrivateDrive, locked: Set<Uuid>, zeroKnowl
 
 internal fun makePrivateUrl(domain: String, drive: PrivateDrive, returnUrl: String): String =
     "https://$domain/owner/login?" + (drive.redeal + ("returnUrl" to returnUrl)).formUrlEncode()
+
+internal const val SET_UP_REQUESTER = "app-setup"
+
+// Each Set up's cancel names its own sign-in, so it ends only that one; short, as it rides in every app's install URL.
+internal fun setUpRequester(signInId: String) = "$SET_UP_REQUESTER:${signInId.take(8)}"
+
+/** The owner pages a sign-in again opens. */
+interface SignInPages {
+    suspend fun signInAgain(open: suspend (url: String) -> Unit, failed: suspend () -> Unit): Boolean
+
+    /** [app]'s Set up and the sign-in after it. */
+    suspend fun setUp(app: MiniApp, session: AppSession, open: suspend (url: String) -> Unit, failed: suspend () -> Unit): SetUpOutcome
+}

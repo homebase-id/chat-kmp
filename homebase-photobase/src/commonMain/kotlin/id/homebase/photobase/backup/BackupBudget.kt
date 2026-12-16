@@ -28,6 +28,8 @@ data class BackupRunRequest(
     val budget: BackupBudget,
     /** Ignore the checkpoint this once: after an iOS background launch deltas can miss assets. */
     val forceFullScan: Boolean = false,
+    /** Full scan if a background launch since the last one asked for it: after one, deltas can miss assets. */
+    val rescanIfWoken: Boolean = false,
 ) {
     private val isWake: Boolean
         get() = trigger == BackupTrigger.Push || trigger == BackupTrigger.BackgroundRefresh

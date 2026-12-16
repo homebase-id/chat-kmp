@@ -1,15 +1,15 @@
 package id.homebase.api.youauth
 
 import id.homebase.api.client.UnauthorizedException
-import kotlin.uuid.Uuid
 import id.homebase.api.common.OdinId
-import kotlinx.coroutines.test.runTest
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.test.runTest
 
 class AppSessionTest {
     private val frodo = OdinId("frodo.dotyou.cloud")
@@ -29,6 +29,17 @@ class AppSessionTest {
         assertEquals(setOf("location"), held.after(frodo, listOf(AppAuthResult("filesync", error = YouAuthAppError.REVOKED))).apps.keys)
         assertEquals(setOf("filesync"), held.after(frodo, listOf(AppAuthResult("location", error = YouAuthAppError.NOT_REGISTERED))).apps.keys)
         assertEquals(held.apps, held.after(frodo, listOf(AppAuthResult("filesync", error = YouAuthAppError.ZK_APP_KEY_MISSING))).apps)
+    }
+
+    @Test
+    fun anAppWithNoSignInNeedsSetUpOnceWhatsStoredIsRead() = runTest {
+        val session = AppSession(HomebaseApp("location", Uuid.random()))
+        assertFalse(session.needsSetUp.value, "nothing read yet isn't signed out")
+        session.show(held.after(frodo, listOf(AppAuthResult("location", error = YouAuthAppError.NOT_REGISTERED))))
+        assertTrue(session.needsSetUp.value)
+        assertNull(session.signIn.value)
+        session.show(held)
+        assertFalse(session.needsSetUp.value)
     }
 
     @Test

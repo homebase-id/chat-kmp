@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.card
 
+import id.homebase.core.config.FAMILY_CIRCLE_ID
+import id.homebase.core.config.FRIENDS_CIRCLE_ID
+import id.homebase.core.config.WORK_CIRCLE_ID
 import id.homebase.api.client.drives.AclViewer
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
@@ -13,9 +16,6 @@ import kotlinx.serialization.json.JsonPrimitive
 
 const val PUBLIC_CARD_PRIORITY = 1000
 
-const val FAMILY_CIRCLE_ID = "cefc4f7cbc8c34762e0f76703e7e174e"
-const val FRIENDS_CIRCLE_ID = "3d594614f445f6b00014e9b77730b833"
-const val WORK_CIRCLE_ID = "0f9263536b9fc61ada745644735bfd8f"
 
 private val FIXED_CIRCLE_PRIORITIES = listOf(FAMILY_CIRCLE_ID to 10, FRIENDS_CIRCLE_ID to 20, WORK_CIRCLE_ID to 30)
 private const val OTHER_CIRCLE_PRIORITY = 40

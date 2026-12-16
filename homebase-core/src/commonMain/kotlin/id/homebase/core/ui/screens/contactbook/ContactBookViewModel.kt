@@ -29,8 +29,6 @@ import id.homebase.core.contacts.ConnectionRequestService
 import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.auth.toConnectionStatus
 import id.homebase.core.avatars.AppConnectionStatus
-import id.homebase.core.config.contactTargetDrive
-import id.homebase.core.contactbook.ContactBookPreferences
 import id.homebase.core.contactbook.ContactOverrideStore
 import id.homebase.core.ui.screens.contactbook.model.ContactBookEntry
 import id.homebase.core.ui.screens.contactbook.model.ContactBookSource
@@ -52,6 +50,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import id.homebase.chat.miniapp.MiniAppGate
+import id.homebase.core.ui.screens.privatedrive.AppSetUp
 
 /**
  * Unlike the optional add-ons (Vault, Moments, Location, Stickers), the Contact Book has
@@ -65,12 +65,10 @@ import kotlin.uuid.Uuid
  * re-mount at login, rely on the drive already being mounted by the login pre-mount path —
  * the only difference being mandatory-pre-mount here vs. registry-pre-mount there. The
  * post-login "0 records" race that fix addressed therefore cannot occur for Contacts.
- * See also [id.homebase.core.contactbook.ContactBookPreferences] (no `activated` flag).
  */
 class ContactBookViewModel(
     private val repo: ContactRepository,
     private val contactInfo: ContactInfoGateway,
-    private val preferences: ContactBookPreferences,
     private val conversationService: ConversationService,
     private val connectionService: ConnectionService,
     private val connectionRequestService: ConnectionRequestService,
@@ -79,6 +77,8 @@ class ContactBookViewModel(
     ownerSessionRepository: OwnerSessionRepository,
     authConnectionCoordinator: AuthConnectionCoordinator,
     eventBus: EventBus,
+    val setUp: AppSetUp,
+    val gate: MiniAppGate,
 ) : ViewModel() {
 
     private val _selectedTab = MutableStateFlow(ContactTab.KNOWN)
@@ -185,7 +185,7 @@ class ContactBookViewModel(
                         pendingMembers = resolveCircleMemberEntries(pendingDomains, entries.value).sortedBy { m -> m.sortKey },
                         drives = resolveCircleDrives(match.circle),
                         disabled = match.circle.disabled,
-                        toggleBlockedReason = match.circle.toggleBlockedReason(),
+                        toggleBlockedReason = match.circle.toggleBlockedReason(connectionService::changesHere),
                     )
                 }
             }
@@ -417,10 +417,7 @@ class ContactBookViewModel(
         when (action) {
             is ContactBookUiAction.TabSelected -> {
                 _selectedTab.value = action.tab
-                if (action.tab == ContactTab.CIRCLES) {
-                    if (_circles.value.isEmpty() && !_circlesLoading.value) loadCircles()
-                    refreshEnrollmentCandidates()
-                }
+                if (action.tab == ContactTab.CIRCLES) refreshCirclesTab()
             }
             is ContactBookUiAction.CircleClicked -> handleCircleClicked(action.circle)
             ContactBookUiAction.CircleMembersDismiss -> _circleMembers.value = null
@@ -464,13 +461,6 @@ class ContactBookViewModel(
             ContactBookUiAction.CloseOverlay -> _overlay.value = null
             is ContactBookUiAction.ReviewClicked -> openReview(action.entry)
             is ContactBookUiAction.ReviewSubmitted -> handleReview(action.entry, action.circleIds)
-
-            ContactBookUiAction.OnboardingGetStarted ->
-                viewModelScope.launch { preferences.setOnboardingComplete(true) }
-            ContactBookUiAction.OnboardingSkip -> viewModelScope.launch {
-                preferences.setOnboardingComplete(true)
-                _events.tryEmit(ContactBookUiEvent.CloseOnboarding)
-            }
         }
     }
 
@@ -626,8 +616,8 @@ class ContactBookViewModel(
             circleEmoji = circle.circle.emoji,
             manageable = manageable,
             disabled = circle.circle.disabled,
-            toggleBlockedReason = circle.circle.toggleBlockedReason(),
-            deletable = circle.circle.isUserMadeCircle(),
+            toggleBlockedReason = circle.circle.toggleBlockedReason(connectionService::changesHere),
+            deletable = circle.circle.isUserMadeCircle() && connectionService.changesHere(circle.circle),
             members = members,
             pendingMembers = pending,
             isLoading = false,
@@ -641,9 +631,15 @@ class ContactBookViewModel(
      * Still worth doing: pending membership now rides the circle bundle, so the collector picks
      * up any change on its own — but only once something asks the server. This is that ask.
      */
-    fun refreshOpenCircle() {
-        if (_circleMembers.value == null) return
-        viewModelScope.launch { connectionService.refresh() }
+    // Back on screen: the circles tab and an open circle ask the server again; the collectors pick up the change.
+    fun resumed() {
+        if (_selectedTab.value == ContactTab.CIRCLES) refreshCirclesTab()
+        if (_circleMembers.value != null) viewModelScope.launch { connectionService.refresh() }
+    }
+
+    private fun refreshCirclesTab() {
+        if (_circles.value.isEmpty() && !_circlesLoading.value) loadCircles()
+        refreshEnrollmentCandidates()
     }
 
     private fun handleCircleEnabledChanged(circleIdRaw: String, enabled: Boolean) {

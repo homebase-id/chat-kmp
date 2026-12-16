@@ -2,6 +2,7 @@
 
 package id.homebase.core.ui.screens.card
 
+import id.homebase.core.config.FRIENDS_CIRCLE_ID
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi

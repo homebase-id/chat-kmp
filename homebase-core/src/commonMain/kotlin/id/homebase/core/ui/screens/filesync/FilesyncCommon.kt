@@ -175,7 +175,6 @@ import id.homebase.resources.filesync_too_large_here
 import id.homebase.resources.filesync_totals
 import id.homebase.resources.filesync_undo
 import id.homebase.resources.filesync_upload_failed
-import id.homebase.resources.sign_in_again_failed
 import id.homebase.resources.storage_full_upload_failed
 import id.homebase.resources.time_today
 import id.homebase.resources.time_yesterday
@@ -210,7 +209,6 @@ internal fun FilesyncError.message(): StringResource = when (this) {
     FilesyncError.RestoreFailed -> MR.string.filesync_restore_failed
     FilesyncError.DeleteFailed -> MR.string.filesync_delete_failed
     FilesyncError.DeleteCheckFailed -> MR.string.filesync_delete_check_failed
-    FilesyncError.SignInAgainFailed -> MR.string.sign_in_again_failed
     FilesyncError.ReactionFailed -> MR.string.filesync_reaction_failed
     FilesyncError.CommentFailed -> MR.string.filesync_comment_failed
     FilesyncError.SharingFailed -> MR.string.filesync_sharing_failed
@@ -257,7 +255,6 @@ internal fun FilesyncEventsEffect(
     onOpenWebDrop: () -> Unit = {},
     onSendToChat: (path: String, name: String) -> Unit = { _, _ -> },
     onUndoRemove: (Set<Uuid>) -> Unit = {},
-    onOpenSignIn: (String) -> Unit = {},
     onOpenSharingPage: (FilesyncSharingPage) -> Unit = {},
     onPreviewGone: (String) -> Unit,
 ) {
@@ -314,7 +311,6 @@ internal fun FilesyncEventsEffect(
                 )
                 FilesyncUiEvent.OpenWebDrop -> onOpenWebDrop()
                 is FilesyncUiEvent.SendToChat -> onSendToChat(event.path, event.name)
-                is FilesyncUiEvent.OpenSignIn -> onOpenSignIn(event.url)
                 is FilesyncUiEvent.OpenOwnerConsole -> fileSystemHandler.openUrl(event.url)
                 is FilesyncUiEvent.OpenSharingPage -> onOpenSharingPage(event.page)
                 is FilesyncUiEvent.Error -> showError(event)

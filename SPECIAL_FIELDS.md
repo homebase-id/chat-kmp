@@ -11,10 +11,10 @@ uses its control and stores the canonical form.
 
 - **Homebase IDs** (an identity's domain: sign-in, adding a contact, connecting, sharing with
   someone) are captured with `HomebaseIdField` (`homebase-common/.../widget/HomebaseIdField.kt`).
-  It holds the text space-encoded and shows the spaces as dots, so mobile keyboards don't
-  auto-insert periods. Keep a local `TextFieldValue` for the field and hand the view model the
-  dotted form from `cleanDomain()` (`homebase-api/.../util/StringExtensions.kt`), as
-  `AddContactScreen` and `ConnectRequestBottomSheet` do. Label it "Homebase ID", with the
+  It shows spaces as dots, so mobile keyboards don't auto-insert periods. Use its
+  `homebaseId`/`onHomebaseIdChange` form, which takes and reports the dotted id and keeps clean
+  text as typed (rewriting it makes the keyboard drop the next key), as `AddContactScreen` and
+  `ConnectRequestBottomSheet` do. Label it "Homebase ID", with the
   `add_contact_odinid_hint` placeholder (`name.homebase.id`).
 - **Phone numbers** are stored as **E.164** (`+14155550123`). Capture them with
   `PhoneNumberField` (`…/contactbook/components/PhoneNumberField.kt`) — a country-code

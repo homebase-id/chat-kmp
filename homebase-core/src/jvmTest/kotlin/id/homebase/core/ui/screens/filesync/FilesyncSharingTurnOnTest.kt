@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.youauth.AppSession
+import id.homebase.core.filesync.FilesyncProtocol
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -80,11 +82,12 @@ class FilesyncSharingTurnOnTest {
     @Volatile private var answer = HttpStatusCode.ServiceUnavailable
     private val http = HttpClient(MockEngine { respondError(answer) })
     private val appCredentials = CredentialsManager()
-    private val sharing = filesyncSharing(http, appCredentials)
+    private val filesyncSession = AppSession(FilesyncProtocol.App)
+    private val sharing = filesyncSharing(http, appCredentials, session = filesyncSession)
 
     @AfterTest
     fun signOut() {
-        runBlocking { FilesyncSession.session.show(null) }
+        runBlocking { filesyncSession.show(null) }
         http.close()
     }
 
@@ -102,7 +105,7 @@ class FilesyncSharingTurnOnTest {
     private fun opened() = events.tryReceive().getOrNull()
 
     private suspend fun signInToFilesync() =
-        FilesyncSession.session.show(AppSignIns(frodo, mapOf("filesync" to AppSignIn("filesync-token", Base64.encode(ByteArray(16) { 2 }), Base64.encode(ByteArray(16) { 3 })))))
+        filesyncSession.show(AppSignIns(frodo, mapOf("filesync" to AppSignIn("filesync-token", Base64.encode(ByteArray(16) { 2 }), Base64.encode(ByteArray(16) { 3 })))))
 
     private suspend fun theSignInWindowReturns() {
         signInToFilesync()
@@ -218,7 +221,7 @@ class FilesyncSharingTurnOnTest {
         steps.refused = true
         controller.resumed()
         withContext(Dispatchers.Default) { withTimeout(10.seconds) { while (state.needsPermission) delay(10.milliseconds) } }
-        assertFalse(FilesyncSession.session.signedIn)
+        assertFalse(filesyncSession.signedIn)
 
         steps.refused = false
         val reads = steps.reads
@@ -245,7 +248,7 @@ class FilesyncSharingTurnOnTest {
         val controller = controller()
         controller.signedInAndThePermissionPageBlocked()
 
-        FilesyncSession.session.show(null)
+        filesyncSession.show(null)
 
         assertNull(controller.turnOn())
         assertEquals(FilesyncUiEvent.OpenSharingPage(signInPage), opened())

@@ -153,9 +153,9 @@ class LocationPointWrapper(
         )
     }
 
-    suspend fun deleteOlderThan(beforeMs: Long) {
+    suspend fun deleteRetained(sentBeforeMs: Long, anyBeforeMs: Long) {
         databaseManager.withWrite { db ->
-            db.locationPointQueries.deleteOlderThan(beforeMs)
+            db.locationPointQueries.deleteRetained(sentBeforeMs, anyBeforeMs)
         }
     }
 

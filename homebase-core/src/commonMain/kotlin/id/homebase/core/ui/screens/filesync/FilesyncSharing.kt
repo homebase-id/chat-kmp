@@ -45,6 +45,7 @@ import id.homebase.api.client.drives.files.DriveFileHttpProvider
 import id.homebase.api.client.drives.files.FileVersionTag
 import id.homebase.api.client.drives.files.SecurityGroupType
 import id.homebase.api.client.drives.query.DriveQueryProvider
+import id.homebase.api.youauth.AppSession
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.shares.DriveShareProvider
 import id.homebase.api.client.drives.shares.ShareRequest
@@ -65,7 +66,7 @@ import id.homebase.api.serialization.UuidSerializer
 import id.homebase.api.util.compareStringUuId
 import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.DrivePermissionSet
-import id.homebase.api.youauth.ZkKeyStore
+import id.homebase.api.youauth.DriveKeys
 import id.homebase.core.config.filesyncAppRegistration
 import id.homebase.core.config.filesyncLabeledDrive
 import id.homebase.core.contacts.PeopleNames
@@ -185,25 +186,32 @@ sealed class FilesyncSharingException(message: String, cause: Throwable? = null)
 /**
  * Sharing files with a person (a circle of one, an individual circle) or a group (a circle of the app's): the circle's
  * key, locked with Filesync's app key, locks the file keys of the files shared with it, and each member holds a sealed
- * copy of it. Circles, their keys and shares are Filesync's to write ([FilesyncSession]); everything else goes with the
+ * copy of it. Circles, their keys and shares are Filesync's to write ([session]); everything else goes with the
  * app's own token: the recipient's public key, this identity's own markers, and reading what others share.
  */
 class FilesyncSharing(
     httpClient: HttpClient,
-    private val appCredentials: CredentialsManager,
+    private val session: AppSession,
     private val connections: ConnectionNetworkProvider,
     private val circleShareKeys: CircleShareKeyProvider,
     private val peer: PeerDriveQueryProvider,
     private val query: DriveQueryProvider,
     private val uploads: DriveUploadProvider,
+    private val driveKeys: DriveKeys,
+    // Another identity's drive is read on Chat's sign-in, as before Drive had its own.
+    private val peerQuery: DriveQueryProvider,
 ) {
-    private val asFilesync = ConnectionNetworkProvider(httpClient, FilesyncSession.session.credentials)
-    private val filesyncKeys = CircleShareKeyProvider(httpClient, FilesyncSession.session.credentials)
-    private val filesyncShares = DriveShareProvider(httpClient, FilesyncSession.session.credentials)
-    private val filesyncQuery = DriveQueryProvider(httpClient, FilesyncSession.session.credentials)
-    private val ownFiles = DriveFileHttpProvider(httpClient, appCredentials)
+    private val asFilesync = ConnectionNetworkProvider(httpClient, session.credentials)
+    private val filesyncKeys = CircleShareKeyProvider(httpClient, session.credentials)
+    private val filesyncShares = DriveShareProvider(httpClient, session.credentials)
+    private val ownFiles = DriveFileHttpProvider(httpClient, session.credentials)
 
-    private val circleKeys = AppCircleKeys(filesyncKeys) { FilesyncSession.session.appKey ?: throw FilesyncSharingException.NotSignedIn() }
+    val signedIn: Boolean get() = session.signedIn
+
+    /** [signedIn], after loading again a sign-in the start couldn't read yet. */
+    suspend fun ready(): Boolean = session.ready()
+
+    private val circleKeys = AppCircleKeys(filesyncKeys) { session.appKey ?: throw FilesyncSharingException.NotSignedIn() }
     private val memberKeys = mutableMapOf<Pair<OdinId, Uuid>, ByteArray>()
     private val ownersDriveKeys = mutableMapOf<OdinId, ByteArray>()
     private val keys = Mutex()
@@ -214,13 +222,13 @@ class FilesyncSharing(
      * app's or a peer's. Whether it did.
      */
     suspend fun signOutIfRefused(e: Throwable?): Boolean {
-        if (e !is UnauthorizedException || !FilesyncSession.session.signedIn) return false
-        val probed = FilesyncSession.session.credentials.getActiveCredentials()
+        if (e !is UnauthorizedException || !session.signedIn) return false
+        val probed = session.credentials.getActiveCredentials()
         try {
             asFilesync.getCirclesWithMembers()
             return false
         } catch (refused: UnauthorizedException) {
-            FilesyncSession.session.refused(probed)
+            session.refused(probed)
             forgetKeys()
             return true
         } catch (c: CancellationException) {
@@ -370,7 +378,7 @@ class FilesyncSharing(
         val editingCircles = HashSet<Uuid>()
         val confirmed = HashSet<OdinId>()
         if (scanned.isNotEmpty()) {
-            filesyncQuery.forEachFilesyncPage(
+            query.forEachFilesyncPage(
                 FileQueryParams(fileType = listOf(FilesyncProtocol.FolderFileType, FilesyncProtocol.FileFileType), sharedWith = scanned.toList()),
                 QueryBatchResultOptionsRequest(maxRecords = PAGE, includeShares = true),
             ) { page ->
@@ -486,9 +494,9 @@ class FilesyncSharing(
     /** Shares a new node like the folder it was made in: the same people, access and end; whether there was any to share. */
     suspend fun inherit(parentId: Uuid, nodeId: Uuid, keyHeader: KeyHeader): Boolean {
         if (parentId == FilesyncProtocol.RootNodeId) return false
-        if (!FilesyncSession.session.ready()) return false
+        if (!session.ready()) return false
         val result = withRetryResult(RETRY, TAG) {
-            val found = filesyncQuery.queryBatch(
+            val found = query.queryBatch(
                 FilesyncProtocol.DriveAlias,
                 QueryBatchRequest(
                     queryParams = FileQueryParams(clientUniqueIdAtLeastOne = listOf(parentId, nodeId)),
@@ -511,7 +519,7 @@ class FilesyncSharing(
      * is shared with the same person.
      */
     suspend fun planMove(nodes: List<FilesyncNode>, into: Uuid, tree: suspend (FilesyncNode) -> Map<Uuid, FilesyncHandle>): FilesyncMoveSharing {
-        if (!FilesyncSession.session.signedIn) return FilesyncMoveSharing.None
+        if (!session.signedIn) return FilesyncMoveSharing.None
         val folders = liveShares(nodes.mapTo(HashSet()) { it.parentId } + into)
         // Neither folder shares anything: the move changes no one's access, and big folders aren't walked for it.
         if (folders.isEmpty()) return FilesyncMoveSharing.None
@@ -567,7 +575,7 @@ class FilesyncSharing(
     /** The live shares of each of [nodeIds] that has any. */
     private suspend fun liveShares(nodeIds: Set<Uuid>): Map<Uuid, List<ShareRow>> =
         nodeIds.chunked(PAGE).flatMap { chunk ->
-            filesyncQuery.queryBatch(
+            query.queryBatch(
                 FilesyncProtocol.DriveAlias,
                 QueryBatchRequest(
                     queryParams = FileQueryParams(clientUniqueIdAtLeastOne = chunk),
@@ -583,7 +591,7 @@ class FilesyncSharing(
     suspend fun sharedIn(folderId: Uuid): Set<Uuid> {
         requireSignedIn()
         val shared = HashSet<Uuid>()
-        filesyncQuery.forEachFilesyncPage(
+        query.forEachFilesyncPage(
             FileQueryParams(fileType = listOf(FilesyncProtocol.FolderFileType, FilesyncProtocol.FileFileType), groupId = listOf(folderId)),
             QueryBatchResultOptionsRequest(maxRecords = PAGE, includeShares = true),
         ) { page ->
@@ -624,7 +632,7 @@ class FilesyncSharing(
             repeat(STOP_PASSES + 1) { pass ->
                 val shared = withRetryResult(RETRY, TAG) {
                     buildList {
-                        filesyncQuery.forEachFilesyncPage(nodesSharedWith(circleId, liveOnly = false), BY_CREATION.copy(maxRecords = PAGE)) { page ->
+                        query.forEachFilesyncPage(nodesSharedWith(circleId, liveOnly = false), BY_CREATION.copy(maxRecords = PAGE)) { page ->
                             addAll(page.searchResults.map { it.fileId })
                             true
                         }
@@ -658,7 +666,7 @@ class FilesyncSharing(
     // Yes when it can't be read: one audience's failed answer mustn't hide the others. A refused sign-in is passed on.
     private suspend fun sharesAnything(circleId: Uuid): Boolean {
         val asked = withRetryResult(RETRY, TAG) {
-            filesyncQuery.queryBatch(
+            query.queryBatch(
                 FilesyncProtocol.DriveAlias,
                 QueryBatchRequest(nodesSharedWith(circleId, liveOnly = false), BY_CREATION.copy(maxRecords = 1)),
             ).searchResults.isNotEmpty()
@@ -687,7 +695,7 @@ class FilesyncSharing(
         requireSignedIn()
         val circleId = circleOf(audience) ?: return emptyList()
         val found = mutableListOf<FilesyncSharedFile>()
-        filesyncQuery.forEachFilesyncPage(
+        query.forEachFilesyncPage(
             nodesSharedWith(circleId, liveOnly = true),
             QueryBatchResultOptionsRequest(maxRecords = PAGE, includeMetadataHeader = true, includeShares = true),
         ) { page ->
@@ -714,7 +722,7 @@ class FilesyncSharing(
     private class MarkerFile(val sharer: OdinId, val marker: FilesyncMarker, val content: JsonObject, val own: Boolean, val trusted: Boolean, val file: HomebaseFile)
 
     private suspend fun markerFiles(params: FileQueryParams = FileQueryParams(fileType = listOf(FilesyncProtocol.MarkerFileType))): List<MarkerFile> {
-        val self = appCredentials.getActiveCredentials()?.domain
+        val self = session.credentials.getActiveCredentials()?.domain
         return query.queryBatch(
             FilesyncProtocol.DriveAlias,
             QueryBatchRequest(
@@ -755,7 +763,7 @@ class FilesyncSharing(
      * deleted. One [sharer] left in its place keeps its sender through any update, so turning sync on replaces it.
      */
     suspend fun setSync(sharer: OdinId, sync: Boolean) {
-        val self = requireNotNull(appCredentials.getActiveCredentials()).domain
+        val self = requireNotNull(session.credentials.getActiveCredentials()).domain
         val params = FileQueryParams(fileType = listOf(FilesyncProtocol.MarkerFileType), clientUniqueIdAtLeastOne = listOf(markerId(sharer, self)))
         repeat(MARKER_ATTEMPTS) {
             val held = markerFiles(params).firstOrNull()
@@ -783,7 +791,7 @@ class FilesyncSharing(
 
     /** False when another device added it first. */
     private suspend fun addMarker(sharer: OdinId, sync: Boolean): Boolean {
-        val self = requireNotNull(appCredentials.getActiveCredentials()).domain
+        val self = requireNotNull(session.credentials.getActiveCredentials()).domain
         val keyHeader = KeyHeader.newRandom16()
         val marker = FilesyncMarker(sharer.domainName, FilesyncProtocol.DriveAlias, sync)
         val metadata = markerMetadata(markerId(sharer, self), Clock.System.now().toEpochMilliseconds(), OdinSystemSerializer.serialize(marker)).encryptContent(keyHeader)
@@ -833,7 +841,7 @@ class FilesyncSharing(
      * theirs from the owner's device.
      */
     internal suspend fun sharesOfNewFileIn(owner: OdinId, folder: FilesyncHandle, fileKey: KeyHeader, globalTransitId: Uuid): List<ShareRequest> {
-        val self = requireNotNull(appCredentials.getActiveCredentials()).domain
+        val self = requireNotNull(session.credentials.getActiveCredentials()).domain
         return folder.shares.filter { it.permissions.values.isNotEmpty() }.map { row ->
             val circleKey = memberCircleKey(owner, row.circleId, self)
             newFileShareRow(circleKey, fileKey, FilesyncProtocol.DriveAlias, globalTransitId, row.circleId, DrivePermission.combine(row.permissions.values), row.expiresAt)
@@ -846,7 +854,7 @@ class FilesyncSharing(
     }
 
     private suspend fun sharedBy(owner: OdinId, params: FileQueryParams): List<Pair<FilesyncNode, FilesyncHandle>> {
-        val self = requireNotNull(appCredentials.getActiveCredentials()).domain
+        val self = requireNotNull(session.credentials.getActiveCredentials()).domain
         // A circle whose key won't open leaves its files out of the page; why is kept here, asked once per circle.
         val refused = HashMap<Uuid, Exception>()
         val byShare = ExternalFileKey { fileId, globalTransitId, shares, locked ->
@@ -864,7 +872,7 @@ class FilesyncSharing(
             ShareKeys.openFileKey(circleKey, locked, FilesyncProtocol.DriveAlias, fileId, globalTransitId, circleId).toSecureByteArray()
         }
         val found = mutableListOf<Pair<FilesyncNode, FilesyncHandle>>()
-        query.forEachFilesyncPage(
+        peerQuery.forEachFilesyncPage(
             params,
             QueryBatchResultOptionsRequest(maxRecords = PAGE, includeMetadataHeader = true),
             ownerOdinId = owner,
@@ -909,7 +917,7 @@ class FilesyncSharing(
     private suspend fun memberCircleKey(owner: OdinId, circleId: Uuid, self: OdinId): ByteArray = keys.withLock {
         memberKeys[owner to circleId]?.let { return@withLock it }
         val key = circleShareKeys.mySealedCircleKey(owner, circleId, self) {
-            ZkKeyStore.writeOnlyPrivateKey(FilesyncProtocol.DriveAlias) ?: error("no write-only key for the Filesync drive")
+            driveKeys.sealedOpeningKey(FilesyncProtocol.DriveAlias) ?: error("no write-only key for the Filesync drive")
         } ?: throw FilesyncSharingException.NotSealedYet(owner)
         key.also { memberKeys[owner to circleId] = it }
     }
@@ -976,7 +984,7 @@ class FilesyncSharing(
     }
 
     private fun requireSignedIn() {
-        if (!FilesyncSession.session.signedIn) throw FilesyncSharingException.NotSignedIn()
+        if (!session.signedIn) throw FilesyncSharingException.NotSignedIn()
     }
 
     private fun ShareRow.access(): FilesyncAccess? = when {

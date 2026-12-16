@@ -2,6 +2,9 @@
 
 package id.homebase.core.ui.screens.profile
 
+import id.homebase.core.config.FAMILY_CIRCLE_ID
+import id.homebase.core.config.FRIENDS_CIRCLE_ID
+import id.homebase.core.config.WORK_CIRCLE_ID
 import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
@@ -13,12 +16,9 @@ import id.homebase.api.image.ImageSize
 import id.homebase.core.ui.screens.card.CardAudience
 import id.homebase.core.ui.screens.card.CardCircle
 import id.homebase.core.ui.screens.card.CardWireHarness
-import id.homebase.core.ui.screens.card.FAMILY_CIRCLE_ID
-import id.homebase.core.ui.screens.card.FRIENDS_CIRCLE_ID
 import id.homebase.core.ui.screens.card.ProfileCardUiState
 import id.homebase.core.ui.screens.card.ProfileCardViewModel
 import id.homebase.core.ui.screens.card.ProfileCardViewModelTest
-import id.homebase.core.ui.screens.card.WORK_CIRCLE_ID
 import id.homebase.core.ui.screens.card.ownPhotoFor
 import id.homebase.core.ui.screens.card.photoFor
 import id.homebase.imageeditor.ui.CropResultBus

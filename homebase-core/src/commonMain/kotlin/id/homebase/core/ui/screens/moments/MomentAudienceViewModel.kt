@@ -81,7 +81,7 @@ class MomentAudienceViewModel(
         viewModelScope.launch {
             connectionService.circles.collect { circ ->
                 latestCircles = circ.circles.map { it.circle }
-                _uiState.update { it.copy(circleDetail = it.circleDetail?.let { open -> open.withCircle(circleDef(open.circleId)) }) }
+                _uiState.update { it.copy(circleDetail = it.circleDetail?.let { open -> open.withCircle(circleDef(open.circleId), connectionService::changesHere) }) }
             }
         }
         viewModelScope.launch {
@@ -150,7 +150,7 @@ class MomentAudienceViewModel(
                     circleName = circle.displayName,
                     manageable = false,
                     disabled = circle.disabled,
-                    toggleBlockedReason = circleDef(circle.circleId).toggleBlockedReason(),
+                    toggleBlockedReason = circleDef(circle.circleId).toggleBlockedReason(connectionService::changesHere),
                     members = members,
                     isLoading = false,
                 ),
