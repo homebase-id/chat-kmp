@@ -75,21 +75,23 @@ internal fun CardOverrides.textGrounds(design: String): List<String> = when (bac
     else -> listOf(pickedColours(design).ground!!)
 }
 
-/** The accent the card draws, where [design] has one to check. */
 internal fun CardOverrides.checkedAccent(design: String): String? =
     shownAccent(design)?.takeIf { CardOption.ACCENT in CardDesignSpecs.of(design)?.options.orEmpty() }
 
-/** New text and accent colours, each set only where that colour doesn't read on everything it sits on. */
 internal data class ColourFix(val ink: String?, val accent: String?, val label: StringResource)
 
-/** Text that fails goes white or near-black, an accent that fails its nearest shade that reads; null when both read or nothing does. */
-internal fun colourFix(ink: String, accent: String?, grounds: List<String>): ColourFix? {
-    val inkFails = grounds.any { contrastRatio(ink, it) < READABLE_CONTRAST }
-    val accentFails = accent != null && grounds.any { contrastRatio(accent, it) < ACCENT_CONTRAST }
-    if (!inkFails && !accentFails) return null
-    val fixedInk = if (!inkFails) null else TEXT_EXTREMES.filter { text -> grounds.all { contrastRatio(text, it) >= READABLE_CONTRAST } }
-        .maxByOrNull { text -> grounds.minOf { contrastRatio(text, it) } } ?: return null
-    val fixedAccent = if (!accentFails) null else nearestShade(accent!!) { shade -> grounds.all { contrastRatio(shade, it) >= ACCENT_CONTRAST } } ?: return null
+/** The ground the text, and the one the accent, reads worst on where it falls short; and the fix, if one reads. */
+internal data class Faintness(val inkOn: String?, val accentOn: String?, val fix: ColourFix?)
+
+/** Text that fails goes white or near-black, an accent that fails its nearest shade that reads; null when both read. */
+internal fun faintness(ink: String, accent: String?, grounds: List<String>): Faintness? {
+    fun worst(colour: String, needed: Double) = grounds.map { it to contrastRatio(colour, it) }.minByOrNull { it.second }?.takeIf { it.second < needed }?.first
+    val inkOn = worst(ink, READABLE_CONTRAST)
+    val accentOn = accent?.let { worst(it, ACCENT_CONTRAST) }
+    if (inkOn == null && accentOn == null) return null
+    val fixedInk = inkOn?.let { TEXT_EXTREMES.filter { text -> grounds.all { contrastRatio(text, it) >= READABLE_CONTRAST } }.maxByOrNull { text -> grounds.minOf { contrastRatio(text, it) } } }
+    val fixedAccent = accentOn?.let { nearestShade(accent!!) { shade -> grounds.all { contrastRatio(shade, it) >= ACCENT_CONTRAST } } }
+    if ((inkOn != null && fixedInk == null) || (accentOn != null && fixedAccent == null)) return Faintness(inkOn, accentOn, null)
     val label = when {
         fixedInk != null && fixedAccent != null -> MR.string.profile_card_fix_colours
         fixedInk == TEXT_EXTREMES.first() -> MR.string.profile_card_fix_white_text
@@ -97,10 +99,10 @@ internal fun colourFix(ink: String, accent: String?, grounds: List<String>): Col
         toHsl(fixedAccent!!).third > toHsl(accent!!).third -> MR.string.profile_card_fix_lighter_accent
         else -> MR.string.profile_card_fix_darker_accent
     }
-    return ColourFix(fixedInk, fixedAccent, label)
+    return Faintness(inkOn, accentOn, ColourFix(fixedInk, fixedAccent, label))
 }
 
-internal fun CardOverrides.colourFix(design: String): ColourFix? = colourFix(pickedColours(design).ink!!, checkedAccent(design), textGrounds(design))
+internal fun CardOverrides.faintness(design: String): Faintness? = faintness(pickedColours(design).ink!!, checkedAccent(design), textGrounds(design))
 
 internal fun readableButtonText(surface: String): String? =
     listOf("#FFFFFF", "#000000").filter { contrastRatio(it, surface) >= READABLE_CONTRAST }.maxByOrNull { contrastRatio(it, surface) }

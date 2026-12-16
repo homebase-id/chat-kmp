@@ -193,12 +193,10 @@ private fun CardOverrides.themed(theme: CardTheme, design: String): CardOverride
 
 /** The themes [design] shows in full, each a look of its own there; one that would lose its colours or background there is left out. */
 internal fun themesFor(design: String): List<CardTheme> {
-    val looks = mutableSetOf<CardOverrides>()
-    return CARD_THEMES.filter { theme ->
-        val look = CardOverrides.EMPTY.themed(theme, design)
-        look.isReadable(design) && look.background == theme.overrides.background &&
-            (look.palette != null || theme.overrides.palette == null) && looks.add(look)
-    }
+    return CARD_THEMES.map { it to CardOverrides.EMPTY.themed(it, design) }
+        .filter { (theme, look) -> look.isReadable(design) && look.background == theme.overrides.background && (look.palette != null || theme.overrides.palette == null) }
+        .distinctBy { it.second }
+        .map { it.first }
 }
 
 /** This look, or without its colours, then without its background, whichever first reads on [design]. */
@@ -236,4 +234,4 @@ internal fun CardOverrides.withBackground(kind: String, design: String) =
 
 /** One of the themes [design] shows, other than the look already on the card. */
 internal fun CardOverrides.shuffled(design: String, random: Random = Random): CardOverrides =
-    themesFor(design).map { withTheme(it, design) }.filter { it != this }.randomOrNull(random) ?: this
+    themesFor(design).shuffled(random).firstNotNullOfOrNull { theme -> withTheme(theme, design).takeIf { it != this } } ?: this

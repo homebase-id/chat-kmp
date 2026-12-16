@@ -42,12 +42,12 @@ class CardSuggestedColoursTest {
     @Test
     fun aFaintGradientsFixIsTheTextThatReadsOnEveryStop() {
         val lilac = MESH_GRADIENTS.first().stops
-        assertEquals("#111111", colourFix("#FFFFFF", null, lilac)?.ink)
+        assertEquals("#111111", faintness("#FFFFFF", null, lilac)?.fix?.ink)
         val midnight = listOf("#0D0628", "#240046", "#5A189A", "#9D4EDD")
-        assertEquals("#FFFFFF", colourFix("#111111", null, midnight)?.ink)
+        assertEquals("#FFFFFF", faintness("#111111", null, midnight)?.fix?.ink)
         val acrossTheRange = listOf("#FFFFFF", "#777777", "#000000")
-        assertNull(colourFix("#777777", null, acrossTheRange), "no text reads on both ends, so there is no fix to offer")
-        assertNull(colourFix("#111111", null, lilac), "nothing to fix")
+        assertNull(faintness("#777777", null, acrossTheRange)?.fix, "no text reads on both ends, so there is no fix to offer")
+        assertNull(faintness("#111111", null, lilac), "nothing is faint")
     }
 
     @Test
@@ -56,7 +56,7 @@ class CardSuggestedColoursTest {
         val ink = CardOverrides.EMPTY.pickedColours(CardDesign.LINKS).ink!!
         val accent = CardOverrides.EMPTY.shownAccent(CardDesign.LINKS)!!
         assertFalse(readsOn(Color(hexToArgb(ink)), Color(hexToArgb(accent)), *brown.toTypedArray()))
-        val fix = assertNotNull(colourFix(ink, accent, brown))
+        val fix = assertNotNull(faintness(ink, accent, brown)?.fix)
         val fixedInk = fix.ink ?: ink
         val fixedAccent = fix.accent ?: accent
         assertTrue(readsOn(Color(hexToArgb(fixedInk)), Color(hexToArgb(fixedAccent)), *brown.toTypedArray()), "$fix")
@@ -65,11 +65,11 @@ class CardSuggestedColoursTest {
     @Test
     fun aLightPairWithOnlyFaintTextFixesTheTextAlone() {
         val light = listOf("#F7F1E3", "#EADFC8")
-        val fix = assertNotNull(colourFix("#FFFFFF", "#1A3A8A", light))
+        val fix = assertNotNull(faintness("#FFFFFF", "#1A3A8A", light)?.fix)
         assertEquals("#111111", fix.ink)
         assertNull(fix.accent)
         val dark = listOf("#1B1F24", "#2A2F36")
-        val white = assertNotNull(colourFix("#222222", "#F2D27A", dark))
+        val white = assertNotNull(faintness("#222222", "#F2D27A", dark)?.fix)
         assertEquals("#FFFFFF", white.ink)
         assertNull(white.accent)
     }
@@ -81,11 +81,11 @@ class CardSuggestedColoursTest {
         assertEquals(listOf("#1B1F24", "#2A2F36"), gradient.textGrounds(design))
         assertEquals(listOf(CardOverrides.EMPTY.pickedColours(design).ground!!), CardOverrides.EMPTY.textGrounds(design))
         assertEquals(emptyList(), CardOverrides.EMPTY.withBackdrop(CardBackgrounds.PHOTO, CardBackdrop(source = CardBackgrounds.PHOTO)).textGrounds(design))
-        val fix = assertNotNull(gradient.colourFix(design))
+        val fix = assertNotNull(gradient.faintness(design)?.fix)
         val colours = gradient.pickedColours(design)
         val fixed = gradient.withCustomColours(colours.copy(ink = fix.ink ?: colours.ink), design)
             .let { o -> fix.accent?.let { o.with(CardOption.ACCENT, it) } ?: o }
-        assertNull(fixed.colourFix(design), "after the gradient's fix, Your colours finds nothing faint")
+        assertNull(fixed.faintness(design), "after the gradient's fix, Your colours finds nothing faint")
         assertTrue(fixed.isReadable(design))
     }
 

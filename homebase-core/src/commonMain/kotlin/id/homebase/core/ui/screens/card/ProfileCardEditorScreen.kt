@@ -30,7 +30,6 @@ import id.homebase.resources.profile_card_design_locked_title
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.border
@@ -1227,10 +1226,9 @@ internal fun LayoutStrip(
     dimmed: Boolean,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
-    shuffled: Boolean = false,
 ) {
     val designs = CardDesign.all
-    val selectedIndex = if (shuffled) -1 else designs.indexOf(selected)
+    val selectedIndex = designs.indexOf(selected)
     CardTileStrip(count = designs.size, selectedIndex = selectedIndex, key = { designs[it] }, modifier = modifier) { index, labelHeight, tileModifier ->
         val design = designs[index]
         DesignTile(
@@ -1259,37 +1257,29 @@ internal fun ThemeStrip(
 ) {
     val themes = remember(design) { themesFor(design) }
     val theme = remember(themes, overrides) { themes.firstOrNull { overrides.isTheme(it, design) } }
-    val selectedIndex = if (shuffled) -1 else themes.indexOf(theme).let { if (it < 0) -1 else it + 1 }
+    val selectedIndex = if (shuffled || theme == null) -1 else themes.indexOf(theme) + 1
     var spins by remember { mutableIntStateOf(0) }
     val spin by animateFloatAsState(spins * 180f, MaterialTheme.motionScheme.fastSpatialSpec())
     val colors = MaterialTheme.colorScheme
     CardTileStrip(count = 1 + themes.size, selectedIndex = selectedIndex, key = { themes.getOrNull(it - 1)?.id ?: "shuffle" }, modifier = modifier) { index, labelHeight, tileModifier ->
         val itemTheme = themes.getOrNull(index - 1)
-        if (itemTheme == null) {
-            DesignTile(
-                label = stringResource(MR.string.profile_card_theme_shuffle),
-                selected = false,
-                enabled = enabled,
-                dimmed = dimmed,
-                labelHeight = labelHeight,
-                onClick = { spins++; onShuffle() },
-                modifier = tileModifier,
-                role = Role.Button,
-            ) {
+        DesignTile(
+            label = stringResource(itemTheme?.label ?: MR.string.profile_card_theme_shuffle),
+            selected = index == selectedIndex,
+            enabled = enabled,
+            dimmed = dimmed,
+            labelHeight = labelHeight,
+            onClick = { if (itemTheme != null) onTheme(itemTheme) else { spins++; onShuffle() } },
+            modifier = tileModifier,
+            role = if (itemTheme == null) Role.Button else Role.RadioButton,
+        ) {
+            if (itemTheme != null) {
+                CardThemeThumbnail(itemTheme, design, it)
+            } else {
                 Box(it.background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer, modifier = Modifier.graphicsLayer { rotationZ = spin })
                 }
             }
-        } else {
-            DesignTile(
-                label = stringResource(itemTheme.label),
-                selected = index == selectedIndex,
-                enabled = enabled,
-                dimmed = dimmed,
-                labelHeight = labelHeight,
-                onClick = { onTheme(itemTheme) },
-                modifier = tileModifier,
-            ) { CardThemeThumbnail(itemTheme, design, it) }
         }
     }
 }

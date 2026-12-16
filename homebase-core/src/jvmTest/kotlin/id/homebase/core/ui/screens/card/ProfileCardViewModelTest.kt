@@ -1946,10 +1946,10 @@ class ProfileCardViewModelTest {
         val start = vm.uiState.value.overrides
         val accent = start.shownAccent(CardDesign.BOARD)
         val ink = androidx.compose.ui.graphics.Color(hexToArgb(start.pickedColours(CardDesign.BOARD).ink!!))
-        val mesh = MESH_GRADIENTS.first { !readsOn(ink, null, *it.stops.toTypedArray()) && colourFix(start.pickedColours(CardDesign.BOARD).ink!!, accent, it.stops)?.accent == null }
+        val mesh = MESH_GRADIENTS.first { !readsOn(ink, null, *it.stops.toTypedArray()) && faintness(start.pickedColours(CardDesign.BOARD).ink!!, accent, it.stops)?.fix?.let { f -> f.ink != null && f.accent == null } == true }
         vm.onBackdropSelected(CardBackgrounds.GRADIENT, mesh.backdrop(CardBackdrop()))
         val before = vm.uiState.value.overrides
-        val fix = before.colourFix(CardDesign.BOARD)!!
+        val fix = before.faintness(CardDesign.BOARD)?.fix!!
 
         vm.onColourFix(fix)
         val after = vm.uiState.value.overrides
@@ -1967,12 +1967,12 @@ class ProfileCardViewModelTest {
         vm.onBackdropSelected(CardBackgrounds.GRADIENT, CardBackdrop(from = "#3B2418", to = "#5C3A24"))
         vm.onOptionSelected(CardOption.ACCENT, "#5A3A2A")
         val before = vm.uiState.value.overrides
-        val fix = assertNotNull(before.colourFix(CardDesign.BOARD))
+        val fix = assertNotNull(before.faintness(CardDesign.BOARD)?.fix)
         assertNotNull(fix.accent)
 
         vm.onColourFix(fix)
         val after = vm.uiState.value.overrides
-        assertNull(after.colourFix(CardDesign.BOARD))
+        assertNull(after.faintness(CardDesign.BOARD))
         assertEquals(CardBackgrounds.GRADIENT, after.background)
 
         vm.onUndo()

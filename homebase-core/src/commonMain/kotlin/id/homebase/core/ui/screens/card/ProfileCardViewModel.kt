@@ -125,7 +125,12 @@ data class ProfileCardUiState(
 
     val selectedCard: ProfileCard? get() = cards.firstOrNull { it.audience == selectedAudience }
     val coverAvailable: Boolean get() = headerImage != null && selectedAudience == CardAudience.Public
-    val bannerSource: String get() = CardHeaders.drawableDefault(coverAvailable, attributes.photoFor(selectedAudience) != null)
+    // The banner the card can draw by default: the cover only where it may show it (Public only).
+    val bannerSource: String get() = when {
+        coverAvailable -> CardHeaders.COVER
+        attributes.photoFor(selectedAudience) != null -> CardHeaders.PHOTO
+        else -> CardHeaders.NONE
+    }
     private val baseDesign: String get() = selectedCard?.takeIf { it.audience is CardAudience.Circle }?.design ?: savedDesign
     val design: String get() = previewDesign ?: baseDesign
     val savedOverrides: CardOverrides get() = selectedCard?.overrides ?: CardOverrides.EMPTY

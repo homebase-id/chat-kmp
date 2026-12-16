@@ -238,14 +238,14 @@ class ProfileCardOptionDefaultsTest {
     }
 
     @Test
-    fun afterAShuffleNothingIsMarked() {
+    fun afterAShuffleNoThemeIsMarkedAndTheLayoutStillIs() {
         val orchard = CARD_THEMES.first { it.id == "orchard" }
         val rolled = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides.EMPTY.withTheme(orchard, CardDesign.LINKS), shuffled = true)
         panel(CardDesign.LINKS, uiState = rolled) {
-            for (tab in listOf(LAYOUT_TAB, THEMES_TAB)) {
-                pickTab(tab)
-                assertTrue(selectedPresets().isEmpty(), tab)
-            }
+            pickTab(LAYOUT_TAB)
+            assertEquals(listOf("Simple"), selectedPresets())
+            pickTab(THEMES_TAB)
+            assertTrue(selectedPresets().isEmpty())
             onNodeWithText("Shuffle").assertIsNotSelected()
         }
     }

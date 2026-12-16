@@ -60,6 +60,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -197,14 +198,12 @@ internal fun CardColourPicker(
         SheetColumn(stringResource(MR.string.profile_card_colours_custom_title), onClose, 8.dp, modifier) {
             PALETTE_TARGETS.forEach { target -> ColourRow(stringResource(target.label), colours.of(target), enabled) { onPick(target) } }
             // Judged on what the text sits on, so a gradient's fix and this check agree.
-            val grounds = overrides.textGrounds(design)
-            val checked = overrides.checkedAccent(design)
-            val fix = overrides.colourFix(design)
-            val faintInk = grounds.minByOrNull { contrastRatio(colours.ink!!, it) }?.takeIf { contrastRatio(colours.ink!!, it) < READABLE_CONTRAST }
-            val faintAccent = checked?.let { a -> grounds.minByOrNull { contrastRatio(a, it) }?.takeIf { contrastRatio(a, it) < ACCENT_CONTRAST } }
+            val faint = remember(overrides, design) { overrides.faintness(design) }
+            val fix = faint?.fix
             val fixLabel = fix?.let { stringResource(it.label) }
-            if (faintInk != null) ContrastLine(ColourTarget.INK.label, colours.ink!!, faintInk, enabled, fixLabel) { fix?.let(onColourFix) }
-            else if (faintAccent != null) ContrastLine(ColourTarget.ACCENT.label, checked, faintAccent, enabled, fixLabel, needed = ACCENT_CONTRAST) { fix?.let(onColourFix) }
+            val onFix = { if (fix != null) onColourFix(fix) }
+            if (faint?.inkOn != null) ContrastLine(ColourTarget.INK.label, colours.ink!!, faint.inkOn, enabled, fixLabel, onFix = onFix)
+            else if (faint?.accentOn != null) ContrastLine(ColourTarget.ACCENT.label, overrides.checkedAccent(design)!!, faint.accentOn, enabled, fixLabel, ACCENT_CONTRAST, onFix)
         }
         return
     }

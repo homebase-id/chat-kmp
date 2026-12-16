@@ -456,7 +456,7 @@ internal fun CardOptionsPanel(
                 // The picked tool names itself in the group below, so the control stands alone here.
                 Box(modifier = Modifier.fillMaxWidth().animateContentSize(motion.defaultSpatialSpec()), contentAlignment = Alignment.Center) {
                     val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
-                    if (shown == LAYOUT_TOOL.key) LayoutStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, shuffled = shuffled, modifier = Modifier.fillMaxWidth().height(designHeight))
+                    if (shown == LAYOUT_TOOL.key) LayoutStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, modifier = Modifier.fillMaxWidth().height(designHeight))
                     else if (shown == THEMES_TOOL.key) ThemeStrip(design, overrides, enabled = designsEnabled, dimmed = !designsEnabled, onTheme = onTheme, onShuffle = onShuffle, shuffled = shuffled, modifier = Modifier.fillMaxWidth().height(designHeight))
                     else if (group.isEmpty()) CardStyleRow(
                         styles, overrides, design, enabled, onStyle,
@@ -576,10 +576,10 @@ private fun OptionControl(
             }
         }
         CardOption.HEADER_SOURCE -> LabelledGroup(MR.string.profile_card_group_banner_image) {
-            // The cover only where the card may show it, so the row never marks a banner the card can't draw.
+            val sources = CardHeaders.SOURCES.filter { it != CardHeaders.COVER || coverAvailable }
             SegmentedChoices(
-                values = CardHeaders.SOURCES.filter { it != CardHeaders.COVER || coverAvailable },
-                selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)).takeIf { it != CardHeaders.COVER || coverAvailable } ?: bannerSource,
+                values = sources,
+                selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)).takeIf { it in sources } ?: bannerSource,
                 enabled = enabled,
                 chipHeight = GROUP_TARGET,
                 reveal = false,
@@ -1092,13 +1092,12 @@ private fun GradientSection(
     onColourFix: ((ColourFix) -> Unit)?,
 ) {
     val colours = overrides.pickedColours(design)
-    val ink = Color(hexToArgb(colours.ink!!))
-    val accent = overrides.checkedAccent(design)?.let { Color(hexToArgb(it)) }
     val savedPair = saved.from?.let { from -> saved.to?.let { from to it } }.takeIf { picked }
     val custom = savedPair != null && !saved.isPresetGradient()
     val direction = saved.direction ?: CardBackgrounds.DEFAULT_DIRECTION
-    val faint = savedPair != null && !readsOn(ink, accent, *saved.gradientStops().toTypedArray())
-    val fix = if (faint && onColourFix != null) overrides.colourFix(design) else null
+    val faintness = remember(overrides, design) { overrides.faintness(design) }.takeIf { savedPair != null }
+    val faint = faintness != null
+    val fix = faintness?.fix?.takeIf { onColourFix != null }
     var mode by remember(design) { mutableStateOf(if (custom) GRADIENT_CUSTOM else GRADIENT_PREMADE) }
     Column(verticalArrangement = Arrangement.spacedBy(STYLE_ROWS_GAP)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
