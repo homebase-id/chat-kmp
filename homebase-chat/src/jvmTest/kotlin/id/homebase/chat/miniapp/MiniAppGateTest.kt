@@ -950,6 +950,20 @@ class MiniAppGateTest {
     }
 
     @Test
+    fun anAppOnThisDeviceOpensWhileItsCheckRunsAndMovesToSetUpWhenItsSignInGoes() = runBlocking<Unit> {
+        slow = 3_000
+        signIn(true)
+        val gate = gate(onDevice = { true })
+
+        gate.reaches { it.step == MiniAppStep.Installed }
+        assertFalse(gate.state.value.checkFailed)
+        assertEquals(0, mounts.load(), "a hook ran before the check")
+
+        signIn(false)
+        gate.reaches { it.step == MiniAppStep.SetUp }
+    }
+
+    @Test
     fun offlineAnAppNotOnThisDeviceOffersTryAgain() = runBlocking<Unit> {
         answer = Answer.Fails
         signIn(true)

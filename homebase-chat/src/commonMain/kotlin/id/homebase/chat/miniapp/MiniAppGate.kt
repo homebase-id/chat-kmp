@@ -238,12 +238,12 @@ class MiniAppGate(
                     Logger.w(throwable = e, tag = TAG) { "Couldn't read whether the app is on this device: ${e.message}" }
                     false
                 }
+                // An app on this device opens on what it has while its check runs, and under its banner if the check fails.
+                stays = stays || here
                 permissions.refresh()
-                val checks = combine(permissions.permissionsChecked, permissions.checkFailed, ::Pair)
-                combine(checks, permissions.permissionsGranted, permissions.unreadableDrives, away, declinedOn) { (checked, failed), granted, unreadable, away, declinedOn ->
+                combine(permissions.permissionsChecked, permissions.permissionsGranted, permissions.unreadableDrives, away, declinedOn) { checked, granted, unreadable, away, declinedOn ->
                     val reads = ownDrive == null || unreadable.none { it.alias.sameDrive(ownDrive.alias) && it.type.sameDrive(ownDrive.type) }
-                    // Offline, an app already on this device shows it, under the failed check's banner.
-                    stays = stays || checked || failed && here
+                    stays = stays || checked
                     Verdict(
                         token,
                         installed = true.takeIf { stays },
