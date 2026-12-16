@@ -2813,6 +2813,7 @@
     <string name="profile_card_own_photo_upload">Upload photo</string>
     <string name="profile_card_own_photo_uploading">Uploading photo…</string>
     <string name="profile_card_own_photo">Your uploaded photo</string>
+    <string name="profile_card_own_photo_choice">Your photo</string>
     <string name="profile_card_own_photo_options">Photo options</string>
     <string name="profile_card_own_photo_replace">Replace photo</string>
     <string name="profile_card_own_photo_remove">Remove photo</string>

@@ -24,6 +24,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.material.icons.outlined.Texture
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.outlined.FilterTiltShift
 import androidx.compose.material.icons.outlined.East
@@ -51,6 +52,7 @@ import id.homebase.resources.profile_card_photo_source_header
 import id.homebase.resources.profile_card_photo_source_photo
 import id.homebase.resources.profile_card_own_photo
 import id.homebase.resources.profile_card_own_photo_upload
+import id.homebase.resources.profile_card_own_photo_choice
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -545,11 +547,8 @@ private fun OptionControl(
                         }
                     },
                 ) { source ->
-                    if (source == CardHeaders.OWN && ownPhoto?.uploading == true) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
-                        Spacer(Modifier.width(SIZE_GLYPH_GAP))
-                    }
-                    SegmentLabel(stringResource(headerSourceLabel(source.orEmpty())))
+                    if (source == CardHeaders.OWN && ownPhoto != null) OwnPhotoLead(ownPhoto)
+                    SegmentLabel(stringResource(headerSourceLabel(source.orEmpty(), ownUploaded = ownPhoto?.uploaded == true)))
                 }
                 ownPhoto?.let { OwnPhotoMenu(it, expanded = ownMenu, onDismiss = { ownMenu = false }, use = OwnPhotoUse.BANNER) }
             }
@@ -1641,9 +1640,22 @@ private fun headerLayoutLabel(layout: String): StringResource = when (layout) {
     else -> MR.string.profile_card_header_classic
 }
 
-private fun headerSourceLabel(source: String): StringResource = when (source) {
+// Until a photo is uploaded the segment is an action, so it reads as one; after that it is a choice.
+@Composable
+private fun OwnPhotoLead(own: OwnPhotoUi) {
+    val lead = Modifier.size(18.dp)
+    when {
+        own.uploading -> CircularProgressIndicator(modifier = lead, strokeWidth = 2.dp, color = LocalContentColor.current)
+        !own.uploaded -> Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = lead)
+        own.image != null -> HomebaseImage(imageData = own.image, modifier = lead.clip(CircleShape), contentScale = ContentScale.Crop)
+        else -> return
+    }
+    Spacer(Modifier.width(SIZE_GLYPH_GAP))
+}
+
+private fun headerSourceLabel(source: String, ownUploaded: Boolean): StringResource = when (source) {
     CardHeaders.COVER -> MR.string.profile_card_header_source_cover
-    CardHeaders.OWN -> MR.string.profile_card_own_photo_upload
+    CardHeaders.OWN -> if (ownUploaded) MR.string.profile_card_own_photo_choice else MR.string.profile_card_own_photo_upload
     else -> MR.string.profile_card_header_source_photo
 }
 
