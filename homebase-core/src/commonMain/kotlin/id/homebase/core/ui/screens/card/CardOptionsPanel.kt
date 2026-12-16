@@ -1032,7 +1032,8 @@ private fun BackgroundRow(
                         PatternStrength(saved.strength, CardBackgrounds.defaultStrength(selected), enabled) { onBackdrop(selected!!, saved.copy(strength = it)) }
                     }
                     onBackgroundColour?.let { BackgroundColourRow(colours.ground!!, enabled, it) }
-                    if (tunable) Box(Modifier.holdingRoom(selected == preset)) {
+                    // A statement pattern draws in a shade of the ground, never in a chosen colour.
+                    if (tunable && selected !in CardBackgrounds.STATEMENTS) Box(Modifier.holdingRoom(selected == preset)) {
                         ColourRow(stringResource(MR.string.profile_card_pattern_colour), overrides.patternColour(design), enabled, Modifier.padding(horizontal = OPTION_SIDE_INSET), onPatternColour)
                     }
                 }
