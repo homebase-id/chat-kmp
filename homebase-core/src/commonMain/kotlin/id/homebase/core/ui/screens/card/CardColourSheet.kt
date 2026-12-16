@@ -148,7 +148,7 @@ internal fun CardColourSheet(
     val density = LocalDensity.current
     val window = LocalWindowInfo.current.containerSize.height
     val chrome = DRAG_HANDLE_HEIGHT + with(density) { BottomSheetDefaults.modalWindowInsets.getBottom(this).toDp() }
-    // Level with the options panel it came from, so the card doesn't move; what doesn't fit scrolls.
+    // Level with the panel it came from, so the card above doesn't move.
     val size = top?.let { Modifier.height(maxOf(with(density) { (window - it).toDp() } - chrome, MIN_PICKER_HEIGHT)) }
         ?: Modifier.heightIn(max = with(density) { (window * SHEET_HEIGHT_FRACTION).toDp() })
     AdaptiveSheet(onDismiss = onDismiss, expandFully = true, scrimColor = Color.Transparent, edge = edge) {

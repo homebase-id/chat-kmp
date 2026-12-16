@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.composed
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.Constraints
@@ -1049,11 +1051,12 @@ private fun EditorPanel(
             uiState.headerImage?.let { CardBackgrounds.HEADER to it },
         ).toMap()
     }
-    var panelTop by remember { mutableFloatStateOf(0f) }
+    // Not state: read only when the colour sheet opens, so placing the panel recomposes nothing.
+    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = shape,
-        modifier = modifier.onGloballyPositioned { panelTop = it.positionInWindow().y },
+        modifier = modifier.onPlaced { placed[0] = it },
     ) {
         // Content scrolls with the page around the panel, so nothing in here scrolls on its own.
         if (mode == EditorMode.Content && uiState.cards.isEmpty()) {
@@ -1118,7 +1121,7 @@ private fun EditorPanel(
                 hasLinks = uiState.contentItems.any { it.type == ProfileAttributeTypes.LINK && it.shown },
                 designHeight = designHeight,
                 colourSheet = colourSheet,
-                panelTop = { panelTop },
+                panelTop = { placed[0]?.takeIf { it.isAttached }?.positionInWindow()?.y },
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
             )
         }

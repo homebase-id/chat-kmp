@@ -382,7 +382,7 @@ internal fun CardOptionsPanel(
     val onGradient = { from: String -> onBackdrop(CardBackgrounds.GRADIENT, overrides.customGradient(design, from)) }
     // Wider than a phone, a dialog would cover the card being coloured.
     val pickInPanel = adaptiveSheetIsWide()
-    // Read once as it opens: the sheet takes the panel's top edge, so the card above keeps its size.
+    // Read as it opens, so the sheet keeps its height while the panel behind it changes.
     val sheetTop = remember(colouring) { panelTop() }
     if (colouring && !pickInPanel) CardColourSheet(design, overrides, enabled, onCustomColours, onAccent, onGradient, picking, yourColours, { picking = it }, colourSheet, sheetTop, onDismiss = close)
     val current = tools.firstOrNull { it.key == picked } ?: tools.firstOrNull() ?: return
@@ -1011,7 +1011,6 @@ private fun BackgroundTiles(content: @Composable RowScope.() -> Unit) = Scrollab
     content = content,
 )
 
-// One colour of the owner's and a direction, or a ready-made pair; then the texture and motion, for either.
 @Composable
 private fun GradientSection(
     design: String,
@@ -1033,11 +1032,12 @@ private fun GradientSection(
     Column(verticalArrangement = Arrangement.spacedBy(STYLE_ROWS_GAP)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(MR.string.profile_card_gradient_style), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = OPTION_SIDE_INSET))
-            ChoiceTiles(listOf(GRADIENT_CUSTOM, GRADIENT_PREMADE), mode, enabled, { stringResource(if (it == GRADIENT_CUSTOM) MR.string.profile_card_style_custom else MR.string.profile_card_gradient_premade) }, showLabel = false, onSelect = { value ->
+            val styleLabel: @Composable (String) -> String = { stringResource(if (it == GRADIENT_CUSTOM) MR.string.profile_card_style_custom else MR.string.profile_card_gradient_premade) }
+            ChoiceTiles(listOf(GRADIENT_CUSTOM, GRADIENT_PREMADE), mode, enabled, styleLabel, showLabel = false, onSelect = { value ->
                 mode = value
                 if (value == GRADIENT_CUSTOM && !custom) onBackdrop(CardBackgrounds.GRADIENT, overrides.customGradient(design, saved.from.takeIf { picked } ?: colours.ground!!))
             }) {
-                Text(stringResource(if (it == GRADIENT_CUSTOM) MR.string.profile_card_style_custom else MR.string.profile_card_gradient_premade), style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
+                Text(styleLabel(it), style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
             }
         }
         if (mode == GRADIENT_CUSTOM) {
