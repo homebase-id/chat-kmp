@@ -337,6 +337,7 @@ import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.chat.miniapp.MiniAppDrive
+import id.homebase.chat.miniapp.MiniAppGrant
 import id.homebase.core.config.PHOTOS_MINI_APP
 import id.homebase.core.config.FILESYNC_MINI_APP
 import id.homebase.core.config.VAULT_MINI_APP
@@ -1688,7 +1689,7 @@ val appModule = module {
     single(VaultAppQualifier) { AppSetUp(VAULT_MINI_APP, get<AppClients>().of(VAULT_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(VaultAppQualifier) {
         MiniAppGate(
-            gateCheck(VAULT_APP, getVaultPermissionExtensionConfig()),
+            grantOf(VAULT_APP, getVaultPermissionExtensionConfig()),
             get<AppSetUp>(VaultAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             mounts = mountsOf(VAULT_APP, VaultInstall(get<OptionalDriveActivation>(), get(), get(), get(), get<CredentialsManager>(), get<AppClients>().of(VAULT_APP.slug).files)::invoke),
@@ -1708,7 +1709,7 @@ val appModule = module {
     single(WebDropAppQualifier) { AppSetUp(WEBDROP_MINI_APP, get<AppClients>().of(WEBDROP_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(WebDropAppQualifier) {
         MiniAppGate(
-            gateCheck(WEBDROP_APP, getWebDropPermissionExtensionConfig()),
+            grantOf(WEBDROP_APP, getWebDropPermissionExtensionConfig()),
             get<AppSetUp>(WebDropAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             mounts = mountsOf(WEBDROP_APP),
@@ -1717,7 +1718,7 @@ val appModule = module {
     single(FeedAppQualifier) { AppSetUp(FEED_MINI_APP, feed().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FeedAppQualifier) {
         MiniAppGate(
-            gateCheck(FEED_APP, getFeedAppPermissionExtensionConfig()),
+            grantOf(FEED_APP, getFeedAppPermissionExtensionConfig()),
             get<AppSetUp>(FeedAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             mounts = mountsOf(FEED_APP),
@@ -1727,7 +1728,7 @@ val appModule = module {
     // Chat's contacts drive is Contacts' too: nothing of its own to mount, and its data is on the device.
     single(ContactsAppQualifier) {
         MiniAppGate(
-            gateCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig()),
+            grantOf(CONTACTS_APP, getContactsAppPermissionExtensionConfig()),
             get<AppSetUp>(ContactsAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             onDevice = onDevice(SystemDriveConstants.contactDrive),
@@ -1736,7 +1737,7 @@ val appModule = module {
     single(LocationAppQualifier) { AppSetUp(LOCATION_MINI_APP, get<AppClients>().of(LOCATION_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(LocationAppQualifier) {
         MiniAppGate(
-            gateCheck(LOCATION_APP, getLocationPermissionExtensionConfig()),
+            grantOf(LOCATION_APP, getLocationPermissionExtensionConfig()),
             get<AppSetUp>(LocationAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             mounts = mountsOf(LOCATION_APP),
@@ -1746,7 +1747,7 @@ val appModule = module {
     // Checked once Photos is signed in, not on open: an uninstall tells the phone nothing, but its sign-in fails then.
     single(PhotosAppQualifier) {
         MiniAppGate(
-            gateCheck(PhotobaseProtocol.App, getPhotobasePermissionExtensionConfig()),
+            grantOf(PhotobaseProtocol.App, getPhotobasePermissionExtensionConfig()),
             get<AppSetUp>(PhotosAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             mounts = mountsOf(PhotobaseProtocol.App),
@@ -1833,7 +1834,7 @@ val appModule = module {
     single(FilesyncAppQualifier) { AppSetUp(FILESYNC_MINI_APP, filesync().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FilesyncAppQualifier) {
         MiniAppGate(
-            gateCheck(FilesyncProtocol.App, getFilesyncPermissionExtensionConfig()),
+            grantOf(FilesyncProtocol.App, getFilesyncPermissionExtensionConfig()),
             get<AppSetUp>(FilesyncAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             // Mounts nothing, so nothing of it is on this device: Drive's own part waits on it until the grant reads Drive's drive.
@@ -1844,7 +1845,7 @@ val appModule = module {
     // Email's own grant means its drive exists: the server makes it with the grant.
     single(EmailAppQualifier) {
         MiniAppGate(
-            gateCheck(EMAIL_APP, getEmailPermissionExtensionConfig()),
+            grantOf(EMAIL_APP, getEmailPermissionExtensionConfig()),
             get<AppSetUp>(EmailAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             mounts = mountsOf(EMAIL_APP),
@@ -2192,6 +2193,5 @@ private fun Scope.onDevice(drive: TargetDrive): suspend () -> Boolean {
     return { drive.alias in statuses.value || registry.hasDrive(drive.alias) }
 }
 
-// A gate's: it checks when a screen opens, and derives its dialog from its own state.
-private fun Scope.gateCheck(app: HomebaseApp, config: PermissionExtensionConfig) =
-    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck = false, recheckOnAuthorizationFailure = false, showsDialog = false) }
+private fun Scope.grantOf(app: HomebaseApp, config: PermissionExtensionConfig) =
+    get<AppClients>().of(app.slug).let { MiniAppGrant(it.grant, it.session.credentials, get(), config) }
