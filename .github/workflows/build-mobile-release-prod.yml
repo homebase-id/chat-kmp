@@ -96,8 +96,15 @@ jobs:
         run: ./gradlew publishReleaseBundle --artifact-dir androidApp/build/outputs/bundle/release
 
   build-ios:
-    runs-on: macos-15
+    runs-on: [self-hosted, macOS, ARM64]
     steps:
+      # A cancelled run's keychain won't open with this run's password; job-start marks what this run made.
+      - name: Start clean
+        run: |
+          touch "$RUNNER_TEMP/job-start"
+          security delete-keychain ios-build.keychain 2>/dev/null || true
+          rm -rf ~/Library/Developer/Xcode/DerivedData/iosApp-*
+
       - uses: actions/checkout@v5
 
       - name: Set up Java 17
@@ -106,48 +113,9 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Make gradlew executable
-        run: chmod +x gradlew
-
-      - name: Cache Gradle (KMP)
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
-
-      - name: Cache Kotlin/Native
-        uses: actions/cache@v5
-        with:
-          path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', '**/gradle.properties') }}
-          restore-keys: |
-            konan-${{ runner.os }}-
-
-      - name: Setup Xcode
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: "26.3"
-
-      - name: Cache CocoaPods
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.cocoapods
-            iosApp/Pods
-          key: pods-${{ runner.os }}-${{ hashFiles('**/Podfile.lock') }}
-          restore-keys: |
-            pods-${{ runner.os }}-
-
-      # DerivedData cache intentionally NOT used: restoring pre-signed
-      # `.framework` artifacts collides with
-      # the new run's signing identity and `codesign`'s
-      # validate-then-replace path on a previously-signed nested framework
-      # can hang for hours on Apple Silicon runners (Xcode 26.x). Saves a
-      # few minutes on a hit, costs 5h of CI minutes on a miss — not worth it.
+      # setup-xcode needs sudo, which the Mac mini's runner account doesn't have without a password.
+      - name: Pick Xcode 26.3
+        run: echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV"
 
       - name: Set iOS version
         run: |
@@ -186,26 +154,24 @@ jobs:
           COMPILER_INDEX_STORE_ENABLE = NO
           XCEOF
 
-      # CI-only memory tuning for the 7 GB macos-15 runner. Appended at build
+      # CI-only memory tuning, sized on GitHub's 7 GB runner, not re-measured on the Mac mini. Appended at build
       # time so the repo's gradle.properties stays untouched for local dev;
       # in a Java properties file the LAST occurrence of a key wins.
       # Rollback: delete this step and the "Upload JVM OOM diagnostics" step.
-      # Must run AFTER the Kotlin/Native cache step — its key hashes
-      # gradle.properties and should see the pristine file.
       - name: Apply iOS CI memory overrides
         run: |
-          mkdir -p /Users/runner/work/jvm-dumps
+          rm -rf /Users/runner/work/jvm-dumps && mkdir -p /Users/runner/work/jvm-dumps
           cat >> gradle.properties << 'EOF'
 
           # --- CI-only overrides (appended by "Apply iOS CI memory overrides") ---
           # Gradle daemon only orchestrates this build; don't let it compete
-          # with the Kotlin/Native compiler for the runner's 7 GB of RAM.
+          # with the Kotlin/Native compiler for memory.
           org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/Users/runner/work/jvm-dumps -XX:ErrorFile=/Users/runner/work/jvm-dumps/hs_err_pid%p.log
           kotlin.daemon.jvmargs=-Xmx3g -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/Users/runner/work/jvm-dumps -XX:ErrorFile=/Users/runner/work/jvm-dumps/hs_err_pid%p.log
-          # One K/N task at a time; incremental-native caches are dead weight
-          # on a one-shot runner.
+          # One K/N task at a time.
           kotlin.native.gradle.workers.max=1
-          kotlin.incremental.native=false
+          # PR checks on this Mac build with another Xcode; their cached outputs mustn't reach a release.
+          org.gradle.caching=false
           # Run each K/N compilation in a fresh short-lived process so the
           # release link starts with a clean heap instead of inheriting 45+
           # minutes of accumulated daemon heap (build 27400310875 OOM).
@@ -217,8 +183,7 @@ jobs:
           # 8g was green but grazed the ceiling (run 28934048254, one 38s Full GC
           # at the peak, ~3 min slower than 12g); 12g ran with ZERO Full GCs (run
           # 28927080827, 65-min job) and leaves headroom for the peak's growth
-          # (~+1 GB June->July as the app grew). 12g exceeds the runner's 7 GB
-          # RAM; macOS swap absorbs the excess.
+          # (~+1 GB June->July as the app grew).
           kotlin.native.jvmArgs=-Xmx12g -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/Users/runner/work/jvm-dumps -Xlog:gc*:file=/Users/runner/work/jvm-dumps/kn-gc-%p.log -XX:ErrorFile=/Users/runner/work/jvm-dumps/hs_err_pid%p.log
           # Skip the K/N LTO phase that owns the bulk of the release link's
           # peak heap (~2 GB of live set, and growing with the app). Cuts the
@@ -280,6 +245,7 @@ jobs:
               sleep 60
             done
           ' >> "$RUNNER_TEMP/keychain-watcher.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/keychain-watcher.pid"
           echo "keychain watcher started (log: $RUNNER_TEMP/keychain-watcher.log)"
 
       - name: Build iOS
@@ -307,9 +273,10 @@ jobs:
         run: |
           d=/Users/runner/work/jvm-dumps
           mkdir -p "$d"
-          cp ~/Library/Logs/gym/*.log "$d/" 2>/dev/null || true
-          find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports \
-            -newer "$GITHUB_WORKSPACE/gradlew" -type f -exec cp {} "$d/" \; 2>/dev/null || true
+          find ~/Library/Logs/gym -newer "$RUNNER_TEMP/job-start" -type f -exec cp {} "$d/" \; 2>/dev/null || true
+          # Only the build's own crashes: this artifact is public.
+          find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -newer "$RUNNER_TEMP/job-start" -type f \
+            \( -name 'java*' -o -name 'xcodebuild*' \) -exec cp {} "$d/" \; 2>/dev/null || true
           find "$GITHUB_WORKSPACE" -maxdepth 3 -name 'hs_err_pid*.log' -exec cp {} "$d/" \; 2>/dev/null || true
           ls -la "$d"
 
@@ -333,18 +300,6 @@ jobs:
           name: ios-app
           path: iosApp.ipa
 
-      ## --- TestFlight Upload ---
-      ## Uncomment when App Store Connect API key secrets are configured.
-      ## Create an API key in App Store Connect (Users and Access > Integrations >
-      ## App Store Connect API), then store:
-      ##   APPSTORE_API_KEY_ID      — the Key ID
-      ##   APPSTORE_API_ISSUER_ID   — the Issuer ID
-      ##   APPSTORE_API_PRIVATE_KEY — contents of the .p8 file
-      ##
-      ## You will also need an App Store distribution provisioning profile stored
-      ## as FEED_IOS_APPSTORE_PROVISION_BASE64, and change export-options above
-      ## to iosApp/options-appstore.plist when publishing.
-
       # main/tags only: a workflow_dispatch on an experiment branch must never
       # push its IPA to TestFlight.
       - name: Setup App Store Connect API key
@@ -364,6 +319,17 @@ jobs:
             --apiIssuer "${{ secrets.APPSTORE_API_ISSUER_ID }}"
         env:
           API_PRIVATE_KEYS_DIR: ${{ runner.temp }}/private_keys
+
+      - name: Remove the signing keychain and files
+        if: always()
+        run: |
+          [ -f "$RUNNER_TEMP/keychain-watcher.pid" ] && kill "$(cat "$RUNNER_TEMP/keychain-watcher.pid")" || true
+          security delete-keychain ios-build.keychain || true
+          # The build action made its keychain the default one.
+          security default-keychain -d user -s login.keychain || true
+          rm -rf ios-build*.p12 ios-build*.cer ios-build-*.mobileprovision fastlane "$RUNNER_TEMP/private_keys"
+          rm -rf /Users/runner/work/jvm-dumps ~/Library/Developer/Xcode/DerivedData/iosApp-*
+          find ~/Library/Developer/Xcode/Archives -name '*.xcarchive' -newer "$RUNNER_TEMP/job-start" -prune -exec rm -rf {} + 2>/dev/null || true
 
   create-release:
     runs-on: ubuntu-latest
