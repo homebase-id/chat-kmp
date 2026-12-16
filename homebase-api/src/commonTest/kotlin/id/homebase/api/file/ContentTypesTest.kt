@@ -29,6 +29,16 @@ class ContentTypesTest {
         )
     }
 
+    // Every recorder's extension types as a format all four players decode, and round-trips to the
+    // extension receivers name the copy with: iOS decodes by it.
+    @Test
+    fun voiceNoteExtensionsTypeAsTheirOwnFormat() {
+        assertEquals("audio/mp4", detectContentTypeFromExtensionOrHint("recording-1.m4a"))
+        assertEquals("m4a", extensionForContentType("audio/mp4"))
+        assertEquals("audio/wav", detectContentTypeFromExtensionOrHint("recording-1.wav"))
+        assertEquals("wav", extensionForContentType("audio/wav"))
+    }
+
     private fun isoFile(brand: String) = byteArrayOf(0, 0, 0, 24) + "ftyp$brand".encodeToByteArray() + ByteArray(12)
 
     @Test

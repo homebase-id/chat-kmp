@@ -56,6 +56,7 @@ import id.homebase.core.share.hasSendableContent
 import id.homebase.core.share.resolveMessageBody
 import id.homebase.core.util.applyMarkDownContent
 import id.homebase.api.file.contentType
+import id.homebase.api.file.detectContentTypeFromExtensionOrHint
 import id.homebase.api.file.resolveContentType
 import id.homebase.core.util.toMessageMarkdown
 import id.homebase.core.widget.ReactionDisplayItem
@@ -839,7 +840,8 @@ internal class MessageActionsHandler(
                     attachments.add(
                         AttachmentInput(
                             filePath = attachment.audioFile.toUploadPath(fileOperationsProvider),
-                            contentType = attachment.audioFile.contentType(),
+                            // Our recorder named it; Android's MIME table calls .m4a audio/mpeg (UPLOADS.md 3.1).
+                            contentType = detectContentTypeFromExtensionOrHint(attachment.audioFile.name),
                             displayName = attachment.audioFile.name,
                             waveformFile = attachment.waveformFile?.toUploadPath(fileOperationsProvider),
                             audioLengthSeconds = attachment.lengthSeconds,
