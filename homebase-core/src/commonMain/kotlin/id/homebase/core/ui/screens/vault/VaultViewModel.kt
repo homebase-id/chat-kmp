@@ -228,13 +228,7 @@ class VaultViewModel(
                     val hasDrive = driveRegistry.hasVault()
                     _isActivated.value = hasDrive
                     Logger.i(tag = TAG) { "isLoaded→true: isActivated=$hasDrive" }
-                    // Intentionally NO eager mount here. A registered vault is mounted by
-                    // AuthConnectionCoordinator's login-time pre-mount loop (it's in the
-                    // DriveRegistry) before the WebSocket connects, and observeDriveSyncStatus()
-                    // confirms activation once the drive appears in driveStatuses. Mounting it
-                    // again from here raced that pre-mount and triggered a redundant WS reconnect
-                    // → second syncAll → the post-login "0 records" sync-screen regression.
-                    // First-time activation still mounts via handleActivation().
+                    // No mount here: a registered vault is the login pre-mount's (see OptionalDriveActivation.mountOnInstall).
                 }
             }
         }
@@ -298,6 +292,7 @@ class VaultViewModel(
 
             VaultUiAction.DismissOnboardingClicked -> {
                 gate.dismissed()
+                vaultShareFlowState.clear()
                 viewModelScope.launch {
                     vaultPreferences.setIconVisible(false)
                     _events.tryEmit(VaultUiEvent.CloseOnboarding)

@@ -1662,7 +1662,9 @@ val appModule = module {
             ownDrive = vaultLabeledDrive.drive,
             onDevice = onDevice(vaultLabeledDrive.drive),
             ownDriveMount = ownDriveMount(vaultLabeledDrive.drive),
-            onInstalled = VaultInstall(get<OptionalDriveActivation>(), get(), get(), get(), get<AppSetUp>(VaultAppQualifier).token)::invoke,
+            // A share left at set up mustn't be added once it's done another day.
+            onLeftUngranted = get<VaultShareFlowState>()::clear,
+            onInstalled = VaultInstall(get<OptionalDriveActivation>(), get(), get(), get<AppSetUp>(VaultAppQualifier).token)::invoke,
         )
     }
     viewModel(CirclePermissionQualifier) {
@@ -1686,7 +1688,7 @@ val appModule = module {
             ownDrive = webDropLabeledDrive.drive,
             onDevice = onDevice(webDropLabeledDrive.drive),
             ownDriveMount = ownDriveMount(webDropLabeledDrive.drive),
-            onInstalled = { if (!activation.isActivated(webDropLabeledDrive)) activation.activate(webDropLabeledDrive) },
+            onInstalled = { activation.mountOnInstall(webDropLabeledDrive) },
         )
     }
     single(PhotosAppQualifier) { AppSetUp(PHOTOS_MINI_APP, photos().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
@@ -1803,7 +1805,7 @@ val appModule = module {
             ownDrive = emailLabeledDrive.drive,
             onDevice = onDevice(emailLabeledDrive.drive),
             ownDriveMount = ownDriveMount(emailLabeledDrive.drive),
-            onInstalled = { if (!activation.isActivated(emailLabeledDrive)) activation.activate(emailLabeledDrive) },
+            onInstalled = { activation.mountOnInstall(emailLabeledDrive) },
         )
     }
     viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig(), autoCheck = false) }

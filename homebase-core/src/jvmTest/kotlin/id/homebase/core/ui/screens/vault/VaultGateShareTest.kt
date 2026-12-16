@@ -1,0 +1,99 @@
+package id.homebase.core.ui.screens.vault
+
+import androidx.lifecycle.viewModelScope
+import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.youauth.SecurityContextProvider
+import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.miniapp.MiniAppGate
+import id.homebase.chat.miniapp.MiniAppSignIn
+import id.homebase.core.clipboard.platformFileFromPath
+import id.homebase.core.config.getVaultPermissionExtensionConfig
+import id.homebase.core.config.vaultLabeledDrive
+import id.homebase.core.share.ShareCacheStorage
+import id.homebase.core.share.ShareContentProcessor
+import id.homebase.core.share.SharedContentDescriptor
+import id.homebase.core.share.SharedContentType
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respondError
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import java.io.File
+import java.util.concurrent.Executors
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.time.Duration.Companion.seconds
+
+class VaultGateShareTest {
+    private val storage = ShareCacheStorage()
+    private val shares = VaultShareFlowState(ShareContentProcessor(storage))
+    private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val http = HttpClient(MockEngine { respondError(HttpStatusCode.NotFound) })
+    private val check = CredentialsManager().let {
+        ExtendPermissionViewModel(
+            SecurityContextProvider(http, it), it, EventBus(), getVaultPermissionExtensionConfig(),
+            autoCheck = false, recheckOnAuthorizationFailure = false, showsDialog = false,
+        )
+    }
+    private val signIn = object : MiniAppSignIn {
+        override val needsSetUp = MutableStateFlow(true)
+        override val token = MutableStateFlow<String?>(null)
+        override val failed = MutableStateFlow(false)
+        override fun press(action: suspend () -> Unit) = Unit
+        override fun withdraw() = Unit
+        override fun signInAgain() = Unit
+    }
+
+    @BeforeTest
+    fun setUp() = Dispatchers.setMain(main)
+
+    @AfterTest
+    fun tearDown() {
+        runBlocking {
+            scope.coroutineContext.job.cancelAndJoin()
+            check.viewModelScope.coroutineContext.job.cancelAndJoin()
+        }
+        http.close()
+        storage.clearSharedContent()
+        Dispatchers.resetMain()
+        main.close()
+    }
+
+    @Test
+    fun aShareLeftAtTheSetUpScreenIsDropped() = runBlocking {
+        val processor = ShareContentProcessor(storage)
+        val name = "vault-left/0/a.jpg"
+        val file = File(processor.resolveFilePath(name)).apply { parentFile.mkdirs(); writeText("x") }
+        shares.setDraft(
+            VaultShareDraft(
+                listOf(platformFileFromPath(file.path)), emptyList(),
+                SharedContentDescriptor(contentType = SharedContentType.FILE, fileNames = listOf(name), mimeTypes = listOf("image/jpeg")),
+            ),
+        )
+        val gate = MiniAppGate(check, signIn, scope, ownDrive = vaultLabeledDrive.drive, onLeftUngranted = shares::clear)
+        val screen = Any()
+
+        gate.hosted(screen)
+        gate.start()
+        withTimeout(5.seconds) { gate.state.first { it.installed == false } }
+        gate.left(screen)
+
+        withTimeout(5.seconds) { shares.pending.first { it == null } }
+        assertFalse(file.exists())
+    }
+}

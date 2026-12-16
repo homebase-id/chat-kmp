@@ -62,12 +62,15 @@ class OptionalDriveActivation(
         authConnectionCoordinator.mountDrive(drive)
     }
 
-    /** A gated app's install hook. */
-    suspend fun mountOnInstall(drive: LabeledDrive) = mountOnInstall(
+    /** A gated app's install hook; [first] runs just before it registers the drive. */
+    suspend fun mountOnInstall(drive: LabeledDrive, first: () -> Unit = {}) = mountOnInstall(
         mounted = { isActivated(drive) },
         registered = { driveRegistry.hasDrive(drive.drive.alias) },
         loginMounted = { authConnectionCoordinator.loginMount.awaitMounted() },
-        activate = { activate(drive) },
+        activate = {
+            first()
+            activate(drive)
+        },
         mountAgain = { authConnectionCoordinator.mountDrive(drive, persist = false) },
         mountDenied = { authConnectionCoordinator.mountDenied(drive) },
     )

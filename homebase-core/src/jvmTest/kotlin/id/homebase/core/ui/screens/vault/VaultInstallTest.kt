@@ -15,11 +15,12 @@ class VaultInstallTest {
     private val made = mutableSetOf<Uuid>()
     private var signIn: String? = "a"
     private val install = VaultInstall(
-        isMounted = { mounted },
-        registered = { registered },
-        mount = {
-            mounted = true
-            registered = true
+        mount = { first ->
+            if (!mounted && !registered) {
+                first()
+                mounted = true
+                registered = true
+            }
         },
         sectionIds = { made.toSet() },
         createSection = { id, _ -> (failCreates-- <= 0).also { if (it) made += id } },
@@ -63,7 +64,6 @@ class VaultInstallTest {
 
         install()
 
-        assertTrue(mounted)
         assertEquals(emptySet(), made)
     }
 

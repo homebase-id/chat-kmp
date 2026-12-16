@@ -77,6 +77,7 @@ fun EmailScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val setupStep by viewModel.setupStep.collectAsStateWithLifecycle()
     val setupState by setupViewModel.uiState.collectAsStateWithLifecycle()
+    val hookRan = viewModel.gate.state.collectAsStateWithLifecycle().value.hookRun != null
     val snackbarHostState = remember { SnackbarHostState() }
     val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
     val uriHandler = getUriHandler()
@@ -115,14 +116,14 @@ fun EmailScreen(
                 )
             }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                val body = when {
-                    uiState.isResolving -> EmailBody.Busy
-                    uiState.statusError != null -> EmailBody.StatusUnavailable
-                    uiState.serverHasNoEmail -> EmailBody.NoServer
-                    !installed -> EmailBody.Onboarding
-                    setupStep == EmailSetupStep.Complete -> EmailBody.Home
-                    else -> EmailBody.Setup
-                }
+                val body = emailBody(
+                    resolving = uiState.isResolving,
+                    statusUnavailable = uiState.statusError != null,
+                    noServer = uiState.serverHasNoEmail,
+                    installed = installed,
+                    step = setupStep,
+                    hookRan = hookRan,
+                )
                 Crossfade(body, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) { shown ->
                     when (shown) {
                         EmailBody.Busy -> EmailBusy()
@@ -174,11 +175,16 @@ fun EmailScreen(
                             uiState = setupState,
                             onAction = setupViewModel::onAction,
                             onRun = { mode ->
-                                setupViewModel.runSetup(
-                                    mode = mode,
-                                    currentStep = viewModel::currentSetupStep,
-                                    refresh = { viewModel.refreshStatusNow() },
-                                )
+                                // Only the dialog gives the permissions; the drive comes with them.
+                                if (setupStep == EmailSetupStep.NeedsPermissions) {
+                                    viewModel.gate.askAgain()
+                                } else {
+                                    setupViewModel.runSetup(
+                                        mode = mode,
+                                        currentStep = viewModel::currentSetupStep,
+                                        refresh = { viewModel.refreshStatusNow() },
+                                    )
+                                }
                             },
                         )
                     }
@@ -188,7 +194,26 @@ fun EmailScreen(
     }
 }
 
-private enum class EmailBody { Busy, StatusUnavailable, NoServer, Onboarding, Home, Setup }
+internal enum class EmailBody { Busy, StatusUnavailable, NoServer, Onboarding, Home, Setup }
+
+// Until the hook has run on this sign-in the drive may be mounting, and a drive it left is the login pre-mount's.
+internal fun emailBody(
+    resolving: Boolean,
+    statusUnavailable: Boolean,
+    noServer: Boolean,
+    installed: Boolean,
+    step: EmailSetupStep,
+    hookRan: Boolean,
+): EmailBody = when {
+    resolving -> EmailBody.Busy
+    statusUnavailable -> EmailBody.StatusUnavailable
+    noServer -> EmailBody.NoServer
+    !installed -> EmailBody.Onboarding
+    step == EmailSetupStep.Complete -> EmailBody.Home
+    step == EmailSetupStep.NeedsDrive -> EmailBody.Busy
+    step == EmailSetupStep.NeedsPermissions && !hookRan -> EmailBody.Busy
+    else -> EmailBody.Setup
+}
 
 @Composable
 private fun EmailBusy() {
