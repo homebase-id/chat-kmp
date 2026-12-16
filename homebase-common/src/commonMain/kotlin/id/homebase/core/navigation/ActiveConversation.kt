@@ -9,14 +9,15 @@ object ActiveConversation {
     private val _conversation = MutableStateFlow<Uuid?>(null)
     val conversation: StateFlow<Uuid?> = _conversation.asStateFlow()
 
-    private val _isDisplayingChatList = MutableStateFlow(false)
-    val isDisplayingChatList: StateFlow<Boolean> = _isDisplayingChatList.asStateFlow()
+    // Chats is the app in front: its list, a conversation, or a screen or pane opened from them.
+    private val _chatsInFront = MutableStateFlow(false)
+    val chatsInFront: StateFlow<Boolean> = _chatsInFront.asStateFlow()
 
     fun selectConversation(conversationId: Uuid?) {
         _conversation.value = conversationId
     }
 
-    fun setDisplayingChatList(isDisplaying: Boolean) {
-        _isDisplayingChatList.value = isDisplaying
+    fun setChatsInFront(inFront: Boolean) {
+        _chatsInFront.value = inFront
     }
 }

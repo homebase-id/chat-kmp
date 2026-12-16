@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.chat.miniapp.MiniAppGateHost
 import id.homebase.core.ui.screens.privatedrive.AppSetUpButton
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.widget.SettingsGroup
@@ -30,7 +31,6 @@ import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsTopBar
 import id.homebase.photobase.ui.BackupSettingsSection
-import id.homebase.photobase.ui.PhotobaseCheckingScreen
 import id.homebase.photobase.ui.PhotobaseFinishingScreen
 import id.homebase.photobase.ui.PhotobaseOnboardingScreen
 import id.homebase.photobase.ui.PhotobaseQualityConfirmScreen
@@ -47,7 +47,6 @@ import id.homebase.resources.photobase_settings_open
 import id.homebase.resources.settings_photobase_icon_desc
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
-import org.koin.core.parameter.parametersOf
 
 internal class PhotoBackupLinks(val onOpenStatus: () -> Unit, val onOpenKeepOpen: () -> Unit)
 
@@ -64,7 +63,7 @@ internal fun PhotobaseSettingsScreen(
     if (backup == null) {
         PhotobaseSettingsUi(uiState, viewModel::onAction, onBack, onOpenPhotos, intervalRow = null, backupSection = null)
     } else {
-        PhotobaseSetupGate(onDismiss = onBack) {
+        PhotobaseSetupGate(onDismiss = onBack, onBack = onBack) {
             val photobaseViewModel: PhotobaseSettingsViewModel = koinViewModel()
             val photobaseUiState by photobaseViewModel.uiState.collectAsStateWithLifecycle()
             val snackbar = remember { SnackbarHostState() }
@@ -89,40 +88,39 @@ internal fun PhotobaseSettingsScreen(
 }
 
 @Composable
-internal fun PhotobaseSetupGate(onDismiss: () -> Unit, installed: @Composable () -> Unit) {
-    val photos = koinViewModel<PhotosSetUpViewModel>()
-    val setUp = photos.setUp
-    val viewModel: PhotobaseSetupViewModel = koinViewModel { parametersOf(photos.signIn) }
+internal fun PhotobaseSetupGate(onDismiss: () -> Unit, onBack: (() -> Unit)? = null, installed: @Composable () -> Unit) {
+    val setUp = koinViewModel<PhotosSetUpViewModel>().setUp
+    val viewModel: PhotobaseSetupViewModel = koinViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val signIn = rememberSignInAgainLauncher(setUp)
     val signInFailed by setUp.failed.collectAsStateWithLifecycle()
     PhotobaseSetupLifecycle(viewModel)
-    Crossfade(
-        targetState = uiState.step,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-    ) { step ->
-        when (step) {
-            PhotobaseSetupStep.Checking -> PhotobaseCheckingScreen(
-                failed = uiState.checkFailed,
-                onRetry = { viewModel.onAction(PhotobaseSetupUiAction.RetryCheck) },
-            )
-            PhotobaseSetupStep.Onboarding -> PhotobaseOnboardingScreen(
-                viewModel = viewModel,
+    MiniAppGateHost(
+        gate = viewModel.gate,
+        appLabel = MR.string.photobase_label,
+        browser = signIn,
+        setUp = {
+            PhotobaseOnboardingScreen(
                 onDismiss = {
-                    viewModel.onAction(PhotobaseSetupUiAction.Dismissed)
+                    viewModel.gate.dismissed()
                     onDismiss()
                 },
-                setUpButton = {
-                    AppSetUpButton(MR.string.photobase_onboarding_setup, signInFailed, signIn) {
-                        viewModel.onAction(PhotobaseSetupUiAction.SetupClicked)
-                    }
-                },
+                setUpButton = { AppSetUpButton(MR.string.photobase_onboarding_setup, signInFailed, signIn, onSetUp = viewModel.gate::setUp) },
             )
-            PhotobaseSetupStep.Finishing -> PhotobaseFinishingScreen(
-                onCancel = { viewModel.onAction(PhotobaseSetupUiAction.FinishingCancelled) },
-            )
-            PhotobaseSetupStep.ConfirmQuality -> PhotobaseQualityConfirmScreen(viewModel = viewModel)
-            PhotobaseSetupStep.Installed -> installed()
+        },
+        onBack = onBack,
+    ) {
+        Crossfade(
+            targetState = uiState.step,
+            animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        ) { step ->
+            when (step) {
+                PhotobaseSetupStep.Finishing -> PhotobaseFinishingScreen(
+                    onCancel = { viewModel.onAction(PhotobaseSetupUiAction.FinishingCancelled) },
+                )
+                PhotobaseSetupStep.ConfirmQuality -> PhotobaseQualityConfirmScreen(viewModel = viewModel)
+                else -> installed()
+            }
         }
     }
 }

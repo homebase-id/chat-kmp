@@ -17,14 +17,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -59,10 +57,7 @@ import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WebDropScreen(
-    viewModel: WebDropViewModel,
-    onNavigateBack: () -> Unit,
-) {
+fun WebDropScreen(viewModel: WebDropViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
@@ -77,7 +72,7 @@ fun WebDropScreen(
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
             when (event) {
-                WebDropUiEvent.CloseOnboarding -> onNavigateBack()
+                WebDropUiEvent.CloseOnboarding -> Unit
                 is WebDropUiEvent.ShareLink -> uriHandler.shareText(
                     event.url,
                     onCopied = { scope.launch { snackbarHostState.showSnackbar(copiedMessage) } },
@@ -100,14 +95,6 @@ fun WebDropScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(stringResource(MR.string.webdrop_label))
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = null,
-                        )
                     }
                 },
             )

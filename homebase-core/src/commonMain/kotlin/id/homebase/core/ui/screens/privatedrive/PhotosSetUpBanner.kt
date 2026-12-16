@@ -1,6 +1,7 @@
 package id.homebase.core.ui.screens.privatedrive
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.config.PHOTOS_MINI_APP
@@ -19,6 +20,10 @@ fun PhotosSetUpBanner(viewModel: PhotosSetUpViewModel = koinViewModel()) {
     val keyMissing by viewModel.keyMissing.collectAsStateWithLifecycle()
     val failed by setUp.failed.collectAsStateWithLifecycle()
     val signIn = rememberSignInAgainLauncher(setUp)
+    DisposableEffect(setUp) {
+        setUp.used()
+        onDispose { setUp.closed() }
+    }
     when {
         needsSetUp -> AppSetUpPrompt(listOf(PHOTOS_MINI_APP), failed, signIn, onSetUp = setUp::signInAgain)
         keyMissing -> SignInAgainPrompt(

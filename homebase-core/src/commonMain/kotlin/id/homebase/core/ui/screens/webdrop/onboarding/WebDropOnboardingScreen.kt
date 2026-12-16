@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.privatedrive.AppSetUpButton
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.ui.screens.webdrop.WebDropUiAction
@@ -46,7 +45,6 @@ import org.jetbrains.compose.resources.stringResource
 fun WebDropOnboardingScreen(
     viewModel: WebDropViewModel,
 ) {
-    ExtendPermissionDialog(viewModel = viewModel.extendPermissionViewModel)
     // WebDrop's Set up starts from here when it has no sign-in.
     val signIn = rememberSignInAgainLauncher(viewModel.setUp)
     val signInFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()

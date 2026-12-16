@@ -28,6 +28,8 @@ data class PermissionExtensionConfig(
 /** Result of missing permission check. */
 data class MissingPermissionsResult(
     val missingDrives: List<TargetDriveAccessRequest>,
+    /** Of [missingDrives], those the grant can't even read: Read alone lets the app sync a drive. */
+    val unreadableDrives: List<TargetDriveAccessRequest>,
     val missingPermissions: List<AppPermissionType>,
     /**
      * Builds the extend-permission URL with a freshly-resolved `returnUrl` on
@@ -83,16 +85,17 @@ class PermissionExtensionManager(
                 group.permissionSet?.keys ?: emptyList()
             }
 
+        fun grantsOn(requestedDrive: TargetDriveAccessRequest) =
+            uniqueDriveGrants.filter { grant -> drivesEqual(grant.permissionedDrive.drive, requestedDrive) }
+
+        fun hasKey(requestedDrive: TargetDriveAccessRequest) = !requestedDrive.requireStorageKey ||
+                DrivePermission.Read !in requestedDrive.permissions ||
+                context.canDecrypt(requestedDrive.alias, requestedDrive.type)
+
         // Find missing drives
         val missingDrives =
             config.drives.filter { requestedDrive ->
-                val matchingGrants =
-                    uniqueDriveGrants.filter { grant ->
-                        drivesEqual(
-                            grant.permissionedDrive.drive,
-                            requestedDrive
-                        )
-                    }
+                val matchingGrants = grantsOn(requestedDrive)
 
                 val requestingPermission =
                     requestedDrive.permissions.sumOf { it.value }
@@ -104,12 +107,11 @@ class PermissionExtensionManager(
                             }
                         allPermissions >= requestingPermission
                     }
-                val hasKey = !requestedDrive.requireStorageKey ||
-                        DrivePermission.Read !in requestedDrive.permissions ||
-                        context.canDecrypt(requestedDrive.alias, requestedDrive.type)
-
-                !hasAccess || !hasKey
+                !hasAccess || !hasKey(requestedDrive)
             }
+        val unreadableDrives = missingDrives.filter { requestedDrive ->
+            grantsOn(requestedDrive).none { DrivePermission.Read in it.permissionedDrive.permission } || !hasKey(requestedDrive)
+        }
 
         // Find missing app permissions
         val missingPermissions =
@@ -126,6 +128,7 @@ class PermissionExtensionManager(
         return PermissionCheckResult.Missing(
             MissingPermissionsResult(
                 missingDrives = missingDrives,
+                unreadableDrives = unreadableDrives,
                 missingPermissions = missingPermissions,
                 buildExtendPermissionUrl = {
                     getExtendPermissionUrl(

@@ -4,7 +4,7 @@ import id.homebase.core.privatedrive.SetUpOutcome
 import kotlinx.coroutines.CoroutineStart
 import id.homebase.api.youauth.AppSession
 import id.homebase.core.config.MiniApp
-import id.homebase.core.privatedrive.PrivateDriveOptIn
+import id.homebase.core.privatedrive.SignInPages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 
 /** A view model's sign-in again: [open] carries the browser URL, and [failed] says whether it couldn't start. */
 class SignInAgainAction(
-    private val optIn: PrivateDriveOptIn,
+    private val optIn: SignInPages,
     private val scope: CoroutineScope,
     private val failed: (Boolean) -> Unit,
 ) {
@@ -70,5 +70,12 @@ class SignInAgainAction(
     /** Stops waiting for a Set up: its sign-in, should it still end, carries nothing on. */
     fun cancelSetUp() {
         settingUp?.cancel()
+    }
+
+    /** Nobody is left to open a page: what's starting is stopped, and a page not opened yet is dropped. */
+    fun stop() {
+        settingUp?.cancel()
+        starting?.cancel()
+        _open.tryReceive()
     }
 }

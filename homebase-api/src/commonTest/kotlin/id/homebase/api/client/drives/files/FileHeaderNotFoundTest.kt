@@ -30,12 +30,22 @@ class FileHeaderNotFoundTest {
     private val odin = headersOf("X-Odin-Version", "1.0")
     private val problem = """{"title":"Not Found","status":404}"""
 
-    private suspend fun header(headers: Headers, body: String): HomebaseFile? {
+    private suspend fun files(headers: Headers, body: String): DriveFileProvider {
         val credentials = CredentialsManager()
         credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.dotyou.cloud"), "token", SecureByteArray(secret.copyOf())))
         val http = HttpClient(MockEngine { respond(body, HttpStatusCode.NotFound, headers) })
-        val files = DriveFileProvider(http, credentials, DriveFileProviderCached(http, credentials, FakeFileOperationsProvider()))
-        return files.getFileHeader(Uuid.random(), Uuid.random())
+        return DriveFileProvider(http, credentials, DriveFileProviderCached(http, credentials, FakeFileOperationsProvider()))
+    }
+
+    private suspend fun header(headers: Headers, body: String): HomebaseFile? = files(headers, body).getFileHeader(Uuid.random(), Uuid.random())
+
+    private suspend fun byUid(headers: Headers, body: String): HomebaseFile? =
+        files(headers, body).getFileHeaderByUid(Uuid.random(), Uuid.random(), identityNotFoundOnly = true)
+
+    @Test
+    fun byUniqueIdTheIdentitysOwn404IsNotThereAndAProxysFails() = runTest {
+        assertNull(byUid(odin, problem))
+        assertFailsWith<NotFoundException> { byUid(Headers.Empty, problem) }
     }
 
     @Test

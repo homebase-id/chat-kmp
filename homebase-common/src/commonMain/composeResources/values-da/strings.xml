@@ -2404,9 +2404,6 @@
     <string name="location_make_private">Gør din placeringshistorik privat, så kun du og dine nødkontakter kan læse den</string>
     <string name="location_app_sign_in_title">Log ind igen for at bruge nødadgang</string>
     <string name="location_app_sign_in_body">Placering skal logge ind én gang til på denne enhed for at dele din historik med dine nødkontakter og læse deres. Intet på denne enhed slettes.</string>
-    <string name="location_app_permissions_title">Lad Placering nå dine nødkontakter</string>
-    <string name="location_app_permissions_body">Placering skal have dit OK én gang for at udveksle nøgler med dine nødkontakter og læse deres historik, når de har brug for hjælp.</string>
-    <string name="location_app_permissions_action">Tillad</string>
     <string name="location_sign_in_again_title">Log ind igen for at beholde din placeringshistorik</string>
     <string name="location_sign_in_again_body">Din placeringshistorik er nu privat, og denne enhed skal logge ind én gang til for at få nøglen. Indtil da bliver nye positioner på denne enhed.</string>
     <string name="keystore_unavailable_title">Kan ikke åbne din sikre lagring</string>
@@ -3407,7 +3404,6 @@
     <string name="filesync_dismiss">Luk</string>
     <string name="filesync_open_failed">Ingen app på denne enhed kan åbne filen.</string>
     <string name="filesync_save_failed">Kunne ikke gemme filen.</string>
-    <string name="filesync_check_failed">Kunne ikke tjekke, om Drive er sat op.</string>
     <string name="filesync_show_deleted">Vis slettede filer</string>
     <string name="filesync_trash">Papirkurv</string>
     <string name="filesync_recent">Seneste</string>
@@ -3644,8 +3640,11 @@
     <string name="photobase_quality_confirm_start">Start backup</string>
     <string name="photobase_setup_finishing">Afslutter opsætning…</string>
     <string name="photobase_setup_finishing_cancel">Annullér</string>
-    <string name="photobase_check_failed">Kunne ikke tjekke, om Photos er sat op. Tjek din forbindelse og prøv igen.</string>
-    <string name="photobase_check_retry">Prøv igen</string>
+    <string name="mini_app_try_again">Prøv igen</string>
+    <string name="mini_app_check_failed">Kunne ikke tjekke, om %1$s er sat op. Tjek din forbindelse og prøv igen.</string>
+    <string name="mini_app_declined_title">%1$s har brug for mere adgang</string>
+    <string name="mini_app_declined_body">Noget af det virker ikke, før du giver adgang.</string>
+    <string name="filesync_share_waits_for_access">De filer, du delte, bliver tilføjet, når du giver adgang.</string>
     <string name="photobase_home_subtitle">Dine billeder og videoer med backup</string>
     <string name="settings_photobase_icon_desc">Vis Photos i navigationslinjen</string>
     <string name="photobase_gallery_refresh">Opdater</string>

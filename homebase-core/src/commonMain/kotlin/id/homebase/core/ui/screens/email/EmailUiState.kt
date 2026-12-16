@@ -72,16 +72,12 @@ sealed interface EmailUiAction {
 }
 
 sealed interface EmailUiEvent {
-    /** The email drive is mounted — setup can proceed. */
-    data object Activated : EmailUiEvent
-
     data object CloseOnboarding : EmailUiEvent
 
     /** Thunderbird could not be launched — almost always because it is not installed. */
     data class MailClientUnavailable(val displayName: String) : EmailUiEvent
 
     data class OpenOwnerConsole(val url: String) : EmailUiEvent
-    data object SignInAgainFailed : EmailUiEvent
 }
 
 sealed interface EmailError {

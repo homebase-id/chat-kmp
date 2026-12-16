@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed
 
+import androidx.lifecycle.viewModelScope
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.eventbus.EventBus
@@ -7,33 +8,40 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.chat.conversationlist.installedOnOwnSignIn
+import id.homebase.chat.miniapp.MiniAppGate
+import id.homebase.core.TestMiniAppSignIn
 import id.homebase.core.config.FEED_APP
+import id.homebase.core.config.LabeledDrive
 import id.homebase.core.config.feedAppRegistration
+import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.config.getFeedAppPermissionExtensionConfig
+import id.homebase.core.config.publicChannelLabeledDrive
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.Executors
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
+// Feed's gate and hook: a drive mounts on Feed's own sign-in once its grant reads it.
 class FeedDrivesGrantedTest {
     private var feedDrives = FEED_APP.drives
     private val engine = MockEngine {
@@ -45,46 +53,80 @@ class FeedDrivesGrantedTest {
         respond(context, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     }
     private val http = HttpClient(engine)
-    private val feedsGrant = CredentialsManager().let { credentials ->
-        runBlocking { credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.example.com"), "feed-token", SecureByteArray(ByteArray(16) { 1 }))) }
-        ExtendPermissionViewModel(SecurityContextProvider(http, credentials), credentials, EventBus(), getFeedAppPermissionExtensionConfig(), autoCheck = false)
-    }
-    private val needsSetUp = MutableStateFlow(true)
-    private val signedIn = MutableStateFlow(false)
-    private val granted = feedsGrant.installedOnOwnSignIn(needsSetUp, signedIn, onNeedsSetUp = {}, onUnsigned = {}).map { it == true }
+    private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val mounted = CopyOnWriteArraySet<LabeledDrive>()
 
-    private fun signIn() {
-        signedIn.value = true
-        needsSetUp.value = false
+    private val signIn = TestMiniAppSignIn()
+
+    private lateinit var check: ExtendPermissionViewModel
+
+    private fun gate(): MiniAppGate {
+        val credentials = CredentialsManager()
+        runBlocking { credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.example.com"), "feed-token", SecureByteArray(ByteArray(16) { 1 }))) }
+        check = ExtendPermissionViewModel(
+            SecurityContextProvider(http, credentials), credentials, EventBus(), getFeedAppPermissionExtensionConfig(),
+            autoCheck = false, recheckOnAuthorizationFailure = false, showsDialog = false,
+        )
+        return MiniAppGate(check, signIn, scope, ownDrive = feedLabeledDrive.drive, onInstalled = {
+            installFeed(check.unreadableDrives.value) { mounted += it }
+        }).also { it.start() }
     }
+
+    private fun signIn() = signIn.signedIn("feed-token")
+
+    private suspend fun waitFor(drives: Set<LabeledDrive>) = withTimeout(5.seconds) { while (mounted != drives) delay(20) }
 
     @BeforeTest
-    fun setUp() = Dispatchers.setMain(Dispatchers.Default)
+    fun setUp() = Dispatchers.setMain(main)
 
     @AfterTest
     fun tearDown() {
-        feedsGrant.close()
+        runBlocking {
+            scope.coroutineContext.job.cancelAndJoin()
+            check.viewModelScope.coroutineContext.job.cancelAndJoin()
+        }
         http.close()
         Dispatchers.resetMain()
+        main.close()
     }
 
     @Test
     fun withoutFeedsSignInNothingMountsAndFeedsServerIsNotAsked() = runBlocking<Unit> {
-        assertNull(withTimeoutOrNull(300.milliseconds) { granted.first { it } })
+        gate()
+        delay(300)
+
+        assertEquals(emptySet(), mounted)
         assertEquals(0, engine.requestHistory.size)
     }
 
     @Test
-    fun feedsSignInWithItsGrantMountsOnItsOwn() = runBlocking<Unit> {
+    fun feedsSignInWithItsGrantMountsBothDrives() = runBlocking<Unit> {
+        gate()
         signIn()
-        withTimeout(5.seconds) { granted.first { it } }
+
+        waitFor(setOf(feedLabeledDrive, publicChannelLabeledDrive))
     }
 
     @Test
-    fun feedsSignInMissingADriveGrantMountsNothing() = runBlocking<Unit> {
-        feedDrives = FEED_APP.drives.take(1)
+    fun aGrantMissingThePublicChannelMountsTheFeedDriveOnly() = runBlocking<Unit> {
+        feedDrives = listOf(feedLabeledDrive.drive)
+        gate()
         signIn()
-        assertNull(withTimeoutOrNull(300.milliseconds) { granted.first { it } })
-        assertEquals(1, engine.requestHistory.size, "Feed's grant was read on its own sign-in")
+
+        waitFor(setOf(feedLabeledDrive))
+        delay(300)
+        assertEquals(setOf(feedLabeledDrive), mounted)
+    }
+
+    @Test
+    fun aGrantMissingTheFeedDriveMountsNothing() = runBlocking<Unit> {
+        feedDrives = listOf(publicChannelLabeledDrive.drive)
+        gate()
+        signIn()
+        withTimeout(5.seconds) { while (engine.requestHistory.isEmpty()) delay(20) }
+        delay(300)
+
+        assertEquals(emptySet(), mounted, "Feed's grant was read on its own sign-in")
     }
 }

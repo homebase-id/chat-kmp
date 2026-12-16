@@ -175,7 +175,6 @@ import id.homebase.resources.filesync_too_large_here
 import id.homebase.resources.filesync_totals
 import id.homebase.resources.filesync_undo
 import id.homebase.resources.filesync_upload_failed
-import id.homebase.resources.sign_in_again_failed
 import id.homebase.resources.storage_full_upload_failed
 import id.homebase.resources.time_today
 import id.homebase.resources.time_yesterday
@@ -210,7 +209,6 @@ internal fun FilesyncError.message(): StringResource = when (this) {
     FilesyncError.RestoreFailed -> MR.string.filesync_restore_failed
     FilesyncError.DeleteFailed -> MR.string.filesync_delete_failed
     FilesyncError.DeleteCheckFailed -> MR.string.filesync_delete_check_failed
-    FilesyncError.SignInAgainFailed -> MR.string.sign_in_again_failed
     FilesyncError.ReactionFailed -> MR.string.filesync_reaction_failed
     FilesyncError.CommentFailed -> MR.string.filesync_comment_failed
     FilesyncError.SharingFailed -> MR.string.filesync_sharing_failed

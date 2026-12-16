@@ -1,8 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
-import id.homebase.core.config.FILESYNC_MINI_APP
-import id.homebase.api.youauth.AppSession
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.snapshotFlow
@@ -12,10 +10,8 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.isMissingDriveKey
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
-import id.homebase.chat.conversationlist.ExtendPermissionUiState
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.chat.conversationlist.checkFailedOnOwnSignIn
-import id.homebase.chat.conversationlist.installedOnOwnSignIn
+import id.homebase.chat.miniapp.MiniAppGate
+import id.homebase.chat.miniapp.MiniAppGateState
 import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.privatedrive.FilesyncPrivateDrive
 import id.homebase.core.privatedrive.PrivateDriveOptIn
@@ -35,10 +31,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.withTimeoutOrNull
@@ -63,13 +60,13 @@ class FilesyncViewModel(
     private val repository: FilesyncRepository,
     private val uploadQueue: FilesyncUploadQueue,
     private val editor: FilesyncEditor,
-    val extendPermissionViewModel: ExtendPermissionViewModel,
+    val setUp: AppSetUp,
+    val gate: MiniAppGate,
     private val eventBus: EventBus,
     private val webDropShareFlowState: WebDropShareFlowState,
     private val filesyncShareFlowState: FilesyncShareFlowState,
     private val shareContentProcessor: ShareContentProcessor,
     private val privateDriveOptIn: PrivateDriveOptIn,
-    filesyncSession: AppSession,
     private val discussions: FilesyncDiscussions,
     filesyncSharing: FilesyncSharing,
     sharingSetup: FilesyncSharingSetup,
@@ -112,10 +109,25 @@ class FilesyncViewModel(
         releaseIncomingShare()
     }
 
-    // Collected only while the screen is started, and once Filesync is installed: onboarding comes first.
+    private val _shareWaits = MutableStateFlow(false)
+
+    /** A share into Drive waits for the grant to write Drive's drive. */
+    val shareWaits: StateFlow<Boolean> = _shareWaits.asStateFlow()
+
+    fun dismissSetUp() {
+        gate.dismissed()
+        filesyncShareFlowState.clear()
+    }
+
+    // Collected only while the screen is started.
     suspend fun receiveSharedFiles() {
         filesyncShareFlowState.pending.filterNotNull().collect {
-            _uiState.first { it.installed == true }
+            _shareWaits.value = true
+            try {
+                gate.ownDriveGranted()
+            } finally {
+                _shareWaits.value = false
+            }
             val shared = filesyncShareFlowState.consume() ?: return@collect
             releaseIncomingShare()
             incomingShare = shared.share
@@ -148,9 +160,6 @@ class FilesyncViewModel(
         send = _events::send,
     )
 
-    val setUp = AppSetUp(FILESYNC_MINI_APP, filesyncSession, privateDriveOptIn, viewModelScope)
-
-    private var setupPaused = false
     private val sharingAnswers = setOf(FilesyncSharingSetup.REQUESTER, null)
 
     private var discussionJob: Job? = null
@@ -158,7 +167,12 @@ class FilesyncViewModel(
     private val reactionWrites = Mutex()
 
     init {
-        addCloseable(extendPermissionViewModel)
+        viewModelScope.launch {
+            followDriveGate(gate.state, ::loadCurrentFolder) {
+                sharing.start()
+                viewModelScope.launch { editor.purgeOnce() }
+            }
+        }
         viewModelScope.launch {
             eventBus.events.collect { event ->
                 when (event) {
@@ -171,31 +185,6 @@ class FilesyncViewModel(
         }
         viewModelScope.launch {
             snapshotFlow { search.text.toString() }.collect { text -> arrange { it.copy(query = text) } }
-        }
-
-        viewModelScope.launch {
-            // Without Drive's own sign-in its grant can't be checked: onboarding shows, and the server is asked nothing.
-            extendPermissionViewModel.installedOnOwnSignIn(
-                setUp.needsSetUp,
-                setUp.signedIn,
-                onNeedsSetUp = {
-                    setupPaused = false
-                    _uiState.update { it.copy(installed = false, checkFailed = false, setupInitiated = false) }
-                },
-                onUnsigned = { _uiState.update { it.copy(installed = null) } },
-            )
-                .collect { installed ->
-                    val was = _uiState.value.installed
-                    _uiState.update { it.copy(installed = installed) }
-                    if (installed == true && was != true) {
-                        setUp.withdraw()
-                        _uiState.update { it.copy(setupInitiated = false) }
-                        loadCurrentFolder()
-                        // Each new verdict: on opening, after a Set up, or a grant that just arrived. Without Drive's sign-in it reads nothing.
-                        sharing.start()
-                        launch { editor.purgeOnce() }
-                    }
-                }
         }
 
         viewModelScope.launch {
@@ -235,30 +224,8 @@ class FilesyncViewModel(
             privateDriveOptIn.state(FilesyncPrivateDrive).collect { privateDrive ->
                 val old = _uiState.getAndUpdate { it.copy(privateDrive = privateDrive) }
                 // The server hid the drive's files from this device until it held the key.
-                if (old.privateDrive.needsSignIn && !privateDrive.needsSignIn && old.installed == true && setUp.signedIn.value) loadCurrentFolder()
+                if (old.privateDrive.needsSignIn && !privateDrive.needsSignIn && gate.state.value.installed == true && setUp.signedIn.value) loadCurrentFolder()
             }
-        }
-
-        viewModelScope.launch {
-            extendPermissionViewModel.checkFailedOnOwnSignIn(setUp.needsSetUp, setUp.signedIn).collect { failed -> _uiState.update { it.copy(checkFailed = failed) } }
-        }
-
-        viewModelScope.launch { extendPermissionViewModel.cancelled.collect { setUp.withdraw() } }
-        // Onboarding shows a failure itself; the drive's own sign-in again, a snackbar.
-        viewModelScope.launch {
-            setUp.failures.filter { _uiState.value.installed == true && !setUp.needsSetUp.value }
-                .collect { _events.send(FilesyncUiEvent.Error(FilesyncError.SignInAgainFailed)) }
-        }
-
-        viewModelScope.launch {
-            // Cancelled in the owner console while away: coming back must not ask again.
-            extendPermissionViewModel.navigateAwayRequest.collect { setupPaused = false }
-        }
-
-        viewModelScope.launch {
-            extendPermissionViewModel.uiState
-                .filter { it is ExtendPermissionUiState.Dismissed }
-                .collect { _uiState.update { s -> s.copy(setupInitiated = false) } }
         }
     }
 
@@ -267,31 +234,7 @@ class FilesyncViewModel(
 
     fun onAction(action: FilesyncUiAction) {
         when (action) {
-            // With no sign-in, the Set up signs Drive in first and presses again once it lands.
-            FilesyncUiAction.SetupClicked -> setUp.press {
-                _uiState.update { it.copy(setupInitiated = true) }
-                extendPermissionViewModel.recheckPermissions()
-            }
-
-            FilesyncUiAction.Dismissed -> setUp.withdraw()
-
-            // Leaving Chat makes setup's verdict stale (installing an installed app re-registers it): recheck on return.
-            FilesyncUiAction.Paused -> if (_uiState.value.setupInitiated) {
-                setupPaused = true
-                extendPermissionViewModel.dismissDialog()
-            }
-
-            FilesyncUiAction.Resumed -> {
-                sharing.resumed()
-                if (setupPaused) {
-                    setupPaused = false
-                    onAction(FilesyncUiAction.SetupClicked)
-                }
-            }
-
-            FilesyncUiAction.SetupLeft -> setupPaused = false
-
-            FilesyncUiAction.RetryCheck -> extendPermissionViewModel.recheckPermissions()
+            FilesyncUiAction.Resumed -> sharing.resumed()
 
             FilesyncUiAction.Refresh -> {
                 missingKey.reset()
@@ -470,7 +413,7 @@ class FilesyncViewModel(
             FilesyncUiAction.DismissLosingAccess -> sharing.dismissLosingAccess()
 
             FilesyncUiAction.MakePrivate -> {
-                val url = privateDriveOptIn.makePrivateUrl(FilesyncPrivateDrive, extendPermissionViewModel.callbackUrl())
+                val url = privateDriveOptIn.makePrivateUrl(FilesyncPrivateDrive, gate.permissions.callbackUrl())
                 if (url != null) _events.trySend(FilesyncUiEvent.OpenOwnerConsole(url))
             }
 
@@ -668,5 +611,15 @@ class FilesyncViewModel(
                 _uiState.update { it.copy(isLoading = false, loadFailed = true, keyMissing = e.isMissingDriveKey()) }
             }
         }
+    }
+}
+
+// Browsing needs Drive installed, offline too; sharing and the purge need its grant, so they wait for each hook run,
+// and a hook run loads again: a drive it couldn't read says so.
+internal suspend fun followDriveGate(state: Flow<MiniAppGateState>, load: () -> Unit, onHookRun: () -> Unit) = coroutineScope {
+    launch { state.map { it.installed == true }.distinctUntilChanged().filter { it }.collect { load() } }
+    state.map { it.hookRun }.distinctUntilChanged().filterNotNull().collect {
+        load()
+        onHookRun()
     }
 }

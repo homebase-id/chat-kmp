@@ -4,12 +4,9 @@ package id.homebase.core.ui.screens.vault
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
-import id.homebase.core.config.VAULT_MINI_APP
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.widget.ScreenBackHandler
-import id.homebase.resources.sign_in_again_failed
 import id.homebase.resources.vault_make_private
 import id.homebase.resources.vault_sign_in_again_body
 import id.homebase.resources.vault_sign_in_again_title
@@ -70,7 +67,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.widget.MediaAttachmentEditor
 import id.homebase.core.ui.screens.vault.auth.VaultBiometricGate
@@ -125,7 +121,6 @@ import org.koin.compose.koinInject
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun VaultScreen(
-    vaultExtendPermissionViewModel: ExtendPermissionViewModel,
     viewModel: VaultViewModel,
     onNavigateToSettings: () -> Unit,
     onNavigateToChats: () -> Unit,
@@ -133,9 +128,6 @@ fun VaultScreen(
     onNavigateToCropper: (Uuid) -> Unit = {},
     onNavigateToDrawer: (Uuid) -> Unit = {},
     onNavigateToWebDrop: () -> Unit = {},
-    /** Set by the host when the already-selected Vault tab is re-tapped. */
-    scrollToTop: Boolean = false,
-    onScrollToTopHandled: () -> Unit = {},
 ) {
     val vaultPreferences = koinInject<VaultPreferences>()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
@@ -154,13 +146,6 @@ fun VaultScreen(
     // vertical vaultListState hoist above; keyed by sectionId. Stale entries for
     // deleted sections are harmless (sections are few).
     val sectionRowStates = remember { mutableMapOf<Uuid, LazyListState>() }
-
-    LaunchedEffect(scrollToTop) {
-        if (scrollToTop) {
-            vaultListState.animateScrollToItem(0)
-            onScrollToTopHandled()
-        }
-    }
 
     var pendingError by remember { mutableStateOf<VaultError?>(null) }
 
@@ -200,7 +185,6 @@ fun VaultScreen(
                 is VaultUiEvent.NavigateToCropper -> onNavigateToCropper(event.requestId)
                 is VaultUiEvent.NavigateToDrawer -> onNavigateToDrawer(event.requestId)
                 is VaultUiEvent.OpenOwnerConsole -> fileSystemHandler.openUrl(event.url)
-                is VaultUiEvent.Activated,
                 is VaultUiEvent.CloseOnboarding -> { /* handled elsewhere */ }
             }
         }
@@ -311,30 +295,20 @@ fun VaultScreen(
         fileForAppend = null
     }
 
-    val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
-    // Its permissions are checked once a sign-in is there: also one a locked start read late.
-    val signedIn by viewModel.setUp.signedIn.collectAsStateWithLifecycle()
-    val signInFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
     VaultBiometricGate(
         vaultPreferences = vaultPreferences,
-        vaultExtendPermissionViewModel = vaultExtendPermissionViewModel,
-        checkPermissions = signedIn,
         onExpired = onNavigateToChats,
         isPickerActive = isPickerActive,
         onPickerHandled = { isPickerActive = false },
     ) {
         val pendingShare by viewModel.pendingShare.collectAsStateWithLifecycle()
-        val soleSection = uiState.sections.singleOrNull()
+        // Asked even with one section: a share may have waited through the set up, and comes back on a later visit.
         if (pendingShare != null && !uiState.isLoading && uiState.pendingEditor == null) {
-            if (soleSection != null) {
-                LaunchedEffect(pendingShare) { viewModel.onAction(VaultUiAction.AddSharedFiles(soleSection.sectionId)) }
-            } else {
-                VaultShareSectionDialog(
-                    sections = uiState.sections,
-                    onPick = { viewModel.onAction(VaultUiAction.AddSharedFiles(it)) },
-                    onDismiss = { viewModel.onAction(VaultUiAction.DismissShare) },
-                )
-            }
+            VaultShareSectionDialog(
+                sections = uiState.sections,
+                onPick = { viewModel.onAction(VaultUiAction.AddSharedFiles(it)) },
+                onDismiss = { viewModel.onAction(VaultUiAction.DismissShare) },
+            )
         }
         val showGridChrome = uiState.fullScreenOverlay == null && uiState.pendingEditor == null
         val motion = MaterialTheme.motionScheme
@@ -384,9 +358,6 @@ fun VaultScreen(
                 ) { overlay ->
                     if (overlay == null) {
                         Column(contentModifier) {
-                            if (needsSetUp) {
-                                AppSetUpPrompt(listOf(VAULT_MINI_APP), failed = signInFailed, signIn = signIn, onSetUp = { viewModel.onAction(VaultUiAction.SignInAgain) })
-                            }
                             PrivateDriveBanners(
                                 state = uiState.privateDrive,
                                 makePrivateText = MR.string.vault_make_private,
@@ -740,7 +711,6 @@ private fun resolveVaultError(error: VaultError): String = when (error) {
     is VaultError.UpdateLabelFailed -> stringResource(MR.string.vault_error_update_label, error.fileName)
     VaultError.DownloadPageFailed -> stringResource(MR.string.vault_error_download_page)
     VaultError.OutboxUploadFailed -> stringResource(MR.string.vault_error_outbox_upload)
-    VaultError.SignInAgainFailed -> stringResource(MR.string.sign_in_again_failed)
     VaultError.EditPageFailed -> stringResource(MR.string.vault_error_edit_page)
     VaultError.OpenEditorFailed -> stringResource(MR.string.vault_error_open_editor)
     VaultError.WebDropPrepareFailed -> stringResource(MR.string.vault_error_webdrop_prepare)

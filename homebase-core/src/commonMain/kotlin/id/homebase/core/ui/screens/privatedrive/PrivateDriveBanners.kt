@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -23,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import id.homebase.chat.miniapp.MiniAppBrowser
 import id.homebase.core.auth.BrowserLauncher
 import id.homebase.core.config.MiniApp
 import id.homebase.core.privatedrive.PrivateDriveOptIn
@@ -51,16 +53,19 @@ import org.koin.compose.koinInject
 class SignInAgainLauncher internal constructor(
     private val launch: (String) -> Boolean,
     private val onCallback: (String) -> Unit,
-) {
-    var blockedUrl by mutableStateOf<String?>(null)
+    blocked: MutableState<String?> = mutableStateOf(null),
+) : MiniAppBrowser {
+    override var blockedUrl by blocked
         private set
 
-    fun open(url: String) {
+    override fun open(url: String) {
         blockedUrl = url.takeIf { !tryOpen(url) }
     }
 
     /** Whether the window opened; a blocked one isn't kept for the banner's next press. */
-    fun tryOpen(url: String): Boolean = launch(url).also { opened -> if (opened) BrowserLauncher.onAuthBrowserOpened(url, onCallback) }
+    fun tryOpen(url: String): Boolean = launch(url).also { opened ->
+        if (opened) BrowserLauncher.onAuthBrowserOpened(url, onCallback)
+    }
 }
 
 @Composable
@@ -174,8 +179,10 @@ fun AppKeyPrompt(apps: List<MiniApp>, failed: Boolean, signIn: SignInAgainLaunch
 
 /** A mini-app screen's launcher, opening the sign-ins its [setUp] asks for. */
 @Composable
-fun rememberSignInAgainLauncher(setUp: AppSetUp): SignInAgainLauncher {
-    val signIn = rememberSignInAgainLauncher()
+fun rememberSignInAgainLauncher(setUp: AppSetUp, optIn: PrivateDriveOptIn = koinInject()): SignInAgainLauncher {
+    val launch = rememberAuthBrowserLauncher()
+    // One blocked window per app, whichever of its screens the sign-in reached.
+    val signIn = remember(launch, optIn, setUp) { SignInAgainLauncher(launch, optIn::completeSignIn, setUp.blockedUrl) }
     LaunchedEffect(setUp, signIn) { setUp.openSignIn.collect(signIn::open) }
     return signIn
 }

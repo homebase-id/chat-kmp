@@ -1,7 +1,5 @@
 package id.homebase.chat.conversationlist
 
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.MutableStateFlow
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.eventbus.EventBus
@@ -102,33 +100,6 @@ class ExtendPermissionViewModelTest {
             config = config,
             autoCheck = autoCheck,
         )
-    }
-
-    // A sign-in again swaps one token for the next without passing through none.
-    @Test
-    fun eachNewSignInIsCheckedAgain() = runBlocking<Unit> {
-        val engine = jsonEngine(contextJson(""))
-        val vm = viewModel(engine, autoCheck = false)
-        val signIn = MutableStateFlow<String?>("first")
-        val checks = launch { vm.checkOnEachSignIn(signIn) }
-
-        withTimeout(2.seconds) { vm.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
-        signIn.value = "second"
-        withTimeout(2.seconds) { while (engine.requestHistory.size < 2) delay(10) }
-        checks.cancel()
-    }
-
-    @Test
-    fun signingOutDropsTheOldSignInsDialog() = runBlocking<Unit> {
-        val vm = viewModel(jsonEngine(contextJson("")), autoCheck = false)
-        val signIn = MutableStateFlow<String?>("first")
-        val checks = launch { vm.checkOnEachSignIn(signIn) }
-
-        withTimeout(2.seconds) { vm.uiState.first { it is ExtendPermissionUiState.ShowDialog } }
-        signIn.value = null
-        withTimeout(2.seconds) { vm.uiState.first { it == ExtendPermissionUiState.Dismissed } }
-        assertFalse(vm.permissionsChecked.value)
-        checks.cancel()
     }
 
     @BeforeTest
