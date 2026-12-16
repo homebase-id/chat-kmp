@@ -367,16 +367,21 @@ private fun ProfileCardEditor(
     val ownPhotoPicker = rememberFilePickerLauncher(type = FileKitType.Image) { file ->
         if (file != null) viewModel.onOwnPhotoPicked(file, ownPhotoUse)
     }
-    val ownPhoto = OwnPhotoUi(
-        uploaded = uiState.overrides.ownPhoto != null,
-        image = uiState.ownPhotoImage,
-        uploading = uiState.isUploadingOwnPhoto,
-        onUpload = { use ->
-            ownPhotoUse = use
-            ownPhotoPicker.launch()
-        },
-        onRemove = viewModel::onOwnPhotoRemoved,
-    )
+    val ownUploaded = uiState.overrides.ownPhoto != null
+    val ownImage = uiState.ownPhotoImage
+    val ownUploading = uiState.isUploadingOwnPhoto
+    val ownPhoto = remember(ownUploaded, ownImage, ownUploading, ownPhotoPicker, viewModel) {
+        OwnPhotoUi(
+            uploaded = ownUploaded,
+            image = ownImage,
+            uploading = ownUploading,
+            onUpload = { use ->
+                ownPhotoUse = use
+                ownPhotoPicker.launch()
+            },
+            onRemove = viewModel::onOwnPhotoRemoved,
+        )
+    }
     var pickFor by remember { mutableStateOf<CardAudience?>(null) }
     val photoPicker = rememberFilePickerLauncher(type = FileKitType.Image) { file ->
         val target = pickFor

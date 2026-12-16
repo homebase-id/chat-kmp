@@ -2570,7 +2570,19 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun overAnImageBackgroundAStoredPhotoBannerShowsAsNone() {
+    fun theBannerImageRowOffersAnOwnPhotoOnlyOnceThereIsOneOrItIsStored() {
+        val all = CardHeaders.SOURCES
+        assertEquals(listOf(CardHeaders.NONE, CardHeaders.PHOTO), bannerSourceChoices(all, coverAvailable = false, ownAvailable = false, stored = null, imageBackground = false))
+        assertEquals(listOf(CardHeaders.NONE, CardHeaders.PHOTO, CardHeaders.OWN), bannerSourceChoices(all, coverAvailable = false, ownAvailable = true, stored = null, imageBackground = false))
+        assertEquals(listOf(CardHeaders.NONE, CardHeaders.PHOTO, CardHeaders.OWN), bannerSourceChoices(all, coverAvailable = false, ownAvailable = false, stored = CardHeaders.OWN, imageBackground = false))
+    }
+
+    @Test
+    fun overAnImageBackgroundTheBannerImageRowDropsProfilePhotoAndShowsAStoredPhotoAsNone() {
+        val all = CardHeaders.SOURCES - CardHeaders.OWN
+        assertEquals(listOf(CardHeaders.NONE, CardHeaders.PHOTO, CardHeaders.COVER), bannerSourceChoices(all, coverAvailable = true, ownAvailable = false, stored = null, imageBackground = false))
+        assertEquals(listOf(CardHeaders.NONE, CardHeaders.COVER), bannerSourceChoices(all, coverAvailable = true, ownAvailable = false, stored = null, imageBackground = true))
+        assertEquals(listOf(CardHeaders.NONE), bannerSourceChoices(all, coverAvailable = false, ownAvailable = false, stored = CardHeaders.PHOTO, imageBackground = true))
         assertEquals(CardHeaders.NONE, bannerSourceShown(CardHeaders.PHOTO, imageBackground = true))
         assertEquals(CardHeaders.PHOTO, bannerSourceShown(CardHeaders.PHOTO, imageBackground = false))
         assertEquals(CardHeaders.COVER, bannerSourceShown(CardHeaders.COVER, imageBackground = true))

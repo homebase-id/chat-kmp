@@ -704,15 +704,9 @@ internal fun pencilTint(ground: Color, accent: Color): Color {
     var tint = base
     for (share in PENCIL_ACCENT_SHARES) {
         tint = lerp(base, accent, share)
-        if (contrastRatio(readableOn(tint), tint) >= 7f) break
+        if (contrast(readableOn(tint), tint) >= 7f) break
     }
     return tint
-}
-
-internal fun contrastRatio(a: Color, b: Color): Float {
-    val la = a.luminance()
-    val lb = b.luminance()
-    return (maxOf(la, lb) + 0.05f) / (minOf(la, lb) + 0.05f)
 }
 
 private val PENCIL_ACCENT_SHARES = floatArrayOf(0.30f, 0.20f, 0.14f, 0.08f)

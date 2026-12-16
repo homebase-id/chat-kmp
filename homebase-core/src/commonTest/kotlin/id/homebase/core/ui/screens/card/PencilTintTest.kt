@@ -11,7 +11,7 @@ class PencilTintTest {
     fun midLuminanceAccentsKeepSevenToOneOnLightCards() {
         for (a in accents) {
             val tint = pencilTint(Color.White, Color(a))
-            val ratio = contrastRatio(readableOn(tint), tint)
+            val ratio = contrast(readableOn(tint), tint)
             assertTrue(ratio >= 7f, "accent ${a.toString(16)} gives $ratio")
         }
     }

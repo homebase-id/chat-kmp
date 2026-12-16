@@ -47,7 +47,6 @@ internal class OwnPhotoUi(
     val onRemove: () -> Unit,
 )
 
-/** Uploads a photo when there is none; once there is, a tap picks it and a long press, or a tap on it picked, offers Replace and Remove. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun OwnPhotoTile(own: OwnPhotoUi, selected: Boolean, enabled: Boolean, dim: String?, modifier: Modifier = Modifier, onSelect: () -> Unit) {

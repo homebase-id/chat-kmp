@@ -578,15 +578,8 @@ private fun OptionControl(
         CardOption.HEADER_SOURCE -> LabelledGroup(MR.string.profile_card_group_banner_image) {
             val stored = overrides.valueOf(option)
             var ownMenu by remember { mutableStateOf(false) }
-            // The cover and an own photo only where the card can show them; a stored choice always shows.
             val imageBackground = overrides.background.coversColours()
-            val sources = CardHeaders.SOURCES.filter {
-                !(imageBackground && it == CardHeaders.PHOTO) && (it == stored || when (it) {
-                    CardHeaders.COVER -> coverAvailable
-                    CardHeaders.OWN -> ownPhoto != null
-                    else -> true
-                })
-            }
+            val sources = bannerSourceChoices(CardHeaders.SOURCES, coverAvailable, ownAvailable = ownPhoto != null, stored, imageBackground)
             val current = stored ?: CardDesignSpecs.selectedValue(design, option, null).takeIf { it in sources } ?: bannerSource
             SegmentedChoices(
                 values = sources,
@@ -1089,11 +1082,8 @@ private fun BackgroundRow(
                     }
                     if (wallpaper != null || ownPicked || (selected == CardBackgrounds.PHOTO && photo != null)) {
                         ScrollableChoiceRow(Modifier.fillMaxWidth(), SWATCH_ROW_INSET, Arrangement.Center, Alignment.CenterVertically) {
-                            when {
-                                wallpaper != null -> DimChoices(CardBackgrounds.WALLPAPER, saved, wallpaper.readableDims, wallpaper.shownDim(saved.dim), wallpaper.veil, wallpaper.ink, emptyMap(), enabled) { onBackdrop(CardBackgrounds.WALLPAPER, it) }
-                                ownPicked -> PhotoChoices(ownBackdrop, images, enabled) { onBackdrop(CardBackgrounds.PHOTO, it) }
-                                else -> PhotoChoices(photo!!, images, enabled) { onBackdrop(CardBackgrounds.PHOTO, it) }
-                            }
+                            if (wallpaper != null) DimChoices(CardBackgrounds.WALLPAPER, saved, wallpaper.readableDims, wallpaper.shownDim(saved.dim), wallpaper.veil, wallpaper.ink, emptyMap(), enabled) { onBackdrop(CardBackgrounds.WALLPAPER, it) }
+                            else PhotoChoices(if (ownPicked) ownBackdrop else photo!!, images, enabled) { onBackdrop(CardBackgrounds.PHOTO, it) }
                         }
                     }
                 }
@@ -1725,6 +1715,16 @@ private val TAB_GROUPS = listOf(
 
 // The tab keeps the size row's name; the header rows still come first, as the card draws them.
 private val HEADER_ROWS = setOf(CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE)
+
+// The cover and an own photo only where the card can show them; a stored choice always shows.
+internal fun bannerSourceChoices(all: List<String?>, coverAvailable: Boolean, ownAvailable: Boolean, stored: String?, imageBackground: Boolean): List<String?> =
+    all.filter {
+        !(imageBackground && it == CardHeaders.PHOTO) && (it == stored || when (it) {
+            CardHeaders.COVER -> coverAvailable
+            CardHeaders.OWN -> ownAvailable
+            else -> true
+        })
+    }
 
 // The web draws no banner from the profile photo over an image background, so there it reads as None; the stored value stays for when the background changes.
 internal fun bannerSourceShown(source: String?, imageBackground: Boolean): String? =

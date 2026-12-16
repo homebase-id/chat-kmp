@@ -2,15 +2,15 @@ package id.homebase.core.ui.screens.card
 
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.AccessControlList
+import id.homebase.core.ui.screens.profile.toAcl
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.files.DriveFileProvider
-import id.homebase.api.client.drives.files.SecurityGroupType
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.drives.upload.UploadAppFileMetaData
 import id.homebase.api.client.drives.upload.UploadFileMetadata
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.contentTypeFromBytes
-import id.homebase.api.file.extensionForContentType
+import id.homebase.api.file.fileSuffixFromBytes
 import id.homebase.api.image.MediaQuality
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.upload.MediaUploadSpec
@@ -34,13 +34,8 @@ internal const val CARD_PHOTO_KEY = "crd_pht0"
 
 internal class CardPhotoAccess(val acl: AccessControlList, val encrypted: Boolean)
 
-internal fun cardPhotoAccess(audience: CardAudience): CardPhotoAccess = when (audience) {
-    CardAudience.Public -> CardPhotoAccess(AccessControlList(requiredSecurityGroup = SecurityGroupType.Anonymous.value), encrypted = false)
-    is CardAudience.Circle -> CardPhotoAccess(
-        AccessControlList(requiredSecurityGroup = SecurityGroupType.Connected.value, circleIdList = listOf(audience.id)),
-        encrypted = true,
-    )
-}
+internal fun cardPhotoAccess(audience: CardAudience): CardPhotoAccess =
+    CardPhotoAccess(audience.newItemAudience().toAcl(), encrypted = audience is CardAudience.Circle)
 
 class DriveCardPhotoStore(
     private val uploadService: UploadService,
@@ -53,7 +48,7 @@ class DriveCardPhotoStore(
     override suspend fun upload(bytes: ByteArray, audience: CardAudience): CardOwnPhoto = coroutineScope {
         val access = cardPhotoAccess(audience)
         val contentType = contentTypeFromBytes(bytes)
-        val source = fileOps.writeBytesToTempFile(bytes, "card_photo_", ".${extensionForContentType(contentType)}")
+        val source = fileOps.writeBytesToTempFile(bytes, "card_photo_", fileSuffixFromBytes(bytes))
         try {
             val bundle = UserUploadBuilder.build(
                 sources = listOf(UploadSource(path = source, contentType = contentType)),

@@ -213,7 +213,6 @@ sealed interface ProfileCardEvent {
     data class OwnPhotoFailed(val kind: FailureKind, val reason: String?) : ProfileCardEvent
 }
 
-/** What a newly uploaded own photo is put to at once. */
 enum class OwnPhotoUse { BACKGROUND, BANNER }
 
 interface ProfileCardSource {
