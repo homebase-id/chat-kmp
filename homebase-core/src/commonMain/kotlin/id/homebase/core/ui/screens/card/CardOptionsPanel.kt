@@ -4,13 +4,13 @@ package id.homebase.core.ui.screens.card
 
 import androidx.compose.material3.ToggleButtonColors
 import androidx.compose.runtime.setValue
-import id.homebase.resources.profile_card_background_plain_hint
+import id.homebase.resources.profile_card_background_colour
+import id.homebase.resources.profile_card_photo_dim
 import id.homebase.resources.profile_card_gradient_premade
 import id.homebase.resources.profile_card_gradient_colour
 import id.homebase.resources.profile_card_gradient_direction
 import id.homebase.resources.profile_card_gradient_direction_hint
 import id.homebase.resources.profile_card_background_category_plain
-import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.AnimatedContent
@@ -416,7 +416,7 @@ internal fun CardOptionsPanel(
                         verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
                     ) {
                         for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, coverAvailable || ownPhoto != null) }) {
-                            OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, ownPhoto, { picking = ColourTarget.ACCENT }, { picking = ColourTarget.GRADIENT }, { picked = PALETTE_TOOL.key }.takeIf { tools.any { it.key == PALETTE_TOOL.key } }, onCustomColours) { picking = it }
+                            OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, ownPhoto, { picking = ColourTarget.ACCENT }, { picking = ColourTarget.GRADIENT }, { picking = ColourTarget.GROUND }.takeIf { tools.any { it.key == PALETTE_TOOL.key } }, onCustomColours) { picking = it }
                         }
                     }
                 }
@@ -447,7 +447,7 @@ private fun OptionControl(
     ownPhoto: OwnPhotoUi?,
     onCustomAccent: () -> Unit,
     onCustomGradient: () -> Unit,
-    onPalette: (() -> Unit)?,
+    onBackgroundColour: (() -> Unit)?,
     onColours: (CardPalette) -> Unit,
     onButtonColour: (ColourTarget) -> Unit,
 ) {
@@ -455,7 +455,7 @@ private fun OptionControl(
     when (option) {
         // Colours are the Palette tab; a design without COLOURS has no such tool.
         CardOption.COLOURS -> Unit
-        CardOption.BACKGROUND -> BackgroundRow(design, overrides, enabled, images, ownPhoto, { onOption(option, it) }, onBackdrop, onCustomGradient, onPalette)
+        CardOption.BACKGROUND -> BackgroundRow(design, overrides, enabled, images, ownPhoto, { onOption(option, it) }, onBackdrop, onCustomGradient, onBackgroundColour)
         CardOption.ACCENT -> SwatchRow(design, overrides, enabled, onCustomAccent) { onOption(option, it) }
         CardOption.BLOCK_ORDER -> BlockOrderRow(overrides.blockOrder().filter { it in orderable }, enabled, chipHeight) {
             onBlockOrder(overrides.withShownBlockOrder(orderable, it).blockOrder())
@@ -934,7 +934,7 @@ private fun BackgroundRow(
     onSelect: (String?) -> Unit,
     onBackdrop: (String, CardBackdrop) -> Unit,
     onCustomGradient: () -> Unit,
-    onPalette: (() -> Unit)?,
+    onBackgroundColour: (() -> Unit)?,
 ) {
     val images = shared + listOfNotNull(ownPhoto?.image?.let { CardBackgrounds.OWN to it })
     val colours = overrides.pickedColours(design)
@@ -976,67 +976,54 @@ private fun BackgroundRow(
                 alsoChecked = BACKGROUND_PLAIN.takeIf { selected == CardBackgrounds.NONE },
             ) { Text(stringResource(backgroundCategoryLabel(it)), style = MaterialTheme.typography.labelLarge, maxLines = 1) }
         }
-        // Every category is measured and the tallest sets the height, so neither a chip nor a pick moves the panel.
-        Box {
-            categories.forEach { shown ->
-                Column(Modifier.holdingRoom(shown != category), verticalArrangement = Arrangement.spacedBy(STYLE_ROWS_GAP)) {
-                    when (shown) {
-                        BACKGROUND_PLAIN -> Row(
-                            modifier = Modifier.fillMaxWidth().height(BACKGROUND_TILE_HEIGHT).padding(horizontal = OPTION_SIDE_INSET),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(MR.string.profile_card_background_plain_hint),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
-                            )
-                            onPalette?.let { TextButton(onClick = it) { Text(stringResource(MR.string.profile_card_tool_palette)) } }
-                        }
-                        BACKGROUND_GRADIENTS -> GradientSection(design, overrides, selected == CardBackgrounds.GRADIENT, saved, enabled, onBackdrop, onCustomGradient)
-                        BACKGROUND_PATTERNS -> {
-                            BackgroundTiles {
-                                patterns.forEach { id ->
-                                    val picked = selected == id
-                                    BackgroundTile(id, picked, enabled, ground, ink, stringResource(backgroundLabel(id)), strength = saved.strength.takeIf { picked }, modifier = Modifier.revealWhenSelected(picked)) {
-                                        onSelect(id.takeIf { it != preset })
-                                    }
-                                }
-                            }
-                            Box(Modifier.holdingRoom(!(CardBackgrounds.isPattern(selected) && selected != preset))) {
-                                PatternStrength(saved.strength, enabled) { onBackdrop(selected!!, CardBackdrop(strength = it)) }
+        // Sized to the open category; within one, rows a pick reveals hold their room so the card doesn't move.
+        Column(verticalArrangement = Arrangement.spacedBy(STYLE_ROWS_GAP)) {
+            when (category) {
+                BACKGROUND_PLAIN -> onBackgroundColour?.let {
+                    ColourRow(stringResource(MR.string.profile_card_background_colour), colours.ground, enabled, Modifier.padding(horizontal = OPTION_SIDE_INSET), it)
+                }
+                BACKGROUND_GRADIENTS -> GradientSection(design, overrides, selected == CardBackgrounds.GRADIENT, saved, enabled, onBackdrop, onCustomGradient)
+                BACKGROUND_PATTERNS -> {
+                    BackgroundTiles {
+                        patterns.forEach { id ->
+                            val picked = selected == id
+                            BackgroundTile(id, picked, enabled, ground, ink, stringResource(backgroundLabel(id)), strength = saved.strength.takeIf { picked }, modifier = Modifier.revealWhenSelected(picked)) {
+                                onSelect(id.takeIf { it != preset })
                             }
                         }
-                        else -> {
-                            BackgroundTiles {
-                                if (CardBackgrounds.WALLPAPER in variants) CARD_WALLPAPERS.forEach { option ->
-                                    val backdrop = option.backdrop(wallpaper?.let { saved.dim })
-                                    BackdropTile(CardBackgrounds.WALLPAPER, backdrop, emptyMap(), option.id == wallpaper?.id, enabled, stringResource(option.label)) {
-                                        onBackdrop(CardBackgrounds.WALLPAPER, backdrop)
-                                    }
-                                }
-                                if (photo != null) {
-                                    val picked = selected == CardBackgrounds.PHOTO && !ownPicked
-                                    BackdropTile(CardBackgrounds.PHOTO, photo, images, picked, enabled, stringResource(backgroundLabel(CardBackgrounds.PHOTO))) {
-                                        if (!picked) onBackdrop(CardBackgrounds.PHOTO, photo)
-                                    }
-                                }
-                                if (ownPhoto != null && CardBackgrounds.PHOTO in variants) {
-                                    OwnPhotoTile(ownPhoto, ownPicked, enabled, ownBackdrop.dim, modifier = Modifier.revealWhenSelected(ownPicked)) {
-                                        onBackdrop(CardBackgrounds.PHOTO, ownBackdrop)
-                                    }
-                                }
+                    }
+                    Box(Modifier.holdingRoom(!(CardBackgrounds.isPattern(selected) && selected != preset))) {
+                        PatternStrength(saved.strength, enabled) { onBackdrop(selected!!, CardBackdrop(strength = it)) }
+                    }
+                }
+                else -> {
+                    BackgroundTiles {
+                        if (CardBackgrounds.WALLPAPER in variants) CARD_WALLPAPERS.forEach { option ->
+                            val backdrop = option.backdrop(wallpaper?.let { saved.dim })
+                            BackdropTile(CardBackgrounds.WALLPAPER, backdrop, emptyMap(), option.id == wallpaper?.id, enabled, stringResource(option.label)) {
+                                onBackdrop(CardBackgrounds.WALLPAPER, backdrop)
                             }
-                            // Nothing picked here yet: a stand-in row of the same height holds the room.
-                            val standIn = CARD_WALLPAPERS.first()
-                            ScrollableChoiceRow(Modifier.fillMaxWidth().holdingRoom(wallpaper == null && selected != CardBackgrounds.PHOTO), SWATCH_ROW_INSET, Arrangement.Center) {
-                                when {
-                                    wallpaper != null -> DimChoices(CardBackgrounds.WALLPAPER, saved, wallpaper.readableDims, wallpaper.shownDim(saved.dim), wallpaper.veil, wallpaper.ink, emptyMap(), enabled) { onBackdrop(CardBackgrounds.WALLPAPER, it) }
-                                    ownPicked -> PhotoChoices(ownBackdrop, images, enabled) { onBackdrop(CardBackgrounds.PHOTO, it) }
-                                    selected == CardBackgrounds.PHOTO && photo != null -> PhotoChoices(photo, images, enabled) { onBackdrop(CardBackgrounds.PHOTO, it) }
-                                    else -> DimChoices(CardBackgrounds.WALLPAPER, standIn.backdrop(null), standIn.readableDims, null, standIn.veil, standIn.ink, emptyMap(), false) {}
-                                }
+                        }
+                        if (photo != null) {
+                            val picked = selected == CardBackgrounds.PHOTO && !ownPicked
+                            BackdropTile(CardBackgrounds.PHOTO, photo, images, picked, enabled, stringResource(backgroundLabel(CardBackgrounds.PHOTO))) {
+                                if (!picked) onBackdrop(CardBackgrounds.PHOTO, photo)
                             }
+                        }
+                        if (ownPhoto != null && CardBackgrounds.PHOTO in variants) {
+                            OwnPhotoTile(ownPhoto, ownPicked, enabled, ownBackdrop.dim, modifier = Modifier.revealWhenSelected(ownPicked)) {
+                                onBackdrop(CardBackgrounds.PHOTO, ownBackdrop)
+                            }
+                        }
+                    }
+                    // Nothing picked here yet: a stand-in row of the same height holds the room.
+                    val standIn = CARD_WALLPAPERS.first()
+                    ScrollableChoiceRow(Modifier.fillMaxWidth().holdingRoom(wallpaper == null && selected != CardBackgrounds.PHOTO), SWATCH_ROW_INSET, Arrangement.Center, Alignment.CenterVertically) {
+                        when {
+                            wallpaper != null -> DimChoices(CardBackgrounds.WALLPAPER, saved, wallpaper.readableDims, wallpaper.shownDim(saved.dim), wallpaper.veil, wallpaper.ink, emptyMap(), enabled) { onBackdrop(CardBackgrounds.WALLPAPER, it) }
+                            ownPicked -> PhotoChoices(ownBackdrop, images, enabled) { onBackdrop(CardBackgrounds.PHOTO, it) }
+                            selected == CardBackgrounds.PHOTO && photo != null -> PhotoChoices(photo, images, enabled) { onBackdrop(CardBackgrounds.PHOTO, it) }
+                            else -> DimChoices(CardBackgrounds.WALLPAPER, standIn.backdrop(null), standIn.readableDims, null, standIn.veil, standIn.ink, emptyMap(), false) {}
                         }
                     }
                 }
@@ -1299,16 +1286,19 @@ private fun DimChoices(
     images: Map<String, HomebaseImageData>,
     enabled: Boolean,
     onPick: (CardBackdrop) -> Unit,
-) = dims.forEach { dim ->
-    Swatch(
-        fill = veil,
-        selected = dim == selected,
-        enabled = enabled,
-        description = stringResource(dimLabel(dim)),
-        onClick = { onPick(current.copy(dim = dim)) },
-    ) {
-        BackdropPreview(kind, current.copy(dim = dim), images)
-        Text(stringResource(MR.string.profile_card_photo_dim_sample), color = ink, style = MaterialTheme.typography.labelLarge)
+) {
+    Text(stringResource(MR.string.profile_card_photo_dim), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 12.dp))
+    dims.forEach { dim ->
+        Swatch(
+            fill = veil,
+            selected = dim == selected,
+            enabled = enabled,
+            description = stringResource(dimLabel(dim)),
+            onClick = { onPick(current.copy(dim = dim)) },
+        ) {
+            BackdropPreview(kind, current.copy(dim = dim), images)
+            Text(stringResource(MR.string.profile_card_photo_dim_sample), color = ink, style = MaterialTheme.typography.labelLarge)
+        }
     }
 }
 
