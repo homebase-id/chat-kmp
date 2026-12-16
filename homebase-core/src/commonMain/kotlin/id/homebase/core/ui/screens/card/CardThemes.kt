@@ -166,13 +166,24 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme("velvet", MR.string.profile_card_theme_velvet, CardDesign.POSTER, scheme(CardDesign.POSTER, "wine"), "newsreader" to "newsreader"),
 )
 
-internal fun CardOverrides.withTheme(theme: CardTheme): CardOverrides =
-    theme.overrides.copy(fields = fields, socials = socials, ownPhoto = ownPhoto)
+internal fun CardOverrides.withTheme(theme: CardTheme, design: String): CardOverrides {
+    val presetOrder = CardDesignSpecs.of(design)?.presetOrder ?: CardDesignSpecs.ORDERED_KINDS
+    val themed = theme.overrides.copy(fields = fields, socials = socials, blocks = null, ownPhoto = ownPhoto)
+        .with(CardOption.BLOCK_STYLE, theme.overrides.valueOf(CardOption.BLOCK_STYLE), presetOrder, design)
         .with(CardOption.PORTRAIT_SIZE, valueOf(CardOption.PORTRAIT_SIZE))
         .with(CardOption.HEADER_SOURCE, header?.source)
-        .let { if (blocks == null) it else it.withBlockOrder(blockOrder()) }.prunedFor(theme.design)
+        .let { if (blocks == null) it else it.withBlockOrder(blockOrder()) }.prunedFor(design)
+        .let { if (showsButtons(design, it)) it else it.copy(buttons = null) }
+    return themed.readableOn(design)
+}
 
-internal fun CardOverrides.isTheme(theme: CardTheme, design: String): Boolean = design == theme.design && withTheme(theme) == this
+/** This look, or without its colours, then without its background, whichever first reads on [design]. */
+internal fun CardOverrides.readableOn(design: String): CardOverrides {
+    val plainColours = copy(palette = null)
+    return listOf(this, plainColours, plainColours.copy(background = null, backdrop = null)).firstOrNull { it.isReadable(design) } ?: this
+}
+
+internal fun CardOverrides.isTheme(theme: CardTheme, design: String): Boolean = withTheme(theme, design) == this
 
 // A photo or wallpaper brings its own readable ink; only the buttons stay the palette's.
 internal fun CardOverrides.isReadable(design: String): Boolean {
@@ -213,7 +224,7 @@ private const val SHUFFLE_TRIES = 50
 private val SHUFFLE_STRENGTHS = CardBackgrounds.STRENGTHS - "bold"
 
 // The preset is stored as no background, as the Background row stores it.
-private fun CardOverrides.withBackground(kind: String, design: String) =
+internal fun CardOverrides.withBackground(kind: String, design: String) =
     with(CardOption.BACKGROUND, kind.takeIf { it != CardBackgrounds.presetFor(design) })
 
 /** Rolls every visual choice, the layout included; only the content and an own photo already in use as the backdrop stay. Every roll reads. */

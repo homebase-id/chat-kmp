@@ -116,6 +116,8 @@ data class ProfileCardUiState(
     val isUploadingOwnPhoto: Boolean = false,
     // The last pick was Shuffle, so no tile in the strip is marked; any other pick clears it.
     val shuffled: Boolean = false,
+    // The wallpaper or photo the last palette pick replaced.
+    val replacedBackdrop: String? = null,
     val postsVersion: Int = 0,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
@@ -430,17 +432,11 @@ class ProfileCardViewModel(
 
     fun onDesignSelected(design: String) {
         val state = _uiState.value
-        // A layout tile always gives that layout's own look, even the one in use, so editing starts clean.
-        if (design == state.design) return editOverrides { it.withDefaultLook(design) }
-        switchDesign(design, if (state.overrides.isEmpty() && state.previewOverrides == null) null else state.overrides.withDefaultLook(design))
+        if (design == state.design) return
+        switchDesign(design, if (state.overrides.isEmpty() && state.previewOverrides == null) null else state.overrides.switchedTo(design).readableOn(design))
     }
 
-    internal fun onThemeSelected(theme: CardTheme) {
-        val state = _uiState.value
-        if (theme.design == state.design) return editOverrides(covered = true) { it.withTheme(theme) }
-        if (state.isSavingDesign) return
-        switchDesign(theme.design, state.overrides.withTheme(theme))
-    }
+    internal fun onThemeSelected(theme: CardTheme) = editOverrides(covered = true) { it.withTheme(theme, _uiState.value.design) }
 
     fun onShuffle() {
         val state = _uiState.value
@@ -456,7 +452,7 @@ class ProfileCardViewModel(
     }
 
     private fun showDesign(design: String?, overrides: CardOverrides?) {
-        _uiState.update { it.copy(previewDesign = design, previewOverrides = overrides, shuffled = false) }
+        _uiState.update { it.copy(previewDesign = design, previewOverrides = overrides, shuffled = false, replacedBackdrop = null) }
         designSwitchJob?.cancel()
         designSwitchJob = viewModelScope.launch {
             coverOutgoingDesign()
@@ -473,7 +469,12 @@ class ProfileCardViewModel(
         editOverrides(step = if (flipped) null else "backdrop $kind") { it.withBackdrop(kind, backdrop) }
     }
 
-    internal fun onStyleSelected(style: ResolvedCardStyle) = editOverrides(covered = true) { it.withStyle(style, _uiState.value.design) }
+    internal fun onStyleSelected(style: ResolvedCardStyle) {
+        val before = _uiState.value.overrides.background
+        editOverrides(covered = true) { it.withPalettePick(style, _uiState.value.design) }
+        val replaced = before == CardBackgrounds.WALLPAPER || before == CardBackgrounds.PHOTO
+        if (replaced && _uiState.value.overrides.background != before) _uiState.update { it.copy(replacedBackdrop = before) }
+    }
 
     fun onCustomColours(colours: CardPalette) = editOverrides(step = "colours") { it.withCustomColours(colours, _uiState.value.design) }
 
@@ -603,7 +604,7 @@ class ProfileCardViewModel(
     private fun editOverrides(covered: Boolean = false, step: String? = null, edit: (CardOverrides) -> CardOverrides) {
         val state = _uiState.value
         if (state.isSavingDesign) return
-        _uiState.update { it.copy(shuffled = false) }
+        _uiState.update { it.copy(shuffled = false, replacedBackdrop = null) }
         val spec = CardDesignSpecs.of(state.design) ?: return
         val edited = edit(state.overrides).prunedAfter(state.overrides, state.design)
         if (edited == state.overrides || spec.options.isEmpty()) return
@@ -651,7 +652,7 @@ class ProfileCardViewModel(
         lastStep = null
         publishSteps()
         if (state.copy(previewDesign = step.design).design != state.design) return showDesign(step.design, step.overrides)
-        _uiState.update { it.copy(previewDesign = step.design, previewOverrides = step.overrides, shuffled = false) }
+        _uiState.update { it.copy(previewDesign = step.design, previewOverrides = step.overrides, shuffled = false, replacedBackdrop = null) }
         renderOptionEdit()
     }
 
@@ -778,7 +779,7 @@ class ProfileCardViewModel(
         _cover.value = null
         dropEditPhotos(kept = null)
         clearSteps()
-        _uiState.update { it.copy(selectedAudience = audience, previewDesign = null, previewOverrides = null, shuffled = false) }
+        _uiState.update { it.copy(selectedAudience = audience, previewDesign = null, previewOverrides = null, shuffled = false, replacedBackdrop = null) }
         designSwitchJob = viewModelScope.launch {
             if (!_uiState.value.isExporting) coverOutgoingDesign()
             // One webview shows every card, so the next one would open at the previous one's scroll.
@@ -1070,7 +1071,7 @@ class ProfileCardViewModel(
         dropEditPhotos(kept = null)
         clearSteps()
         if (_uiState.value.previewDesign == null && _uiState.value.previewOverrides == null) return
-        _uiState.update { it.copy(previewDesign = null, previewOverrides = null, shuffled = false) }
+        _uiState.update { it.copy(previewDesign = null, previewOverrides = null, shuffled = false, replacedBackdrop = null) }
         render()
     }
 

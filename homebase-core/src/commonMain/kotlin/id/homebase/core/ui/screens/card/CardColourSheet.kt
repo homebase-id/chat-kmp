@@ -44,6 +44,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -147,15 +149,15 @@ internal fun CardColourSheet(
 ) {
     val density = LocalDensity.current
     val window = LocalWindowInfo.current.containerSize.height
-    val chrome = DRAG_HANDLE_HEIGHT + with(density) { BottomSheetDefaults.modalWindowInsets.getBottom(this).toDp() }
+    val chrome = with(density) { BottomSheetDefaults.modalWindowInsets.getBottom(this).toDp() }
     // Level with the panel it came from, so the card above doesn't move.
     val size = top?.let { Modifier.height(maxOf(with(density) { (window - it).toDp() } - chrome, MIN_PICKER_HEIGHT)) }
         ?: Modifier.heightIn(max = with(density) { (window * SHEET_HEIGHT_FRACTION).toDp() })
-    AdaptiveSheet(onDismiss = onDismiss, expandFully = true, scrimColor = Color.Transparent, edge = edge) {
+    AdaptiveSheet(onDismiss = onDismiss, expandFully = true, scrimColor = Color.Transparent, edge = edge, dragHandle = false) {
         CardColourPicker(
             design, overrides, enabled, onColours, onAccent, onGradient, picking, fromRows, onPick,
             onClose = { dismiss() },
-            modifier = size.padding(start = 24.dp, end = 24.dp),
+            modifier = size.padding(start = 24.dp, end = 24.dp, top = 12.dp),
         )
     }
 }
@@ -183,11 +185,8 @@ internal fun CardColourPicker(
         if (edited.accent != colours.accent) edited.accent?.let(onAccent)
         else if (edited != colours) onColours(edited.copy(accent = null))
     }
-    val scroll = Modifier.verticalScroll(rememberScrollState()).imePadding().padding(bottom = 24.dp)
     if (picking == null) {
-        Column(modifier.fillMaxWidth().then(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SheetTitle(stringResource(MR.string.profile_card_colours_custom_title), onClose)
-            HorizontalDivider()
+        SheetColumn(stringResource(MR.string.profile_card_colours_custom_title), onClose, 8.dp, modifier) {
             PALETTE_TARGETS.forEach { target -> ColourRow(stringResource(target.label), colours.of(target), enabled) { onPick(target) } }
             if (contrastRatio(colours.ink!!, colours.ground!!) < READABLE_CONTRAST) ContrastLine(ColourTarget.INK.label, colours.ink, colours.ground, enabled) {
                 nearestShade(colours.ink) { contrastRatio(it, colours.ground) >= READABLE_CONTRAST }?.let { pick(colours.copy(ink = it)) }
@@ -200,9 +199,7 @@ internal fun CardColourPicker(
     val onHex: (String) -> Unit = { hex -> if (picking == ColourTarget.GRADIENT) onGradient(hex) else pick(colours.with(picking, hex)) }
     // Fixed per colour being edited, so a swatch doesn't move under the finger as the colours change.
     val swatches = remember(design, picking) { suggestedColours(picking, if (picking == ColourTarget.GRADIENT) colours.copy(ground = value) else colours) }
-    Column(modifier.fillMaxWidth().then(scroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SheetTitle(stringResource(picking.label)) { if (fromRows) onPick(null) else onClose() }
-        HorizontalDivider()
+    SheetColumn(stringResource(picking.label), { if (fromRows) onPick(null) else onClose() }, 12.dp, modifier) {
         HsvColourPicker(value, enabled, onHex = onHex)
         key(picking) { HexField(value, enabled, onHex) }
         if (design == CardDesign.POSTER && picking == ColourTarget.GROUND) Text(
@@ -245,11 +242,20 @@ internal fun ButtonColourRows(design: String, overrides: CardOverrides, enabled:
     }
 }
 
+// The title, its X and the divider stay put; only what's below them scrolls.
 @Composable
-private fun SheetTitle(title: String, onClose: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
-        IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, contentDescription = stringResource(MR.string.close)) }
+private fun SheetColumn(title: String, onClose: () -> Unit, gap: Dp, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+            IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, contentDescription = stringResource(MR.string.close)) }
+        }
+        HorizontalDivider()
+        Column(
+            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).imePadding().padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(gap),
+            content = content,
+        )
     }
 }
 
@@ -375,8 +381,6 @@ private fun ContrastLine(
 }
 
 private const val SHEET_HEIGHT_FRACTION = 0.55f
-// Material's drag handle: a 4 dp bar with 22 dp above and below.
-private val DRAG_HANDLE_HEIGHT = 48.dp
 // The title, the colour square and the hue track stay in view above a short panel such as Plain's.
 private val MIN_PICKER_HEIGHT = 300.dp
 private val CONTRAST_LINE_HEIGHT = 56.dp

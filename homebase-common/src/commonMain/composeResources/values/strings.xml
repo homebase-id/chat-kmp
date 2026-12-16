@@ -3978,6 +3978,10 @@
     <string name="filesync_delete_check_failed">Couldn't check what's in the folder, so nothing was deleted.</string>
     <string name="filesync_kept_within">%1$s (in %2$s)</string>
     <string name="profile_card_theme_shuffle">Shuffle</string>
+    <string name="profile_card_design_row_layout">Layout</string>
+    <string name="profile_card_design_row_theme">Theme</string>
+    <string name="profile_card_background_palette_replaced_wallpaper">The palette replaced your wallpaper. Undo to bring it back.</string>
+    <string name="profile_card_background_palette_replaced_photo">The palette replaced your photo. Undo to bring it back.</string>
     <string name="profile_card_theme_aurora">Aurora</string>
     <string name="profile_card_theme_blueprint">Blueprint</string>
     <string name="profile_card_theme_scrapbook">Scrapbook</string>

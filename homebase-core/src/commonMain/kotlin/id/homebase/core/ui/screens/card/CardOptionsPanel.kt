@@ -252,6 +252,8 @@ import id.homebase.resources.profile_card_option_block_order
 import id.homebase.resources.profile_card_option_block_style
 import id.homebase.resources.profile_card_tool_style
 import id.homebase.resources.profile_card_tool_design
+import id.homebase.resources.profile_card_background_palette_replaced_wallpaper
+import id.homebase.resources.profile_card_background_palette_replaced_photo
 import id.homebase.resources.profile_card_tool_palette
 import id.homebase.resources.profile_card_option_design
 import id.homebase.resources.profile_card_option_presets
@@ -359,6 +361,7 @@ internal fun CardOptionsPanel(
     onShuffle: () -> Unit,
     modifier: Modifier = Modifier,
     shuffled: Boolean = false,
+    replacedBackdrop: String? = null,
     images: Map<String, HomebaseImageData> = emptyMap(),
     onBackdrop: (String, CardBackdrop) -> Unit = { _, _ -> },
     coverAvailable: Boolean = false,
@@ -418,7 +421,7 @@ internal fun CardOptionsPanel(
                 // The picked tool names itself in the group below, so the control stands alone here.
                 Box(modifier = Modifier.fillMaxWidth().animateContentSize(motion.defaultSpatialSpec()), contentAlignment = Alignment.Center) {
                     val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
-                    if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, overrides = overrides, onTheme = onTheme, onShuffle = onShuffle, shuffled = shuffled, modifier = Modifier.fillMaxWidth().height(designHeight))
+                    if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, overrides = overrides, onTheme = onTheme, onShuffle = onShuffle, shuffled = shuffled, modifier = Modifier.fillMaxWidth().height(designHeight * 2))
                     else if (group.isEmpty()) CardStyleRow(
                         styles, overrides, design, enabled, onStyle,
                         custom = custom,
@@ -430,7 +433,7 @@ internal fun CardOptionsPanel(
                         verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
                     ) {
                         for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, coverAvailable || ownPhoto != null) }) {
-                            OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, ownPhoto, { picking = ColourTarget.ACCENT }, { picking = ColourTarget.GRADIENT }, { picking = ColourTarget.GROUND }.takeIf { tools.any { it.key == PALETTE_TOOL.key } }, onCustomColours) { picking = it }
+                            OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, ownPhoto, { picking = ColourTarget.ACCENT }, { picking = ColourTarget.GRADIENT }, { picking = ColourTarget.GROUND }.takeIf { tools.any { it.key == PALETTE_TOOL.key } }, onCustomColours, replacedBackdrop) { picking = it }
                         }
                     }
                 }
@@ -463,13 +466,14 @@ private fun OptionControl(
     onCustomGradient: () -> Unit,
     onBackgroundColour: (() -> Unit)?,
     onColours: (CardPalette) -> Unit,
+    replacedBackdrop: String?,
     onButtonColour: (ColourTarget) -> Unit,
 ) {
     val preset = CardDesignSpecs.of(design)?.defaults?.get(option)
     when (option) {
         // Colours are the Palette tab; a design without COLOURS has no such tool.
         CardOption.COLOURS -> Unit
-        CardOption.BACKGROUND -> BackgroundRow(design, overrides, enabled, images, ownPhoto, { onOption(option, it) }, onBackdrop, onCustomGradient, onBackgroundColour)
+        CardOption.BACKGROUND -> BackgroundRow(design, overrides, enabled, images, ownPhoto, { onOption(option, it) }, onBackdrop, onCustomGradient, onBackgroundColour, replacedBackdrop)
         CardOption.ACCENT -> SwatchRow(design, overrides, enabled, onCustomAccent) { onOption(option, it) }
         CardOption.BLOCK_ORDER -> BlockOrderRow(overrides.blockOrder().filter { it in orderable }, enabled, chipHeight) {
             onBlockOrder(overrides.withShownBlockOrder(orderable, it).blockOrder())
@@ -849,6 +853,14 @@ private fun LabelledGroup(label: StringResource, content: @Composable () -> Unit
 internal fun showsButtons(design: String, overrides: CardOverrides): Boolean =
     CardDesignSpecs.selectedValue(design, CardOption.BLOCK_STYLE, overrides.valueOf(CardOption.BLOCK_STYLE)) in CardDesignSpecs.BUTTON_PRESENTATIONS
 
+/** How round [corners] are, from square at 0 to pill at 1. */
+internal fun buttonCornerShare(corners: String?): Float = when (corners) {
+    "square" -> 0f
+    "slight" -> 0.3f
+    "rounded" -> 0.6f
+    else -> 1f
+}
+
 @Composable
 private fun CornerGlyph(corners: String) {
     val color = LocalContentColor.current
@@ -856,12 +868,7 @@ private fun CornerGlyph(corners: String) {
         val width = 2.dp.toPx()
         val inset = width / 2 + size.minDimension * 0.15f
         val extent = size.minDimension - inset
-        val radius = (extent - inset) * when (corners) {
-            "square" -> 0f
-            "slight" -> 0.3f
-            "rounded" -> 0.6f
-            else -> 1f
-        }
+        val radius = (extent - inset) * buttonCornerShare(corners)
         val path = Path().apply {
             moveTo(inset, extent)
             lineTo(inset, inset + radius)
@@ -946,6 +953,7 @@ private fun BackgroundRow(
     onBackdrop: (String, CardBackdrop) -> Unit,
     onCustomGradient: () -> Unit,
     onBackgroundColour: (() -> Unit)?,
+    replacedBackdrop: String?,
 ) {
     val images = shared + listOfNotNull(ownPhoto?.image?.let { CardBackgrounds.OWN to it })
     val colours = overrides.pickedColours(design)
@@ -986,6 +994,12 @@ private fun BackgroundRow(
                 reveal = false,
             ) { Text(stringResource(backgroundCategoryLabel(it)), style = MaterialTheme.typography.labelLarge, maxLines = 1) }
         }
+        if (replacedBackdrop != null) Text(
+            text = stringResource(if (replacedBackdrop == CardBackgrounds.PHOTO) MR.string.profile_card_background_palette_replaced_photo else MR.string.profile_card_background_palette_replaced_wallpaper),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = OPTION_SIDE_INSET),
+        )
         // Sized to the open category. Once it holds the applied background, rows a pick reveals hold their room so the card doesn't move.
         Column(verticalArrangement = Arrangement.spacedBy(STYLE_ROWS_GAP)) {
             when (category) {

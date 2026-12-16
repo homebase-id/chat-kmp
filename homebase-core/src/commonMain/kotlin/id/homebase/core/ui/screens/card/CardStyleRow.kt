@@ -5,6 +5,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -19,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import id.homebase.resources.MR
@@ -91,15 +93,14 @@ internal fun CardStyleRow(
 
 private val CUSTOM_DOT_SIZE = 8.dp
 
-private val THEME_TILES = CARD_THEMES.map { theme ->
+private class ThemeTile(val ground: Color, val ink: Color, val surface: Color, val surfaceInk: Color)
+
+private val THEME_TILES = CARD_THEMES.associate { theme ->
     val overrides = theme.overrides
-    val tile = customTile(overrides, theme.design).copy(id = theme.id)
+    val colours = overrides.pickedColours(theme.design)
     val wallpaper = overrides.backdrop?.id?.let(::wallpaperOf)?.takeIf { overrides.background == CardBackgrounds.WALLPAPER }
-    when {
-        wallpaper != null -> tile.copy(ground = argbToHex(wallpaper.ground(overrides.backdrop?.dim).toArgb()), ink = argbToHex(wallpaper.ink.toArgb()))
-        overrides.background == CardBackgrounds.GRADIENT -> tile.copy(ground = overrides.backdrop?.from ?: tile.ground)
-        else -> tile
-    }
+    val ground = wallpaper?.ground(overrides.backdrop?.dim) ?: Color(hexToArgb(overrides.backdrop?.from?.takeIf { overrides.background == CardBackgrounds.GRADIENT } ?: colours.ground!!))
+    theme.id to ThemeTile(ground, wallpaper?.ink ?: Color(hexToArgb(colours.ink!!)), Color(hexToArgb(colours.surface!!)), Color(hexToArgb(colours.surfaceInk!!)))
 }
 
 // Every colour of the set at a glance: the ground with an ink line, a button band with its text, and the accent.
@@ -137,17 +138,37 @@ private fun styleLabel(style: ResolvedCardStyle, design: String): StringResource
     else -> schemeLabel(style.id)
 }
 
+// What sets a theme apart: its background, its ink, and its buttons' fill and corners.
 @Composable
 internal fun CardThemeThumbnail(theme: CardTheme, modifier: Modifier) {
-    val tile = THEME_TILES[CARD_THEMES.indexOf(theme)]
-    CardDesignThumbnail(
-        design = theme.design,
-        groundOverride = Color(hexToArgb(tile.ground)),
-        inkOverride = Color(hexToArgb(tile.ink)),
-        accentOverride = tile.accent?.let { Color(hexToArgb(it)) },
-        portrait = tile.portrait,
-        blocks = tile.blocks,
-        socials = tile.socials,
-        modifier = modifier,
-    )
+    val look = theme.overrides
+    val tile = THEME_TILES.getValue(theme.id)
+    val ink = tile.ink
+    val background = look.background
+    Box(modifier.background(tile.ground)) {
+        if (background in CardBackgrounds.BACKDROPS) BackdropPreview(background!!, look.backdrop ?: CardBackdrop(), emptyMap())
+        else if (CardBackgrounds.isPattern(background)) Canvas(Modifier.fillMaxSize()) { backgroundPattern(background!!, ink.copy(alpha = patternPreviewAlpha(look.backdrop?.strength))) }
+        Canvas(Modifier.fillMaxSize()) {
+            val unit = size.width / 12
+            val stroke = unit * 0.9f
+            drawLine(ink, Offset(unit * 2.5f, size.height * 0.3f), Offset(unit * 7.5f, size.height * 0.3f), stroke * 1.4f, StrokeCap.Round)
+            val buttons = look.buttons ?: return@Canvas
+            val height = unit * 2.6f
+            val radius = height / 2 * buttonCornerShare(buttons.corners)
+            val onFill = buttons.fill == "outline" || buttons.fill == "glass"
+            repeat(3) { row ->
+                val top = size.height * 0.45f + row * (height + unit)
+                val origin = Offset(unit * 1.5f, top)
+                val band = Size(unit * 9, height)
+                when (buttons.fill) {
+                    "outline" -> drawRoundRect(tile.surface, origin, band, CornerRadius(radius), style = Stroke(unit * 0.4f))
+                    "glass" -> drawRoundRect(Color.White.copy(alpha = GLASS_ALPHA), origin, band, CornerRadius(radius))
+                    else -> drawRoundRect(tile.surface, origin, band, CornerRadius(radius))
+                }
+                drawLine(if (onFill) ink else tile.surfaceInk, Offset(unit * 4f, top + height / 2), Offset(unit * 8f, top + height / 2), stroke * 0.7f, StrokeCap.Round)
+            }
+        }
+    }
 }
+
+private const val GLASS_ALPHA = 0.3f

@@ -145,6 +145,7 @@ fun AdaptiveSheet(
     scrimColor: Color = BottomSheetDefaults.ScrimColor,
     edge: AdaptiveSheetEdge? = null,
     contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.modalWindowInsets },
+    dragHandle: Boolean = true,
     content: @Composable AdaptiveSheetScope.() -> Unit,
 ) {
     ReportOverlay()
@@ -239,6 +240,7 @@ fun AdaptiveSheet(
             sheetState = sheetState,
             scrimColor = scrimColor,
             sheetGesturesEnabled = dismissible,
+            dragHandle = if (dragHandle) { { BottomSheetDefaults.DragHandle() } } else null,
             contentWindowInsets = {
                 KeyboardLiftedSheetInsets(contentWindowInsets(), screenIme, WindowInsets.ime, WindowInsets.navigationBars)
             },
