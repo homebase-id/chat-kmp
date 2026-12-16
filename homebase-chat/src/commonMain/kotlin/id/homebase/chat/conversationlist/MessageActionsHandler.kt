@@ -259,7 +259,13 @@ internal class MessageActionsHandler(
     private val sendEvent: (ConversationListUiEvent) -> Unit,
     private val dispatch: (ConversationListUiAction) -> Unit,
     private val ensureThumbnail: suspend (AttachmentPendingFile.FileVideo) -> AttachmentPendingFile.FileVideo,
-    private val markMomentForShare: suspend (MomentPointer, description: String?, moments: ConversationMoments?) -> MomentMarkResult,
+    private val markMomentForShare: suspend (
+        MomentPointer,
+        description: String?,
+        moments: ConversationMoments?,
+        onSending: suspend (messageId: Uuid) -> Unit,
+    ) -> MomentMarkResult,
+    private val momentConfirmations: MomentSendConfirmations,
 ) {
 
     /**
@@ -648,41 +654,47 @@ internal class MessageActionsHandler(
         val self = uiState.value.ownerSession?.odinId
         scope.launch {
             try {
-                val outcome = try {
-                    val files = action.attachments.map { if (it is AttachmentPendingFile.FileVideo) ensureThumbnail(it) else it }
-                    fileOperationsProvider.withReadableImages(toAttachmentInputs(files)) { readable ->
-                        chatMessageSenderService.shareOrMarkMoment(
-                            conversationId = action.conversationId,
-                            description = action.description.trimEnd(),
-                            attachments = readable,
-                            picks = momentPicks(files, readable),
-                            loaded = loaded,
-                            moments = moments,
-                            self = self,
-                            fileOperationsProvider = fileOperationsProvider,
-                            quality = action.quality,
-                            mark = { pointer, description -> markMomentForShare(pointer, description, moments) },
-                            samePicture = { index, payload -> looksLikePick(files[index], readable[index], payload) },
-                            onShared = { hashes ->
-                                messagesUiState.update { state ->
-                                    val held = state.moments?.takeIf { it.conversationId == action.conversationId }
-                                    if (held == null) state else state.copy(moments = held.withShared(hashes))
-                                }
-                            },
-                        )
+                val outcome = momentConfirmations.track(
+                    MR.string.chat_moment_shared,
+                    wentWell = { it is MomentShareOutcome.Shared },
+                ) { onSending ->
+                    try {
+                        val files = action.attachments.map { if (it is AttachmentPendingFile.FileVideo) ensureThumbnail(it) else it }
+                        fileOperationsProvider.withReadableImages(toAttachmentInputs(files)) { readable ->
+                            chatMessageSenderService.shareOrMarkMoment(
+                                conversationId = action.conversationId,
+                                description = action.description.trimEnd(),
+                                attachments = readable,
+                                picks = momentPicks(files, readable),
+                                loaded = loaded,
+                                moments = moments,
+                                self = self,
+                                fileOperationsProvider = fileOperationsProvider,
+                                quality = action.quality,
+                                mark = { pointer, description -> markMomentForShare(pointer, description, moments, onSending) },
+                                samePicture = { index, payload -> looksLikePick(files[index], readable[index], payload) },
+                                onShared = { hashes ->
+                                    messagesUiState.update { state ->
+                                        val held = state.moments?.takeIf { it.conversationId == action.conversationId }
+                                        if (held == null) state else state.copy(moments = held.withShared(hashes))
+                                    }
+                                },
+                                onSending = onSending,
+                            )
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        Logger.w(tag = TAG, throwable = e) { "Moment share failed in conversation=${action.conversationId}" }
+                        MomentShareOutcome.Failed(e)
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    Logger.w(tag = TAG, throwable = e) { "Moment share failed in conversation=${action.conversationId}" }
-                    MomentShareOutcome.Failed(e)
                 }
                 when {
                     outcome is MomentShareOutcome.Partial && outcome.failed == MomentSharePart.Share ->
                         keepUnsentInEditor(action, outcome.unsent.map { action.attachments[it].attachmentId }.toSet(), outcome.captionSent)
                     outcome is MomentShareOutcome.Shared || outcome is MomentShareOutcome.Partial -> closeSharedEditor(action)
                 }
-                sendEvent(outcome.event())
+                outcome.event()?.let(sendEvent)
             } finally {
                 messagesUiState.update { it.copy(sharingMomentIn = it.sharingMomentIn - action.conversationId) }
             }
@@ -731,8 +743,9 @@ internal class MessageActionsHandler(
         }
     }
 
-    private fun MomentShareOutcome.event(): ConversationListUiEvent = when (this) {
-        MomentShareOutcome.Shared -> ShowInfoMessage(MR.string.chat_moment_shared)
+    // A share that went is said once the server has it (MomentSendConfirmations).
+    private fun MomentShareOutcome.event(): ConversationListUiEvent? = when (this) {
+        MomentShareOutcome.Shared -> null
         MomentShareOutcome.AlreadyMoment -> ShowInfoMessage(MR.string.chat_moment_already)
         is MomentShareOutcome.Partial -> ShowErrorMessage(
             when (failed) {

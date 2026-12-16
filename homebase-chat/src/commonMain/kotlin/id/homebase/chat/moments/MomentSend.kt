@@ -91,6 +91,7 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
     mark: suspend (pointer: MomentPointer, description: String?) -> MomentMarkResult,
     samePicture: suspend (pickIndex: Int, payload: PayloadDescriptor) -> Boolean,
     onShared: (sourceHashes: Set<Uuid>) -> Unit = {},
+    onSending: suspend (messageId: Uuid) -> Unit = {},
     sentAt: UnixTimeUtc = UnixTimeUtc.now(),
 ): MomentShareOutcome {
     require(picks.size == attachments.size) { "one pick per attachment" }
@@ -100,8 +101,10 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
     var shareError: Throwable? = null
     if (plan.share.isNotEmpty()) {
         shareError = attempt("share") {
+            val messageId = Uuid.random()
+            onSending(messageId)
             shareMoment(
-                messageId = Uuid.random(),
+                messageId = messageId,
                 conversationId = conversationId,
                 description = description,
                 attachments = plan.share.map { attachments[it].copy(sourceHash = hashes[it]) },
