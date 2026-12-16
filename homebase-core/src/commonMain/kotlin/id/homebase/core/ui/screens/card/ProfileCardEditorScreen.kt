@@ -170,7 +170,6 @@ import id.homebase.resources.save
 import kotlin.math.roundToInt
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.resources.profile_card_import_undo
@@ -326,7 +325,6 @@ private fun ProfileCardEditor(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onEditorResumed() }
 
     LaunchedEffect(viewModel) {
-        var replacementSnackbar: Job? = null
         viewModel.events.collect { event ->
             when (event) {
                 is ProfileCardEvent.OpenLink -> uriHandler.openUrl(event.url)
@@ -360,16 +358,6 @@ private fun ProfileCardEditor(
                     onNavigateToCropper(event.requestId, false)
                 }
                 is ProfileCardEvent.OwnPhotoFailed -> launch { snackbarHostState.showSnackbar(ownPhotoFailure(event)) }
-                is ProfileCardEvent.BackdropReplaced -> replacementSnackbar = launch {
-                    val result = snackbarHostState.showSnackbar(
-                        message = TranslationUtil.getString(event.replaced.messages().second),
-                        actionLabel = importUndo,
-                        withDismissAction = true,
-                    )
-                    if (result == SnackbarResult.ActionPerformed) viewModel.onBackdropReplacementUndone()
-                }
-                // Its Undo no longer reaches the replacing step.
-                ProfileCardEvent.BackdropReplacementExpired -> replacementSnackbar?.cancel()
                 is ProfileCardEvent.ShareImage, ProfileCardEvent.ShareFailed, ProfileCardEvent.CircleDeleteFailed -> Unit
             }
         }

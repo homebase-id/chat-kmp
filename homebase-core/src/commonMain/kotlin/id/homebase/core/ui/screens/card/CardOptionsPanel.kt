@@ -586,17 +586,18 @@ private fun OptionControl(
             val stored = overrides.valueOf(option)
             var ownMenu by remember { mutableStateOf(false) }
             // The cover and an own photo only where the card can show them; a stored choice always shows.
+            val imageBackground = overrides.background.coversColours()
             val sources = CardHeaders.SOURCES.filter {
-                it == stored || when (it) {
+                !(imageBackground && it == CardHeaders.PHOTO) && (it == stored || when (it) {
                     CardHeaders.COVER -> coverAvailable
                     CardHeaders.OWN -> ownPhoto != null
                     else -> true
-                }
+                })
             }
             val current = stored ?: CardDesignSpecs.selectedValue(design, option, null).takeIf { it in sources } ?: bannerSource
             SegmentedChoices(
                 values = sources,
-                selected = current,
+                selected = bannerSourceShown(current, imageBackground),
                 enabled = enabled && ownPhoto?.uploading != true,
                 chipHeight = GROUP_TARGET,
                 reveal = false,
@@ -1044,7 +1045,7 @@ private fun BackgroundRow(
             ) { Text(stringResource(backgroundCategoryLabel(it)), style = MaterialTheme.typography.labelLarge, maxLines = 1) }
         }
         if (replacedBackdrop != null) Text(
-            text = stringResource(replacedBackdrop.messages().first),
+            text = stringResource(replacedBackdrop.note()),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = OPTION_SIDE_INSET),
@@ -1731,6 +1732,10 @@ private val TAB_GROUPS = listOf(
 
 // The tab keeps the size row's name; the header rows still come first, as the card draws them.
 private val HEADER_ROWS = setOf(CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE)
+
+// The web draws no banner from the profile photo over an image background, so there it reads as None; the stored value stays for when the background changes.
+internal fun bannerSourceShown(source: String?, imageBackground: Boolean): String? =
+    if (imageBackground && source == CardHeaders.PHOTO) CardHeaders.NONE else source
 
 // A hero draws no portrait to size or shape.
 private fun CardOverrides.showsRow(option: CardOption, design: String): Boolean = when (option) {
