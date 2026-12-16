@@ -10,7 +10,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
+import id.homebase.api.file.JvmFileOperationsProvider
 import java.io.File
+import kotlin.io.path.createTempDirectory
+import kotlinx.coroutines.test.runTest
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -153,6 +156,28 @@ class FilePreviewTest {
         assertFalse(a.contains('/') || a.contains('#') || a.contains('%') || a.contains(' '), a)
         assertTrue(a != b, "two reports with one name must not share a copy")
         assertTrue(decryptedCopyName(id, "k", "text/plain").endsWith(".txt"))
+    }
+
+    private fun audioCopy(bytes: ByteArray): File =
+        File(createTempDirectory("audio-copy").toFile(), decryptedCopyName(Uuid.random(), "chat_web0", "audio/mpeg"))
+            .apply { writeBytes(bytes); deleteOnExit() }
+
+    // Android sends its AAC voice notes typed audio/mpeg; iOS won't decode MPEG-4 named .mp3.
+    @Test
+    fun aDecryptedAudioCopyTakesTheExtensionItsBytesName() = runTest {
+        val declared = audioCopy(byteArrayOf(0, 0, 0, 24) + "ftypM4A ".encodeToByteArray() + ByteArray(32))
+
+        val path = audioCopyNamedByItsBytes(declared.path, JvmFileOperationsProvider())
+
+        assertTrue(path.endsWith(".m4a"), path)
+        assertTrue(File(path).exists() && !declared.exists(), path)
+    }
+
+    @Test
+    fun aDecryptedAudioCopyTheBytesDontNameKeepsItsDeclaredExtension() = runTest {
+        val declared = audioCopy("ID3".encodeToByteArray() + ByteArray(32))
+
+        assertEquals(declared.path, audioCopyNamedByItsBytes(declared.path, JvmFileOperationsProvider()))
     }
 
     @Test
