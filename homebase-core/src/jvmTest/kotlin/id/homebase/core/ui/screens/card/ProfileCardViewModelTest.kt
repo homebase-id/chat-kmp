@@ -67,12 +67,14 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -117,6 +119,14 @@ class ProfileCardViewModelTest {
         }
         override fun dispose() {
             disposed = true
+        }
+        var stale = false
+        var reloads = 0
+        override fun isPageStale() = stale
+        override fun reload() {
+            reloads++
+            stale = false
+            isLoaded.value = false
         }
 
         fun send(event: CardEvent) = check(emitted.tryEmit(event))
@@ -1169,8 +1179,8 @@ class ProfileCardViewModelTest {
 
         assertTrue(store.writes.isEmpty())
         assertEquals(Uuid.NIL, vm.uiState.value.selectedCard?.id)
-        assertEquals(CardDesign.COLLAGE, vm.uiState.value.design)
-        assertEquals(CardDesign.COLLAGE, host.rendered.last().design)
+        assertEquals(NEW_CARD_TEMPLATE.design, vm.uiState.value.design)
+        assertEquals(NEW_CARD_TEMPLATE.design, host.rendered.last().design)
     }
 
     @Test
@@ -1642,7 +1652,7 @@ class ProfileCardViewModelTest {
     )
 
     @Test
-    fun aCircleMadeInThisAppGetsACardAndOpensOnTheCardNotTheEditor() = runTest(dispatcher) {
+    fun aCircleMadeInThisAppGetsAStoredNewCardAndOpensOnTheCardNotTheEditor() = runTest(dispatcher) {
         val store = FakeCardStore(keepWrites = true, attributes = listOf(publicCardAttribute))
         val (vm, source, _) = circleVm(store)
         val made = CardCircle("9e22b42952f74d2580e11250b651d343", "Climbing")
@@ -1654,9 +1664,12 @@ class ProfileCardViewModelTest {
         advanceUntilIdle()
 
         val audience = CardAudience.Circle(made.id, "Climbing")
-        assertTrue(vm.uiState.value.cards.any { it.audience == audience })
+        val card = vm.uiState.value.cards.single { it.audience == audience }
         assertEquals(audience, vm.uiState.value.selectedAudience)
-        assertTrue(store.writes.isEmpty())
+        assertEquals(NEW_CARD_TEMPLATE.design, card.design)
+        assertEquals(NEW_CARD_TEMPLATE.overrides.buttons, card.overrides.buttons)
+        assertFalse(card.isDefault, "stored, so /card serves the circle this card and not the public one")
+        assertEquals(1, store.writes.size)
     }
 
     @Test
@@ -1818,6 +1831,116 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aStrengthDragWritesNumbersAndUndoesAsOneStep() = runTest(dispatcher) {
+        val (vm, host, _) = boardVm()
+        advanceUntilIdle()
+        vm.onOptionSelected(CardOption.BACKGROUND, "dots")
+
+        listOf(0.35, 0.42, 0.57).forEach { vm.onBackdropSelected("dots", CardBackdrop(strength = it)) }
+        assertEquals(0.57, vm.uiState.value.overrides.backdrop?.strength)
+        assertEquals(JsonPrimitive(0.57), host.rendered.last().overrides!!.toJson()["backdrop"]!!.jsonObject["strength"])
+
+        vm.onUndo()
+        assertEquals("dots", vm.uiState.value.overrides.background)
+        assertNull(vm.uiState.value.overrides.backdrop, "the drag is one step")
+    }
+
+    @Test
+    fun aPatternColourIsWrittenKeptByAStrengthChangeAndUndone() = runTest(dispatcher) {
+        val (vm, host, _) = boardVm()
+        advanceUntilIdle()
+        vm.onOptionSelected(CardOption.BACKGROUND, "dots")
+        val before = vm.uiState.value.overrides
+        assertEquals(before.shownAccent(CardDesign.BOARD), before.patternColour(CardDesign.BOARD), "unset, the pattern is shown in the accent")
+
+        vm.onBackdropSelected("dots", CardBackdrop(colour = "#3D5AFE"))
+        assertEquals("#3D5AFE", vm.uiState.value.overrides.patternColour(CardDesign.BOARD))
+        assertEquals(JsonPrimitive("#3D5AFE"), host.rendered.last().overrides!!.toJson()["backdrop"]!!.jsonObject["colour"])
+
+        vm.onUndo()
+        assertEquals(before, vm.uiState.value.overrides)
+        assertTrue(host.rendered.last().overrides!!.toJson()["backdrop"]?.jsonObject?.get("colour") == null)
+
+        vm.onRedo()
+        vm.onBackdropSelected("dots", vm.uiState.value.overrides.backdrop!!.copy(strength = 0.45))
+        assertEquals(CardBackdrop(strength = 0.45, colour = "#3D5AFE"), vm.uiState.value.overrides.backdrop)
+    }
+
+    @Test
+    fun aCardSavedWithANamedStrengthOpensAtItsNumber() = runTest(dispatcher) {
+        val stored = Json.parseToJsonElement("""{"design":"board","overrides":{"background":"dots","backdrop":{"strength":"medium"}}}""").jsonObject
+        val (vm, host, _) = boardVm(FakeCardStore(listOf(profileCardAttribute(stored))))
+        advanceUntilIdle()
+
+        assertEquals(0.6, vm.uiState.value.overrides.backdrop?.strength)
+        vm.onOptionSelected(CardOption.DISPLAY_FONT, "caveat")
+        assertEquals(JsonPrimitive(0.6), host.rendered.last().overrides!!.toJson()["backdrop"]!!.jsonObject["strength"])
+    }
+
+    @Test
+    fun aMeshPickWritesItsStopsAndATwoColourOrCustomGradientRemovesThem() = runTest(dispatcher) {
+        val (vm, host, _) = boardVm()
+        advanceUntilIdle()
+        val mesh = MESH_GRADIENTS.first()
+
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, mesh.backdrop(CardBackdrop()))
+        val picked = vm.uiState.value.overrides.backdrop!!
+        assertEquals(mesh.stops, picked.stops)
+        assertEquals(mesh.stops.first(), picked.from)
+        assertEquals(mesh.stops.last(), picked.to)
+        assertEquals(mesh.direction, picked.direction)
+        val sent = host.rendered.last().overrides!!.toJson()["backdrop"]!!.jsonObject
+        assertEquals(mesh.stops.map(::JsonPrimitive), sent["stops"]!!.jsonArray.toList())
+
+        vm.onUndo()
+        assertNull(vm.uiState.value.overrides.backdrop, "the mesh pick is one step")
+        vm.onRedo()
+
+        val (from, to) = GRADIENTS.first()
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, picked.copy(from = from, to = to, stops = null))
+        assertNull(vm.uiState.value.overrides.backdrop?.stops)
+        assertTrue("stops" !in host.rendered.last().overrides!!.toJson()["backdrop"]!!.jsonObject, "no stops are sent for a two-colour gradient")
+
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, mesh.backdrop(CardBackdrop()))
+        val custom = vm.uiState.value.overrides.customGradient(CardDesign.BOARD, "#336699")
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, custom)
+        assertNull(vm.uiState.value.overrides.backdrop?.stops, "a custom gradient is two colours")
+        assertEquals("#336699", vm.uiState.value.overrides.backdrop?.from)
+    }
+
+    @Test
+    fun aMeshTheInkMissesOnAnyStopIsSwappedForATwoColourOneThatReads() {
+        val dark = androidx.compose.ui.graphics.Color(0xFF111111)
+        val mesh = MeshGradient(listOf("#FFFFFF", "#000000", "#FFFFFF"), "down").backdrop(CardBackdrop())
+        assertTrue(readsOn(dark, null, mesh.from!!, mesh.to!!), "the ends alone read")
+        val swapped = assertNotNull(mesh.readableWith(dark, null))
+        assertNull(swapped.stops)
+        assertTrue(readsOn(dark, null, swapped.from!!, swapped.to!!))
+    }
+
+    @Test
+    fun aFaintGradientsFixIsOneStepThatLeavesTheGradientReadable() = runTest(dispatcher) {
+        val (vm, _, _) = boardVm()
+        advanceUntilIdle()
+        vm.onOptionSelected(CardOption.ACCENT, "#1A3A8A")
+        val start = vm.uiState.value.overrides
+        val accent = start.shownAccent(CardDesign.BOARD)
+        val ink = androidx.compose.ui.graphics.Color(hexToArgb(start.pickedColours(CardDesign.BOARD).ink!!))
+        val mesh = MESH_GRADIENTS.first { !readsOn(ink, null, *it.stops.toTypedArray()) && readableInkOn(it.stops, accent) != null }
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, mesh.backdrop(CardBackdrop()))
+        val before = vm.uiState.value.overrides
+        val fix = readableInkOn(mesh.stops, accent)!!
+
+        vm.onCustomColours(before.pickedColours(CardDesign.BOARD).copy(ink = fix))
+        val after = vm.uiState.value.overrides
+        assertEquals(mesh.stops, after.backdrop?.stops, "the picked mesh stays")
+        assertTrue(readsOn(androidx.compose.ui.graphics.Color(hexToArgb(after.pickedColours(CardDesign.BOARD).ink!!)), accent?.let { androidx.compose.ui.graphics.Color(hexToArgb(it)) }, *mesh.stops.toTypedArray()))
+
+        vm.onUndo()
+        assertEquals(before, vm.uiState.value.overrides)
+    }
+
+    @Test
     fun aPickedFaintGradientIsSwappedOnlyWhenTheInkOrAccentChanges() = runTest(dispatcher) {
         val (vm, _, _) = boardVm()
         advanceUntilIdle()
@@ -1940,7 +2063,7 @@ class ProfileCardViewModelTest {
         vm.onCardOpened(friends)
         settle { vm.uiState.value.selectedAudience == friends }
         assertEquals(0, wire.puts)
-        assertEquals(CardDesign.COLLAGE, vm.uiState.value.design)
+        assertEquals(NEW_CARD_TEMPLATE.design, vm.uiState.value.design)
         settle { host.rendered.lastOrNull()?.audience?.kind == "circle" }
 
         vm.onDesignSelected(CardDesign.POSTER)
@@ -2007,7 +2130,7 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun anEmptyCardSetShowsFourDistinctTemplates() = runTest(dispatcher) {
+    fun anEmptyCardSetShowsFourCardsOnTheNewCardTemplate() = runTest(dispatcher) {
         val work = CardCircle(WORK_CIRCLE_ID, "Work")
         val store = FakeCardStore(keepWrites = true)
         val source = FakeSource(profile, defaults = { CardSiteDefaults() }, cardRepository = CardRepository(store)).apply {
@@ -2018,8 +2141,7 @@ class ProfileCardViewModelTest {
 
         val cards = vm.uiState.value.cards
         assertEquals(4, cards.size)
-        assertEquals(setOf(CardDesign.POSTER, CardDesign.COLLAGE, CardDesign.LINKS), cards.map { it.design }.toSet())
-        assertEquals(4, cards.map { it.design to it.overrides.palette?.ground }.distinct().size)
+        assertTrue(cards.all { it.design == NEW_CARD_TEMPLATE.design && it.overrides == NEW_CARD_TEMPLATE.overrides }, "$cards")
         assertTrue(store.writes.isEmpty())
     }
 
@@ -2037,7 +2159,7 @@ class ProfileCardViewModelTest {
         assertTrue(events.isEmpty())
         assertTrue(vm.uiState.value.selectedCard!!.isDefault)
         assertEquals(CardDesign.LINKS, host.rendered.last().design)
-        assertEquals(PUBLIC_CARD_TEMPLATE.overrides, vm.uiState.value.overrides)
+        assertEquals(NEW_CARD_TEMPLATE.overrides, vm.uiState.value.overrides)
         collecting.cancel()
     }
 
@@ -2052,8 +2174,8 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun theDesignPickerOffersFiveDesignsWithSimpleFirstAndCustomisable() {
-        assertEquals(5, CardDesign.all.size)
+    fun theDesignPickerOffersElevenDesignsWithSimpleFirstAndCustomisable() {
+        assertEquals(11, CardDesign.all.size)
         assertEquals(CardDesign.LINKS, CardDesign.all.first())
         val spec = CardDesignSpecs.of(CardDesign.LINKS)!!
         assertEquals(CardOption.entries.toSet(), spec.options)
@@ -2091,9 +2213,27 @@ class ProfileCardViewModelTest {
         val host = FakeHost()
         val vm = viewModel(host, FakeSource(profile, defaults = { CardSiteDefaults() }))
 
-        assertEquals(PUBLIC_CARD_TEMPLATE.design, vm.uiState.value.design)
-        assertEquals(PUBLIC_CARD_TEMPLATE.overrides, vm.uiState.value.overrides)
-        assertEquals(PUBLIC_CARD_TEMPLATE.design, host.rendered.last().design)
+        assertEquals(NEW_CARD_TEMPLATE.design, vm.uiState.value.design)
+        assertEquals(NEW_CARD_TEMPLATE.overrides, vm.uiState.value.overrides)
+        assertEquals(NEW_CARD_TEMPLATE.design, host.rendered.last().design)
+    }
+
+    @Test
+    fun aNewCardStartsPlainOnLinks() = runTest(dispatcher) {
+        val (vm, _, _) = circleVm(FakeCardStore(keepWrites = true))
+        advanceUntilIdle()
+        for (audience in listOf(CardAudience.Public, CardAudience.Circle(FRIENDS_CIRCLE_ID, "Friends"))) {
+            vm.onCardSelected(vm.uiState.value.cards.first { it.audience.isSameAs(audience) }.audience)
+            val state = vm.uiState.value
+            assertTrue(state.selectedCard!!.isDefault, "$audience")
+            assertEquals(CardDesign.LINKS, state.design, "$audience")
+            val overrides = state.overrides
+            assertEquals(CardHeaders.CLASSIC, CardDesignSpecs.selectedValue(state.design, CardOption.HEADER_LAYOUT, overrides.valueOf(CardOption.HEADER_LAYOUT)), "$audience")
+            assertEquals(CardBackgrounds.NONE, CardDesignSpecs.selectedValue(state.design, CardOption.BACKGROUND, overrides.background), "$audience")
+            assertNull(overrides.palette, "$audience: the design's own neutral colours")
+            assertNull(overrides.type, "$audience: the design's own fonts")
+            assertEquals(CardButtons(corners = "rounded", shadow = "none"), overrides.buttons, "$audience: solid, rounded, no shadow")
+        }
     }
 
     @Test
@@ -2101,7 +2241,7 @@ class ProfileCardViewModelTest {
         val wire = CardWireHarness(cardType = false)
         val (vm, _) = wireCircleVm(wire, listOf(publicCardAttribute))
         settle { vm.uiState.value.cards.size == 3 }
-        assertEquals(CardDesign.COLLAGE, vm.uiState.value.cards.first { it.audience == friends }.design)
+        assertEquals(NEW_CARD_TEMPLATE.design, vm.uiState.value.cards.first { it.audience == friends }.design)
         vm.onDesignSelected(CardDesign.POSTER)
         vm.onSaveDesign()
         wire.awaitPuts(1)
@@ -2180,7 +2320,7 @@ class ProfileCardViewModelTest {
         assertEquals(CardBackgrounds.NONE, vm.uiState.value.overrides.background)
         assertNull(vm.uiState.value.overrides.backdrop)
         assertEquals(style.ground, vm.uiState.value.overrides.palette?.ground)
-        assertEquals(CardBackgrounds.WALLPAPER, vm.uiState.value.replacedBackdrop)
+        assertEquals(ReplacedBackdrop(CardBackgrounds.WALLPAPER, byPalette = true), vm.uiState.value.replacedBackdrop)
         assertEquals(CardBackgrounds.NONE, host.rendered.last().overrides?.background)
 
         vm.onUndo()
@@ -2188,6 +2328,76 @@ class ProfileCardViewModelTest {
         assertEquals(pool, vm.uiState.value.overrides.backdrop)
         assertNull(vm.uiState.value.overrides.palette?.ground)
         assertNull(vm.uiState.value.replacedBackdrop)
+    }
+
+    @Test
+    fun aPaletteOverAWallpaperAnnouncesItAndTheSnackbarUndoTakesBackOnlyThatStep() = runTest(dispatcher) {
+        val (vm, _, _) = boardVm()
+        val pool = wallpaperOf("pool")!!.backdrop(null)
+        vm.onBackdropSelected(CardBackgrounds.WALLPAPER, pool)
+        val events = mutableListOf<ProfileCardEvent>()
+        backgroundScope.launch { vm.events.collect { events += it } }
+
+        val charcoal = cardStylesFor(CardDesign.BOARD).first { it.id == "charcoal" }
+        vm.onStyleSelected(charcoal)
+        assertEquals(listOf<ProfileCardEvent>(ProfileCardEvent.BackdropReplaced(ReplacedBackdrop(CardBackgrounds.WALLPAPER, byPalette = true))), events)
+
+        vm.onOptionSelected(CardOption.DISPLAY_FONT, "caveat")
+        assertEquals(ProfileCardEvent.BackdropReplacementExpired, events.last(), "the next step takes the snackbar down")
+        vm.onBackdropReplacementUndone()
+        assertEquals("caveat", vm.uiState.value.overrides.type?.display, "an edit after the replacement isn't undone by its snackbar")
+        assertEquals(CardBackgrounds.NONE, vm.uiState.value.overrides.background)
+
+        vm.onUndo()
+        vm.onUndo()
+        assertEquals(pool, vm.uiState.value.overrides.backdrop)
+        vm.onStyleSelected(charcoal)
+        assertEquals(ProfileCardEvent.BackdropReplaced(ReplacedBackdrop(CardBackgrounds.WALLPAPER, byPalette = true)), events.last())
+        vm.onBackdropReplacementUndone()
+        assertEquals(pool, vm.uiState.value.overrides.backdrop)
+        assertNull(vm.uiState.value.overrides.palette?.ground)
+    }
+
+    @Test
+    fun aGroundOrTextColourOverAWallpaperGoesPlainInTheSameStepButButtonColoursAndAccentDoNot() = runTest(dispatcher) {
+        val (vm, host, _) = boardVm()
+        val pool = wallpaperOf("pool")!!.backdrop(null)
+        vm.onBackdropSelected(CardBackgrounds.WALLPAPER, pool)
+        val events = mutableListOf<ProfileCardEvent>()
+        backgroundScope.launch { vm.events.collect { events += it } }
+        val colours = vm.uiState.value.overrides.pickedColours(CardDesign.BOARD)
+
+        vm.onButtonColours(vm.uiState.value.overrides.buttonColours(CardDesign.BOARD).copy(surface = "#123456"))
+        vm.onOptionSelected(CardOption.ACCENT, "#F26B5B")
+        assertEquals(CardBackgrounds.WALLPAPER, vm.uiState.value.overrides.background)
+        assertTrue(events.isEmpty(), "$events")
+
+        vm.onCustomColours(colours.copy(ground = "#203040"))
+        vm.onCustomColours(colours.copy(ground = "#203050"))
+        val replaced = ReplacedBackdrop(CardBackgrounds.WALLPAPER, byPalette = false)
+        assertEquals(CardBackgrounds.NONE, vm.uiState.value.overrides.background)
+        assertEquals("#203050", vm.uiState.value.overrides.palette?.ground)
+        assertEquals(replaced, vm.uiState.value.replacedBackdrop, "the note stays through the drag")
+        assertEquals(listOf<ProfileCardEvent>(ProfileCardEvent.BackdropReplaced(replaced)), events)
+        assertEquals(CardBackgrounds.NONE, host.rendered.last().overrides?.background)
+
+        vm.onBackdropReplacementUndone()
+        assertEquals(pool, vm.uiState.value.overrides.backdrop, "the colour and the switch to Plain are one step")
+        assertEquals(CardBackgrounds.WALLPAPER, vm.uiState.value.overrides.background)
+
+        vm.onCustomColours(vm.uiState.value.overrides.pickedColours(CardDesign.BOARD).copy(ink = "#FAFAFA"))
+        assertEquals(CardBackgrounds.NONE, vm.uiState.value.overrides.background, "a text colour does it too")
+    }
+
+    @Test
+    fun aPaletteOverAPatternAnnouncesNothing() = runTest(dispatcher) {
+        val (vm, _, _) = boardVm()
+        vm.onOptionSelected(CardOption.BACKGROUND, "dots")
+        val events = mutableListOf<ProfileCardEvent>()
+        backgroundScope.launch { vm.events.collect { events += it } }
+
+        vm.onStyleSelected(cardStylesFor(CardDesign.BOARD).first { it.id == "charcoal" })
+        assertTrue(events.isEmpty(), "$events")
     }
 
     @Test
@@ -2199,6 +2409,45 @@ class ProfileCardViewModelTest {
 
         assertEquals("dots", vm.uiState.value.overrides.background)
         assertNull(vm.uiState.value.replacedBackdrop)
+    }
+
+    @Test
+    fun aStalePageReloadsUnderAStillWhenTheEditorResumesAndAFreshOneDoesNot() = runTest(dispatcher) {
+        val (vm, host, _) = boardVm()
+        host.send(CardEvent.Ready(layout = CardDesign.BOARD, ms = 1))
+
+        vm.onEditorResumed()
+        assertEquals(0, host.reloads)
+
+        host.stale = true
+        vm.onEditorResumed()
+        runCurrent()
+        assertEquals(1, host.reloads)
+        assertNotNull(vm.designCover.value, "the still stays up while the page reloads")
+        assertTrue(vm.uiState.value.isSwitchingDesign)
+        assertFalse(vm.uiState.value.isCardReady)
+
+        host.isLoaded.value = true
+        host.send(CardEvent.Ready(layout = CardDesign.BOARD, ms = 1))
+        assertTrue(vm.uiState.value.isCardReady)
+    }
+
+    @Test
+    fun aReloadThatNeverLoadsLiftsItsStill() = runTest(dispatcher) {
+        val (vm, host, _) = boardVm()
+        host.send(CardEvent.Ready(layout = CardDesign.BOARD, ms = 1))
+        host.stale = true
+        vm.onEditorResumed()
+        advanceUntilIdle()
+        assertEquals(1, host.reloads)
+        assertNull(vm.designCover.value)
+        assertFalse(vm.uiState.value.isSwitchingDesign)
+    }
+
+    @Test
+    fun bentoShowsItsButtonRowsAndTheOtherBannerDesignsHaveNone() {
+        assertTrue(showsButtons(CardDesign.BENTO, CardOverrides.EMPTY))
+        for (design in CardDesign.BANNER_DESIGNS - CardDesign.BENTO) assertFalse(CardOption.BUTTON_FILL in CardDesignSpecs.of(design)!!.options, design)
     }
 
     @Test

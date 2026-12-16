@@ -145,6 +145,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.SnackbarResult
@@ -175,6 +177,7 @@ import id.homebase.resources.save
 import kotlin.math.roundToInt
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -323,7 +326,10 @@ private fun ProfileCardEditor(
         DiscardDialog(onKeep = { confirmDiscard = false }, onDiscard = { confirmDiscard = false; closeDesign() })
     }
 
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onEditorResumed() }
+
     LaunchedEffect(viewModel) {
+        var replacementSnackbar: Job? = null
         viewModel.events.collect { event ->
             when (event) {
                 is ProfileCardEvent.OpenLink -> uriHandler.openUrl(event.url)
@@ -357,6 +363,16 @@ private fun ProfileCardEditor(
                     onNavigateToCropper(event.requestId, false)
                 }
                 is ProfileCardEvent.OwnPhotoFailed -> launch { snackbarHostState.showSnackbar(ownPhotoFailure(event)) }
+                is ProfileCardEvent.BackdropReplaced -> replacementSnackbar = launch {
+                    val result = snackbarHostState.showSnackbar(
+                        message = TranslationUtil.getString(event.replaced.messages().second),
+                        actionLabel = importUndo,
+                        withDismissAction = true,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) viewModel.onBackdropReplacementUndone()
+                }
+                // Its Undo no longer reaches the replacing step.
+                ProfileCardEvent.BackdropReplacementExpired -> replacementSnackbar?.cancel()
                 is ProfileCardEvent.ShareImage, ProfileCardEvent.ShareFailed, ProfileCardEvent.CircleDeleteFailed -> Unit
             }
         }
@@ -425,6 +441,7 @@ private fun ProfileCardEditor(
             onBlockOrder = viewModel::onBlockOrderChanged,
             onStyle = viewModel::onStyleSelected,
             onCustomColours = viewModel::onCustomColours,
+            onButtonColours = viewModel::onButtonColours,
             onUndo = viewModel::onUndo,
             onRedo = viewModel::onRedo,
             onTheme = viewModel::onThemeSelected,
@@ -535,6 +552,7 @@ internal fun ProfileCardEditorContent(
     snackbarHostState: SnackbarHostState,
     onStyle: (ResolvedCardStyle) -> Unit = {},
     onCustomColours: (CardPalette) -> Unit = {},
+    onButtonColours: (CardPalette) -> Unit = {},
     onUndo: () -> Unit = {},
     onRedo: () -> Unit = {},
     onTheme: (CardTheme) -> Unit = {},
@@ -602,6 +620,7 @@ internal fun ProfileCardEditorContent(
                     onBlockOrder = onBlockOrder,
                     onStyle = onStyle,
                     onCustomColours = onCustomColours,
+                    onButtonColours = onButtonColours,
                     onTheme = onTheme,
                     onShuffle = onShuffle,
                     showCardsButton = showCard,
@@ -1049,6 +1068,7 @@ private fun EditorPanel(
     onBlockOrder: (List<String>) -> Unit,
     onStyle: (ResolvedCardStyle) -> Unit,
     onCustomColours: (CardPalette) -> Unit,
+    onButtonColours: (CardPalette) -> Unit,
     onTheme: (CardTheme) -> Unit,
     onShuffle: () -> Unit,
     showCardsButton: Boolean,
@@ -1145,6 +1165,7 @@ private fun EditorPanel(
                 custom = custom,
                 onStyle = onStyle,
                 onCustomColours = onCustomColours,
+                onButtonColours = onButtonColours,
                 onSelect = onSelect,
                 designsEnabled = !uiState.loadFailed,
                 onTheme = onTheme,

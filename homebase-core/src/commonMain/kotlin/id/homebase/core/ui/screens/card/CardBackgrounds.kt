@@ -47,6 +47,9 @@ import id.homebase.resources.profile_card_background_contours
 import id.homebase.resources.profile_card_background_halftone
 import id.homebase.resources.profile_card_background_sparkles
 import id.homebase.resources.profile_card_background_speckle
+import kotlin.math.roundToInt
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import org.jetbrains.compose.resources.StringResource
 
 object CardBackgrounds {
@@ -62,8 +65,16 @@ object CardBackgrounds {
     val DIMS get() = PHOTO_DIM.keys.toList()
     const val DEFAULT_DIRECTION = "down"
     const val DEFAULT_DIM = "medium"
-    val STRENGTHS get() = PATTERN_PREVIEW_ALPHA.keys.toList()
-    const val DEFAULT_STRENGTH = "subtle"
+    const val MIN_STRENGTH = 0.1
+    const val DEFAULT_STRENGTH = 0.3
+    // A card saved with a name draws as it did.
+    private val NAMED_STRENGTHS = mapOf("subtle" to DEFAULT_STRENGTH, "medium" to 0.6, "bold" to 1.0)
+
+    /** The web's patternStrength: a number clamped to 0.1..1 at 2 decimals, or a legacy name. */
+    fun strengthOf(value: JsonPrimitive): Double? =
+        if (value.isString) NAMED_STRENGTHS[value.content] else value.doubleOrNull?.takeIf { it.isFinite() }?.let(::roundedStrength)
+
+    fun roundedStrength(value: Double): Double = (value.coerceIn(MIN_STRENGTH, 1.0) * 100).roundToInt() / 100.0
 
     fun isPattern(id: String?): Boolean = id != null && id != NONE && id !in BACKDROPS
     private val SHARED = listOf("dots", "waves", "lines", "rings", "grid", "checker", "zigzag", "confetti", "contours", "halftone", "sparkles")
@@ -252,15 +263,43 @@ internal fun contrast(a: Color, b: Color): Float {
     return (light + 0.05f) / (dark + 0.05f)
 }
 
+/** A ready-made mesh: a blend of its stops in [direction] under soft glows of all but the first (odin-js parts/Background.tsx). */
+internal class MeshGradient(val stops: List<String>, val direction: String)
+
+// Append only, as GRADIENTS.
+internal val MESH_GRADIENTS = listOf(
+    MeshGradient(listOf("#C8B6FF", "#E7C6FF", "#FFC8DD", "#FFD6A5"), "diagonal"),
+    MeshGradient(listOf("#FFD6A5", "#FFADAD", "#FFC6FF"), "glow"),
+    MeshGradient(listOf("#CDEAE5", "#9ED8DB", "#B8E0D2", "#EAF4F4"), "across"),
+    MeshGradient(listOf("#0B1E3F", "#1B998B", "#7F5AF0", "#2CB67D"), "down"),
+    MeshGradient(listOf("#FFB4A2", "#E5989B", "#B5838D", "#FFCDB2"), "down"),
+    MeshGradient(listOf("#FFF3B0", "#FFD166", "#F4A261"), "diagonal"),
+    MeshGradient(listOf("#3C0D3E", "#8E2C6E", "#F15BB5", "#6A0572"), "glow"),
+    MeshGradient(listOf("#E0FBFC", "#C2F0E4", "#B9FBC0"), "across"),
+    MeshGradient(listOf("#1F1D36", "#3F3351", "#864879"), "down"),
+    MeshGradient(listOf("#0D0628", "#240046", "#5A189A", "#9D4EDD"), "glow"),
+    MeshGradient(listOf("#F5EBE0", "#E3D5CA", "#D5BDAF", "#FFF1E6"), "diagonal"),
+    MeshGradient(listOf("#FFCDB2", "#FF8C69", "#FFB4A2", "#FFE5D9"), "across"),
+)
+
+/** The web needs from and to beside the stops, as the first and last, so an older reader draws a two-colour gradient. */
+internal fun MeshGradient.backdrop(kept: CardBackdrop) = kept.copy(from = stops.first(), to = stops.last(), direction = direction, stops = stops)
+
+internal fun CardBackdrop.gradientStops(): List<String> = stops ?: listOfNotNull(from, to)
+
+internal fun List<String>.sameColours(other: List<String>) = size == other.size && zip(other).all { (a, b) -> a.equals(b, ignoreCase = true) }
+
+internal fun CardBackdrop.isMesh(mesh: MeshGradient) = stops?.sameColours(mesh.stops) == true
+
 internal fun CardBackdrop.readableWith(ink: Color, accent: Color?): CardBackdrop? {
-    if (readsOn(ink, accent, from!!, to!!)) return this
-    return gradientsReadableWith(ink, accent).firstOrNull()?.let { (f, t) -> copy(from = f, to = t) }
+    if (readsOn(ink, accent, *gradientStops().toTypedArray())) return this
+    return gradientsReadableWith(ink, accent).firstOrNull()?.let { (f, t) -> copy(from = f, to = t, stops = null) }
 }
 
-internal fun isPresetGradient(pair: Pair<String, String>) =
-    GRADIENTS.any { (f, t) -> f.equals(pair.first, ignoreCase = true) && t.equals(pair.second, ignoreCase = true) }
+internal fun isPresetGradient(pair: Pair<String, String>) = GRADIENTS.any { it.toList().sameColours(pair.toList()) }
 
-internal fun CardBackdrop.isPresetGradient(): Boolean = from != null && to != null && isPresetGradient(from to to)
+internal fun CardBackdrop.isPresetGradient(): Boolean = from != null && to != null &&
+    if (stops != null) MESH_GRADIENTS.any(::isMesh) else isPresetGradient(from to to)
 
 internal fun gradientsReadableWith(ink: Color, accent: Color? = null): List<Pair<String, String>> =
     GRADIENTS.filter { (from, to) -> readsOn(ink, accent, from, to) }
@@ -269,35 +308,53 @@ internal fun readsOn(ink: Color, accent: Color?, vararg stops: String) = stops.m
     contrast(ink, it) >= READABLE && (accent == null || contrast(accent, it) >= READABLE_GRAPHIC)
 }
 
-/** Mirrors odin-js parts/Background.tsx: what the web draws for each direction. */
-internal fun DrawScope.drawGradient(from: Color, to: Color, direction: String) {
+/** Mirrors odin-js parts/Background.tsx: what the web draws for each direction, with a mesh's glows over the blend. */
+internal fun DrawScope.drawGradient(stops: List<Color>, direction: String, mesh: Boolean = false) {
     val w = size.width
     val h = size.height
-    val brush = when (direction) {
-        "glow" -> {
-            // CSS radial-gradient(130% 90% at 50% 0%) is an ellipse: a circle of the x radius squashed on y.
-            val rx = w * 1.3f
-            val ry = h * 0.9f
-            scale(1f, ry / rx, pivot = Offset(w / 2f, 0f)) {
-                drawRect(Brush.radialGradient(listOf(from, to), center = Offset(w / 2f, 0f), radius = rx), size = Size(w, h * rx / ry))
-            }
-            return
-        }
-        "diagonal" -> Brush.linearGradient(listOf(from, to), start = Offset.Zero, end = Offset(w, h))
-        "across" -> Brush.horizontalGradient(listOf(from, to))
-        else -> Brush.verticalGradient(listOf(from, to))
+    when (direction) {
+        // CSS radial-gradient(130% 90% at 50% 0%) is an ellipse: a circle of the x radius squashed on y.
+        "glow" -> ellipse(Offset(w / 2f, 0f), w * 1.3f, h * 0.9f) { center, radius -> Brush.radialGradient(stops, center, radius) }
+        "diagonal" -> drawRect(Brush.linearGradient(stops, start = Offset.Zero, end = Offset(w, h)))
+        "across" -> drawRect(Brush.horizontalGradient(stops))
+        else -> drawRect(Brush.verticalGradient(stops))
     }
-    drawRect(brush)
+    if (!mesh) return
+    // CSS paints the first layer on top, so the glows go down last to first; each fades to its own colour at no alpha.
+    val glows = MESH_GLOWS[direction] ?: MESH_GLOWS.getValue(CardBackgrounds.DEFAULT_DIRECTION)
+    stops.drop(1).zip(glows).asReversed().forEach { (colour, at) ->
+        ellipse(Offset(w * at.x, h * at.y), w * 0.6f, h * 0.5f) { center, radius ->
+            Brush.radialGradient(0f to colour, 0.7f to colour.copy(alpha = 0f), center = center, radius = radius)
+        }
+    }
 }
+
+private fun DrawScope.ellipse(center: Offset, rx: Float, ry: Float, brush: (Offset, Float) -> Brush) =
+    scale(1f, ry / rx, pivot = center) {
+        val top = center.y - center.y * rx / ry
+        drawRect(brush(center, rx), topLeft = Offset(0f, top), size = Size(size.width, size.height * rx / ry))
+    }
+
+private val MESH_GLOWS = mapOf(
+    "down" to listOf(Offset(0.15f, 0.18f), Offset(0.85f, 0.52f), Offset(0.25f, 0.88f)),
+    "diagonal" to listOf(Offset(0.88f, 0.12f), Offset(0.12f, 0.58f), Offset(0.72f, 0.92f)),
+    "across" to listOf(Offset(0.22f, 0.82f), Offset(0.58f, 0.14f), Offset(0.94f, 0.68f)),
+    "glow" to listOf(Offset(0.18f, 0.12f), Offset(0.84f, 0.28f), Offset(0.5f, 0.86f)),
+)
 
 internal val BACKGROUND_TILE_HEIGHT = 72.dp
 
 internal val PHOTO_DIM = mapOf("light" to 0.25f, "medium" to 0.45f, "strong" to 0.65f)
 
-// The tiles draw patterns in the ink, stronger than the card's accent wash, so the steps read at tile size.
-internal val PATTERN_PREVIEW_ALPHA = mapOf("subtle" to 0.22f, "medium" to 0.42f, "bold" to 0.7f)
-
-internal fun patternPreviewAlpha(strength: String?): Float = PATTERN_PREVIEW_ALPHA[strength] ?: PATTERN_PREVIEW_ALPHA.getValue(CardBackgrounds.DEFAULT_STRENGTH)
+// The tiles draw patterns in the ink, stronger than the card's accent wash, so the strength reads at tile size: 0.22 at 0.3, 0.42 at 0.6, 0.7 at 1.
+internal fun patternPreviewAlpha(strength: Double?): Float {
+    val s = (strength ?: CardBackgrounds.DEFAULT_STRENGTH).toFloat()
+    return when {
+        s >= 0.6f -> 0.42f + (s - 0.6f) * 0.7f
+        s >= 0.3f -> 0.22f + (s - 0.3f) * 2f / 3f
+        else -> s * 0.22f / 0.3f
+    }
+}
 
 @Composable
 internal fun BackgroundTileFrame(
@@ -330,7 +387,7 @@ internal fun BackgroundTile(
     ground: Color,
     ink: Color,
     description: String,
-    strength: String? = null,
+    strength: Double? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) = BackgroundTileFrame(selected, enabled, description, onClick, modifier) {

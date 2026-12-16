@@ -5,6 +5,7 @@ package id.homebase.core.ui.screens.card
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import id.homebase.resources.profile_card_gradient_colour
+import id.homebase.resources.profile_card_pattern_colour
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,7 +75,6 @@ import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.resources.MR
 import id.homebase.resources.decimal_separator
 import id.homebase.resources.profile_card_colours_custom_title
-import id.homebase.resources.profile_card_colours_fix
 import id.homebase.resources.profile_card_colours_hex
 import id.homebase.resources.profile_card_colours_hex_invalid
 import id.homebase.resources.profile_card_colours_suggested
@@ -83,7 +83,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.IconButton
 import id.homebase.resources.profile_card_colours_contrast_description
 import id.homebase.resources.profile_card_colours_contrast_status
-import id.homebase.resources.profile_card_colours_fix_short
+import id.homebase.resources.profile_card_colours_use
 import id.homebase.resources.profile_card_colours_too_faint
 import id.homebase.resources.profile_card_colours_poster_dark
 import id.homebase.resources.profile_card_colours_swatch
@@ -96,13 +96,14 @@ import kotlin.math.floor
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-internal enum class ColourTarget(val label: StringResource) {
+internal enum class ColourTarget(val label: StringResource, val isButton: Boolean = false) {
     GROUND(MR.string.profile_card_colours_target_ground),
     INK(MR.string.profile_card_colours_target_ink),
-    SURFACE(MR.string.profile_card_colours_target_surface),
-    SURFACE_INK(MR.string.profile_card_colours_target_surface_ink),
+    SURFACE(MR.string.profile_card_colours_target_surface, isButton = true),
+    SURFACE_INK(MR.string.profile_card_colours_target_surface_ink, isButton = true),
     ACCENT(MR.string.profile_card_tool_accent),
     GRADIENT(MR.string.profile_card_gradient_colour),
+    PATTERN(MR.string.profile_card_pattern_colour),
 }
 
 // The button colours live with the button style, in Links.
@@ -114,7 +115,7 @@ internal fun CardPalette.of(target: ColourTarget): String = when (target) {
     ColourTarget.SURFACE -> surface
     ColourTarget.SURFACE_INK -> surfaceInk
     ColourTarget.ACCENT -> accent
-    ColourTarget.GRADIENT -> null
+    ColourTarget.GRADIENT, ColourTarget.PATTERN -> null
 }!!
 
 private fun CardPalette.with(target: ColourTarget, hex: String): CardPalette = when (target) {
@@ -123,7 +124,7 @@ private fun CardPalette.with(target: ColourTarget, hex: String): CardPalette = w
     ColourTarget.SURFACE -> copy(surface = hex)
     ColourTarget.SURFACE_INK -> copy(surfaceInk = hex)
     ColourTarget.ACCENT -> copy(accent = hex)
-    ColourTarget.GRADIENT -> this
+    ColourTarget.GRADIENT, ColourTarget.PATTERN -> this
 }
 
 // Floored, so a ratio just short of the bar never reads as reaching it.
@@ -138,8 +139,10 @@ internal fun CardColourSheet(
     overrides: CardOverrides,
     enabled: Boolean,
     onColours: (CardPalette) -> Unit,
+    onButtonColours: (CardPalette) -> Unit,
     onAccent: (String) -> Unit,
     onGradient: (String) -> Unit,
+    onPattern: (String) -> Unit,
     picking: ColourTarget?,
     fromRows: Boolean,
     onPick: (ColourTarget?) -> Unit,
@@ -155,7 +158,7 @@ internal fun CardColourSheet(
         ?: Modifier.heightIn(max = with(density) { (window * SHEET_HEIGHT_FRACTION).toDp() })
     AdaptiveSheet(onDismiss = onDismiss, expandFully = true, scrimColor = Color.Transparent, edge = edge, dragHandle = false) {
         CardColourPicker(
-            design, overrides, enabled, onColours, onAccent, onGradient, picking, fromRows, onPick,
+            design, overrides, enabled, onColours, onButtonColours, onAccent, onGradient, onPattern, picking, fromRows, onPick,
             onClose = { dismiss() },
             modifier = size.padding(start = 24.dp, end = 24.dp, top = 12.dp),
         )
@@ -170,8 +173,10 @@ internal fun CardColourPicker(
     overrides: CardOverrides,
     enabled: Boolean,
     onColours: (CardPalette) -> Unit,
+    onButtonColours: (CardPalette) -> Unit,
     onAccent: (String) -> Unit,
     onGradient: (String) -> Unit,
+    onPattern: (String) -> Unit,
     picking: ColourTarget?,
     fromRows: Boolean,
     onPick: (ColourTarget?) -> Unit,
@@ -179,26 +184,43 @@ internal fun CardColourPicker(
     modifier: Modifier = Modifier,
 ) {
     val accent = overrides.shownAccent(design) ?: CardDesignSpecs.accentsFor(design, overrides.valueOf(CardOption.COLOURS)).firstOrNull()
-    val colours = overrides.pickedColours(design).copy(accent = accent)
+    val forButtons = picking?.isButton == true
+    val colours = (if (forButtons) overrides.buttonColours(design) else overrides.pickedColours(design)).copy(accent = accent)
     // The accent is its own option, so it never rides along with the four colours.
     val pick = { edited: CardPalette ->
         if (edited.accent != colours.accent) edited.accent?.let(onAccent)
-        else if (edited != colours) onColours(edited.copy(accent = null))
+        else if (edited != colours) (if (forButtons) onButtonColours else onColours)(edited.copy(accent = null))
     }
     if (picking == null) {
         SheetColumn(stringResource(MR.string.profile_card_colours_custom_title), onClose, 8.dp, modifier) {
             PALETTE_TARGETS.forEach { target -> ColourRow(stringResource(target.label), colours.of(target), enabled) { onPick(target) } }
-            if (contrastRatio(colours.ink!!, colours.ground!!) < READABLE_CONTRAST) ContrastLine(ColourTarget.INK.label, colours.ink, colours.ground, enabled) {
-                nearestShade(colours.ink) { contrastRatio(it, colours.ground) >= READABLE_CONTRAST }?.let { pick(colours.copy(ink = it)) }
+            if (contrastRatio(colours.ink!!, colours.ground!!) < READABLE_CONTRAST) {
+                ContrastLine(ColourTarget.INK.label, colours.ink, colours.ground, enabled, readableShade(colours.ink, colours.ground)) { pick(colours.copy(ink = it)) }
             }
         }
         return
     }
     val gradient = overrides.backdrop?.from?.takeIf { overrides.background == CardBackgrounds.GRADIENT }
-    val value = if (picking == ColourTarget.GRADIENT) gradient ?: colours.ground!! else colours.of(picking)
-    val onHex: (String) -> Unit = { hex -> if (picking == ColourTarget.GRADIENT) onGradient(hex) else pick(colours.with(picking, hex)) }
+    val value = when (picking) {
+        ColourTarget.GRADIENT -> gradient ?: colours.ground!!
+        ColourTarget.PATTERN -> overrides.patternColour(design)
+        else -> colours.of(picking)
+    }
+    val onHex: (String) -> Unit = { hex ->
+        when (picking) {
+            ColourTarget.GRADIENT -> onGradient(hex)
+            ColourTarget.PATTERN -> onPattern(hex)
+            else -> pick(colours.with(picking, hex))
+        }
+    }
     // Fixed per colour being edited, so a swatch doesn't move under the finger as the colours change.
-    val swatches = remember(design, picking) { suggestedColours(picking, if (picking == ColourTarget.GRADIENT) colours.copy(ground = value) else colours) }
+    val swatches = remember(design, picking) {
+        suggestedColours(picking, when (picking) {
+            ColourTarget.GRADIENT -> colours.copy(ground = value)
+            ColourTarget.PATTERN -> colours.copy(accent = value)
+            else -> colours
+        })
+    }
     SheetColumn(stringResource(picking.label), { if (fromRows) onPick(null) else onClose() }, 12.dp, modifier) {
         HsvColourPicker(value, enabled, onHex = onHex)
         key(picking) { HexField(value, enabled, onHex) }
@@ -233,11 +255,11 @@ internal fun CardColourPicker(
 
 @Composable
 internal fun ButtonColourRows(design: String, overrides: CardOverrides, enabled: Boolean, onColours: (CardPalette) -> Unit, onPick: (ColourTarget) -> Unit, modifier: Modifier = Modifier) {
-    val colours = overrides.pickedColours(design).copy(accent = null)
+    val colours = overrides.buttonColours(design).copy(accent = null)
     Column(modifier) {
         listOf(ColourTarget.SURFACE, ColourTarget.SURFACE_INK).forEach { target -> ColourRow(stringResource(target.label), colours.of(target), enabled) { onPick(target) } }
-        if (contrastRatio(colours.surfaceInk!!, colours.surface!!) < READABLE_CONTRAST) ContrastLine(ColourTarget.SURFACE_INK.label, colours.surfaceInk, colours.surface, enabled) {
-            nearestShade(colours.surfaceInk) { contrastRatio(it, colours.surface) >= READABLE_CONTRAST }?.let { onColours(colours.copy(surfaceInk = it)) }
+        if (contrastRatio(colours.surfaceInk!!, colours.surface!!) < READABLE_CONTRAST) ContrastLine(ColourTarget.SURFACE_INK.label, colours.surfaceInk, colours.surface, enabled, readableButtonText(colours.surface)) {
+            onColours(colours.copy(surfaceInk = it))
         }
     }
 }
@@ -345,8 +367,9 @@ private fun ContrastLine(
     text: String,
     under: String,
     enabled: Boolean,
+    fix: String?,
     needed: Double = READABLE_CONTRAST,
-    onFix: () -> Unit,
+    onFix: (String) -> Unit,
 ) {
     val ratio = contrastRatio(text, under)
     val colors = MaterialTheme.colorScheme
@@ -370,14 +393,19 @@ private fun ContrastLine(
                 maxLines = 1,
             )
         }
-        val fix = stringResource(MR.string.profile_card_colours_fix)
-        TextButton(
-            onClick = onFix,
-            enabled = enabled,
-            colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
-            modifier = Modifier.semantics { contentDescription = "$fix, $description" },
-        ) { Text(stringResource(MR.string.profile_card_colours_fix_short), maxLines = 1) }
+        if (fix != null) FixButton(fix, enabled, description, onFix)
     }
+}
+
+@Composable
+internal fun FixButton(fix: String, enabled: Boolean, context: String, onFix: (String) -> Unit) {
+    val use = stringResource(MR.string.profile_card_colours_use, fix.uppercase())
+    TextButton(
+        onClick = { onFix(fix) },
+        enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        modifier = Modifier.semantics { contentDescription = "$use, $context" },
+    ) { Text(use, maxLines = 1) }
 }
 
 private const val SHEET_HEIGHT_FRACTION = 0.55f

@@ -492,7 +492,7 @@ class ProfileCardEditorShotsTest {
         polishCustomise("p13-colours-row", schemed),
         polishCustomise("p31-styles-bare-default", base.copy(previewDesign = CardDesign.COLLAGE)),
         polishCustomise("p32-styles-friends-template-sage", base.copy(previewDesign = CardDesign.COLLAGE, previewOverrides = cardTemplateFor(friendsCard)!!.overrides)),
-        polishCustomise("p34-styles-public-template-mint", base.copy(previewDesign = CardDesign.LINKS, previewOverrides = PUBLIC_CARD_TEMPLATE.overrides)),
+        polishCustomise("p34-styles-public-template-mint", base.copy(previewDesign = CardDesign.LINKS, previewOverrides = NEW_CARD_TEMPLATE.overrides)),
         polishCustomise(
             "p35-styles-default-keeps-fonts",
             base.copy(previewDesign = CardDesign.BOARD, previewOverrides = CardOverrides().with(CardOption.DISPLAY_FONT, "caveat").with(CardOption.PORTRAIT_SHAPE, "ellipse").prunedFor(CardDesign.BOARD)),
@@ -511,7 +511,7 @@ class ProfileCardEditorShotsTest {
         ),
         polishCustomise(
             "p38-background-strength",
-            base.copy(previewDesign = CardDesign.BOARD, previewOverrides = CardOverrides(background = "dots", backdrop = CardBackdrop(strength = "bold"))),
+            base.copy(previewDesign = CardDesign.BOARD, previewOverrides = CardOverrides(background = "dots", backdrop = CardBackdrop(strength = 1.0))),
             tool("Background pattern"),
         ),
         polishCustomise(

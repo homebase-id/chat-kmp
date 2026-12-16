@@ -285,12 +285,28 @@ class CardOverridesTest {
         assertEquals(CardBackdrop(source = "header", dim = "light"), CardOverrides(background = "photo", backdrop = both).prunedFor("links").backdrop)
         assertEquals(CardBackdrop(from = "#112233", to = "#445566", direction = "across"), CardOverrides(background = "gradient", backdrop = both).prunedFor("board").backdrop)
         assertEquals(CardOverrides(background = "dots"), CardOverrides(background = "dots", backdrop = both).prunedFor("links"))
-        val bold = CardOverrides(background = "dots", backdrop = CardBackdrop(strength = "bold"))
+        val bold = CardOverrides(background = "dots", backdrop = CardBackdrop(strength = 1.0))
         assertEquals(bold, bold.prunedFor("links"))
         assertEquals(CardOverrides(background = "none"), bold.copy(background = "none").prunedFor("links"))
         assertEquals(CardOverrides.EMPTY, CardOverrides(background = "gradient", backdrop = CardBackdrop(from = "#112233")).prunedFor("links"))
         assertEquals(CardOverrides.EMPTY, CardOverrides(background = "photo", backdrop = both).prunedFor(CardDesign.POSTER))
         assertEquals(CardOverrides(background = "photo"), CardOverrides(background = "photo").prunedFor("dossier"))
+    }
+
+    @Test
+    fun patternStrengthReadsANumberClampedAndRoundedOrALegacyName() {
+        fun strength(raw: String) = CardOverrides.fromJson(Json.parseToJsonElement("""{"background":"dots","backdrop":{"strength":$raw}}""").jsonObject).backdrop?.strength
+        assertEquals(0.45, strength("0.45"))
+        assertEquals(0.46, strength("0.456"))
+        assertEquals(0.1, strength("0"))
+        assertEquals(1.0, strength("3"))
+        assertEquals(0.3, strength("\"subtle\""))
+        assertEquals(0.6, strength("\"medium\""))
+        assertEquals(1.0, strength("\"bold\""))
+        assertNull(strength("\"loud\""))
+        assertNull(strength("true"))
+        assertEquals("""{"strength":0.45}""", CardOverrides(background = "dots", backdrop = CardBackdrop(strength = 0.45)).toJson()["backdrop"].toString())
+        assertEquals("""{"strength":1}""", CardOverrides(background = "dots", backdrop = CardBackdrop(strength = 1.0)).toJson()["backdrop"].toString())
     }
 
     @Test
@@ -300,7 +316,7 @@ class CardOverridesTest {
         assertEquals(CardBackdrop(from = "#FBD3C4", to = "#F6B6CF", noise = true, animate = true), on.backdrop)
         assertEquals("""{"from":"#FBD3C4","to":"#F6B6CF","noise":true,"animate":true}""", on.toJson()["backdrop"].toString())
         assertNull(read("""{"background":"gradient","backdrop":{"from":"#FBD3C4","to":"#F6B6CF","noise":false,"animate":"yes"}}""").backdrop!!.noise)
-        assertNull(CardOverrides(background = "dots", backdrop = CardBackdrop(strength = "bold", noise = true)).prunedFor(CardDesign.LINKS).backdrop?.noise)
+        assertNull(CardOverrides(background = "dots", backdrop = CardBackdrop(strength = 1.0, noise = true)).prunedFor(CardDesign.LINKS).backdrop?.noise)
     }
 
     @Test
@@ -339,9 +355,13 @@ class CardOverridesTest {
     }
 
     @Test
-    fun everyDesignKeepsItsButtonsAndTheLabelPresentation() {
+    fun everyDesignWithButtonsKeepsThemAndTheLabelPresentation() {
         val styled = CardOverrides(buttons = CardButtons("outline", "slight", "soft"))
-        for (design in CardDesign.all) assertEquals(styled.buttons, styled.prunedFor(design).buttons, design)
+        for (design in CardDesign.all) {
+            val kept = CardOption.BUTTON_FILL in CardDesignSpecs.of(design)!!.options
+            assertEquals(styled.buttons.takeIf { kept }, styled.prunedFor(design).buttons, design)
+        }
+        assertEquals(CardDesign.BANNER_DESIGNS - CardDesign.BENTO, CardDesign.all.filter { CardOption.BUTTON_FILL !in CardDesignSpecs.of(it)!!.options }.toSet())
         assertTrue("label" in CardDesignSpecs.PRESENTATIONS)
         assertTrue(CardDesignSpecs.BUTTON_PRESENTATIONS.all { it in CardDesignSpecs.PRESENTATIONS })
         // The panel draws the corner chips in the fill row, so a design offers all three parts or none.
@@ -372,13 +392,15 @@ class CardOverridesTest {
     }
 
     @Test
-    fun onlyLinksAndBoardKeepAHeader() {
+    fun onlyLinksBoardAndTheBannerDesignsKeepAHeader() {
         val banner = CardOverrides(header = CardHeader("banner", CardHeaders.COVER))
         for (design in CardDesign.all) {
-            val kept = design == CardDesign.LINKS || design == CardDesign.BOARD
+            val kept = design == CardDesign.LINKS || design == CardDesign.BOARD || design in CardDesign.BANNER_DESIGNS
             assertEquals(banner.header.takeIf { kept }, banner.prunedFor(design).header, design)
             assertEquals(banner.header.takeIf { kept }, banner.switchedTo(design).header, design)
         }
+        val hero = CardOverrides(header = CardHeader(CardHeaders.HERO, CardHeaders.PHOTO))
+        for (design in CardDesign.BANNER_DESIGNS) assertEquals(CardHeader(CardHeaders.BANNER, CardHeaders.PHOTO), hero.switchedTo(design).header, design)
     }
 
     @Test

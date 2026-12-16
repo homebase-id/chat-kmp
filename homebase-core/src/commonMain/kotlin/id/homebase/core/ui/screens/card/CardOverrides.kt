@@ -69,12 +69,16 @@ data class CardOverrides(
                 background = CardBackgrounds.known(json.strictString("background")),
                 backdrop = json.field("backdrop") { o ->
                     CardBackdrop(
-                        strength = o.strictString("strength")?.takeIf { it in CardBackgrounds.STRENGTHS },
+                        strength = (o["strength"] as? JsonPrimitive)?.let(CardBackgrounds::strengthOf),
+                        colour = o.colour("colour"),
                         from = o.colour("from"), to = o.colour("to"),
                         direction = o.strictString("direction")?.takeIf { it in CardBackgrounds.DIRECTIONS },
                         source = o.strictString("source")?.takeIf { it in CardBackgrounds.SOURCES },
                         dim = o.strictString("dim")?.takeIf { it in CardBackgrounds.DIMS },
                         id = o.strictString("id")?.takeIf { wallpaperOf(it) != null },
+                        stops = (o["stops"] as? JsonArray)?.let { raw ->
+                            raw.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf(HEX_COLOUR::matches) }.takeIf { it.size == raw.size && it.size in 3..4 }
+                        },
                         noise = o.strictBoolean("noise")?.takeIf { it },
                         animate = o.strictBoolean("animate")?.takeIf { it },
                     )
@@ -84,6 +88,8 @@ data class CardOverrides(
                         fill = o.strictString("fill")?.takeIf { it in CardDesignSpecs.BUTTON_FILLS },
                         corners = o.strictString("corners")?.takeIf { it in CardDesignSpecs.BUTTON_CORNERS },
                         shadow = o.strictString("shadow")?.takeIf { it in CardDesignSpecs.BUTTON_SHADOWS },
+                        colour = o.colour("colour"),
+                        textColour = o.colour("textColour"),
                     )
                 }?.orNull(),
                 header = json.field("header") { o -> CardHeader.of(o.strictString("layout"), o.strictString("source")) },
@@ -147,9 +153,15 @@ data class CardPortrait(
 @Serializable
 data class CardBlock(val kind: String, val presentation: String? = null)
 
-/** How boxed, button and label blocks are drawn; a missing part keeps the block's own look. */
+/** How boxed, button and label blocks are drawn; a missing part keeps the block's own look. The colours win over any fill and backdrop. */
 @Serializable
-data class CardButtons(val fill: String? = null, val corners: String? = null, val shadow: String? = null) {
+data class CardButtons(
+    val fill: String? = null,
+    val corners: String? = null,
+    val shadow: String? = null,
+    val colour: String? = null,
+    val textColour: String? = null,
+) {
     fun orNull(): CardButtons? = takeUnless { it == CardButtons() }
 }
 
@@ -184,23 +196,25 @@ data class CardFields(val order: List<String>? = null, val hidden: List<String>?
 /** How a pattern, "gradient", "photo" or "wallpaper" [CardOverrides.background] is drawn; see odin-js `cards/overrides.ts` for the format. */
 @Serializable
 data class CardBackdrop(
-    val strength: String? = null,
+    @Serializable(with = CardNumberSerializer::class) val strength: Double? = null,
+    val colour: String? = null,
     val from: String? = null,
     val to: String? = null,
     val direction: String? = null,
     val source: String? = null,
     val dim: String? = null,
     val id: String? = null,
+    val stops: List<String>? = null,
     val noise: Boolean? = null,
     val animate: Boolean? = null,
 ) {
     /** Only the fields [kind] reads, so the wire never carries another kind's leftovers. */
     fun forKind(kind: String): CardBackdrop? = when (kind) {
-        CardBackgrounds.GRADIENT -> CardBackdrop(from = from, to = to, direction = direction, noise = noise.takeIf { it == true }, animate = animate.takeIf { it == true })
+        CardBackgrounds.GRADIENT -> CardBackdrop(from = from, to = to, direction = direction, stops = stops, noise = noise.takeIf { it == true }, animate = animate.takeIf { it == true })
             .takeIf { from != null && to != null }
         CardBackgrounds.PHOTO -> CardBackdrop(source = source, dim = dim).takeUnless { it == CardBackdrop() }
         CardBackgrounds.WALLPAPER -> CardBackdrop(dim = dim, id = id).takeIf { id != null }
         CardBackgrounds.NONE -> null
-        else -> CardBackdrop(strength = strength).takeUnless { it == CardBackdrop() }
+        else -> CardBackdrop(strength = strength, colour = colour).takeUnless { it == CardBackdrop() }
     }
 }

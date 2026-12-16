@@ -23,6 +23,12 @@ import id.homebase.resources.profile_card_theme_ridge
 import id.homebase.resources.profile_card_theme_scrapbook
 import id.homebase.resources.profile_card_theme_track
 import id.homebase.resources.profile_card_theme_velvet
+import id.homebase.resources.profile_card_theme_lunchbox
+import id.homebase.resources.profile_card_theme_headline
+import id.homebase.resources.profile_card_theme_departure
+import id.homebase.resources.profile_card_theme_ledger
+import id.homebase.resources.profile_card_theme_bookshelf
+import id.homebase.resources.profile_card_theme_signet
 import kotlin.random.Random
 import org.jetbrains.compose.resources.StringResource
 
@@ -81,7 +87,7 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme(
         "track", MR.string.profile_card_theme_track, CardDesign.LINKS,
         palette("#1A56B8", "#FFFFFF", "#DCE6FA", "#FFFFFF", "#0E2A5C", accent = "#FFFFFF"), "montserrat-alt" to "montserrat",
-        "lines", CardBackdrop(strength = "bold"), CardButtons("solid", "square", "none"), blockStyle = "label",
+        "lines", CardBackdrop(strength = 1.0), CardButtons("solid", "square", "none"), blockStyle = "label",
     ),
     theme(
         "concrete", MR.string.profile_card_theme_concrete, CardDesign.LINKS,
@@ -106,7 +112,7 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme(
         "court", MR.string.profile_card_theme_court, CardDesign.LINKS,
         palette("#1268AE", "#FFFFFF", "#DDEBF7", "#FFFFFF", "#0B3A5C", accent = "#FFD27A"), "montserrat-alt" to "montserrat",
-        "rings", CardBackdrop(strength = "subtle"), CardButtons("solid", "pill", "soft"), blockStyle = "label",
+        "rings", CardBackdrop(strength = 0.3), CardButtons("solid", "pill", "soft"), blockStyle = "label",
     ),
     theme(
         "neon", MR.string.profile_card_theme_neon, CardDesign.LINKS,
@@ -121,7 +127,7 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme(
         "cloud", MR.string.profile_card_theme_cloud, CardDesign.LINKS,
         palette("#F5F7FD", "#2F3FB0", "#4A56A8", "#F5F7FD", "#2F3FB0", accent = "#2F3FB0"), "montserrat" to "montserrat",
-        "contours", CardBackdrop(strength = "subtle"), CardButtons("outline", "pill", "none"), blockStyle = "label",
+        "contours", CardBackdrop(strength = 0.3), CardButtons("outline", "pill", "none"), blockStyle = "label",
     ),
     theme(
         "pastel", MR.string.profile_card_theme_pastel, CardDesign.LINKS,
@@ -146,7 +152,7 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme(
         "blueprint", MR.string.profile_card_theme_blueprint, CardDesign.BOARD,
         palette("#12365B", "#EAF2FB", "#A3BBD4", "#1E4A78", "#EAF2FB", accent = "#F2B84B"), "space-mono" to "space-mono",
-        "grid", CardBackdrop(strength = "medium"), CardButtons("outline", "square", "none"), portraitShape = "square", header = CardHeaders.BANNER,
+        "grid", CardBackdrop(strength = 0.6), CardButtons("outline", "square", "none"), portraitShape = "square", header = CardHeaders.BANNER,
     ),
     theme(
         "scrapbook", MR.string.profile_card_theme_scrapbook, CardDesign.COLLAGE,
@@ -156,14 +162,20 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme(
         "lantern", MR.string.profile_card_theme_lantern, CardDesign.COLLAGE,
         scheme(CardDesign.COLLAGE, "night", accent = "#F2B84B").copy(surface = "#3A332C", surfaceInk = "#F0E8DC"), "caveat" to "montserrat",
-        "confetti", CardBackdrop(strength = "subtle"), CardButtons("glass", "pill", "none"),
+        "confetti", CardBackdrop(strength = 0.3), CardButtons("glass", "pill", "none"),
     ),
     theme(
         "broadsheet", MR.string.profile_card_theme_broadsheet, CardDesign.DOSSIER,
         scheme(CardDesign.DOSSIER, "paper", accent = "#B4553A"), "newsreader" to "newsreader",
-        "lines", CardBackdrop(strength = "subtle"), CardButtons("solid", "square", "hard"), blockStyle = "boxed",
+        "lines", CardBackdrop(strength = 0.3), CardButtons("solid", "square", "hard"), blockStyle = "boxed",
     ),
     theme("velvet", MR.string.profile_card_theme_velvet, CardDesign.POSTER, scheme(CardDesign.POSTER, "wine"), "newsreader" to "newsreader"),
+    theme("lunchbox", MR.string.profile_card_theme_lunchbox, CardDesign.BENTO, scheme(CardDesign.BENTO, "amber", accent = "#E8B04B"), "montserrat-alt" to "montserrat"),
+    theme("headline", MR.string.profile_card_theme_headline, CardDesign.COVER, scheme(CardDesign.COVER, "evening", accent = "#F2C14E"), "archivo-black" to "newsreader"),
+    theme("departure", MR.string.profile_card_theme_departure, CardDesign.PASS, scheme(CardDesign.PASS, "redeye", accent = "#7FD4C1"), "montserrat" to "montserrat"),
+    theme("ledger", MR.string.profile_card_theme_ledger, CardDesign.TABS, scheme(CardDesign.TABS, "archive", accent = "#9BD17A"), "montserrat-alt" to "montserrat"),
+    theme("bookshelf", MR.string.profile_card_theme_bookshelf, CardDesign.SPINE, scheme(CardDesign.SPINE, "ember", accent = "#E36A3D"), "montserrat" to "montserrat"),
+    theme("signet", MR.string.profile_card_theme_signet, CardDesign.MONO, scheme(CardDesign.MONO, "noir", accent = "#C9A96E"), "newsreader" to "montserrat"),
 )
 
 internal fun CardOverrides.withTheme(theme: CardTheme, design: String): CardOverrides {
@@ -171,7 +183,7 @@ internal fun CardOverrides.withTheme(theme: CardTheme, design: String): CardOver
     val themed = theme.overrides.copy(fields = fields, socials = socials, blocks = null, ownPhoto = ownPhoto)
         .with(CardOption.BLOCK_STYLE, theme.overrides.valueOf(CardOption.BLOCK_STYLE), presetOrder, design)
         .with(CardOption.PORTRAIT_SIZE, valueOf(CardOption.PORTRAIT_SIZE))
-        .with(CardOption.HEADER_SOURCE, header?.source)
+        .with(CardOption.HEADER_SOURCE, header?.source, presetOrder, design)
         .let { if (blocks == null) it else it.withBlockOrder(blockOrder()) }.prunedFor(design)
         .let { if (showsButtons(design, it)) it else it.copy(buttons = null) }
     return themed.readableOn(design)
@@ -195,7 +207,7 @@ internal fun CardOverrides.isReadable(design: String): Boolean {
         return contrastRatio(colours.surfaceInk!!, colours.surface!!) >= READABLE_CONTRAST &&
             (design != CardDesign.COLLAGE || ink == null || contrast(ink, Color(hexToArgb(colours.surface!!))) >= ACCENT_CONTRAST)
     }
-    val grounds = if (background == CardBackgrounds.GRADIENT) listOfNotNull(backdrop?.from, backdrop?.to) else listOf(colours.ground!!)
+    val grounds = if (background == CardBackgrounds.GRADIENT) backdrop?.gradientStops().orEmpty() else listOf(colours.ground!!)
     val accent = (palette?.accent ?: spec.accent).takeIf { CardOption.ACCENT in spec.options && it.isNotEmpty() }
     val muted = palette?.muted
     return grounds.all { ground ->
@@ -221,7 +233,7 @@ private val FONT_PAIRS = listOf(
 private const val SHUFFLE_TRIES = 50
 
 // A bold pattern runs through the writing, so only a theme picks it.
-private val SHUFFLE_STRENGTHS = CardBackgrounds.STRENGTHS - "bold"
+private val SHUFFLE_STRENGTHS = listOf(CardBackgrounds.DEFAULT_STRENGTH, 0.6)
 
 // The preset is stored as no background, as the Background row stores it.
 internal fun CardOverrides.withBackground(kind: String, design: String) =
@@ -235,7 +247,7 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random, cov
         val rolled = CardDesign.all.filter { !keepsPhoto || CardBackgrounds.PHOTO in CardBackgrounds.variantsFor(it) }.random(random)
         val spec = CardDesignSpecs.of(rolled) ?: return@repeat
         fun has(option: CardOption) = option in spec.options
-        var next = CardOverrides(fields = fields, socials = socials, blocks = blocks, header = header?.takeIf { has(CardOption.HEADER_LAYOUT) }, ownPhoto = ownPhoto)
+        var next = CardOverrides(fields = fields, socials = socials, blocks = blocks, header = header?.takeIf { has(CardOption.HEADER_LAYOUT) || has(CardOption.HEADER_SOURCE) }, ownPhoto = ownPhoto)
         if (keepsPhoto) next = next.withBackdrop(CardBackgrounds.PHOTO, backdrop ?: CardBackdrop())
         next = cardStylesFor(spec).randomOrNull(random)?.let { next.withStyle(it, rolled) } ?: next
         val backgrounds = CardBackgrounds.variantsFor(rolled).filter { CardBackgrounds.known(it) != null } - CardBackgrounds.PHOTO
@@ -259,6 +271,7 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random, cov
         // The owner's banner image stays; without one, a banner takes the one a first banner would.
         if (has(CardOption.HEADER_LAYOUT)) next = next.with(CardOption.HEADER_LAYOUT, CardHeaders.LAYOUTS.random(random))
             .with(CardOption.HEADER_SOURCE, header?.source ?: CardHeaders.COVER.takeIf { coverAvailable })
+        else if (has(CardOption.HEADER_SOURCE)) next = next.with(CardOption.HEADER_SOURCE, header?.source ?: CardHeaders.PHOTO.takeUnless { coverAvailable }, design = rolled)
         if (has(CardOption.PORTRAIT_SIZE)) next = next.with(CardOption.PORTRAIT_SIZE, CardDesignSpecs.PORTRAIT_SIZES.random(random))
         if (has(CardOption.PORTRAIT_SHAPE)) next = next.with(CardOption.PORTRAIT_SHAPE, CardDesignSpecs.PORTRAIT_SHAPES.random(random))
         if (has(CardOption.BLOCK_STYLE)) next = next.with(CardOption.BLOCK_STYLE, CardDesignSpecs.BUTTON_PRESENTATIONS.random(random), spec.presetOrder, rolled)

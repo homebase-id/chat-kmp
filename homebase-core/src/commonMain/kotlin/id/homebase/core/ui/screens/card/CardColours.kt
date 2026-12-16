@@ -61,6 +61,20 @@ internal fun nearestShade(colour: String, passes: (String) -> Boolean): String? 
     return null
 }
 
+/** White or near-black text, whichever reads best on every stop, as long as the accent reads there too. */
+internal fun readableInkOn(stops: List<String>, accent: String?): String? {
+    if (accent != null && stops.any { contrastRatio(accent, it) < ACCENT_CONTRAST }) return null
+    return TEXT_EXTREMES.filter { ink -> stops.all { contrastRatio(ink, it) >= READABLE_CONTRAST } }.maxByOrNull { ink -> stops.minOf { contrastRatio(ink, it) } }
+}
+
+/** The owner's text colour, its lightness moved until it reads on [under]; the hue stays. */
+internal fun readableShade(text: String, under: String): String? = nearestShade(text) { contrastRatio(it, under) >= READABLE_CONTRAST }
+
+internal fun readableButtonText(surface: String): String? =
+    listOf("#FFFFFF", "#000000").filter { contrastRatio(it, surface) >= READABLE_CONTRAST }.maxByOrNull { contrastRatio(it, surface) }
+
+private val TEXT_EXTREMES = listOf("#FFFFFF", "#111111")
+
 private val HARMONY_TURNS = listOf(0.0, 30.0, -30.0, 180.0)
 private val SUGGESTION_LIGHTNESS = (1..19).map { it / 20.0 }
 private val TONE_STEPS = listOf(-0.24, -0.12, 0.12, 0.24)
@@ -72,8 +86,12 @@ private const val MAX_SUGGESTIONS = 12
  * ground's accent at 3:1.
  */
 internal fun suggestedColours(target: ColourTarget, colours: CardPalette): List<String> {
-    // A gradient's colour is held to the ground's bars, so the caller passes it as the ground.
-    val current = if (target == ColourTarget.GRADIENT) colours.ground!! else colours.of(target)
+    // A gradient's colour is held to the ground's bars, so the caller passes it as the ground; a pattern's, as the accent.
+    val current = when (target) {
+        ColourTarget.GRADIENT -> colours.ground!!
+        ColourTarget.PATTERN -> colours.accent!!
+        else -> colours.of(target)
+    }
     val readable: (String) -> Boolean = { hex ->
         when (target) {
             ColourTarget.GROUND, ColourTarget.GRADIENT -> contrastRatio(colours.ink!!, hex) >= READABLE_CONTRAST &&
@@ -81,7 +99,7 @@ internal fun suggestedColours(target: ColourTarget, colours: CardPalette): List<
             ColourTarget.INK -> contrastRatio(hex, colours.ground!!) >= READABLE_CONTRAST
             ColourTarget.SURFACE -> contrastRatio(colours.surfaceInk!!, hex) >= READABLE_CONTRAST
             ColourTarget.SURFACE_INK -> contrastRatio(hex, colours.surface!!) >= READABLE_CONTRAST
-            ColourTarget.ACCENT -> contrastRatio(hex, colours.ground!!) >= ACCENT_CONTRAST
+            ColourTarget.ACCENT, ColourTarget.PATTERN -> contrastRatio(hex, colours.ground!!) >= ACCENT_CONTRAST
         }
     }
     val (currentHue, currentSaturation, lightness) = toHsl(current)
@@ -131,7 +149,7 @@ internal fun CardPalette.customColours(): CardPalette? {
 fun CardOverrides.withCustomColours(colours: CardPalette, design: String): CardOverrides {
     val poster = design == CardDesign.POSTER
     val ground = colours.ground?.let { if (poster) nearestShade(it, ::posterTakes) else it }
-    // Until the buttons get a colour of their own, Poster's translucent preset surface follows the ground.
+    // Poster's translucent preset palette surface follows the ground.
     val current = pickedColours(design)
     val ownSurface = current.surface!!
     val untouched = ownSurface.equals(posterPresetSurface(current.ground!!), ignoreCase = true) || ownSurface.equals(palette?.scheme()?.surface, ignoreCase = true)
@@ -142,6 +160,9 @@ fun CardOverrides.withCustomColours(colours: CardPalette, design: String): CardO
     return copy(palette = colours.copy(ground = ground, muted = muted, surface = surface, accent = palette?.accent)).prunedAfter(this, design)
 }
 
+/** What the web draws a pattern's marks in: the owner's colour, else the accent. */
+internal fun CardOverrides.patternColour(design: String): String = backdrop?.colour ?: shownAccent(design) ?: pickedColours(design).ink!!
+
 internal fun CardOverrides.shownAccent(design: String): String? = palette?.accent ?: CardDesignSpecs.of(design)?.accent?.takeIf { it.isNotEmpty() }
 
 internal fun CardOverrides.pickedColours(design: String): CardPalette {
@@ -151,6 +172,20 @@ internal fun CardOverrides.pickedColours(design: String): CardPalette {
         ink = palette?.ink ?: base.ink,
         surface = palette?.surface ?: base.surface,
         surfaceInk = palette?.surfaceInk ?: base.surfaceInk,
+    )
+}
+
+internal fun CardOverrides.buttonColours(design: String): CardPalette =
+    pickedColours(design).let { it.copy(surface = buttons?.colour ?: it.surface, surfaceInk = buttons?.textColour ?: it.surfaceInk) }
+
+// Only the colour picked is set: the other keeps following the fill and backdrop.
+fun CardOverrides.withButtonColours(colours: CardPalette, design: String): CardOverrides {
+    val shown = buttonColours(design)
+    return copy(
+        buttons = (buttons ?: CardButtons()).copy(
+            colour = colours.surface?.takeUnless { it.equals(shown.surface, ignoreCase = true) } ?: buttons?.colour,
+            textColour = colours.surfaceInk?.takeUnless { it.equals(shown.surfaceInk, ignoreCase = true) } ?: buttons?.textColour,
+        ),
     )
 }
 
@@ -168,6 +203,7 @@ internal fun CardOverrides.customGradient(design: String, from: String): CardBac
         from = from,
         to = gradientEndFor(from, pickedColours(design).ink!!, shownAccent(design)),
         direction = kept.direction ?: CardBackgrounds.DEFAULT_DIRECTION,
+        stops = null,
     )
 }
 
