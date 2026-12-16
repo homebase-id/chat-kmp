@@ -35,6 +35,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.chat.conversationlist.dialog
 import id.homebase.chat.widget.ExtendPermissionAlert
 import id.homebase.core.util.OpenUrlFailures
 import id.homebase.core.util.getUriHandler
@@ -90,13 +91,13 @@ fun MiniAppGateHost(
         onDispose { presence.shown -= shown }
     }
     val prompts = gate.dialogHost.collectAsStateWithLifecycle().value == entry.id && presence.shown.lastOrNull() === shown
-    val missing by gate.permissions.missing.collectAsStateWithLifecycle()
+    val verdict by gate.verdict.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
-    missing?.takeIf { prompts && state.asking }?.let {
+    verdict.missing?.dialog(gate.grant.config.appName)?.takeIf { prompts && state.asking }?.let {
         ExtendPermissionAlert(
             state = it,
             onExtend = {
-                gate.permissions.buildExtendPermissionUrl()?.let { url ->
+                verdict.missing?.buildExtendPermissionUrl?.invoke()?.let { url ->
                     gate.openedOwnerConsole()
                     uriHandler.openUrl(url) {
                         OpenUrlFailures.report()

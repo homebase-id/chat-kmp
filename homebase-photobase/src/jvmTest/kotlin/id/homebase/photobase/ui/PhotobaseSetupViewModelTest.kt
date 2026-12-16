@@ -4,7 +4,7 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.youauth.SecurityContextProvider
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.miniapp.MiniAppGrant
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.chat.miniapp.MiniAppSignIn
 import id.homebase.core.config.getPhotobasePermissionExtensionConfig
@@ -53,21 +53,14 @@ class PhotobaseSetupViewModelTest {
 
     @AfterTest
     fun tearDown() {
-        permissions.close()
         http.close()
         Dispatchers.resetMain()
         db.close()
     }
 
-    private fun permissions(): ExtendPermissionViewModel {
+    private fun permissions(): MiniAppGrant {
         val credentials = CredentialsManager()
-        return ExtendPermissionViewModel(
-            securityContextProvider = SecurityContextProvider(http, credentials),
-            credentialsManager = credentials,
-            eventBus = EventBus(),
-            config = getPhotobasePermissionExtensionConfig(),
-            autoCheck = false,
-        )
+        return MiniAppGrant(SecurityContextProvider(http, credentials), credentials, EventBus(), getPhotobasePermissionExtensionConfig())
     }
 
     private fun TestScope.newInstall(): Pair<PhotobaseSetupViewModel, PhotoBackupController> {

@@ -333,6 +333,7 @@ import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.chat.miniapp.MiniAppDrive
+import id.homebase.chat.miniapp.MiniAppGrant
 import id.homebase.core.config.PHOTOS_MINI_APP
 import id.homebase.core.config.FILESYNC_MINI_APP
 import id.homebase.core.config.VAULT_MINI_APP
@@ -2163,6 +2164,5 @@ private fun Scope.onDevice(drive: TargetDrive): suspend () -> Boolean {
     return { drive.alias in statuses.value || registry.hasDrive(drive.alias) }
 }
 
-// A gate's: it checks when a screen opens, and derives its dialog from its own state.
 private fun Scope.gateCheck(app: HomebaseApp, config: PermissionExtensionConfig) =
-    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck = false, recheckOnAuthorizationFailure = false, showsDialog = false) }
+    get<AppClients>().of(app.slug).let { MiniAppGrant(it.grant, it.session.credentials, get(), config) }

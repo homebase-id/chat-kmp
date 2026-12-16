@@ -5,7 +5,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -19,7 +18,7 @@ import id.homebase.resources.vault_label
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.youauth.SecurityContextProvider
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.miniapp.MiniAppGrant
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.core.TestMiniAppSignIn
 import id.homebase.core.clipboard.platformFileFromPath
@@ -79,12 +78,7 @@ class VaultGateShareTest {
         },
     )
     private val credentials = CredentialsManager()
-    private val check = credentials.let {
-        ExtendPermissionViewModel(
-            SecurityContextProvider(http, it), it, EventBus(), getVaultPermissionExtensionConfig(),
-            autoCheck = false, recheckOnAuthorizationFailure = false, showsDialog = false,
-        )
-    }
+    private val check = MiniAppGrant(SecurityContextProvider(http, credentials), credentials, EventBus(), getVaultPermissionExtensionConfig())
     private val signIn = TestMiniAppSignIn()
 
     @BeforeTest
@@ -92,10 +86,7 @@ class VaultGateShareTest {
 
     @AfterTest
     fun tearDown() {
-        runBlocking {
-            scope.coroutineContext.job.cancelAndJoin()
-            check.viewModelScope.coroutineContext.job.cancelAndJoin()
-        }
+        runBlocking { scope.coroutineContext.job.cancelAndJoin() }
         http.close()
         storage.clearSharedContent()
         Dispatchers.resetMain()

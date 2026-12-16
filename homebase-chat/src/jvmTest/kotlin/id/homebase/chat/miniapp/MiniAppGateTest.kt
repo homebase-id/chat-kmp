@@ -12,8 +12,6 @@ import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.api.youauth.TargetDriveAccessRequest
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -142,7 +140,6 @@ class MiniAppGateTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val eventBus = EventBus()
-    private val checkers = java.util.concurrent.CopyOnWriteArrayList<ExtendPermissionViewModel>()
     private val mounts = AtomicInt(0)
     private val notInstalled = AtomicInt(0)
 
@@ -157,7 +154,6 @@ class MiniAppGateTest {
         // The permission checks run on Main: all done before Main is reset.
         runBlocking {
             scope.coroutineContext.job.cancelAndJoin()
-            checkers.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() }
         }
         Dispatchers.resetMain()
         main.close()
@@ -179,17 +175,8 @@ class MiniAppGateTest {
         mount: suspend () -> Unit = { mounts.incrementAndFetch() },
     ): MiniAppGate {
         signInWith("app-token")
-        val permissions = ExtendPermissionViewModel(
-            securityContextProvider = SecurityContextProvider(HttpClient(engine), credentials),
-            credentialsManager = credentials,
-            eventBus = eventBus,
-            config = config,
-            autoCheck = false,
-            recheckOnAuthorizationFailure = false,
-            showsDialog = false,
-        ).also { checkers += it }
         return MiniAppGate(
-            permissions, signIn, scope,
+            MiniAppGrant(SecurityContextProvider(HttpClient(engine), credentials), credentials, eventBus, config), signIn, scope,
             mounts = listOf(MiniAppDrive(ownDrive ?: TargetDrive(Uuid.random(), Uuid.random()), mounted, denied, onDevice, mount)),
             onNotInstalled = { notInstalled.incrementAndFetch() },
         )
@@ -802,7 +789,7 @@ class MiniAppGateTest {
     }
 
     @Test
-    fun anOlderFailureBeforeANewerVerdictLeavesNoFailure() = runBlocking<Unit> {
+    fun anOlderFailureBeforeANewerVerdictNeverShows() = runBlocking<Unit> {
         signIn(true)
         val gate = gate()
         gate.reaches { it.granted }
@@ -813,10 +800,13 @@ class MiniAppGateTest {
         answer = Answer.Granted
         slow = 500
 
+        val failures = mutableListOf<Boolean>()
+        val watch = launch(Dispatchers.Default) { gate.state.collect { failures += it.checkFailed } }
         gate.retry()
-        gate.reaches { it.checkFailed }
-        gate.reaches { !it.checkFailed }
+        delay(800)
+        watch.cancel()
 
+        assertFalse(true in failures, "the older check's failure showed")
         assertTrue(gate.state.value.granted)
     }
 
