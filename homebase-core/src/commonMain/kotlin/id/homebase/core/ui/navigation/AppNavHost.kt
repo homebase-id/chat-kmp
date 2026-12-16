@@ -1169,8 +1169,7 @@ fun AppNavHost(
                                     icon = Icons.Outlined.Settings,
                                     contentDescription = stringResource(MR.string.settings),
                                     onClick = {
-                                        // The app shown, else the app under the pushed screen.
-                                        val page = AppsPage.of(currentDestination) ?: AppsPage.of(selectedTab)
+                                        val page = AppsPage.of(selectedTab)
                                         if (page != null) SettingsPaneRequest.open(SettingsCategory.Apps, page, fromApp = true)
                                         navController.navigate(Route.Settings)
                                     },
@@ -2430,9 +2429,8 @@ fun AppNavHost(
                                                 }
                                             }
                                         },
-                                        onBack = { navController.popBackStack() },
                                     ) {
-                                        WebDropScreen(viewModel = webDropViewModel, onNavigateBack = { navController.popBackStack() })
+                                        WebDropScreen(viewModel = webDropViewModel)
                                     }
                                 }
                             }

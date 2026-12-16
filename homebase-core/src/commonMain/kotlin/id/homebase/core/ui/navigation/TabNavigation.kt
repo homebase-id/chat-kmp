@@ -2,13 +2,15 @@ package id.homebase.core.ui.navigation
 
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 
 // Every app is a tab, with or without a bar item: each keeps its place, and Back from any goes to Chats.
-internal val apps: List<Route> = AppLink.entries.filter { it != AppLink.Settings }.map { it.route }
+private val apps: List<Route> = AppLink.entries.filter { it != AppLink.Settings }.map { it.route }
 
-internal fun List<NavBackStackEntry>.currentTabRoot(): NavBackStackEntry? =
-    lastOrNull { entry -> apps.any { entry.destination.hasRoute(it::class) } }
+internal fun NavDestination?.isTopLevelRoute(): Boolean = this != null && apps.any { hasRoute(it::class) }
+
+internal fun List<NavBackStackEntry>.currentTabRoot(): NavBackStackEntry? = lastOrNull { it.destination.isTopLevelRoute() }
 
 internal fun NavController.openApp(app: Route) {
     // Whatever was pushed over the app being left (Settings, a pane) is not part of its saved stack:
