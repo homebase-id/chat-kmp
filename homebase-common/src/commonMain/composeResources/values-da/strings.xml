@@ -2749,7 +2749,7 @@
     <string name="location_emergency_remove_cd">Fjern %1$s</string>
     <string name="location_emergency_remove_confirm_title">Fjern nødkontakt?</string>
     <string name="location_emergency_remove_confirm_body">%1$s vil ikke længere kunne lokalisere dig i en nødsituation.</string>
-    <string name="location_emergency_action_failed">Noget gik galt. Prøv igen.</string>
+    <string name="location_emergency_remove_failed">Kunne ikke fjerne %1$s fra dine nødkontakter. Prøv igen.</string>
     <string name="contactbook_filter_following">Følger</string>
     <string name="contactbook_filter_followers">Følgere</string>
     <string name="contactbook_follow_filter_empty">Ingen kontakter her endnu.</string>

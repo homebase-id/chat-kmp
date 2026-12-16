@@ -170,8 +170,7 @@ sealed interface LocationUiEvent {
     /** Some of their files opened, others haven't yet: the history shown may not be their latest. */
     data class LocatePartlyShared(val name: String) : LocationUiEvent
 
-    /** An add/remove call against the emergency-location circle failed — snackbar. */
-    data object EmergencyContactActionFailed : LocationUiEvent
+    data class EmergencyContactRemoveFailed(val name: String) : LocationUiEvent
 
     data class OpenOwnerConsole(val url: String) : LocationUiEvent
 
