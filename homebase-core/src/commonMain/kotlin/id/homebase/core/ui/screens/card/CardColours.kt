@@ -154,6 +154,13 @@ internal fun CardOverrides.pickedColours(design: String): CardPalette {
     )
 }
 
+// The button rows edit these; the card draws them over every fill and backdrop.
+internal fun CardOverrides.buttonColours(design: String): CardPalette =
+    pickedColours(design).let { it.copy(surface = buttons?.colour ?: it.surface, surfaceInk = buttons?.textColour ?: it.surfaceInk) }
+
+fun CardOverrides.withButtonColours(colours: CardPalette): CardOverrides =
+    copy(buttons = (buttons ?: CardButtons()).copy(colour = colours.surface, textColour = colours.surfaceInk))
+
 // One colour makes the gradient: the end is its hue a step darker, or lighter on a dark colour, as far as the text and accent still read.
 internal fun gradientEndFor(from: String, ink: String, accent: String?): String {
     val (h, s, l) = toHsl(from)

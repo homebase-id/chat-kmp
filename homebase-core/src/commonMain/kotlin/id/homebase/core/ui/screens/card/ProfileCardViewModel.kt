@@ -456,6 +456,8 @@ class ProfileCardViewModel(
 
     fun onCustomColours(colours: CardPalette) = editOverrides(step = "colours") { it.withCustomColours(colours, _uiState.value.design) }
 
+    fun onButtonColours(colours: CardPalette) = editOverrides(step = "button colours") { it.withButtonColours(colours) }
+
     fun onBlockOrderChanged(kinds: List<String>?) = editOverrides { it.withBlockOrder(kinds) }
 
     // A covered edit changes the card's ground, which the preview's edge fade can only follow once the page is probed.

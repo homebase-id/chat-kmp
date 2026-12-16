@@ -252,6 +252,8 @@ fun CardOverrides.prunedFor(design: String, swapFaintGradient: Boolean = true): 
             fill = buttons?.fill?.takeIf { has(CardOption.BUTTON_FILL) },
             corners = buttons?.corners?.takeIf { has(CardOption.BUTTON_CORNERS) },
             shadow = buttons?.shadow?.takeIf { has(CardOption.BUTTON_SHADOW) },
+            colour = buttons?.colour?.takeIf { has(CardOption.COLOURS) },
+            textColour = buttons?.textColour?.takeIf { has(CardOption.COLOURS) },
         ).orNull(),
         header = header?.takeIf { has(CardOption.HEADER_LAYOUT) },
     )

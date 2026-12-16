@@ -119,6 +119,7 @@ class HsvColourPickerTest {
                             CardColourPicker(
                                 CardDesign.BOARD, overrides, enabled = true,
                                 onColours = { overrides = overrides.withCustomColours(it, CardDesign.BOARD) },
+                                onButtonColours = { overrides = overrides.withButtonColours(it) },
                                 onAccent = {},
                                 onGradient = {},
                                 picking = ColourTarget.GROUND,

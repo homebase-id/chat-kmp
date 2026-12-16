@@ -83,6 +83,8 @@ data class CardOverrides(
                         fill = o.strictString("fill")?.takeIf { it in CardDesignSpecs.BUTTON_FILLS },
                         corners = o.strictString("corners")?.takeIf { it in CardDesignSpecs.BUTTON_CORNERS },
                         shadow = o.strictString("shadow")?.takeIf { it in CardDesignSpecs.BUTTON_SHADOWS },
+                        colour = o.colour("colour"),
+                        textColour = o.colour("textColour"),
                     )
                 }?.orNull(),
                 header = json.field("header") { o -> CardHeader.of(o.strictString("layout"), o.strictString("source")) },
@@ -145,9 +147,15 @@ data class CardPortrait(
 @Serializable
 data class CardBlock(val kind: String, val presentation: String? = null)
 
-/** How boxed, button and label blocks are drawn; a missing part keeps the block's own look. */
+/** How boxed, button and label blocks are drawn; a missing part keeps the block's own look. The colours win over any fill and backdrop. */
 @Serializable
-data class CardButtons(val fill: String? = null, val corners: String? = null, val shadow: String? = null) {
+data class CardButtons(
+    val fill: String? = null,
+    val corners: String? = null,
+    val shadow: String? = null,
+    val colour: String? = null,
+    val textColour: String? = null,
+) {
     fun orNull(): CardButtons? = takeUnless { it == CardButtons() }
 }
 

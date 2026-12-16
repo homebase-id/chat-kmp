@@ -138,6 +138,7 @@ internal fun CardColourSheet(
     overrides: CardOverrides,
     enabled: Boolean,
     onColours: (CardPalette) -> Unit,
+    onButtonColours: (CardPalette) -> Unit,
     onAccent: (String) -> Unit,
     onGradient: (String) -> Unit,
     picking: ColourTarget?,
@@ -155,7 +156,7 @@ internal fun CardColourSheet(
         ?: Modifier.heightIn(max = with(density) { (window * SHEET_HEIGHT_FRACTION).toDp() })
     AdaptiveSheet(onDismiss = onDismiss, expandFully = true, scrimColor = Color.Transparent, edge = edge, dragHandle = false) {
         CardColourPicker(
-            design, overrides, enabled, onColours, onAccent, onGradient, picking, fromRows, onPick,
+            design, overrides, enabled, onColours, onButtonColours, onAccent, onGradient, picking, fromRows, onPick,
             onClose = { dismiss() },
             modifier = size.padding(start = 24.dp, end = 24.dp, top = 12.dp),
         )
@@ -170,6 +171,7 @@ internal fun CardColourPicker(
     overrides: CardOverrides,
     enabled: Boolean,
     onColours: (CardPalette) -> Unit,
+    onButtonColours: (CardPalette) -> Unit,
     onAccent: (String) -> Unit,
     onGradient: (String) -> Unit,
     picking: ColourTarget?,
@@ -179,11 +181,12 @@ internal fun CardColourPicker(
     modifier: Modifier = Modifier,
 ) {
     val accent = overrides.shownAccent(design) ?: CardDesignSpecs.accentsFor(design, overrides.valueOf(CardOption.COLOURS)).firstOrNull()
-    val colours = overrides.pickedColours(design).copy(accent = accent)
+    val buttons = picking == ColourTarget.SURFACE || picking == ColourTarget.SURFACE_INK
+    val colours = (if (buttons) overrides.buttonColours(design) else overrides.pickedColours(design)).copy(accent = accent)
     // The accent is its own option, so it never rides along with the four colours.
     val pick = { edited: CardPalette ->
         if (edited.accent != colours.accent) edited.accent?.let(onAccent)
-        else if (edited != colours) onColours(edited.copy(accent = null))
+        else if (edited != colours) (if (buttons) onButtonColours else onColours)(edited.copy(accent = null))
     }
     if (picking == null) {
         SheetColumn(stringResource(MR.string.profile_card_colours_custom_title), onClose, 8.dp, modifier) {
@@ -233,7 +236,7 @@ internal fun CardColourPicker(
 
 @Composable
 internal fun ButtonColourRows(design: String, overrides: CardOverrides, enabled: Boolean, onColours: (CardPalette) -> Unit, onPick: (ColourTarget) -> Unit, modifier: Modifier = Modifier) {
-    val colours = overrides.pickedColours(design).copy(accent = null)
+    val colours = overrides.buttonColours(design).copy(accent = null)
     Column(modifier) {
         listOf(ColourTarget.SURFACE, ColourTarget.SURFACE_INK).forEach { target -> ColourRow(stringResource(target.label), colours.of(target), enabled) { onPick(target) } }
         if (contrastRatio(colours.surfaceInk!!, colours.surface!!) < READABLE_CONTRAST) ContrastLine(ColourTarget.SURFACE_INK.label, colours.surfaceInk, colours.surface, enabled) {

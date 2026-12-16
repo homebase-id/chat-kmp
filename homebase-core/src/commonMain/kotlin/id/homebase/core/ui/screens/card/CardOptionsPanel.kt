@@ -349,6 +349,7 @@ internal fun CardOptionsPanel(
     custom: ResolvedCardStyle?,
     onStyle: (ResolvedCardStyle) -> Unit,
     onCustomColours: (CardPalette) -> Unit,
+    onButtonColours: (CardPalette) -> Unit,
     onSelect: (String) -> Unit,
     designsEnabled: Boolean,
     designHeight: Dp,
@@ -387,7 +388,7 @@ internal fun CardOptionsPanel(
     val pickInPanel = adaptiveSheetIsWide()
     // Read as it opens, so the sheet keeps its height while the panel behind it changes.
     val sheetTop = remember(colouring) { panelTop() }
-    if (colouring && !pickInPanel) CardColourSheet(design, overrides, enabled, onCustomColours, onAccent, onGradient, picking, yourColours, { picking = it }, colourSheet, sheetTop, onDismiss = close)
+    if (colouring && !pickInPanel) CardColourSheet(design, overrides, enabled, onCustomColours, onButtonColours, onAccent, onGradient, picking, yourColours, { picking = it }, colourSheet, sheetTop, onDismiss = close)
     val current = tools.firstOrNull { it.key == picked } ?: tools.firstOrNull() ?: return
     val motion = MaterialTheme.motionScheme
     val chipHeight = CHIP_HEIGHT * LocalDensity.current.fontScale.coerceIn(1f, LARGE_TEXT_SCALE)
@@ -397,7 +398,7 @@ internal fun CardOptionsPanel(
     ) { inPanel ->
         if (inPanel) {
             @OptIn(ExperimentalComposeUiApi::class) @Suppress("DEPRECATION") BackHandler { close() }
-            CardColourPicker(design, overrides, enabled, onCustomColours, onAccent, onGradient, picking, yourColours, { picking = it }, close, modifier.padding(horizontal = 24.dp))
+            CardColourPicker(design, overrides, enabled, onCustomColours, onButtonColours, onAccent, onGradient, picking, yourColours, { picking = it }, close, modifier.padding(horizontal = 24.dp))
             return@AnimatedContent
         }
         // The panel is as tall as the open tool's rows, so the card above takes the rest; a change of height animates.
@@ -427,7 +428,7 @@ internal fun CardOptionsPanel(
                         verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
                     ) {
                         for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, coverAvailable) }) {
-                            OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, { picking = ColourTarget.ACCENT }, { picking = ColourTarget.GRADIENT }, { picking = ColourTarget.GROUND }.takeIf { tools.any { it.key == PALETTE_TOOL.key } }, onCustomColours, replacedBackdrop) { picking = it }
+                            OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, { picking = ColourTarget.ACCENT }, { picking = ColourTarget.GRADIENT }, { picking = ColourTarget.GROUND }.takeIf { tools.any { it.key == PALETTE_TOOL.key } }, onButtonColours, replacedBackdrop) { picking = it }
                         }
                     }
                 }
@@ -458,7 +459,7 @@ private fun OptionControl(
     onCustomAccent: () -> Unit,
     onCustomGradient: () -> Unit,
     onBackgroundColour: (() -> Unit)?,
-    onColours: (CardPalette) -> Unit,
+    onButtonColours: (CardPalette) -> Unit,
     replacedBackdrop: String?,
     onButtonColour: (ColourTarget) -> Unit,
 ) {
@@ -583,7 +584,7 @@ private fun OptionControl(
                 }
             }
             if (CardOption.COLOURS in CardDesignSpecs.of(design)?.options.orEmpty()) {
-                ButtonColourRows(design, overrides, enabled, onColours, onButtonColour, Modifier.padding(horizontal = OPTION_SIDE_INSET))
+                ButtonColourRows(design, overrides, enabled, onButtonColours, onButtonColour, Modifier.padding(horizontal = OPTION_SIDE_INSET))
             }
         }
         CardOption.SOCIALS_STYLE -> SegmentedChoices(

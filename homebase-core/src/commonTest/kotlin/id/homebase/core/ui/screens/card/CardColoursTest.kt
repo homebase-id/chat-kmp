@@ -134,6 +134,24 @@ class CardColoursTest {
     }
 
     @Test
+    fun theButtonRowsWriteTheButtonsOwnColoursAndLeaveThePaletteAlone() {
+        val start = CardOverrides(palette = own, buttons = CardButtons(fill = "glass"))
+        val picked = start.withButtonColours(start.buttonColours(CardDesign.BOARD).copy(surface = "#C0FFEE"))
+        assertEquals(CardButtons(fill = "glass", colour = "#C0FFEE", textColour = own.surfaceInk), picked.buttons)
+        assertEquals(own, picked.palette)
+        assertEquals("#C0FFEE", picked.buttonColours(CardDesign.BOARD).surface)
+        assertEquals(picked, CardOverrides.fromJson(picked.toJson()))
+        assertEquals(picked.buttons, picked.prunedFor(CardDesign.BOARD).buttons)
+
+        val ground = picked.withCustomColours(picked.pickedColours(CardDesign.BOARD).copy(ground = "#0E1A14"), CardDesign.BOARD)
+        assertEquals(picked.buttons, ground.buttons)
+        assertEquals(own.surface, ground.palette?.surface)
+
+        val scheme = CardDesignSpecs.of(CardDesign.BOARD)!!.schemes.first()
+        assertEquals(CardButtons(fill = "glass"), picked.with(CardOption.COLOURS, scheme.ground, design = CardDesign.BOARD).buttons)
+    }
+
+    @Test
     fun aStoredMutedIsKeptUntilTheTextOrBackgroundChanges() {
         val webMuted = CardOverrides(palette = own.copy(muted = "#8899AA"))
         val buttons = webMuted.withCustomColours(webMuted.pickedColours(CardDesign.BOARD).copy(surface = "#F2B84B"), CardDesign.BOARD)
