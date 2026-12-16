@@ -38,6 +38,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.asCoroutineDispatcher
+import java.util.concurrent.Executors
 import kotlinx.coroutines.withTimeout
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -101,7 +103,7 @@ class PhotobaseSetUpSignInTest {
     }
 
     @BeforeTest
-    fun setUp() = Dispatchers.setMain(Dispatchers.Default)
+    fun setUp() = Dispatchers.setMain(main)
 
     @AfterTest
     fun tearDown() {
@@ -111,9 +113,12 @@ class PhotobaseSetUpSignInTest {
             created.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() }
         }
         Dispatchers.resetMain()
+        main.close()
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // One thread, as the app's Main is: the gate's code isn't written to run beside itself.
+    private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val created = mutableListOf<ViewModel>()
 
     private suspend fun viewModel(backup: PhotoBackupController? = null, gate: MiniAppGate? = null): PhotobaseSetupViewModel =
