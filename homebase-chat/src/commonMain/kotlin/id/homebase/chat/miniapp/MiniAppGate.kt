@@ -90,8 +90,8 @@ data class MiniAppGateState(
     /** The dialog shows: a permission missing, no no standing, and the user not away in the owner console. */
     val asking: Boolean get() = installed == true && missing && !declined && !away
 
-    /** The dialog doesn't ask now, so the screen offers it. */
-    val asksAgain: Boolean get() = installed == true && missing && !asking
+    /** The dialog doesn't ask now, so the screen offers it; not while the user is in the owner console. */
+    val asksAgain: Boolean get() = installed == true && missing && !asking && !away
 
     val step: MiniAppStep
         get() = when (installed) {

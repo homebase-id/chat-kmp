@@ -2,7 +2,6 @@ package id.homebase.core.sync
 
 import id.homebase.core.auth.LoginMount
 import id.homebase.core.auth.awaitMounted
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -10,11 +9,11 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
 
 class MountOnInstallTest {
     private var mounted = false
     private var registered = false
+    private var refused = false
     private val loginMount = MutableStateFlow(LoginMount.Mounting)
     private val calls = mutableListOf<String>()
 
@@ -22,8 +21,14 @@ class MountOnInstallTest {
         mounted = { mounted },
         registered = { registered },
         loginMounted = { loginMount.awaitMounted() },
-        activate = { calls += "activate" },
-        mountAgain = { calls += "mount again" },
+        activate = {
+            calls += "activate"
+            mounted = !refused
+        },
+        mountAgain = {
+            calls += "mount again"
+            mounted = !refused
+        },
     )
 
     @Test
@@ -93,20 +98,32 @@ class MountOnInstallTest {
     }
 
     @Test
-    fun aFailedLoginMountFailsTheHookAndTryAgainAfterTheNextSignInMounts() = runTest {
+    fun aFailedLoginMountLeavesTheDriveToTheHook() = runTest {
         registered = true
-        val run = async { runCatching { install() } }
+        val run = launch { install() }
         runCurrent()
 
         loginMount.value = LoginMount.Failed
+        run.join()
 
-        assertTrue(run.await().isFailure)
-        assertEquals(emptyList(), calls)
+        assertEquals(listOf("mount again"), calls)
+    }
 
-        loginMount.value = LoginMount.Mounting
+    @Test
+    fun aRefusedDriveFailsTheHook() = runTest {
+        refused = true
+
+        assertFailsWith<IllegalStateException> { install() }
+        assertEquals(listOf("activate"), calls)
+    }
+
+    @Test
+    fun aRegisteredDriveRefusedAfterThePreMountFailsTheHook() = runTest {
+        registered = true
+        refused = true
         loginMount.value = LoginMount.Mounted
-        install()
 
+        assertFailsWith<IllegalStateException> { install() }
         assertEquals(listOf("mount again"), calls)
     }
 

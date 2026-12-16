@@ -587,7 +587,9 @@ class MiniAppGateTest {
         gate.reaches { it.asking }
 
         gate.openedOwnerConsole()
-        gate.reaches { !it.asking && it.asksAgain }
+        assertFalse(gate.state.value.asksAgain, "no banner while the user is in the owner console")
+        gate.reaches { !it.asking && it.away }
+        assertFalse(gate.state.value.asksAgain, "no banner while the user is in the owner console")
         gate.resumed()
 
         gate.reaches { it.asking }

@@ -82,8 +82,14 @@ internal suspend fun mountOnInstall(
     mountAgain: suspend () -> Unit,
 ) {
     if (mounted()) return
-    if (!registered()) return activate()
-    loginMounted()
-    // Its gate stops the wait on another sign-in; a drive taken out of the registry meanwhile isn't this one's to mount.
-    if (!mounted() && registered()) mountAgain()
+    if (registered()) {
+        loginMounted()
+        // Its gate stops the wait on another sign-in; a drive taken out of the registry meanwhile isn't this one's to mount.
+        if (mounted() || !registered()) return
+        mountAgain()
+    } else {
+        activate()
+    }
+    // A drive its app was refused isn't mounted, and the hook fails so its gate offers Try again.
+    check(mounted()) { "The drive wasn't mounted" }
 }
