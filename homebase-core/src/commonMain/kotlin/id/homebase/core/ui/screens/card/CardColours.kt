@@ -61,6 +61,20 @@ internal fun nearestShade(colour: String, passes: (String) -> Boolean): String? 
     return null
 }
 
+/** White or near-black text, whichever reads best on every stop, as long as the accent reads there too. */
+internal fun readableInkOn(stops: List<String>, accent: String?): String? {
+    if (accent != null && stops.any { contrastRatio(accent, it) < ACCENT_CONTRAST }) return null
+    return TEXT_EXTREMES.filter { ink -> stops.all { contrastRatio(ink, it) >= READABLE_CONTRAST } }.maxByOrNull { ink -> stops.minOf { contrastRatio(ink, it) } }
+}
+
+/** The owner's text colour, its lightness moved until it reads on [under]; the hue stays. */
+internal fun readableShade(text: String, under: String): String? = nearestShade(text) { contrastRatio(it, under) >= READABLE_CONTRAST }
+
+internal fun readableButtonText(surface: String): String? =
+    listOf("#FFFFFF", "#000000").filter { contrastRatio(it, surface) >= READABLE_CONTRAST }.maxByOrNull { contrastRatio(it, surface) }
+
+private val TEXT_EXTREMES = listOf("#FFFFFF", "#111111")
+
 private val HARMONY_TURNS = listOf(0.0, 30.0, -30.0, 180.0)
 private val SUGGESTION_LIGHTNESS = (1..19).map { it / 20.0 }
 private val TONE_STEPS = listOf(-0.24, -0.12, 0.12, 0.24)

@@ -2463,9 +2463,8 @@
     <string name="profile_card_colours_hue">Farvetone</string>
     <string name="profile_card_colours_contrast_status">%1$s:1 · %2$s</string>
     <string name="profile_card_colours_too_faint">For svag</string>
-    <string name="profile_card_colours_fix_short">Ret</string>
+    <string name="profile_card_colours_use">Brug %1$s</string>
     <string name="profile_card_colours_contrast_description">%1$s, %2$s:1, %3$s. Skal være %4$s:1.</string>
-    <string name="profile_card_colours_fix">Brug nærmeste læsbare nuance</string>
     <string name="profile_card_colours_poster_dark">Poster holder baggrunden mørk, så en lysere farve gøres mørkere.</string>
     <string name="decimal_separator">,</string>
     <string name="profile_card_option_portrait_size">Fotostørrelse</string>

@@ -1,6 +1,9 @@
 package id.homebase.core.ui.screens.card
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CardSuggestedColoursTest {
@@ -32,5 +35,31 @@ class CardSuggestedColoursTest {
         assertTrue(contrastRatio("#1B1F24", light) >= READABLE_CONTRAST && contrastRatio(light, "#F5E6C8") > 1.1)
         val dark = gradientEndFor("#1C425C", ink = "#FFFFFF", accent = null)
         assertTrue(contrastRatio("#FFFFFF", dark) >= READABLE_CONTRAST && contrastRatio(dark, "#1C425C") > 1.1)
+    }
+
+    @Test
+    fun aFaintGradientsFixIsTheTextThatReadsOnEveryStop() {
+        val lilac = MESH_GRADIENTS.first().stops
+        assertEquals("#111111", readableInkOn(lilac, accent = null))
+        val midnight = listOf("#0D0628", "#240046", "#5A189A", "#9D4EDD")
+        assertEquals("#FFFFFF", readableInkOn(midnight, accent = null))
+        val acrossTheRange = listOf("#FFFFFF", "#777777", "#000000")
+        assertNull(readableInkOn(acrossTheRange, accent = null), "no text reads on both ends, so there is no fix to offer")
+        assertNull(readableInkOn(lilac, accent = "#FFFFFF"), "an accent that can't read there isn't fixed by the text")
+    }
+
+    @Test
+    fun aFaintTextColourOnAPlainGroundKeepsItsHue() {
+        val fixed = assertNotNull(readableShade("#8899AA", "#F3EADB"))
+        assertTrue(contrastRatio(fixed, "#F3EADB") >= READABLE_CONTRAST)
+        fun hue(hex: String) = java.awt.Color.decode(hex).let { java.awt.Color.RGBtoHSB(it.red, it.green, it.blue, null)[0] * 360f }
+        assertEquals(hue("#8899AA"), hue(fixed), 2f)
+        assertEquals("#2B2118", readableShade("#2B2118", "#F3EADB"), "a readable colour stays as it is")
+    }
+
+    @Test
+    fun aFaintButtonTextBecomesBlackOrWhite() {
+        assertEquals("#000000", readableButtonText("#FFD166"))
+        assertEquals("#FFFFFF", readableButtonText("#22345A"))
     }
 }

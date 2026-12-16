@@ -3609,9 +3609,8 @@
     <string name="profile_card_colours_hue">Hue</string>
     <string name="profile_card_colours_contrast_status">%1$s:1 · %2$s</string>
     <string name="profile_card_colours_too_faint">Too faint</string>
-    <string name="profile_card_colours_fix_short">Fix</string>
+    <string name="profile_card_colours_use">Use %1$s</string>
     <string name="profile_card_colours_contrast_description">%1$s, %2$s:1, %3$s. Needs %4$s:1.</string>
-    <string name="profile_card_colours_fix">Use nearest readable shade</string>
     <string name="profile_card_colours_poster_dark">Poster keeps its background dark, so a lighter colour is darkened.</string>
     <string name="decimal_separator">.</string>
     <string name="photobase_backup_enable">Back up photos and videos</string>

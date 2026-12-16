@@ -381,6 +381,8 @@ internal fun CardOptionsPanel(
     val close = { yourColours = false; picking = null }
     val onAccent = { hex: String -> onOption(CardOption.ACCENT, hex) }
     val onGradient = { from: String -> onBackdrop(CardBackgrounds.GRADIENT, overrides.customGradient(design, from)) }
+    val hasPalette = tools.any { it.key == PALETTE_TOOL.key }
+    val onInk = { hex: String -> onCustomColours(overrides.pickedColours(design).copy(ink = hex)) }
     val onPattern: (String) -> Unit = { hex -> overrides.background?.takeIf(CardBackgrounds::isPattern)?.let { onBackdrop(it, (overrides.backdrop ?: CardBackdrop()).copy(colour = hex)) } }
     // Wider than a phone, a dialog would cover the card being coloured.
     val pickInPanel = adaptiveSheetIsWide()
@@ -426,7 +428,7 @@ internal fun CardOptionsPanel(
                         verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
                     ) {
                         for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, coverAvailable) }) {
-                            OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, { picking = ColourTarget.ACCENT }, { picking = ColourTarget.GRADIENT }, { picking = ColourTarget.GROUND }.takeIf { tools.any { it.key == PALETTE_TOOL.key } }, onButtonColours, replacedBackdrop) { picking = it }
+                            OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, { picking = ColourTarget.ACCENT }, { picking = ColourTarget.GRADIENT }, { picking = ColourTarget.GROUND }.takeIf { hasPalette }, onInk.takeIf { hasPalette }, onButtonColours, replacedBackdrop) { picking = it }
                         }
                     }
                 }
@@ -457,6 +459,7 @@ private fun OptionControl(
     onCustomAccent: () -> Unit,
     onCustomGradient: () -> Unit,
     onBackgroundColour: (() -> Unit)?,
+    onInk: ((String) -> Unit)?,
     onButtonColours: (CardPalette) -> Unit,
     replacedBackdrop: ReplacedBackdrop?,
     onPickColour: (ColourTarget) -> Unit,
@@ -465,7 +468,7 @@ private fun OptionControl(
     when (option) {
         // Colours are the Palette tab; a design without COLOURS has no such tool.
         CardOption.COLOURS -> Unit
-        CardOption.BACKGROUND -> BackgroundRow(design, overrides, enabled, images, { onOption(option, it) }, onBackdrop, onCustomGradient, onBackgroundColour, { onPickColour(ColourTarget.PATTERN) }, replacedBackdrop)
+        CardOption.BACKGROUND -> BackgroundRow(design, overrides, enabled, images, { onOption(option, it) }, onBackdrop, onCustomGradient, onBackgroundColour, { onPickColour(ColourTarget.PATTERN) }, onInk, replacedBackdrop)
         CardOption.ACCENT -> SwatchRow(design, overrides, enabled, onCustomAccent) { onOption(option, it) }
         CardOption.BLOCK_ORDER -> BlockOrderRow(overrides.blockOrder().filter { it in orderable }, enabled, chipHeight) {
             onBlockOrder(overrides.withShownBlockOrder(orderable, it).blockOrder())
@@ -925,6 +928,7 @@ private fun BackgroundRow(
     onCustomGradient: () -> Unit,
     onBackgroundColour: (() -> Unit)?,
     onPatternColour: () -> Unit,
+    onInk: ((String) -> Unit)?,
     replacedBackdrop: ReplacedBackdrop?,
 ) {
     val colours = overrides.pickedColours(design)
@@ -973,7 +977,7 @@ private fun BackgroundRow(
         Column(verticalArrangement = Arrangement.spacedBy(STYLE_ROWS_GAP)) {
             when (category) {
                 BACKGROUND_PLAIN -> onBackgroundColour?.let { BackgroundColourRow(colours.ground!!, enabled, it) }
-                BACKGROUND_GRADIENTS -> GradientSection(design, overrides, selected == CardBackgrounds.GRADIENT, saved, enabled, onBackdrop, onCustomGradient)
+                BACKGROUND_GRADIENTS -> GradientSection(design, overrides, selected == CardBackgrounds.GRADIENT, saved, enabled, onBackdrop, onCustomGradient, onInk)
                 BACKGROUND_PATTERNS -> {
                     BackgroundTiles {
                         patterns.forEach { id ->
@@ -1042,6 +1046,7 @@ private fun GradientSection(
     enabled: Boolean,
     onBackdrop: (String, CardBackdrop) -> Unit,
     onCustomColour: () -> Unit,
+    onInk: ((String) -> Unit)?,
 ) {
     val colours = overrides.pickedColours(design)
     val ink = Color(hexToArgb(colours.ink!!))
@@ -1049,7 +1054,8 @@ private fun GradientSection(
     val savedPair = saved.from?.let { from -> saved.to?.let { from to it } }.takeIf { picked }
     val custom = savedPair != null && !saved.isPresetGradient()
     val direction = saved.direction ?: CardBackgrounds.DEFAULT_DIRECTION
-    val faint = savedPair != null && !custom && !readsOn(ink, accent, *saved.gradientStops().toTypedArray())
+    val faint = savedPair != null && !readsOn(ink, accent, *saved.gradientStops().toTypedArray())
+    val fix = onInk?.let { readableInkOn(saved.gradientStops(), overrides.shownAccent(design)) }.takeIf { faint }
     var mode by remember(design) { mutableStateOf(if (custom) GRADIENT_CUSTOM else GRADIENT_PREMADE) }
     Column(verticalArrangement = Arrangement.spacedBy(STYLE_ROWS_GAP)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1064,15 +1070,14 @@ private fun GradientSection(
         }
         if (mode == GRADIENT_CUSTOM) {
             ColourRow(stringResource(MR.string.profile_card_gradient_colour), saved.from.takeIf { custom } ?: colours.ground!!, enabled, Modifier.padding(horizontal = OPTION_SIDE_INSET), onCustomColour)
+            if (faint) Row(Modifier.fillMaxWidth().padding(horizontal = OPTION_SIDE_INSET), verticalAlignment = Alignment.CenterVertically) {
+                TooFaint(fix, enabled) { onInk?.invoke(it) }
+            }
         } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // The warning shares the label's line, so picking a faint pair doesn't move the card.
-            Row(Modifier.fillMaxWidth().padding(horizontal = OPTION_SIDE_INSET), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = GROUP_TARGET).padding(horizontal = OPTION_SIDE_INSET), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(MR.string.profile_card_background_category_gradient), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                if (faint) {
-                    Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(MR.string.profile_card_colours_too_faint), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error, maxLines = 1)
-                }
+                if (faint) TooFaint(fix, enabled) { onInk?.invoke(it) }
             }
             ScrollableChoiceRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -1106,6 +1111,15 @@ private fun GradientSection(
             }
         }
     }
+}
+
+@Composable
+private fun TooFaint(fix: String?, enabled: Boolean, onFix: (String) -> Unit) {
+    val status = stringResource(MR.string.profile_card_colours_too_faint)
+    Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+    Spacer(Modifier.width(6.dp))
+    Text(status, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error, maxLines = 1)
+    if (fix != null) FixButton(fix, enabled, status, onFix)
 }
 
 @Composable

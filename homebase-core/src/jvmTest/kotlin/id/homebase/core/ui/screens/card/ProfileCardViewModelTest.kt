@@ -1867,6 +1867,28 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aFaintGradientsFixIsOneStepThatLeavesTheGradientReadable() = runTest(dispatcher) {
+        val (vm, _, _) = boardVm()
+        advanceUntilIdle()
+        vm.onOptionSelected(CardOption.ACCENT, "#1A3A8A")
+        val start = vm.uiState.value.overrides
+        val accent = start.shownAccent(CardDesign.BOARD)
+        val ink = androidx.compose.ui.graphics.Color(hexToArgb(start.pickedColours(CardDesign.BOARD).ink!!))
+        val mesh = MESH_GRADIENTS.first { !readsOn(ink, null, *it.stops.toTypedArray()) && readableInkOn(it.stops, accent) != null }
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, mesh.backdrop(CardBackdrop()))
+        val before = vm.uiState.value.overrides
+        val fix = readableInkOn(mesh.stops, accent)!!
+
+        vm.onCustomColours(before.pickedColours(CardDesign.BOARD).copy(ink = fix))
+        val after = vm.uiState.value.overrides
+        assertEquals(mesh.stops, after.backdrop?.stops, "the picked mesh stays")
+        assertTrue(readsOn(androidx.compose.ui.graphics.Color(hexToArgb(after.pickedColours(CardDesign.BOARD).ink!!)), accent?.let { androidx.compose.ui.graphics.Color(hexToArgb(it)) }, *mesh.stops.toTypedArray()))
+
+        vm.onUndo()
+        assertEquals(before, vm.uiState.value.overrides)
+    }
+
+    @Test
     fun aPickedFaintGradientIsSwappedOnlyWhenTheInkOrAccentChanges() = runTest(dispatcher) {
         val (vm, _, _) = boardVm()
         advanceUntilIdle()

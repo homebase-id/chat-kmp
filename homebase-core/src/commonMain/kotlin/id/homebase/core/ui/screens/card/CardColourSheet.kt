@@ -75,7 +75,6 @@ import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.resources.MR
 import id.homebase.resources.decimal_separator
 import id.homebase.resources.profile_card_colours_custom_title
-import id.homebase.resources.profile_card_colours_fix
 import id.homebase.resources.profile_card_colours_hex
 import id.homebase.resources.profile_card_colours_hex_invalid
 import id.homebase.resources.profile_card_colours_suggested
@@ -84,7 +83,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.IconButton
 import id.homebase.resources.profile_card_colours_contrast_description
 import id.homebase.resources.profile_card_colours_contrast_status
-import id.homebase.resources.profile_card_colours_fix_short
+import id.homebase.resources.profile_card_colours_use
 import id.homebase.resources.profile_card_colours_too_faint
 import id.homebase.resources.profile_card_colours_poster_dark
 import id.homebase.resources.profile_card_colours_swatch
@@ -195,8 +194,8 @@ internal fun CardColourPicker(
     if (picking == null) {
         SheetColumn(stringResource(MR.string.profile_card_colours_custom_title), onClose, 8.dp, modifier) {
             PALETTE_TARGETS.forEach { target -> ColourRow(stringResource(target.label), colours.of(target), enabled) { onPick(target) } }
-            if (contrastRatio(colours.ink!!, colours.ground!!) < READABLE_CONTRAST) ContrastLine(ColourTarget.INK.label, colours.ink, colours.ground, enabled) {
-                nearestShade(colours.ink) { contrastRatio(it, colours.ground) >= READABLE_CONTRAST }?.let { pick(colours.copy(ink = it)) }
+            if (contrastRatio(colours.ink!!, colours.ground!!) < READABLE_CONTRAST) {
+                ContrastLine(ColourTarget.INK.label, colours.ink, colours.ground, enabled, readableShade(colours.ink, colours.ground)) { pick(colours.copy(ink = it)) }
             }
         }
         return
@@ -259,8 +258,8 @@ internal fun ButtonColourRows(design: String, overrides: CardOverrides, enabled:
     val colours = overrides.buttonColours(design).copy(accent = null)
     Column(modifier) {
         listOf(ColourTarget.SURFACE, ColourTarget.SURFACE_INK).forEach { target -> ColourRow(stringResource(target.label), colours.of(target), enabled) { onPick(target) } }
-        if (contrastRatio(colours.surfaceInk!!, colours.surface!!) < READABLE_CONTRAST) ContrastLine(ColourTarget.SURFACE_INK.label, colours.surfaceInk, colours.surface, enabled) {
-            nearestShade(colours.surfaceInk) { contrastRatio(it, colours.surface) >= READABLE_CONTRAST }?.let { onColours(colours.copy(surfaceInk = it)) }
+        if (contrastRatio(colours.surfaceInk!!, colours.surface!!) < READABLE_CONTRAST) ContrastLine(ColourTarget.SURFACE_INK.label, colours.surfaceInk, colours.surface, enabled, readableButtonText(colours.surface)) {
+            onColours(colours.copy(surfaceInk = it))
         }
     }
 }
@@ -368,8 +367,9 @@ private fun ContrastLine(
     text: String,
     under: String,
     enabled: Boolean,
+    fix: String?,
     needed: Double = READABLE_CONTRAST,
-    onFix: () -> Unit,
+    onFix: (String) -> Unit,
 ) {
     val ratio = contrastRatio(text, under)
     val colors = MaterialTheme.colorScheme
@@ -393,14 +393,20 @@ private fun ContrastLine(
                 maxLines = 1,
             )
         }
-        val fix = stringResource(MR.string.profile_card_colours_fix)
-        TextButton(
-            onClick = onFix,
-            enabled = enabled,
-            colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
-            modifier = Modifier.semantics { contentDescription = "$fix, $description" },
-        ) { Text(stringResource(MR.string.profile_card_colours_fix_short), maxLines = 1) }
+        if (fix != null) FixButton(fix, enabled, description, onFix)
     }
+}
+
+// Names the colour it applies; ignoring the warning keeps the owner's own.
+@Composable
+internal fun FixButton(fix: String, enabled: Boolean, context: String, onFix: (String) -> Unit) {
+    val use = stringResource(MR.string.profile_card_colours_use, fix.uppercase())
+    TextButton(
+        onClick = { onFix(fix) },
+        enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        modifier = Modifier.semantics { contentDescription = "$use, $context" },
+    ) { Text(use, maxLines = 1) }
 }
 
 private const val SHEET_HEIGHT_FRACTION = 0.55f
