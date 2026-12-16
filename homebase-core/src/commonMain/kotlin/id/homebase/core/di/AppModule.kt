@@ -324,8 +324,7 @@ import id.homebase.api.sync.database.enqueued
 import id.homebase.api.sync.database.KeyHeaderTransformQueue
 import id.homebase.core.config.chatLabeledDrive
 import id.homebase.core.config.feedLabeledDrive
-import id.homebase.core.config.publicChannelLabeledDrive
-import id.homebase.core.config.LabeledDrive
+import id.homebase.core.config.labeledDrives
 import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.moments.services.MomentsUserStateStore
 import id.homebase.core.sync.DriveRegistry
@@ -1666,7 +1665,7 @@ val appModule = module {
             gateCheck(VAULT_APP, getVaultPermissionExtensionConfig()),
             get<AppSetUp>(VaultAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
-            mounts = listOf(mountOf(vaultLabeledDrive, VaultInstall(get<OptionalDriveActivation>(), get(), get(), get(), get<CredentialsManager>(), get<AppClients>().of(VAULT_APP.slug).files)::invoke)),
+            mounts = mountsOf(VAULT_APP, VaultInstall(get<OptionalDriveActivation>(), get(), get(), get(), get<CredentialsManager>(), get<AppClients>().of(VAULT_APP.slug).files)::invoke),
         )
     }
     viewModel(CirclePermissionQualifier) {
@@ -1686,7 +1685,7 @@ val appModule = module {
             gateCheck(WEBDROP_APP, getWebDropPermissionExtensionConfig()),
             get<AppSetUp>(WebDropAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
-            mounts = listOf(mountOf(webDropLabeledDrive)),
+            mounts = mountsOf(WEBDROP_APP),
         )
     }
     single(FeedAppQualifier) { AppSetUp(FEED_MINI_APP, feed().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
@@ -1695,7 +1694,7 @@ val appModule = module {
             gateCheck(FEED_APP, getFeedAppPermissionExtensionConfig()),
             get<AppSetUp>(FeedAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
-            mounts = listOf(mountOf(feedLabeledDrive), mountOf(publicChannelLabeledDrive)),
+            mounts = mountsOf(FEED_APP),
         )
     }
     single(ContactsAppQualifier) { AppSetUp(CONTACTS_MINI_APP, contacts().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
@@ -1714,7 +1713,7 @@ val appModule = module {
             gateCheck(LOCATION_APP, getLocationPermissionExtensionConfig()),
             get<AppSetUp>(LocationAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
-            mounts = listOf(mountOf(locationLabeledDrive)),
+            mounts = mountsOf(LOCATION_APP),
         )
     }
     single(PhotosAppQualifier) { AppSetUp(PHOTOS_MINI_APP, photos().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
@@ -1724,7 +1723,7 @@ val appModule = module {
             gateCheck(PhotobaseProtocol.App, getPhotobasePermissionExtensionConfig()),
             get<AppSetUp>(PhotosAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
-            mounts = listOf(mountOf(photosLabeledDrive)),
+            mounts = mountsOf(PhotobaseProtocol.App),
             onNotInstalled = get<PhotobaseUninstallCleanup>()::onNotInstalled,
         )
     }
@@ -1822,7 +1821,7 @@ val appModule = module {
             gateCheck(EMAIL_APP, getEmailPermissionExtensionConfig()),
             get<AppSetUp>(EmailAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
-            mounts = listOf(mountOf(emailLabeledDrive)),
+            mounts = mountsOf(EMAIL_APP),
         )
     }
     viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig(), autoCheck = false) }
@@ -2152,10 +2151,12 @@ private fun Scope.contacts() = get<AppClients>().of(CONTACTS_APP.slug)
 private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true, recheckOnAuthorizationFailure: Boolean = true) =
     get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck, recheckOnAuthorizationFailure) }
 
-private fun Scope.mountOf(drive: LabeledDrive, mount: (suspend () -> Unit)? = null): MiniAppDrive {
+private fun Scope.mountsOf(app: HomebaseApp, mount: (suspend () -> Unit)? = null): List<MiniAppDrive> {
     val activation = get<OptionalDriveActivation>()
-    val denied = get<DriveSyncManager>().deniedDrives.map { drive.drive.alias in it }
-    return MiniAppDrive(drive.drive, { activation.isActivated(drive) }, denied, onDevice(drive.drive), mount ?: { activation.mountOnInstall(drive) })
+    val denied = get<DriveSyncManager>().deniedDrives
+    return app.labeledDrives.map { drive ->
+        MiniAppDrive(drive.drive, { activation.isActivated(drive) }, denied.map { drive.drive.alias in it }, onDevice(drive.drive), mount ?: { activation.mountOnInstall(drive) })
+    }
 }
 
 // Synced here, or in this device's copy of the registry: what an app opens on offline.
