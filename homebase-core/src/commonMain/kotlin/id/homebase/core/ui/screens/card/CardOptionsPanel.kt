@@ -1076,6 +1076,11 @@ private fun BackgroundRow(
                 }
                 else -> {
                     BackgroundTiles {
+                        if (ownPhoto != null && CardBackgrounds.PHOTO in variants) {
+                            OwnPhotoTile(ownPhoto, ownPicked, enabled, ownBackdrop.dim, modifier = Modifier.revealWhenSelected(ownPicked)) {
+                                onBackdrop(CardBackgrounds.PHOTO, ownBackdrop)
+                            }
+                        }
                         if (CardBackgrounds.WALLPAPER in variants) CARD_WALLPAPERS.forEach { option ->
                             val backdrop = option.backdrop(wallpaper?.let { saved.dim })
                             BackdropTile(CardBackgrounds.WALLPAPER, backdrop, emptyMap(), option.id == wallpaper?.id, enabled, stringResource(option.label)) {
@@ -1086,11 +1091,6 @@ private fun BackgroundRow(
                             val picked = selected == CardBackgrounds.PHOTO && !ownPicked
                             BackdropTile(CardBackgrounds.PHOTO, photo, images, picked, enabled, stringResource(backgroundLabel(CardBackgrounds.PHOTO))) {
                                 if (!picked) onBackdrop(CardBackgrounds.PHOTO, photo)
-                            }
-                        }
-                        if (ownPhoto != null && CardBackgrounds.PHOTO in variants) {
-                            OwnPhotoTile(ownPhoto, ownPicked, enabled, ownBackdrop.dim, modifier = Modifier.revealWhenSelected(ownPicked)) {
-                                onBackdrop(CardBackgrounds.PHOTO, ownBackdrop)
                             }
                         }
                     }
