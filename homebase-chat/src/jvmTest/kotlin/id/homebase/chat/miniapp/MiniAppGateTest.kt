@@ -97,13 +97,17 @@ class MiniAppGateTest {
         val answer = answer
         delay(slow)
         if (answer == Answer.Fails) return@MockEngine respondError(HttpStatusCode.ServiceUnavailable)
-        if (answer == Answer.Offline) throw UnknownHostException("me.example.com")
+        if (answer == Answer.Offline) {
+            unreached.incrementAndFetch()
+            throw UnknownHostException("me.example.com")
+        }
         val grants = if (answer == Answer.Missing) "" else grant
         val keys = if (answer == Answer.Granted) "${AppPermissionType.ReadConnections.value}" else ""
         val body = """{ "caller": { "odinId": "me.example.com", "securityLevel": "app" }, "permissionContext": { "permissionGroups": [ { "driveGrants": [ $grants ], "permissionSet": { "keys": [ $keys ] } } ] } }"""
         respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     }
     private val checks get() = engine.requestHistory.size
+    private val unreached = AtomicInt(0)
 
     private val signIn = object : MiniAppSignIn {
         override val needsSetUp = MutableStateFlow(true)
@@ -404,6 +408,22 @@ class MiniAppGateTest {
         gate.reaches { it.step == MiniAppStep.Installed && it.checkFailure == FailureKind.Network }
         answer = Answer.Granted
         online.value = true
+        gate.reaches { it.granted && !it.checkFailed }
+    }
+
+    @Test
+    fun aCheckThatCantReachTheServerWhileConnectedWaitsForTheNextResume() = runBlocking<Unit> {
+        online.value = true
+        val gate = saidNo()
+        answer = Answer.Offline
+
+        gate.resumed()
+        gate.reaches { it.step == MiniAppStep.Installed && it.checkFailure == FailureKind.Network }
+        delay(300)
+        assertEquals(1, unreached.load(), "a failed check tried again by itself")
+
+        answer = Answer.Granted
+        gate.resumed()
         gate.reaches { it.granted && !it.checkFailed }
     }
 
