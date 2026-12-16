@@ -148,6 +148,7 @@ import id.homebase.core.contacts.ConnectionCacheRepository
 import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.outbox.OptimisticWriter
+import id.homebase.chat.services.outbox.LocalAppDataLocks
 import id.homebase.core.contacts.ConnectionRequestService
 import id.homebase.core.ChatNotificationActions
 import id.homebase.core.NotificationActionBridge
@@ -295,8 +296,11 @@ import id.homebase.core.moments.services.MomentActionService
 import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.moments.services.MomentCommentsService
 import id.homebase.core.moments.services.MomentGroupService
+import id.homebase.core.moments.services.MomentsDriveSource
 import id.homebase.core.moments.services.MomentsFeedService
+import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.ui.screens.moments.CreateMomentGroupViewModel
+import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
 import id.homebase.core.moments.services.MomentsPostSenderService
 import id.homebase.core.moments.services.MomentsRecipientLookupService
 import id.homebase.core.moments.services.MomentsVideoSession
@@ -426,6 +430,7 @@ import id.homebase.core.location.GpsRequestReason
 import id.homebase.core.location.PushLocationCapture
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.settings.DeveloperPreferences
+import id.homebase.chat.moments.MomentStream
 import id.homebase.core.location.tracking.LocationDeviceId
 import id.homebase.core.location.tracking.DeviceSensors
 import id.homebase.core.location.tracking.createDeviceSensors
@@ -512,6 +517,7 @@ val appModule = module {
     singleOf(::MomentsVideoSession)
     singleOf(::MomentCommentsService)
     singleOf(::MomentActionService)
+    singleOf(::MomentsDriveSource)
     singleOf(::MomentGroupService)
 
     // Native Feed services. The contact page's follow lines are Feed's too.
@@ -1044,6 +1050,7 @@ val appModule = module {
     }
 
     factoryOf(::PayloadBundleEncryptionService) bind PayloadBundleEncryptor::class
+    single { LocalAppDataLocks() }
     factoryOf(::OptimisticWriter)
     // Adapts chat's OptimisticWriter onto the upload pipeline's OptimisticLocalWriter port, so
     // the shared UploadService writes optimistic rows without homebase-upload depending on chat.
@@ -1149,6 +1156,7 @@ val appModule = module {
         )
     }
     single<MessageLookup> { get<ChatMessageStream>() }
+    singleOf(::MomentStream)
     singleOf(::ChatMediaAutoSaveService)
     singleOf(::ShareSuggestionDonor)
     singleOf(::ChatMessageSenderService) bind StatusMessageSender::class
@@ -1431,6 +1439,8 @@ val appModule = module {
             optionalDriveActivation = get(),
             albumSaver = get(),
             vaultFileSaver = get(),
+            developerPreferences = get(),
+            momentStream = get(),
         )
     }
     viewModelOf(::ArchivedConversationsViewModel)
@@ -1594,7 +1604,28 @@ val appModule = module {
         )
     }
     viewModelOf(::CreateMomentGroupViewModel)
-    viewModelOf(::MomentsFeedViewModel)
+    viewModel { params ->
+        ChatMomentsViewModel(
+            conversationId = params.get(),
+            momentStream = get(),
+            actions = get(),
+            sender = get(),
+            credentialsManager = get(),
+            conversationStream = get(),
+            contactService = get(),
+            ownerSessionRepository = get(),
+            conversationService = get(),
+        )
+    }
+    viewModel { params ->
+        MomentsFeedViewModel(
+            momentsSource = params.getOrNull<MomentsSource>() ?: get<MomentsDriveSource>(),
+            ownerSessionRepository = get(),
+            authConnectionCoordinator = get(),
+            eventBus = get(),
+            momentsPreferences = get(),
+        )
+    }
 
     viewModelOf(::PostComposeViewModel)
     // Explicit (not viewModelOf) for Feed's own grant check and session.
@@ -1639,10 +1670,8 @@ val appModule = module {
         MomentDetailViewModel(
             momentId = params.get(),
             initialPayloadKey = params.getOrNull(),
-            feedService = get(),
-            commentsService = get(),
+            momentsSource = params.get(),
             postSender = get(),
-            actionService = get(),
             credentialsManager = get(),
             userPreferences = get(),
             momentGroupService = get(),

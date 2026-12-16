@@ -97,6 +97,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -188,6 +190,9 @@ import id.homebase.core.ui.screens.moments.MomentsScreen
 import id.homebase.core.ui.screens.moments.MomentsUiEvent
 import id.homebase.core.ui.screens.moments.MomentsViewModel
 import id.homebase.core.moments.MomentsPreferences
+import id.homebase.core.moments.services.MomentsDriveSource
+import id.homebase.core.ui.screens.moments.ChatMomentsScreen
+import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
 import id.homebase.core.moments.services.MomentsFeedService
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.ui.screens.location.EmergencyContactPickerScreen
@@ -351,6 +356,7 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.io.files.Path
+import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.core.widget.UpdateAvailableBanner
 import id.homebase.imageeditor.ui.CropScreen
 import id.homebase.imageeditor.ui.DrawScreen
@@ -1687,6 +1693,11 @@ fun AppNavHost(
                                                     filesyncToDo = FilesyncUiAction.OpenFromChat(sharer, circleId)
                                                     openFilesync()
                                                 },
+                                                onOpenMoments = { conversationId, momentIds ->
+                                                    navController.navigate(
+                                                        Route.ChatMoments(conversationId.toString(), momentIds.map(Uuid::toString))
+                                                    )
+                                                },
                                                 newConversationPane = { onDismiss, onConversationOpened ->
                                                     NewConversationPaneHost(
                                                         onDismiss = onDismiss,
@@ -2090,8 +2101,73 @@ fun AppNavHost(
                                         initialMomentId = momentId,
                                         initialPayloadKey = route.initialPayloadKey,
                                         openCommentsInitially = route.openComments,
+                                        momentsSource = koinInject<MomentsDriveSource>(),
                                         onNavigateBack = { navController.popBackStack() },
                                     )
+                                }
+                            }
+
+                            composable<Route.ChatMoments> { entry ->
+                                if (isAuthenticated) {
+                                    val route = entry.toRoute<Route.ChatMoments>()
+                                    var openedForChat by rememberSaveable { mutableStateOf(false) }
+                                    // A back that popped only the moment (the browser's) passes on through; a deletion with a notice stays.
+                                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                                        if (!openedForChat) return@LifecycleEventEffect
+                                        if (entry.savedStateHandle.remove<Boolean>(MomentDeletedKey) == true) openedForChat = false
+                                        else navController.popBackStack()
+                                    }
+                                    ChatMomentsHost(navController, route.conversationId, entry) { chatMoments ->
+                                        ChatMomentsScreen(
+                                            viewModel = chatMoments,
+                                            initialMomentIds = route.momentIds.mapNotNull(Uuid::parseOrNull),
+                                            onNavigateBack = { navController.popBackStack() },
+                                            onOpenMoment = { id, payloadKey ->
+                                                navController.navigate(
+                                                    Route.ChatMomentDetail(route.conversationId, id, payloadKey)
+                                                )
+                                            },
+                                            onOpenInitialMoment = { id ->
+                                                openedForChat = true
+                                                navController.navigate(Route.ChatMomentDetail(route.conversationId, id, backToChat = true))
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+
+                            composable<Route.ChatMomentDetail> { entry ->
+                                if (isAuthenticated) {
+                                    val route = entry.toRoute<Route.ChatMomentDetail>()
+                                    val feedEntry = remember(entry) {
+                                        navController.currentBackStack.value.lastOrNull { it.destination.hasRoute(Route.ChatMoments::class) } ?: entry
+                                    }
+                                    // The list stays below so its feed is shared.
+                                    // Only while on top: a second Back during the pop would fall through past the chat.
+                                    val back = back@{
+                                        if (navController.currentBackStackEntry != entry) return@back
+                                        if (!(route.backToChat && navController.popBackStack<Route.ChatMoments>(inclusive = true))) navController.popBackStack()
+                                    }
+                                    ScreenBackHandler(enabled = route.backToChat) { back() }
+                                    ChatMomentsHost(navController, route.conversationId, feedEntry) { chatMoments ->
+                                        MomentDetailPager(
+                                            initialMomentId = Uuid.parse(route.momentId),
+                                            initialPayloadKey = route.initialPayloadKey,
+                                            openCommentsInitially = route.openComments,
+                                            momentsSource = chatMoments.source,
+                                            onNavigateBack = { back() },
+                                            onMomentDeleted = deleted@{
+                                                if (navController.currentBackStackEntry != entry) return@deleted
+                                                if (route.backToChat && !chatMoments.source.hasNoticeWaiting) {
+                                                    back()
+                                                } else {
+                                                    // The list shows the notice; it stays rather than passing on through.
+                                                    if (route.backToChat) navController.previousBackStackEntry?.savedStateHandle?.set(MomentDeletedKey, true)
+                                                    navController.popBackStack()
+                                                }
+                                            },
+                                        )
+                                    }
                                 }
                             }
 
@@ -2797,6 +2873,31 @@ private fun NavHostController.selectConversationOnChatList(
     return true
 }
 
+// One chat's moments for its feed and detail, held by [owner] (the feed's entry). The conversation is still open
+// under the viewer: "Show in chat" goes back to it, at the message.
+@Composable
+private fun ChatMomentsHost(
+    navController: NavHostController,
+    conversationId: String,
+    owner: ViewModelStoreOwner,
+    content: @Composable (ChatMomentsViewModel) -> Unit,
+) {
+    val id = Uuid.parse(conversationId)
+    // A moment opened from a chat pops the list's entry with its own, and keeps drawing while it slides out.
+    var held by remember(owner) { mutableStateOf<ChatMomentsViewModel?>(null) }
+    val ownerGone = (owner as? LifecycleOwner)?.lifecycle?.currentState == Lifecycle.State.DESTROYED
+    val chatMoments: ChatMomentsViewModel = held?.takeIf { ownerGone }
+        ?: koinViewModel<ChatMomentsViewModel>(viewModelStoreOwner = owner) { parametersOf(id) }.also { held = it }
+    LaunchedEffect(chatMoments) {
+        chatMoments.source.shownInChat.collect { messageId ->
+            if (navController.selectConversationOnChatList(id, messageId = messageId)) {
+                navController.popBackStack(Route.ChatList, inclusive = false)
+            }
+        }
+    }
+    content(chatMoments)
+}
+
 // The name goes first: ChatList reads it when the path arrives.
 private fun NavHostController.sendFileOnChatList(path: String, name: String): Boolean {
     val entry = runCatching { getBackStackEntry<Route.ChatList>() }.getOrNull()
@@ -3104,3 +3205,5 @@ internal fun TopLevelNavIcon(
         icon()
     }
 }
+
+private const val MomentDeletedKey = "moment-deleted"

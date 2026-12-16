@@ -61,7 +61,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+import kotlin.time.Instant
 import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
 
@@ -167,6 +170,8 @@ class ConversationService(
     private val draftMutex = Mutex()
     // The outbox check and the delete+enqueue in a rebuild must not interleave with another rebuild.
     private val rebuildMutex = Mutex()
+    private val momentsSeenMutex = Mutex()
+    private val momentsSeenPushFailed = mutableSetOf<Uuid>()
     private var lastPersistedDraft: Pair<Uuid, String?>? = null
     // ponytail: 2000 codepoints keeps the header comfortably under the 7 KB cap
     // for normal text; a longer draft is truncated (raise only with a payload
@@ -1406,8 +1411,7 @@ class ConversationService(
 
         // Behind the tag write, as in archive: the first write's server echo replaces the local row.
         audit.step(4, "stampConversationExitedAt + tryEnqueue(dep=$tagWrite)")
-        optimisticWriter.stampConversationExitedAt(chatDrive, conversationId)
-            ?.let { outboxSync.enqueueLatest(it, dependencyUniqueId = tagWrite) }
+        optimisticWriter.stampConversationExitedAt(chatDrive, conversationId, dependencyUniqueId = tagWrite)
         audit.finish()
     }
 
@@ -1822,8 +1826,7 @@ class ConversationService(
     /** Cleared on unarchive so a re-archive whose stamp fails falls back to
      *  "never auto-unarchive" instead of a stale timestamp. */
     private suspend fun stampArchivedAt(conversationId: Uuid, at: UnixTimeUtc?, dependencyUniqueId: Uuid?) {
-        optimisticWriter.stampConversationArchivedAt(chatDrive, conversationId, at)
-            ?.let { outboxSync.enqueueLatest(it, dependencyUniqueId = dependencyUniqueId) }
+        optimisticWriter.stampConversationArchivedAt(chatDrive, conversationId, at, dependencyUniqueId)
     }
 
     suspend fun unarchiveConversation(conversationId: Uuid) {
@@ -2725,16 +2728,38 @@ class ConversationService(
         readPersistedDraft(conversationId).also { lastPersistedDraft = conversationId to it }
     }
 
-    private suspend fun readPersistedDraft(conversationId: Uuid): String? {
+    private suspend fun readPersistedDraft(conversationId: Uuid): String? = readLocalAppData(conversationId)?.draft
+
+    private suspend fun readLocalAppData(conversationId: Uuid): ConversationLocalAppDataJson? {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
         val file = dbm.driveMainIndex.selectHomebaseFileByUnique(identityId, chatDrive, conversationId)
             ?: return null
         return file.fileMetadata.localAppData?.content?.let {
             try {
-                OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it).draft
+                OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it)
             } catch (_: Throwable) {
                 null
             }
+        }
+    }
+
+    /** Moves [conversationId]'s moments seen-up-to forward to [upTo], synced to my own devices; never back. */
+    suspend fun markMomentsSeen(conversationId: Uuid, upTo: Instant): Unit = momentsSeenMutex.withLock {
+        val target = momentsSeenWrite(
+            upTo = upTo,
+            known = participantLookup.getConversationById(conversationId)?.momentsSeenUpTo,
+            stored = readLocalAppData(conversationId)?.momentsSeenUpTo?.toInstant(),
+            retrying = conversationId in momentsSeenPushFailed,
+        ) ?: return@withLock
+        // A page closing mid-write would otherwise leave the stamp local, never pushed.
+        val queued = withContext(NonCancellable) {
+            optimisticWriter.stampConversationMomentsSeenUpTo(chatDrive, conversationId, UnixTimeUtc(target))?.queued
+        }
+        if (queued != null && !queued.enqueued && queued != EnqueueResult.AlreadyQueued) {
+            Logger.w { "markMomentsSeen: enqueue → $queued for convo=$conversationId, will retry on the next view" }
+            momentsSeenPushFailed += conversationId
+        } else {
+            momentsSeenPushFailed -= conversationId
         }
     }
 
@@ -2755,10 +2780,10 @@ class ConversationService(
     suspend fun updateLocalDraft(conversationId: Uuid, draft: String?): Unit = draftMutex.withLock {
         val capped = draft?.truncateToCodePoints(draftMaxCodepoints)?.ifBlank { null }
         if (lastPersistedDraft == (conversationId to capped)) return@withLock
-        val request = optimisticWriter
+        val result = optimisticWriter
             .stampConversationDraft(chatDrive, conversationId, capped, UnixTimeUtc())
+            ?.queued
             ?: return@withLock
-        val result = outboxSync.enqueueLatest(request)
         if (result is EnqueueResult.Failed) {
             Logger.w(throwable = result.cause) { "updateLocalDraft: enqueue failed for convo=$conversationId, will retry on next save" }
             return@withLock
@@ -2786,12 +2811,11 @@ class ConversationService(
     suspend fun clearLocalDraft(conversationId: Uuid): Unit = draftMutex.withLock {
         lastPersistedDraft = conversationId to null
         if (readPersistedDraft(conversationId) == null) return@withLock
-        val request = optimisticWriter.stampConversationDraft(chatDrive, conversationId, null, UnixTimeUtc())
-        if (request == null) {
+        val result = optimisticWriter.stampConversationDraft(chatDrive, conversationId, null, UnixTimeUtc())?.queued
+        if (result == null) {
             lastPersistedDraft = null
             return@withLock
         }
-        val result = outboxSync.enqueueLatest(request)
         if (result is EnqueueResult.Failed) {
             Logger.w(throwable = result.cause) { "clearLocalDraft: enqueue failed for convo=$conversationId" }
             lastPersistedDraft = null
@@ -2841,7 +2865,7 @@ class ConversationService(
             val convo = participantLookup.getConversationById(id) ?: continue
             val target = UnixTimeUtc(convo.lastRead.toEpochMilliseconds())
             try {
-                val request = optimisticWriter.stampConversationLastReadTime(
+                val write = optimisticWriter.stampConversationLastReadTime(
                     driveId = chatDrive,
                     conversationId = id,
                     newLastReadTime = target,
@@ -2850,7 +2874,7 @@ class ConversationService(
                     // reads it back from localAppData.
                     latestMessageTimestamp = UnixTimeUtc(convo.latestMessageTimestamp.toEpochMilliseconds()),
                 )
-                if (request == null) {
+                if (write == null) {
                     if (optimisticWriter.isLocalOnlyConversation(chatDrive, id)) {
                         participantLookup.clearLastReadDirtyIfUnchanged(id, target)
                         continue
@@ -2863,7 +2887,7 @@ class ConversationService(
                 }
                 // A queued row carries the snapshot from when it was queued, so enqueueLatest
                 // supersedes it. Only a real Failed leaves the conversation dirty for a retry.
-                val result = outboxSync.enqueueLatest(request)
+                val result = write.queued
                 if (!result.enqueued && result != EnqueueResult.AlreadyQueued) {
                     Logger.w(tag = "MarkAsRead") {
                         "ConversationService.flushDirtyLastRead: enqueue → $result for convo=$id — left dirty, will retry next flush"
@@ -2909,4 +2933,14 @@ class ConversationService(
         flushDirtyLastRead()
     }
 
+}
+
+/**
+ * What [ConversationService.markMomentsSeen] writes, or null to skip: the later of [upTo] and the [known] (merged)
+ * value, so a field another device's write dropped comes back whole. Skipped only when the [stored] file value
+ * already has it and the last push of it didn't fail.
+ */
+internal fun momentsSeenWrite(upTo: Instant, known: Instant?, stored: Instant?, retrying: Boolean): Instant? {
+    val target = if (known != null && known > upTo) known else upTo
+    return target.takeIf { retrying || stored == null || it > stored }
 }
