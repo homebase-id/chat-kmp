@@ -764,7 +764,10 @@ val appModule = module {
 
     single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
     single { get<AppClients>().drives }
-    single<CredentialsManager>(ContactsCredentials) { contacts().session.credentials }
+    single<CredentialsManager>(ContactsCredentials) {
+        // Reads a stored sign-in a locked start couldn't yet, as Feed's calls do.
+        contacts().session.let { session -> object : CredentialsManager() { override suspend fun getActiveCredentials() = session.readyCredentials() } }
+    }
     single { ChatGrantTrim(get(), get(), keep = contactsDrivesChatStillHolds()) }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook

@@ -24,7 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -85,7 +85,8 @@ class ConnectionRequestService(
     }
 
     init {
-        scope.launch { contactsSignIn.drop(1).filterNotNull().collect { launchRefresh() } }
+        val atStart = contactsSignIn.value
+        scope.launch { contactsSignIn.dropWhile { it == atStart }.filterNotNull().collect { launchRefresh() } }
         scope.launch {
             eventBus.events.collect { event ->
                 // Never do blocking IO inside a SharedFlow collect body: on partial

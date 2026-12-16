@@ -3,7 +3,6 @@ package id.homebase.api.di
 import org.koin.core.qualifier.named
 import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.AppDrives
-import id.homebase.api.youauth.AppNotSignedIn
 import id.homebase.api.youauth.DriveKeys
 import id.homebase.api.youauth.ZkKeyStore
 import co.touchlab.kermit.Logger
@@ -152,7 +151,7 @@ val apiModule = module {
         // An app with no sign-in here reads nothing until it's set up.
         PayloadReader(
             get(), get(), get(),
-            appFiles = { drive -> appDrives?.appOf(drive)?.let { if (it.session.ready()) it.files else throw AppNotSignedIn(it.session.app.slug) } },
+            appFiles = { drive -> appDrives?.appOf(drive)?.also { it.session.ready() }?.files },
             appPeerFiles = { app -> koin.get<AppClients>().of(app).also { it.session.ready() }.peerFiles },
         )
     }
