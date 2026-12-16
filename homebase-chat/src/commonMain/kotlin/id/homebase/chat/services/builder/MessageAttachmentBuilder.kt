@@ -34,11 +34,12 @@ object MessageAttachmentBuilder {
         attachments: List<AttachmentInput>,
         fileOperationsProvider: FileOperationsProvider,
         quality: SendQuality = SendQuality.Standard,
+        sourceHashes: Boolean = false,
         payloadKeyFactory: (index: Int, attachment: AttachmentInput) -> String
     ): PayloadBundle =
         UserUploadBuilder.build(
             sources = attachments.map { it.toUploadSource() },
-            options = quality.uploadOptions(),
+            options = quality.uploadOptions().copy(sourceHashes = sourceHashes),
             fileOps = fileOperationsProvider,
             pdfPageRenderer = { path, width -> generatePdfThumbnailFromFile(path, width)?.thumbnailBytes },
         ) { index -> payloadKeyFactory(index, attachments[index]) }

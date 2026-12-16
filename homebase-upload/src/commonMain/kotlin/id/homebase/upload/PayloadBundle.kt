@@ -4,13 +4,16 @@ import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.client.drives.files.ThumbnailDescriptor
 import id.homebase.api.client.drives.files.ThumbnailFile
 import id.homebase.api.client.drives.upload.EmbeddedThumb
+import kotlin.uuid.Uuid
 
 // Aggregated upload payload set, consumed by the shared upload pipeline and every
 // feature sender (Chat, Moments, Vault, …).
 data class PayloadBundle(
     val payloads: List<PayloadFile>,
     val thumbnails: List<ThumbnailFile>,
-    val previewThumbs: List<EmbeddedThumb>
+    val previewThumbs: List<EmbeddedThumb>,
+    /** Payload name → source hash of the picked file (UPLOADS.md section 3.8); empty unless the app asked. */
+    val sourceHashes: Map<String, Uuid> = emptyMap(),
 )
 
 /**
@@ -36,7 +39,7 @@ fun PayloadBundle.thumbnailDescriptorsFor(payloadKey: String): List<ThumbnailDes
         }
         .ifEmpty { null }
 
-fun PayloadBundle.withoutThumbnails(): PayloadBundle = PayloadBundle(
+fun PayloadBundle.withoutThumbnails(): PayloadBundle = copy(
     payloads = payloads.map { it.copy(previewThumbnail = null) },
     thumbnails = emptyList(),
     previewThumbs = emptyList(),
