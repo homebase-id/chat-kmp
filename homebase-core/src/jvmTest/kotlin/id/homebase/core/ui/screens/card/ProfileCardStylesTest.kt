@@ -154,16 +154,11 @@ class ProfileCardStylesTest {
     }
 
     @Test
-    fun anUntouchedFriendsCardSelectsSage() = assertSelects("sage", cardTemplateFor(CardAudience.Circle(FRIENDS_CIRCLE_ID, ""))!!)
-
-    @Test
-    fun anUntouchedFamilyCardSelectsWine() = assertSelects("wine", cardTemplateFor(CardAudience.Circle(FAMILY_CIRCLE_ID, ""))!!)
-
-    @Test
-    fun anUntouchedWorkCardSelectsTheDesignsOwnStyle() = assertSelects(DEFAULT_STYLE_ID, cardTemplateFor(CardAudience.Circle(WORK_CIRCLE_ID, ""))!!)
-
-    @Test
-    fun anUntouchedPublicCardSelectsMint() = assertSelects("mint", cardTemplateFor(CardAudience.Public)!!)
+    fun everyUntouchedCardSelectsTheDesignsOwnStyle() {
+        for (audience in listOf(FRIENDS_CIRCLE_ID, FAMILY_CIRCLE_ID, WORK_CIRCLE_ID).map { CardAudience.Circle(it, "") } + CardAudience.Public) {
+            assertSelects(DEFAULT_STYLE_ID, cardTemplateFor(audience)!!)
+        }
+    }
 
     // What a templated card stores on its first edit, read back from the server.
     @Test

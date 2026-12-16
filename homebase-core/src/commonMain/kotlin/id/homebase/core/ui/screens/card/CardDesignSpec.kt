@@ -262,18 +262,12 @@ fun CardOverrides.prunedFor(design: String, swapFaintGradient: Boolean = true): 
 /** What a fixed card renders until first saved, and what its reset returns to. */
 internal data class CardTemplate(val design: String, val overrides: CardOverrides)
 
-private fun template(design: String, scheme: String) = CardTemplate(
-    design,
-    CardOverrides(palette = CardDesignSpecs.of(design)!!.schemes.first { it.id == scheme }.applyTo(null)),
-)
+/** Where every new card starts: Links with its classic header, plain ground, neutral colours and fonts, solid rounded buttons without a shadow. */
+internal val NEW_CARD_TEMPLATE = CardTemplate(CardDesign.LINKS, CardOverrides(buttons = CardButtons(corners = "rounded", shadow = "none")))
 
-private val FIXED_CIRCLE_TEMPLATES = listOf(
-    FRIENDS_CIRCLE_ID to template(CardDesign.COLLAGE, "sage"),
-    FAMILY_CIRCLE_ID to template(CardDesign.POSTER, "wine"),
-    WORK_CIRCLE_ID to CardTemplate(CardDesign.LINKS, CardOverrides.EMPTY),
-)
+private val FIXED_CIRCLE_TEMPLATES = listOf(FRIENDS_CIRCLE_ID, FAMILY_CIRCLE_ID, WORK_CIRCLE_ID).map { it to NEW_CARD_TEMPLATE }
 
-internal val PUBLIC_CARD_TEMPLATE = template(CardDesign.LINKS, "mint")
+internal val PUBLIC_CARD_TEMPLATE = NEW_CARD_TEMPLATE
 
 internal fun cardTemplateFor(audience: CardAudience): CardTemplate? = when (audience) {
     CardAudience.Public -> PUBLIC_CARD_TEMPLATE

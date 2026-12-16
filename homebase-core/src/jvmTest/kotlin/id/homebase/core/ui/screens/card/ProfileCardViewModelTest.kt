@@ -1138,8 +1138,8 @@ class ProfileCardViewModelTest {
 
         assertTrue(store.writes.isEmpty())
         assertEquals(Uuid.NIL, vm.uiState.value.selectedCard?.id)
-        assertEquals(CardDesign.COLLAGE, vm.uiState.value.design)
-        assertEquals(CardDesign.COLLAGE, host.rendered.last().design)
+        assertEquals(NEW_CARD_TEMPLATE.design, vm.uiState.value.design)
+        assertEquals(NEW_CARD_TEMPLATE.design, host.rendered.last().design)
     }
 
     @Test
@@ -2019,7 +2019,7 @@ class ProfileCardViewModelTest {
         vm.onCardOpened(friends)
         settle { vm.uiState.value.selectedAudience == friends }
         assertEquals(0, wire.puts)
-        assertEquals(CardDesign.COLLAGE, vm.uiState.value.design)
+        assertEquals(NEW_CARD_TEMPLATE.design, vm.uiState.value.design)
         settle { host.rendered.lastOrNull()?.audience?.kind == "circle" }
 
         vm.onDesignSelected(CardDesign.POSTER)
@@ -2086,7 +2086,7 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun anEmptyCardSetShowsFourDistinctTemplates() = runTest(dispatcher) {
+    fun anEmptyCardSetShowsFourCardsOnTheNewCardTemplate() = runTest(dispatcher) {
         val work = CardCircle(WORK_CIRCLE_ID, "Work")
         val store = FakeCardStore(keepWrites = true)
         val source = FakeSource(profile, defaults = { CardSiteDefaults() }, cardRepository = CardRepository(store)).apply {
@@ -2097,8 +2097,7 @@ class ProfileCardViewModelTest {
 
         val cards = vm.uiState.value.cards
         assertEquals(4, cards.size)
-        assertEquals(setOf(CardDesign.POSTER, CardDesign.COLLAGE, CardDesign.LINKS), cards.map { it.design }.toSet())
-        assertEquals(4, cards.map { it.design to it.overrides.palette?.ground }.distinct().size)
+        assertTrue(cards.all { it.design == NEW_CARD_TEMPLATE.design && it.overrides == NEW_CARD_TEMPLATE.overrides }, "$cards")
         assertTrue(store.writes.isEmpty())
     }
 
@@ -2176,11 +2175,29 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aNewCardStartsPlainOnLinks() = runTest(dispatcher) {
+        val (vm, _, _) = circleVm(FakeCardStore(keepWrites = true))
+        advanceUntilIdle()
+        for (audience in listOf(CardAudience.Public, CardAudience.Circle(FRIENDS_CIRCLE_ID, "Friends"))) {
+            vm.onCardSelected(vm.uiState.value.cards.first { it.audience.isSameAs(audience) }.audience)
+            val state = vm.uiState.value
+            assertTrue(state.selectedCard!!.isDefault, "$audience")
+            assertEquals(CardDesign.LINKS, state.design, "$audience")
+            val overrides = state.overrides
+            assertEquals(CardHeaders.CLASSIC, CardDesignSpecs.selectedValue(state.design, CardOption.HEADER_LAYOUT, overrides.valueOf(CardOption.HEADER_LAYOUT)), "$audience")
+            assertEquals(CardBackgrounds.NONE, CardDesignSpecs.selectedValue(state.design, CardOption.BACKGROUND, overrides.background), "$audience")
+            assertNull(overrides.palette, "$audience: the design's own neutral colours")
+            assertNull(overrides.type, "$audience: the design's own fonts")
+            assertEquals(CardButtons(corners = "rounded", shadow = "none"), overrides.buttons, "$audience: solid, rounded, no shadow")
+        }
+    }
+
+    @Test
     fun anUnsavedCircleCardShowsThePublicCardWhenTheServerCannotKeepCircleCards() = runTest(dispatcher) {
         val wire = CardWireHarness(cardType = false)
         val (vm, _) = wireCircleVm(wire, listOf(publicCardAttribute))
         settle { vm.uiState.value.cards.size == 3 }
-        assertEquals(CardDesign.COLLAGE, vm.uiState.value.cards.first { it.audience == friends }.design)
+        assertEquals(NEW_CARD_TEMPLATE.design, vm.uiState.value.cards.first { it.audience == friends }.design)
         vm.onDesignSelected(CardDesign.POSTER)
         vm.onSaveDesign()
         wire.awaitPuts(1)

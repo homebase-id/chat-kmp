@@ -932,8 +932,13 @@ class ProfileCardViewModel(
         viewModelScope.launch {
             load(force = true)
             loadJob?.join()
-            val card = _uiState.value.cards.firstOrNull { it.audience.isSameAs(CardAudience.Circle(id, "")) }
+            val listed = _uiState.value.cards.firstOrNull { it.audience.isSameAs(CardAudience.Circle(id, "")) }
                 ?: return@launch
+            // Unsaved, it borrows the public card; a card created here starts from the plain default instead.
+            val card = if (listed.isDefault && source.supportsCircleCards) {
+                listed.copy(design = NEW_CARD_TEMPLATE.design, overrides = NEW_CARD_TEMPLATE.overrides.copy(fields = listed.overrides.fields))
+                    .also { fresh -> _uiState.update { s -> s.copy(cards = s.cards.map { if (it.audience == listed.audience) fresh else it }) } }
+            } else listed
             selectAudience(card.audience)
             if (card.isDefault && !_uiState.value.isCircleReadOnly) editFields { it.startingBlank(_uiState.value.contentItems) }
         }
