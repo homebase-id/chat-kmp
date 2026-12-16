@@ -397,6 +397,25 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun undoKeepsTheFieldsSavedSinceThatStep() = runTest(dispatcher) {
+        val host = FakeHost()
+        val vm = viewModel(host, FakeSource(profile, posts = { listOf(cardPost("p1")) }))
+        advanceUntilIdle()
+        vm.onThemeSelected(CARD_THEMES.first { it.id == "orchard" })
+        vm.onThemeSelected(CARD_THEMES.first { it.id == "broadsheet" })
+        advanceUntilIdle()
+
+        vm.onSectionShown(CARD_SECTION_POSTS, false)
+        advanceUntilIdle()
+        vm.onUndo()
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.overrides.isTheme(CARD_THEMES.first { it.id == "orchard" }, CardDesign.LINKS))
+        assertEquals(listOf(CARD_SECTION_POSTS), vm.uiState.value.overrides.fields?.hiddenSections)
+        assertEquals(emptyList(), host.rendered.last().data.posts)
+    }
+
+    @Test
     fun aLayoutKeepsTheLookAndUndoTakesItBack() = runTest(dispatcher) {
         val host = FakeHost()
         val vm = viewModel(host, FakeSource(profile))
@@ -785,6 +804,23 @@ class ProfileCardViewModelTest {
         host.send(CardEvent.Edges(topArgb = null, bottomArgb = null))
 
         assertFalse(vm.uiState.value.isSwitchingDesign)
+    }
+
+    @Test
+    fun anUndoBeforeTheSwitchedDesignRendersLiftsItsStill() = runTest(dispatcher) {
+        val host = FakeHost().apply { onPaintRequest = { send(CardEvent.Painted) } }
+        val vm = viewModel(host, FakeSource(profile))
+        backgroundScope.launch { vm.paintWhileAttached {} }
+        vm.onDesignCoverDrawn(true)
+        host.send(CardEvent.Ready(layout = CardDesign.POSTER, ms = 1))
+        val rendered = host.rendered.size
+
+        vm.onDesignSelected(CardDesign.DOSSIER)
+        vm.onUndo()
+        vm.onDesignCoverShown(assertNotNull(vm.designCover.value))
+
+        assertEquals(rendered, host.rendered.size, "the card already shows the design undone to")
+        assertFalse(vm.uiState.value.isSwitchingDesign, "no paint is coming, so the still must not stay over the card")
     }
 
     @Test
@@ -1416,6 +1452,37 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aSavedBannerDefaultDoesNotFollowTheCardBackToAHeaderLayout() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile + publicCardAttribute))
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.coverAvailable)
+        vm.onDesignSelected(CardDesign.COVER)
+        vm.onSaveDesign()
+        advanceUntilIdle()
+        assertEquals(CardHeader(CardHeaders.BANNER, CardHeaders.PHOTO), vm.uiState.value.savedOverrides.header)
+
+        vm.onDesignSelected(CardDesign.LINKS)
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.overrides.header)
+    }
+
+    @Test
+    fun aFirstBannerTakesTheCoverInOneUndoStep() = runTest(dispatcher) {
+        val cover = HomebaseImageData(driveId = Uuid.random(), fileId = Uuid.random(), payloadKey = "hdr", keyHeader = KeyHeader.empty())
+        val vm = viewModel(FakeHost(), FakeSource(profile, defaults = { CardSiteDefaults(header = cover) }))
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.coverAvailable)
+        val before = vm.uiState.value.overrides
+
+        vm.onOptionSelected(CardOption.HEADER_LAYOUT, CardHeaders.BANNER)
+        assertEquals(CardHeader(CardHeaders.BANNER, CardHeaders.COVER), vm.uiState.value.overrides.header)
+
+        vm.onUndo()
+        assertEquals(before, vm.uiState.value.overrides)
+    }
+
+    @Test
     fun noBannerIsStoredAsNoneAndUndoTakesItBack() = runTest(dispatcher) {
         val (vm, _, _) = boardVm()
         advanceUntilIdle()
@@ -1789,6 +1856,30 @@ class ProfileCardViewModelTest {
         assertEquals(1, store.writes.size)
         assertNull(state.cards.first { it.audience.isSameAs(CardAudience.Circle(FAMILY_CIRCLE_ID, "")) }.overrides.fields)
         assertNull(state.cards.first { it.audience == CardAudience.Public }.overrides.fields)
+    }
+
+    @Test
+    fun aNewCircleCardHidesWhatThePublicCardCantShowButTheCircleCan() = runTest(dispatcher) {
+        val status = ProfileAttribute(
+            id = Uuid.random(),
+            type = ProfileAttributeTypes.STATUS,
+            versionTag = Uuid.random(),
+            visibility = ProfileVisibility.CONNECTED,
+            data = JsonObject(mapOf(ProfileAttributeTypes.KEY_STATUS to JsonPrimitive("Off to the mountains"))),
+        )
+        val store = FakeCardStore(keepWrites = true, attributes = listOf(publicCardAttribute))
+        val source = FakeSource(profile + status, cardRepository = CardRepository(store)).apply {
+            liveCards = { store.attributes }
+            circleList = listOf(friendsCircle, family)
+        }
+        val vm = viewModel(FakeHost(), source)
+        val made = CardCircle("9e22b42952f74d2580e11250b651d343", "Climbing")
+
+        source.circleList = source.circleList + made
+        vm.onCircleCreated(made.id)
+        advanceUntilIdle()
+
+        assertEquals(listOf(status.id.toString()), vm.uiState.value.selectedCard?.overrides?.fields?.hidden)
     }
 
     @Test

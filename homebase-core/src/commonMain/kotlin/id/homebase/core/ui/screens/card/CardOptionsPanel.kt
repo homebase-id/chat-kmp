@@ -475,7 +475,7 @@ internal fun CardOptionsPanel(
                         verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
                     ) {
                         for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, design) }) {
-                            OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, ownPhoto, bannerSource, { picking = ColourTarget.ACCENT }, { picking = ColourTarget.GRADIENT }, { picking = ColourTarget.GROUND }.takeIf { hasPalette }, onColourFix.takeIf { hasPalette }, onButtonColours, replacedBackdrop) { picking = it }
+                            OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, ownPhoto, bannerSource, { picking = ColourTarget.GROUND }.takeIf { hasPalette }, onColourFix.takeIf { hasPalette }, onButtonColours, replacedBackdrop) { picking = it }
                         }
                     }
                 }
@@ -505,8 +505,6 @@ private fun OptionControl(
     coverAvailable: Boolean,
     ownPhoto: OwnPhotoUi?,
     bannerSource: String,
-    onCustomAccent: () -> Unit,
-    onCustomGradient: () -> Unit,
     onBackgroundColour: (() -> Unit)?,
     onColourFix: ((ColourFix) -> Unit)?,
     onButtonColours: (CardPalette) -> Unit,
@@ -517,8 +515,8 @@ private fun OptionControl(
     when (option) {
         // Colours are the Palette tab; a design without COLOURS has no such tool.
         CardOption.COLOURS -> Unit
-        CardOption.BACKGROUND -> BackgroundRow(design, overrides, enabled, images, ownPhoto, { onOption(option, it) }, onBackdrop, onCustomGradient, onBackgroundColour, { onPickColour(ColourTarget.PATTERN) }, onColourFix, replacedBackdrop)
-        CardOption.ACCENT -> SwatchRow(design, overrides, enabled, onCustomAccent) { onOption(option, it) }
+        CardOption.BACKGROUND -> BackgroundRow(design, overrides, enabled, images, ownPhoto, { onOption(option, it) }, onBackdrop, { onPickColour(ColourTarget.GRADIENT) }, onBackgroundColour, { onPickColour(ColourTarget.PATTERN) }, onColourFix, replacedBackdrop)
+        CardOption.ACCENT -> SwatchRow(design, overrides, enabled, { onPickColour(ColourTarget.ACCENT) }) { onOption(option, it) }
         CardOption.BLOCK_ORDER -> BlockOrderRow(overrides.blockOrder().filter { it in orderable }, enabled, chipHeight) {
             onBlockOrder(overrides.withShownBlockOrder(orderable, it).blockOrder())
         }
@@ -567,12 +565,7 @@ private fun OptionControl(
                     enabled = enabled,
                     chipHeight = GROUP_TARGET,
                     reveal = false,
-                    onSelect = {
-                        val unpicked = overrides.header?.source == null
-                        onOption(option, it.takeIf { v -> v != preset })
-                        // A first banner uses the home page cover where the card may show it (Public only).
-                        if (it == CardHeaders.BANNER && unpicked) onOption(CardOption.HEADER_SOURCE, bannerSource)
-                    },
+                    onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
                 ) { layout ->
                     if (glyphs) {
                         HeaderLayoutGlyph(layout.orEmpty())
@@ -1447,7 +1440,7 @@ private fun SwatchRow(design: String, overrides: CardOverrides, enabled: Boolean
         if (!custom) curated
         else curated.map { accent -> nearestShade(accent) { contrastRatio(it, colours.ground) >= ACCENT_CONTRAST } ?: accent }.distinctBy { it.uppercase() }
     }
-    val preset = CardDesignSpecs.of(design)?.accent?.takeIf { it.isNotEmpty() }
+    val preset = CardDesignSpecs.presetAccent(design)
     val saved = selected?.takeIf { s -> accents.none { it.equals(s, ignoreCase = true) } && !s.equals(preset, ignoreCase = true) }
     val values = listOfNotNull(preset) + listOfNotNull(saved) + accents.filterNot { it.equals(preset, ignoreCase = true) }
     ScrollableChoiceRow(modifier = Modifier.fillMaxWidth(), contentPadding = SWATCH_ROW_INSET, horizontalArrangement = Arrangement.Center) {
