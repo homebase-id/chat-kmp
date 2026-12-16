@@ -294,7 +294,17 @@ class CardOverridesTest {
     }
 
     @Test
-    fun theEditorOnlyOffersGradientsTheInkReadsOn() {
+    fun gradientNoiseAndAnimateAreReadOnlyWhenTrueAndOnlyForAGradient() {
+        fun read(json: String) = CardOverrides.fromJson(Json.parseToJsonElement(json).jsonObject)
+        val on = read("""{"background":"gradient","backdrop":{"from":"#FBD3C4","to":"#F6B6CF","noise":true,"animate":true}}""")
+        assertEquals(CardBackdrop(from = "#FBD3C4", to = "#F6B6CF", noise = true, animate = true), on.backdrop)
+        assertEquals("""{"from":"#FBD3C4","to":"#F6B6CF","noise":true,"animate":true}""", on.toJson()["backdrop"].toString())
+        assertNull(read("""{"background":"gradient","backdrop":{"from":"#FBD3C4","to":"#F6B6CF","noise":false,"animate":"yes"}}""").backdrop!!.noise)
+        assertNull(CardOverrides(background = "dots", backdrop = CardBackdrop(strength = "bold", noise = true)).prunedFor(CardDesign.LINKS).backdrop?.noise)
+    }
+
+    @Test
+    fun readableGradientsDependOnTheInk() {
         assertTrue(gradientsReadableWith(androidx.compose.ui.graphics.Color.White).isNotEmpty())
         assertTrue(gradientsReadableWith(androidx.compose.ui.graphics.Color(0xFF1B1F24)).isNotEmpty())
         assertTrue(gradientsReadableWith(androidx.compose.ui.graphics.Color(0xFF808080)).isEmpty())

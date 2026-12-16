@@ -1049,10 +1049,11 @@ private fun EditorPanel(
             uiState.headerImage?.let { CardBackgrounds.HEADER to it },
         ).toMap()
     }
+    var panelTop by remember { mutableFloatStateOf(0f) }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = shape,
-        modifier = modifier,
+        modifier = modifier.onGloballyPositioned { panelTop = it.positionInWindow().y },
     ) {
         // Content scrolls with the page around the panel, so nothing in here scrolls on its own.
         if (mode == EditorMode.Content && uiState.cards.isEmpty()) {
@@ -1117,6 +1118,7 @@ private fun EditorPanel(
                 hasLinks = uiState.contentItems.any { it.type == ProfileAttributeTypes.LINK && it.shown },
                 designHeight = designHeight,
                 colourSheet = colourSheet,
+                panelTop = { panelTop },
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
             )
         }

@@ -201,7 +201,7 @@ object CardDesignSpecs {
 }
 
 /** Keeps only what [design] exposes; an unknown design keeps nothing but [CardOverrides.fields], which are not part of a design. */
-fun CardOverrides.prunedFor(design: String): CardOverrides {
+fun CardOverrides.prunedFor(design: String, swapFaintGradient: Boolean = true): CardOverrides {
     val spec = CardDesignSpecs.of(design) ?: return CardOverrides(fields = fields)
     fun has(option: CardOption) = option in spec.options
     val shape = portraits?.firstOrNull()?.shape?.takeIf { has(CardOption.PORTRAIT_SHAPE) }
@@ -216,12 +216,12 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
     val chosen = background?.takeIf { has(CardOption.BACKGROUND) && it in CardBackgrounds.variantsFor(design) }
     val accent = palette?.accent?.takeIf { has(CardOption.ACCENT) }
     val shownAccent = (accent ?: spec.accent.takeIf { it.isNotEmpty() })?.let { Color(hexToArgb(it)) }
-    // The web keeps ink and accent as set over a gradient, so a ready-made one is swapped for one they read on; the owner's own
-    // pair stays as set, as their own colours do, with the colour sheet's warning.
+    // The web keeps ink and accent as set over a gradient, so when they change a ready-made one is swapped for one they read on;
+    // the owner's own pair, or a ready-made one they just picked, stays as set, with the editor's warning.
     val kept = chosen?.let { kind ->
         val set = backdrop?.forKind(kind)
         when (kind) {
-            CardBackgrounds.GRADIENT -> (if (set?.isPresetGradient() == false) set else set?.readableWith(ink, shownAccent))?.let { kind to it }
+            CardBackgrounds.GRADIENT -> (if (!swapFaintGradient || set?.isPresetGradient() == false) set else set?.readableWith(ink, shownAccent))?.let { kind to it }
             // Without a wallpaper this app ships, the web draws the preset, so the editor shows it too.
             CardBackgrounds.WALLPAPER -> set?.let { kind to it }
             else -> kind to set

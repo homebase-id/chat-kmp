@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 
 package id.homebase.core.ui.screens.card
 
@@ -47,6 +47,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -140,14 +142,20 @@ internal fun CardColourSheet(
     fromRows: Boolean,
     onPick: (ColourTarget?) -> Unit,
     edge: AdaptiveSheetEdge?,
+    top: Float?,
     onDismiss: () -> Unit,
 ) {
-    val height = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * SHEET_HEIGHT_FRACTION).toDp() }
+    val density = LocalDensity.current
+    val window = LocalWindowInfo.current.containerSize.height
+    val chrome = DRAG_HANDLE_HEIGHT + with(density) { BottomSheetDefaults.modalWindowInsets.getBottom(this).toDp() }
+    // Level with the options panel it came from, so the card doesn't move; what doesn't fit scrolls.
+    val size = top?.let { Modifier.height(maxOf(with(density) { (window - it).toDp() } - chrome, MIN_PICKER_HEIGHT)) }
+        ?: Modifier.heightIn(max = with(density) { (window * SHEET_HEIGHT_FRACTION).toDp() })
     AdaptiveSheet(onDismiss = onDismiss, expandFully = true, scrimColor = Color.Transparent, edge = edge) {
         CardColourPicker(
             design, overrides, enabled, onColours, onAccent, onGradient, picking, fromRows, onPick,
             onClose = { dismiss() },
-            modifier = Modifier.heightIn(max = height).padding(start = 24.dp, end = 24.dp),
+            modifier = size.padding(start = 24.dp, end = 24.dp),
         )
     }
 }
@@ -367,6 +375,10 @@ private fun ContrastLine(
 }
 
 private const val SHEET_HEIGHT_FRACTION = 0.55f
+// Material's drag handle: a 4 dp bar with 22 dp above and below.
+private val DRAG_HANDLE_HEIGHT = 48.dp
+// The title, the colour square and the hue track stay in view above a short panel such as Plain's.
+private val MIN_PICKER_HEIGHT = 300.dp
 private val CONTRAST_LINE_HEIGHT = 56.dp
 
 private const val HEX_PREFIX = "#"
