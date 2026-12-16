@@ -1106,6 +1106,7 @@ private fun EditorPanel(
                 design = design,
                 overrides = uiState.overrides,
                 shuffled = uiState.shuffled,
+                replacedBackdrop = uiState.replacedBackdrop,
                 enabled = !isSaving,
                 onOption = onOption,
                 onBlockOrder = onBlockOrder,

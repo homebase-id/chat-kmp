@@ -106,6 +106,8 @@ data class ProfileCardUiState(
     val pendingNameless: ContentWrite? = null,
     // The last pick was Shuffle, so no tile in the strip is marked; any other pick clears it.
     val shuffled: Boolean = false,
+    // The background kind (wallpaper or photo) the last palette pick replaced, which the Background tab says undo brings back.
+    val replacedBackdrop: String? = null,
     val postsVersion: Int = 0,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
@@ -428,7 +430,7 @@ class ProfileCardViewModel(
     }
 
     private fun showDesign(design: String?, overrides: CardOverrides?) {
-        _uiState.update { it.copy(previewDesign = design, previewOverrides = overrides, shuffled = false) }
+        _uiState.update { it.copy(previewDesign = design, previewOverrides = overrides, shuffled = false, replacedBackdrop = null) }
         designSwitchJob?.cancel()
         designSwitchJob = viewModelScope.launch {
             coverOutgoingDesign()
@@ -445,7 +447,16 @@ class ProfileCardViewModel(
         editOverrides(step = if (flipped) null else "backdrop $kind") { it.withBackdrop(kind, backdrop) }
     }
 
-    internal fun onStyleSelected(style: ResolvedCardStyle) = editOverrides(covered = true) { it.withStyle(style, _uiState.value.design) }
+    // The web draws a wallpaper's or photo's own colours over the palette, so a palette pick there takes the card back to Plain.
+    internal fun onStyleSelected(style: ResolvedCardStyle) {
+        val design = _uiState.value.design
+        val replaced = _uiState.value.overrides.background?.takeIf { it == CardBackgrounds.WALLPAPER || it == CardBackgrounds.PHOTO }
+        editOverrides(covered = true) { overrides ->
+            val styled = overrides.withStyle(style, design)
+            if (replaced == null) styled else styled.with(CardOption.BACKGROUND, CardBackgrounds.NONE.takeIf { it != CardBackgrounds.presetFor(design) })
+        }
+        if (replaced != null && _uiState.value.overrides.background != replaced) _uiState.update { it.copy(replacedBackdrop = replaced) }
+    }
 
     fun onCustomColours(colours: CardPalette) = editOverrides(step = "colours") { it.withCustomColours(colours, _uiState.value.design) }
 
@@ -455,7 +466,7 @@ class ProfileCardViewModel(
     private fun editOverrides(covered: Boolean = false, step: String? = null, edit: (CardOverrides) -> CardOverrides) {
         val state = _uiState.value
         if (state.isSavingDesign) return
-        _uiState.update { it.copy(shuffled = false) }
+        _uiState.update { it.copy(shuffled = false, replacedBackdrop = null) }
         val spec = CardDesignSpecs.of(state.design) ?: return
         val edited = edit(state.overrides).prunedAfter(state.overrides, state.design)
         if (edited == state.overrides || spec.options.isEmpty()) return
@@ -503,7 +514,7 @@ class ProfileCardViewModel(
         lastStep = null
         publishSteps()
         if (state.copy(previewDesign = step.design).design != state.design) return showDesign(step.design, step.overrides)
-        _uiState.update { it.copy(previewDesign = step.design, previewOverrides = step.overrides, shuffled = false) }
+        _uiState.update { it.copy(previewDesign = step.design, previewOverrides = step.overrides, shuffled = false, replacedBackdrop = null) }
         renderOptionEdit()
     }
 
@@ -629,7 +640,7 @@ class ProfileCardViewModel(
         designSwitchJob?.cancel()
         _cover.value = null
         clearSteps()
-        _uiState.update { it.copy(selectedAudience = audience, previewDesign = null, previewOverrides = null, shuffled = false) }
+        _uiState.update { it.copy(selectedAudience = audience, previewDesign = null, previewOverrides = null, shuffled = false, replacedBackdrop = null) }
         designSwitchJob = viewModelScope.launch {
             if (!_uiState.value.isExporting) coverOutgoingDesign()
             // One webview shows every card, so the next one would open at the previous one's scroll.
@@ -916,7 +927,7 @@ class ProfileCardViewModel(
     fun onPreviewDiscarded() {
         if (_uiState.value.previewDesign == null && _uiState.value.previewOverrides == null) return
         clearSteps()
-        _uiState.update { it.copy(previewDesign = null, previewOverrides = null, shuffled = false) }
+        _uiState.update { it.copy(previewDesign = null, previewOverrides = null, shuffled = false, replacedBackdrop = null) }
         render()
     }
 

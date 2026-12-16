@@ -2129,6 +2129,39 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aPaletteOverAWallpaperGoesPlainAndOneUndoBringsTheWallpaperBack() = runTest(dispatcher) {
+        val (vm, host, _) = boardVm()
+        val pool = wallpaperOf("pool")!!.backdrop(null)
+        vm.onBackdropSelected(CardBackgrounds.WALLPAPER, pool)
+        val style = cardStylesFor(CardDesign.BOARD).first { it.id == "charcoal" }
+
+        vm.onStyleSelected(style)
+
+        assertEquals(CardBackgrounds.NONE, vm.uiState.value.overrides.background)
+        assertNull(vm.uiState.value.overrides.backdrop)
+        assertEquals(style.ground, vm.uiState.value.overrides.palette?.ground)
+        assertEquals(CardBackgrounds.WALLPAPER, vm.uiState.value.replacedBackdrop)
+        assertEquals(CardBackgrounds.NONE, host.rendered.last().overrides?.background)
+
+        vm.onUndo()
+        assertEquals(CardBackgrounds.WALLPAPER, vm.uiState.value.overrides.background)
+        assertEquals(pool, vm.uiState.value.overrides.backdrop)
+        assertNull(vm.uiState.value.overrides.palette?.ground)
+        assertNull(vm.uiState.value.replacedBackdrop)
+    }
+
+    @Test
+    fun aPaletteOverAPatternKeepsThePattern() = runTest(dispatcher) {
+        val (vm, _, _) = boardVm()
+        vm.onOptionSelected(CardOption.BACKGROUND, "dots")
+
+        vm.onStyleSelected(cardStylesFor(CardDesign.BOARD).first { it.id == "charcoal" })
+
+        assertEquals("dots", vm.uiState.value.overrides.background)
+        assertNull(vm.uiState.value.replacedBackdrop)
+    }
+
+    @Test
     fun aStyleOnAPaintedCardRendersOnlyOnceTheOutgoingStillIsShown() = runTest(dispatcher) {
         val (vm, host, _) = boardVm()
         host.onPaintRequest = { host.send(CardEvent.Painted) }

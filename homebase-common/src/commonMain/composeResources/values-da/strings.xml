@@ -3815,6 +3815,8 @@
     <string name="profile_card_theme_shuffle">Bland</string>
     <string name="profile_card_design_row_layout">Layout</string>
     <string name="profile_card_design_row_theme">Tema</string>
+    <string name="profile_card_background_palette_replaced_wallpaper">Paletten erstattede dit tapet. Fortryd for at få det tilbage.</string>
+    <string name="profile_card_background_palette_replaced_photo">Paletten erstattede dit foto. Fortryd for at få det tilbage.</string>
     <string name="profile_card_theme_aurora">Nordlys</string>
     <string name="profile_card_theme_blueprint">Blåtryk</string>
     <string name="profile_card_theme_scrapbook">Udklipsbog</string>
