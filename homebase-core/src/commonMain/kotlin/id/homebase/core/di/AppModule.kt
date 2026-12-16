@@ -1758,6 +1758,8 @@ val appModule = module {
             // Mounts nothing: Drive's own part waits on it until the grant reads Drive's drive.
             ownDrive = FilesyncProtocol.App.drives.single(),
             onDevice = onDevice(FilesyncProtocol.App.drives.single()),
+            // A share left at set up mustn't open the picker once it's done another day.
+            onLeftUngranted = get<FilesyncShareFlowState>()::clear,
         )
     }
     viewModel(EmailPermissionQualifier) { ownPermissionCheck(EMAIL_APP, getEmailPermissionExtensionConfig(), autoCheck = false) }

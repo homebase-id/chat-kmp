@@ -27,6 +27,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.chat.widget.ExtendPermissionAlert
+import id.homebase.core.util.OpenUrlFailures
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.core.ui.screens.banner.TopBannerHost
@@ -74,7 +75,10 @@ fun MiniAppGateHost(
             onExtend = {
                 gate.permissions.buildExtendPermissionUrl()?.let { url ->
                     gate.openedOwnerConsole()
-                    uriHandler.openUrl(url)
+                    uriHandler.openUrl(url) {
+                        OpenUrlFailures.report()
+                        gate.ownerConsoleDidNotOpen()
+                    }
                     onOpenedOwnerConsole?.invoke()
                 }
             },

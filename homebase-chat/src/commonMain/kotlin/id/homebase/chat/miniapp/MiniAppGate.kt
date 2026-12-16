@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
@@ -104,6 +106,8 @@ class MiniAppGate(
     /** Whether the app's drive is on this device already: a check that can't reach the server opens on what it has. */
     private val onDevice: suspend () -> Boolean = { false },
     private val onNotInstalled: () -> Unit = {},
+    /** The app's last screen left while it wasn't granted: what was waiting on the set up is dropped. */
+    private val onLeftUngranted: () -> Unit = {},
     private val onInstalled: suspend () -> Unit = {},
 ) {
     private data class Verdict(
@@ -149,63 +153,16 @@ class MiniAppGate(
         val run = scope + SupervisorJob(scope.coroutineContext.job)
         running = run
         run.launch {
-            combine(signIn.needsSetUp, signIn.token, ::Pair).flatMapLatest { (needs, token) ->
-                if (token != checkedOn) {
-                    hookFailed.value = false
-                    away.value = false
-                }
-                // Another sign-in, or none: its own check answers, not the last one's.
-                if (token == null || checkedOn != null && checkedOn != token) permissions.forgetVerdict()
-                checkedOn = token
-                // A sign-in again keeps the content up while its check runs.
-                var stays = token != null && _state.value.installed == true
-                when {
-                    // A sign-in wins: needsSetUp follows the token a moment later.
-                    token != null -> {
-                        val here = onDevice()
-                        permissions.refresh()
-                        val checks = combine(permissions.permissionsChecked, permissions.checkFailed, ::Pair)
-                        combine(checks, permissions.permissionsGranted, permissions.unreadableDrives, away, declinedOn) { (checked, failed), granted, unreadable, away, declinedOn ->
-                            val reads = ownDrive == null || unreadable.none { it.alias.sameDrive(ownDrive.alias) && it.type.sameDrive(ownDrive.type) }
-                            // Offline, an app already on this device shows it, under the failed check's banner.
-                            stays = stays || checked || failed && here
-                            Verdict(
-                                token,
-                                installed = true.takeIf { stays },
-                                granted = checked && granted,
-                                missing = checked && !granted,
-                                ready = checked && reads,
-                                away = away,
-                                declined = declinedOn == token,
-                            )
-                        }
-                    }
-                    needs -> {
-                        onNotInstalled()
-                        flowOf(Verdict(token, installed = false))
-                    }
-                    else -> flowOf(Verdict(token, installed = null))
-                }
-            }.collect { verdict ->
-                val was = _state.value
-                _state.update { now ->
-                    val run = now.hookRun?.takeIf { verdict.installed == true && it.token == verdict.token }
-                    now.copy(
-                        installed = verdict.installed,
-                        granted = verdict.granted,
-                        missing = verdict.missing,
-                        away = verdict.away,
-                        declined = verdict.declined,
-                        hookRun = run,
-                    )
-                }
-                // A grant answers the no.
-                if (verdict.granted) declinedOn.value = null
-                if (verdict.installed == true && verdict.ready && (!ready || verdict.granted && !was.granted)) {
-                    signIn.withdraw()
-                    install(verdict.token!!)
-                }
-                ready = verdict.ready
+            try {
+                verdicts().collect()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A screen's Try again, or the next one opening, starts it over.
+                Logger.e(throwable = e, tag = TAG) { "The gate stopped: ${e.message}" }
+                if (running === run) running = null
+                _state.update { it.copy(checkFailed = true) }
+                run.cancel()
             }
         }
         run.launch {
@@ -221,10 +178,83 @@ class MiniAppGate(
         run.launch { permissions.recheckOnAuthorizationFailures() }
     }
 
+    // The verdicts on the app's sign-in, applied as they come.
+    private fun verdicts() = combine(signIn.needsSetUp, signIn.token, ::Pair).flatMapLatest { (needs, token) ->
+        if (token != checkedOn) {
+            hookFailed.value = false
+            away.value = false
+        }
+        // Another sign-in, or none: its own check answers, not the last one's.
+        if (token == null || checkedOn != null && checkedOn != token) permissions.forgetVerdict()
+        checkedOn = token
+        // A sign-in again keeps the content up while its check runs.
+        var stays = token != null && _state.value.installed == true
+        when {
+            // A sign-in wins: needsSetUp follows the token a moment later.
+            token != null -> {
+                // Unreadable is not on this device: the check decides.
+                val here = try {
+                    onDevice()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(throwable = e, tag = TAG) { "Couldn't read whether the app is on this device: ${e.message}" }
+                    false
+                }
+                permissions.refresh()
+                val checks = combine(permissions.permissionsChecked, permissions.checkFailed, ::Pair)
+                combine(checks, permissions.permissionsGranted, permissions.unreadableDrives, away, declinedOn) { (checked, failed), granted, unreadable, away, declinedOn ->
+                    val reads = ownDrive == null || unreadable.none { it.alias.sameDrive(ownDrive.alias) && it.type.sameDrive(ownDrive.type) }
+                    // Offline, an app already on this device shows it, under the failed check's banner.
+                    stays = stays || checked || failed && here
+                    Verdict(
+                        token,
+                        installed = true.takeIf { stays },
+                        granted = checked && granted,
+                        missing = checked && !granted,
+                        ready = checked && reads,
+                        away = away,
+                        declined = declinedOn == token,
+                    )
+                }
+            }
+            needs -> {
+                try {
+                    onNotInstalled()
+                } catch (e: Exception) {
+                    Logger.e(throwable = e, tag = TAG) { "Clearing up after the app failed: ${e.message}" }
+                }
+                flowOf(Verdict(token, installed = false))
+            }
+            else -> flowOf(Verdict(token, installed = null))
+        }
+    }.onEach { verdict ->
+        val was = _state.value
+        _state.update { now ->
+            val run = now.hookRun?.takeIf { verdict.installed == true && it.token == verdict.token }
+            now.copy(
+                installed = verdict.installed,
+                granted = verdict.granted,
+                missing = verdict.missing,
+                away = verdict.away,
+                declined = verdict.declined,
+                hookRun = run,
+            )
+        }
+        // A grant answers the no.
+        if (verdict.granted) declinedOn.value = null
+        if (verdict.installed == true && verdict.ready && (!ready || verdict.granted && !was.granted)) {
+            signIn.withdraw()
+            install(verdict.token!!)
+        }
+        ready = verdict.ready
+    }
+
     // What a run found goes with it: the next screen may open on another sign-in, and a hook cut short runs again.
     private fun stop() {
         running?.cancel()
         running = null
+        if (!_state.value.granted) onLeftUngranted()
         ready = false
         away.value = false
         _state.value = MiniAppGateState()
@@ -240,6 +270,7 @@ class MiniAppGate(
 
     /** Try again after a failed check or hook: a no, and the owner console still open, stand. */
     fun retry() {
+        if (running == null && hosts.value.isNotEmpty()) return start()
         val token = signIn.token.value
         if (hookFailed.value && ready && _state.value.installed == true && token != null) install(token)
         permissions.refresh()
@@ -257,6 +288,12 @@ class MiniAppGate(
         declinedOn.value = signIn.token.value
         away.value = false
         signIn.withdraw()
+    }
+
+    /** The owner console didn't open (a blocked window): the dialog asks again. */
+    fun ownerConsoleDidNotOpen() {
+        away.value = false
+        _state.update { it.copy(away = false) }
     }
 
     /** The dialog opened the owner console: it doesn't ask while the user is there. */
@@ -294,7 +331,7 @@ class MiniAppGate(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Logger.e(throwable = e, tag = "MiniAppGate") { "Setting up the installed app failed: ${e.message}" }
+            Logger.e(throwable = e, tag = TAG) { "Setting up the installed app failed: ${e.message}" }
             if (signIn.token.value == token) hookFailed.value = true
         }
     }
@@ -331,3 +368,5 @@ class MiniAppGate(
 }
 
 private fun String.sameDrive(id: Uuid) = compareStringUuId(this, id.toString())
+
+private const val TAG = "MiniAppGate"

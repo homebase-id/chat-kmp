@@ -31,7 +31,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -269,7 +268,6 @@ import id.homebase.photobase.ui.KeepOpenBackupScreen
 import id.homebase.core.ui.screens.filesync.FilesyncPlaces
 import id.homebase.core.ui.screens.filesync.FilesyncRecentScreen
 import id.homebase.core.ui.screens.filesync.FilesyncScreen
-import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
 import id.homebase.core.ui.screens.openedfile.OpenedFileInbox
 import id.homebase.core.ui.screens.openedfile.OpenedFileRequest
 import id.homebase.core.ui.screens.openedfile.OpenedFileScreen
@@ -2918,9 +2916,6 @@ private fun DriveSignedIn(onNeedsSetUp: () -> Unit, content: @Composable () -> U
 @Composable
 private fun FilesyncSetupGate(onDismiss: () -> Unit, installed: @Composable (FilesyncViewModel, MiniAppGateState) -> Unit) {
     val filesyncViewModel: FilesyncViewModel = koinViewModel()
-    val filesyncShare = koinInject<FilesyncShareFlowState>()
-    // A share left at setup mustn't open the picker once setup is done another day.
-    DisposableEffect(Unit) { onDispose { if (!filesyncViewModel.gate.state.value.granted) filesyncShare.clear() } }
     MiniAppGateHost(
         gate = filesyncViewModel.gate,
         checkFailed = MR.string.filesync_check_failed,

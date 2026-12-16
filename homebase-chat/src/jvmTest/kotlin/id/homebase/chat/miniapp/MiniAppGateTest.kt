@@ -118,6 +118,7 @@ class MiniAppGateTest {
     private val checkers = java.util.concurrent.CopyOnWriteArrayList<ExtendPermissionViewModel>()
     private val mounts = AtomicInt(0)
     private val notInstalled = AtomicInt(0)
+    private val leftUngranted = AtomicInt(0)
 
     // One thread, as Main is: a gate driving the permission check from another shows in [onMain].
     private val main = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, MAIN) }.asCoroutineDispatcher()
@@ -141,7 +142,7 @@ class MiniAppGateTest {
     private suspend fun signInWith(token: String) =
         credentials.setActiveCredentials(ApiCredentials.create(OdinId("me.example.com"), token, SecureByteArray(ByteArray(16) { 1 })))
 
-    private suspend fun gate(ownDrive: TargetDrive? = null, opened: Boolean = true, onDevice: Boolean = false, onInstalled: suspend () -> Unit = { mounts.incrementAndFetch() }): MiniAppGate {
+    private suspend fun gate(ownDrive: TargetDrive? = null, opened: Boolean = true, onDevice: suspend () -> Boolean = { false }, onInstalled: suspend () -> Unit = { mounts.incrementAndFetch() }): MiniAppGate {
         signInWith("app-token")
         val permissions = ExtendPermissionViewModel(
             securityContextProvider = SecurityContextProvider(HttpClient(engine), credentials),
@@ -152,7 +153,7 @@ class MiniAppGateTest {
             recheckOnAuthorizationFailure = false,
             showsDialog = false,
         ).also { checkers += it }
-        return MiniAppGate(permissions, signIn, scope, ownDrive, onDevice = { onDevice }, onNotInstalled = { notInstalled.incrementAndFetch() }, onInstalled = onInstalled)
+        return MiniAppGate(permissions, signIn, scope, ownDrive, onDevice, onNotInstalled = { notInstalled.incrementAndFetch() }, onLeftUngranted = { leftUngranted.incrementAndFetch() }, onInstalled = onInstalled)
             .also { if (opened) it.start() }
     }
 
@@ -802,7 +803,7 @@ class MiniAppGateTest {
     fun offlineAnAppOnThisDeviceOpensUnderTheFailedCheck() = runBlocking<Unit> {
         answer = Answer.Fails
         signIn(true)
-        val gate = gate(onDevice = true)
+        val gate = gate(onDevice = { true })
 
         gate.reaches { it.step == MiniAppStep.Installed && it.checkFailed }
         assertFalse(gate.state.value.granted)
@@ -844,6 +845,62 @@ class MiniAppGateTest {
         assertEquals(null, gate.state.value.hookRun)
         gate.start()
         gate.reaches { it.hookRun?.token == "b" }
+    }
+
+    @Test
+    fun aGrantedAppsScreenLeavingKeepsWhatWaitsOnItsSetUp() = runBlocking<Unit> {
+        signIn(true)
+        val gate = gate()
+        val screen = Any()
+        gate.hosted(screen)
+        gate.reaches { it.granted }
+
+        gate.left(screen)
+
+        assertEquals(0, leftUngranted.load())
+    }
+
+    @Test
+    fun anUngrantedAppsScreenLeavingDropsWhatWaitsOnItsSetUp() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val gate = gate()
+        val screen = Any()
+        gate.hosted(screen)
+        gate.reaches { it.missing }
+
+        gate.left(screen)
+
+        assertEquals(1, leftUngranted.load())
+    }
+
+    @Test
+    fun aDeviceThatCantSayIsNotOnIt() = runBlocking<Unit> {
+        answer = Answer.Fails
+        signIn(true)
+        val gate = gate(onDevice = { error("registry unreadable") })
+
+        gate.reaches { it.checkFailed }
+        delay(200)
+        assertEquals(MiniAppStep.Checking, gate.state.value.step)
+
+        answer = Answer.Granted
+        gate.retry()
+        gate.reaches { it.granted }
+    }
+
+    @Test
+    fun anOwnerConsoleThatDidNotOpenAsksAgain() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val gate = gate()
+        gate.reaches { it.asking }
+        gate.openedOwnerConsole()
+        assertFalse(gate.state.value.asking)
+
+        gate.ownerConsoleDidNotOpen()
+
+        gate.reaches { it.asking && !it.away }
     }
 
     @Test
