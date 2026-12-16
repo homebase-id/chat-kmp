@@ -1,12 +1,14 @@
 package id.homebase.chat.miniapp
 
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.util.compareStringUuId
+import id.homebase.api.youauth.MissingPermissionsResult
+import id.homebase.api.youauth.PermissionCheckResult
 import id.homebase.api.youauth.TargetDriveAccessRequest
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filter
@@ -110,14 +113,14 @@ data class MiniAppGateState(
 /**
  * A mini app's one gate between its set-up screen and its content, on the app's own sign-in: one per app, shared by
  * every screen of it, on a scope that lives as long as the app does. It checks nothing until a screen [start]s it.
- * Its dialog follows its state ([MiniAppGateState.asking]); a check only fetches the verdict.
+ * Its dialog follows its state ([MiniAppGateState.asking]).
  * [onNotInstalled] runs each time it has no sign-in. Once it's installed and its grant reads [ownDrive] it mounts each of
  * [mounts] the grant reads; again when the whole grant lands or one of them isn't mounted: one run at a time and not
  * inline, so the content doesn't wait on it.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MiniAppGate(
-    val permissions: ExtendPermissionViewModel,
+    val grant: MiniAppGrant,
     private val signIn: MiniAppSignIn,
     appScope: CoroutineScope,
     /** The drives the app mounts, its own first. */
@@ -151,6 +154,12 @@ class MiniAppGate(
     // With the verdict in one combine: a no, a return and the verdict it fetched land together, so the dialog never flashes between.
     private val away = MutableStateFlow(false)
 
+    // The last verdict on the sign-in in use, Unknown until one is checked; one check at a time.
+    private val _verdict = MutableStateFlow<PermissionCheckResult>(PermissionCheckResult.Unknown)
+    val verdict: StateFlow<PermissionCheckResult> = _verdict.asStateFlow()
+    private val checkFailed = MutableStateFlow(false)
+    private var checking: Job? = null
+
     private val installing = Mutex()
     private val hookFailed = MutableStateFlow(false)
     private var ready = false
@@ -163,7 +172,6 @@ class MiniAppGate(
     private var checkedOn: String? = null
 
     init {
-        scope.coroutineContext.job.invokeOnCompletion { permissions.close() }
         // With no screen open: a sign-in other than the one last checked, or none, leaves nothing of it for the next screen.
         scope.launch {
             signIn.token.collect { token ->
@@ -200,15 +208,16 @@ class MiniAppGate(
         }
         run.launch {
             // Without a sign-in a check can only fail.
-            combine(permissions.checkFailed, hookFailed, signIn.needsSetUp, signIn.token) { failed, hook, needs, token -> (failed || hook) && !needs && token != null }
+            combine(checkFailed, hookFailed, signIn.needsSetUp, signIn.token) { failed, hook, needs, token -> (failed || hook) && !needs && token != null }
                 .collect { failed -> _state.update { it.copy(checkFailed = failed) } }
         }
         run.launch {
             signIn.failed.collect { failed -> _state.update { it.copy(signInFailed = failed) } }
         }
-        run.launch { permissions.cancelled.collect { decline() } }
-        run.launch { permissions.returned.collect { back() } }
-        run.launch { permissions.recheckOnAuthorizationFailures() }
+        run.launch { grant.cancelled.collect { decline() } }
+        run.launch { grant.returned.collect { back() } }
+        // Every drive of a revoked grant 403s in the same round: one check answers them all.
+        run.launch { grant.authorizationFailures.conflate().collect { refreshNow() } }
         for (drive in mounts) {
             // Once per verdict: a mount the server 403s again waits for the next check.
             run.launch { drive.denied.distinctUntilChanged().filter { it }.collect { if (remounted.add(drive.drive)) reinstall() } }
@@ -222,7 +231,10 @@ class MiniAppGate(
             away.value = false
         }
         // Another sign-in, or none: its own check answers, not the last one's.
-        if (token == null || checkedOn != null && checkedOn != token) permissions.forgetVerdict()
+        if (token == null || checkedOn != null && checkedOn != token) {
+            checking?.cancel()
+            _verdict.value = PermissionCheckResult.Unknown
+        }
         checkedOn = token
         // A sign-in again keeps the content up while its check runs.
         var stays = token != null && _state.value.installed == true
@@ -240,14 +252,16 @@ class MiniAppGate(
                 }
                 // An app on this device opens on what it has while its check runs, and under its banner if the check fails.
                 stays = stays || here
-                permissions.refresh()
-                combine(permissions.permissionsChecked, permissions.permissionsGranted, permissions.unreadableDrives, away, declinedOn) { checked, granted, unreadable, away, declinedOn ->
+                refresh()
+                combine(verdict, away, declinedOn) { verdict, away, declinedOn ->
+                    val checked = verdict != PermissionCheckResult.Unknown
+                    val unreadable = verdict.details?.unreadableDrives.orEmpty()
                     stays = stays || checked
                     Verdict(
                         token,
                         installed = true.takeIf { stays },
-                        granted = checked && granted,
-                        missing = checked && !granted,
+                        granted = verdict == PermissionCheckResult.AllGranted,
+                        missing = verdict is PermissionCheckResult.Missing,
                         ready = checked && (ownDrive == null || unreadable.reads(ownDrive)),
                         unmounted = checked && mounts.any { unreadable.reads(it.drive) && !it.mounted() },
                         away = away,
@@ -304,14 +318,14 @@ class MiniAppGate(
     fun setUp() {
         declinedOn.value = null
         away.value = false
-        signIn.press { permissions.refreshNow() }
+        signIn.press { refreshNow() }
     }
 
     /** Try again after a failed check or hook: a no, and the owner console still open, stand. */
     fun retry() {
         if (running == null && hosts.value.isNotEmpty()) return start()
         if (hookFailed.value) reinstall()
-        permissions.refresh()
+        refresh()
     }
 
     /** The hook again on this sign-in, failed or not, while the app is installed and its grant reads its drive. */
@@ -324,7 +338,7 @@ class MiniAppGate(
     fun askAgain() {
         declinedOn.value = null
         away.value = false
-        permissions.refresh()
+        refresh()
     }
 
     /** No, in the dialog or in the owner console: the dialog doesn't ask on this sign-in until asked to. */
@@ -352,7 +366,7 @@ class MiniAppGate(
     private fun back() {
         val open = opens
         scope.launch {
-            permissions.refreshNow()
+            refreshNow()
             // Gone to the console again meanwhile: still away.
             if (opens == open) away.value = false
         }
@@ -384,10 +398,36 @@ class MiniAppGate(
 
     // False when the grant no longer reads the app's own drive: a run queued before that installs nothing.
     private suspend fun mount(): Boolean {
-        val unreadable = permissions.unreadableDrives.value
+        val unreadable = verdict.value.details?.unreadableDrives.orEmpty()
         if (ownDrive != null && !unreadable.reads(ownDrive)) return false
         for (drive in mounts) if (unreadable.reads(drive.drive)) drive.mount()
         return true
+    }
+
+    // The newest ask wins: a check started before it may answer for a grant that has changed since.
+    private fun refresh() {
+        checking?.cancel()
+        checking = scope.launch { check() }
+    }
+
+    // Until the verdict lands, or the check fails; a check cancelled by a newer one waits for that one.
+    private suspend fun refreshNow() {
+        refresh()
+        while (checking?.isActive == true) checking?.join()
+    }
+
+    private suspend fun check() {
+        checkFailed.value = false
+        try {
+            val verdict = grant.check() ?: return
+            // A Missing verdict's URL builder never compares equal: one asking the same leaves the last in place.
+            _verdict.update { last -> if (last.details?.asksTheSame(verdict.details) == true) last else verdict }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(throwable = e, tag = TAG) { "Checking the app's grant failed: ${e.message}" }
+            checkFailed.value = true
+        }
     }
 
     /** Until the whole grant is there. */
@@ -398,8 +438,8 @@ class MiniAppGate(
     /** Until the grant has all the app asks on its own drive: writing into it, as a share into the app does, needs no more. */
     suspend fun ownDriveGranted() {
         val drive = checkNotNull(ownDrive) { "The app has no drive of its own" }
-        combine(state, permissions.missing) { now, missing ->
-            now.granted || now.missing && missing != null && missing.missingDriveAliases.none { it.sameDrive(drive.alias) }
+        combine(state, verdict) { now, verdict ->
+            now.granted || verdict.details?.missingDrives?.none { it.alias.sameDrive(drive.alias) } == true
         }.first { it }
     }
 
@@ -408,7 +448,7 @@ class MiniAppGate(
         val now = _state.value
         when {
             now.away -> back()
-            now.installed == true && !now.granted -> permissions.refresh()
+            now.installed == true && !now.granted -> refresh()
         }
     }
 
@@ -434,3 +474,8 @@ private fun String.sameDrive(id: Uuid) = compareStringUuId(this, id.toString())
 private fun List<TargetDriveAccessRequest>.reads(drive: TargetDrive) = none { it.alias.sameDrive(drive.alias) && it.type.sameDrive(drive.type) }
 
 private const val TAG = "MiniAppGate"
+
+internal val PermissionCheckResult.details get() = (this as? PermissionCheckResult.Missing)?.details
+
+private fun MissingPermissionsResult.asksTheSame(other: MissingPermissionsResult?) =
+    other != null && missingDrives == other.missingDrives && unreadableDrives == other.unreadableDrives && missingPermissions == other.missingPermissions

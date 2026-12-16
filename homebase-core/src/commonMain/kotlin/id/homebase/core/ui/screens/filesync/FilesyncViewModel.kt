@@ -413,7 +413,7 @@ class FilesyncViewModel(
             FilesyncUiAction.DismissLosingAccess -> sharing.dismissLosingAccess()
 
             FilesyncUiAction.MakePrivate -> {
-                val url = privateDriveOptIn.makePrivateUrl(FilesyncPrivateDrive, gate.permissions.callbackUrl())
+                val url = privateDriveOptIn.makePrivateUrl(FilesyncPrivateDrive, gate.grant.config.callbackUrl())
                 if (url != null) _events.trySend(FilesyncUiEvent.OpenOwnerConsole(url))
             }
 

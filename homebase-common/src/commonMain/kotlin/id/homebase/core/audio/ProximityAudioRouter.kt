@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
  * moves audio between the loudspeaker and the earpiece and blanks the screen when covered.
  *
  * [start] and [stop] are idempotent — they are driven by playback lifecycle and will be
- * called repeatedly.
+ * called repeatedly. Call them on the main thread: iOS's sensor switch is UIKit and traps off it.
  */
 interface ProximityAudioRouter {
     val isNearEar: StateFlow<Boolean>

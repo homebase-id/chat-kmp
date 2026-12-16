@@ -773,7 +773,8 @@ Reference: `SettingsScreen.kt`, `VaultSettingsScreen.kt`, `VaultSettingsViewMode
 built from `AppsPage.entries` (`AppsPage.kt`), whose order Settings → Apps, the navigation
 bar and the Apps tab all follow. So:
 
-1. Add `AppsPage.Foo` to the enum at the app's place in that order.
+1. Add `AppsPage.Foo(Route.Foo)` to the enum at the app's place in that order. The route is the app the
+   page belongs to, which its Open row and its Apps-tab card lead to.
 2. Add its row in `AppsPage.row()` (`AppsSettingsScreen.kt`):
 
 ```kotlin
@@ -1059,7 +1060,7 @@ Copy this into your PR description and tick off each wiring point:
       `AppNavHost`
 - [ ] `tab<Route.Foo>(tabRoot)` and the other `Route.Foo…` entries + event-collecting `LaunchedEffect`
 - [ ] `AppLink.Foo` entry
-- [ ] `AppsPage.Foo` at the app's place in the one order, with its row in `AppsPage.row()`, wired in both `AppNavHost` and `SettingsPaneHost`
+- [ ] `AppsPage.Foo(Route.Foo)` at the app's place in the one order, with its row in `AppsPage.row()`, wired in both `AppNavHost` and `SettingsPaneHost`
 - [ ] Apps launcher (`HomeScreen`) card in `AppCard` (always visible)
 - [ ] (Optional) `FooBiometricAuth` expect + three actuals
 - [ ] (Optional) `auth/FooBiometricGate.kt` extracted from screen

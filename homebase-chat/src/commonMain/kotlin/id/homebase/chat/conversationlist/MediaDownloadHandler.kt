@@ -29,6 +29,7 @@ import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.viewonce.ViewOnceActions
 import id.homebase.chat.viewonce.viewOnceViewerFor
+import id.homebase.chat.widget.preview.audioCopyNamedByItsBytes
 import id.homebase.chat.widget.preview.chatChipPreviewKind
 import id.homebase.chat.widget.preview.decryptedCopyName
 import id.homebase.core.config.chatTargetDrive
@@ -336,10 +337,11 @@ internal class MediaDownloadHandler(
                 )
 
                 if (success) {
+                    val copyPath = if (payload.isAudio()) audioCopyNamedByItsBytes(filePath, fileOperationsProvider) else filePath
                     val decryptedFiles =
                         messagesUiState.value.decryptedFiles.toMutableMap()
                     decryptedFiles[DecryptedFileKey(message.fileId, action.payloadKey)] =
-                        filePath
+                        copyPath
                     messagesUiState.update { it.copy(decryptedFiles = decryptedFiles.toPersistentMap()) }
                 } else {
                     Logger.e(tag = "DecryptFile") {

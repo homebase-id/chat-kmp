@@ -9,10 +9,14 @@ import androidx.window.core.layout.WindowSizeClass
 @Composable
 fun isExpandedLayout(): Boolean = currentWindowAdaptiveInfoV2().windowSizeClass.isTwoPane()
 
+@Composable
+fun isCompactHeight(): Boolean = !currentWindowAdaptiveInfoV2().windowSizeClass.isTallEnough()
+
+private fun WindowSizeClass.isTallEnough(): Boolean = isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND)
+
 // A landscape phone is wide enough but compact in height, so it keeps the phone layout.
 internal fun WindowSizeClass.isTwoPane(): Boolean =
-    isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND) &&
-        isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND)
+    isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND) && isTallEnough()
 
 /** Composer emoji and attachment pickers open as popovers instead of the docked keyboard panel. */
 @Composable

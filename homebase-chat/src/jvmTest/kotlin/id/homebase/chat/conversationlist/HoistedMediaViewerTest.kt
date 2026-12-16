@@ -2,6 +2,7 @@ package id.homebase.chat.conversationlist
 
 import id.homebase.api.client.KeyHeader
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -71,5 +72,13 @@ class HoistedMediaViewerTest {
     fun `chat-list capture editor is not hoisted here`() {
         val state = MessageListUiState(fullScreenOverlay = attachmentEditor().copy(conversationId = NO_CONVERSATION))
         assertNull(state.hoistedAttachmentEditor(isExpandedLayout = true))
+    }
+
+    @Test
+    fun `a selected conversation, even one still loading, has a pane beside the list only on a wide window`() {
+        val selected = ConversationListUiState(selectedConversationId = Uuid.random())
+        assertTrue(chatShowsConversationPane(selected, isExpanded = true))
+        assertFalse(chatShowsConversationPane(selected, isExpanded = false))
+        assertFalse(chatShowsConversationPane(ConversationListUiState(), isExpanded = true))
     }
 }
