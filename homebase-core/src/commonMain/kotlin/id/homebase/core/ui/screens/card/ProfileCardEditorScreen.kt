@@ -179,6 +179,8 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.resources.profile_card_import_undo
+import id.homebase.resources.profile_card_snackbar_palette_replaced_photo
+import id.homebase.resources.profile_card_snackbar_palette_replaced_wallpaper
 import id.homebase.resources.profile_card_import_public_confirm
 import id.homebase.resources.profile_card_make_public_message
 import id.homebase.resources.profile_card_make_public_title
@@ -345,6 +347,16 @@ private fun ProfileCardEditor(
                         withDismissAction = true,
                     )
                     if (result == SnackbarResult.ActionPerformed) viewModel.onAudienceUndone()
+                }
+                is ProfileCardEvent.BackdropReplaced -> launch {
+                    val result = snackbarHostState.showSnackbar(
+                        message = TranslationUtil.getString(
+                            if (event.kind == CardBackgrounds.PHOTO) MR.string.profile_card_snackbar_palette_replaced_photo else MR.string.profile_card_snackbar_palette_replaced_wallpaper,
+                        ),
+                        actionLabel = importUndo,
+                        withDismissAction = true,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) viewModel.onBackdropReplacementUndone()
                 }
                 is ProfileCardEvent.ShareImage, ProfileCardEvent.ShareFailed, ProfileCardEvent.CircleDeleteFailed -> Unit
             }

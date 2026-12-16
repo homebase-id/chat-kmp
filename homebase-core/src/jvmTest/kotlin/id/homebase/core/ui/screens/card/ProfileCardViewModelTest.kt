@@ -2240,6 +2240,44 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aPaletteOverAWallpaperAnnouncesItAndTheSnackbarUndoTakesBackOnlyThatStep() = runTest(dispatcher) {
+        val (vm, _, _) = boardVm()
+        val pool = wallpaperOf("pool")!!.backdrop(null)
+        vm.onBackdropSelected(CardBackgrounds.WALLPAPER, pool)
+        val events = mutableListOf<ProfileCardEvent>()
+        backgroundScope.launch { vm.events.collect { events += it } }
+
+        val charcoal = cardStylesFor(CardDesign.BOARD).first { it.id == "charcoal" }
+        vm.onStyleSelected(charcoal)
+        assertEquals(listOf<ProfileCardEvent>(ProfileCardEvent.BackdropReplaced(CardBackgrounds.WALLPAPER)), events)
+
+        vm.onOptionSelected(CardOption.DISPLAY_FONT, "caveat")
+        vm.onBackdropReplacementUndone()
+        assertEquals("caveat", vm.uiState.value.overrides.type?.display, "an edit after the replacement isn't undone by its snackbar")
+        assertEquals(CardBackgrounds.NONE, vm.uiState.value.overrides.background)
+
+        vm.onUndo()
+        vm.onUndo()
+        assertEquals(pool, vm.uiState.value.overrides.backdrop)
+        vm.onStyleSelected(charcoal)
+        assertEquals(2, events.size)
+        vm.onBackdropReplacementUndone()
+        assertEquals(pool, vm.uiState.value.overrides.backdrop)
+        assertNull(vm.uiState.value.overrides.palette?.ground)
+    }
+
+    @Test
+    fun aPaletteOverAPatternAnnouncesNothing() = runTest(dispatcher) {
+        val (vm, _, _) = boardVm()
+        vm.onOptionSelected(CardOption.BACKGROUND, "dots")
+        val events = mutableListOf<ProfileCardEvent>()
+        backgroundScope.launch { vm.events.collect { events += it } }
+
+        vm.onStyleSelected(cardStylesFor(CardDesign.BOARD).first { it.id == "charcoal" })
+        assertTrue(events.isEmpty(), "$events")
+    }
+
+    @Test
     fun aPaletteOverAPatternKeepsThePattern() = runTest(dispatcher) {
         val (vm, _, _) = boardVm()
         vm.onOptionSelected(CardOption.BACKGROUND, "dots")

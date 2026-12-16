@@ -177,6 +177,7 @@ sealed interface ProfileCardEvent {
     data object ImportUndoExpired : ProfileCardEvent
     data class AudienceChanged(val itemLabel: String, val nowPublic: Boolean) : ProfileCardEvent
     data object ContentRemovedFromCard : ProfileCardEvent
+    data class BackdropReplaced(val kind: String) : ProfileCardEvent
 }
 
 interface ProfileCardSource {
@@ -451,7 +452,16 @@ class ProfileCardViewModel(
         val before = _uiState.value.overrides.background
         editOverrides(covered = true) { it.withPalettePick(style, _uiState.value.design) }
         val replaced = before == CardBackgrounds.WALLPAPER || before == CardBackgrounds.PHOTO
-        if (replaced && _uiState.value.overrides.background != before) _uiState.update { it.copy(replacedBackdrop = before) }
+        if (replaced && _uiState.value.overrides.background != before) {
+            replacementStep = stepCount
+            _uiState.update { it.copy(replacedBackdrop = before) }
+            _events.tryEmit(ProfileCardEvent.BackdropReplaced(before!!))
+        }
+    }
+
+    // The snackbar's Undo takes back only the replacing step, never an edit made after it.
+    fun onBackdropReplacementUndone() {
+        if (replacementStep == stepCount) onUndo()
     }
 
     fun onCustomColours(colours: CardPalette) = editOverrides(step = "colours") { it.withCustomColours(colours, _uiState.value.design) }
@@ -486,6 +496,8 @@ class ProfileCardViewModel(
     private val undoSteps = ArrayDeque<DesignStep>()
     private val redoSteps = ArrayDeque<DesignStep>()
     private var lastStep: Pair<String, TimeMark>? = null
+    private var stepCount = 0
+    private var replacementStep: Int? = null
 
     // A drag across the colour square is one step: edits of one kind in quick succession join the step before them.
     private fun recordStep(kind: String? = null) {
@@ -496,6 +508,7 @@ class ProfileCardViewModel(
         val state = _uiState.value
         undoSteps.addLast(DesignStep(state.previewDesign, state.previewOverrides))
         if (undoSteps.size > MAX_UNDO_STEPS) undoSteps.removeFirst()
+        stepCount++
         redoSteps.clear()
         publishSteps()
     }
@@ -510,6 +523,7 @@ class ProfileCardViewModel(
         val step = from.removeLastOrNull() ?: return
         to.addLast(DesignStep(state.previewDesign, state.previewOverrides))
         lastStep = null
+        replacementStep = null
         publishSteps()
         if (state.copy(previewDesign = step.design).design != state.design) return showDesign(step.design, step.overrides)
         _uiState.update { it.copy(previewDesign = step.design, previewOverrides = step.overrides, shuffled = false, replacedBackdrop = null) }
@@ -520,6 +534,7 @@ class ProfileCardViewModel(
         undoSteps.clear()
         redoSteps.clear()
         lastStep = null
+        replacementStep = null
         publishSteps()
     }
 
