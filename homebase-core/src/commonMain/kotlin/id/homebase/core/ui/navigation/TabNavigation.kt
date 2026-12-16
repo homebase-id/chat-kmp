@@ -1,30 +1,24 @@
 package id.homebase.core.ui.navigation
 
-import androidx.navigation.FloatingWindow
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 
-internal fun List<NavBackStackEntry>.currentTabRoot(tabs: List<Route>): NavBackStackEntry? =
-    lastOrNull { entry -> tabs.any { entry.destination.hasRoute(it::class) } }
+// Every app is a tab, with or without a bar item: each keeps its place, and Back from any goes to Chats.
+private val apps: List<Route> = AppLink.entries.filter { it != AppLink.Settings }.map { it.route }
 
-internal fun NavController.switchTab(tab: Route, tabs: List<Route>) {
-    // Whatever was pushed over the tab being left (Settings, a pane, an overflow app) is not part
-    // of that tab's saved stack: restoring it would bring it back the next time the tab is tapped.
-    currentBackStack.value.currentTabRoot(tabs)?.let { popBackStack(it.destination.id, inclusive = false) }
-    navigate(tab) {
+internal fun NavDestination?.isTopLevelRoute(): Boolean = this != null && apps.any { hasRoute(it::class) }
+
+internal fun List<NavBackStackEntry>.currentTabRoot(): NavBackStackEntry? = lastOrNull { it.destination.isTopLevelRoute() }
+
+internal fun NavController.openApp(app: Route) {
+    // Whatever was pushed over the app being left (Settings, a pane) is not part of its saved stack:
+    // restoring it would bring it back the next time the app opens.
+    currentBackStack.value.currentTabRoot()?.let { popBackStack(it.destination.id, inclusive = false) }
+    navigate(app) {
         popUpTo(Route.ChatList) { saveState = true }
         launchSingleTop = true
         restoreState = true
     }
-}
-
-// An add-on without a bar item is not a tab: it opens on top of the current one, so Back returns there.
-internal fun NavController.openApp(route: Route, tabs: List<Route>) {
-    if (tabs.any { it::class == route::class }) {
-        switchTab(route, tabs)
-        return
-    }
-    while (currentBackStackEntry?.destination is FloatingWindow && popBackStack()) { }
-    navigate(route) { launchSingleTop = true }
 }

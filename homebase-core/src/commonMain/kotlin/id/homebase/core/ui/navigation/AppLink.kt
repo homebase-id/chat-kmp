@@ -19,8 +19,6 @@ enum class AppLink(val slug: String, val route: Route) {
     Settings("settings", Route.Settings);
 
     companion object {
-        private val routes = entries.map { it.route }
-
         fun fromSlug(text: String): AppLink? {
             val slug = text.trimStart('#', '/').trimEnd('/')
             for (link in entries) {
@@ -30,12 +28,7 @@ enum class AppLink(val slug: String, val route: Route) {
         }
 
         /** The app the user is in, so its sub-screens keep its link. */
-        fun forBackStack(stack: List<NavBackStackEntry>): AppLink? {
-            val root = stack.currentTabRoot(routes) ?: return null
-            for (link in entries) {
-                if (root.destination.hasRoute(link.route::class)) return link
-            }
-            return null
-        }
+        fun forBackStack(stack: List<NavBackStackEntry>): AppLink? =
+            stack.asReversed().firstNotNullOfOrNull { e -> entries.firstOrNull { e.destination.hasRoute(it.route::class) } }
     }
 }

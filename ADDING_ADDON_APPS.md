@@ -816,8 +816,8 @@ always discoverable regardless of the icon-visibility preference.
 
 ### In `HomeScreen.kt`
 
-The Apps tab's cards are built from `AppsPage.entries` too. Add an `onNavigateToFoo: () -> Unit`
-parameter, return it for `AppsPage.Foo` in the loop's `when`, and add the card in `AppCard`:
+The Apps tab's cards are built from `AppsPage.entries` too, and open through `AppsPageLinks.onOpenApp`,
+so the `AppsPage.Foo` entry is all the wiring it needs. Add the card in `AppCard`:
 
 ```kotlin
 AppsPage.Foo -> FeatureCard(
@@ -825,18 +825,6 @@ AppsPage.Foo -> FeatureCard(
     label = stringResource(MR.string.foo_label),
     subtitle = stringResource(MR.string.foo_home_subtitle),
     onClick = onClick,
-)
-```
-
-### In `AppNavHost.kt`
-
-Wire the callback in the `composable<Route.Home>` block:
-
-```kotlin
-HomeScreen(
-    viewModel = koinViewModel(),
-    onNavigateToFoo = openFoo,
-    onNavigateToExamples = { navController.navigate(Route.Examples) },
 )
 ```
 
@@ -871,7 +859,7 @@ val topLevelRoutes = remember(fooIconVisible, /* the other apps' flags */) {
 ```
 
 Add the app to `topLevelRoutesFor` (in `AppNavHost.kt`) at its `AppsPage` position, through `shown(...)`, so
-desktop and web show it whatever the switch (`everyApp`), and to the narrow-window `bottomBarRoutes` filter.
+desktop and web show it on the rail whatever the switch (`everyApp`).
 `remember(fooIconVisible)` rebuilds the list whenever the Settings switch flips.
 
 ### 8c — `openFoo` helper that branches on activation
@@ -881,11 +869,7 @@ val openFoo: () -> Unit = {
     // Activation = drive mounted, read from the VM (NOT a preference). By tap time the
     // login pre-mount has populated driveStatuses, so this is reliable for a tap handler.
     if (fooViewModel.isActivated.value) {
-        navController.navigate(Route.Foo) {
-            popUpTo(Route.ChatList) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
+        navController.openApp(Route.Foo)
     } else {
         navController.navigate(Route.FooOnboarding)
     }
@@ -900,11 +884,7 @@ for wide-screen layouts):
 ```kotlin
 onClick = {
     if (topLevelRoute is TopLevelRoute.Foo) openFoo()
-    else navController.navigate(topLevelRoute.route) {
-        popUpTo(Route.ChatList) { saveState = true }
-        launchSingleTop = true
-        restoreState = true
-    }
+    else navController.openApp(topLevelRoute.route)
 }
 ```
 
@@ -921,8 +901,8 @@ composable<Route.FooOnboarding> {
         )
     }
 }
-composable<Route.Foo> {
-    if (isAuthenticated) FooScreen(onNavigateBack = { navController.popBackStack() })
+tab<Route.Foo>(tabRoot) {
+    if (isAuthenticated) FooScreen()
 }
 composable<Route.FooSettings> {
     if (isAuthenticated) {
@@ -943,10 +923,7 @@ LaunchedEffect(Unit) {
         when (event) {
             FooUiEvent.Activated -> {
                 navController.popBackStack(Route.FooOnboarding, inclusive = true)
-                navController.navigate(Route.Foo) {
-                    popUpTo(Route.ChatList) { saveState = true }
-                    launchSingleTop = true
-                }
+                navController.openApp(Route.Foo)
             }
             FooUiEvent.CloseOnboarding -> navController.popBackStack()
         }
@@ -954,17 +931,11 @@ LaunchedEffect(Unit) {
 }
 ```
 
-### 8g — Keep the bottom bar visible on the feature screen even when hidden
+### 8g — Make it an app: an `AppLink` entry
 
-`AppNavHost.kt` uses a static helper so the nav bar still shows when you're *on* the
-Foo screen even though the user has hidden the icon. Extend it:
-
-```kotlin
-private fun NavDestination?.isTopLevelRoute(): Boolean =
-    this?.hasRoute(Route.ChatList::class) == true ||
-    this?.hasRoute(Route.Home::class) == true ||   // the Apps tab
-    this?.hasRoute(Route.Foo::class) == true    // add your route here
-```
+Add `Foo("foo", Route.Foo)` to `AppLink` (its slug is the route's `@SerialName`). Every app it names is a
+tab (`TabNavigation.kt`): it keeps its place across switches, the bar shows on it even with its icon
+hidden, and Back from it goes to Chats.
 
 ### 8h — Settings screen callback
 
@@ -1086,10 +1057,10 @@ Copy this into your PR description and tick off each wiring point:
 - [ ] `FooViewModel` + `FooUiState` + `FooSettingsViewModel` + `FooSettingsUiState`
 - [ ] `TopLevelRoute.Foo`, reactive `topLevelRoutes`, `openFoo()` helper in
       `AppNavHost`
-- [ ] Three `composable<Route.Foo…>` entries + event-collecting `LaunchedEffect`
-- [ ] `isTopLevelRoute()` updated to include `Route.Foo`
+- [ ] `tab<Route.Foo>(tabRoot)` and the other `Route.Foo…` entries + event-collecting `LaunchedEffect`
+- [ ] `AppLink.Foo` entry
 - [ ] `AppsPage.Foo` at the app's place in the one order, with its row in `AppsPage.row()`, wired in both `AppNavHost` and `SettingsPaneHost`
-- [ ] Apps launcher (`HomeScreen`) card in `AppCard`, wired via `onNavigateToFoo` (always visible)
+- [ ] Apps launcher (`HomeScreen`) card in `AppCard` (always visible)
 - [ ] (Optional) `FooBiometricAuth` expect + three actuals
 - [ ] (Optional) `auth/FooBiometricGate.kt` extracted from screen
 
