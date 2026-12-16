@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runComposeUiTest
 import id.homebase.core.test.setTestLocale
+import id.homebase.core.ui.screens.settings.AppsPage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -27,9 +28,8 @@ class HomeUiTest {
                 HomeUi(
                     uiState = HomeUiState(appVersion = "1"),
                     onAction = {},
-                    onNavigateToPhotobase = {},
-                    onNavigateToCalls = {},
-                    onNavigateToEmail = { clicked = true },
+                    onOpenApp = { if (it == AppsPage.Email) clicked = true },
+                    callsAvailable = true,
                 )
             }
         }
@@ -46,7 +46,7 @@ class HomeUiTest {
     @Test
     fun theCardsRunInTheOrderOfSettingsAppsAndTheNavigationBar() = runComposeUiTest {
         setTestLocale("en-US")
-        setContent { MaterialTheme { HomeUi(uiState = HomeUiState(appVersion = "1"), onAction = {}, onNavigateToCalls = {}) } }
+        setContent { MaterialTheme { HomeUi(uiState = HomeUiState(appVersion = "1"), onAction = {}, callsAvailable = true) } }
         val titles = listOf("Photos", "Feed", "Vault", "Drive", "Location", "Email", "Moments", "Calls", "Contacts", "WebDrop")
         val tops = titles.map { onNodeWithText(it, useUnmergedTree = true).assertExists().fetchSemanticsNode().positionInRoot.y }
         assertEquals(tops.sorted(), tops, "cards in AppsPage's order")
@@ -56,7 +56,7 @@ class HomeUiTest {
     fun theFeedCardOpensFeedForWhenItIsOffTheNavigationBar() = runComposeUiTest {
         setTestLocale("en-US")
         var clicked = false
-        setContent { MaterialTheme { HomeUi(uiState = HomeUiState(appVersion = "1"), onAction = {}, onNavigateToFeed = { clicked = true }) } }
+        setContent { MaterialTheme { HomeUi(uiState = HomeUiState(appVersion = "1"), onAction = {}, onOpenApp = { if (it == AppsPage.Feed) clicked = true }) } }
         onNodeWithTag("homeFeedCard").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         assertTrue(clicked)
     }
