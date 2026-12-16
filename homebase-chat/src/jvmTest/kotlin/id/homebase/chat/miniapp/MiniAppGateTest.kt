@@ -50,6 +50,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -170,7 +171,9 @@ class MiniAppGateTest {
         ownDrive: TargetDrive? = null,
         opened: Boolean = true,
         onDevice: suspend () -> Boolean = { false },
-        ownDriveMount: OwnDriveMount? = null,
+        // The hook's mount of [ownDrive] on this device: whether it's mounted now, and whether a 403 has taken it.
+        mounted: (() -> Boolean)? = null,
+        denied: Flow<Boolean> = MutableStateFlow(false),
         onInstalled: suspend () -> Unit = { mounts.incrementAndFetch() },
     ): MiniAppGate {
         signInWith("app-token")
@@ -184,7 +187,10 @@ class MiniAppGateTest {
             showsDialog = false,
         ).also { checkers += it }
         return MiniAppGate(
-            permissions, signIn, scope, ownDrive, onDevice, ownDriveMount,
+            permissions, signIn, scope,
+            mounts = listOfNotNull(mounted?.let { MiniAppDrive(ownDrive!!, it, denied, onDevice, mount = {}) }),
+            ownDrive = ownDrive,
+            onDevice = onDevice,
             onNotInstalled = { notInstalled.incrementAndFetch() }, onInstalled = onInstalled,
         )
             .also { if (opened) it.start() }
@@ -994,7 +1000,7 @@ class MiniAppGateTest {
     fun aDriveDeniedWhileTheGrantStillReadsItIsMountedAgain() = runBlocking<Unit> {
         val denied = MutableStateFlow(false)
         signIn(true)
-        gate(ownDrive = ownDrive, ownDriveMount = OwnDriveMount(mounted = { !denied.value }, denied = denied))
+        gate(ownDrive = ownDrive, mounted = { !denied.value }, denied = denied)
         waitFor("installed") { mounts.load() == 1 }
 
         denied.value = true
@@ -1007,7 +1013,7 @@ class MiniAppGateTest {
         val denied = MutableSharedFlow<Boolean>(replay = 1)
         var mountedNow = true
         signIn(true)
-        val gate = gate(ownDrive = ownDrive, ownDriveMount = OwnDriveMount(mounted = { mountedNow }, denied = denied))
+        val gate = gate(ownDrive = ownDrive, mounted = { mountedNow }, denied = denied)
         val screen = Any()
         gate.hosted(screen)
         waitFor("installed") { mounts.load() == 1 }
@@ -1058,7 +1064,7 @@ class MiniAppGateTest {
     fun aDriveLostWhileNoScreenWasOpenIsMountedAgainOnTheNextOne() = runBlocking<Unit> {
         var mountedNow = true
         signIn(true)
-        val gate = gate(ownDrive = ownDrive, ownDriveMount = OwnDriveMount(mounted = { mountedNow }, denied = MutableStateFlow(false)))
+        val gate = gate(ownDrive = ownDrive, mounted = { mountedNow })
         val screen = Any()
         gate.hosted(screen)
         waitFor("installed") { mounts.load() == 1 }
