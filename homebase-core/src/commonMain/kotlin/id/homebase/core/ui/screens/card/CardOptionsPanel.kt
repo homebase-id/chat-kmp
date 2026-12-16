@@ -318,6 +318,7 @@ import id.homebase.resources.profile_card_header_classic
 import id.homebase.resources.profile_card_header_hero
 import id.homebase.resources.profile_card_header_source_cover
 import id.homebase.resources.profile_card_header_source_photo
+import id.homebase.resources.profile_card_header_source_none
 import id.homebase.resources.profile_card_option_header_layout
 import id.homebase.resources.profile_card_option_header_source
 import id.homebase.resources.profile_card_option_socials_style
@@ -397,6 +398,7 @@ internal fun CardOptionsPanel(
     images: Map<String, HomebaseImageData> = emptyMap(),
     onBackdrop: (String, CardBackdrop) -> Unit = { _, _ -> },
     coverAvailable: Boolean = false,
+    bannerSource: String = CardHeaders.PHOTO,
     colourSheet: AdaptiveSheetEdge? = null,
     panelTop: () -> Float? = { null },
 ) {
@@ -466,8 +468,8 @@ internal fun CardOptionsPanel(
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
                     ) {
-                        for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, design, coverAvailable) }) {
-                            OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, { picking = ColourTarget.ACCENT }, { picking = ColourTarget.GRADIENT }, { picking = ColourTarget.GROUND }.takeIf { hasPalette }, onColourFix.takeIf { hasPalette }, onButtonColours, replacedBackdrop) { picking = it }
+                        for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, design) }) {
+                            OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, bannerSource, { picking = ColourTarget.ACCENT }, { picking = ColourTarget.GRADIENT }, { picking = ColourTarget.GROUND }.takeIf { hasPalette }, onColourFix.takeIf { hasPalette }, onButtonColours, replacedBackdrop) { picking = it }
                         }
                     }
                 }
@@ -495,6 +497,7 @@ private fun OptionControl(
     images: Map<String, HomebaseImageData>,
     onBackdrop: (String, CardBackdrop) -> Unit,
     coverAvailable: Boolean,
+    bannerSource: String,
     onCustomAccent: () -> Unit,
     onCustomGradient: () -> Unit,
     onBackgroundColour: (() -> Unit)?,
@@ -561,7 +564,7 @@ private fun OptionControl(
                         val unpicked = overrides.header?.source == null
                         onOption(option, it.takeIf { v -> v != preset })
                         // A first banner uses the home page cover where the card may show it (Public only).
-                        if (it == CardHeaders.BANNER && unpicked && coverAvailable) onOption(CardOption.HEADER_SOURCE, CardHeaders.COVER)
+                        if (it == CardHeaders.BANNER && unpicked) onOption(CardOption.HEADER_SOURCE, bannerSource)
                     },
                 ) { layout ->
                     if (glyphs) {
@@ -573,9 +576,10 @@ private fun OptionControl(
             }
         }
         CardOption.HEADER_SOURCE -> LabelledGroup(MR.string.profile_card_group_banner_image) {
+            // The cover only where the card may show it, so the row never marks a banner the card can't draw.
             SegmentedChoices(
-                values = CardHeaders.SOURCES,
-                selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)),
+                values = CardHeaders.SOURCES.filter { it != CardHeaders.COVER || coverAvailable },
+                selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)).takeIf { it != CardHeaders.COVER || coverAvailable } ?: bannerSource,
                 enabled = enabled,
                 chipHeight = GROUP_TARGET,
                 reveal = false,
@@ -1683,9 +1687,8 @@ private val TAB_GROUPS = listOf(
 private val HEADER_ROWS = setOf(CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE)
 
 // A hero draws no portrait to size or shape.
-private fun CardOverrides.showsRow(option: CardOption, design: String, coverAvailable: Boolean): Boolean = when (option) {
-    CardOption.HEADER_SOURCE -> (header != null || design in CardDesign.BANNER_DESIGNS) &&
-        (coverAvailable || CardDesignSpecs.selectedValue(design, option, header?.source) == CardHeaders.COVER)
+private fun CardOverrides.showsRow(option: CardOption, design: String): Boolean = when (option) {
+    CardOption.HEADER_SOURCE -> header != null || design in CardDesign.BANNER_DESIGNS
     CardOption.PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE -> header?.layout != CardHeaders.HERO
     else -> true
 }
@@ -1696,8 +1699,11 @@ private fun headerLayoutLabel(layout: String): StringResource = when (layout) {
     else -> MR.string.profile_card_header_classic
 }
 
-private fun headerSourceLabel(source: String): StringResource =
-    if (source == CardHeaders.COVER) MR.string.profile_card_header_source_cover else MR.string.profile_card_header_source_photo
+private fun headerSourceLabel(source: String): StringResource = when (source) {
+    CardHeaders.COVER -> MR.string.profile_card_header_source_cover
+    CardHeaders.NONE -> MR.string.profile_card_header_source_none
+    else -> MR.string.profile_card_header_source_photo
+}
 
 private fun optionLabel(option: CardOption): StringResource = when (option) {
     CardOption.COLOURS -> MR.string.profile_card_option_colours

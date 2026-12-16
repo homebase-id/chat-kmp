@@ -125,6 +125,7 @@ data class ProfileCardUiState(
 
     val selectedCard: ProfileCard? get() = cards.firstOrNull { it.audience == selectedAudience }
     val coverAvailable: Boolean get() = headerImage != null && selectedAudience == CardAudience.Public
+    val bannerSource: String get() = CardHeaders.drawableDefault(coverAvailable, attributes.photoFor(selectedAudience) != null)
     private val baseDesign: String get() = selectedCard?.takeIf { it.audience is CardAudience.Circle }?.design ?: savedDesign
     val design: String get() = previewDesign ?: baseDesign
     val savedOverrides: CardOverrides get() = selectedCard?.overrides ?: CardOverrides.EMPTY
@@ -435,7 +436,11 @@ class ProfileCardViewModel(
     fun onDesignSelected(design: String) {
         val state = _uiState.value
         if (design == state.design) return
-        switchDesign(design, if (state.overrides.isEmpty() && state.previewOverrides == null) null else state.overrides.switchedTo(design).readableOn(design))
+        val switched = if (state.overrides.isEmpty() && state.previewOverrides == null) null else state.overrides.switchedTo(design).readableOn(design)
+        // A banner layout defaults to the home page cover, which a circle card can't show.
+        val drawable = if (design !in CardDesign.BANNER_DESIGNS || state.coverAvailable || switched?.header?.source != null) switched
+        else (switched ?: CardOverrides.EMPTY).with(CardOption.HEADER_SOURCE, state.bannerSource, design = design)
+        switchDesign(design, drawable)
     }
 
     internal fun onThemeSelected(theme: CardTheme) = editOverrides(covered = true) { it.withTheme(theme, _uiState.value.design) }

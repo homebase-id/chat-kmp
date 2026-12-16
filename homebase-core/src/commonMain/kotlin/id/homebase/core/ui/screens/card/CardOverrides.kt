@@ -179,8 +179,16 @@ object CardHeaders {
     const val BANNER = "banner"
     const val PHOTO = "photo"
     const val COVER = "header"
+    const val NONE = "none"
     val LAYOUTS = listOf(CLASSIC, HERO, BANNER)
-    val SOURCES = listOf(PHOTO, COVER)
+    val SOURCES = listOf(NONE, PHOTO, COVER)
+
+    /** The banner a card can draw by default: the home page cover where it may show it (Public only), else the photo, else none. */
+    fun drawableDefault(coverAvailable: Boolean, photoAvailable: Boolean) = when {
+        coverAvailable -> COVER
+        photoAvailable -> PHOTO
+        else -> NONE
+    }
 }
 
 @Serializable

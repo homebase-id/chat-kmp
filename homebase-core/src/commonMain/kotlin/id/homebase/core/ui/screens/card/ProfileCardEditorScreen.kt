@@ -1145,6 +1145,7 @@ private fun EditorPanel(
                 onTheme = onTheme,
                 onShuffle = onShuffle,
                 coverAvailable = uiState.coverAvailable,
+                bannerSource = uiState.bannerSource,
                 gap = metrics.gap,
                 hasLinks = uiState.contentItems.any { it.type == ProfileAttributeTypes.LINK && it.shown },
                 designHeight = designHeight,

@@ -1346,6 +1346,38 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aBannerLayoutOnACircleCardStartsOnThePhotoOrNoBannerNeverTheCoverItCantShow() = runTest(dispatcher) {
+        for ((attributes, expected) in listOf(profile to CardHeaders.PHOTO, profile.take(2) to CardHeaders.NONE)) {
+            val vm = viewModel(FakeHost(), FakeSource(attributes + publicCardAttribute + circleCardAttribute(FRIENDS_CIRCLE_ID, "Friends", CardDesign.LINKS, 0)))
+            vm.onCardOpened(friends)
+            advanceUntilIdle()
+            assertFalse(vm.uiState.value.coverAvailable)
+
+            vm.onDesignSelected(CardDesign.COVER)
+            advanceUntilIdle()
+
+            assertEquals(expected, vm.uiState.value.overrides.header?.source, expected)
+            assertEquals(expected, vm.uiState.value.bannerSource)
+        }
+    }
+
+    @Test
+    fun noBannerIsStoredAsNoneAndUndoTakesItBack() = runTest(dispatcher) {
+        val (vm, _, _) = boardVm()
+        advanceUntilIdle()
+        vm.onOptionSelected(CardOption.HEADER_LAYOUT, CardHeaders.BANNER)
+        val before = vm.uiState.value.overrides
+
+        vm.onOptionSelected(CardOption.HEADER_SOURCE, CardHeaders.NONE)
+        val none = vm.uiState.value.overrides
+        assertEquals(CardHeader(CardHeaders.BANNER, CardHeaders.NONE), none.header)
+        assertEquals(none.header, CardOverrides.fromJson(none.toJson()).header)
+
+        vm.onUndo()
+        assertEquals(before, vm.uiState.value.overrides)
+    }
+
+    @Test
     fun aReloadAfterTheSelectedCircleCardVanishedFallsBackToPublic() = runTest(dispatcher) {
         val host = FakeHost()
         val source = FakeSource(profile + publicCardAttribute + circleCardAttribute(FRIENDS_CIRCLE_ID, "Friends", CardDesign.DOSSIER, 0))
