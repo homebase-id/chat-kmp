@@ -50,6 +50,7 @@ fun buildCardPayload(
     photoSrc: String?,
     headerSrc: String?,
     tagLine: String?,
+    ownSrc: String? = null,
     posts: List<CardPost> = emptyList(),
     audience: CardAudience = CardAudience.Public,
     overrides: CardOverrides = CardOverrides.EMPTY,
@@ -80,6 +81,7 @@ fun buildCardPayload(
             bio = onCard.visibleBio(viewer)?.trim()?.ifEmpty { null },
             photo = photoSrc?.ifBlank { null }?.let(::CardImage),
             header = headerSrc?.ifBlank { null }?.let(::CardImage),
+            own = ownSrc?.ifBlank { null }?.let(::CardImage),
             links = cardLinks(onCard.visibleLinks(viewer).inCardOrder(fields) { it.id.toString() }),
             socials = cardSocialFields.mapNotNull { (type, social) ->
                 text(social.field)?.let { socialUsername(type, it) }?.let { CardSocial(type = type, username = it) }

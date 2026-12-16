@@ -531,6 +531,7 @@ HEIC keeps its metadata in HEIF items rather than JPEG segments. Read it from th
 | Saved stickers | Original's rows, as stickers: over 512 px, a 512 px final image |
 | Link and location previews | Tiny only, made with `createTinyPreview` |
 | Profile avatars | Their own sizes and budgets, plus the shared tiny rule |
+| A card's own photo (background and banner) | Standard |
 
 **Photos' Share** (decided 2026-12-05): sharing a photo or video from the Photos viewer to another app asks each time, in a sheet, for Standard, HD or Original, each with its size (Original's exact; Standard's and HD's estimated: a photo's from its pixels against the table's rows, a video's from its length at the transcode's bitrate), and whether to include the location. The default is HD without the location: the file leaves the owner's library for someone else, so the choice is made each time and the safe one comes first. Off is `Strip`, on is `Keep`. A photo at Standard or HD is rendered as an upload's final image; at Original it is the file, scrubbed when stripped. A video at Standard or HD is one MP4 from the transcode; an Original video is the file as it is, and since only a transcode strips a video, it always keeps its metadata: the sheet says so.
 
