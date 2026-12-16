@@ -2759,6 +2759,11 @@
     <string name="profile_card_gradient_colour">Gradient colour</string>
     <string name="profile_card_gradient_direction">Gradient direction</string>
     <string name="profile_card_gradient_direction_hint">How the colours transition</string>
+    <string name="profile_card_gradient_style">Gradient style</string>
+    <string name="profile_card_gradient_noise">Noise</string>
+    <string name="profile_card_gradient_noise_hint">Adds a subtle, grainy texture to your gradient</string>
+    <string name="profile_card_gradient_animate">Animate</string>
+    <string name="profile_card_gradient_animate_hint">Slowly moves your gradient</string>
     <string name="profile_card_redo">Redo</string>
     <string name="profile_card_option_colours">Colours</string>
     <string name="profile_card_colours_midnight">Midnight</string>

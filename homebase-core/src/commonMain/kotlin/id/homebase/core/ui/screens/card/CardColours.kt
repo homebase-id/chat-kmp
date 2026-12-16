@@ -139,7 +139,7 @@ fun CardOverrides.withCustomColours(colours: CardPalette, design: String): CardO
     val followsGround = poster && !groundKept && colours.surface == ownSurface && untouched
     val surface = if (followsGround && ground != null) posterPresetSurface(ground) else colours.surface
     val muted = palette?.muted?.takeIf { groundKept && colours.ink.equals(current.ink, ignoreCase = true) }
-    return copy(palette = colours.copy(ground = ground, muted = muted, surface = surface, accent = palette?.accent)).prunedFor(design)
+    return copy(palette = colours.copy(ground = ground, muted = muted, surface = surface, accent = palette?.accent)).prunedAfter(this, design)
 }
 
 internal fun CardOverrides.shownAccent(design: String): String? = palette?.accent ?: CardDesignSpecs.of(design)?.accent?.takeIf { it.isNotEmpty() }
@@ -162,11 +162,14 @@ internal fun gradientEndFor(from: String, ink: String, accent: String?): String 
     return shades.firstOrNull { contrastRatio(ink, it) >= READABLE_CONTRAST && (accent == null || contrastRatio(accent, it) >= ACCENT_CONTRAST) } ?: shades.first()
 }
 
-internal fun CardOverrides.customGradient(design: String, from: String): CardBackdrop = CardBackdrop(
-    from = from,
-    to = gradientEndFor(from, pickedColours(design).ink!!, shownAccent(design)),
-    direction = backdrop?.direction?.takeIf { background == CardBackgrounds.GRADIENT } ?: CardBackgrounds.DEFAULT_DIRECTION,
-)
+internal fun CardOverrides.customGradient(design: String, from: String): CardBackdrop {
+    val kept = backdrop?.takeIf { background == CardBackgrounds.GRADIENT } ?: CardBackdrop()
+    return kept.copy(
+        from = from,
+        to = gradientEndFor(from, pickedColours(design).ink!!, shownAccent(design)),
+        direction = kept.direction ?: CardBackgrounds.DEFAULT_DIRECTION,
+    )
+}
 
 private const val DARK_LIGHTNESS = 0.35
 private const val GRADIENT_SPREAD = 14

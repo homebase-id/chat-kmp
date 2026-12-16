@@ -1756,6 +1756,56 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun gradientNoiseAndAnimateAreEachAStepUndoAndRedoCover() = runTest(dispatcher) {
+        val (vm, host, _) = boardVm()
+        advanceUntilIdle()
+        val faint = GRADIENTS.first { (f, t) -> !readsOn(androidx.compose.ui.graphics.Color(hexToArgb(vm.uiState.value.overrides.pickedColours(CardDesign.BOARD).ink!!)), null, f, t) }
+        val gradient = CardBackdrop(from = faint.first, to = faint.second, direction = "down")
+
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, gradient)
+        assertEquals(gradient, vm.uiState.value.overrides.backdrop, "a picked ready-made gradient stays, even one the ink reads faintly on")
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, gradient.copy(noise = true))
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, gradient.copy(noise = true, animate = true))
+        val sent = host.rendered.last().overrides!!.toJson()["backdrop"]!!.jsonObject
+        assertEquals(JsonPrimitive(true), sent["noise"])
+        assertEquals(JsonPrimitive(true), sent["animate"])
+
+        vm.onUndo()
+        assertEquals(gradient.copy(noise = true), vm.uiState.value.overrides.backdrop)
+        vm.onUndo()
+        assertEquals(gradient, vm.uiState.value.overrides.backdrop)
+        assertTrue("noise" !in host.rendered.last().overrides!!.toJson()["backdrop"]!!.jsonObject)
+        vm.onRedo()
+        assertEquals(gradient.copy(noise = true), vm.uiState.value.overrides.backdrop)
+
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, gradient.copy(direction = "glow"))
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, gradient.copy(direction = "across"))
+        vm.onUndo()
+        assertEquals(gradient.copy(direction = "glow"), vm.uiState.value.overrides.backdrop, "an edit right after a flip is a step of its own")
+    }
+
+    @Test
+    fun aPickedFaintGradientIsSwappedOnlyWhenTheInkOrAccentChanges() = runTest(dispatcher) {
+        val (vm, _, _) = boardVm()
+        advanceUntilIdle()
+        val colours = vm.uiState.value.overrides.pickedColours(CardDesign.BOARD)
+        val faint = GRADIENTS.first { (f, t) -> !readsOn(androidx.compose.ui.graphics.Color(hexToArgb(colours.ink!!)), null, f, t) }
+        val gradient = CardBackdrop(from = faint.first, to = faint.second, direction = "down")
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, gradient)
+
+        vm.onCustomColours(colours.copy(surface = "#123456"))
+        assertEquals(gradient, vm.uiState.value.overrides.backdrop, "a surface change leaves the picked pair alone")
+
+        val newInk = if (colours.ink.equals("#111111", true)) "#EEEEEE" else "#111111"
+        vm.onCustomColours(colours.copy(surface = "#123456", ink = newInk))
+        val after = vm.uiState.value.overrides
+        val swapped = after.backdrop
+        val accent = after.shownAccent(CardDesign.BOARD)?.let { androidx.compose.ui.graphics.Color(hexToArgb(it)) }
+        assertTrue(swapped != gradient, "an ink change doesn't keep the pair as picked")
+        swapped?.let { assertTrue(readsOn(androidx.compose.ui.graphics.Color(hexToArgb(newInk)), accent, it.from!!, it.to!!), "and what replaces it reads") }
+    }
+
+    @Test
     fun savingACircleCardDoesNotReloadTheProfile() = runTest(dispatcher) {
         val store = FakeCardStore(keepWrites = true, attributes = listOf(publicCardAttribute, circleCardAttribute(FRIENDS_CIRCLE_ID, "Friends", CardDesign.BOARD, 2)))
         val (vm, source, _) = circleVm(store)

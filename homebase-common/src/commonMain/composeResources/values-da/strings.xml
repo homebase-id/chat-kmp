@@ -3079,6 +3079,11 @@
     <string name="profile_card_gradient_colour">Gradientfarve</string>
     <string name="profile_card_gradient_direction">Gradientretning</string>
     <string name="profile_card_gradient_direction_hint">Hvordan farverne glider over</string>
+    <string name="profile_card_gradient_style">Gradientstil</string>
+    <string name="profile_card_gradient_noise">Støj</string>
+    <string name="profile_card_gradient_noise_hint">Giver din gradient en diskret, kornet tekstur</string>
+    <string name="profile_card_gradient_animate">Animer</string>
+    <string name="profile_card_gradient_animate_hint">Får din gradient til at bevæge sig langsomt</string>
     <string name="profile_card_redo">Gentag</string>
     <string name="profile_card_option_colours">Farver</string>
     <string name="profile_card_option_accent_swatch">Accent %1$s</string>

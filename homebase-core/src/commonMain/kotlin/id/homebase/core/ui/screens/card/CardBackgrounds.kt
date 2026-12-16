@@ -220,7 +220,7 @@ private val SPARKLES = listOf(
 private fun DrawScope.contour(color: Color, center: Offset, radii: Size) =
     drawOval(color, Offset(center.x - radii.width, center.y - radii.height), Size(radii.width * 2, radii.height * 2), style = Stroke(size.width * 0.02f))
 
-// Light pairs carry dark ink, dark pairs light ink; the editor offers the ones the card's ink reads on.
+// Light pairs carry dark ink, dark pairs light ink. Append only: the golden backgrounds fixture samples the first ones.
 internal val GRADIENTS = listOf(
     "#FBD3C4" to "#F6B6CF",
     "#FDE7B0" to "#F8C6A0",
@@ -233,6 +233,14 @@ internal val GRADIENTS = listOf(
     "#1F4E3D" to "#0E1E16",
     "#3A1708" to "#9A3B26",
     "#1B1F24" to "#4A505E",
+    "#FFF3B0" to "#FFC8A2",
+    "#D4F5E9" to "#9EE0C8",
+    "#CFE8FF" to "#9CCBF2",
+    "#FFD6E0" to "#CDB8FF",
+    "#F9D976" to "#F39F86",
+    "#0F2027" to "#2C5364",
+    "#41295A" to "#2F0743",
+    "#0B0B1E" to "#2A2A6B",
 )
 
 internal const val READABLE = 4.5f
@@ -257,7 +265,7 @@ internal fun CardBackdrop.isPresetGradient(): Boolean = from != null && to != nu
 internal fun gradientsReadableWith(ink: Color, accent: Color? = null): List<Pair<String, String>> =
     GRADIENTS.filter { (from, to) -> readsOn(ink, accent, from, to) }
 
-private fun readsOn(ink: Color, accent: Color?, vararg stops: String) = stops.map { Color(hexToArgb(it)) }.all {
+internal fun readsOn(ink: Color, accent: Color?, vararg stops: String) = stops.map { Color(hexToArgb(it)) }.all {
     contrast(ink, it) >= READABLE && (accent == null || contrast(accent, it) >= READABLE_GRAPHIC)
 }
 
