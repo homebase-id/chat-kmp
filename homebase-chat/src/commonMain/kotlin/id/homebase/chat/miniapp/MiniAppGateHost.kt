@@ -94,11 +94,9 @@ fun MiniAppGateHost(
     val prompts = gate.dialogHost.collectAsStateWithLifecycle().value == entry.id && presence.shown.lastOrNull() === shown
     val verdict by gate.verdict.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
-    val missing = verdict.details
-    val dialog = missing?.dialog(gate.grant.config.appName)
-    if (missing != null && dialog != null && prompts && state.asking) {
+    verdict.details?.takeIf { prompts && state.asking }?.let { missing ->
         ExtendPermissionAlert(
-            state = dialog,
+            state = missing.dialog(gate.grant.config.appName),
             onExtend = {
                 missing.buildExtendPermissionUrl().let { url ->
                     gate.openedOwnerConsole()
@@ -153,15 +151,18 @@ fun MiniAppGateHost(
                             onAction = { browser.blockedUrl?.let(browser::open) },
                             modifier = modifier,
                         )
-                        MiniAppBanner.AsksAgain -> PromptBanner(
-                            icon = Icons.Outlined.Lock,
-                            title = stringResource(MR.string.mini_app_declined_title, appName),
-                            body = declinedBody?.let { stringResource(it) }
-                                ?: dialog?.reasons().orEmpty().map { stringResource(it) }.joinToString("\n").ifEmpty { stringResource(MR.string.mini_app_declined_body) },
-                            action = stringResource(MR.string.permissions_extend),
-                            onAction = gate::askAgain,
-                            modifier = modifier,
-                        )
+                        MiniAppBanner.AsksAgain -> {
+                            val reasons = verdict.details?.dialog(gate.grant.config.appName)?.reasons().orEmpty().map { stringResource(it) }
+                            PromptBanner(
+                                icon = Icons.Outlined.Lock,
+                                title = stringResource(MR.string.mini_app_declined_title, appName),
+                                body = declinedBody?.let { stringResource(it) }
+                                    ?: reasons.joinToString("\n").ifEmpty { stringResource(MR.string.mini_app_declined_body) },
+                                action = stringResource(MR.string.permissions_extend),
+                                onAction = gate::askAgain,
+                                modifier = modifier,
+                            )
+                        }
                     }
                 },
             ) { content(state) }

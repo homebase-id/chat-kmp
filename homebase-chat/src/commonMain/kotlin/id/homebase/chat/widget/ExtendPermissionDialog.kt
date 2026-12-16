@@ -70,7 +70,7 @@ fun ExtendPermissionDialog(
     }
 }
 
-/** Why each missing drive is asked for; none unless every missing drive has a reason and nothing else is missing: a list of some would hide the rest. */
+// None unless every missing drive has one and nothing else is missing: a list of some would hide the rest.
 fun ExtendPermissionUiState.ShowDialog.reasons(): List<StringResource> =
     missingDriveAliases.map { driveAccessReasons[it] }.takeIf { it.isNotEmpty() && null !in it && !missingAppPermissions }.orEmpty().filterNotNull().distinct()
 
