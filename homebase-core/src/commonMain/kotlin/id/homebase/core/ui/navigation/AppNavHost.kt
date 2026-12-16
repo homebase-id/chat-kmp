@@ -492,6 +492,7 @@ fun AppNavHost(
     val peerCallStarter = rememberPeerCallStarter()
     val showNavigationRail = isExpandedLayout()
     val topLevelRoutes = remember(
+        showNavigationRail,
         momentsIconVisible,
         vaultIconVisible,
         filesyncIconVisible,
@@ -511,33 +512,15 @@ fun AppNavHost(
             locationVisible = locationIconVisible,
             contactBookVisible = contactBookIconVisible,
             emailVisible = emailIconVisible,
-            everyApp = isDesktopOrWeb(),
+            // A narrow desktop window's bar has room only for the apps whose switches are on.
+            everyApp = isDesktopOrWeb() && showNavigationRail,
             emailAvailable = serverSupportsMail == true,
         )
-    }
-    // A narrow desktop window's bottom bar has room only for the apps whose switches are on.
-    val bottomBarRoutes = remember(topLevelRoutes, momentsIconVisible, vaultIconVisible,
-        filesyncIconVisible, feedIconVisible, photobaseIconVisible, locationIconVisible, contactBookIconVisible, emailIconVisible) {
-        if (!isDesktopOrWeb()) topLevelRoutes
-        else topLevelRoutes.filter { route ->
-            when (route) {
-                TopLevelRoute.Moments -> momentsIconVisible
-                TopLevelRoute.Vault -> vaultIconVisible
-                TopLevelRoute.Filesync -> filesyncIconVisible
-                TopLevelRoute.Feed -> feedIconVisible
-                TopLevelRoute.Photobase -> photobaseIconVisible
-                TopLevelRoute.Location -> locationIconVisible
-                TopLevelRoute.ContactBook -> contactBookIconVisible
-                TopLevelRoute.Email -> emailIconVisible
-                TopLevelRoute.Chat, TopLevelRoute.Apps -> true
-            }
-        }
     }
     // The app the user is in, also under a pushed screen; lit only where it has an item.
     val selectedTab = backStack.currentTabRoot()?.destination
     // The rail's avatar opens Settings, so it takes the selection for as long as the pane floats over the tab.
     val settingsOpen = currentDestination?.hasRoute(Route.Settings::class) == true
-    val openEmail: () -> Unit = { navController.openApp(Route.Email) }
     val onContactsTab = selectedTab?.hasRoute(Route.ContactBook::class) == true
     // The view model outlives the tab; Contacts always opens on its first tab.
     LaunchedEffect(onContactsTab) {
@@ -607,9 +590,6 @@ fun AppNavHost(
         }
     }
 
-    // Check if current destination is a top-level route. Uses the static route-type
-    // check (not topLevelRoutes) so the bottom nav still shows on the Vault screen even
-    // when the user has hidden the Vault icon from the nav bar.
     val isTopLevelRoute = chromeDestination.isTopLevelRoute()
 
     val vaultUiState = vaultViewModel?.uiState?.collectAsStateWithLifecycle()?.value
@@ -774,7 +754,6 @@ fun AppNavHost(
     val openVault: () -> Unit = { navController.openApp(Route.Vault) }
     val openWebDrop: () -> Unit = { navController.openApp(Route.WebDrop) }
     val openFilesync: () -> Unit = { navController.openApp(Route.Filesync) }
-    val openPhotobase: () -> Unit = { navController.openApp(Route.Photobase) }
     // Every user builds backup here, so a failure to build it mustn't take down the first screen.
     val photoBackupSupported = remember {
         try {
@@ -1000,7 +979,8 @@ fun AppNavHost(
                 is NotificationNavigationEvent.OpenApp -> {
                     Logger.i(tag = "AppNavHost") { "OpenApp received: ${event.route}" }
                     navController.awaitChatList()
-                    navController.openApp(event.route)
+                    // Settings isn't an app: a web #settings link opens it over the one the user is in.
+                    if (event.route == Route.Settings) navController.navigate(Route.Settings) else navController.openApp(event.route)
                 }
             }
         }
@@ -1080,7 +1060,7 @@ fun AppNavHost(
                     fadeOut(chromeMotion.fastEffectsSpec()),
             ) {
                 ShortNavigationBar(modifier = Modifier.onSizeChanged { bottomBarHeightPx = it.height }) {
-                    bottomBarRoutes.forEach { topLevelRoute ->
+                    topLevelRoutes.forEach { topLevelRoute ->
                         val isSelected =
                             selectedTab?.hasRoute(topLevelRoute.route::class) == true
                         ShortNavigationBarItem(
@@ -1104,8 +1084,7 @@ fun AppNavHost(
                             },
                             selected = isSelected,
                             onClick = {
-                                // Re-tapping the tab on screen scrolls to the top; a lit tab under a
-                                // hidden add-on is switched back to.
+                                // Re-tapping the tab on screen scrolls to the top.
                                 if (isSelected && chromeDestination?.hasRoute(topLevelRoute.route::class) == true) {
                                     navController.currentBackStackEntry
                                         ?.savedStateHandle?.set(SCROLL_TO_TOP_KEY, true)
@@ -1185,7 +1164,7 @@ fun AppNavHost(
                                     icon = Icons.Outlined.Settings,
                                     contentDescription = stringResource(MR.string.settings),
                                     onClick = {
-                                        // The app shown, else its tab: Email on a host without mail opens over Apps.
+                                        // The app shown, else the app under the pushed screen.
                                         val page = AppsPage.of(currentDestination) ?: AppsPage.of(selectedTab)
                                         if (page != null) SettingsPaneRequest.open(SettingsCategory.Apps, page, fromApp = true)
                                         navController.navigate(Route.Settings)
@@ -1289,16 +1268,8 @@ fun AppNavHost(
                                 if (isAuthenticated) {
                                     HomeScreen(
                                         viewModel = koinViewModel(),
-                                        onNavigateToVault = openVault,
-                                        onNavigateToWebDrop = openWebDrop,
-                                        onNavigateToFilesync = openFilesync,
-                                        onNavigateToPhotobase = openPhotobase,
-                                        onNavigateToMoments = openMoments,
-                                        onNavigateToLocation = openLocation,
-                                        onNavigateToContacts = openContactBook,
-                                        onNavigateToCalls = if (callsAvailable) openCalls else null,
-                                        onNavigateToEmail = openEmail,
-                                        onNavigateToFeed = { navController.openApp(Route.Feed) },
+                                        onOpenApp = appsPageLinks.onOpenApp,
+                                        callsAvailable = callsAvailable,
                                         onNavigateToExamples = { navController.navigate(Route.Examples) },
                                     )
                                 }

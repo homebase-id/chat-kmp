@@ -30,18 +30,9 @@ internal expect object PlatformNavMotion {
 
 internal enum class RouteMotion { Push, Tab, Modal, Fade, Redirect }
 
-internal fun NavDestination?.isTopLevelRoute(): Boolean {
-    return this?.hasRoute(Route.ChatList::class) == true ||
-            this?.hasRoute(Route.Feed::class) == true ||
-            this?.hasRoute(Route.Moments::class) == true ||
-            this?.hasRoute(Route.Home::class) == true ||
-            this?.hasRoute(Route.Vault::class) == true ||
-            this?.hasRoute(Route.Filesync::class) == true ||
-            this?.hasRoute(Route.Photobase::class) == true ||
-            this?.hasRoute(Route.Email::class) == true ||
-            this?.hasRoute(Route.Location::class) == true ||
-            this?.hasRoute(Route.ContactBook::class) == true
-}
+// WebDrop opens as an app but shows no bar and slides in like a pushed screen.
+internal fun NavDestination?.isTopLevelRoute(): Boolean =
+    this != null && apps.any { it != Route.WebDrop && hasRoute(it::class) }
 
 // Pages a top-level screen's own sidebar switches between: on a wide window the rail stays beside them.
 internal fun NavDestination?.isSidebarPlace(): Boolean {
