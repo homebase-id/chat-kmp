@@ -64,6 +64,20 @@ class PhotoGalleryTest {
     }
 
     @Test
+    fun fromAppsHoldsEveryCopyAt20AlbumOrNoneAndTheTimelineHoldsNone() {
+        val alone = photo(PhotoShelf.Library.fromApp)
+        val inAnAlbum = photo(PhotoShelf.Library.fromApp, Uuid.random())
+
+        assertTrue(PhotoGallery.FromApps.holds(alone))
+        assertTrue(PhotoGallery.FromApps.holds(inAnAlbum))
+        assertFalse(PhotoGallery.FromApps.holds(photo(PhotoShelf.Archive.fromApp)), "the Archive shows it")
+        assertFalse(PhotoGallery.FromApps.holds(photo(ArchivalStatus.None)))
+        assertFalse(PhotoGallery.Library.holds(alone))
+        assertEquals(PhotoFilter.Shelf(listOf(20L)), PhotoGallery.FromApps.filter)
+        assertTrue(PhotoGallery.FromApps in PhotoGallery.away)
+    }
+
+    @Test
     fun aShelfHoldsOnlyItsOwnStatusWhateverTheTags() {
         assertTrue(PhotoGallery.Archive.holds(photo(ArchivalStatus.Archived, PhotobaseProtocol.FavoriteTag)))
         assertFalse(PhotoGallery.Library.holds(photo(ArchivalStatus.Archived)))

@@ -200,6 +200,14 @@
         <item quantity="one">Moved %1$d back to its folder.</item>
         <item quantity="other">Moved %1$d back to their folder.</item>
     </plurals>
+    <plurals name="photobase_library_added">
+        <item quantity="one">Added %1$d to the library.</item>
+        <item quantity="other">Added %1$d to the library.</item>
+    </plurals>
+    <plurals name="photobase_library_taken_out">
+        <item quantity="one">Took %1$d out of the library.</item>
+        <item quantity="other">Took %1$d out of the library.</item>
+    </plurals>
     <plurals name="photobase_bin_restored">
         <item quantity="one">Restored %1$d.</item>
         <item quantity="other">Restored %1$d.</item>
