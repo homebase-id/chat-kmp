@@ -41,7 +41,6 @@ import id.homebase.photobase.ui.PhotobaseSetupUiAction
 import id.homebase.photobase.ui.PhotobaseSetupViewModel
 import id.homebase.photobase.ui.PushIntervalRow
 import id.homebase.resources.MR
-import id.homebase.resources.photobase_check_failed
 import id.homebase.resources.photobase_label
 import id.homebase.resources.photobase_onboarding_setup
 import id.homebase.resources.photobase_settings_open
@@ -98,7 +97,7 @@ internal fun PhotobaseSetupGate(onDismiss: () -> Unit, onBack: (() -> Unit)? = n
     PhotobaseSetupLifecycle(viewModel)
     MiniAppGateHost(
         gate = viewModel.gate,
-        checkFailed = MR.string.photobase_check_failed,
+        appLabel = MR.string.photobase_label,
         browser = signIn,
         setUp = {
             PhotobaseOnboardingScreen(

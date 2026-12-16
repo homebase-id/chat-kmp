@@ -15,12 +15,12 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.outlined.MailOutline
 import id.homebase.core.ui.screens.email.EmailViewModel
 import id.homebase.core.ui.screens.email.EmailScreen
+import id.homebase.core.ui.screens.email.setup.EmailSetupViewModel
 import id.homebase.core.ui.screens.email.EmailUiAction
 import id.homebase.core.ui.screens.email.mode.EmailModeSwitchScreen
 import id.homebase.core.email.EmailPreferences
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -366,7 +366,7 @@ import id.homebase.core.di.FilesyncAppQualifier
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.resources.MR
 import id.homebase.resources.filesync_share_waits_for_access
-import id.homebase.resources.filesync_check_failed
+import id.homebase.resources.webdrop_label
 import id.homebase.resources.nav_moments
 import org.jetbrains.compose.resources.StringResource
 import kotlin.uuid.Uuid
@@ -727,13 +727,10 @@ fun AppNavHost(
         }
     }
 
-    // Route Vault events to navigation. Activation is handled declaratively
-    // by the composable<Route.Vault> block (recomposes when isActivated flips).
+    // Route Vault events to navigation; its gate switches the screens.
     LaunchedEffect(vaultViewModel) {
         vaultViewModel?.events?.collect { event ->
             when (event) {
-                VaultUiEvent.Activated -> { /* recomposition handles the switch */ }
-
                 VaultUiEvent.CloseOnboarding -> {
                     navController.popBackStack()
                 }
@@ -2379,46 +2376,34 @@ fun AppNavHost(
 
                             tab<Route.Vault>(tabRoot) { entry ->
                                 if (vaultViewModel != null) {
-                                    val isVaultActivated by vaultViewModel.isActivated.collectAsStateWithLifecycle()
                                     val scrollVaultToTop by entry.savedStateHandle
                                         .getStateFlow(SCROLL_TO_TOP_KEY, false)
                                         .collectAsStateWithLifecycle()
-                                    when (isVaultActivated) {
-                                        null -> {
-                                            Box(
-                                                modifier = Modifier.fillMaxSize(),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                CircularProgressIndicator()
-                                            }
-                                        }
-                                        false -> {
-                                            VaultOnboardingScreen(
-                                                viewModel = vaultViewModel,
-                                            )
-                                        }
-                                        true -> {
-                                            VaultScreen(
-                                                vaultExtendPermissionViewModel = vaultViewModel.vaultExtendPermissionViewModel,
-                                                viewModel = vaultViewModel,
-                                                onNavigateToSettings = { navController.navigate(AppsPage.Vault.route) },
-                                                onNavigateToChats = openChats,
-                                                onNavigateToNoteEditor = { sectionId, entryId ->
-                                                    navController.navigate(Route.VaultNoteEditor(sectionId, entryId))
-                                                },
-                                                onNavigateToWebDrop = openWebDrop,
-                                                onNavigateToCropper = { requestId ->
-                                                    navController.navigate(Route.Crop(requestId.toString()))
-                                                },
-                                                onNavigateToDrawer = { requestId ->
-                                                    navController.navigate(Route.Draw(requestId.toString()))
-                                                },
-                                                scrollToTop = scrollVaultToTop,
-                                                onScrollToTopHandled = {
-                                                    entry.savedStateHandle[SCROLL_TO_TOP_KEY] = false
-                                                },
-                                            )
-                                        }
+                                    MiniAppGateHost(
+                                        gate = vaultViewModel.gate,
+                                        appLabel = MR.string.vault_label,
+                                        browser = rememberSignInAgainLauncher(vaultViewModel.setUp),
+                                        setUp = { VaultOnboardingScreen(viewModel = vaultViewModel) },
+                                    ) {
+                                        VaultScreen(
+                                            viewModel = vaultViewModel,
+                                            onNavigateToSettings = { navController.navigate(AppsPage.Vault.route) },
+                                            onNavigateToChats = openChats,
+                                            onNavigateToNoteEditor = { sectionId, entryId ->
+                                                navController.navigate(Route.VaultNoteEditor(sectionId, entryId))
+                                            },
+                                            onNavigateToWebDrop = openWebDrop,
+                                            onNavigateToCropper = { requestId ->
+                                                navController.navigate(Route.Crop(requestId.toString()))
+                                            },
+                                            onNavigateToDrawer = { requestId ->
+                                                navController.navigate(Route.Draw(requestId.toString()))
+                                            },
+                                            scrollToTop = scrollVaultToTop,
+                                            onScrollToTopHandled = {
+                                                entry.savedStateHandle[SCROLL_TO_TOP_KEY] = false
+                                            },
+                                        )
                                     }
                                 }
                             }
@@ -2426,43 +2411,27 @@ fun AppNavHost(
                             composable<Route.WebDrop> {
                                 if (isAuthenticated) {
                                     val webDropViewModel: WebDropViewModel = koinViewModel()
-                                    val webDropUiState by webDropViewModel.uiState.collectAsStateWithLifecycle()
                                     val webDropLifecycle = LocalLifecycleOwner.current
                                     LaunchedEffect(webDropViewModel, webDropLifecycle) {
                                         webDropLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                                             webDropViewModel.receiveSharedFiles()
                                         }
                                     }
-                                    Crossfade(
-                                        targetState = webDropUiState.driveActivated,
-                                        animationSpec = chromeMotion.defaultEffectsSpec(),
-                                    ) { driveActivated ->
-                                        when (driveActivated) {
-                                            null -> {
-                                                Box(
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    CircularProgressIndicator()
+                                    MiniAppGateHost(
+                                        gate = webDropViewModel.gate,
+                                        appLabel = MR.string.webdrop_label,
+                                        browser = rememberSignInAgainLauncher(webDropViewModel.setUp),
+                                        setUp = {
+                                            WebDropOnboardingScreen(viewModel = webDropViewModel)
+                                            LaunchedEffect(Unit) {
+                                                webDropViewModel.events.collect { event ->
+                                                    if (event is WebDropUiEvent.CloseOnboarding) navController.popBackStack()
                                                 }
                                             }
-                                            false -> {
-                                                WebDropOnboardingScreen(viewModel = webDropViewModel)
-                                                LaunchedEffect(Unit) {
-                                                    webDropViewModel.events.collect { event ->
-                                                        if (event is WebDropUiEvent.CloseOnboarding) {
-                                                            navController.popBackStack()
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            true -> {
-                                                WebDropScreen(
-                                                    viewModel = webDropViewModel,
-                                                    onNavigateBack = { navController.popBackStack() },
-                                                )
-                                            }
-                                        }
+                                        },
+                                        onBack = { navController.popBackStack() },
+                                    ) {
+                                        WebDropScreen(viewModel = webDropViewModel, onNavigateBack = { navController.popBackStack() })
                                     }
                                 }
                             }
@@ -2555,13 +2524,23 @@ fun AppNavHost(
 
                             tab<Route.Email>(tabRoot) {
                                 if (emailViewModel != null) {
-                                    EmailScreen(
-                                        viewModel = emailViewModel,
-                                        setupViewModel = koinViewModel(),
-                                        onNavigateBack = { navController.popBackStack() },
-                                        onNavigateToSecrets = { navController.navigate(Route.EmailSecrets) },
-                                        onNavigateToThunderbirdSetup = { navController.navigate(Route.EmailThunderbirdSetup) },
-                                    )
+                                    val emailSetupViewModel: EmailSetupViewModel = koinViewModel()
+                                    val email: @Composable (Boolean) -> Unit = { installed ->
+                                        EmailScreen(
+                                            viewModel = emailViewModel,
+                                            setupViewModel = emailSetupViewModel,
+                                            installed = installed,
+                                            onNavigateBack = { navController.popBackStack() },
+                                            onNavigateToSecrets = { navController.navigate(Route.EmailSecrets) },
+                                            onNavigateToThunderbirdSetup = { navController.navigate(Route.EmailThunderbirdSetup) },
+                                        )
+                                    }
+                                    MiniAppGateHost(
+                                        gate = emailViewModel.gate,
+                                        appLabel = MR.string.email_label,
+                                        browser = rememberSignInAgainLauncher(emailViewModel.setUp),
+                                        setUp = { email(false) },
+                                    ) { email(true) }
                                 }
                             }
 
@@ -2928,7 +2907,7 @@ private fun FilesyncSetupGate(onDismiss: () -> Unit, onBack: (() -> Unit)? = nul
     val shareWaits by filesyncViewModel.shareWaits.collectAsStateWithLifecycle()
     MiniAppGateHost(
         gate = filesyncViewModel.gate,
-        checkFailed = MR.string.filesync_check_failed,
+        appLabel = MR.string.filesync_label,
         browser = rememberSignInAgainLauncher(filesyncViewModel.setUp),
         setUp = { FilesyncOnboardingScreen(filesyncViewModel, onDismiss) },
         onBack = onBack,

@@ -81,6 +81,8 @@ class DriveRegistry(
     private val uploadFile: suspend (UploadFileRequest) -> Unit,
     private val updateFileByUniqueId: suspend (UpdateFileByUniqueIdRequest) -> Unit,
     private val eventBus: EventBus,
+    // Null only when the identity itself says there's no registry file: a proxy's 404 throws.
+    private val findFileHeaderByUid: suspend (driveId: Uuid, uniqueId: Uuid) -> HomebaseFile? = getFileHeaderByUid,
     // Scope for the BatchReceived observer. Defaults to a named, supervised scope whose
     // fallback CoroutineExceptionHandler keeps an observer crash (e.g. a transient
     // network error) from taking down the process — the SupervisorJob alone wouldn't
@@ -230,6 +232,13 @@ class DriveRegistry(
             "bootstrap() end (reconciled local=${local.size} + server=${server.size} -> ${merged.size} drive(s))"
         }
         return merged
+    }
+
+    /** Whether the server's registry lists [driveId]; throws when the server can't be asked or its registry can't be read. */
+    suspend fun serverHasDrive(driveId: Uuid): Boolean {
+        val file = findFileHeaderByUid(SystemDriveConstants.chatDrive.alias, REGISTRY_UNIQUE_ID) ?: return false
+        val content = checkNotNull(file.fileMetadata.appData.content) { "The registry file has no content" }
+        return OdinSystemSerializer.deserialize<List<LabeledDrive>>(content).any { it.drive.alias == driveId }
     }
 
     private suspend fun fetchServerRegistry(): List<LabeledDrive>? =

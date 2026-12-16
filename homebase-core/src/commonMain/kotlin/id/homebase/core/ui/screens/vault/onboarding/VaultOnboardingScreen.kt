@@ -29,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.vault.VaultUiAction
 import id.homebase.core.ui.screens.vault.VaultViewModel
 import id.homebase.resources.MR
@@ -46,7 +45,6 @@ import org.jetbrains.compose.resources.stringResource
 fun VaultOnboardingScreen(
     viewModel: VaultViewModel,
 ) {
-    ExtendPermissionDialog(viewModel = viewModel.vaultExtendPermissionViewModel)
     // Vault's Set up starts from here when Vault has no sign-in.
     val signIn = rememberSignInAgainLauncher(viewModel.setUp)
     val signInFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()

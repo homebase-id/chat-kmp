@@ -3372,7 +3372,6 @@
     <string name="filesync_dismiss">Luk</string>
     <string name="filesync_open_failed">Ingen app på denne enhed kan åbne filen.</string>
     <string name="filesync_save_failed">Kunne ikke gemme filen.</string>
-    <string name="filesync_check_failed">Kunne ikke tjekke, om Drive er sat op.</string>
     <string name="filesync_show_deleted">Vis slettede filer</string>
     <string name="filesync_trash">Papirkurv</string>
     <string name="filesync_recent">Seneste</string>
@@ -3609,8 +3608,8 @@
     <string name="photobase_quality_confirm_start">Start backup</string>
     <string name="photobase_setup_finishing">Afslutter opsætning…</string>
     <string name="photobase_setup_finishing_cancel">Annullér</string>
-    <string name="photobase_check_failed">Kunne ikke tjekke, om Photos er sat op. Tjek din forbindelse og prøv igen.</string>
     <string name="mini_app_try_again">Prøv igen</string>
+    <string name="mini_app_check_failed">Kunne ikke tjekke, om %1$s er sat op. Tjek din forbindelse og prøv igen.</string>
     <string name="mini_app_declined_title">%1$s har brug for mere adgang</string>
     <string name="mini_app_declined_body">Noget af det virker ikke, før du giver adgang.</string>
     <string name="filesync_share_waits_for_access">De filer, du delte, bliver tilføjet, når du giver adgang.</string>

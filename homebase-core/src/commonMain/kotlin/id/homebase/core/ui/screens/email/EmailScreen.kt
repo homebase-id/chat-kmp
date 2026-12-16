@@ -23,22 +23,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.clipboard.rememberCopyToClipboard
-import id.homebase.core.config.EMAIL_MINI_APP
 import id.homebase.core.ui.screens.email.components.EmailHomeContent
 import id.homebase.core.ui.screens.email.components.EmailNoServerContent
 import id.homebase.core.ui.screens.email.onboarding.EmailOnboardingContent
 import id.homebase.core.ui.screens.email.setup.EmailSetupContent
 import id.homebase.core.ui.screens.email.setup.EmailSetupStep
 import id.homebase.core.ui.screens.email.setup.EmailSetupViewModel
-import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.util.getUriHandler
@@ -51,9 +47,7 @@ import id.homebase.resources.email_sign_in_again_body
 import id.homebase.resources.email_sign_in_again_title
 import id.homebase.resources.email_unreachable_body
 import id.homebase.resources.email_unreachable_title
-import id.homebase.resources.sign_in_again_failed
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -73,31 +67,27 @@ import org.jetbrains.compose.resources.stringResource
 fun EmailScreen(
     viewModel: EmailViewModel,
     setupViewModel: EmailSetupViewModel,
+    installed: Boolean,
     onNavigateBack: () -> Unit,
     onNavigateToSecrets: () -> Unit,
     onNavigateToThunderbirdSetup: () -> Unit,
 ) {
-    val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
     val setUpFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
-    val signedIn by viewModel.setUp.signedIn.collectAsStateWithLifecycle()
-    // With no sign-in there is nothing to check: the Set up asks for it all.
-    if (!needsSetUp) ExtendPermissionDialog(viewModel = viewModel.emailExtendPermissionViewModel)
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val setupStep by viewModel.setupStep.collectAsStateWithLifecycle()
     val setupState by setupViewModel.uiState.collectAsStateWithLifecycle()
+    val gateState by viewModel.gate.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
     val uriHandler = getUriHandler()
     val signIn = rememberSignInAgainLauncher(viewModel.setUp)
-    val scope = rememberCoroutineScope()
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
                 is EmailUiEvent.OpenOwnerConsole -> uriHandler.openUrl(event.url)
                 // Not inline: showSnackbar suspends until dismissed, holding the next sign-in back past its click.
-                EmailUiEvent.SignInAgainFailed -> scope.launch { snackbarHostState.showSnackbar(getString(MR.string.sign_in_again_failed)) }
-                EmailUiEvent.Activated, EmailUiEvent.CloseOnboarding, is EmailUiEvent.MailClientUnavailable -> Unit
+                EmailUiEvent.CloseOnboarding, is EmailUiEvent.MailClientUnavailable -> Unit
             }
         }
     }
@@ -114,10 +104,7 @@ fun EmailScreen(
                 .consumeWindowInsets(innerPadding)
                 .padding(innerPadding),
         ) {
-            if (uiState.driveActivated == true) {
-                if (needsSetUp) {
-                    AppSetUpPrompt(listOf(EMAIL_MINI_APP), failed = setUpFailed, signIn = signIn, onSetUp = { viewModel.onAction(EmailUiAction.SignInAgain) })
-                }
+            if (installed) {
                 PrivateDriveBanners(
                     state = uiState.privateDrive,
                     makePrivateText = MR.string.email_make_private,
@@ -129,22 +116,18 @@ fun EmailScreen(
                 )
             }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                val body = when {
-                    uiState.isResolving || uiState.driveActivated == null -> EmailBody.Busy
-                    uiState.statusError != null -> EmailBody.StatusUnavailable
-                    uiState.serverHasNoEmail -> EmailBody.NoServer
-                    uiState.driveActivated == false -> EmailBody.Onboarding
-                    // Only the Set up prompt above: every mail call past the status needs Email's own sign-in.
-                    needsSetUp -> EmailBody.NeedsSetUp
-                    !signedIn -> EmailBody.Busy
-                    setupStep == EmailSetupStep.Complete -> EmailBody.Home
-                    else -> EmailBody.Setup
-                }
+                val body = emailBody(
+                    resolving = uiState.isResolving,
+                    statusUnavailable = uiState.statusError != null,
+                    noServer = uiState.serverHasNoEmail,
+                    installed = installed,
+                    step = setupStep,
+                    missing = gateState.missing,
+                    hookRan = gateState.hookRun != null,
+                )
                 Crossfade(body, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) { shown ->
                     when (shown) {
                         EmailBody.Busy -> EmailBusy()
-
-                        EmailBody.NeedsSetUp -> Unit
 
                         EmailBody.StatusUnavailable -> EmailStatusUnavailable(
                             onRetry = { viewModel.onAction(EmailUiAction.RefreshStatusClicked) },
@@ -193,11 +176,15 @@ fun EmailScreen(
                             uiState = setupState,
                             onAction = setupViewModel::onAction,
                             onRun = { mode ->
-                                setupViewModel.runSetup(
-                                    mode = mode,
-                                    currentStep = viewModel::currentSetupStep,
-                                    refresh = { viewModel.refreshStatusNow() },
-                                )
+                                when (emailRun(setupStep, gateState.missing)) {
+                                    EmailRun.AskAgain -> viewModel.gate.askAgain()
+                                    EmailRun.Reinstall -> viewModel.gate.reinstall()
+                                    EmailRun.RunSetup -> setupViewModel.runSetup(
+                                        mode = mode,
+                                        currentStep = viewModel::currentSetupStep,
+                                        refresh = { viewModel.refreshStatusNow() },
+                                    )
+                                }
                             },
                         )
                     }
@@ -207,7 +194,39 @@ fun EmailScreen(
     }
 }
 
-private enum class EmailBody { Busy, StatusUnavailable, NoServer, Onboarding, NeedsSetUp, Home, Setup }
+internal enum class EmailBody { Busy, StatusUnavailable, NoServer, Onboarding, Home, Setup }
+
+internal enum class EmailRun { AskAgain, Reinstall, RunSetup }
+
+// Only the dialog gives the permissions, and a drive its grant doesn't read; a drive dropped after the hook (a 403)
+// comes back on the hook again, whose run refreshes the status. The server's steps are the checklist's own.
+internal fun emailRun(step: EmailSetupStep, missing: Boolean): EmailRun = when (step) {
+    EmailSetupStep.NeedsPermissions -> EmailRun.AskAgain
+    EmailSetupStep.NeedsDrive -> if (missing) EmailRun.AskAgain else EmailRun.Reinstall
+    else -> EmailRun.RunSetup
+}
+
+// Without the permissions or the drive, Run has nothing of its own to do: it asks again when the check found one
+// missing, and tries again when the hook ran and left no drive; otherwise the check or the hook is still coming.
+internal fun emailBody(
+    resolving: Boolean,
+    statusUnavailable: Boolean,
+    noServer: Boolean,
+    installed: Boolean,
+    step: EmailSetupStep,
+    missing: Boolean,
+    hookRan: Boolean,
+): EmailBody = when {
+    resolving -> EmailBody.Busy
+    statusUnavailable -> EmailBody.StatusUnavailable
+    noServer -> EmailBody.NoServer
+    !installed -> EmailBody.Onboarding
+    step == EmailSetupStep.Complete -> EmailBody.Home
+    step != EmailSetupStep.NeedsPermissions && step != EmailSetupStep.NeedsDrive -> EmailBody.Setup
+    missing -> EmailBody.Setup
+    hookRan && step == EmailSetupStep.NeedsDrive -> EmailBody.Setup
+    else -> EmailBody.Busy
+}
 
 @Composable
 private fun EmailBusy() {
