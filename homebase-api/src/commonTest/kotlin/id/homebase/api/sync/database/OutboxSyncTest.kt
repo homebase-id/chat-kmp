@@ -661,6 +661,20 @@ class OutboxSyncTest {
         sync.clearCheckout(timeoutMs = 5_000)  // drain before db.close(); see file kdoc
     }
 
+    @Test
+    fun testReplaceEnqueueKeepsAPendingDeleteOverPeerAgainstAChange() = runOutboxTest { db ->
+        val sync = OutboxSync(databaseManager = db, uploader = TestUploader(), eventBus = EventBus(), scope = backgroundScope)
+        val driveId = Uuid.random()
+        val uniqueId = Uuid.random()
+        sync.replaceEnqueue(driveId, uniqueId, null, 1, DriveOutboxUploader.DeleteFileOverPeer, "delete")
+
+        val result = sync.replaceEnqueue(driveId, uniqueId, null, 1, DriveOutboxUploader.UpdateFileOverPeer, "edit")
+
+        assertEquals(EnqueueResult.AlreadyQueued, result)
+        assertEquals("delete", db.outbox.checkout()!!.json.decodeToString(), "a change after a delete would undo it")
+        sync.clearCheckout(timeoutMs = 5_000)  // drain before db.close(); see file kdoc
+    }
+
     /**
      * Regression for the fix of the above: when the caller *wants* the new request to supersede
      * the stale one (as `ChatMessageSenderService.updateMessage` does for every edit), using
@@ -1489,6 +1503,32 @@ class OutboxSyncTest {
         assertEquals(0L, rowB.checkOutCount)
         assertEquals(0L, rowB.nextRunTime, "row B must be untouched — pass aborted after the first probe")
         assertEquals(0, uploader.uploaded.size)
+    }
+
+    @Test
+    fun waitingOnOwnPeerSend_keepsTheRowUnchargedUntilOurServersNextAttempt() = runOutboxTest { db ->
+        val nextAttempt = id.homebase.api.common.time.UnixTimeUtc.now().milliseconds + 3_600_000
+        val uploader = TestUploader().apply {
+            failureException = id.homebase.api.client.drives.query.WaitingOnOwnPeerSend(
+                Uuid.random(), id.homebase.api.common.OdinId("author.example.com"), nextAttempt,
+            )
+        }
+        val sync = OutboxSync(databaseManager = db, uploader = uploader, eventBus = EventBus(), scope = backgroundScope)
+        val (drive, uid) = db.insertRow(priority = 0)
+
+        assertTrue(sync.send(force = true))
+        // Waiting isn't a failure, so no event says it was checked back in: watch the row.
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(5_000) {
+                while (db.outbox.selectByDriveAndUnique(drive, uid)?.nextRunTime == 0L) kotlinx.coroutines.delay(10)
+            }
+        }
+        sync.clearCheckout(timeoutMs = 5_000)
+
+        val row = db.outbox.selectByDriveAndUnique(drive, uid)
+        assertNotNull(row, "a change waiting on our own earlier send must not be dropped")
+        assertEquals(0L, row.checkOutCount, "waiting on our own send must not use up the retry budget")
+        assertEquals(nextAttempt, row.nextRunTime)
     }
 
     @Test

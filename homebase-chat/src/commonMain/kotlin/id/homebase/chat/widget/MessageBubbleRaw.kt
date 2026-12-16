@@ -55,6 +55,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
@@ -96,6 +97,14 @@ import id.homebase.chat.viewonce.ViewOnceRules
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.ui.theme.Dimens
 import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.resources.chat_moment_sharing
+import id.homebase.resources.chat_moment_sharing_failed
+import id.homebase.resources.chat_moment_marking
+import id.homebase.resources.chat_moment_mark_failed
+import id.homebase.resources.chat_moment_removing
+import id.homebase.resources.chat_moment_remove_failed
+import androidx.compose.material.icons.outlined.AutoAwesome
+import id.homebase.chat.calling.EventBubbleLayout
 import id.homebase.core.ui.theme.withEmojiFont
 import id.homebase.core.util.formatMessageTimestamp
 import id.homebase.core.util.ifTrue
@@ -103,6 +112,7 @@ import id.homebase.core.util.usesPointerUx
 import id.homebase.core.util.isEmojiContentOnly
 import id.homebase.core.util.isMobile
 import id.homebase.core.util.stripComposerLineBreakArtifacts
+import id.homebase.core.widget.SelectionContainerWithMenu
 import id.homebase.core.widget.VoiceNoteSender
 import id.homebase.resources.MR
 import id.homebase.resources.chat_message_deleted
@@ -395,6 +405,49 @@ fun MessageBubbleRaw(
                 dataType = content.dataType,
                 modifier = modifier,
             )
+            return
+        }
+        is MessageContent.Moment -> {
+            // My moment keeps a bubble until it's on the server, for its failed icon and retry; then it's a status line.
+            val descriptor = content.descriptor
+            if (sentByYou && !message.isOnServer && descriptor != null) {
+                val failed = message.isFailedSend
+                val title = when {
+                    descriptor.isRetraction -> if (failed) MR.string.chat_moment_remove_failed else MR.string.chat_moment_removing
+                    descriptor.isShared -> if (failed) MR.string.chat_moment_sharing_failed else MR.string.chat_moment_sharing
+                    else -> if (failed) MR.string.chat_moment_mark_failed else MR.string.chat_moment_marking
+                }
+                val contentColor = HomebaseTheme.extendedColors.bubbleSentOnSurface
+                EventBubbleLayout(
+                    modifier = modifier,
+                    shape = remember(clusterPosition) { messageBubbleShape(true, clusterPosition) },
+                    containerColor = HomebaseTheme.extendedColors.bubbleSentSurface,
+                    contentColor = contentColor,
+                    icon = Icons.Outlined.AutoAwesome,
+                    iconTint = contentColor.copy(alpha = 0.72f),
+                    title = stringResource(title),
+                    titleStyle = MaterialTheme.typography.bodyMedium,
+                    titleColor = contentColor,
+                    subtitle = null,
+                    trailing = null,
+                    footer = { footerColor ->
+                        MessageTimestampFooter(
+                            infoText = formatMessageTimestamp(message.userDate),
+                            contentColor = footerColor,
+                            showDeliveryStatus = true,
+                            isPendingSend = isPendingSend,
+                            deliveryStatus = message.messageAppData.deliveryStatus,
+                            pendingSince = message.userDate,
+                        )
+                    },
+                )
+            } else {
+                // A moment this build won't show as its status line: the flag is off or its descriptor is unreadable.
+                UnknownMessageBubble(
+                    dataType = ChatProtocol.ChatMomentMessageDataType,
+                    modifier = modifier,
+                )
+            }
             return
         }
         is MessageContent.CallEvent -> {
@@ -1050,7 +1103,10 @@ fun MessageBubbleRaw(
                                             tint = contentColor,
                                         )
                                     }
-                                    SelectableOnDesktop(enabled = !message.isDeleted) {
+                                    SelectableOnDesktop(
+                                        enabled = !message.isDeleted,
+                                        linkAt = { textLayoutResult?.linkAt(it) },
+                                    ) {
                                         ChatMarkdown(
                                             content = bodyText,
                                             modifier = Modifier.testTag(ChatBubbleTestTags.CAPTION),
@@ -1430,9 +1486,37 @@ private fun BoxScope.MediaTimestampOverlay(
     }
 }
 
+internal class MessageTextMenu(val positionInRoot: Offset, val link: String?)
+
+internal val LocalMessageTextMenu = compositionLocalOf<((MessageTextMenu) -> Unit)?> { null }
+
 @Composable
-internal fun SelectableOnDesktop(enabled: Boolean, content: @Composable () -> Unit) {
-    if (enabled && usesPointerUx()) SelectionContainer(content = content) else content()
+internal fun SelectableOnDesktop(
+    enabled: Boolean,
+    linkAt: ((Offset) -> String?)? = null,
+    content: @Composable () -> Unit,
+) {
+    if (!enabled || !usesPointerUx()) return content()
+    val openMenu = LocalMessageTextMenu.current
+    if (openMenu == null) {
+        SelectionContainer(content = content)
+    } else {
+        SelectionContainerWithMenu(
+            onContextMenu = { position, positionInRoot -> openMenu(MessageTextMenu(positionInRoot, linkAt?.invoke(position))) },
+            content = content,
+        )
+    }
+}
+
+// Off a link, Copy link still offers the message's first link.
+internal fun TextLayoutResult.linkAt(position: Offset): String? {
+    val text = layoutInput.text
+    val links = text.getLinkAnnotations(0, text.length).filter { it.item is LinkAnnotation.Url }
+    // The caret offset lands after a character clicked on its trailing half.
+    val caret = getOffsetForPosition(position)
+    val char = listOf(caret, caret - 1).firstOrNull { it in text.indices && getBoundingBox(it).contains(position) }
+    val link = char?.let { c -> links.firstOrNull { c in it.start until it.end } } ?: links.firstOrNull()
+    return (link?.item as? LinkAnnotation.Url)?.url
 }
 
 /**

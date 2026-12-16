@@ -121,22 +121,23 @@ class PhotoDaysWrapperTest {
     }
 
     @Test
-    fun aShelfOfTwoStatusesHoldsBothAndReadsAsAShelfOfOneDoes() = runDbTest { db ->
+    fun aShelfOfThreeStatusesHoldsThemAllAndReadsAsAShelfOfOneDoes() = runDbTest { db ->
         val noon = local(2024, 3, 9, 12, 0)
         db.add(noon)
         db.add(noon + 60_000, archivalStatus = BIN)
         db.add(noon + 120_000, archivalStatus = 12)
+        db.add(noon + 180_000, archivalStatus = 22)
         val day = noon.localDay()
-        val bin = PhotoFilter.Shelf(listOf(BIN, 12))
+        val bin = PhotoFilter.Shelf(listOf(BIN, 12, 22))
         val capture = db.driver as SqlCapture
 
-        assertEquals(listOf(DayCount(day, 2)), db.photoDays.dayCounts(identity, photos, bin))
+        assertEquals(listOf(DayCount(day, 3)), db.photoDays.dayCounts(identity, photos, bin))
         val binCounts = capture.lastPlan()
-        assertEquals(2, db.photoDays.headersOnDays(identity, photos, bin, day, day).size)
+        assertEquals(3, db.photoDays.headersOnDays(identity, photos, bin, day, day).size)
         val binPage = capture.lastPlan()
-        assertEquals(2, db.photoDays.photosOn(identity, photos, bin, day))
+        assertEquals(3, db.photoDays.photosOn(identity, photos, bin, day))
         val binDay = capture.lastPlan()
-        assertEquals(2, db.photoDays.headersOnShelf(identity, photos, listOf(BIN, 12)).size)
+        assertEquals(3, db.photoDays.headersOnShelf(identity, photos, listOf(BIN, 12, 22)).size)
         val binAll = capture.lastPlan()
         db.photoDays.dayCounts(identity, photos, PhotoFilter.Shelf(LIBRARY))
         val libraryCounts = capture.lastPlan()
@@ -198,8 +199,8 @@ class PhotoDaysWrapperTest {
             )
         }
 
-        assertEquals(plans(listOf(LIBRARY, ARCHIVED)), plans(listOf(LIBRARY, ARCHIVED, 10, 11)))
-        assertEquals(2, db.photoDays.photosOn(identity, photos, PhotoFilter.Tagged(favorite, listOf(LIBRARY, ARCHIVED, 10, 11)), day))
+        assertEquals(plans(listOf(LIBRARY, ARCHIVED)), plans(listOf(LIBRARY, 10, 20, ARCHIVED, 11, 21)))
+        assertEquals(2, db.photoDays.photosOn(identity, photos, PhotoFilter.Tagged(favorite, listOf(LIBRARY, 10, 20, ARCHIVED, 11, 21)), day))
     }
 
     @Test

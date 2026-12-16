@@ -4,7 +4,7 @@ import id.homebase.api.client.ClientException
 import id.homebase.api.client.ForbiddenException
 import id.homebase.api.client.ProblemDetails
 import id.homebase.api.client.connections.RedactedCircleDefinition
-import id.homebase.chat.services.ChatProtocol
+import id.homebase.core.config.AppConfig
 import id.homebase.core.config.CONTACTS_APP_ID
 import id.homebase.core.ui.screens.contactbook.ContactBookError
 import id.homebase.core.ui.screens.contactbook.toCircleToggleError
@@ -22,21 +22,21 @@ class CircleToggleTest {
     private fun circle(appId: Uuid?, id: String = "aa") = RedactedCircleDefinition(id = id, name = "c", appId = appId)
 
     @Test
-    fun theToggleIsOfferedOnlyOnChatCircles() {
-        assertNull(circle(ChatProtocol.ChatAppId).toggleBlockedReason())
+    fun theToggleIsOfferedOnlyOnCirclesThisAppChanges() {
+        assertNull(circle(AppConfig.APP.id).toggleBlockedReason { true })
+        assertEquals(ContactBookError.CircleToggleForbidden, circle(Uuid.parse(CONTACTS_APP_ID)).toggleBlockedReason { false })
     }
 
     @Test
     fun ownerAndOtherAppCirclesAreBlockedAsForbidden() {
-        assertEquals(ContactBookError.CircleToggleForbidden, circle(null).toggleBlockedReason())
-        assertEquals(ContactBookError.CircleToggleForbidden, circle(Uuid.parse(CONTACTS_APP_ID)).toggleBlockedReason())
-        assertEquals(ContactBookError.CircleToggleForbidden, circle(Uuid.random()).toggleBlockedReason())
+        assertEquals(ContactBookError.CircleToggleForbidden, circle(null).toggleBlockedReason { false })
+        assertEquals(ContactBookError.CircleToggleForbidden, circle(Uuid.random()).toggleBlockedReason { false })
     }
 
     @Test
     fun aMissingCircleIsBlockedAsNotFound() {
         val missing: RedactedCircleDefinition? = null
-        assertEquals(ContactBookError.CircleToggleNotFound, missing.toggleBlockedReason())
+        assertEquals(ContactBookError.CircleToggleNotFound, missing.toggleBlockedReason { true })
     }
 
     private fun badRequest(code: String) = ClientException(

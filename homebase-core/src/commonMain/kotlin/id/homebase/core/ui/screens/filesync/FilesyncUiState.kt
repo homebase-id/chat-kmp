@@ -75,9 +75,6 @@ data class FilesyncMovePicker(
 
 @Immutable
 data class FilesyncUiState(
-    val installed: Boolean? = null,
-    val checkFailed: Boolean = false,
-    val setupInitiated: Boolean = false,
     val path: List<FilesyncCrumb> = emptyList(),
     val nodes: List<FilesyncNode> = emptyList(),
     val isLoading: Boolean = false,
@@ -270,11 +267,7 @@ internal val FilesyncNode.previewable: Boolean get() = filePreviewKind(null, nam
 private val WRITES = setOf(FilesyncBulkAction.Move, FilesyncBulkAction.Delete, FilesyncBulkAction.Restore)
 
 sealed interface FilesyncUiAction {
-    data object SetupClicked : FilesyncUiAction
-    data object Paused : FilesyncUiAction
     data object Resumed : FilesyncUiAction
-    data object SetupLeft : FilesyncUiAction
-    data object RetryCheck : FilesyncUiAction
     data object Refresh : FilesyncUiAction
     data object NavigateUp : FilesyncUiAction
     data class NavigateToCrumb(val index: Int) : FilesyncUiAction
@@ -355,7 +348,7 @@ data class FilesyncKept(val folders: List<FilesyncNode>, val rest: List<Filesync
 
 enum class FilesyncError {
     MoveFailed, DownloadFailed, Damaged, UploadFailed, TooLarge, TooLargeHere, StorageFull, FolderFailed, RestoreFailed, DeleteFailed, DeleteCheckFailed,
-    SignInAgainFailed, ReactionFailed, CommentFailed, SharingFailed, InheritFailed,
+    ReactionFailed, CommentFailed, SharingFailed, InheritFailed,
     MoveCheckFailed, MoveSharingFailed, SyncChoiceFailed, UnshareFailed, StopAllFailed, ExpiryFailed, GroupFailed, GroupGone, PermissionStillMissing,
 }
 
@@ -372,7 +365,6 @@ sealed interface FilesyncUiEvent {
     data class ShareFile(val path: String) : FilesyncUiEvent
     data class SendToChat(val path: String, val name: String) : FilesyncUiEvent
     data object OpenWebDrop : FilesyncUiEvent
-    data class OpenSignIn(val url: String) : FilesyncUiEvent
     data class OpenOwnerConsole(val url: String) : FilesyncUiEvent
     /** Answered with [FilesyncUiAction.SharingPageBlocked] when the platform won't open it. */
     data class OpenSharingPage(val page: FilesyncSharingPage) : FilesyncUiEvent

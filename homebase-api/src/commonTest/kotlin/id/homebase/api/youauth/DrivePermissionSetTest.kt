@@ -10,7 +10,7 @@ class DrivePermissionSetTest {
 
     @Test
     fun theServersCombinedNamesReadAsTheirBits() {
-        val all = DrivePermission.entries.toSet()
+        val all = DrivePermission.ReadWrite.toSet()
         assertEquals(all, parse("readWrite"))
         assertEquals(all, parse("all"))
         assertEquals(setOf(DrivePermission.React, DrivePermission.Comment), parse("writeReactionsAndComments"))
@@ -21,5 +21,6 @@ class DrivePermissionSetTest {
     fun singleNamesStillRead() {
         assertEquals(setOf(DrivePermission.Read, DrivePermission.Write), parse("read, write"))
         assertEquals(setOf(DrivePermission.Comment), parse("comment"))
+        assertEquals(setOf(DrivePermission.Read, DrivePermission.ConditionalTemporalRead), parse("Read, ConditionalTemporalRead"))
     }
 }

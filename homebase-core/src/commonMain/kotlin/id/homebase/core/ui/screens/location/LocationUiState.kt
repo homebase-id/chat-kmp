@@ -1,14 +1,22 @@
 package id.homebase.core.ui.screens.location
 
-import id.homebase.core.contacts.ContactUiModel
 import id.homebase.core.contactbook.LocateVerifyStatus
+import id.homebase.core.contacts.ContactUiModel
+import id.homebase.core.location.LocationAppNeeds
 import id.homebase.core.location.LocationMapProvider
+import id.homebase.core.privatedrive.PrivateDriveState
 import id.homebase.core.ui.screens.location.devices.LocationDeviceInfo
 import id.homebase.core.ui.screens.location.history.DeviceTrace
 
 data class LocationUiState(
-    val isCheckingPermissions: Boolean = false,
-    val setupInitiated: Boolean = false,
+    /** Making the history private, and the sign-in that follows it. */
+    val privateDrive: PrivateDriveState = PrivateDriveState(),
+    /** The Location app isn't signed in on this device, or has no key for its private drive yet: emergency access and uploads wait. */
+    val appNeeds: LocationAppNeeds? = null,
+    /** Location's Set up or sign-in again couldn't start. */
+    val appSignInFailed: Boolean = false,
+    /** The Location app's sign-in has been checked and needs nothing; its permissions are its gate's. */
+    val appReady: Boolean = false,
     // Main-screen state
     val activated: Boolean = false,
     val allowLocationHistory: Boolean = false,
@@ -110,7 +118,8 @@ data class IncomingShareRow(
 )
 
 sealed interface LocationUiAction {
-    data object SetupClicked : LocationUiAction
+    data object MakePrivateClicked : LocationUiAction
+    data object SignInAgainClicked : LocationUiAction
     data object DismissOnboardingClicked : LocationUiAction
     data class SetAllowLocationHistory(val enabled: Boolean) : LocationUiAction
     data class SetIconVisible(val visible: Boolean) : LocationUiAction
@@ -144,7 +153,6 @@ sealed interface LocationUiAction {
 }
 
 sealed interface LocationUiEvent {
-    data object Activated : LocationUiEvent
     data object CloseOnboarding : LocationUiEvent
 
     /** Emergency retrieval succeeded — open the history viewer in peer mode. */
@@ -153,6 +161,19 @@ sealed interface LocationUiEvent {
     /** Emergency retrieval failed (the request notice was still sent) — snackbar. */
     data object LocateFetchFailed : LocationUiEvent
 
+    /** Their history is private and their key hasn't reached us yet: said, not shown as an empty history. */
+    data class LocateNotSharedYet(val name: String) : LocationUiEvent
+
+    /** Emergency contacts who can't read your history yet: their own Location history isn't private. */
+    data class ContactsNeedUpdate(val names: List<String>) : LocationUiEvent
+
+    /** Some of their files opened, others haven't yet: the history shown may not be their latest. */
+    data class LocatePartlyShared(val name: String) : LocationUiEvent
+
     /** An add/remove call against the emergency-location circle failed — snackbar. */
     data object EmergencyContactActionFailed : LocationUiEvent
+
+    data class OpenOwnerConsole(val url: String) : LocationUiEvent
+
+    data class OpenSignIn(val url: String) : LocationUiEvent
 }

@@ -65,6 +65,19 @@ class ImagePipelineContractTest {
     }
 
     @Test
+    fun aStillStickerOver512pxBecomesA512pxPngWhenTransparentAndAWebpWhenOpaque() = runTest {
+        val clear = png(1600, 1200) { x, _ -> if (x < 800) 0x00000000 else opaque(255, 0, 0) }
+        val solid = png(1600, 1200) { x, y -> opaque(x % 256, y % 256, 0) }
+
+        val clearFinal = assertNotNull(createMediaImages(clear, "k", MediaQuality.STANDARD, sticker = true).finalImage)
+        val solidFinal = assertNotNull(createMediaImages(solid, "k", MediaQuality.STANDARD, sticker = true).finalImage)
+
+        assertEquals(Triple(ImageFormat.PNG, 512, 384), Triple(clearFinal.format, clearFinal.width, clearFinal.height))
+        assertEquals(0, decoded(clearFinal.bytes).pixels[0] ushr 24)
+        assertEquals(Triple(ImageFormat.WEBP, 512, 384), Triple(solidFinal.format, solidFinal.width, solidFinal.height))
+    }
+
+    @Test
     fun theWorstCaseTinyFitsItsLimit() = runTest {
         val random = Random(2221)
         val transparentNoise = png(400, 400) { _, _ -> random.nextInt() }

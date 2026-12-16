@@ -110,10 +110,10 @@ FROM LocationPoint
 ORDER BY t DESC
 LIMIT 1;
 
--- Retention sweep: bounds buffer growth when uploads are persistently failing.
-deleteOlderThan:
+-- Retention sweep, bounding the buffer: a row already handed to the outbox goes at the first cutoff, one never sent at the later.
+deleteRetained:
 DELETE FROM LocationPoint
-WHERE t < ?;
+WHERE (flushedFileUid IS NOT NULL AND t < :sentBefore) OR t < :anyBefore;
 
 -- Delete a day's (or any half-open range's) buffer rows — the local half of the
 -- history "delete this day" action; the hour files on the drive are soft-deleted

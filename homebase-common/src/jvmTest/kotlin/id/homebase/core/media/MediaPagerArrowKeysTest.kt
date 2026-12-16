@@ -1,6 +1,7 @@
 package id.homebase.core.media
 
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.PagerState
@@ -34,6 +35,8 @@ class MediaPagerArrowKeysTest {
     private fun androidx.compose.ui.test.ComposeUiTest.setViewer(
         direction: LayoutDirection = LayoutDirection.Ltr,
         withTextField: Boolean = false,
+        orientation: Orientation = Orientation.Horizontal,
+        reverseLayout: Boolean = false,
         capture: (PagerState) -> Unit,
     ) = setContent {
         CompositionLocalProvider(LocalLayoutDirection provides direction) {
@@ -41,8 +44,8 @@ class MediaPagerArrowKeysTest {
             capture(state)
             val requester = remember { FocusRequester() }
             androidx.compose.runtime.LaunchedEffect(Unit) { requester.requestFocus() }
-            Box(Modifier.fillMaxSize().testTag("viewer").pagerArrowKeys(state).focusRequester(requester).focusable()) {
-                MediaPager(pageCount = 3, state = state) {
+            Box(Modifier.fillMaxSize().testTag("viewer").pagerArrowKeys(state, orientation, reverseLayout).focusRequester(requester).focusable()) {
+                MediaPager(pageCount = 3, state = state, orientation = orientation, reverseLayout = reverseLayout) {
                     if (withTextField && it == 0) {
                         var text by remember { mutableStateOf("") }
                         BasicTextField(text, { text = it }, Modifier.testTag("field"))
@@ -88,5 +91,30 @@ class MediaPagerArrowKeysTest {
         onNodeWithTag("field").performKeyInput { pressKey(Key.DirectionRight) }
         waitForIdle()
         assertEquals(0, state.currentPage)
+    }
+
+    @Test
+    fun aVerticalPagerPagesWithUpAndDownOnly() = runComposeUiTest {
+        lateinit var state: PagerState
+        setViewer(orientation = Orientation.Vertical) { state = it }
+        val viewer = onNodeWithTag("viewer")
+        viewer.performKeyInput { pressKey(Key.DirectionRight) }
+        waitForIdle()
+        assertEquals(0, state.currentPage)
+        viewer.performKeyInput { pressKey(Key.DirectionDown) }
+        waitForIdle()
+        assertEquals(1, state.currentPage)
+        viewer.performKeyInput { pressKey(Key.DirectionUp) }
+        waitForIdle()
+        assertEquals(0, state.currentPage)
+    }
+
+    @Test
+    fun aReversedVerticalPagerPagesUpToTheNextPage() = runComposeUiTest {
+        lateinit var state: PagerState
+        setViewer(orientation = Orientation.Vertical, reverseLayout = true) { state = it }
+        onNodeWithTag("viewer").performKeyInput { pressKey(Key.DirectionUp) }
+        waitForIdle()
+        assertEquals(1, state.currentPage)
     }
 }

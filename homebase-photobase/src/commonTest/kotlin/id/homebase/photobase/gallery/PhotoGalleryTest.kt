@@ -64,6 +64,20 @@ class PhotoGalleryTest {
     }
 
     @Test
+    fun fromAppsHoldsEveryCopyAt20AlbumOrNoneAndTheTimelineHoldsNone() {
+        val alone = photo(PhotoShelf.Library.fromApp)
+        val inAnAlbum = photo(PhotoShelf.Library.fromApp, Uuid.random())
+
+        assertTrue(PhotoGallery.FromApps.holds(alone))
+        assertTrue(PhotoGallery.FromApps.holds(inAnAlbum))
+        assertFalse(PhotoGallery.FromApps.holds(photo(PhotoShelf.Archive.fromApp)), "the Archive shows it")
+        assertFalse(PhotoGallery.FromApps.holds(photo(ArchivalStatus.None)))
+        assertFalse(PhotoGallery.Library.holds(alone))
+        assertEquals(PhotoFilter.Shelf(listOf(20L)), PhotoGallery.FromApps.filter)
+        assertTrue(PhotoGallery.FromApps in PhotoGallery.away)
+    }
+
+    @Test
     fun aShelfHoldsOnlyItsOwnStatusWhateverTheTags() {
         assertTrue(PhotoGallery.Archive.holds(photo(ArchivalStatus.Archived, PhotobaseProtocol.FavoriteTag)))
         assertFalse(PhotoGallery.Library.holds(photo(ArchivalStatus.Archived)))
@@ -108,11 +122,27 @@ class PhotoGalleryTest {
     }
 
     @Test
-    fun theArchiveAndTheBinHoldAPhoneFoldersPhotosToo() {
+    fun theArchiveAndTheBinHoldAPhoneFoldersPhotosAndAnAppsCopiesToo() {
         assertTrue(PhotoGallery.Archive.holds(photo(ArchivalStatus(11))))
         assertTrue(PhotoGallery.Bin.holds(photo(ArchivalStatus(12))))
+        assertTrue(PhotoGallery.Archive.holds(photo(ArchivalStatus(21))))
+        assertTrue(PhotoGallery.Bin.holds(photo(ArchivalStatus(22))))
         assertFalse(PhotoGallery.Bin.holds(photo(ArchivalStatus(11))))
-        assertEquals(PhotoFilter.Shelf(listOf(2L, 12L)), PhotoGallery.Bin.filter)
+        assertEquals(PhotoFilter.Shelf(listOf(2L, 12L, 22L)), PhotoGallery.Bin.filter)
         assertEquals(PhotoFilter.Shelf(listOf(0L)), PhotoGallery.Library.filter)
+    }
+
+    @Test
+    fun anAppsCopyIsInItsAlbumsNotOnTheTimeline() {
+        val album = PhotoGallery.Album(Uuid.random())
+        val copy = photo(ArchivalStatus(20), album.id, PhotobaseProtocol.FavoriteTag)
+
+        assertTrue(album.holds(copy))
+        assertTrue(album.holds(photo(ArchivalStatus(21), album.id)), "archived")
+        assertFalse(album.holds(photo(ArchivalStatus(22), album.id)), "binned")
+        assertTrue(PhotoGallery.Favorites.holds(copy))
+        assertFalse(PhotoGallery.Library.holds(copy), "not on the timeline")
+        assertFalse(PhotoGallery.RecentlyAdded.holds(copy.addedAt(Clock.System.now().toEpochMilliseconds())))
+        assertEquals(PhotoFilter.Tagged(album.id, listOf(0L, 10L, 20L, 1L, 11L, 21L)), album.filter)
     }
 }

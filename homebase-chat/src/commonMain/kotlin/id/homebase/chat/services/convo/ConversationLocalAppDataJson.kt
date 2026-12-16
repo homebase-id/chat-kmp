@@ -45,6 +45,8 @@ data class ConversationLocalAppDataJson(
     val draft: String? = null,
     /** When [draft] was last written, for last-write-wins across devices. */
     val draftUpdatedAt: UnixTimeUtc? = null,
+    /** The server time of the newest moment I've opened here; only moves forward. */
+    val momentsSeenUpTo: UnixTimeUtc? = null,
 )
 
 /**

@@ -1,5 +1,6 @@
 package id.homebase.chat.services
 import id.homebase.api.client.payload.PayloadReader
+import id.homebase.core.config.AppConfig
 import id.homebase.upload.PayloadCacheSeeder
 import id.homebase.upload.PayloadBundleEncryptor
 import id.homebase.upload.deleteStored
@@ -37,6 +38,8 @@ import id.homebase.api.sync.database.enqueued
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.chat.ChatMessageSizer
+import id.homebase.chat.moments.MomentDescriptor
+import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.content.MessageContentParser
 import id.homebase.chat.services.convo.ConversationParticipantLookup
 import id.homebase.chat.services.outbox.OptimisticWriter
@@ -122,6 +125,7 @@ class ChatMessageSenderService(
             payloadBundle = built.payloadBundle,
             dataType = dataType,
             userDate = userDate,
+            withSourceHashes = MessageAppData::contentWithSourceHashes,
         )
     }
 
@@ -157,6 +161,7 @@ class ChatMessageSenderService(
             payloadBundle = built.payloadBundle,
             dataType = dataType,
             userDate = userDate,
+            withSourceHashes = MessageAppData::contentWithSourceHashes,
         )
     }
 
@@ -217,6 +222,7 @@ class ChatMessageSenderService(
         payloadBundle = payloadBundle,
         dataType = id.homebase.chat.services.content.MessageContentParser.dataTypeFor(content),
         userDate = userDate,
+        withSourceHashes = if (content is MessageContent.Moment) MomentDescriptor::contentWithSourceHashes else null,
     )
 
     private data class ResolvedRecipients(val recipients: List<OdinId>, val isLocalOnly: Boolean)
@@ -271,6 +277,7 @@ class ChatMessageSenderService(
         userDate: UnixTimeUtc? = null,
         recipientOverride: List<OdinId>? = null,
         keyHeader: KeyHeader = KeyHeader.newRandom16(),
+        withSourceHashes: ((content: String, hashes: Map<String, Uuid>) -> String)? = null,
     ): SendMessageResult {
         Logger.d(tag = TAG) { "sendMessageInternal: starting message=$messageUniqueId conversation=$conversationId" }
 
@@ -362,7 +369,7 @@ class ChatMessageSenderService(
                     sendContents = SendContents.All,
                     useAppNotification = pushNotification && !isStatusMessage && !isLocalOnly,
                     appNotificationOptions = PushNotificationOptions(
-                        appId = ChatProtocol.ChatAppId.toString(),
+                        appId = AppConfig.APP.id.toString(),
                         typeId = conversationId.toString(),
                         tagId = messageUniqueId.toString(),
                         silent = false,
@@ -375,6 +382,7 @@ class ChatMessageSenderService(
                 // View-once bytes must not land in the payload cache or carry any thumbnail.
                 seedCache = !isViewOnce,
                 omitThumbnails = isViewOnce,
+                withSourceHashes = withSourceHashes,
             ),
             scope = scope,
         )
@@ -776,7 +784,7 @@ class ChatMessageSenderService(
                 sendContents = SendContents.All,
                 useAppNotification = !isLocalOnly && msg.messageContent?.pushesToRecipient != false,
                 appNotificationOptions = PushNotificationOptions(
-                    appId = ChatProtocol.ChatAppId.toString(),
+                    appId = AppConfig.APP.id.toString(),
                     typeId = msg.conversationId.toString(),
                     tagId = messageId.toString(),
                     silent = false,
@@ -855,7 +863,7 @@ class ChatMessageSenderService(
         val sourceFile = chatMessageStream.getMessageFile(sourceMessageUniqueId)
             ?: throw IllegalArgumentException("source message not found: $sourceMessageUniqueId")
 
-        val content = sourceFile.fileMetadata.appData.content
+        val sourceContent = sourceFile.fileMetadata.appData.content
             ?: throw IllegalArgumentException("source message has no content")
 
         // Preserve the source's dataType so a forwarded Location stays
@@ -864,7 +872,16 @@ class ChatMessageSenderService(
         // tagging carry dataType=0; their forwards inherit that — accepting
         // the same backwards-incompatibility we accept on the original
         // wire-level messages.
-        val forwardedDataType = sourceFile.fileMetadata.appData.dataType ?: 0
+        val sourceDataType = sourceFile.fileMetadata.appData.dataType ?: 0
+        // Forwarding never makes a moment elsewhere: a shared one goes as an ordinary media message, its description the text.
+        val sharedMoment = (MessageContentParser.parse(sourceDataType, sourceContent) as? MessageContent.Moment)?.descriptor
+            ?.takeIf { it.isShared }
+        val forwardedDataType = if (sharedMoment != null) 0 else sourceDataType
+        val content = sharedMoment?.let {
+            OdinSystemSerializer.serialize(
+                MessageAppData(message = JsonPrimitive(it.description.orEmpty()), sourceHashesJson = it.sourceHashesJson),
+            )
+        } ?: sourceContent
 
         val typed = MessageContentParser.parse(forwardedDataType, content)
         require(typed?.actions?.allowForward != false) { "dataType $forwardedDataType cannot be forwarded" }
@@ -896,10 +913,10 @@ class ChatMessageSenderService(
             val built = if (messageAppData == null) {
                 MessageBuildResult(headerContent = content, payloadBundle = media)
             } else {
-                val fullText = chatMessageStream.loadFullMessage(
+                val fullText = (if (sharedMoment != null) null else chatMessageStream.loadFullMessage(
                     conversationId = sourceFile.fileMetadata.appData.groupId!!,
                     messageId = sourceMessageUniqueId
-                ) ?: messageAppData.getMessage()
+                )) ?: messageAppData.getMessage()
 
                 buildMessageContentAndBundle(
                     preVersionedMessageData = messageAppData.copy(
@@ -959,7 +976,9 @@ class ChatMessageSenderService(
     ): MessageBuildResult {
 
         val messageData = preVersionedMessageData.copy(
-            version = ChatProtocol.MessageVersionNumberOne
+            version = ChatProtocol.MessageVersionNumberOne,
+            sourceHashesJson = preVersionedMessageData.sourceHashesJson
+                ?: MessageAppData.sourceHashesJson(payloadBundle?.sourceHashes.orEmpty()),
         )
 
         val fullJson = OdinSystemSerializer.serialize(messageData)
@@ -1004,4 +1023,3 @@ class ChatMessageSenderService(
     }
 
 }
-

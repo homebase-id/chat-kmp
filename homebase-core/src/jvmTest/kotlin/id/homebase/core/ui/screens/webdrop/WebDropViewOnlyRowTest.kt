@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.core.ui.screens.privatedrive.SignInAgainLauncher
 import id.homebase.core.ui.screens.webdrop.components.WebDropComposeSheet
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,6 +30,10 @@ class WebDropViewOnlyRowTest {
                     WebDropComposeSheet(
                         uiState = WebDropUiState(composeOpen = true),
                         onAction = { actions += it },
+                        needsSetUp = false,
+                        signedIn = true,
+                        setUpFailed = false,
+                        signIn = SignInAgainLauncher(launch = { false }, onCallback = {}),
                     )
                 }
             }

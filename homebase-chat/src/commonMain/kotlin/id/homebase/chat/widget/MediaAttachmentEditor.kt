@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -215,6 +216,8 @@ fun MediaAttachmentEditor(
      */
     sendQuality: SendQuality = SendQuality.Standard,
     onSetSendQuality: ((SendQuality) -> Unit)? = null,
+    // False while a send runs: the set, its quality and its options can't change under it.
+    editingEnabled: Boolean = true,
     onDismiss: (() -> Unit)? = null,
     collapseSecondaryChrome: Boolean = false,
     centerImageInPage: Boolean = false,
@@ -225,6 +228,8 @@ fun MediaAttachmentEditor(
     pagerTopEndSlot: @Composable BoxScope.() -> Unit = {},
     // Floats over the media just above the attachment strip and takes no room, so the media never moves.
     aboveStripOverlay: @Composable BoxScope.() -> Unit = {},
+    toolRowEndSlot: @Composable () -> Unit = {},
+    qualityLabelShown: Boolean = true,
     bottomBar: @Composable () -> Unit = {},
     addMoreEnabled: Boolean = true,
     // The tools, strip and caption fade in once the media is drawn, as Signal's media editor controls do.
@@ -544,6 +549,7 @@ fun MediaAttachmentEditor(
                         playheadByAtt[attId] = ms
                         seekRequestByAtt[attId] = ms
                     },
+                    enabled = editingEnabled,
                 )
             }
         }
@@ -675,6 +681,7 @@ fun MediaAttachmentEditor(
                                     .align(Alignment.TopEnd)
                                     .size(48.dp)
                                     .clickable(
+                                        enabled = editingEnabled,
                                         onClickLabel = stringResource(MR.string.chat_message_remove_gallery_image),
                                         role = Role.Button,
                                     ) { onRemoveFile(attachment.attachmentId) },
@@ -790,7 +797,7 @@ fun MediaAttachmentEditor(
                     // Same height and connected shapes as the send options, so the row reads as one toolbar.
                     Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
                         toolButtons.forEachIndexed { index, tool ->
-                            ConnectedToolButton(tool, connectedButtonShapes(index, toolButtons.size))
+                            ConnectedToolButton(tool, connectedButtonShapes(index, toolButtons.size), editingEnabled)
                         }
                     }
                 }
@@ -815,9 +822,12 @@ fun MediaAttachmentEditor(
                             onSetSendQuality!!(if (isVideo) sendQuality.copy(video = quality) else sendQuality.copy(photo = quality))
                         },
                         shapes = connectedButtonShapes(groupSize - 1, groupSize),
+                        enabled = editingEnabled,
+                        labelShown = qualityLabelShown,
                     )
                 }
             }
+            toolRowEndSlot()
         }
         }
         } // end AnimatedVisibility (tool row)
@@ -837,9 +847,10 @@ private class EditorTool(val icon: ImageVector, val label: StringResource, val o
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ConnectedToolButton(tool: EditorTool, shapes: ToggleButtonShapes) {
+private fun ConnectedToolButton(tool: EditorTool, shapes: ToggleButtonShapes, enabled: Boolean = true) {
     FilledTonalIconButton(
         onClick = tool.onClick,
+        enabled = enabled,
         shapes = IconButtonShapes(shape = shapes.shape, pressedShape = shapes.pressedShape),
         colors = IconButtonDefaults.filledTonalIconButtonColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -858,26 +869,33 @@ private fun MediaQualityChoice(
     choices: List<MediaQuality>,
     onSelected: (MediaQuality) -> Unit,
     shapes: ToggleButtonShapes,
+    enabled: Boolean,
+    labelShown: Boolean,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedLabel = stringResource(selected.label)
     Box {
         Button(
             onClick = { expanded = true },
+            enabled = enabled,
             shapes = ButtonShapes(shape = shapes.shape, pressedShape = shapes.pressedShape),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
-            modifier = Modifier.heightIn(min = SEND_OPTION_HEIGHT).testTag("mediaQualityChip"),
+            contentPadding = if (labelShown) ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight) else PaddingValues(0.dp),
+            modifier = (if (labelShown) Modifier.heightIn(min = SEND_OPTION_HEIGHT) else Modifier.size(SEND_OPTION_HEIGHT))
+                .testTag("mediaQualityChip"),
         ) {
             Icon(
                 imageVector = selected.icon,
                 contentDescription = stringResource(MR.string.cd_media_quality_choice, selectedLabel),
                 modifier = Modifier.size(ButtonDefaults.IconSize),
             )
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(selectedLabel)
+            if (labelShown) {
+                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                Text(selectedLabel)
+            }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             choices.forEach { quality ->
@@ -901,7 +919,7 @@ internal val MediaQuality.icon: ImageVector
         MediaQuality.ORIGINAL -> HomebaseIcons.Og
     }
 
-private val SEND_OPTION_HEIGHT = 48.dp
+internal val SEND_OPTION_HEIGHT = 48.dp
 private val CLOSE_BAND = 72.dp
 
 private fun onlyTool(tools: EditorToolset): Boolean =

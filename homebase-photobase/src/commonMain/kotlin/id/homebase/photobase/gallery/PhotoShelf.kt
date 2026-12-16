@@ -12,27 +12,40 @@ import kotlin.uuid.Uuid
 
 /**
  * Where a photo is, by its archival status on the server; photos move between these. A photo from a phone app folder
- * has [inPhoneFolder] instead, and keeps it as it moves, so it goes back to its folder.
+ * has [inPhoneFolder] instead, and a copy from an app [fromApp]; each keeps it as it moves, so it goes back where it came from.
  */
 enum class PhotoShelf(val status: ArchivalStatus) {
     Library(ArchivalStatus.None),
     Archive(ArchivalStatus.Archived),
     Bin(ArchivalStatus.Removed);
 
-    val inPhoneFolder = ArchivalStatus(status.value + PhotobaseProtocol.PhoneFolderStatus)
+    /** Every status a photo here has, one per band, in the bands' order. */
+    val statuses = PhotoBand.entries.map { ArchivalStatus(status.value + it.offset) }
 
-    /** Every status a photo here has. */
-    val statuses = listOf(status, inPhoneFolder)
+    val inPhoneFolder = statuses[PhotoBand.PhoneFolder.ordinal]
 
-    /** A photo's status here, by its status on [from]; a photo from a phone folder stays one. */
+    val fromApp = statuses[PhotoBand.FromApp.ordinal]
+
+    /** A photo's status here, by its status on [from]; a photo from a phone folder or an app stays one. */
     fun movesFrom(from: PhotoShelf): Map<ArchivalStatus, ArchivalStatus> = from.statuses.zip(statuses).toMap()
 
-    /** What the gallery of this shelf shows: the timeline leaves out the phone folders' photos. */
+    /** What the gallery of this shelf shows: the timeline leaves out the phone folders' photos and the apps' copies. */
     internal val shown: List<ArchivalStatus> get() = if (this == Library) listOf(status) else statuses
 
     companion object {
         /** Where a photo with [status] is; null for a status Photos doesn't use. */
         fun of(status: ArchivalStatus): PhotoShelf? = entries.firstOrNull { status in it.statuses }
+    }
+}
+
+/** Where a photo came from, which it keeps on every shelf. */
+enum class PhotoBand(internal val offset: Int) {
+    Own(0),
+    PhoneFolder(PhotobaseProtocol.PhoneFolderStatus),
+    FromApp(PhotobaseProtocol.FromAppStatus);
+
+    companion object {
+        fun of(status: ArchivalStatus): PhotoBand? = PhotoShelf.of(status)?.let { entries[it.statuses.indexOf(status)] }
     }
 }
 
@@ -127,13 +140,24 @@ sealed interface PhotoGallery {
         override fun holds(file: HomebaseFile): Boolean = Library.holds(file) && placedBy.of(file) >= recentlyAddedSince()
     }
 
+    /** The copies from apps not added to the library: their albums show them too, but a copy in none shows only here. */
+    data object FromApps : PhotoGallery {
+        override val key: String = "FromApps"
+        override val shelf: PhotoShelf = PhotoShelf.Library
+        override val filter: PhotoFilter get() = PhotoFilter.Shelf(listOf(shelf.fromApp).longs())
+        override val listedEmpty: Boolean = false
+        override val placedBy: PhotoTime = PhotoTime.Taken
+
+        override fun holds(file: HomebaseFile): Boolean = file.isAt(shelf.fromApp)
+    }
+
     companion object {
         val Library = OnShelf(PhotoShelf.Library)
         val Archive = OnShelf(PhotoShelf.Archive)
         val Bin = OnShelf(PhotoShelf.Bin)
 
         /** The galleries the Library screen opens, in its order. */
-        val away: List<PhotoGallery> = listOf(Favorites, RecentlyAdded, Archive, Bin)
+        val away: List<PhotoGallery> = listOf(Favorites, RecentlyAdded, FromApps, Archive, Bin)
 
         fun ofKey(key: String): PhotoGallery? =
             away.firstOrNull { it.key == key } ?: key.idAfter(ALBUM_KEY)?.let(::Album) ?: key.idAfter(PHONE_FOLDER_KEY)?.let(::PhoneFolder)

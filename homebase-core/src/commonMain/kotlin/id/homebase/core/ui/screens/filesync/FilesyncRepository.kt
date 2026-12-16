@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.client.drives.query.forEachPage
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.ExternalFileKey
 import id.homebase.api.client.drives.FileState
@@ -218,7 +219,7 @@ class FilesyncRepository(
         onProgress: ((Float) -> Unit)? = null,
         consume: suspend (Flow<ByteArray>) -> Unit,
     ) {
-        streamVerified(PayloadLocation.Peer(PeerFileRef(owner, globalTransitId), FilesyncProtocol.DriveAlias), payload, onProgress, consume)
+        streamVerified(PayloadLocation.Peer(PeerFileRef(owner, globalTransitId, app = null), FilesyncProtocol.DriveAlias), payload, onProgress, consume)
     }
 
     private suspend fun streamVerified(
@@ -274,16 +275,4 @@ internal suspend fun DriveQueryProvider.forEachFilesyncPage(
     ownerOdinId: OdinId? = null,
     externalFileKey: ExternalFileKey? = null,
     onPage: suspend (QueryBatchResponse) -> Boolean,
-) {
-    var cursor: String? = null
-    do {
-        val page = queryBatch(
-            FilesyncProtocol.DriveAlias,
-            QueryBatchRequest(queryParams = params, resultOptionsRequest = options.copy(cursorState = cursor)),
-            ownerOdinId = ownerOdinId,
-            externalFileKey = externalFileKey,
-        )
-        val more = onPage(page)
-        cursor = page.cursorState?.takeIf { more && page.hasMoreRows && it != cursor }
-    } while (cursor != null)
-}
+) = forEachPage(FilesyncProtocol.DriveAlias, params, options, ownerOdinId, externalFileKey, onPage = onPage)

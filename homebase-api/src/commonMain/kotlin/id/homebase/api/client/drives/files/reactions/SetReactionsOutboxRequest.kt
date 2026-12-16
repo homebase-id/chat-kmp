@@ -21,6 +21,8 @@ data class SetReactionsOutboxRequest(
     /** The file on another identity the state is applied to; when set, [driveId] and [fileId] are informational. */
     val peer: PeerReactionTarget? = null,
     val fileSystemType: FileSystemType? = null,
+    /** As [id.homebase.api.client.drives.upload.UploadFileRequest.app]. */
+    val app: String? = null,
 )
 
 @Serializable

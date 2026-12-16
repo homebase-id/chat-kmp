@@ -14,6 +14,7 @@ import id.homebase.api.util.truncateToCodePoints
 import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.DrivePermissionSet
 import id.homebase.core.config.AppConfig
+import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.profileLabeledDrive
 import id.homebase.core.ui.screens.card.CardAudience
 import id.homebase.core.ui.screens.card.CardCircle
@@ -32,14 +33,13 @@ internal const val CIRCLE_NAME_MAX = 40
 internal const val CIRCLE_DESCRIPTION_MAX = 140
 internal const val CIRCLE_EMOJI_MAX_CHARS = 16
 
-private val chatAppUuid = Uuid.parseHex(AppConfig.APP_ID)
 
 /** `c-` plus 12 hex characters: within the server's 14-character slug limit. */
 fun newCircleSlug(): String = USER_CIRCLE_SLUG_PREFIX + Uuid.random().toHexString().take(12)
 
-/** Made in this app, which is what the `c-` prefix on the slug says; the only circles it may delete. */
+/** Made in this app or Contacts, which is what the `c-` prefix on the slug says; the only circles it may delete. */
 fun RedactedCircleDefinition.isUserMadeCircle(): Boolean =
-    grantOn == CircleGrantOn.None && appId == chatAppUuid && slug?.startsWith(USER_CIRCLE_SLUG_PREFIX) == true
+    grantOn == CircleGrantOn.None && (appId == AppConfig.APP.id || appId == CONTACTS_APP.id) && slug?.startsWith(USER_CIRCLE_SLUG_PREFIX) == true
 
 data class CircleDraft(
     val slug: String,
@@ -119,7 +119,7 @@ class DefaultUserCircleBackend(
     override suspend fun deleteCircle(circleId: Uuid, removeMembers: Boolean) =
         connections.deleteCircle(circleId, removeMembers)
 
-    override suspend fun circles(): List<CardCircle> = contactsCircles(connections.circles.value.circles)
+    override suspend fun circles(): List<CardCircle> = contactsCircles(connections.circles.value.circles, connections::changesHere)
 
     override suspend fun attributes(): List<ProfileAttribute> = profile.loadAttributes()
 

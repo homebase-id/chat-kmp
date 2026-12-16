@@ -9,7 +9,10 @@ import id.homebase.api.sync.database.MainIndexMetaHelpers
 import id.homebase.api.coroutines.supervisedScope
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -59,6 +62,7 @@ class DriveWebSocketUpsertWorker(
     private val mutex = Mutex()
     private var job: Job? = null
     private val killroy = atomic(false)
+    private val cancelled = atomic(false)
 
     // Files awaiting drain. Producer ([submit]) adds; consumer
     // ([drainOnce]) snapshots & clears under [pendingMutex].
@@ -70,6 +74,7 @@ class DriveWebSocketUpsertWorker(
 
     /** Enqueue a decrypted file from a WS push and trigger a drain. */
     suspend fun submit(file: HomebaseFile) {
+        if (cancelled.value) return
         pendingMutex.withLock { pendingFiles.add(file) }
         run()
     }
@@ -80,6 +85,7 @@ class DriveWebSocketUpsertWorker(
      * running (in which case [killroy] flags it to recurse on finish).
      */
     private fun run(): Job? {
+        if (cancelled.value) return null
         if (!mutex.tryLock()) {
             killroy.value = true
             return null
@@ -102,6 +108,8 @@ class DriveWebSocketUpsertWorker(
     private suspend fun drainOnce() {
         val batch: List<HomebaseFile> = pendingMutex.withLock {
             killroy.value = false
+            // A drain launched as cancel() ran, before it could see the job.
+            if (cancelled.value) pendingFiles.clear()
             if (pendingFiles.isEmpty()) return
             val snapshot = pendingFiles.toList()
             pendingFiles.clear()
@@ -168,6 +176,8 @@ class DriveWebSocketUpsertWorker(
                 )
             )
         } catch (e: Exception) {
+            // The worker's own cancel ends it quietly; any other cancellation is a failed batch like the rest.
+            if (e is CancellationException) currentCoroutineContext().ensureActive()
             // The batch is dropped from the queue, but the next drive-sync
             // round (cold-boot or the per-reconnect syncAll catch-up) will
             // pick these files back up from the server cursor.
@@ -177,9 +187,9 @@ class DriveWebSocketUpsertWorker(
         }
     }
 
-    /** Cancel the in-flight drain. Clears killroy so we don't relaunch
-     *  after cancellation. */
+    /** Cancels the in-flight drain; nothing it hasn't started writing runs afterwards. */
     fun cancel() {
+        cancelled.value = true
         killroy.value = false
         job?.cancel()
     }

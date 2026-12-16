@@ -6,10 +6,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.common.OdinId
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.core.contacts.ContactService
-import id.homebase.core.config.feedLabeledDrive
-import id.homebase.core.config.publicChannelLabeledDrive
 import id.homebase.core.feed.services.ChannelDefinitionService
 import id.homebase.core.feed.services.ChannelDefinition
 import id.homebase.core.feed.services.FeedPostItem
@@ -23,11 +20,14 @@ import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.emojiCounts
 import id.homebase.core.feed.services.withOwnReactions
 import id.homebase.core.sync.OptionalDriveActivation
+import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.resources.MR
+import id.homebase.resources.feed_needs_set_up_to_comment
 import id.homebase.resources.feed_open_link_failed
 import id.homebase.resources.feed_post_delete_failed
 import id.homebase.resources.feed_reaction_failed
 import id.homebase.resources.feed_timeline_refresh_failed
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -36,12 +36,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import kotlin.uuid.Uuid
+import id.homebase.chat.miniapp.MiniAppGate
 
 // isLoading is seeded directly in the MutableStateFlow, not via a stateIn(WhileSubscribed) default, so the
 // spinner doesn't flash back on every re-subscription.
@@ -55,12 +55,9 @@ class FeedTimelineViewModel(
     private val ownerSession: OwnerSessionRepository,
     private val senderService: FeedPostSenderService,
     private val reportingUrlProvider: ReportingUrlProvider,
-    private val feedPermissionViewModel: ExtendPermissionViewModel,
-    private val optionalDriveActivation: OptionalDriveActivation,
+    val setUp: AppSetUp,
+    val gate: MiniAppGate,
 ) : ViewModel() {
-
-    val extendPermissionViewModel: ExtendPermissionViewModel
-        get() = feedPermissionViewModel
 
     private val _uiState = MutableStateFlow(FeedTimelineUiState(isLoading = true))
     val uiState: StateFlow<FeedTimelineUiState> = _uiState.asStateFlow()
@@ -91,10 +88,6 @@ class FeedTimelineViewModel(
 
     private var reactionWindow = REACTION_WINDOW
 
-    // One-shot guard: the drives only read as mounted once activate()'s mount lands, so a second grant
-    // emission in that window would re-enter. Same latch MomentsViewModel uses.
-    private var activationKicked = false
-
     companion object {
         private const val TAG = "FeedTimelineViewModel"
 
@@ -102,7 +95,6 @@ class FeedTimelineViewModel(
     }
 
     init {
-        addCloseable(feedPermissionViewModel)
         // Idempotent. AppModule.onPostAuthenticated normally starts the service, but that hook never fires on
         // a session-restore launch, leaving a returning user with an empty feed until a full relogin.
         timelineService.start()
@@ -125,6 +117,10 @@ class FeedTimelineViewModel(
                 // Off the collector: a roster read must not hold up the next timeline emission.
                 launch { ownReactionResolver.resolve(posts, reactionWindow) }
             }
+        }
+        // Own-reaction reads that failed on Feed's missing sign-in aren't pinned, so they run again.
+        viewModelScope.launch {
+            setUp.signedIn.drop(1).filter { it }.collect { ownReactionResolver.resolve(rawPosts, reactionWindow) }
         }
         viewModelScope.launch {
             ownReactionResolver.ownReactions.collect {
@@ -166,23 +162,7 @@ class FeedTimelineViewModel(
                 }
             }
         }
-        viewModelScope.launch {
-            feedPermissionViewModel.permissionsGranted
-                .filter { it }
-                .collect {
-                    if (!activationKicked && !feedDrivesMounted()) {
-                        activationKicked = true
-                        // One extend-permissions flow grants both source drives.
-                        optionalDriveActivation.activate(feedLabeledDrive)
-                        optionalDriveActivation.activate(publicChannelLabeledDrive)
-                    }
-                }
-        }
     }
-
-    private fun feedDrivesMounted(): Boolean =
-        optionalDriveActivation.isActivated(feedLabeledDrive) &&
-            optionalDriveActivation.isActivated(publicChannelLabeledDrive)
 
     private fun overlayOwnReactions(posts: List<FeedPostItem>): List<FeedPostItem> {
         val resolved = ownReactionResolver.ownReactions.value
@@ -232,6 +212,10 @@ class FeedTimelineViewModel(
     // can't run (no uniqueId) and the tally only moves once the author redistributes, so nothing else would
     // light the like button up.
     fun onToggleReaction(post: FeedPostItem, emoji: String) {
+        if (setUp.needsSetUp.value) {
+            _events.tryEmit(FeedTimelineEvent.ShowSnackbar(MR.string.feed_needs_set_up_to_comment))
+            return
+        }
         val raw = rawPosts.firstOrNull { it.id == post.id } ?: post
         val reacted = ownReactionResolver.applyLocalToggle(raw, emoji)
         viewModelScope.launch {
