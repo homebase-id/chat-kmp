@@ -1,5 +1,6 @@
 package id.homebase.chat.moments
 
+import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatProtocol
@@ -18,12 +19,21 @@ data class ConversationMoments(
     val mediaKeys: Set<Any> = emptySet(),
     /** My sent marks by the message they mark; a shared moment carries its photos, so it is never here. */
     val mine: Map<Uuid, List<MyMark>> = emptyMap(),
+    /** The [mediaKeys] my own moments hold, shared or marked, my marks still sending included. */
+    val myMediaKeys: Set<Any> = emptySet(),
+    /** By source hash, the payload someone else's moment shows for it. */
+    val othersMedia: Map<Uuid, PayloadDescriptor> = emptyMap(),
 ) {
+    /** My shared moment's [sourceHashes], held at once so a quick second share finds them. */
+    fun withShared(sourceHashes: Collection<Uuid>): ConversationMoments =
+        copy(mediaKeys = mediaKeys + sourceHashes, myMediaKeys = myMediaKeys + sourceHashes)
+
     /** A mark still sending blocks a duplicate but isn't mine to remove yet. Null [keys]: the whole set. */
     fun withMark(target: MessageUiModel, keys: List<String>?): ConversationMoments {
         val hashes = target.sourceHashes()
         val marked = target.momentMedia().map { it.key }.filter { keys == null || it in keys }
-        return copy(mediaKeys = mediaKeys + marked.map { momentMediaKey(hashes[it], target.id, it) })
+            .map { momentMediaKey(hashes[it], target.id, it) }
+        return copy(mediaKeys = mediaKeys + marked, myMediaKeys = myMediaKeys + marked)
     }
 }
 
@@ -48,21 +58,27 @@ internal fun conversationMoments(
             target to MyMark(moment.id, descriptor.keys, held[moment.id].orEmpty())
         }
         .groupBy({ it.first }, { it.second })
+    fun ChatMoment.mediaKeys() = payloads.map { momentMediaKey(sourceHashes[it.key], source.id, it.key) }
     val stream = ConversationMoments(
         conversationId = conversationId,
-        mediaKeys = resolved.flatMapTo(HashSet()) { moment ->
-            moment.payloads.map { momentMediaKey(moment.sourceHashes[it.key], moment.source.id, it.key) }
-        },
+        mediaKeys = resolved.flatMapTo(HashSet()) { it.mediaKeys() },
         mine = mine,
+        myMediaKeys = resolved.filter { it.isMine(self) }.flatMapTo(HashSet()) { it.mediaKeys() },
+        othersMedia = resolved.filterNot { it.isMine(self) }
+            .flatMap { moment -> moment.payloads.mapNotNull { p -> moment.sourceHashes[p.key]?.let { it to p } } }
+            .toMap(),
     )
     return moments
         .filter { !it.isOnServer && it.isPendingSend && !it.isDeleted && it.isFromActiveUser(self) }
         .mapNotNull { (it.messageContent as? MessageContent.Moment)?.descriptor }
         .fold(stream) { acc, descriptor ->
-            val target = descriptor.target?.let(targets::get) ?: return@fold acc
+            if (descriptor.target == null) return@fold acc.withShared(descriptor.sourceHashes.values)
+            val target = targets[descriptor.target] ?: return@fold acc
             acc.withMark(target, descriptor.keys)
         }
 }
+
+private fun ChatMoment.isMine(self: OdinId?) = sharedBy == null || sharedBy == self
 
 sealed interface MomentMenuEntry {
     data object Mark : MomentMenuEntry

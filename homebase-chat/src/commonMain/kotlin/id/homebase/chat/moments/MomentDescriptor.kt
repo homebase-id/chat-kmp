@@ -42,13 +42,14 @@ data class MomentDescriptor(
         const val MAX_ITEMS = HomebaseProtocol.MaxPayloadsPerFile
 
         fun shared(description: String, sourceHashes: Map<String, Uuid>) = MomentDescriptor(
-            description = description.trim().ifEmpty { null }?.truncateToCodePoints(MAX_DESCRIPTION_CODEPOINTS),
+            description = description.toDescription(),
             sourceHashesJson = MessageAppData.sourceHashesJson(sourceHashes),
         )
 
-        fun marking(target: MessageUiModel, keys: List<String>?): MomentDescriptor {
+        fun marking(target: MessageUiModel, keys: List<String>?, description: String? = null): MomentDescriptor {
             val hashes = target.sourceHashes()
             return MomentDescriptor(
+                description = description?.toDescription(),
                 target = target.id,
                 keys = keys,
                 sourceHashesJson = MessageAppData.sourceHashesJson(if (keys == null) hashes else hashes.filterKeys { it in keys }),
@@ -56,3 +57,6 @@ data class MomentDescriptor(
         }
     }
 }
+
+private fun String.toDescription(): String? =
+    trim().ifEmpty { null }?.truncateToCodePoints(MomentDescriptor.MAX_DESCRIPTION_CODEPOINTS)

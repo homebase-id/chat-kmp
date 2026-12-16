@@ -236,6 +236,7 @@ class ConversationListViewModel(
                 .distinctByEmoji()
                 .toPersistentList(),
             sendQuality = userPreferences.sendQuality(SendQualityApp.Chat),
+            momentSendQuality = userPreferences.sendQuality(SendQualityApp.Moments),
         )
     )
     val messagesUiState: StateFlow<MessageListUiState> = _messagesUiState.asStateFlow()
@@ -347,6 +348,7 @@ class ConversationListViewModel(
         sendEvent = ::sendEvent,
         dispatch = ::onAction,
         ensureThumbnail = { f -> attachmentHandler.ensureThumbnail(f) },
+        markMomentForShare = { pointer, description, moments -> momentMarkHandler.markForShare(pointer, description, moments) },
     )
 
     private val attachmentHandler: AttachmentHandler = AttachmentHandler(
@@ -585,7 +587,9 @@ class ConversationListViewModel(
         // This view model lives as long as the Chats tab: follow the setting, which Settings → Apps → Chats also writes.
         viewModelScope.launch {
             userPreferences.preferenceState.collect { prefs ->
-                _messagesUiState.update { it.copy(sendQuality = prefs.sendQuality(SendQualityApp.Chat)) }
+                _messagesUiState.update {
+                    it.copy(sendQuality = prefs.sendQuality(SendQualityApp.Chat), momentSendQuality = prefs.sendQuality(SendQualityApp.Moments))
+                }
             }
         }
         optionalDriveActivation?.let { activation ->
@@ -1274,6 +1278,7 @@ class ConversationListViewModel(
     }
 
     fun onAction(action: ConversationListUiAction) {
+        if (action.changesEditorSetOf()?.let { it in _messagesUiState.value.sharingMomentIn } == true) return
         when (action) {
             is ConversationListUiAction.RetryInitialSync -> retryInitialSync()
 
@@ -1610,6 +1615,7 @@ class ConversationListViewModel(
             is ConversationListUiAction.ToggleReaction -> messageActionsHandler.handleToggleReaction(action)
 
             is ConversationListUiAction.SendFile -> messageActionsHandler.handleSendFile(action)
+            is ConversationListUiAction.ShareMoment -> messageActionsHandler.handleShareMoment(action)
 
             is ConversationListUiAction.AttachPlatformFile -> attachmentHandler.handleAttachPlatformFile(action)
 
