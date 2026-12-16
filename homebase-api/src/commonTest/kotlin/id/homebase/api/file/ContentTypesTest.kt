@@ -29,6 +29,15 @@ class ContentTypesTest {
         )
     }
 
+    // Receivers name the copy by the type, and iOS decodes by the name.
+    @Test
+    fun voiceNoteExtensionsTypeAsTheirOwnFormat() {
+        assertEquals("audio/mp4", detectContentTypeFromExtensionOrHint("recording-1.m4a"))
+        assertEquals("m4a", extensionForContentType("audio/mp4"))
+        assertEquals("audio/wav", detectContentTypeFromExtensionOrHint("recording-1.wav"))
+        assertEquals("wav", extensionForContentType("audio/wav"))
+    }
+
     private fun isoFile(brand: String) = byteArrayOf(0, 0, 0, 24) + "ftyp$brand".encodeToByteArray() + ByteArray(12)
 
     @Test
@@ -46,6 +55,16 @@ class ContentTypesTest {
         assertEquals("application/octet-stream", videoContentTypeFromBytes(ByteArray(4)))
         val hugeBox = byteArrayOf(0, 0, 0, 8) + "wide".encodeToByteArray() + byteArrayOf(0x7F, -1, -1, -1) + "free".encodeToByteArray() + ByteArray(8)
         assertEquals("application/octet-stream", videoContentTypeFromBytes(hugeBox), "a box size that would overflow the offset")
+    }
+
+    @Test
+    fun anAudioFileIsTypedByItsContainer() {
+        assertEquals("audio/mp4", audioContentTypeFromBytes(isoFile("M4A ")))
+        assertEquals("audio/mp4", audioContentTypeFromBytes(isoFile("isom")))
+        val wav = "RIFF".encodeToByteArray() + ByteArray(4) + "WAVEfmt ".encodeToByteArray()
+        assertEquals("audio/wav", audioContentTypeFromBytes(wav))
+        assertEquals("application/octet-stream", audioContentTypeFromBytes("ID3".encodeToByteArray() + ByteArray(16)))
+        assertEquals("application/octet-stream", audioContentTypeFromBytes(ByteArray(4)))
     }
 
     @Test

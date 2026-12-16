@@ -181,6 +181,8 @@ Filesync and WebDrop still store `application/octet-stream` payloads (they move 
 
 A photo library knows more than the bytes say: a file it calls a picture or a video is that kind (`k`) even when its type is missing or unknown. A video it gives no type takes one from its container's `ftyp` brand (`videoContentTypeOfFile`), so its transcode or playable copy is made as for any video.
 
+**A voice note is typed by its recorder's extension**, through the extension table, not the platform's guess from the same name. Android's guesses `audio/mpeg` for `.m4a`, which made receivers save AAC as `.mp3` and iOS refuse to decode it. A receiver names its decrypted copy by the bytes (`audioContentTypeFromBytes`), so notes sent before this play too. The formats: Android and iOS record AAC in MPEG-4 (`.m4a`, `audio/mp4`); desktop and web record 16-bit PCM (`.wav`, `audio/wav`). All four platforms play all of them.
+
 **A video the sending platform can't open is a file.** Its kind is `f`, not `v`, and it is sent as it is, with its own content type (`video/x-matroska`, `video/webm`, …): no transcode, no thumbnails. Today that is MKV and WebM on iOS, which AVFoundation can't read; Android, desktop and web read them and send a transcode as usual. The platform answers from the content type alone (`VideoProber.canRead`), so a failed read never turns a good video into a file. Readers show a payload by its `k`, so a `video/*` payload of kind `f` is a file to download, not a video to play. Until the current format is written (`DescriptorContentV1.WRITE`), `k` isn't sent, so readers still show such a payload as a video. Like any file, it goes out with its metadata as it is, whatever the app's policy.
 
 ### 3.2 Name
@@ -334,10 +336,12 @@ A chat photo or video carries a **source hash**: an id for the picture the user 
 | WebDrop | existing | none | KEEP | link key | its own outbox path |
 | Contact photo | none | its own sizes | STRIP | yes | contacts image API |
 | Profile and card photos | none | its own sizes | STRIP | server-side | profile attribute API |
+| A card's own photo | `crd_pht0` | STANDARD | STRIP | a circle card's yes, the Public card's no | `UploadService.prepare`, sent at once by `DriveUploadProvider` |
 
 Each app that sends media people pick has its own photo setting and video setting, on its page in Settings → Apps. A photo setting is STANDARD, HD or ORIGINAL; a video setting outside Photos is STANDARD or HD, because ORIGINAL there is HD's 1080p (`THUMBNAILS.md`, "The three settings"). The share sheet and view-once send with Chat's settings. Each app starts at its default; the single setting every app shared before (`media_quality`) isn't read.
 
 **A moment copied into Photos** (PHOTOS_SYNC.md section 3.6) is a Photos upload like a dropped file: the payload as received, written to a file as a save writes it, then Photos' own path, at Original with metadata kept. A photo's `uniqueId` is from the BLAKE3 of the received bytes. A video's received bytes may be remuxed differently on each device, so its `uniqueId` is `PhotoUniqueId.fromContentDigests(listOf(blake3("homebase-moment-video-v1:<message uniqueId>/<payload key>")))`: a copy's Photos ID, not a hash of its bytes, and never a backup's. The source hash (section 3.8) goes in its `PhotoContent`, never in its `uniqueId`.
+**A card's own photo** (a card's background and banner, #3154) is its own file on the standard profile drive, `fileType` 7711, never a profile attribute, so it can't become a profile photo, and never on the home page drive, which anyone can read. It carries its card's access rules: the Public card's photo is readable by anyone and not encrypted; a circle card's is readable by that circle only (`connected` plus the circle) and encrypted. It builds through the builder and `UploadService.prepare`, but is sent at once, not queued: the card stores the file's id (`overrides.ownPhoto`: `fileId` and `key`), which only the server's answer gives. A replaced or removed photo's file is deleted once the card no longer points at it, and an unsaved one when the edit is discarded.
 
 Filesync, WebDrop and the two photo APIs use the builder's rules but keep their transport:
 
@@ -406,12 +410,13 @@ Old files are never rewritten.
 | **H** | The odin-js half is done by the web side, not in this change: the feed is updated in the same release; Community is standalone and unaffected. |
 | **I** | Live and motion photos share one format on both phones (section 3.7): data type 3, the still plus a `photo_live` clip played as SDR H.264, the motion kept in every setting (2026-11-22). |
 | **J** | A forward reuses its source's key header and sends its payloads as stored, still encrypted (section 3.3): decrypting and re-encrypting gigabytes of video on a phone costs time and battery and broke HLS forwards, and the forward's payloads are the source's anyway (2026-12-01). |
+| **K** | A voice note is typed by the extension its recorder wrote, not the platform's MIME table (section 3.1) (2026-12-16). |
 
 ## 10. Today, for reference
 
 | App | Name stored | Content type | Metadata | Tiny |
 |---|---|---|---|---|
-| Chat | files: the raw string; audio: `AudioFile.name`; photos and videos: none | picked MIME, else extension | stripped in the encryption step | plain |
+| Chat | files: the raw string; audio: `AudioFile.name`; photos and videos: none | picked MIME, else extension; a voice note: its extension | stripped in the encryption step | plain |
 | Moments, feed | as chat | `file.contentType()` | stripped only when encrypted (#2395) | plain |
 | Stickers | none | caller's | stripped | plain |
 | Photos (before it moved to the current format) | `PhotoContent.name`, encrypted | platform MIME, can be `""` | kept | in encrypted content |

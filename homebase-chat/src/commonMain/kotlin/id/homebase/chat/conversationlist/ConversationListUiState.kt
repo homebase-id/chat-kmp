@@ -32,6 +32,7 @@ import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.mimeType
 import io.github.vinceglb.filekit.name
 import id.homebase.api.file.contentType
+import id.homebase.api.file.detectContentTypeFromExtensionOrHint
 import id.homebase.api.file.resolveContentType
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
@@ -596,7 +597,8 @@ internal fun AttachmentPendingFile.sendContentType(): String = when (this) {
         fileName = image.fileName,
         platformMimeType = image.file.mimeType()?.toString(),
     )
-    is AttachmentPendingFile.Audio -> audioFile.contentType()
+    // Our recorder named it; Android's MIME table calls .m4a audio/mpeg (UPLOADS.md 3.1).
+    is AttachmentPendingFile.Audio -> detectContentTypeFromExtensionOrHint(audioFile.name)
 }
 
 internal val AttachmentPendingFile.sendsAsSticker: Boolean

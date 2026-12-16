@@ -1,6 +1,7 @@
 package id.homebase.core.audio
 
 import androidx.compose.runtime.Immutable
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +35,7 @@ class DefaultVoiceNotePlayback(
     private val player: AudioPlayer,
     private val proximityRouter: ProximityAudioRouter,
     private val scope: CoroutineScope,
+    private val main: CoroutineDispatcher = Dispatchers.Main,
 ) : VoiceNotePlayback {
 
     private val _state = MutableStateFlow(VoiceNotePlaybackState())
@@ -42,8 +44,9 @@ class DefaultVoiceNotePlayback(
     init {
         player.setPlaybackObserver(object : AudioPlaybackObserver {
             override fun onComplete() {
-                proximityRouter.stop()
                 _state.update { it.copy(positionMs = 0, isPlaying = false) }
+                // Callbacks come off the main thread; a play started meanwhile owns the router.
+                scope.launch(main) { if (!_state.value.isPlaying) proximityRouter.stop() }
             }
 
             override fun onProgressUpdate(positionMs: Long, durationMs: Long) {

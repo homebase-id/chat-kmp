@@ -484,7 +484,7 @@ class LocationViewModel(
                 throw e
             } catch (e: Exception) {
                 Logger.w(e, TAG) { "removeFromCircle failed for $odinId" }
-                _events.tryEmit(LocationUiEvent.EmergencyContactActionFailed)
+                _events.tryEmit(LocationUiEvent.EmergencyContactRemoveFailed(contactService.resolveByOdinId(OdinId(odinId)).name))
             } finally {
                 _uiState.update { it.copy(removingEmergencyContacts = it.removingEmergencyContacts - odinId) }
             }

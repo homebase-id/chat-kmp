@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.email
 
 import id.homebase.core.ui.screens.email.setup.EmailSetupStep
 import id.homebase.core.ui.screens.email.setup.resolveSetupStep
+import id.homebase.api.youauth.PermissionCheckResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -18,15 +19,15 @@ import kotlinx.coroutines.flow.stateIn
 internal class SetupStepSource(
     scope: CoroutineScope,
     private val uiState: StateFlow<EmailUiState>,
-    private val permissionsGranted: StateFlow<Boolean>,
+    private val grant: StateFlow<PermissionCheckResult>,
 ) {
-    fun current(): EmailSetupStep = stepOf(uiState.value, permissionsGranted.value)
+    fun current(): EmailSetupStep = stepOf(uiState.value, grant.value)
 
-    val step: StateFlow<EmailSetupStep> = combine(uiState, permissionsGranted, ::stepOf)
+    val step: StateFlow<EmailSetupStep> = combine(uiState, grant, ::stepOf)
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), EmailSetupStep.NeedsPermissions)
 
-    private fun stepOf(state: EmailUiState, granted: Boolean): EmailSetupStep = resolveSetupStep(
-        hasPermissions = granted,
+    private fun stepOf(state: EmailUiState, grant: PermissionCheckResult): EmailSetupStep = resolveSetupStep(
+        hasPermissions = grant == PermissionCheckResult.AllGranted,
         driveActivated = state.driveActivated == true,
         status = state.serverStatus,
         credentialCount = state.credentialCount,

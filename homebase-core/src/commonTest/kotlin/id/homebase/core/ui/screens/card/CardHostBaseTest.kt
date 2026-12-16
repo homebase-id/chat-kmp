@@ -14,6 +14,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -208,6 +210,28 @@ class CardHostBaseTest {
         assertTrue(events.isEmpty(), "$events")
     }
 
+    @Test
+    fun aPageLoadedLongerThanTheMaxAgeIsStaleAndReloadsAfresh() {
+        val clock = object : Clock {
+            var now = Instant.fromEpochSeconds(0)
+            override fun now() = now
+        }
+        val host = FakeCardHost(clock)
+        host.load()
+        assertFalse(host.isPageStale(), "a page still loading isn't stale")
+        host.onBridgeMessage("""{"type":"loaded"}""")
+        clock.now += CARD_PAGE_MAX_AGE
+        assertFalse(host.isPageStale())
+        clock.now += 1.milliseconds
+        assertTrue(host.isPageStale())
+
+        host.reload()
+        assertEquals(listOf(cardPageUrl("frodo.dotyou.cloud"), cardPageUrl("frodo.dotyou.cloud")), host.loads)
+        assertFalse(host.isLoaded.value)
+        assertFalse(host.isPageStale(), "the reloaded page counts from its own load")
+        host.dispose()
+    }
+
     private fun TestScope.collectEvents(): List<CardEvent> {
         val events = mutableListOf<CardEvent>()
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { host.events.collect { events += it } }
@@ -216,7 +240,7 @@ class CardHostBaseTest {
 
     private fun payload(design: String) = CardPayload(design = design, data = CardData(odinId = "frodo.dotyou.cloud"))
 
-    private class FakeCardHost : CardHostBase(cardPageUrl("frodo.dotyou.cloud")) {
+    private class FakeCardHost(clock: Clock = Clock.System) : CardHostBase(cardPageUrl("frodo.dotyou.cloud"), clock) {
         val loads = mutableListOf<String>()
         val sent = mutableListOf<CardCommand>()
 

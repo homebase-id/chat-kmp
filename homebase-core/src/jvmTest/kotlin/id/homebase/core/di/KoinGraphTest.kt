@@ -46,7 +46,7 @@ class KoinGraphTest {
                 definition<id.homebase.core.contactbook.EmergencyContactService>(id.homebase.api.client.peer.temporal.TemporalDriveReadProvider::class),
                 definition<id.homebase.core.ui.screens.filesync.FilesyncSharing>(id.homebase.api.youauth.AppSession::class),
                 definition<id.homebase.core.ui.screens.privatedrive.AppSetUp>(id.homebase.core.config.MiniApp::class, id.homebase.api.youauth.AppSession::class),
-                definition<id.homebase.chat.miniapp.MiniAppGate>(id.homebase.chat.miniapp.MiniAppSignIn::class, id.homebase.api.client.drives.TargetDrive::class, kotlin.Function0::class, kotlin.Function1::class),
+                definition<id.homebase.chat.miniapp.MiniAppGate>(id.homebase.chat.miniapp.MiniAppGrant::class, id.homebase.chat.miniapp.MiniAppSignIn::class, id.homebase.api.client.drives.TargetDrive::class, kotlin.Function0::class, kotlin.Function1::class),
                 definition<id.homebase.core.sync.DriveRegistry>(kotlin.Function3::class, kotlin.Function2::class),
                 definition<id.homebase.api.sync.DriveSyncManager>(kotlin.collections.Map::class),
                 definition<id.homebase.core.session.IdentitySessionScope>(org.koin.core.Koin::class),

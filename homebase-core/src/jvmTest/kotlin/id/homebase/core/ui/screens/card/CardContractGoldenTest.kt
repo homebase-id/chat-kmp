@@ -41,6 +41,7 @@ class CardContractGoldenTest {
         portraits = listOf(CardPortrait("photo", "square", ring = 2.0, shadow = "soft", tilt = 5.0, tape = true, mono = true)),
         blocks = listOf(CardBlock("posts", "row"), CardBlock("links", "button")),
         socials = "handles",
+        buttons = CardButtons(fill = "glass", corners = "pill", shadow = "hard"),
     )
 
     private suspend fun captured(block: suspend (CardWireHarness) -> Unit): JsonElement {
@@ -86,6 +87,28 @@ class CardContractGoldenTest {
     fun savePublicCardCreate() = runTest {
         golden("save-public-card.json", captured { it.cardRepository().savePublic("board", overrides) })
     }
+
+    private fun savesBackground(name: String, background: String, backdrop: CardBackdrop) = runTest {
+        golden(name, captured { it.cardRepository().savePublic(CardDesign.LINKS, CardOverrides(background = background, backdrop = backdrop)) })
+    }
+
+    @Test
+    fun savePublicCardGradient() = savesBackground(
+        "save-public-card-gradient.json", CardBackgrounds.GRADIENT,
+        CardBackdrop(from = "#FF8A65", to = "#C2185B", direction = "diagonal", noise = true, animate = true),
+    )
+
+    @Test
+    fun savePublicCardMesh() = savesBackground(
+        "save-public-card-mesh.json", CardBackgrounds.GRADIENT,
+        CardBackdrop(from = "#C8B6FF", to = "#FFD6A5", direction = "diagonal", stops = listOf("#C8B6FF", "#FFC8DD", "#FFD6A5"), noise = true),
+    )
+
+    @Test
+    fun savePublicCardPatternStrength() = savesBackground("save-public-card-pattern-strength.json", "dots", CardBackdrop(strength = 0.45))
+
+    @Test
+    fun savePublicCardPatternColour() = savesBackground("save-public-card-pattern-colour.json", "dots", CardBackdrop(strength = 0.45, colour = "#3D5AFE"))
 
     @Test
     fun savePublicCardEdit() = runTest {
