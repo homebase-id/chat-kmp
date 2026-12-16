@@ -70,13 +70,15 @@ fun ExtendPermissionDialog(
     }
 }
 
+/** Why each missing drive is asked for; none unless every missing drive has a reason and nothing else is missing: a list of some would hide the rest. */
+fun ExtendPermissionUiState.ShowDialog.reasons(): List<StringResource> =
+    missingDriveAliases.map { driveAccessReasons[it] }.takeIf { it.isNotEmpty() && null !in it && !missingAppPermissions }.orEmpty().filterNotNull().distinct()
+
 /** The dialog asking for what [state] says is missing; its owner decides when it shows. */
 @Composable
 fun ExtendPermissionAlert(state: ExtendPermissionUiState.ShowDialog, onExtend: () -> Unit, onCancel: () -> Unit) {
     ReportOverlay()
-    // Only when every missing drive has one and nothing else is missing: a list of some would hide the rest.
-    val reasons = state.missingDriveAliases.map { driveAccessReasons[it] }
-        .takeIf { it.isNotEmpty() && null !in it && !state.missingAppPermissions }.orEmpty().filterNotNull().distinct().map { stringResource(it) }
+    val reasons = state.reasons().map { stringResource(it) }
     val body = if (reasons.isEmpty()) {
         stringResource(MR.string.permissions_missing_body, state.appName)
     } else {

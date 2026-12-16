@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.chat.conversationlist.dialog
 import id.homebase.chat.widget.ExtendPermissionAlert
+import id.homebase.chat.widget.reasons
 import id.homebase.core.util.OpenUrlFailures
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.ui.screens.banner.PromptBanner
@@ -93,9 +94,11 @@ fun MiniAppGateHost(
     val prompts = gate.dialogHost.collectAsStateWithLifecycle().value == entry.id && presence.shown.lastOrNull() === shown
     val verdict by gate.verdict.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
-    verdict.details?.takeIf { prompts && state.asking }?.let { missing ->
+    val missing = verdict.details
+    val dialog = missing?.dialog(gate.grant.config.appName)
+    if (missing != null && dialog != null && prompts && state.asking) {
         ExtendPermissionAlert(
-            state = missing.dialog(gate.grant.config.appName),
+            state = dialog,
             onExtend = {
                 missing.buildExtendPermissionUrl().let { url ->
                     gate.openedOwnerConsole()
@@ -153,7 +156,8 @@ fun MiniAppGateHost(
                         MiniAppBanner.AsksAgain -> PromptBanner(
                             icon = Icons.Outlined.Lock,
                             title = stringResource(MR.string.mini_app_declined_title, appName),
-                            body = stringResource(declinedBody ?: MR.string.mini_app_declined_body),
+                            body = declinedBody?.let { stringResource(it) }
+                                ?: dialog?.reasons().orEmpty().map { stringResource(it) }.joinToString("\n").ifEmpty { stringResource(MR.string.mini_app_declined_body) },
                             action = stringResource(MR.string.permissions_extend),
                             onAction = gate::askAgain,
                             modifier = modifier,
