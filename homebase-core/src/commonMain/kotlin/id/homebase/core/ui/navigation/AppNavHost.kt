@@ -362,6 +362,8 @@ import kotlinx.coroutines.flow.combine
 import androidx.navigation.toRoute
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
+import id.homebase.core.di.FilesyncAppQualifier
+import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.resources.MR
 import id.homebase.resources.filesync_share_waits_for_access
 import id.homebase.resources.filesync_check_failed
@@ -672,6 +674,12 @@ fun AppNavHost(
 
     // Get the lifecycle owner of the current composable
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    val filesyncGate = koinInject<MiniAppGate>(FilesyncAppQualifier)
+    val miniAppGateOf: (NavBackStackEntry) -> MiniAppGate? = { entry ->
+        // Drive's tab shows its gate only when signed in.
+        filesyncGate.takeIf { isAuthenticated && entry.destination.hasRoute(Route.Filesync::class) || entry.destination.hasRoute(Route.FilesyncSetup::class) }
+    }
 
     // Lifecycle: foreground tracking, refresh, badge clear on focus; Photos backup on visibility
     LifecycleResumeEffect(viewModel) {
@@ -1244,7 +1252,7 @@ fun AppNavHost(
                         }
                     }
 
-                    SharedTransitionHost(navController, modifier = Modifier.weight(1f)) {
+                    SharedTransitionHost(navController, modifier = Modifier.weight(1f), gateOf = miniAppGateOf) {
                         NavHost(
                             navController = navController,
                             startDestination = Route.AppLoading,

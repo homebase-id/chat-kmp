@@ -7,7 +7,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
+import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.chat.miniapp.MiniAppScreens
 
 // What a screen needs to keep a piece of itself still across a NavHost transition (a shared element).
@@ -15,10 +17,15 @@ internal val LocalSharedTransitionScope = staticCompositionLocalOf<SharedTransit
 
 internal val LocalNavAnimatedVisibilityScope = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
 
-/** [navController]'s NavHost goes in here so its destinations can share elements (see LocalSharedTransitionScope) and its mini apps' screens are known. */
+/** [navController]'s NavHost goes in here so its destinations can share elements (see LocalSharedTransitionScope) and its mini apps' screens are known ([gateOf]). */
 @Composable
-internal fun SharedTransitionHost(navController: NavController, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    MiniAppScreens(navController) {
+internal fun SharedTransitionHost(
+    navController: NavController,
+    modifier: Modifier = Modifier,
+    gateOf: (NavBackStackEntry) -> MiniAppGate? = { null },
+    content: @Composable () -> Unit,
+) {
+    MiniAppScreens(navController, gateOf) {
         SharedTransitionLayout(modifier = modifier) {
             CompositionLocalProvider(LocalSharedTransitionScope provides this, content = content)
         }

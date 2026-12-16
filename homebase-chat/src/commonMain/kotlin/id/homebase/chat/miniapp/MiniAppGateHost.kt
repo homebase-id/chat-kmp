@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,7 +86,7 @@ fun MiniAppGateHost(
         presence.shown += shown
         onDispose { presence.shown -= shown }
     }
-    val prompts = gate.dialogHost.collectAsStateWithLifecycle().value === presence && presence.shown.lastOrNull() === shown
+    val prompts = gate.dialogHost.collectAsStateWithLifecycle().value == entry.id && presence.shown.lastOrNull() === shown
     val missing by gate.permissions.missing.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
     missing?.takeIf { prompts && state.asking }?.let {
@@ -213,66 +214,75 @@ val LocalMiniAppScreens = staticCompositionLocalOf<MiniAppScreens> { error("No M
 
 /**
  * A mini app's screen is open while its navigation entry is on [navController]'s back stack: a pop or a tab switch
- * saving it leaves it, a rotation, which restores the same entries, doesn't. The NavHost goes in [content].
+ * saving it leaves it, a rotation, which restores the same entries, doesn't. [gateOf] names the gate of an entry's
+ * route; a screen on a route it doesn't name counts once it's drawn. The NavHost goes in [content].
  */
 @Composable
-fun MiniAppScreens(navController: NavController, content: @Composable () -> Unit) {
+fun MiniAppScreens(navController: NavController, gateOf: (NavBackStackEntry) -> MiniAppGate?, content: @Composable () -> Unit) {
     val screens = viewModel { MiniAppScreens() }
-    LaunchedEffect(navController, screens) { navController.currentBackStack.collect { stack -> screens.onBackStack(stack.map { it.id }) } }
+    val gates by rememberUpdatedState(gateOf)
+    LaunchedEffect(navController, screens) {
+        navController.currentBackStack.collect { stack -> screens.onBackStack(stack.map { it.id to gates(it) }) }
+    }
     CompositionLocalProvider(LocalMiniAppScreens provides screens, content = content)
 }
 
-/** The mini apps' screens, by navigation entry; each is hosted by its gate, and starts it, while its entry is on the back stack. */
+/** The mini apps' screens, by navigation entry id: each gate hosts its screens on the back stack, and runs while it has one. */
 class MiniAppScreens : ViewModel() {
-    private val screens = mutableListOf<MiniAppGatePresence>()
-    private val open = mutableSetOf<MiniAppGatePresence>()
-    private var backStack: Set<String>? = null
+    // Screens drawn on a route no gate is named for.
+    private val drawnGates = mutableMapOf<String, MiniAppGate>()
+    private val open = mutableMapOf<String, MiniAppGate>()
+    private var backStack: List<Pair<String, MiniAppGate?>>? = null
 
-    internal fun add(screen: MiniAppGatePresence) {
-        screens += screen
+    internal fun drawn(entryId: String, gate: MiniAppGate) {
+        drawnGates[entryId] = gate
         update()
     }
 
-    internal fun remove(screen: MiniAppGatePresence) {
-        screens -= screen
+    internal fun gone(entryId: String) {
+        drawnGates -= entryId
         update()
     }
 
-    fun onBackStack(entryIds: List<String>) {
+    fun onBackStack(entries: List<Pair<String, MiniAppGate?>>) {
         // Empty only before the NavHost has set its graph.
-        if (entryIds.isEmpty()) return
-        backStack = entryIds.toSet()
+        if (entries.isEmpty()) return
+        backStack = entries
         update()
     }
 
     private fun update() {
         val stack = backStack ?: return
-        for (screen in open.filter { it !in screens || it.entryId !in stack }) {
-            open -= screen
-            screen.gate.left(screen)
+        val now = stack.mapNotNull { (id, gate) -> (gate ?: drawnGates[id])?.let { id to it } }.toMap()
+        // Arrivals first: a gate one of whose screens stays or arrives never runs out of them on the way.
+        for ((id, gate) in now) {
+            if (id in open) continue
+            open[id] = gate
+            gate.hosted(id)
+            gate.start()
         }
-        for (screen in screens.filter { it.entryId in stack && it !in open }) {
-            open += screen
-            screen.gate.hosted(screen)
-            screen.gate.start()
+        for ((id, gate) in open.filterKeys { it !in now }) {
+            open -= id
+            gate.left(id)
         }
     }
 
     override fun onCleared() {
-        screens.clear()
+        backStack = emptyList()
+        drawnGates.clear()
         update()
     }
 }
 
 // One per screen of an app on its navigation entry, kept across a rotation.
-internal class MiniAppGatePresence(val gate: MiniAppGate, val entryId: String, private val screens: MiniAppScreens) : ViewModel() {
+internal class MiniAppGatePresence(gate: MiniAppGate, private val entryId: String, private val screens: MiniAppScreens) : ViewModel() {
     val shown = mutableStateListOf<Any>()
 
     init {
-        screens.add(this)
+        screens.drawn(entryId, gate)
     }
 
     override fun onCleared() {
-        screens.remove(this)
+        screens.gone(entryId)
     }
 }

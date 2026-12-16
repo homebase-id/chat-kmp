@@ -1133,13 +1133,15 @@ class MiniAppGateTest {
     }
 
     @Composable
-    private fun AppOnNavHost(gate: MiniAppGate, activity: ViewModelStoreOwner, start: String, onNav: (NavHostController) -> Unit) {
+    private fun AppOnNavHost(gate: MiniAppGate, activity: ViewModelStoreOwner, start: String, named: Boolean = true, onNav: (NavHostController) -> Unit) {
         CompositionLocalProvider(LocalViewModelStoreOwner provides activity) {
             val nav = rememberNavController()
             onNav(nav)
-            MiniAppScreens(nav) {
+            // Unnamed, a screen counts once it's drawn.
+            MiniAppScreens(nav, gateOf = { entry -> gate.takeIf { named && entry.destination.route in setOf("app", "app2") } }) {
                 NavHost(nav, startDestination = start) {
                     composable("app") { MiniAppGateHost(gate, MR.string.mini_app_try_again, noBrowser, setUp = {}) {} }
+                    composable("app2") { MiniAppGateHost(gate, MR.string.mini_app_try_again, noBrowser, setUp = {}) {} }
                     composable("other") {}
                 }
             }
@@ -1166,7 +1168,7 @@ class MiniAppGateTest {
         val gate = runBlocking { gate(opened = false) }
         lateinit var nav: NavHostController
         runComposeUiTest {
-            setContent { AppOnNavHost(gate, activity(), start = "app") { nav = it } }
+            setContent { AppOnNavHost(gate, activity(), start = "app", named = false) { nav = it } }
             waitForIdle()
             assertEquals(1, inUse)
 
@@ -1198,6 +1200,27 @@ class MiniAppGateTest {
 
             assertEquals(1, inUse)
             assertNotNull(gate.dialogHost.value)
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun aScreenSwappedForAnotherOfTheSameAppKeepsTheGateRunning() {
+        Dispatchers.resetMain()
+        val gate = runBlocking { gate(opened = false) }
+        lateinit var nav: NavHostController
+        runComposeUiTest {
+            setContent { AppOnNavHost(gate, activity(), start = "other") { nav = it } }
+            runOnIdle { nav.navigate("app") }
+            waitForIdle()
+            assertEquals(1, inUse)
+
+            runOnIdle { nav.switchTab("app2", from = "app") }
+            waitForIdle()
+
+            assertEquals(0, signIn.closed.load(), "the gate didn't stop")
+            assertEquals(0, leftUngranted.load(), "what waited on the set up stays")
+            assertEquals(1, inUse)
         }
     }
 
