@@ -72,6 +72,7 @@ import androidx.compose.ui.semantics.stateDescription
 import kotlin.math.roundToInt
 import id.homebase.resources.profile_card_pattern_strength
 import id.homebase.resources.profile_card_pattern_strength_state
+import id.homebase.resources.profile_card_pattern_colour
 import id.homebase.resources.profile_card_background_category_gradient
 import id.homebase.resources.profile_card_background_category_image
 import id.homebase.resources.profile_card_background_category_pattern
@@ -382,11 +383,12 @@ internal fun CardOptionsPanel(
     val close = { yourColours = false; picking = null }
     val onAccent = { hex: String -> onOption(CardOption.ACCENT, hex) }
     val onGradient = { from: String -> onBackdrop(CardBackgrounds.GRADIENT, overrides.customGradient(design, from)) }
+    val onPattern = { hex: String -> overrides.background?.takeIf(CardBackgrounds::isPattern)?.let { onBackdrop(it, (overrides.backdrop ?: CardBackdrop()).copy(colour = hex)) } ?: Unit }
     // Wider than a phone, a dialog would cover the card being coloured.
     val pickInPanel = adaptiveSheetIsWide()
     // Read as it opens, so the sheet keeps its height while the panel behind it changes.
     val sheetTop = remember(colouring) { panelTop() }
-    if (colouring && !pickInPanel) CardColourSheet(design, overrides, enabled, onCustomColours, onButtonColours, onAccent, onGradient, picking, yourColours, { picking = it }, colourSheet, sheetTop, onDismiss = close)
+    if (colouring && !pickInPanel) CardColourSheet(design, overrides, enabled, onCustomColours, onButtonColours, onAccent, onGradient, onPattern, picking, yourColours, { picking = it }, colourSheet, sheetTop, onDismiss = close)
     val current = tools.firstOrNull { it.key == picked } ?: tools.firstOrNull() ?: return
     val motion = MaterialTheme.motionScheme
     val chipHeight = CHIP_HEIGHT * LocalDensity.current.fontScale.coerceIn(1f, LARGE_TEXT_SCALE)
@@ -396,7 +398,7 @@ internal fun CardOptionsPanel(
     ) { inPanel ->
         if (inPanel) {
             @OptIn(ExperimentalComposeUiApi::class) @Suppress("DEPRECATION") BackHandler { close() }
-            CardColourPicker(design, overrides, enabled, onCustomColours, onButtonColours, onAccent, onGradient, picking, yourColours, { picking = it }, close, modifier.padding(horizontal = 24.dp))
+            CardColourPicker(design, overrides, enabled, onCustomColours, onButtonColours, onAccent, onGradient, onPattern, picking, yourColours, { picking = it }, close, modifier.padding(horizontal = 24.dp))
             return@AnimatedContent
         }
         // The panel is as tall as the open tool's rows, so the card above takes the rest; a change of height animates.
@@ -459,13 +461,13 @@ private fun OptionControl(
     onBackgroundColour: (() -> Unit)?,
     onButtonColours: (CardPalette) -> Unit,
     replacedBackdrop: String?,
-    onButtonColour: (ColourTarget) -> Unit,
+    onPickColour: (ColourTarget) -> Unit,
 ) {
     val preset = CardDesignSpecs.of(design)?.defaults?.get(option)
     when (option) {
         // Colours are the Palette tab; a design without COLOURS has no such tool.
         CardOption.COLOURS -> Unit
-        CardOption.BACKGROUND -> BackgroundRow(design, overrides, enabled, images, { onOption(option, it) }, onBackdrop, onCustomGradient, onBackgroundColour, replacedBackdrop)
+        CardOption.BACKGROUND -> BackgroundRow(design, overrides, enabled, images, { onOption(option, it) }, onBackdrop, onCustomGradient, onBackgroundColour, { onPickColour(ColourTarget.PATTERN) }, replacedBackdrop)
         CardOption.ACCENT -> SwatchRow(design, overrides, enabled, onCustomAccent) { onOption(option, it) }
         CardOption.BLOCK_ORDER -> BlockOrderRow(overrides.blockOrder().filter { it in orderable }, enabled, chipHeight) {
             onBlockOrder(overrides.withShownBlockOrder(orderable, it).blockOrder())
@@ -582,7 +584,7 @@ private fun OptionControl(
                 }
             }
             if (CardOption.COLOURS in CardDesignSpecs.of(design)?.options.orEmpty()) {
-                ButtonColourRows(design, overrides, enabled, onButtonColours, onButtonColour, Modifier.padding(horizontal = OPTION_SIDE_INSET))
+                ButtonColourRows(design, overrides, enabled, onButtonColours, onPickColour, Modifier.padding(horizontal = OPTION_SIDE_INSET))
             }
         }
         CardOption.SOCIALS_STYLE -> SegmentedChoices(
@@ -924,6 +926,7 @@ private fun BackgroundRow(
     onBackdrop: (String, CardBackdrop) -> Unit,
     onCustomGradient: () -> Unit,
     onBackgroundColour: (() -> Unit)?,
+    onPatternColour: () -> Unit,
     replacedBackdrop: String?,
 ) {
     val colours = overrides.pickedColours(design)
@@ -971,21 +974,25 @@ private fun BackgroundRow(
         // Sized to the open category. Once it holds the applied background, rows a pick reveals hold their room so the card doesn't move.
         Column(verticalArrangement = Arrangement.spacedBy(STYLE_ROWS_GAP)) {
             when (category) {
-                BACKGROUND_PLAIN -> onBackgroundColour?.let {
-                    ColourRow(stringResource(MR.string.profile_card_background_colour), colours.ground, enabled, Modifier.padding(horizontal = OPTION_SIDE_INSET), it)
-                }
+                BACKGROUND_PLAIN -> onBackgroundColour?.let { BackgroundColourRow(colours.ground!!, enabled, it) }
                 BACKGROUND_GRADIENTS -> GradientSection(design, overrides, selected == CardBackgrounds.GRADIENT, saved, enabled, onBackdrop, onCustomGradient)
                 BACKGROUND_PATTERNS -> {
                     BackgroundTiles {
                         patterns.forEach { id ->
                             val picked = selected == id
-                            BackgroundTile(id, picked, enabled, ground, ink, stringResource(backgroundLabel(id)), strength = saved.strength.takeIf { picked }, modifier = Modifier.revealWhenSelected(picked)) {
+                            val marks = saved.colour?.takeIf { picked }?.let { Color(hexToArgb(it)) } ?: ink
+                            BackgroundTile(id, picked, enabled, ground, marks, stringResource(backgroundLabel(id)), strength = saved.strength.takeIf { picked }, modifier = Modifier.revealWhenSelected(picked)) {
                                 onSelect(id.takeIf { it != preset })
                             }
                         }
                     }
-                    if (CardBackgrounds.isPattern(selected)) Box(Modifier.holdingRoom(selected == preset)) {
-                        PatternStrength(saved.strength, enabled) { onBackdrop(selected!!, CardBackdrop(strength = it)) }
+                    val tunable = CardBackgrounds.isPattern(selected)
+                    if (tunable) Box(Modifier.holdingRoom(selected == preset)) {
+                        PatternStrength(saved.strength, enabled) { onBackdrop(selected!!, saved.copy(strength = it)) }
+                    }
+                    onBackgroundColour?.let { BackgroundColourRow(colours.ground!!, enabled, it) }
+                    if (tunable) Box(Modifier.holdingRoom(selected == preset)) {
+                        ColourRow(stringResource(MR.string.profile_card_pattern_colour), overrides.patternColour(design), enabled, Modifier.padding(horizontal = OPTION_SIDE_INSET), onPatternColour)
                     }
                 }
                 else -> {
@@ -1014,6 +1021,10 @@ private fun BackgroundRow(
         }
     }
 }
+
+@Composable
+private fun BackgroundColourRow(ground: String, enabled: Boolean, onClick: () -> Unit) =
+    ColourRow(stringResource(MR.string.profile_card_background_colour), ground, enabled, Modifier.padding(horizontal = OPTION_SIDE_INSET), onClick)
 
 @Composable
 private fun BackgroundTiles(content: @Composable RowScope.() -> Unit) = ScrollableChoiceRow(

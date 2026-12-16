@@ -2748,6 +2748,7 @@
     <string name="profile_card_wallpaper_noir">Noir</string>
     <string name="profile_card_pattern_strength">Strength</string>
     <string name="profile_card_pattern_strength_state">%1$d percent</string>
+    <string name="profile_card_pattern_colour">Pattern colour</string>
     <string name="profile_card_background_category_pattern">Pattern</string>
     <string name="profile_card_background_category_gradient">Gradient</string>
     <string name="profile_card_background_category_image">Image</string>

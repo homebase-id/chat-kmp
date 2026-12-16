@@ -362,6 +362,16 @@ class ProfileCardOptionDefaultsTest {
     }
 
     @Test
+    fun aPickedPatternOffersItsColourBesideTheBackgroundColour() {
+        panel(CardDesign.BOARD, uiState = state(CardDesign.BOARD).copy(previewOverrides = CardOverrides(background = "dots", backdrop = CardBackdrop(colour = "#3D5AFE")))) {
+            pickTab("Background pattern")
+            onNodeWithText("Pattern colour").assertExists()
+            onNodeWithText("#3D5AFE").assertExists()
+            onNodeWithText("Background colour").assertExists()
+        }
+    }
+
+    @Test
     fun pickingThePresetValueSendsNullAndAnotherSendsItsId() {
         val calls = mutableListOf<Pair<CardOption, String?>>()
         panel(CardDesign.COLLAGE, onOption = { o, v -> calls += o to v }) {

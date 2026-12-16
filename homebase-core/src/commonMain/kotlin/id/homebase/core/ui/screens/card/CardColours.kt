@@ -72,8 +72,12 @@ private const val MAX_SUGGESTIONS = 12
  * ground's accent at 3:1.
  */
 internal fun suggestedColours(target: ColourTarget, colours: CardPalette): List<String> {
-    // A gradient's colour is held to the ground's bars, so the caller passes it as the ground.
-    val current = if (target == ColourTarget.GRADIENT) colours.ground!! else colours.of(target)
+    // A gradient's colour is held to the ground's bars, so the caller passes it as the ground; a pattern's, as the accent.
+    val current = when (target) {
+        ColourTarget.GRADIENT -> colours.ground!!
+        ColourTarget.PATTERN -> colours.accent!!
+        else -> colours.of(target)
+    }
     val readable: (String) -> Boolean = { hex ->
         when (target) {
             ColourTarget.GROUND, ColourTarget.GRADIENT -> contrastRatio(colours.ink!!, hex) >= READABLE_CONTRAST &&
@@ -81,7 +85,7 @@ internal fun suggestedColours(target: ColourTarget, colours: CardPalette): List<
             ColourTarget.INK -> contrastRatio(hex, colours.ground!!) >= READABLE_CONTRAST
             ColourTarget.SURFACE -> contrastRatio(colours.surfaceInk!!, hex) >= READABLE_CONTRAST
             ColourTarget.SURFACE_INK -> contrastRatio(hex, colours.surface!!) >= READABLE_CONTRAST
-            ColourTarget.ACCENT -> contrastRatio(hex, colours.ground!!) >= ACCENT_CONTRAST
+            ColourTarget.ACCENT, ColourTarget.PATTERN -> contrastRatio(hex, colours.ground!!) >= ACCENT_CONTRAST
         }
     }
     val (currentHue, currentSaturation, lightness) = toHsl(current)
@@ -141,6 +145,9 @@ fun CardOverrides.withCustomColours(colours: CardPalette, design: String): CardO
     val muted = palette?.muted?.takeIf { groundKept && colours.ink.equals(current.ink, ignoreCase = true) }
     return copy(palette = colours.copy(ground = ground, muted = muted, surface = surface, accent = palette?.accent)).prunedAfter(this, design)
 }
+
+/** What the web draws a pattern's marks in: the owner's colour, else the accent. */
+internal fun CardOverrides.patternColour(design: String): String = backdrop?.colour ?: shownAccent(design) ?: pickedColours(design).ink!!
 
 internal fun CardOverrides.shownAccent(design: String): String? = palette?.accent ?: CardDesignSpecs.of(design)?.accent?.takeIf { it.isNotEmpty() }
 

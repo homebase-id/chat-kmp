@@ -1794,6 +1794,27 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aPatternColourIsWrittenKeptByAStrengthChangeAndUndone() = runTest(dispatcher) {
+        val (vm, host, _) = boardVm()
+        advanceUntilIdle()
+        vm.onOptionSelected(CardOption.BACKGROUND, "dots")
+        val before = vm.uiState.value.overrides
+        assertEquals(before.shownAccent(CardDesign.BOARD), before.patternColour(CardDesign.BOARD), "unset, the pattern is shown in the accent")
+
+        vm.onBackdropSelected("dots", CardBackdrop(colour = "#3D5AFE"))
+        assertEquals("#3D5AFE", vm.uiState.value.overrides.patternColour(CardDesign.BOARD))
+        assertEquals(JsonPrimitive("#3D5AFE"), host.rendered.last().overrides!!.toJson()["backdrop"]!!.jsonObject["colour"])
+
+        vm.onUndo()
+        assertEquals(before, vm.uiState.value.overrides)
+        assertTrue(host.rendered.last().overrides!!.toJson()["backdrop"]?.jsonObject?.get("colour") == null)
+
+        vm.onRedo()
+        vm.onBackdropSelected("dots", vm.uiState.value.overrides.backdrop!!.copy(strength = 0.45))
+        assertEquals(CardBackdrop(strength = 0.45, colour = "#3D5AFE"), vm.uiState.value.overrides.backdrop)
+    }
+
+    @Test
     fun aCardSavedWithANamedStrengthOpensAtItsNumber() = runTest(dispatcher) {
         val stored = Json.parseToJsonElement("""{"design":"board","overrides":{"background":"dots","backdrop":{"strength":"medium"}}}""").jsonObject
         val (vm, host, _) = boardVm(FakeCardStore(listOf(profileCardAttribute(stored))))

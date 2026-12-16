@@ -5,6 +5,7 @@ package id.homebase.core.ui.screens.card
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import id.homebase.resources.profile_card_gradient_colour
+import id.homebase.resources.profile_card_pattern_colour
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -103,6 +104,7 @@ internal enum class ColourTarget(val label: StringResource, val isButton: Boolea
     SURFACE_INK(MR.string.profile_card_colours_target_surface_ink, isButton = true),
     ACCENT(MR.string.profile_card_tool_accent),
     GRADIENT(MR.string.profile_card_gradient_colour),
+    PATTERN(MR.string.profile_card_pattern_colour),
 }
 
 // The button colours live with the button style, in Links.
@@ -114,7 +116,7 @@ internal fun CardPalette.of(target: ColourTarget): String = when (target) {
     ColourTarget.SURFACE -> surface
     ColourTarget.SURFACE_INK -> surfaceInk
     ColourTarget.ACCENT -> accent
-    ColourTarget.GRADIENT -> null
+    ColourTarget.GRADIENT, ColourTarget.PATTERN -> null
 }!!
 
 private fun CardPalette.with(target: ColourTarget, hex: String): CardPalette = when (target) {
@@ -123,7 +125,7 @@ private fun CardPalette.with(target: ColourTarget, hex: String): CardPalette = w
     ColourTarget.SURFACE -> copy(surface = hex)
     ColourTarget.SURFACE_INK -> copy(surfaceInk = hex)
     ColourTarget.ACCENT -> copy(accent = hex)
-    ColourTarget.GRADIENT -> this
+    ColourTarget.GRADIENT, ColourTarget.PATTERN -> this
 }
 
 // Floored, so a ratio just short of the bar never reads as reaching it.
@@ -141,6 +143,7 @@ internal fun CardColourSheet(
     onButtonColours: (CardPalette) -> Unit,
     onAccent: (String) -> Unit,
     onGradient: (String) -> Unit,
+    onPattern: (String) -> Unit,
     picking: ColourTarget?,
     fromRows: Boolean,
     onPick: (ColourTarget?) -> Unit,
@@ -156,7 +159,7 @@ internal fun CardColourSheet(
         ?: Modifier.heightIn(max = with(density) { (window * SHEET_HEIGHT_FRACTION).toDp() })
     AdaptiveSheet(onDismiss = onDismiss, expandFully = true, scrimColor = Color.Transparent, edge = edge, dragHandle = false) {
         CardColourPicker(
-            design, overrides, enabled, onColours, onButtonColours, onAccent, onGradient, picking, fromRows, onPick,
+            design, overrides, enabled, onColours, onButtonColours, onAccent, onGradient, onPattern, picking, fromRows, onPick,
             onClose = { dismiss() },
             modifier = size.padding(start = 24.dp, end = 24.dp, top = 12.dp),
         )
@@ -174,6 +177,7 @@ internal fun CardColourPicker(
     onButtonColours: (CardPalette) -> Unit,
     onAccent: (String) -> Unit,
     onGradient: (String) -> Unit,
+    onPattern: (String) -> Unit,
     picking: ColourTarget?,
     fromRows: Boolean,
     onPick: (ColourTarget?) -> Unit,
@@ -198,10 +202,26 @@ internal fun CardColourPicker(
         return
     }
     val gradient = overrides.backdrop?.from?.takeIf { overrides.background == CardBackgrounds.GRADIENT }
-    val value = if (picking == ColourTarget.GRADIENT) gradient ?: colours.ground!! else colours.of(picking)
-    val onHex: (String) -> Unit = { hex -> if (picking == ColourTarget.GRADIENT) onGradient(hex) else pick(colours.with(picking, hex)) }
+    val value = when (picking) {
+        ColourTarget.GRADIENT -> gradient ?: colours.ground!!
+        ColourTarget.PATTERN -> overrides.patternColour(design)
+        else -> colours.of(picking)
+    }
+    val onHex: (String) -> Unit = { hex ->
+        when (picking) {
+            ColourTarget.GRADIENT -> onGradient(hex)
+            ColourTarget.PATTERN -> onPattern(hex)
+            else -> pick(colours.with(picking, hex))
+        }
+    }
     // Fixed per colour being edited, so a swatch doesn't move under the finger as the colours change.
-    val swatches = remember(design, picking) { suggestedColours(picking, if (picking == ColourTarget.GRADIENT) colours.copy(ground = value) else colours) }
+    val swatches = remember(design, picking) {
+        suggestedColours(picking, when (picking) {
+            ColourTarget.GRADIENT -> colours.copy(ground = value)
+            ColourTarget.PATTERN -> colours.copy(accent = value)
+            else -> colours
+        })
+    }
     SheetColumn(stringResource(picking.label), { if (fromRows) onPick(null) else onClose() }, 12.dp, modifier) {
         HsvColourPicker(value, enabled, onHex = onHex)
         key(picking) { HexField(value, enabled, onHex) }

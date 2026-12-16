@@ -69,6 +69,7 @@ data class CardOverrides(
                 backdrop = json.field("backdrop") { o ->
                     CardBackdrop(
                         strength = (o["strength"] as? JsonPrimitive)?.let(CardBackgrounds::strengthOf),
+                        colour = o.colour("colour"),
                         from = o.colour("from"), to = o.colour("to"),
                         direction = o.strictString("direction")?.takeIf { it in CardBackgrounds.DIRECTIONS },
                         source = o.strictString("source")?.takeIf { it in CardBackgrounds.SOURCES },
@@ -188,6 +189,7 @@ data class CardFields(val order: List<String>? = null, val hidden: List<String>?
 @Serializable
 data class CardBackdrop(
     @Serializable(with = CardNumberSerializer::class) val strength: Double? = null,
+    val colour: String? = null,
     val from: String? = null,
     val to: String? = null,
     val direction: String? = null,
@@ -205,6 +207,6 @@ data class CardBackdrop(
         CardBackgrounds.PHOTO -> CardBackdrop(source = source, dim = dim).takeUnless { it == CardBackdrop() }
         CardBackgrounds.WALLPAPER -> CardBackdrop(dim = dim, id = id).takeIf { id != null }
         CardBackgrounds.NONE -> null
-        else -> CardBackdrop(strength = strength).takeUnless { it == CardBackdrop() }
+        else -> CardBackdrop(strength = strength, colour = colour).takeUnless { it == CardBackdrop() }
     }
 }
