@@ -22,7 +22,7 @@ internal fun messageListRows(
     val byId = messages.associateBy { it.id }
     // A send still pending or failed keeps its bubble, with the failed icon and retry.
     fun MessageUiModel.isMomentLine() = momentsInChat && dataType == ChatProtocol.ChatMomentMessageDataType &&
-        !isPendingSend && !isFailedSend && (messageContent as? MessageContent.Moment)?.descriptor != null
+        isOnServer && (messageContent as? MessageContent.Moment)?.descriptor != null
     fun MessageUiModel.sharer() = if (isFromActiveUser(self)) self else originalAuthor
     fun MessageUiModel.day() = userDate.toLocalDateTime(timezone).date
 

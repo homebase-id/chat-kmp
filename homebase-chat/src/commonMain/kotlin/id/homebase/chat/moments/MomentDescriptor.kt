@@ -29,6 +29,11 @@ data class MomentDescriptor(
             keys.orEmpty().let { it.size <= MAX_ITEMS && it.none(String::isBlank) } &&
             sourceHashes.size <= MAX_ITEMS
 
+    fun narrowedTo(keys: List<String>) = copy(
+        keys = keys,
+        sourceHashesJson = MessageAppData.sourceHashesJson(sourceHashes.filterKeys { it in keys }),
+    )
+
     fun summaryLine(): String = description?.ifBlank { null } ?: LABEL
 
     companion object {

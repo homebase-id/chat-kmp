@@ -1424,6 +1424,7 @@ val appModule = module {
             albumSaver = get(),
             vaultFileSaver = get(),
             developerPreferences = get(),
+            momentStream = get(),
         )
     }
     viewModelOf(::ArchivedConversationsViewModel)

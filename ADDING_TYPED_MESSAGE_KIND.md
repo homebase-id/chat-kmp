@@ -600,5 +600,45 @@ A mark never beats the moment message it marks. Between two different moments of
 winner goes by each viewer's server time, so it can differ per viewer.
 
 **Sending.** `ChatMessageSenderService.shareMoment` and `.markMoment` (`moments/MomentSend.kt`)
-send the two shapes; there is no send UI yet. Its `ActionPolicy` is `StructuredOneShot`.
+send the two shapes. Its `ActionPolicy` is `StructuredOneShot`.
+
+**Marking afterwards.** With the flag on, the message long-press menu (own and received) starts
+with a moment entry, decided by `momentMenuEntry` (`moments/MomentMark.kt`) for the item
+long-pressed in a multi-item message, else for the whole set:
+
+- **"Mark as moment"** on a message with moment media (`momentMedia()`: the photos and videos of a
+  plain message or a moment; never stickers, a link preview, a location map or another typed
+  kind's art such as an event cover) that is on the server, not deleted, and not a moment message
+  itself.
+- **"Remove from moments"** instead, when my sent marks show that item in the stream (or, for the
+  whole set, every item); a mark of mine whose photo someone else's earlier moment shows doesn't
+  count. Every sent mark of mine of the message that names the item changes (`planMomentUnmark`),
+  whether or not it shows anything: for the whole set it is deleted; for one item it is edited in
+  place through the ordinary message update to name only its other items (its `sh` narrowed to
+  match), or deleted when it named no other. Marks are metadata only; the marked message stays.
+  Each change stands alone; unless every one went through (a delete counts only once queued), a
+  snackbar says the remove didn't finish, and with no mark to change, that there was nothing to
+  remove. A shared moment gets no entry: deleting it would delete its photos. Unsharing it,
+  removing someone else's mark, the owner's remove and hiding a moment for oneself are part of
+  the delete rules, not this menu.
+- **Only sent marks are moments.** Sent means its create reached the server
+  (`MessageUiModel.isOnServer`): an edit re-adds the pending tag, but a mark whose edit is pending or
+  failed is still on the server and stays a moment and in the status line. A mark whose create is
+  still sending or failed shows as its own bubble with retry and delete, so it never turns the
+  entry into Remove. A mark of mine still sending does
+  count against a duplicate.
+- **Not before the first read.** Until the conversation's moments are read, the menu has no moment
+  entry and a mark is refused.
+- **No duplicates.** Items already in the chat's stream (same source hash, else same message and
+  payload key, `momentMediaKey`) are left out of the mark. With none left, nothing is sent and a
+  snackbar says it's already a moment. A mark just sent joins the held state's media keys at once,
+  so a quick second tap finds it.
+- **One at a time.** While a mark or remove of a message runs, its menu has no moment entry and a
+  second start is ignored. Success says so in a snackbar, since the status line can be far from
+  the message; a failure names the step and passes the server's reason on (UI_BEHAVIORS.md).
+
+`ConversationMoments` (my sent marks by the message they mark, and the stream's media keys) is
+read from the database when the conversation opens, whenever the chat database changes for it
+(`ChatMessageStream.databaseChanges`: a batch for it, a finished sync, an upload ending) and
+whenever a moment in its loaded window changes.
 

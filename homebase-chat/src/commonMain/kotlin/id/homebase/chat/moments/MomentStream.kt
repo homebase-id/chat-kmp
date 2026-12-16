@@ -4,7 +4,17 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.MessageUiModel
+import co.touchlab.kermit.Logger
 import id.homebase.chat.services.ChatMessageStream
+import id.homebase.chat.services.ChatMessagesData
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.transformLatest
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.convo.ConversationParticipantLookup
@@ -25,6 +35,7 @@ data class ChatMoment(
 )
 
 /** Every moment in a conversation, read from the local database. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class MomentStream(
     private val chatMessageStream: ChatMessageStream,
     private val conversations: ConversationParticipantLookup,
@@ -32,6 +43,43 @@ class MomentStream(
 
     /** Newest first; see [resolveMoments]. */
     suspend fun momentsIn(conversationId: Uuid): List<ChatMoment> {
+        val (moments, targets) = load(conversationId)
+        return resolveMoments(moments, targets)
+    }
+
+    /**
+     * Reread when the chat database changes for the conversation (a batch for it, a finished sync, an upload
+     * ending) and when a moment in its loaded window changes; a failed read is logged and skipped.
+     */
+    fun conversationMomentsFlow(conversationId: Uuid, self: OdinId?): Flow<ConversationMoments> {
+        val window = chatMessageStream.observeMessages(conversationId)
+            .filterIsInstance<ChatMessagesData.Messages>()
+            .map { data ->
+                data.window.messages
+                    .filter { it.dataType == ChatProtocol.ChatMomentMessageDataType }
+                    .map { WindowMoment(it.id, it.isDeleted, it.isPendingSend, it.isFailedSend) }
+            }
+            .distinctUntilChanged()
+        return merge(window.map { }, chatMessageStream.databaseChanges(conversationId))
+            .transformLatest {
+                try {
+                    emit(conversationMoments(conversationId, self))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(tag = "MomentStream", throwable = e) { "Couldn't read the moments of $conversationId" }
+                }
+            }
+    }
+
+    suspend fun message(id: Uuid): MessageUiModel? = chatMessageStream.getMessage(id)
+
+    suspend fun conversationMoments(conversationId: Uuid, self: OdinId?): ConversationMoments {
+        val (moments, targets) = load(conversationId)
+        return conversationMoments(conversationId, moments, targets, self)
+    }
+
+    private suspend fun load(conversationId: Uuid): Pair<List<MessageUiModel>, Map<Uuid, MessageUiModel>> {
         val moments = mutableListOf<MessageUiModel>()
         var cursor: QueryBatchCursor? = null
         do {
@@ -49,8 +97,10 @@ class MomentStream(
             .flatMap { chatMessageStream.getMessages(it, conversationId).records }
             .associateBy { it.id }
         val exitedAt = conversations.getConversationById(conversationId)?.exitedAt
-        return resolveMoments(moments.filterNot { it.isHiddenByExit(exitedAt) }, targets.filterValues { !it.isHiddenByExit(exitedAt) })
+        return moments.filterNot { it.isHiddenByExit(exitedAt) } to targets.filterValues { !it.isHiddenByExit(exitedAt) }
     }
+
+    private data class WindowMoment(val id: Uuid, val isDeleted: Boolean, val isPendingSend: Boolean, val isFailedSend: Boolean)
 
     private companion object {
         const val TARGET_CHUNK = 500
@@ -101,8 +151,12 @@ internal fun resolveMoments(moments: List<MessageUiModel>, targets: Map<Uuid, Me
 fun momentMediaKey(sourceHash: Uuid?, sourceMessageId: Uuid, payloadKey: String): Any =
     sourceHash ?: (sourceMessageId to payloadKey)
 
+// A typed kind's images are its own art (an event cover, a location map), not photos shared into the chat.
 internal fun MessageUiModel.momentMedia(): List<PayloadDescriptor> =
-    replyQuoteConversationMediaPayloads().filter { it.isVisualMedia() && it.imageFile()?.isSticker != true }
+    if (messageContent != null && messageContent !is MessageContent.Moment) emptyList()
+    else replyQuoteConversationMediaPayloads().filter {
+        it.key != ChatProtocol.PAYLOAD_KEY_LOCATION && it.isVisualMedia() && it.imageFile()?.isSticker != true
+    }
 
 /** A moment message's own hashes ride in its descriptor. */
 internal fun MessageUiModel.sourceHashes(): Map<String, Uuid> =
