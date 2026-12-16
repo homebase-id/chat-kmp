@@ -166,13 +166,20 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme("velvet", MR.string.profile_card_theme_velvet, CardDesign.POSTER, scheme(CardDesign.POSTER, "wine"), "newsreader" to "newsreader"),
 )
 
-internal fun CardOverrides.withTheme(theme: CardTheme): CardOverrides =
-    theme.overrides.copy(fields = fields, socials = socials)
+/** [theme]'s look on [design], the layout in use; what [design] can't show is left out, and so are colours, then a background, that don't read on it. */
+internal fun CardOverrides.withTheme(theme: CardTheme, design: String): CardOverrides {
+    val presetOrder = CardDesignSpecs.of(design)?.presetOrder ?: CardDesignSpecs.ORDERED_KINDS
+    val themed = theme.overrides.copy(fields = fields, socials = socials, blocks = null)
+        .with(CardOption.BLOCK_STYLE, theme.overrides.valueOf(CardOption.BLOCK_STYLE), presetOrder, design)
         .with(CardOption.PORTRAIT_SIZE, valueOf(CardOption.PORTRAIT_SIZE))
         .with(CardOption.HEADER_SOURCE, header?.source)
-        .let { if (blocks == null) it else it.withBlockOrder(blockOrder()) }.prunedFor(theme.design)
+        .let { if (blocks == null) it else it.withBlockOrder(blockOrder()) }.prunedFor(design)
+        .let { if (showsButtons(design, it)) it else it.copy(buttons = null) }
+    val plainColours = themed.copy(palette = null)
+    return listOf(themed, plainColours, plainColours.copy(background = null, backdrop = null)).firstOrNull { it.isReadable(design) } ?: themed
+}
 
-internal fun CardOverrides.isTheme(theme: CardTheme, design: String): Boolean = design == theme.design && withTheme(theme) == this
+internal fun CardOverrides.isTheme(theme: CardTheme, design: String): Boolean = withTheme(theme, design) == this
 
 // A photo or wallpaper brings its own readable ink; only the buttons stay the palette's.
 internal fun CardOverrides.isReadable(design: String): Boolean {

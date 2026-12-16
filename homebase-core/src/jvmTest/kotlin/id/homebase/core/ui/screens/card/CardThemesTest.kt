@@ -53,7 +53,7 @@ class CardThemesTest {
             .with(CardOption.SOCIALS_STYLE, "bar")
             .with(CardOption.PORTRAIT_SIZE, "large")
         for (theme in CARD_THEMES) {
-            val themed = card.withTheme(theme)
+            val themed = card.withTheme(theme, theme.design)
             assertEquals(card.fields, themed.fields, theme.id)
             assertEquals(card.socials, themed.socials, theme.id)
             assertEquals(card.prunedFor(theme.design).blockOrder(), themed.blockOrder(), theme.id)
@@ -65,9 +65,28 @@ class CardThemesTest {
     }
 
     @Test
+    fun aThemeOnItsOwnLayoutIsTheLookCardsWereSavedWith() {
+        for (theme in CARD_THEMES) assertEquals(theme.overrides, CardOverrides.EMPTY.withTheme(theme, theme.design), theme.id)
+    }
+
+    @Test
+    fun aThemeOnAnyLayoutKeepsOnlyWhatThatLayoutShowsAndReads() {
+        for (design in CardDesign.all) for (theme in CARD_THEMES) {
+            val themed = CardOverrides.EMPTY.withTheme(theme, design)
+            assertEquals(themed, themed.prunedFor(design), "${theme.id} on $design")
+            assertTrue(themed.isReadable(design), "${theme.id} on $design")
+            assertTrue(themed.isTheme(theme, design), "${theme.id} on $design")
+            if (!showsButtons(design, themed)) assertEquals(null, themed.buttons, "${theme.id} on $design")
+        }
+        val poolside = CARD_THEMES.first { it.id == "poolside" }
+        assertEquals(null, CardOverrides.EMPTY.withTheme(poolside, CardDesign.POSTER).background, "Poster takes no wallpaper")
+        assertEquals(CardBackgrounds.WALLPAPER, CardOverrides.EMPTY.withTheme(poolside, CardDesign.DOSSIER).background)
+    }
+
+    @Test
     fun anEditAfterAThemeShowsAsCustom() {
         val theme = CARD_THEMES.first { it.design == CardDesign.LINKS }
-        val edited = CardOverrides.EMPTY.withTheme(theme).with(CardOption.BUTTON_SHADOW, "hard").prunedFor(theme.design)
+        val edited = CardOverrides.EMPTY.withTheme(theme, theme.design).with(CardOption.BUTTON_SHADOW, "hard").prunedFor(theme.design)
         assertTrue(CARD_THEMES.none { edited.isTheme(it, theme.design) })
     }
 
@@ -93,21 +112,6 @@ class CardThemesTest {
             }
         }
         assertEquals(CardDesign.all.toSet(), designs)
-    }
-
-    @Test
-    fun aLayoutTileGivesThatLayoutsOwnLookAndKeepsTheContent() {
-        val content = CardOverrides(fields = CardFields(hidden = listOf("bio")), socials = "bar").withBlockOrder(listOf("links", "moments"))
-        for (design in CardDesign.all) {
-            val (from, edited) = content.prunedFor(design).shuffled(design, Random(design.hashCode()))
-            for (target in CardDesign.all) {
-                val clean = edited.withDefaultLook(target)
-                assertEquals(content.withDefaultLook(target), clean, "$from -> $target")
-                assertEquals(content.fields, clean.fields, target)
-                assertEquals(content.blockOrder(), clean.blockOrder(), target)
-                assertTrue(listOf(clean.palette, clean.type, clean.portraits, clean.background, clean.backdrop, clean.buttons, clean.header).all { it == null }, "$target $clean")
-            }
-        }
     }
 
     @Test

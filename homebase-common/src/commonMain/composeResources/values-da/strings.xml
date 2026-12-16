@@ -3813,6 +3813,8 @@
     <string name="filesync_delete_check_failed">Kunne ikke tjekke, hvad der er i mappen, så intet blev slettet.</string>
     <string name="filesync_kept_within">%1$s (i %2$s)</string>
     <string name="profile_card_theme_shuffle">Bland</string>
+    <string name="profile_card_design_row_layout">Layout</string>
+    <string name="profile_card_design_row_theme">Tema</string>
     <string name="profile_card_theme_aurora">Nordlys</string>
     <string name="profile_card_theme_blueprint">Blåtryk</string>
     <string name="profile_card_theme_scrapbook">Udklipsbog</string>

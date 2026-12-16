@@ -333,18 +333,51 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun aThemeOnAnotherDesignSwitchesTheDesignAndRendersItsLookOnce() = runTest(dispatcher) {
+    fun aThemeKeepsTheLayoutAndUndoTakesItBack() = runTest(dispatcher) {
         val host = FakeHost()
         val vm = viewModel(host, FakeSource(profile))
+        advanceUntilIdle()
+        val before = vm.uiState.value.overrides
         val broadsheet = CARD_THEMES.first { it.id == "broadsheet" }
 
         vm.onThemeSelected(broadsheet)
         advanceUntilIdle()
 
-        assertEquals(CardDesign.DOSSIER, vm.uiState.value.design)
-        assertTrue(vm.uiState.value.overrides.isTheme(broadsheet, CardDesign.DOSSIER))
-        assertEquals(listOf(CardDesign.LINKS, CardDesign.DOSSIER), host.rendered.map { it.design })
-        assertEquals(broadsheet.overrides.palette, host.rendered.last().overrides?.palette)
+        assertEquals(CardDesign.LINKS, vm.uiState.value.design)
+        assertEquals(before.withTheme(broadsheet, CardDesign.LINKS), vm.uiState.value.overrides)
+        assertTrue(vm.uiState.value.overrides.isTheme(broadsheet, CardDesign.LINKS))
+        assertEquals(CardDesign.LINKS, host.rendered.last().design)
+        assertEquals("newsreader", host.rendered.last().overrides?.type?.display)
+
+        vm.onUndo()
+        advanceUntilIdle()
+        assertEquals(before, vm.uiState.value.overrides)
+    }
+
+    @Test
+    fun aLayoutKeepsTheLookAndUndoTakesItBack() = runTest(dispatcher) {
+        val host = FakeHost()
+        val vm = viewModel(host, FakeSource(profile))
+        advanceUntilIdle()
+        val orchard = CARD_THEMES.first { it.id == "orchard" }
+        vm.onThemeSelected(orchard)
+        advanceUntilIdle()
+        val themed = vm.uiState.value.overrides
+
+        vm.onDesignSelected(CardDesign.BOARD)
+        advanceUntilIdle()
+
+        assertEquals(CardDesign.BOARD, vm.uiState.value.design)
+        assertEquals(themed.switchedTo(CardDesign.BOARD), vm.uiState.value.overrides)
+        assertEquals(themed.palette, vm.uiState.value.overrides.palette)
+        assertEquals(themed.type, vm.uiState.value.overrides.type)
+        assertEquals(themed.buttons, vm.uiState.value.overrides.buttons)
+        assertTrue(vm.uiState.value.overrides.isTheme(orchard, CardDesign.BOARD), "the same look on another layout is still that theme")
+
+        vm.onUndo()
+        advanceUntilIdle()
+        assertEquals(CardDesign.LINKS, vm.uiState.value.design)
+        assertEquals(themed, vm.uiState.value.overrides)
     }
 
     @Test
@@ -1188,7 +1221,7 @@ class ProfileCardViewModelTest {
 
         vm.onDesignSelected(CardDesign.POSTER)
 
-        val surviving = Json.parseToJsonElement("""{"socials":"bar"}""")
+        val surviving = Json.parseToJsonElement("""{"type":{"display":"caveat"},"socials":"bar"}""")
         assertEquals(CardDesign.POSTER, host.rendered.last().design)
         val rendered = Json.parseToJsonElement(host.rendered.last().toJson()).jsonObject
         assertEquals(surviving, rendered["overrides"])
@@ -2125,16 +2158,17 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun switchingDesignGivesTheNewDesignsOwnLook() = runTest(dispatcher) {
+    fun switchingDesignKeepsTheLookTheNewDesignCanShow() = runTest(dispatcher) {
         val (vm, host, _) = boardVm()
         vm.onOptionSelected(CardOption.ACCENT, "#F26B5B")
         vm.onOptionSelected(CardOption.DISPLAY_FONT, "caveat")
 
         vm.onDesignSelected(CardDesign.POSTER)
 
-        assertNull(vm.uiState.value.overrides.palette)
-        assertNull(vm.uiState.value.overrides.type)
+        assertNull(vm.uiState.value.overrides.palette, "Poster has no accent")
+        assertEquals("caveat", vm.uiState.value.overrides.type?.display)
         assertNull(host.rendered.last().overrides?.palette)
+        assertEquals("caveat", host.rendered.last().overrides?.type?.display)
         assertEquals(CardDesign.POSTER, host.rendered.last().design)
     }
 

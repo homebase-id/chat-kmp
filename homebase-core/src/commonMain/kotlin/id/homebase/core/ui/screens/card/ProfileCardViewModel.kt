@@ -408,17 +408,11 @@ class ProfileCardViewModel(
 
     fun onDesignSelected(design: String) {
         val state = _uiState.value
-        // A layout tile always gives that layout's own look, even the one in use, so editing starts clean.
-        if (design == state.design) return editOverrides { it.withDefaultLook(design) }
-        switchDesign(design, if (state.overrides.isEmpty() && state.previewOverrides == null) null else state.overrides.withDefaultLook(design))
+        if (design == state.design) return
+        switchDesign(design, if (state.overrides.isEmpty() && state.previewOverrides == null) null else state.overrides.switchedTo(design))
     }
 
-    internal fun onThemeSelected(theme: CardTheme) {
-        val state = _uiState.value
-        if (theme.design == state.design) return editOverrides(covered = true) { it.withTheme(theme) }
-        if (state.isSavingDesign) return
-        switchDesign(theme.design, state.overrides.withTheme(theme))
-    }
+    internal fun onThemeSelected(theme: CardTheme) = editOverrides(covered = true) { it.withTheme(theme, _uiState.value.design) }
 
     fun onShuffle() {
         val state = _uiState.value

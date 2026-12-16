@@ -213,19 +213,19 @@ class ProfileCardOptionDefaultsTest {
     }
 
     @Test
-    fun designTabShufflesAndAppliesAThemeAndMarksOnlyTheOneInUse() {
+    fun designTabShufflesAndAppliesAThemeAndMarksTheLayoutAndTheThemeInUse() {
         val picked = mutableListOf<String>()
         var shuffles = 0
         val orchard = CARD_THEMES.first { it.id == "orchard" }
-        val themed = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides.EMPTY.withTheme(orchard))
+        val themed = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides.EMPTY.withTheme(orchard, CardDesign.LINKS))
         panel(CardDesign.LINKS, uiState = themed, onTheme = { picked += it.id }, onShuffle = { shuffles++ }) {
             pickTab(DESIGN_TAB)
             onNodeWithText("Orchard").assertIsSelected()
-            assertEquals(listOf("Orchard"), onAllNodes(isSelectedPreset).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.Text)!!.joinToString("") { t -> t.text } })
-            val strip = onNode(hasScrollToKeyAction())
-            strip.performScrollToKey("shuffle")
+            assertEquals(listOf("Simple", "Orchard"), onAllNodes(isSelectedPreset).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.Text)!!.joinToString("") { t -> t.text } })
+            val (layouts, themes) = onAllNodes(hasScrollToKeyAction()).let { it[0] to it[1] }
+            layouts.performScrollToKey("shuffle")
             onNodeWithText("Shuffle").performSemanticsAction(SemanticsActions.OnClick)
-            strip.performScrollToKey("clay")
+            themes.performScrollToKey("clay")
             onNodeWithText("Clay").performSemanticsAction(SemanticsActions.OnClick)
             assertEquals(1, shuffles)
             assertEquals(listOf("clay"), picked)
@@ -235,7 +235,7 @@ class ProfileCardOptionDefaultsTest {
     @Test
     fun afterAShuffleNothingIsMarked() {
         val orchard = CARD_THEMES.first { it.id == "orchard" }
-        val rolled = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides.EMPTY.withTheme(orchard), shuffled = true)
+        val rolled = state(CardDesign.LINKS).copy(previewOverrides = CardOverrides.EMPTY.withTheme(orchard, CardDesign.LINKS), shuffled = true)
         panel(CardDesign.LINKS, uiState = rolled) {
             pickTab(DESIGN_TAB)
             onNodeWithText("Shuffle").assertIsNotSelected()

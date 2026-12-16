@@ -14,6 +14,8 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.Constraints
 import id.homebase.core.widget.AdaptiveSheetEdge
 import id.homebase.resources.profile_card_theme_shuffle
+import id.homebase.resources.profile_card_design_row_layout
+import id.homebase.resources.profile_card_design_row_theme
 import id.homebase.resources.storage_full_upload_failed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -174,6 +176,7 @@ import kotlin.math.roundToInt
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.resources.profile_card_import_undo
 import id.homebase.resources.profile_card_import_public_confirm
@@ -1204,49 +1207,80 @@ internal fun DesignStrip(
     shuffled: Boolean = false,
 ) {
     val designs = CardDesign.all
-    // Shuffle, the layouts, then the themes; a theme in use is marked instead of its layout. Shuffle is an action, so after a roll nothing is.
+    // Shuffle is an action, so after a roll nothing is marked; a theme is marked only while the card is still exactly it.
     val theme = remember(selected, overrides) { CARD_THEMES.firstOrNull { overrides.isTheme(it, selected) } }
-    val selectedIndex = if (shuffled) -1 else 1 + (theme?.let { designs.size + CARD_THEMES.indexOf(it) } ?: designs.indexOf(selected))
     var spins by remember { mutableIntStateOf(0) }
     val spin by animateFloatAsState(spins * 180f, MaterialTheme.motionScheme.fastSpatialSpec())
-    val count = 1 + designs.size + CARD_THEMES.size
     val colors = MaterialTheme.colorScheme
-    CardTileStrip(
-        count = count,
-        selectedIndex = selectedIndex,
-        key = { designs.getOrNull(it - 1) ?: CARD_THEMES.getOrNull(it - 1 - designs.size)?.id ?: "shuffle" },
-        modifier = modifier,
-    ) { index, labelHeight, tileModifier ->
-        val design = designs.getOrNull(index - 1)
-        val itemTheme = CARD_THEMES.getOrNull(index - 1 - designs.size)
-        DesignTile(
-            label = stringResource(design?.let(::designLabel) ?: itemTheme?.label ?: MR.string.profile_card_theme_shuffle),
-            selected = index == selectedIndex,
-            enabled = enabled,
-            dimmed = dimmed,
-            labelHeight = labelHeight,
-            onClick = {
-                when {
-                    design != null -> onSelect(design)
-                    itemTheme != null -> onTheme(itemTheme)
-                    else -> {
-                        spins++
-                        onShuffle()
+    // Bounded on a phone, the two rows share the height; in a scrolling pane each takes its own.
+    BoxWithConstraints(modifier) {
+        val bounded = constraints.hasBoundedHeight
+        Column(if (bounded) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
+            val rowModifier = if (bounded) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth()
+            DesignRowLabel(MR.string.profile_card_design_row_layout)
+            CardTileStrip(
+                count = 1 + designs.size,
+                selectedIndex = if (shuffled) -1 else 1 + designs.indexOf(selected),
+                key = { designs.getOrNull(it - 1) ?: "shuffle" },
+                modifier = rowModifier,
+            ) { index, labelHeight, tileModifier ->
+                val design = designs.getOrNull(index - 1)
+                DesignTile(
+                    label = stringResource(design?.let(::designLabel) ?: MR.string.profile_card_theme_shuffle),
+                    selected = !shuffled && design == selected,
+                    enabled = enabled,
+                    dimmed = dimmed,
+                    labelHeight = labelHeight,
+                    onClick = {
+                        if (design != null) {
+                            onSelect(design)
+                        } else {
+                            spins++
+                            onShuffle()
+                        }
+                    },
+                    modifier = tileModifier,
+                    role = if (design == null) Role.Button else Role.RadioButton,
+                ) {
+                    if (design != null) {
+                        CardDesignThumbnail(design = design, modifier = it)
+                    } else {
+                        Box(it.background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer, modifier = Modifier.graphicsLayer { rotationZ = spin })
+                        }
                     }
                 }
-            },
-            modifier = tileModifier,
-            role = if (index == 0) Role.Button else Role.RadioButton,
-        ) {
-            when {
-                design != null -> CardDesignThumbnail(design = design, modifier = it)
-                itemTheme != null -> CardThemeThumbnail(itemTheme, it)
-                else -> Box(it.background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer, modifier = Modifier.graphicsLayer { rotationZ = spin })
-                }
+            }
+            DesignRowLabel(MR.string.profile_card_design_row_theme)
+            CardTileStrip(
+                count = CARD_THEMES.size,
+                selectedIndex = if (shuffled) -1 else CARD_THEMES.indexOf(theme),
+                key = { CARD_THEMES[it].id },
+                modifier = rowModifier,
+            ) { index, labelHeight, tileModifier ->
+                val itemTheme = CARD_THEMES[index]
+                DesignTile(
+                    label = stringResource(itemTheme.label),
+                    selected = !shuffled && itemTheme == theme,
+                    enabled = enabled,
+                    dimmed = dimmed,
+                    labelHeight = labelHeight,
+                    onClick = { onTheme(itemTheme) },
+                    modifier = tileModifier,
+                ) { CardThemeThumbnail(itemTheme, it) }
             }
         }
     }
+}
+
+@Composable
+private fun DesignRowLabel(label: StringResource) {
+    Text(
+        text = stringResource(label),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = DESIGN_STRIP_INSET, end = DESIGN_STRIP_INSET, bottom = 4.dp).semantics { heading() },
+    )
 }
 
 // The Design and Palette rows share it, so their tiles are one size and switching between them keeps the row's height.

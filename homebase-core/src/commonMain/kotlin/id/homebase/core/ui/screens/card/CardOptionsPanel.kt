@@ -412,7 +412,7 @@ internal fun CardOptionsPanel(
                 // The picked tool names itself in the group below, so the control stands alone here.
                 Box(modifier = Modifier.fillMaxWidth().animateContentSize(motion.defaultSpatialSpec()), contentAlignment = Alignment.Center) {
                     val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
-                    if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, overrides = overrides, onTheme = onTheme, onShuffle = onShuffle, shuffled = shuffled, modifier = Modifier.fillMaxWidth().height(designHeight))
+                    if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, overrides = overrides, onTheme = onTheme, onShuffle = onShuffle, shuffled = shuffled, modifier = Modifier.fillMaxWidth().height(designHeight * 2))
                     else if (group.isEmpty()) CardStyleRow(
                         styles, overrides, design, enabled, onStyle,
                         custom = custom,
@@ -1219,7 +1219,7 @@ private fun PatternStrength(current: String?, enabled: Boolean, onPick: (String?
 }
 
 @Composable
-private fun BackdropPreview(kind: String, backdrop: CardBackdrop, images: Map<String, HomebaseImageData>) {
+internal fun BackdropPreview(kind: String, backdrop: CardBackdrop, images: Map<String, HomebaseImageData>) {
     val image = backdrop.source?.let { images[it] }
     val wallpaper = wallpaperOf(backdrop.id)
     if (kind == CardBackgrounds.WALLPAPER && wallpaper != null) {

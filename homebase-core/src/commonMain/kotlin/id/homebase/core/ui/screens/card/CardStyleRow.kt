@@ -5,6 +5,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -137,17 +140,44 @@ private fun styleLabel(style: ResolvedCardStyle, design: String): StringResource
     else -> schemeLabel(style.id)
 }
 
+// What sets a theme apart: its background, its ink, and its buttons' fill and corners.
 @Composable
 internal fun CardThemeThumbnail(theme: CardTheme, modifier: Modifier) {
+    val look = theme.overrides
     val tile = THEME_TILES[CARD_THEMES.indexOf(theme)]
-    CardDesignThumbnail(
-        design = theme.design,
-        groundOverride = Color(hexToArgb(tile.ground)),
-        inkOverride = Color(hexToArgb(tile.ink)),
-        accentOverride = tile.accent?.let { Color(hexToArgb(it)) },
-        portrait = tile.portrait,
-        blocks = tile.blocks,
-        socials = tile.socials,
-        modifier = modifier,
-    )
+    val ground = Color(hexToArgb(tile.ground))
+    val ink = Color(hexToArgb(tile.ink))
+    val colours = remember(theme) { look.pickedColours(theme.design) }
+    val surface = Color(hexToArgb(colours.surface!!))
+    val surfaceInk = Color(hexToArgb(colours.surfaceInk!!))
+    val background = look.background
+    Box(modifier.background(ground)) {
+        if (background in CardBackgrounds.BACKDROPS) BackdropPreview(background!!, look.backdrop ?: CardBackdrop(), emptyMap())
+        else if (CardBackgrounds.isPattern(background)) Canvas(Modifier.fillMaxSize()) {
+            backgroundPattern(background!!, ink.copy(alpha = PATTERN_PREVIEW_ALPHA[look.backdrop?.strength] ?: PATTERN_PREVIEW_ALPHA.getValue(CardBackgrounds.DEFAULT_STRENGTH)))
+        }
+        Canvas(Modifier.fillMaxSize()) {
+            val unit = size.width / 12
+            val stroke = unit * 0.9f
+            drawLine(ink, Offset(unit * 2.5f, size.height * 0.3f), Offset(unit * 7.5f, size.height * 0.3f), stroke * 1.4f, StrokeCap.Round)
+            val buttons = look.buttons ?: return@Canvas
+            val height = unit * 2.6f
+            val radius = height * BUTTON_CORNER_SHARE.getValue(buttons.corners ?: "slight")
+            repeat(3) { row ->
+                val top = size.height * 0.45f + row * (height + unit)
+                val origin = Offset(unit * 1.5f, top)
+                val band = Size(unit * 9, height)
+                when (buttons.fill) {
+                    "outline" -> drawRoundRect(surface, origin, band, CornerRadius(radius), style = Stroke(unit * 0.4f))
+                    "glass" -> drawRoundRect(Color.White.copy(alpha = GLASS_ALPHA), origin, band, CornerRadius(radius))
+                    else -> drawRoundRect(surface, origin, band, CornerRadius(radius))
+                }
+                val label = if (buttons.fill == "outline" || buttons.fill == "glass") ink else surfaceInk
+                drawLine(label, Offset(unit * 4f, top + height / 2), Offset(unit * 8f, top + height / 2), stroke * 0.7f, StrokeCap.Round)
+            }
+        }
+    }
 }
+
+private val BUTTON_CORNER_SHARE = mapOf("square" to 0f, "slight" to 0.2f, "rounded" to 0.35f, "pill" to 0.5f)
+private const val GLASS_ALPHA = 0.3f
