@@ -263,6 +263,14 @@ val photosLabeledDrive = LabeledDrive(
     label = "Photos",
 )
 
+private val appLabeledDrives = listOf(
+    vaultLabeledDrive, webDropLabeledDrive, feedLabeledDrive, publicChannelLabeledDrive, locationLabeledDrive, photosLabeledDrive, emailLabeledDrive,
+    contactLabeledDrive, profileLabeledDrive, filesyncLabeledDrive,
+).associateBy { it.drive }
+
+/** The drives a mini app mounts on this device: its own, under the label the registry keeps them by. */
+val HomebaseApp.labeledDrives: List<LabeledDrive> get() = drives.map { appLabeledDrives.getValue(it) }
+
 // Default vault sections — stable UUIDs so re-running onboarding is idempotent
 val vaultDefaultSections = listOf(
     Uuid.parse("6da3968b-0edf-41f0-a136-0492034030e2") to "Passports",
