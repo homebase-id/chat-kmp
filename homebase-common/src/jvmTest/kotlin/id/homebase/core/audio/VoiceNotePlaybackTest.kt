@@ -16,12 +16,15 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private class RecordingAudioPlayer : AudioPlayer {
+private class RecordingAudioPlayer(private val failsToPlay: Boolean = false) : AudioPlayer {
     val calls = mutableListOf<String>()
     var observer: AudioPlaybackObserver? = null
     var appliedSpeed = 1f
 
-    override fun play(filePath: String) { calls += "play:$filePath" }
+    override fun play(filePath: String) {
+        calls += "play:$filePath"
+        if (failsToPlay) observer?.onComplete()
+    }
     override fun jumpTo(positionMs: Long) { calls += "jumpTo:$positionMs" }
     override fun resume() { calls += "resume" }
     override fun pause() { calls += "pause" }
@@ -32,20 +35,6 @@ private class RecordingAudioPlayer : AudioPlayer {
         calls += "setSpeed:$speed"
     }
 
-    override fun setPlaybackObserver(observer: AudioPlaybackObserver) {
-        this.observer = observer
-    }
-}
-
-private class FailingAudioPlayer : AudioPlayer {
-    private var observer: AudioPlaybackObserver? = null
-    override fun play(filePath: String) { observer?.onComplete() }
-    override fun jumpTo(positionMs: Long) = Unit
-    override fun resume() = Unit
-    override fun pause() = Unit
-    override fun stop() = Unit
-    override fun release() = Unit
-    override fun setSpeed(speed: Float) = Unit
     override fun setPlaybackObserver(observer: AudioPlaybackObserver) {
         this.observer = observer
     }
@@ -181,7 +170,7 @@ class VoiceNotePlaybackTest {
     // reports onComplete on the thread that called play().
     @Test
     fun aFailedPlayStopsTheRouterOnTheMainThread() = runBlocking {
-        val player = FailingAudioPlayer()
+        val player = RecordingAudioPlayer(failsToPlay = true)
         val stoppedOn = CompletableDeferred<String>()
         val router = object : ProximityAudioRouter {
             override val isNearEar = kotlinx.coroutines.flow.MutableStateFlow(false)

@@ -45,7 +45,7 @@ class DefaultVoiceNotePlayback(
         player.setPlaybackObserver(object : AudioPlaybackObserver {
             override fun onComplete() {
                 _state.update { it.copy(positionMs = 0, isPlaying = false) }
-                // Observer callbacks come off the main thread. A play started meanwhile owns the router.
+                // Callbacks come off the main thread; a play started meanwhile owns the router.
                 scope.launch(main) { if (!_state.value.isPlaying) proximityRouter.stop() }
             }
 
