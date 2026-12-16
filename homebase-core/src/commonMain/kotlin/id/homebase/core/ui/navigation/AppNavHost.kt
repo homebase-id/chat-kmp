@@ -979,8 +979,13 @@ fun AppNavHost(
                 is NotificationNavigationEvent.OpenApp -> {
                     Logger.i(tag = "AppNavHost") { "OpenApp received: ${event.route}" }
                     navController.awaitChatList()
-                    // Settings isn't an app: a web #settings link opens it over the one the user is in.
-                    if (event.route == Route.Settings) navController.navigate(Route.Settings) else navController.openApp(event.route)
+                    if (event.route == Route.Settings) {
+                        // Settings isn't an app: a web #settings link opens it over the one the user is in, in place of an open pane.
+                        while (navController.currentBackStackEntry?.destination is FloatingWindow && navController.popBackStack()) { }
+                        navController.navigate(Route.Settings) { launchSingleTop = true }
+                    } else {
+                        navController.openApp(event.route)
+                    }
                 }
             }
         }
