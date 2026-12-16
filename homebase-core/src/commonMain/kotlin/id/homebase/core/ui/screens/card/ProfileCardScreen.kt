@@ -367,8 +367,7 @@ internal fun ProfileCardPager(
                 ProfileCardEvent.ShareFailed -> launch { snackbarHostState.showSnackbar(errShare) }
                 ProfileCardEvent.CircleCardsUnsupported -> launch { snackbarHostState.showSnackbar(errCircleUnsupported) }
                 ProfileCardEvent.CircleDeleteFailed -> launch { snackbarHostState.showSnackbar(errCircleDelete) }
-                ProfileCardEvent.DesignSaved, ProfileCardEvent.DesignSaveFailed, ProfileCardEvent.ContentSaveFailed, ProfileCardEvent.ImportUndoExpired, is ProfileCardEvent.AudienceChanged, ProfileCardEvent.ContentRemovedFromCard,
-                is ProfileCardEvent.BackdropReplaced, ProfileCardEvent.BackdropReplacementExpired -> Unit
+                ProfileCardEvent.DesignSaved, ProfileCardEvent.DesignSaveFailed, ProfileCardEvent.ContentSaveFailed, ProfileCardEvent.ImportUndoExpired, is ProfileCardEvent.AudienceChanged, ProfileCardEvent.ContentRemovedFromCard -> Unit
             }
         }
     }

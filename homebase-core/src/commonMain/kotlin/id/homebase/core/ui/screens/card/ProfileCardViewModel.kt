@@ -65,10 +65,6 @@ import id.homebase.resources.profile_card_background_colours_replaced_photo
 import id.homebase.resources.profile_card_background_colours_replaced_wallpaper
 import id.homebase.resources.profile_card_background_palette_replaced_photo
 import id.homebase.resources.profile_card_background_palette_replaced_wallpaper
-import id.homebase.resources.profile_card_snackbar_colours_replaced_photo
-import id.homebase.resources.profile_card_snackbar_colours_replaced_wallpaper
-import id.homebase.resources.profile_card_snackbar_palette_replaced_photo
-import id.homebase.resources.profile_card_snackbar_palette_replaced_wallpaper
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.decodeToImageBitmap
@@ -180,12 +176,11 @@ data class ContentWrite(
 )
 
 data class ReplacedBackdrop(val kind: String, val byPalette: Boolean) {
-    /** The Background tab's note and the snackbar's message. */
-    fun messages(): Pair<StringResource, StringResource> = when {
-        byPalette && kind == CardBackgrounds.PHOTO -> MR.string.profile_card_background_palette_replaced_photo to MR.string.profile_card_snackbar_palette_replaced_photo
-        byPalette -> MR.string.profile_card_background_palette_replaced_wallpaper to MR.string.profile_card_snackbar_palette_replaced_wallpaper
-        kind == CardBackgrounds.PHOTO -> MR.string.profile_card_background_colours_replaced_photo to MR.string.profile_card_snackbar_colours_replaced_photo
-        else -> MR.string.profile_card_background_colours_replaced_wallpaper to MR.string.profile_card_snackbar_colours_replaced_wallpaper
+    fun note(): StringResource = when {
+        byPalette && kind == CardBackgrounds.PHOTO -> MR.string.profile_card_background_palette_replaced_photo
+        byPalette -> MR.string.profile_card_background_palette_replaced_wallpaper
+        kind == CardBackgrounds.PHOTO -> MR.string.profile_card_background_colours_replaced_photo
+        else -> MR.string.profile_card_background_colours_replaced_wallpaper
     }
 }
 
@@ -202,8 +197,6 @@ sealed interface ProfileCardEvent {
     data object ImportUndoExpired : ProfileCardEvent
     data class AudienceChanged(val itemLabel: String, val nowPublic: Boolean) : ProfileCardEvent
     data object ContentRemovedFromCard : ProfileCardEvent
-    data class BackdropReplaced(val replaced: ReplacedBackdrop) : ProfileCardEvent
-    data object BackdropReplacementExpired : ProfileCardEvent
 }
 
 interface ProfileCardSource {
@@ -494,16 +487,10 @@ class ProfileCardViewModel(
             val replaced = ReplacedBackdrop(before!!, byPalette)
             replacementStep = stepCount
             _uiState.update { it.copy(replacedBackdrop = replaced) }
-            _events.tryEmit(ProfileCardEvent.BackdropReplaced(replaced))
         } else if (ongoing != null && replacementStep == stepCount) {
             // A colour drag joined to the replacing step keeps its note.
             _uiState.update { it.copy(replacedBackdrop = ongoing) }
         }
-    }
-
-    // The snackbar's Undo takes back only the replacing step, never an edit made after it.
-    fun onBackdropReplacementUndone() {
-        if (replacementStep == stepCount) onUndo()
     }
 
     fun onCustomColours(colours: CardPalette) {
@@ -597,9 +584,7 @@ class ProfileCardViewModel(
     }
 
     private fun expireReplacement() {
-        if (replacementStep == null) return
         replacementStep = null
-        _events.tryEmit(ProfileCardEvent.BackdropReplacementExpired)
     }
 
     private fun publishSteps() = _uiState.update { it.copy(canUndo = undoSteps.isNotEmpty(), canRedo = redoSteps.isNotEmpty()) }

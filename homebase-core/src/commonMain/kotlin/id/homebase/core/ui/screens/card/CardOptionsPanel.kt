@@ -1012,7 +1012,7 @@ private fun BackgroundRow(
             ) { Text(stringResource(backgroundCategoryLabel(it)), style = MaterialTheme.typography.labelLarge, maxLines = 1) }
         }
         if (replacedBackdrop != null) Text(
-            text = stringResource(replacedBackdrop.messages().first),
+            text = stringResource(replacedBackdrop.note()),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = OPTION_SIDE_INSET),
