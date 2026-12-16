@@ -54,6 +54,9 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -556,7 +559,8 @@ class ProfileCardViewModelTest {
         val deleted = MutableStateFlow(emptyList<CardOwnPhoto>())
         private var uploads = 0
         override suspend fun upload(bytes: ByteArray, audience: CardAudience) = CardOwnPhoto("photo-${++uploads}", "key")
-        override suspend fun image(photo: CardOwnPhoto): HomebaseImageData? = null
+        override suspend fun image(photo: CardOwnPhoto) =
+            HomebaseImageData(driveId = Uuid.random(), fileId = Uuid.random(), payloadKey = photo.fileId, keyHeader = KeyHeader.empty())
         override suspend fun delete(photo: CardOwnPhoto) = deleted.update { it + photo }
     }
 
@@ -652,6 +656,47 @@ class ProfileCardViewModelTest {
 
         assertEquals(CardOwnPhoto("photo-1", "key"), vm.uiState.value.savedOverrides.ownPhoto)
         assertEquals(emptyList(), photos.deleted.value)
+    }
+
+    // The upload runs off the test scheduler, so its render lands in real time.
+    private suspend fun FakeHost.awaitOwnSrc(src: String) = withContext(Dispatchers.Default) {
+        withTimeout(10.seconds) { while (rendered.lastOrNull()?.data?.own?.src != src) delay(10) }
+    }
+
+    @Test
+    fun undoingAReplacedOwnPhotoDrawsTheEarlierPhotoAgain() = runTest(dispatcher) {
+        val host = FakeHost()
+        val bus = CropResultBus()
+        val vm = ProfileCardViewModel(FakeSource(profile), FakePhotoStore(), bus) { host }.also { it.startHost() }
+        advanceUntilIdle()
+        val file = PlatformFile(kotlin.io.path.createTempFile().toFile().apply { writeBytes(byteArrayOf(1)) })
+        vm.uploadOwnPhoto(bus, file, "photo-1")
+        vm.uploadOwnPhoto(bus, file, "photo-2")
+        host.awaitOwnSrc("data:image/jpeg;base64,photo-2")
+
+        vm.onUndo()
+
+        host.awaitOwnSrc("data:image/jpeg;base64,photo-1")
+    }
+
+    @Test
+    fun aSaveThatFailsAfterTheEditorWasLeftDeletesTheEditsPhotos() = runTest(dispatcher) {
+        val photos = FakePhotoStore()
+        val bus = CropResultBus()
+        val gate = CompletableDeferred<Unit>()
+        val source = FakeSource(profile).apply { onSaveDesign = { gate.await(); error("offline") } }
+        val vm = ProfileCardViewModel(source, photos, bus) { FakeHost() }.also { it.startHost() }
+        advanceUntilIdle()
+        val file = PlatformFile(kotlin.io.path.createTempFile().toFile().apply { writeBytes(byteArrayOf(1)) })
+        vm.uploadOwnPhoto(bus, file, "photo-1")
+
+        val failed = async { vm.events.first { it == ProfileCardEvent.DesignSaveFailed } }
+        vm.onSaveDesign()
+        vm.onPreviewDiscarded()
+        gate.complete(Unit)
+        failed.await()
+
+        assertEquals(listOf(CardOwnPhoto("photo-1", "key")), photos.deleted.first { it.isNotEmpty() })
     }
 
     @Test

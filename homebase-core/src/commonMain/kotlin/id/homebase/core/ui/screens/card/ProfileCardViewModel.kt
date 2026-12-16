@@ -750,12 +750,14 @@ class ProfileCardViewModel(
     // An option edit leaves the card's data as it was, so the last payload is reused instead of rebuilt.
     private fun renderOptionEdit(): Boolean {
         val last = lastRendered
-        if (last == null || renderJob?.isActive == true) {
+        val state = _uiState.value
+        val overrides = effectiveOverrides(state.design, state.selectedAudience)
+        // Another own photo needs its image resolved, which only a full render does.
+        if (last == null || renderJob?.isActive == true || overrides.ownPhoto != last.overrides?.ownPhoto) {
             render()
             return true
         }
-        val state = _uiState.value
-        val payload = last.copy(design = state.design, overrides = effectiveOverrides(state.design, state.selectedAudience).takeUnless { it.isEmpty() })
+        val payload = last.copy(design = state.design, overrides = overrides.takeUnless { it.isEmpty() })
         if (payload == last) return false
         lastRendered = payload
         if (state.isExporting) renderDeferredByExport = true else _host.value?.render(payload)
@@ -1182,9 +1184,12 @@ class ProfileCardViewModel(
         if (state.isCircleSelected) return saveCircleCard(state)
         val design = state.design
         val overrides = state.overrides.takeIf { state.previewOverrides != null }
+        val edit = editGeneration
         _uiState.update { it.copy(isSavingDesign = true) }
         viewModelScope.launch {
             val saved = attempt("saving card design $design") { source.saveDesign(design) } != null
+            // The edit was left while this ran, which kept its uploads for the save.
+            if (!saved && edit != editGeneration) dropEditPhotos(kept = null)
             if (saved) {
                 val replaced = (unsavedCard?.replaced.orEmpty() + listOfNotNull(state.savedOverrides.ownPhoto)) - setOfNotNull(state.overrides.ownPhoto)
                 dropEditPhotos(kept = state.overrides.ownPhoto)
@@ -1214,9 +1219,11 @@ class ProfileCardViewModel(
         val card = state.selectedCard ?: return
         val overrides = state.overrides.takeIf { state.previewOverrides != null }
         val updated = card.withDesign(state.design, overrides)
+        val edit = editGeneration
         _uiState.update { it.copy(isSavingDesign = true) }
         viewModelScope.launch {
             val stored = attempt("saving the ${card.audience} card") { source.saveCircleCard(updated) }
+            if (stored == null && edit != editGeneration) dropEditPhotos(kept = null)
             _uiState.update {
                 val newerPick = it.previewDesign?.takeIf { p -> p != updated.design }
                 withCircleSupport(
