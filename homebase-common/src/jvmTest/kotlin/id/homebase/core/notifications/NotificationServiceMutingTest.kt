@@ -24,7 +24,7 @@ class NotificationServiceMutingTest {
     @AfterTest
     fun reset() {
         ActiveConversation.selectConversation(null)
-        ActiveConversation.setDisplayingChatList(false)
+        ActiveConversation.setChatsInFront(false)
         scopes.forEach { it.cancel() }
     }
 
@@ -41,7 +41,7 @@ class NotificationServiceMutingTest {
     )
 
     private fun inChats(open: Uuid?) {
-        ActiveConversation.setDisplayingChatList(true)
+        ActiveConversation.setChatsInFront(true)
         ActiveConversation.selectConversation(open)
     }
 
@@ -66,7 +66,7 @@ class NotificationServiceMutingTest {
     @Test
     fun the_last_conversation_alerts_once_another_app_is_shown() = runTest {
         inChats(open = a)
-        ActiveConversation.setDisplayingChatList(false)
+        ActiveConversation.setChatsInFront(false)
         assertTrue(service().shouldPresentInForeground(pushFor(a)))
     }
 }

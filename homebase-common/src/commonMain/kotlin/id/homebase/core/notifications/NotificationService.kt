@@ -45,6 +45,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -304,11 +306,10 @@ class NotificationService(
 
     init {
         startListening()
-        // Clear message counts when user opens a conversation
         scope.launch {
-            ActiveConversation.conversation.collect { id ->
-                if (id != null) clearConversationNotifications(id.toString(), ClearReason.Opened)
-            }
+            combine(ActiveConversation.conversation, ActiveConversation.chatsInFront) { id, inFront -> id.takeIf { inFront } }
+                .distinctUntilChanged()
+                .collect { id -> if (id != null) clearConversationNotifications(id.toString(), ClearReason.Opened) }
         }
         scope.launch {
             replacedSignIns.collect { handOverPush(it, pushHandover) }
@@ -698,7 +699,7 @@ class NotificationService(
      * every push and can't ask.
      */
     private fun isViewing(conversationId: String): Boolean =
-        ActiveConversation.isDisplayingChatList.value &&
+        ActiveConversation.chatsInFront.value &&
             conversationId == ActiveConversation.conversation.value?.toString()
 
     private fun suppressedWhileViewing(conversationId: String?): Boolean {

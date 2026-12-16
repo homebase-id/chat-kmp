@@ -676,12 +676,11 @@ fun AppNavHost(
     VaultSessionTracker(navController)
     EmailSessionTracker(navController)
 
-    // Track active conversation + auth guard + notification permission
-    LaunchedEffect(authState, currentDestination) {
-        // Update active conversation for notification suppression
-        val isChatRoute = currentDestination?.hasRoute(Route.ChatList::class) == true
-        ActiveConversation.setDisplayingChatList(isChatRoute)
+    val chatsInFront = selectedTab?.hasRoute(Route.ChatList::class) == true
+    LaunchedEffect(chatsInFront) { ActiveConversation.setChatsInFront(chatsInFront) }
 
+    // Auth guard + notification permission
+    LaunchedEffect(authState, currentDestination) {
         // Auth guard - navigate to login when unauthenticated
         if (authState is YouAuthState.Unauthenticated || authState is YouAuthState.Error) {
             if (currentDestination != null && !currentDestination.hasRoute(Route.Login::class) && !currentDestination.hasRoute(
