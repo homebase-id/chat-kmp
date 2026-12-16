@@ -1244,7 +1244,7 @@ fun AppNavHost(
                         }
                     }
 
-                    SharedTransitionHost(modifier = Modifier.weight(1f)) {
+                    SharedTransitionHost(navController, modifier = Modifier.weight(1f)) {
                         NavHost(
                             navController = navController,
                             startDestination = Route.AppLoading,
