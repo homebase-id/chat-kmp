@@ -181,6 +181,8 @@ Filesync and WebDrop still store `application/octet-stream` payloads (they move 
 
 A photo library knows more than the bytes say: a file it calls a picture or a video is that kind (`k`) even when its type is missing or unknown. A video it gives no type takes one from its container's `ftyp` brand (`videoContentTypeOfFile`), so its transcode or playable copy is made as for any video.
 
+**A voice note is typed by its recorder's extension**, through the extension table: the app wrote the file, so the name is the truth, and the platform's type is only its own guess from the same name. Android's guesses `audio/mpeg` for `.m4a`, which made receivers save AAC as `.mp3` and iOS refuse to decode it. The formats: Android and iOS record AAC in MPEG-4 (`.m4a`, `audio/mp4`); desktop and web record 16-bit PCM (`.wav`, `audio/wav`). All four platforms play all of them.
+
 **A video the sending platform can't open is a file.** Its kind is `f`, not `v`, and it is sent as it is, with its own content type (`video/x-matroska`, `video/webm`, …): no transcode, no thumbnails. Today that is MKV and WebM on iOS, which AVFoundation can't read; Android, desktop and web read them and send a transcode as usual. The platform answers from the content type alone (`VideoProber.canRead`), so a failed read never turns a good video into a file. Readers show a payload by its `k`, so a `video/*` payload of kind `f` is a file to download, not a video to play. Until the current format is written (`DescriptorContentV1.WRITE`), `k` isn't sent, so readers still show such a payload as a video. Like any file, it goes out with its metadata as it is, whatever the app's policy.
 
 ### 3.2 Name
@@ -387,12 +389,13 @@ Old files are never rewritten.
 | **H** | The odin-js half is done by the web side, not in this change: the feed is updated in the same release; Community is standalone and unaffected. |
 | **I** | Live and motion photos share one format on both phones (section 3.7): data type 3, the still plus a `photo_live` clip played as SDR H.264, the motion kept in every setting (2026-11-22). |
 | **J** | A forward reuses its source's key header and sends its payloads as stored, still encrypted (section 3.3): decrypting and re-encrypting gigabytes of video on a phone costs time and battery and broke HLS forwards, and the forward's payloads are the source's anyway (2026-12-01). |
+| **K** | A voice note is typed by the extension its recorder wrote, not the platform's MIME table (section 3.1): Android's table types `.m4a` as `audio/mpeg`, and receivers name and decode the file by its type (2026-12-16). |
 
 ## 10. Today, for reference
 
 | App | Name stored | Content type | Metadata | Tiny |
 |---|---|---|---|---|
-| Chat | files: the raw string; audio: `AudioFile.name`; photos and videos: none | picked MIME, else extension | stripped in the encryption step | plain |
+| Chat | files: the raw string; audio: `AudioFile.name`; photos and videos: none | picked MIME, else extension; a voice note: its extension | stripped in the encryption step | plain |
 | Moments, feed | as chat | `file.contentType()` | stripped only when encrypted (#2395) | plain |
 | Stickers | none | caller's | stripped | plain |
 | Photos (before it moved to the current format) | `PhotoContent.name`, encrypted | platform MIME, can be `""` | kept | in encrypted content |
