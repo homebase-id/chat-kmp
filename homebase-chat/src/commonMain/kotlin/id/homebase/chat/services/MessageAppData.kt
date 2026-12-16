@@ -40,6 +40,8 @@ data class MessageAppData(
     @SerialName("sh") val sourceHashesJson: JsonElement? = null,
 ) {
 
+    fun withSourceHashes(hashes: Map<String, Uuid>) = copy(sourceHashesJson = sourceHashesJson(sourceHashes + hashes))
+
     /** Payload key → source hash of each photo and video (UPLOADS.md section 3.8); an entry that isn't one is skipped. */
     val sourceHashes: Map<String, Uuid> get() = sourceHashesOf(sourceHashesJson)
 
@@ -51,6 +53,9 @@ data class MessageAppData(
 
         fun sourceHashesJson(hashes: Map<String, Uuid>): JsonElement? =
             hashes.ifEmpty { null }?.let { JsonObject(it.mapValues { (_, hash) -> JsonPrimitive(hash.toString()) }) }
+
+        fun contentWithSourceHashes(content: String, hashes: Map<String, Uuid>): String =
+            OdinSystemSerializer.serialize(OdinSystemSerializer.deserialize<MessageAppData>(content).withSourceHashes(hashes))
     }
 
     fun getMessage(): String {

@@ -32,6 +32,17 @@ class MomentDescriptorTest {
     }
 
     @Test
+    fun aSharedMomentTakesAHashFoundAtEncryptionBesideItsOwn() {
+        val photo = Uuid.random()
+        val video = Uuid.random()
+        val shared = MomentDescriptor.shared("beach", mapOf("chat_web0" to photo)).withSourceHashes(mapOf("chat_web1" to video))
+        assertEquals(mapOf("chat_web0" to photo, "chat_web1" to video), shared.sourceHashes)
+        assertEquals("beach", shared.description)
+        val content = MomentDescriptor.contentWithSourceHashes(OdinSystemSerializer.serialize(MomentDescriptor.shared("beach", mapOf("chat_web0" to photo))), mapOf("chat_web1" to video))
+        assertEquals(shared, OdinSystemSerializer.deserialize<MomentDescriptor>(content))
+    }
+
+    @Test
     fun dataTypeIs221() = assertEquals(221, ChatProtocol.ChatMomentMessageDataType)
 
     @Test

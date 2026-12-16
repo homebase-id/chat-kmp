@@ -1,6 +1,7 @@
 package id.homebase.chat.moments
 
 import id.homebase.api.HomebaseProtocol
+import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.util.codePointCount
 import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.data.MessageUiModel
@@ -44,9 +45,14 @@ data class MomentDescriptor(
         sourceHashesJson = MessageAppData.sourceHashesJson(sourceHashes.filterKeys { it in keys }),
     )
 
+    fun withSourceHashes(hashes: Map<String, Uuid>) = copy(sourceHashesJson = MessageAppData.sourceHashesJson(sourceHashes + hashes))
+
     fun summaryLine(): String = description?.ifBlank { null } ?: LABEL
 
     companion object {
+        fun contentWithSourceHashes(content: String, hashes: Map<String, Uuid>): String =
+            OdinSystemSerializer.serialize(OdinSystemSerializer.deserialize<MomentDescriptor>(content).withSourceHashes(hashes))
+
         const val LABEL = "Moment"
         const val MAX_DESCRIPTION_CODEPOINTS = 280
         const val MAX_ITEMS = HomebaseProtocol.MaxPayloadsPerFile
