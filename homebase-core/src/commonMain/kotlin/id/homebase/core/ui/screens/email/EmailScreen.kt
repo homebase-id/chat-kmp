@@ -77,7 +77,7 @@ fun EmailScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val setupStep by viewModel.setupStep.collectAsStateWithLifecycle()
     val setupState by setupViewModel.uiState.collectAsStateWithLifecycle()
-    val missing = viewModel.gate.state.collectAsStateWithLifecycle().value.missing
+    val gateState by viewModel.gate.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
     val uriHandler = getUriHandler()
@@ -122,7 +122,8 @@ fun EmailScreen(
                     noServer = uiState.serverHasNoEmail,
                     installed = installed,
                     step = setupStep,
-                    missing = missing,
+                    missing = gateState.missing,
+                    hookRan = gateState.hookRun != null,
                 )
                 Crossfade(body, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) { shown ->
                     when (shown) {
@@ -175,9 +176,12 @@ fun EmailScreen(
                             uiState = setupState,
                             onAction = setupViewModel::onAction,
                             onRun = { mode ->
-                                // Only the dialog gives the permissions; the drive comes with them.
-                                if (setupStep == EmailSetupStep.NeedsPermissions || setupStep == EmailSetupStep.NeedsDrive) {
+                                // Only the dialog gives the permissions; a drive still missing after the hook is tried again.
+                                if (gateState.missing) {
                                     viewModel.gate.askAgain()
+                                } else if (setupStep == EmailSetupStep.NeedsPermissions || setupStep == EmailSetupStep.NeedsDrive) {
+                                    viewModel.gate.retry()
+                                    viewModel.onAction(EmailUiAction.RefreshStatusClicked)
                                 } else {
                                     setupViewModel.runSetup(
                                         mode = mode,
@@ -197,7 +201,7 @@ fun EmailScreen(
 internal enum class EmailBody { Busy, StatusUnavailable, NoServer, Onboarding, Home, Setup }
 
 // Without the permissions or the drive, Run has nothing of its own to do: it asks again when the check found one
-// missing; otherwise the check, the hook or the drive's mount is still coming.
+// missing, and tries again when the hook ran and left no drive; otherwise the check or the hook is still coming.
 internal fun emailBody(
     resolving: Boolean,
     statusUnavailable: Boolean,
@@ -205,6 +209,7 @@ internal fun emailBody(
     installed: Boolean,
     step: EmailSetupStep,
     missing: Boolean,
+    hookRan: Boolean,
 ): EmailBody = when {
     resolving -> EmailBody.Busy
     statusUnavailable -> EmailBody.StatusUnavailable
@@ -213,6 +218,7 @@ internal fun emailBody(
     step == EmailSetupStep.Complete -> EmailBody.Home
     step != EmailSetupStep.NeedsPermissions && step != EmailSetupStep.NeedsDrive -> EmailBody.Setup
     missing -> EmailBody.Setup
+    hookRan && step == EmailSetupStep.NeedsDrive -> EmailBody.Setup
     else -> EmailBody.Busy
 }
 

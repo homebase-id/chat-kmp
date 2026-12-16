@@ -5,13 +5,19 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class EmailBodyTest {
-    private fun body(step: EmailSetupStep, missing: Boolean) =
-        emailBody(resolving = false, statusUnavailable = false, noServer = false, installed = true, step = step, missing = missing)
+    private fun body(step: EmailSetupStep, missing: Boolean, hookRan: Boolean = false) =
+        emailBody(resolving = false, statusUnavailable = false, noServer = false, installed = true, step = step, missing = missing, hookRan = hookRan)
 
     @Test
     fun whileTheCheckOrTheHookRunsTheChecklistWaits() {
         assertEquals(EmailBody.Busy, body(EmailSetupStep.NeedsPermissions, missing = false))
         assertEquals(EmailBody.Busy, body(EmailSetupStep.NeedsDrive, missing = false))
+    }
+
+    @Test
+    fun aDriveStillMissingOnceTheHookRanShowsTheChecklistToTryAgain() {
+        assertEquals(EmailBody.Setup, body(EmailSetupStep.NeedsDrive, missing = false, hookRan = true))
+        assertEquals(EmailBody.Busy, body(EmailSetupStep.NeedsPermissions, missing = false, hookRan = true))
     }
 
     @Test
