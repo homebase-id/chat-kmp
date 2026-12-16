@@ -261,6 +261,8 @@ object CardDesignSpecs {
 
     fun of(design: String): CardDesignSpec? = specs[design]
 
+    fun presetAccent(design: String): String? = of(design)?.accent?.takeIf { it.isNotEmpty() }
+
     /** The value [option] shows as selected: the owner's override, else what [design]'s preset draws. */
     fun selectedValue(design: String, option: CardOption, override: String?): String? =
         override ?: of(design)?.defaults?.get(option)
@@ -300,7 +302,7 @@ fun CardOverrides.prunedFor(design: String, swapFaintGradient: Boolean = true): 
     val ink = Color(colours?.ink?.let { hexToArgb(it) } ?: CardDesign.inkArgb(design))
     val chosen = background?.takeIf { has(CardOption.BACKGROUND) && it in CardBackgrounds.variantsFor(design) }
     val accent = palette?.accent?.takeIf { has(CardOption.ACCENT) }
-    val shownAccent = (accent ?: spec.accent.takeIf { it.isNotEmpty() })?.let { Color(hexToArgb(it)) }
+    val shownAccent = (accent ?: CardDesignSpecs.presetAccent(design))?.let { Color(hexToArgb(it)) }
     // The web keeps ink and accent as set over a gradient, so when they change a ready-made one is swapped for one they read on;
     // the owner's own pair, or a ready-made one they just picked, stays as set, with the editor's warning.
     val kept = chosen?.let { kind ->

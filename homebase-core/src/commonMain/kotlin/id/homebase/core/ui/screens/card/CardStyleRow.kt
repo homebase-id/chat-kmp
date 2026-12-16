@@ -109,7 +109,7 @@ private fun ColourSetSwatch(style: ResolvedCardStyle, design: String, modifier: 
     val ink = Color(hexToArgb(style.ink))
     val surface = Color(hexToArgb(style.surface ?: style.ground))
     val surfaceInk = Color(hexToArgb(style.surfaceInk ?: style.ink))
-    val accent = (style.accent ?: CardDesignSpecs.of(design)?.accent?.takeIf { it.isNotEmpty() })?.let { Color(hexToArgb(it)) }
+    val accent = (style.accent ?: CardDesignSpecs.presetAccent(design))?.let { Color(hexToArgb(it)) }
     Canvas(modifier) {
         val unit = size.width / 12
         val stroke = unit * 0.9f

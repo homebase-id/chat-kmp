@@ -192,12 +192,11 @@ private fun CardOverrides.themed(theme: CardTheme, design: String): CardOverride
 }
 
 /** The themes [design] shows in full, each a look of its own there; one that would lose its colours or background there is left out. */
-internal fun themesFor(design: String): List<CardTheme> {
-    return CARD_THEMES.map { it to CardOverrides.EMPTY.themed(it, design) }
+internal fun themesFor(design: String): List<CardTheme> =
+    CARD_THEMES.map { it to CardOverrides.EMPTY.themed(it, design) }
         .filter { (theme, look) -> look.isReadable(design) && look.background == theme.overrides.background && (look.palette != null || theme.overrides.palette == null) }
         .distinctBy { it.second }
         .map { it.first }
-}
 
 /** This look, or without its colours, then without its background, whichever first reads on [design]. */
 internal fun CardOverrides.readableOn(design: String): CardOverrides {

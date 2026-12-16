@@ -197,7 +197,7 @@ fun CardOverrides.withCustomColours(colours: CardPalette, design: String): CardO
 /** What the web draws a pattern's marks in: the owner's colour, else the accent. */
 internal fun CardOverrides.patternColour(design: String): String = backdrop?.colour ?: shownAccent(design) ?: pickedColours(design).ink!!
 
-internal fun CardOverrides.shownAccent(design: String): String? = palette?.accent ?: CardDesignSpecs.of(design)?.accent?.takeIf { it.isNotEmpty() }
+internal fun CardOverrides.shownAccent(design: String): String? = palette?.accent ?: CardDesignSpecs.presetAccent(design)
 
 internal fun CardOverrides.pickedColours(design: String): CardPalette {
     val base = palette?.scheme()?.applyTo(null) ?: CardDesign.presetColours(design)
