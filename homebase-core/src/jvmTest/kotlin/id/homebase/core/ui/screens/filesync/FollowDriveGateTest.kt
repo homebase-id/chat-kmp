@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.client.FailureKind
 import id.homebase.chat.miniapp.MiniAppGateState
 import id.homebase.chat.miniapp.MiniAppHookRun
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,7 +21,7 @@ class FollowDriveGateTest {
         runCurrent()
         assertEquals(0, loads, "nothing while checking")
 
-        state.value = MiniAppGateState(installed = true, checkFailed = true)
+        state.value = MiniAppGateState(installed = true, checkFailure = FailureKind.Other)
         runCurrent()
 
         assertEquals(1, loads)

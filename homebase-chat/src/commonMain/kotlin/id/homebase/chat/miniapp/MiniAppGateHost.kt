@@ -35,6 +35,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.api.client.FailureKind
 import id.homebase.chat.conversationlist.dialog
 import id.homebase.chat.widget.ExtendPermissionAlert
 import id.homebase.chat.widget.reasons
@@ -118,7 +119,7 @@ fun MiniAppGateHost(
             MiniAppStep.SetUp -> setUp()
             MiniAppStep.Installed -> TopBannerHost(
                 value = when {
-                    state.checkFailed -> MiniAppBanner.CheckFailed
+                    state.checkFailed && state.checkFailure != FailureKind.Network -> MiniAppBanner.CheckFailed
                     !prompts -> null
                     browser.blockedUrl != null -> MiniAppBanner.SignInBlocked
                     state.signInFailed -> MiniAppBanner.SignInFailed
