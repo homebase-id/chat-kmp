@@ -86,10 +86,7 @@ private fun CircleWithMembers.toUi() = ContactCircleUi(
  * first.
  */
 internal fun RedactedCircleDefinition.isPresentedByThisApp(): Boolean =
-    (appId != null && appId.toString().equals(CONTACTS_APP_ID, ignoreCase = true)) || isUserMadeCircle()
-
-/** A circle Contacts lists, on its Circles tab and the profile card. */
-internal fun RedactedCircleDefinition.isListedByContacts(): Boolean = isPresentedByThisApp() && name.isNotBlank()
+    name.isNotBlank() && ((appId != null && appId.toString().equals(CONTACTS_APP_ID, ignoreCase = true)) || isUserMadeCircle())
 
 /** Emergency Location Access is user-assigned like any personal circle, but grants location. */
 private fun RedactedCircleDefinition.isSpecialAccessCircle(): Boolean =
