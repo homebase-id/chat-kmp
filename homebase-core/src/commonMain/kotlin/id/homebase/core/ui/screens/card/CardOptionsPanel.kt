@@ -983,7 +983,7 @@ private fun BackgroundRow(
                     }
                     // Nothing picked here yet: a stand-in row of the same height holds the room.
                     val standIn = CARD_WALLPAPERS.first()
-                    ScrollableChoiceRow(Modifier.fillMaxWidth().holdingRoom(wallpaper == null && selected != CardBackgrounds.PHOTO), SWATCH_ROW_INSET, Arrangement.Center) {
+                    ScrollableChoiceRow(Modifier.fillMaxWidth().holdingRoom(wallpaper == null && selected != CardBackgrounds.PHOTO), SWATCH_ROW_INSET, Arrangement.Center, Alignment.CenterVertically) {
                         when {
                             wallpaper != null -> DimChoices(CardBackgrounds.WALLPAPER, saved, wallpaper.readableDims, wallpaper.shownDim(saved.dim), wallpaper.veil, wallpaper.ink, emptyMap(), enabled) { onBackdrop(CardBackgrounds.WALLPAPER, it) }
                             selected == CardBackgrounds.PHOTO && photo != null -> PhotoChoices(photo, images, enabled) { onBackdrop(CardBackgrounds.PHOTO, it) }
