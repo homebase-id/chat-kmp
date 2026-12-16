@@ -181,6 +181,12 @@ import id.homebase.resources.profile_card_nameless_public_message
 import id.homebase.resources.profile_card_nameless_public_title
 import id.homebase.resources.profile_card_content_now_hidden
 import id.homebase.resources.profile_card_content_now_public
+import id.homebase.resources.profile_card_own_photo_failed
+import id.homebase.resources.profile_card_own_photo_failed_network
+import id.homebase.resources.profile_card_own_photo_failed_permission
+import id.homebase.resources.profile_card_own_photo_failed_session
+import id.homebase.resources.profile_card_own_photo_failed_storage
+import id.homebase.api.client.FailureKind
 import id.homebase.resources.profile_card_content_removed_from_card
 import id.homebase.resources.profile_avatar_edit_error_upload
 import id.homebase.resources.profile_avatar_edit_error_too_large
@@ -236,7 +242,7 @@ fun ProfileCardEditorScreen(
     viewModel: ProfileCardViewModel,
     avatarViewModel: ProfileAvatarEditViewModel,
     onBack: () -> Unit,
-    onNavigateToCropper: (Uuid) -> Unit,
+    onNavigateToCropper: (requestId: Uuid, square: Boolean) -> Unit,
     // Off, it edits the profile behind the cards without drawing or designing one.
     cardsEnabled: Boolean = true,
     // Opened straight on the design picker, back leaves the editor instead of stepping to the content list.
@@ -252,7 +258,7 @@ private fun ProfileCardEditor(
     viewModel: ProfileCardViewModel,
     avatarViewModel: ProfileAvatarEditViewModel,
     onBack: () -> Unit,
-    onNavigateToCropper: (Uuid) -> Unit,
+    onNavigateToCropper: (requestId: Uuid, square: Boolean) -> Unit,
     cardsEnabled: Boolean,
     openDesign: Boolean,
 ) {
@@ -347,11 +353,35 @@ private fun ProfileCardEditor(
                     )
                     if (result == SnackbarResult.ActionPerformed) viewModel.onAudienceUndone()
                 }
+                is ProfileCardEvent.NavigateToCropper -> {
+                    viewModel.onCropperOpening()
+                    onNavigateToCropper(event.requestId, false)
+                }
+                is ProfileCardEvent.OwnPhotoFailed -> launch { snackbarHostState.showSnackbar(ownPhotoFailure(event)) }
                 is ProfileCardEvent.ShareImage, ProfileCardEvent.ShareFailed, ProfileCardEvent.CircleDeleteFailed -> Unit
             }
         }
     }
 
+    var ownPhotoUse by remember { mutableStateOf(OwnPhotoUse.BACKGROUND) }
+    val ownPhotoPicker = rememberFilePickerLauncher(type = FileKitType.Image) { file ->
+        if (file != null) viewModel.onOwnPhotoPicked(file, ownPhotoUse)
+    }
+    val ownUploaded = uiState.overrides.ownPhoto != null
+    val ownImage = uiState.ownPhotoImage
+    val ownUploading = uiState.isUploadingOwnPhoto
+    val ownPhoto = remember(ownUploaded, ownImage, ownUploading, ownPhotoPicker, viewModel) {
+        OwnPhotoUi(
+            uploaded = ownUploaded,
+            image = ownImage,
+            uploading = ownUploading,
+            onUpload = { use ->
+                ownPhotoUse = use
+                ownPhotoPicker.launch()
+            },
+            onRemove = viewModel::onOwnPhotoRemoved,
+        )
+    }
     var pickFor by remember { mutableStateOf<CardAudience?>(null) }
     val photoPicker = rememberFilePickerLauncher(type = FileKitType.Image) { file ->
         val target = pickFor
@@ -369,7 +399,7 @@ private fun ProfileCardEditor(
     LaunchedEffect(avatarViewModel) {
         avatarViewModel.events.collect { event ->
             when (event) {
-                is ProfileAvatarEditEvent.NavigateToCropper -> onNavigateToCropper(event.requestId)
+                is ProfileAvatarEditEvent.NavigateToCropper -> onNavigateToCropper(event.requestId, true)
                 is ProfileAvatarEditEvent.PhotoSaved -> viewModel.onPhotoChanged()
                 is ProfileAvatarEditEvent.UploadFailed -> launch { snackbarHostState.showSnackbar(errAvatarUpload) }
                 is ProfileAvatarEditEvent.UploadTooLarge -> launch { snackbarHostState.showSnackbar(errAvatarTooLarge) }
@@ -409,6 +439,7 @@ private fun ProfileCardEditor(
             onShuffle = viewModel::onShuffle,
             onSave = viewModel::onSaveDesign,
             photo = photoUi,
+            ownPhoto = ownPhoto,
             showCard = cardsEnabled,
             host = host,
             tiles = tiles,
@@ -520,6 +551,7 @@ internal fun ProfileCardEditorContent(
     onShuffle: () -> Unit = {},
     mode: EditorMode = EditorMode.Design,
     photo: CardPhotoUi = CardPhotoUi(photo = null, own = false, canChange = false, busy = false),
+    ownPhoto: OwnPhotoUi? = null,
     showCard: Boolean = true,
     host: CardHost? = null,
     tiles: Map<String, ImageBitmap> = emptyMap(),
@@ -595,6 +627,7 @@ internal fun ProfileCardEditorContent(
                     onContentAdd = onContentAdd,
                     mode = mode,
                     photo = photo,
+                    ownPhoto = ownPhoto,
                     onChangePhoto = onChangePhoto,
                     onRemovePhoto = onRemovePhoto,
                     metrics = metrics,
@@ -1043,6 +1076,7 @@ private fun EditorPanel(
     onContentAdd: (String, Map<String, String>) -> Unit,
     mode: EditorMode,
     photo: CardPhotoUi,
+    ownPhoto: OwnPhotoUi?,
     onChangePhoto: () -> Unit,
     onRemovePhoto: () -> Unit,
     metrics: PanelMetrics,
@@ -1132,6 +1166,7 @@ private fun EditorPanel(
                 onTheme = onTheme,
                 onShuffle = onShuffle,
                 coverAvailable = uiState.coverAvailable,
+                ownPhoto = ownPhoto,
                 bannerSource = uiState.bannerSource,
                 gap = metrics.gap,
                 hasLinks = uiState.contentItems.any { it.type == ProfileAttributeTypes.LINK && it.shown },
@@ -1411,4 +1446,13 @@ private fun DiscardDialog(onKeep: () -> Unit, onDiscard: () -> Unit) {
         confirmButton = { TextButton(onClick = onDiscard) { Text(stringResource(MR.string.profile_card_discard_confirm)) } },
         dismissButton = { TextButton(onClick = onKeep) { Text(stringResource(MR.string.profile_card_discard_keep)) } },
     )
+}
+
+private suspend fun ownPhotoFailure(event: ProfileCardEvent.OwnPhotoFailed): String = when (event.kind) {
+    FailureKind.Network, FailureKind.Server -> TranslationUtil.getString(MR.string.profile_card_own_photo_failed_network)
+    FailureKind.StorageFull -> TranslationUtil.getString(MR.string.profile_card_own_photo_failed_storage)
+    FailureKind.SessionExpired -> TranslationUtil.getString(MR.string.profile_card_own_photo_failed_session)
+    FailureKind.PermissionDenied -> TranslationUtil.getString(MR.string.profile_card_own_photo_failed_permission)
+    else -> event.reason?.let { TranslationUtil.getString(MR.string.profile_card_own_photo_failed, it) }
+        ?: TranslationUtil.getString(MR.string.profile_avatar_edit_error_upload)
 }

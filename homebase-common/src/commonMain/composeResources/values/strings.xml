@@ -2859,6 +2859,17 @@
     <string name="profile_card_header_source_photo">Profile photo</string>
     <string name="profile_card_header_source_none">None</string>
     <string name="profile_card_header_source_cover">Home page cover</string>
+    <string name="profile_card_own_photo_upload">Upload photo</string>
+    <string name="profile_card_own_photo_uploading">Uploading photo…</string>
+    <string name="profile_card_own_photo">Your uploaded photo</string>
+    <string name="profile_card_own_photo_options">Photo options</string>
+    <string name="profile_card_own_photo_replace">Replace photo</string>
+    <string name="profile_card_own_photo_remove">Remove photo</string>
+    <string name="profile_card_own_photo_failed_network">Couldn't upload the photo: your Homebase couldn't be reached. Check your connection and try again.</string>
+    <string name="profile_card_own_photo_failed_storage">Couldn't upload the photo: your Homebase storage is full. Free up space and try again.</string>
+    <string name="profile_card_own_photo_failed_session">Couldn't upload the photo: your sign-in has expired. Sign in again, then upload it.</string>
+    <string name="profile_card_own_photo_failed_permission">Couldn't upload the photo: this app isn't allowed to save files to your profile. Update its permissions in your Homebase settings.</string>
+    <string name="profile_card_own_photo_failed">Couldn't upload the photo: %1$s</string>
     <string name="profile_card_option_socials_style">Social links style</string>
     <string name="profile_card_option_block_order">Section order</string>
     <string name="profile_card_option_block_style">Content style</string>

@@ -2485,6 +2485,17 @@
     <string name="profile_card_header_source_photo">Profilbillede</string>
     <string name="profile_card_header_source_none">Ingen</string>
     <string name="profile_card_header_source_cover">Forsidens coverbillede</string>
+    <string name="profile_card_own_photo_upload">Upload billede</string>
+    <string name="profile_card_own_photo_uploading">Uploader billede…</string>
+    <string name="profile_card_own_photo">Dit uploadede billede</string>
+    <string name="profile_card_own_photo_options">Billedvalg</string>
+    <string name="profile_card_own_photo_replace">Erstat billede</string>
+    <string name="profile_card_own_photo_remove">Fjern billede</string>
+    <string name="profile_card_own_photo_failed_network">Billedet kunne ikke uploades: din Homebase kunne ikke nås. Tjek din forbindelse, og prøv igen.</string>
+    <string name="profile_card_own_photo_failed_storage">Billedet kunne ikke uploades: din Homebase-lagerplads er fuld. Frigør plads, og prøv igen.</string>
+    <string name="profile_card_own_photo_failed_session">Billedet kunne ikke uploades: dit login er udløbet. Log ind igen, og upload det så.</string>
+    <string name="profile_card_own_photo_failed_permission">Billedet kunne ikke uploades: appen må ikke gemme filer på din profil. Opdater dens tilladelser i dine Homebase-indstillinger.</string>
+    <string name="profile_card_own_photo_failed">Billedet kunne ikke uploades: %1$s</string>
     <string name="profile_card_colours_midnight">Midnat</string>
     <string name="profile_card_colours_wine">Vin</string>
     <string name="profile_card_colours_pine">Fyr</string>

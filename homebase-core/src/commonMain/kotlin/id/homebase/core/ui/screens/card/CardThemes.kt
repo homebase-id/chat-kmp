@@ -183,7 +183,7 @@ internal fun CardOverrides.withTheme(theme: CardTheme, design: String): CardOver
 // The theme's whole look on [design], before any fallback that drops its colours or background to read there.
 private fun CardOverrides.themed(theme: CardTheme, design: String): CardOverrides {
     val presetOrder = CardDesignSpecs.of(design)?.presetOrder ?: CardDesignSpecs.ORDERED_KINDS
-    return theme.overrides.copy(fields = fields, socials = socials, blocks = null)
+    return theme.overrides.copy(fields = fields, socials = socials, blocks = null, ownPhoto = ownPhoto)
         .with(CardOption.BLOCK_STYLE, theme.overrides.valueOf(CardOption.BLOCK_STYLE), presetOrder, design)
         .with(CardOption.PORTRAIT_SIZE, valueOf(CardOption.PORTRAIT_SIZE))
         .with(CardOption.HEADER_SOURCE, header?.source, presetOrder, design)
