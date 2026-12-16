@@ -463,11 +463,17 @@ class ProfileCardViewModel(
         designSwitchJob?.cancel()
         designSwitchJob = viewModelScope.launch {
             coverOutgoingDesign()
-            render()
+            // Nothing new to paint means no paint reply to lift the still.
+            render { _uiState.update { it.copy(isSwitchingDesign = false) } }
         }
     }
 
-    fun onOptionSelected(option: CardOption, value: String?) = editOverrides(step = "option $option") { it.with(option, value, CardDesignSpecs.of(_uiState.value.design)?.presetOrder ?: CardDesignSpecs.ORDERED_KINDS, _uiState.value.design) }
+    fun onOptionSelected(option: CardOption, value: String?) = editOverrides(step = "option $option") {
+        val state = _uiState.value
+        val edited = it.with(option, value, CardDesignSpecs.of(state.design)?.presetOrder ?: CardDesignSpecs.ORDERED_KINDS, state.design)
+        // A first banner uses the home page cover where the card may show it (Public only).
+        if (option == CardOption.HEADER_LAYOUT && value == CardHeaders.BANNER && it.header?.source == null) edited.with(CardOption.HEADER_SOURCE, state.bannerSource, design = state.design) else edited
+    }
 
     // A switch flipped is a step of its own, joined to no drag before or after it.
     fun onBackdropSelected(kind: String, backdrop: CardBackdrop) {
@@ -956,7 +962,7 @@ class ProfileCardViewModel(
                 ?: return@launch
             // Unsaved, it borrows the public card; a card created here starts from the plain default instead.
             if (listed.isDefault && source.supportsCircleCards) {
-                val fields = listed.overrides.fields.startingBlank(_uiState.value.contentItems)
+                val fields = listed.overrides.fields.startingBlank(_uiState.value.let { cardContentItems(it.attributes, it.circles, listed.audience, listed.overrides.fields) })
                 val fresh = listed.copy(design = NEW_CARD_TEMPLATE.design, overrides = NEW_CARD_TEMPLATE.overrides.copy(fields = fields))
                 _uiState.update { s -> s.copy(cards = s.cards.map { if (it.audience == listed.audience) fresh else it }) }
                 selectAudience(fresh.audience)
@@ -1363,7 +1369,7 @@ class ProfileCardViewModel(
         }
     }
 
-    private fun render() {
+    private fun render(onUnchanged: (() -> Unit)? = null) {
         val state = _uiState.value
         _cover.update { cover -> cover?.takeIf { it.design == state.savedDesign } }
         if (content == null) return
@@ -1373,9 +1379,8 @@ class ProfileCardViewModel(
             if (payload != lastRendered) {
                 lastRendered = payload
                 if (_uiState.value.isExporting) renderDeferredByExport = true else _host.value?.render(payload)
-            } else if (!reloadingPage) {
-                // Nothing new to paint, so a still held for this render would never lift.
-                _uiState.update { it.copy(isSwitchingDesign = false) }
+            } else {
+                onUnchanged?.invoke()
             }
         }
     }

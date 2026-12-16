@@ -1428,6 +1428,21 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aFirstBannerTakesTheCoverInOneUndoStep() = runTest(dispatcher) {
+        val cover = HomebaseImageData(driveId = Uuid.random(), fileId = Uuid.random(), payloadKey = "hdr", keyHeader = KeyHeader.empty())
+        val vm = viewModel(FakeHost(), FakeSource(profile, defaults = { CardSiteDefaults(header = cover) }))
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.coverAvailable)
+        val before = vm.uiState.value.overrides
+
+        vm.onOptionSelected(CardOption.HEADER_LAYOUT, CardHeaders.BANNER)
+        assertEquals(CardHeader(CardHeaders.BANNER, CardHeaders.COVER), vm.uiState.value.overrides.header)
+
+        vm.onUndo()
+        assertEquals(before, vm.uiState.value.overrides)
+    }
+
+    @Test
     fun noBannerIsStoredAsNoneAndUndoTakesItBack() = runTest(dispatcher) {
         val (vm, _, _) = boardVm()
         advanceUntilIdle()
@@ -1801,6 +1816,30 @@ class ProfileCardViewModelTest {
         assertEquals(1, store.writes.size)
         assertNull(state.cards.first { it.audience.isSameAs(CardAudience.Circle(FAMILY_CIRCLE_ID, "")) }.overrides.fields)
         assertNull(state.cards.first { it.audience == CardAudience.Public }.overrides.fields)
+    }
+
+    @Test
+    fun aNewCircleCardHidesWhatThePublicCardCantShowButTheCircleCan() = runTest(dispatcher) {
+        val status = ProfileAttribute(
+            id = Uuid.random(),
+            type = ProfileAttributeTypes.STATUS,
+            versionTag = Uuid.random(),
+            visibility = ProfileVisibility.CONNECTED,
+            data = JsonObject(mapOf(ProfileAttributeTypes.KEY_STATUS to JsonPrimitive("Off to the mountains"))),
+        )
+        val store = FakeCardStore(keepWrites = true, attributes = listOf(publicCardAttribute))
+        val source = FakeSource(profile + status, cardRepository = CardRepository(store)).apply {
+            liveCards = { store.attributes }
+            circleList = listOf(friendsCircle, family)
+        }
+        val vm = viewModel(FakeHost(), source)
+        val made = CardCircle("9e22b42952f74d2580e11250b651d343", "Climbing")
+
+        source.circleList = source.circleList + made
+        vm.onCircleCreated(made.id)
+        advanceUntilIdle()
+
+        assertEquals(listOf(status.id.toString()), vm.uiState.value.selectedCard?.overrides?.fields?.hidden)
     }
 
     @Test

@@ -558,12 +558,7 @@ private fun OptionControl(
                     enabled = enabled,
                     chipHeight = GROUP_TARGET,
                     reveal = false,
-                    onSelect = {
-                        val unpicked = overrides.header?.source == null
-                        onOption(option, it.takeIf { v -> v != preset })
-                        // A first banner uses the home page cover where the card may show it (Public only).
-                        if (it == CardHeaders.BANNER && unpicked) onOption(CardOption.HEADER_SOURCE, bannerSource)
-                    },
+                    onSelect = { onOption(option, it.takeIf { v -> v != preset }) },
                 ) { layout ->
                     if (glyphs) {
                         HeaderLayoutGlyph(layout.orEmpty())
