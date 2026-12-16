@@ -1668,7 +1668,6 @@ val appModule = module {
             ownDrive = vaultLabeledDrive.drive,
             onDevice = onDevice(vaultLabeledDrive.drive),
             ownDriveMount = ownDriveMount(vaultLabeledDrive.drive),
-            // A share left at set up mustn't be added once it's done another day.
             onInstalled = VaultInstall(get<OptionalDriveActivation>(), get(), get(), get(), get<CredentialsManager>(), get<AppClients>().of(VAULT_APP.slug).files)::invoke,
         )
     }
@@ -1832,7 +1831,6 @@ val appModule = module {
             get<kotlinx.coroutines.CoroutineScope>(),
             // Mounts nothing, so nothing of it is on this device: Drive's own part waits on it until the grant reads Drive's drive.
             ownDrive = FilesyncProtocol.App.drives.single(),
-            // A share left at set up mustn't open the picker once it's done another day.
         )
     }
     single(EmailAppQualifier) { AppSetUp(EMAIL_MINI_APP, get<AppClients>().of(EMAIL_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }

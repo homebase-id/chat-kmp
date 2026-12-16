@@ -40,6 +40,7 @@ import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.core.vault.VaultPreferences
 import id.homebase.core.scan.ScannedDocumentType
 import id.homebase.core.share.ShareContentProcessor
+import id.homebase.core.share.ShareDraft
 import id.homebase.core.share.SharedContentDescriptor
 import id.homebase.core.scan.classifyScan
 import id.homebase.resources.MR
@@ -103,7 +104,7 @@ class VaultViewModel(
     val gate: MiniAppGate,
 ) : ViewModel() {
 
-    val pendingShare: StateFlow<VaultShareDraft?> = vaultShareFlowState.pending
+    val pendingShare: StateFlow<ShareDraft.Draft<VaultSharedFile>?> = vaultShareFlowState.pending
 
     private val _overlayState = MutableStateFlow<VaultOverlay?>(null)
     private val _syncingState = MutableStateFlow(false)
@@ -729,11 +730,13 @@ class VaultViewModel(
 
     private fun handleAddSharedFiles(action: VaultUiAction.AddSharedFiles) {
         val draft = vaultShareFlowState.consume() ?: return
-        val documentsAdded = handleAddEntryToSection(VaultUiAction.AddEntryToSection(action.sectionId, draft.documents))
-        if (draft.images.isEmpty()) return cleanupAfter(draft.share, documentsAdded)
+        val share = checkNotNull(draft.share) { "The router seeds Vault with its share" }
+        val (images, documents) = draft.files.partition { it.isImage }
+        val documentsAdded = handleAddEntryToSection(VaultUiAction.AddEntryToSection(action.sectionId, documents.map { it.file }))
+        if (images.isEmpty()) return cleanupAfter(share, documentsAdded)
         releaseEditorShare()
-        editorShare = EditorShare(draft.share, documentsAdded)
-        handleOpenAddEditor(VaultUiAction.OpenAddEditor(draft.images, action.sectionId, appendTo = null))
+        editorShare = EditorShare(share, documentsAdded)
+        handleOpenAddEditor(VaultUiAction.OpenAddEditor(images.map { it.file }, action.sectionId, appendTo = null))
     }
 
     // An add may upload straight from the share's files, so they go only once every add has ended; ATOMIC so logout still cleans up.
