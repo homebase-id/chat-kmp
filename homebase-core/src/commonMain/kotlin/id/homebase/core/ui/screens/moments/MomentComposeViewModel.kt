@@ -18,6 +18,7 @@ import io.github.vinceglb.filekit.readBytes
 import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.settings.UserPreferences
 import id.homebase.api.file.contentType
+import id.homebase.api.file.detectContentTypeFromExtensionOrHint
 import id.homebase.api.file.resolveContentType
 import id.homebase.api.file.fileSuffixFromBytes
 import id.homebase.api.util.isBlobUrl
@@ -453,7 +454,7 @@ internal suspend fun AttachmentPendingFile.toAttachmentInput(fileOps: FileOperat
 
     is AttachmentPendingFile.Audio -> AttachmentInput(
         filePath = audioFile.toUploadPath(fileOps),
-        contentType = audioFile.contentType(),
+        contentType = detectContentTypeFromExtensionOrHint(audioFile.name),
         displayName = audioFile.name,
         waveformFile = waveformFile?.toUploadPath(fileOps),
         audioLengthSeconds = lengthSeconds,
