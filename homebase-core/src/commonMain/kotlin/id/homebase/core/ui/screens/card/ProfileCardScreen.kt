@@ -692,14 +692,33 @@ private fun CardOverviewPage(
     }
 }
 
-// Its accent washed 30% over white, or over the card's ground when that is dark.
-private fun pencilContainer(card: ProfileCard): Color {
-    val ground = Color(card.overrides.palette?.ground?.let(::hexToArgb) ?: CardDesign.baseArgb(card.design))
-    return lerp(if (ground.luminance() < 0.5f) ground else Color.White, Color(cardAccentArgb(card.design, card.overrides)), 0.3f)
+// Its accent washed over white, or over the card's ground when that is dark: 30% down to 8%, the first share whose icon reaches 7:1.
+private fun pencilContainer(card: ProfileCard): Color =
+    pencilTint(
+        Color(card.overrides.palette?.ground?.let(::hexToArgb) ?: CardDesign.baseArgb(card.design)),
+        Color(cardAccentArgb(card.design, card.overrides)),
+    )
+
+internal fun pencilTint(ground: Color, accent: Color): Color {
+    val base = if (ground.luminance() < 0.5f) ground else Color.White
+    var tint = base
+    for (share in PENCIL_ACCENT_SHARES) {
+        tint = lerp(base, accent, share)
+        if (contrastRatio(readableOn(tint), tint) >= 7f) break
+    }
+    return tint
 }
 
+internal fun contrastRatio(a: Color, b: Color): Float {
+    val la = a.luminance()
+    val lb = b.luminance()
+    return (maxOf(la, lb) + 0.05f) / (minOf(la, lb) + 0.05f)
+}
+
+private val PENCIL_ACCENT_SHARES = floatArrayOf(0.30f, 0.20f, 0.14f, 0.08f)
+
 // Black or white, whichever has the higher WCAG contrast against [background].
-private fun readableOn(background: Color): Color {
+internal fun readableOn(background: Color): Color {
     val l = background.luminance()
     return if ((l + 0.05f) / 0.05f >= 1.05f / (l + 0.05f)) Color.Black else Color.White
 }
