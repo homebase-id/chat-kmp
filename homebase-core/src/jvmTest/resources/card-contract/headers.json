@@ -42,6 +42,12 @@
         {
             "header": {
                 "layout": "hero",
+                "source": "none"
+            }
+        },
+        {
+            "header": {
+                "layout": "hero",
                 "source": "photo"
             }
         },
@@ -49,6 +55,12 @@
             "header": {
                 "layout": "hero",
                 "source": "header"
+            }
+        },
+        {
+            "header": {
+                "layout": "banner",
+                "source": "none"
             }
         },
         {

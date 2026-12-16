@@ -182,8 +182,9 @@ object CardHeaders {
     const val PHOTO = "photo"
     const val COVER = "header"
     const val OWN = "own"
+    const val NONE = "none"
     val LAYOUTS = listOf(CLASSIC, HERO, BANNER)
-    val SOURCES = listOf(PHOTO, COVER, OWN)
+    val SOURCES = listOf(NONE, PHOTO, COVER, OWN)
 }
 
 /** The card's own photo, a file on the profile drive with the card's access rules; see [CardPhotoStore]. */

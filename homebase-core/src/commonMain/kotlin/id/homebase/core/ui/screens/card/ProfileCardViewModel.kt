@@ -137,6 +137,12 @@ data class ProfileCardUiState(
 
     val selectedCard: ProfileCard? get() = cards.firstOrNull { it.audience == selectedAudience }
     val coverAvailable: Boolean get() = headerImage != null && selectedAudience == CardAudience.Public
+    // The banner the card can draw by default: the cover only where it may show it (Public only).
+    val bannerSource: String get() = when {
+        coverAvailable -> CardHeaders.COVER
+        attributes.photoFor(selectedAudience) != null -> CardHeaders.PHOTO
+        else -> CardHeaders.NONE
+    }
     private val baseDesign: String get() = selectedCard?.takeIf { it.audience is CardAudience.Circle }?.design ?: savedDesign
     val design: String get() = previewDesign ?: baseDesign
     val savedOverrides: CardOverrides get() = selectedCard?.overrides ?: CardOverrides.EMPTY
@@ -457,7 +463,14 @@ class ProfileCardViewModel(
     fun onDesignSelected(design: String) {
         val state = _uiState.value
         if (design == state.design) return
-        switchDesign(design, if (state.overrides.isEmpty() && state.previewOverrides == null) null else state.overrides.switchedTo(design).readableOn(design))
+        // The banner default stored for a card that can't show the cover isn't the owner's pick, so it doesn't follow to another layout.
+        val autoBanner = state.design in CardDesign.BANNER_DESIGNS && !state.coverAvailable && state.overrides.header == CardHeader(CardHeaders.BANNER, state.bannerSource)
+        val kept = if (autoBanner && design !in CardDesign.BANNER_DESIGNS) state.overrides.copy(header = null) else state.overrides
+        val switched = if (kept.isEmpty() && (state.previewOverrides == null || autoBanner)) null else kept.switchedTo(design).readableOn(design)
+        // A banner layout defaults to the home page cover, which a circle card can't show.
+        val drawable = if (design !in CardDesign.BANNER_DESIGNS || state.coverAvailable || switched?.header?.source != null) switched
+        else (switched ?: CardOverrides.EMPTY).with(CardOption.HEADER_SOURCE, state.bannerSource, design = design)
+        switchDesign(design, drawable)
     }
 
     internal fun onThemeSelected(theme: CardTheme) = editOverrides(covered = true) { it.withTheme(theme, _uiState.value.design) }
@@ -465,8 +478,7 @@ class ProfileCardViewModel(
     fun onShuffle() {
         val state = _uiState.value
         if (state.isSavingDesign) return
-        val (design, overrides) = state.overrides.shuffled(state.design, coverAvailable = state.coverAvailable)
-        if (design == state.design) editOverrides(covered = true) { overrides } else switchDesign(design, overrides)
+        editOverrides(covered = true) { it.shuffled(state.design) }
         _uiState.update { it.copy(shuffled = true) }
     }
 
@@ -521,6 +533,16 @@ class ProfileCardViewModel(
         val shown = _uiState.value.overrides.pickedColours(design)
         val covered = !colours.ground.equals(shown.ground, ignoreCase = true) || !colours.ink.equals(shown.ink, ignoreCase = true)
         editReplacingBackdrop(byPalette = false, step = "colours") { o -> o.withCustomColours(colours, design).let { if (covered) it.plainIfOver(o.background, design) else it } }
+    }
+
+    // Text and accent together, so a fix is one undo step.
+    internal fun onColourFix(fix: ColourFix) {
+        val design = _uiState.value.design
+        // The accent first: the ink edit re-checks a preset gradient, which must see the fixed accent.
+        editOverrides { o ->
+            val accented = fix.accent?.let { o.with(CardOption.ACCENT, it) } ?: o
+            fix.ink?.let { accented.withCustomColours(accented.pickedColours(design).copy(ink = it), design) } ?: accented
+        }
     }
 
     fun onButtonColours(colours: CardPalette) = editOverrides(step = "button colours") { it.withButtonColours(colours, _uiState.value.design) }

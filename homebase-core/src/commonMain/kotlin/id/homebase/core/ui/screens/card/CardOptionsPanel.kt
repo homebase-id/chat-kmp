@@ -175,6 +175,7 @@ import id.homebase.resources.profile_card_tool_socials
 import id.homebase.resources.profile_card_tool_order
 import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.ViewAgenda
 import id.homebase.resources.profile_card_option_colours
@@ -285,9 +286,11 @@ import id.homebase.resources.profile_card_option_accent_swatch
 import id.homebase.resources.profile_card_option_block_order
 import id.homebase.resources.profile_card_option_block_style
 import id.homebase.resources.profile_card_tool_style
-import id.homebase.resources.profile_card_tool_design
+import id.homebase.resources.profile_card_tool_layout
+import id.homebase.resources.profile_card_tool_themes
 import id.homebase.resources.profile_card_tool_palette
-import id.homebase.resources.profile_card_option_design
+import id.homebase.resources.profile_card_option_layout
+import id.homebase.resources.profile_card_option_themes
 import id.homebase.resources.profile_card_option_presets
 import id.homebase.resources.profile_card_presentation_bare
 import id.homebase.resources.profile_card_presentation_boxed
@@ -320,6 +323,7 @@ import id.homebase.resources.profile_card_header_classic
 import id.homebase.resources.profile_card_header_hero
 import id.homebase.resources.profile_card_header_source_cover
 import id.homebase.resources.profile_card_header_source_photo
+import id.homebase.resources.profile_card_header_source_none
 import id.homebase.resources.profile_card_option_header_layout
 import id.homebase.resources.profile_card_option_header_source
 import id.homebase.resources.profile_card_option_socials_style
@@ -387,6 +391,7 @@ internal fun CardOptionsPanel(
     onStyle: (ResolvedCardStyle) -> Unit,
     onCustomColours: (CardPalette) -> Unit,
     onButtonColours: (CardPalette) -> Unit,
+    onColourFix: (ColourFix) -> Unit,
     onSelect: (String) -> Unit,
     designsEnabled: Boolean,
     designHeight: Dp,
@@ -398,6 +403,7 @@ internal fun CardOptionsPanel(
     images: Map<String, HomebaseImageData> = emptyMap(),
     onBackdrop: (String, CardBackdrop) -> Unit = { _, _ -> },
     coverAvailable: Boolean = false,
+    bannerSource: String = CardHeaders.PHOTO,
     colourSheet: AdaptiveSheetEdge? = null,
     ownPhoto: OwnPhotoUi? = null,
     panelTop: () -> Float? = { null },
@@ -411,7 +417,7 @@ internal fun CardOptionsPanel(
         val shown = options.filter { !(palette && it == CardOption.COLOURS) }
         val grouped = TAB_GROUPS.map { group -> group.filter { it in shown } }.filter { it.isNotEmpty() }
         val groups = grouped + (shown - grouped.flatten().toSet()).map { listOf(it) }
-        listOf(DESIGN_TOOL) + listOfNotNull(PALETTE_TOOL.takeIf { palette }) + groups.map { group -> group.first().let { PanelTool(it.name, optionIcon(it), toolLabel(it), optionLabel(it), group) } }
+        listOf(LAYOUT_TOOL, THEMES_TOOL) + listOfNotNull(PALETTE_TOOL.takeIf { palette }) + groups.map { group -> group.first().let { PanelTool(it.name, optionIcon(it), toolLabel(it), optionLabel(it), group) } }
     }
     // Not keyed on the design: a theme switches it from the Palette tab, which then stays open.
     var picked by rememberSaveable { mutableStateOf(tools.firstOrNull()?.key.orEmpty()) }
@@ -423,13 +429,12 @@ internal fun CardOptionsPanel(
     val onAccent = { hex: String -> onOption(CardOption.ACCENT, hex) }
     val onGradient = { from: String -> onBackdrop(CardBackgrounds.GRADIENT, overrides.customGradient(design, from)) }
     val hasPalette = tools.any { it.key == PALETTE_TOOL.key }
-    val onInk = { hex: String -> onCustomColours(overrides.pickedColours(design).copy(ink = hex)) }
     val onPattern: (String) -> Unit = { hex -> overrides.background?.takeIf(CardBackgrounds::isPattern)?.let { onBackdrop(it, (overrides.backdrop ?: CardBackdrop()).copy(colour = hex)) } }
     // Wider than a phone, a dialog would cover the card being coloured.
     val pickInPanel = adaptiveSheetIsWide()
     // Read as it opens, so the sheet keeps its height while the panel behind it changes.
     val sheetTop = remember(colouring) { panelTop() }
-    if (colouring && !pickInPanel) CardColourSheet(design, overrides, enabled, onCustomColours, onButtonColours, onAccent, onGradient, onPattern, picking, yourColours, { picking = it }, colourSheet, sheetTop, onDismiss = close)
+    if (colouring && !pickInPanel) CardColourSheet(design, overrides, enabled, onCustomColours, onButtonColours, onAccent, onGradient, onPattern, onColourFix, picking, yourColours, { picking = it }, colourSheet, sheetTop, onDismiss = close)
     val current = tools.firstOrNull { it.key == picked } ?: tools.firstOrNull() ?: return
     val motion = MaterialTheme.motionScheme
     val chipHeight = CHIP_HEIGHT * LocalDensity.current.fontScale.coerceIn(1f, LARGE_TEXT_SCALE)
@@ -439,7 +444,7 @@ internal fun CardOptionsPanel(
     ) { inPanel ->
         if (inPanel) {
             @OptIn(ExperimentalComposeUiApi::class) @Suppress("DEPRECATION") BackHandler { close() }
-            CardColourPicker(design, overrides, enabled, onCustomColours, onButtonColours, onAccent, onGradient, onPattern, picking, yourColours, { picking = it }, close, modifier.padding(horizontal = 24.dp))
+            CardColourPicker(design, overrides, enabled, onCustomColours, onButtonColours, onAccent, onGradient, onPattern, onColourFix, picking, yourColours, { picking = it }, close, modifier.padding(horizontal = 24.dp))
             return@AnimatedContent
         }
         // The panel is as tall as the open tool's rows, so the card above takes the rest; a change of height animates.
@@ -457,7 +462,8 @@ internal fun CardOptionsPanel(
                 // The picked tool names itself in the group below, so the control stands alone here.
                 Box(modifier = Modifier.fillMaxWidth().animateContentSize(motion.defaultSpatialSpec()), contentAlignment = Alignment.Center) {
                     val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
-                    if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, overrides = overrides, onTheme = onTheme, onShuffle = onShuffle, shuffled = shuffled, modifier = Modifier.fillMaxWidth().height(designHeight * 2))
+                    if (shown == LAYOUT_TOOL.key) LayoutStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, modifier = Modifier.fillMaxWidth().height(designHeight))
+                    else if (shown == THEMES_TOOL.key) ThemeStrip(design, overrides, enabled = designsEnabled, dimmed = !designsEnabled, onTheme = onTheme, onShuffle = onShuffle, shuffled = shuffled, modifier = Modifier.fillMaxWidth().height(designHeight))
                     else if (group.isEmpty()) CardStyleRow(
                         styles, overrides, design, enabled, onStyle,
                         custom = custom,
@@ -468,8 +474,8 @@ internal fun CardOptionsPanel(
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
                     ) {
-                        for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, design, coverAvailable || ownPhoto != null) }) {
-                            OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, ownPhoto, { picking = ColourTarget.ACCENT }, { picking = ColourTarget.GRADIENT }, { picking = ColourTarget.GROUND }.takeIf { hasPalette }, onInk.takeIf { hasPalette }, onButtonColours, replacedBackdrop) { picking = it }
+                        for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, design) }) {
+                            OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, ownPhoto, bannerSource, { picking = ColourTarget.ACCENT }, { picking = ColourTarget.GRADIENT }, { picking = ColourTarget.GROUND }.takeIf { hasPalette }, onColourFix.takeIf { hasPalette }, onButtonColours, replacedBackdrop) { picking = it }
                         }
                     }
                 }
@@ -498,10 +504,11 @@ private fun OptionControl(
     onBackdrop: (String, CardBackdrop) -> Unit,
     coverAvailable: Boolean,
     ownPhoto: OwnPhotoUi?,
+    bannerSource: String,
     onCustomAccent: () -> Unit,
     onCustomGradient: () -> Unit,
     onBackgroundColour: (() -> Unit)?,
-    onInk: ((String) -> Unit)?,
+    onColourFix: ((ColourFix) -> Unit)?,
     onButtonColours: (CardPalette) -> Unit,
     replacedBackdrop: ReplacedBackdrop?,
     onPickColour: (ColourTarget) -> Unit,
@@ -510,7 +517,7 @@ private fun OptionControl(
     when (option) {
         // Colours are the Palette tab; a design without COLOURS has no such tool.
         CardOption.COLOURS -> Unit
-        CardOption.BACKGROUND -> BackgroundRow(design, overrides, enabled, images, ownPhoto, { onOption(option, it) }, onBackdrop, onCustomGradient, onBackgroundColour, { onPickColour(ColourTarget.PATTERN) }, onInk, replacedBackdrop)
+        CardOption.BACKGROUND -> BackgroundRow(design, overrides, enabled, images, ownPhoto, { onOption(option, it) }, onBackdrop, onCustomGradient, onBackgroundColour, { onPickColour(ColourTarget.PATTERN) }, onColourFix, replacedBackdrop)
         CardOption.ACCENT -> SwatchRow(design, overrides, enabled, onCustomAccent) { onOption(option, it) }
         CardOption.BLOCK_ORDER -> BlockOrderRow(overrides.blockOrder().filter { it in orderable }, enabled, chipHeight) {
             onBlockOrder(overrides.withShownBlockOrder(orderable, it).blockOrder())
@@ -564,7 +571,7 @@ private fun OptionControl(
                         val unpicked = overrides.header?.source == null
                         onOption(option, it.takeIf { v -> v != preset })
                         // A first banner uses the home page cover where the card may show it (Public only).
-                        if (it == CardHeaders.BANNER && unpicked && coverAvailable) onOption(CardOption.HEADER_SOURCE, CardHeaders.COVER)
+                        if (it == CardHeaders.BANNER && unpicked) onOption(CardOption.HEADER_SOURCE, bannerSource)
                     },
                 ) { layout ->
                     if (glyphs) {
@@ -576,16 +583,19 @@ private fun OptionControl(
             }
         }
         CardOption.HEADER_SOURCE -> LabelledGroup(MR.string.profile_card_group_banner_image) {
-            val current = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option))
+            val stored = overrides.valueOf(option)
             var ownMenu by remember { mutableStateOf(false) }
+            // The cover and an own photo only where the card can show them; a stored choice always shows.
+            val sources = CardHeaders.SOURCES.filter {
+                it == stored || when (it) {
+                    CardHeaders.COVER -> coverAvailable
+                    CardHeaders.OWN -> ownPhoto != null
+                    else -> true
+                }
+            }
+            val current = stored ?: CardDesignSpecs.selectedValue(design, option, null).takeIf { it in sources } ?: bannerSource
             SegmentedChoices(
-                values = CardHeaders.SOURCES.filter {
-                    it == current || when (it) {
-                        CardHeaders.COVER -> coverAvailable
-                        CardHeaders.OWN -> ownPhoto != null
-                        else -> true
-                    }
-                },
+                values = sources,
                 selected = current,
                 enabled = enabled && ownPhoto?.uploading != true,
                 chipHeight = GROUP_TARGET,
@@ -991,7 +1001,7 @@ private fun BackgroundRow(
     onCustomGradient: () -> Unit,
     onBackgroundColour: (() -> Unit)?,
     onPatternColour: () -> Unit,
-    onInk: ((String) -> Unit)?,
+    onColourFix: ((ColourFix) -> Unit)?,
     replacedBackdrop: ReplacedBackdrop?,
 ) {
     val images = shared + listOfNotNull(ownPhoto?.image?.let { CardBackgrounds.OWN to it })
@@ -1043,7 +1053,7 @@ private fun BackgroundRow(
         Column(verticalArrangement = Arrangement.spacedBy(STYLE_ROWS_GAP)) {
             when (category) {
                 BACKGROUND_PLAIN -> onBackgroundColour?.let { BackgroundColourRow(colours.ground!!, enabled, it) }
-                BACKGROUND_GRADIENTS -> GradientSection(design, overrides, selected == CardBackgrounds.GRADIENT, saved, enabled, onBackdrop, onCustomGradient, onInk)
+                BACKGROUND_GRADIENTS -> GradientSection(design, overrides, selected == CardBackgrounds.GRADIENT, saved, enabled, onBackdrop, onCustomGradient, onColourFix)
                 BACKGROUND_PATTERNS -> {
                     BackgroundTiles {
                         patterns.forEach { id ->
@@ -1120,16 +1130,15 @@ private fun GradientSection(
     enabled: Boolean,
     onBackdrop: (String, CardBackdrop) -> Unit,
     onCustomColour: () -> Unit,
-    onInk: ((String) -> Unit)?,
+    onColourFix: ((ColourFix) -> Unit)?,
 ) {
     val colours = overrides.pickedColours(design)
-    val ink = Color(hexToArgb(colours.ink!!))
-    val accent = overrides.shownAccent(design)?.let { Color(hexToArgb(it)) }
     val savedPair = saved.from?.let { from -> saved.to?.let { from to it } }.takeIf { picked }
     val custom = savedPair != null && !saved.isPresetGradient()
     val direction = saved.direction ?: CardBackgrounds.DEFAULT_DIRECTION
-    val faint = savedPair != null && !readsOn(ink, accent, *saved.gradientStops().toTypedArray())
-    val fix = if (faint && onInk != null) readableInkOn(saved.gradientStops(), overrides.shownAccent(design)) else null
+    val faintness = remember(overrides, design) { overrides.faintness(design) }.takeIf { savedPair != null }
+    val faint = faintness != null
+    val fix = faintness?.fix?.takeIf { onColourFix != null }
     var mode by remember(design) { mutableStateOf(if (custom) GRADIENT_CUSTOM else GRADIENT_PREMADE) }
     Column(verticalArrangement = Arrangement.spacedBy(STYLE_ROWS_GAP)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1145,13 +1154,13 @@ private fun GradientSection(
         if (mode == GRADIENT_CUSTOM) {
             ColourRow(stringResource(MR.string.profile_card_gradient_colour), saved.from.takeIf { custom } ?: colours.ground!!, enabled, Modifier.padding(horizontal = OPTION_SIDE_INSET), onCustomColour)
             if (faint) Row(Modifier.fillMaxWidth().padding(horizontal = OPTION_SIDE_INSET), verticalAlignment = Alignment.CenterVertically) {
-                TooFaint(fix, enabled) { onInk?.invoke(it) }
+                TooFaint(fix, enabled) { onColourFix?.invoke(it) }
             }
         } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // The warning shares the label's line, so picking a faint pair doesn't move the card.
             Row(Modifier.fillMaxWidth().heightIn(min = GROUP_TARGET).padding(horizontal = OPTION_SIDE_INSET), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(MR.string.profile_card_background_category_gradient), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                if (faint) TooFaint(fix, enabled) { onInk?.invoke(it) }
+                if (faint) TooFaint(fix, enabled) { onColourFix?.invoke(it) }
             }
             ScrollableChoiceRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -1188,12 +1197,12 @@ private fun GradientSection(
 }
 
 @Composable
-private fun TooFaint(fix: String?, enabled: Boolean, onFix: (String) -> Unit) {
+private fun TooFaint(fix: ColourFix?, enabled: Boolean, onFix: (ColourFix) -> Unit) {
     val status = stringResource(MR.string.profile_card_colours_too_faint)
     Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
     Spacer(Modifier.width(6.dp))
     Text(status, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error, maxLines = 1)
-    if (fix != null) FixButton(fix, enabled, status, onFix)
+    if (fix != null) FixButton(stringResource(fix.label), enabled, status) { onFix(fix) }
 }
 
 @Composable
@@ -1708,7 +1717,8 @@ private fun List<String>.swap(a: Int, b: Int): List<String> {
 
 private data class PanelTool(val key: String, val icon: ImageVector, val label: StringResource, val description: StringResource, val options: List<CardOption> = emptyList())
 
-private val DESIGN_TOOL = PanelTool("design", Icons.Outlined.Dashboard, MR.string.profile_card_tool_design, MR.string.profile_card_option_design)
+private val LAYOUT_TOOL = PanelTool("design", Icons.Outlined.Dashboard, MR.string.profile_card_tool_layout, MR.string.profile_card_option_layout)
+private val THEMES_TOOL = PanelTool("themes", Icons.Outlined.AutoAwesome, MR.string.profile_card_tool_themes, MR.string.profile_card_option_themes)
 private val PALETTE_TOOL = PanelTool("presets", Icons.Outlined.Palette, MR.string.profile_card_tool_palette, MR.string.profile_card_option_presets)
 
 // After Palette: Photo (size, with the shape row under it), Background, Style, then the rest one tab each in their usual order.
@@ -1723,9 +1733,8 @@ private val TAB_GROUPS = listOf(
 private val HEADER_ROWS = setOf(CardOption.HEADER_LAYOUT, CardOption.HEADER_SOURCE)
 
 // A hero draws no portrait to size or shape.
-private fun CardOverrides.showsRow(option: CardOption, design: String, otherSource: Boolean): Boolean = when (option) {
-    CardOption.HEADER_SOURCE -> (header != null || design in CardDesign.BANNER_DESIGNS) &&
-        (otherSource || CardDesignSpecs.selectedValue(design, option, header?.source) != CardHeaders.PHOTO)
+private fun CardOverrides.showsRow(option: CardOption, design: String): Boolean = when (option) {
+    CardOption.HEADER_SOURCE -> header != null || design in CardDesign.BANNER_DESIGNS
     CardOption.PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE -> header?.layout != CardHeaders.HERO
     else -> true
 }
@@ -1750,6 +1759,7 @@ private fun OwnPhotoLead(own: OwnPhotoUi) {
 
 private fun headerSourceLabel(source: String, ownUploaded: Boolean): StringResource = when (source) {
     CardHeaders.COVER -> MR.string.profile_card_header_source_cover
+    CardHeaders.NONE -> MR.string.profile_card_header_source_none
     CardHeaders.OWN -> if (ownUploaded) MR.string.profile_card_background_photo else MR.string.profile_card_own_photo_upload
     else -> MR.string.profile_card_header_source_photo
 }

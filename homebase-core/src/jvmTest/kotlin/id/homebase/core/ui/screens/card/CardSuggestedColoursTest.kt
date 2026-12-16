@@ -1,7 +1,9 @@
 package id.homebase.core.ui.screens.card
 
+import androidx.compose.ui.graphics.Color
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -40,21 +42,51 @@ class CardSuggestedColoursTest {
     @Test
     fun aFaintGradientsFixIsTheTextThatReadsOnEveryStop() {
         val lilac = MESH_GRADIENTS.first().stops
-        assertEquals("#111111", readableInkOn(lilac, accent = null))
+        assertEquals("#111111", faintness("#FFFFFF", null, lilac)?.fix?.ink)
         val midnight = listOf("#0D0628", "#240046", "#5A189A", "#9D4EDD")
-        assertEquals("#FFFFFF", readableInkOn(midnight, accent = null))
+        assertEquals("#FFFFFF", faintness("#111111", null, midnight)?.fix?.ink)
         val acrossTheRange = listOf("#FFFFFF", "#777777", "#000000")
-        assertNull(readableInkOn(acrossTheRange, accent = null), "no text reads on both ends, so there is no fix to offer")
-        assertNull(readableInkOn(lilac, accent = "#FFFFFF"), "an accent that can't read there isn't fixed by the text")
+        assertNull(faintness("#777777", null, acrossTheRange)?.fix, "no text reads on both ends, so there is no fix to offer")
+        assertNull(faintness("#111111", null, lilac), "nothing is faint")
     }
 
     @Test
-    fun aFaintTextColourOnAPlainGroundKeepsItsHue() {
-        val fixed = assertNotNull(readableShade("#8899AA", "#F3EADB"))
-        assertTrue(contrastRatio(fixed, "#F3EADB") >= READABLE_CONTRAST)
-        fun hue(hex: String) = java.awt.Color.decode(hex).let { java.awt.Color.RGBtoHSB(it.red, it.green, it.blue, null)[0] * 360f }
-        assertEquals(hue("#8899AA"), hue(fixed), 2f)
-        assertEquals("#2B2118", readableShade("#2B2118", "#F3EADB"), "a readable colour stays as it is")
+    fun aFaintAccentOnADarkBrownGradientGetsAFixThatMakesItRead() {
+        val brown = listOf("#3B2418", "#5C3A24")
+        val ink = CardOverrides.EMPTY.pickedColours(CardDesign.LINKS).ink!!
+        val accent = CardOverrides.EMPTY.shownAccent(CardDesign.LINKS)!!
+        assertFalse(readsOn(Color(hexToArgb(ink)), Color(hexToArgb(accent)), *brown.toTypedArray()))
+        val fix = assertNotNull(faintness(ink, accent, brown)?.fix)
+        val fixedInk = fix.ink ?: ink
+        val fixedAccent = fix.accent ?: accent
+        assertTrue(readsOn(Color(hexToArgb(fixedInk)), Color(hexToArgb(fixedAccent)), *brown.toTypedArray()), "$fix")
+    }
+
+    @Test
+    fun aLightPairWithOnlyFaintTextFixesTheTextAlone() {
+        val light = listOf("#F7F1E3", "#EADFC8")
+        val fix = assertNotNull(faintness("#FFFFFF", "#1A3A8A", light)?.fix)
+        assertEquals("#111111", fix.ink)
+        assertNull(fix.accent)
+        val dark = listOf("#1B1F24", "#2A2F36")
+        val white = assertNotNull(faintness("#222222", "#F2D27A", dark)?.fix)
+        assertEquals("#FFFFFF", white.ink)
+        assertNull(white.accent)
+    }
+
+    @Test
+    fun yourColoursAndTheGradientJudgeTheTextOnWhatItSitsOn() {
+        val design = CardDesign.LINKS
+        val gradient = CardOverrides.EMPTY.withBackdrop(CardBackgrounds.GRADIENT, CardBackdrop(from = "#1B1F24", to = "#2A2F36"))
+        assertEquals(listOf("#1B1F24", "#2A2F36"), gradient.textGrounds(design))
+        assertEquals(listOf(CardOverrides.EMPTY.pickedColours(design).ground!!), CardOverrides.EMPTY.textGrounds(design))
+        assertEquals(emptyList(), CardOverrides.EMPTY.withBackdrop(CardBackgrounds.PHOTO, CardBackdrop(source = CardBackgrounds.PHOTO)).textGrounds(design))
+        val fix = assertNotNull(gradient.faintness(design)?.fix)
+        val colours = gradient.pickedColours(design)
+        val fixed = gradient.withCustomColours(colours.copy(ink = fix.ink ?: colours.ink), design)
+            .let { o -> fix.accent?.let { o.with(CardOption.ACCENT, it) } ?: o }
+        assertNull(fixed.faintness(design), "after the gradient's fix, Your colours finds nothing faint")
+        assertTrue(fixed.isReadable(design))
     }
 
     @Test

@@ -14,13 +14,9 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.Constraints
 import id.homebase.core.widget.AdaptiveSheetEdge
 import id.homebase.resources.profile_card_theme_shuffle
-import id.homebase.resources.profile_card_design_row_layout
-import id.homebase.resources.profile_card_design_row_theme
 import id.homebase.resources.storage_full_upload_failed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.toShape
 import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.core.ui.screens.profile.PhotoRemovalConfirmDialog
 import id.homebase.core.ui.screens.contactbook.rememberNewCircleAction
@@ -32,11 +28,8 @@ import id.homebase.resources.profile_card_read_only_title
 import id.homebase.resources.profile_card_not_saved
 import id.homebase.resources.profile_card_design_locked_title
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.border
@@ -179,7 +172,6 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.resources.profile_card_import_undo
 import id.homebase.resources.profile_card_import_public_confirm
@@ -225,7 +217,7 @@ private val PREVIEW_MAX_WIDTH = 440.dp
 private val DESKTOP_PREVIEW_WIDTH = 1024.dp
 private val PREVIEW_SIDE_INSET = 16.dp
 private val PREVIEW_FADE_HEIGHT = 40.dp
-private val DESIGN_LABEL_HEIGHT = 24.dp
+private val DESIGN_LABEL_HEIGHT = 36.dp
 private val DESIGN_STRIP_HEIGHT = 136.dp
 private val DESIGN_TILE_MIN_WIDTH = 80.dp
 private val DESIGN_TILE_MAX_WIDTH = 128.dp
@@ -236,7 +228,12 @@ private const val PANEL_MAX_SHARE = 0.45f
 private const val HERO_PULSE_SCALE = 0.97f
 private val WIDE_CHIP_GAP = 12.dp
 private const val DISABLED_TILE_ALPHA = 0.38f
-private const val UNSELECTED_TILE_SCALE = 0.92f
+private val TILE_CORNER = 12.dp
+private val TILE_RING = 3.dp
+// The ring's width plus the gap between it and the preview.
+private val TILE_RING_INSET = 5.dp
+private val TILE_BADGE_SIZE = 20.dp
+private val TILE_LABEL_BLEED = 8.dp
 private const val LARGE_TILE_GROWTH = 1.25f
 // Tiles kept in view before the selected one, so the strip opens on its first design whenever the choice allows.
 private const val PEEK_LEAD = 2
@@ -441,6 +438,7 @@ private fun ProfileCardEditor(
             onBlockOrder = viewModel::onBlockOrderChanged,
             onStyle = viewModel::onStyleSelected,
             onCustomColours = viewModel::onCustomColours,
+            onColourFix = viewModel::onColourFix,
             onButtonColours = viewModel::onButtonColours,
             onUndo = viewModel::onUndo,
             onRedo = viewModel::onRedo,
@@ -552,6 +550,7 @@ internal fun ProfileCardEditorContent(
     snackbarHostState: SnackbarHostState,
     onStyle: (ResolvedCardStyle) -> Unit = {},
     onCustomColours: (CardPalette) -> Unit = {},
+    onColourFix: (ColourFix) -> Unit = {},
     onButtonColours: (CardPalette) -> Unit = {},
     onUndo: () -> Unit = {},
     onRedo: () -> Unit = {},
@@ -620,6 +619,7 @@ internal fun ProfileCardEditorContent(
                     onBlockOrder = onBlockOrder,
                     onStyle = onStyle,
                     onCustomColours = onCustomColours,
+                    onColourFix = onColourFix,
                     onButtonColours = onButtonColours,
                     onTheme = onTheme,
                     onShuffle = onShuffle,
@@ -1068,6 +1068,7 @@ private fun EditorPanel(
     onBlockOrder: (List<String>) -> Unit,
     onStyle: (ResolvedCardStyle) -> Unit,
     onCustomColours: (CardPalette) -> Unit,
+    onColourFix: (ColourFix) -> Unit,
     onButtonColours: (CardPalette) -> Unit,
     onTheme: (CardTheme) -> Unit,
     onShuffle: () -> Unit,
@@ -1165,6 +1166,7 @@ private fun EditorPanel(
                 custom = custom,
                 onStyle = onStyle,
                 onCustomColours = onCustomColours,
+                onColourFix = onColourFix,
                 onButtonColours = onButtonColours,
                 onSelect = onSelect,
                 designsEnabled = !uiState.loadFailed,
@@ -1172,6 +1174,7 @@ private fun EditorPanel(
                 onShuffle = onShuffle,
                 coverAvailable = uiState.coverAvailable,
                 ownPhoto = ownPhoto,
+                bannerSource = uiState.bannerSource,
                 gap = metrics.gap,
                 hasLinks = uiState.contentItems.any { it.type == ProfileAttributeTypes.LINK && it.shown },
                 designHeight = designHeight,
@@ -1247,98 +1250,71 @@ private fun SaveGlyph(isSaving: Boolean, size: Dp) {
 }
 
 @Composable
-internal fun DesignStrip(
+internal fun LayoutStrip(
     selected: String,
     enabled: Boolean,
     dimmed: Boolean,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
-    overrides: CardOverrides = CardOverrides(),
-    onTheme: (CardTheme) -> Unit = {},
-    onShuffle: () -> Unit = {},
-    shuffled: Boolean = false,
 ) {
     val designs = CardDesign.all
-    // Shuffle is an action, so after a roll nothing is marked; a theme is marked only while the card is still exactly it.
-    // Two themes can come to the same look on a layout that shows less of them; then neither is marked.
-    val theme = remember(selected, overrides) { CARD_THEMES.filter { overrides.isTheme(it, selected) }.singleOrNull() }
+    val selectedIndex = designs.indexOf(selected)
+    CardTileStrip(count = designs.size, selectedIndex = selectedIndex, key = { designs[it] }, modifier = modifier) { index, labelHeight, tileModifier ->
+        val design = designs[index]
+        DesignTile(
+            label = stringResource(designLabel(design)),
+            selected = index == selectedIndex,
+            enabled = enabled,
+            dimmed = dimmed,
+            labelHeight = labelHeight,
+            onClick = { onSelect(design) },
+            modifier = tileModifier,
+        ) { CardDesignThumbnail(design = design, modifier = it) }
+    }
+}
+
+// Shuffle leads, styled as an action: it is never marked, and after a roll no theme is marked either.
+@Composable
+internal fun ThemeStrip(
+    design: String,
+    overrides: CardOverrides,
+    enabled: Boolean,
+    dimmed: Boolean,
+    onTheme: (CardTheme) -> Unit,
+    onShuffle: () -> Unit,
+    modifier: Modifier = Modifier,
+    shuffled: Boolean = false,
+) {
+    val themes = remember(design) { themesFor(design) }
+    val theme = remember(themes, overrides) { themes.firstOrNull { overrides.isTheme(it, design) } }
+    val selectedIndex = if (shuffled || theme == null) -1 else themes.indexOf(theme) + 1
     var spins by remember { mutableIntStateOf(0) }
     val spin by animateFloatAsState(spins * 180f, MaterialTheme.motionScheme.fastSpatialSpec())
     val colors = MaterialTheme.colorScheme
-    // Bounded on a phone, the two rows share the height; in a scrolling pane each takes its own.
-    BoxWithConstraints(modifier) {
-        val bounded = constraints.hasBoundedHeight
-        Column(if (bounded) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
-            val rowModifier = if (bounded) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth()
-            DesignRowLabel(MR.string.profile_card_design_row_layout)
-            val layoutIndex = if (shuffled) -1 else 1 + designs.indexOf(selected)
-            val themeIndex = if (shuffled) -1 else CARD_THEMES.indexOf(theme)
-            CardTileStrip(
-                count = 1 + designs.size,
-                selectedIndex = layoutIndex,
-                key = { designs.getOrNull(it - 1) ?: "shuffle" },
-                modifier = rowModifier,
-            ) { index, labelHeight, tileModifier ->
-                val design = designs.getOrNull(index - 1)
-                DesignTile(
-                    label = stringResource(design?.let(::designLabel) ?: MR.string.profile_card_theme_shuffle),
-                    selected = index == layoutIndex,
-                    enabled = enabled,
-                    dimmed = dimmed,
-                    labelHeight = labelHeight,
-                    onClick = {
-                        if (design != null) {
-                            onSelect(design)
-                        } else {
-                            spins++
-                            onShuffle()
-                        }
-                    },
-                    modifier = tileModifier,
-                    role = if (design == null) Role.Button else Role.RadioButton,
-                ) {
-                    if (design != null) {
-                        CardDesignThumbnail(design = design, modifier = it)
-                    } else {
-                        Box(it.background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer, modifier = Modifier.graphicsLayer { rotationZ = spin })
-                        }
-                    }
+    CardTileStrip(count = 1 + themes.size, selectedIndex = selectedIndex, key = { themes.getOrNull(it - 1)?.id ?: "shuffle" }, modifier = modifier) { index, labelHeight, tileModifier ->
+        val itemTheme = themes.getOrNull(index - 1)
+        DesignTile(
+            label = stringResource(itemTheme?.label ?: MR.string.profile_card_theme_shuffle),
+            selected = index == selectedIndex,
+            enabled = enabled,
+            dimmed = dimmed,
+            labelHeight = labelHeight,
+            onClick = { if (itemTheme != null) onTheme(itemTheme) else { spins++; onShuffle() } },
+            modifier = tileModifier,
+            role = if (itemTheme == null) Role.Button else Role.RadioButton,
+        ) {
+            if (itemTheme != null) {
+                CardThemeThumbnail(itemTheme, design, it)
+            } else {
+                Box(it.background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer, modifier = Modifier.graphicsLayer { rotationZ = spin })
                 }
-            }
-            DesignRowLabel(MR.string.profile_card_design_row_theme)
-            CardTileStrip(
-                count = CARD_THEMES.size,
-                selectedIndex = themeIndex,
-                key = { CARD_THEMES[it].id },
-                modifier = rowModifier,
-            ) { index, labelHeight, tileModifier ->
-                val itemTheme = CARD_THEMES[index]
-                DesignTile(
-                    label = stringResource(itemTheme.label),
-                    selected = index == themeIndex,
-                    enabled = enabled,
-                    dimmed = dimmed,
-                    labelHeight = labelHeight,
-                    onClick = { onTheme(itemTheme) },
-                    modifier = tileModifier,
-                ) { CardThemeThumbnail(itemTheme, it) }
             }
         }
     }
 }
 
-@Composable
-private fun DesignRowLabel(label: StringResource) {
-    Text(
-        text = stringResource(label),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = DESIGN_STRIP_INSET, end = DESIGN_STRIP_INSET, bottom = 4.dp).semantics { heading() },
-    )
-}
-
-// The Design and Palette rows share it, so their tiles are one size and switching between them keeps the row's height.
+// The Layout, Themes and Palette rows share it, so their tiles are one size and switching between them keeps the row's height.
 @Composable
 internal fun CardTileStrip(
     count: Int,
@@ -1399,15 +1375,12 @@ internal fun DesignTile(
 ) {
     val motion = MaterialTheme.motionScheme
     val colors = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    val corner by animateDpAsState(if (selected) 32.dp else 12.dp, motion.fastSpatialSpec())
-    val scale by animateFloatAsState(if (selected) 1f else UNSELECTED_TILE_SCALE, motion.defaultSpatialSpec())
-    val ring by animateDpAsState(if (selected) 3.dp else 1.dp, motion.fastSpatialSpec())
+    val ring by animateFloatAsState(if (selected) 1f else 0f, motion.fastEffectsSpec())
     val badge by animateFloatAsState(if (selected) 1f else 0f, motion.fastSpatialSpec())
     // A blocked picker dims as a whole, the choice included, so nothing in it looks live.
     val dim = if (dimmed) DISABLED_TILE_ALPHA else 1f
-    val shape = RoundedCornerShape(corner)
-    val labelStyle = if (selected) typography.labelLargeEmphasized else typography.labelLarge
+    val inner = RoundedCornerShape(TILE_CORNER)
+    val outer = RoundedCornerShape(TILE_CORNER + TILE_RING_INSET)
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
     Column(
@@ -1416,21 +1389,23 @@ internal fun DesignTile(
             .handCursor(enabled)
             .semantics { contentDescription = description },
     ) {
+        // The ring sits outside the preview with a gap, so a picked tile still shows all of it.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(CARD_THUMB_ASPECT)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    alpha = dim
-                }
-                .clip(shape)
-                .indication(interactions, LocalIndication.current)
-                .border(BorderStroke(ring, if (selected) colors.primary else colors.outlineVariant), shape)
-                .focusRing(focused, shape, colors.secondary),
+                .graphicsLayer { alpha = dim }
+                .border(TILE_RING, colors.primary.copy(alpha = ring), outer)
+                .focusRing(focused, outer, colors.secondary),
         ) {
-            thumbnail(Modifier.fillMaxSize())
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(TILE_RING_INSET)
+                    .clip(inner)
+                    .indication(interactions, LocalIndication.current)
+                    .border(1.dp, colors.outlineVariant, inner),
+            ) { thumbnail(Modifier.fillMaxSize()) }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -1438,30 +1413,29 @@ internal fun DesignTile(
                         alpha = badge
                         scaleX = badge
                         scaleY = badge
-                        rotationZ = (1f - badge) * -90f
                     }
-                    .padding(8.dp)
-                    .size(26.dp)
-                    .background(colors.primary, MaterialShapes.Cookie4Sided.toShape()),
+                    .size(TILE_BADGE_SIZE)
+                    .background(colors.primary, CircleShape)
+                    .border(2.dp, colors.surfaceContainerLow, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Check,
-                    contentDescription = null,
-                    tint = colors.onPrimary,
-                    modifier = Modifier.size(14.dp),
-                )
+                Icon(Icons.Filled.Check, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(12.dp))
             }
         }
-        Box(modifier = Modifier.fillMaxWidth().height(labelHeight).padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.fillMaxWidth().height(labelHeight), contentAlignment = Alignment.TopCenter) {
             Text(
                 text = label,
-                style = labelStyle,
+                style = MaterialTheme.typography.labelMedium,
                 color = (if (selected) colors.primary else colors.onSurfaceVariant).copy(alpha = dim),
                 textAlign = TextAlign.Center,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                autoSize = TextAutoSize.StepBased(minFontSize = typography.labelSmall.fontSize, maxFontSize = labelStyle.fontSize),
+                // Wider than the tile by most of the gap between tiles, so names like "Boarding pass" fit.
+                modifier = Modifier.padding(top = 4.dp).layout { measurable, constraints ->
+                    val width = constraints.maxWidth + TILE_LABEL_BLEED.roundToPx()
+                    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                    layout(constraints.maxWidth, placeable.height) { placeable.place((constraints.maxWidth - width) / 2, 0) }
+                },
             )
         }
     }

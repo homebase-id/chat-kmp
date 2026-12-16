@@ -95,12 +95,11 @@ private val CUSTOM_DOT_SIZE = 8.dp
 
 private class ThemeTile(val ground: Color, val ink: Color, val surface: Color, val surfaceInk: Color)
 
-private val THEME_TILES = CARD_THEMES.associate { theme ->
-    val overrides = theme.overrides
-    val colours = overrides.pickedColours(theme.design)
-    val wallpaper = overrides.backdrop?.id?.let(::wallpaperOf)?.takeIf { overrides.background == CardBackgrounds.WALLPAPER }
-    val ground = wallpaper?.ground(overrides.backdrop?.dim) ?: Color(hexToArgb(overrides.backdrop?.from?.takeIf { overrides.background == CardBackgrounds.GRADIENT } ?: colours.ground!!))
-    theme.id to ThemeTile(ground, wallpaper?.ink ?: Color(hexToArgb(colours.ink!!)), Color(hexToArgb(colours.surface!!)), Color(hexToArgb(colours.surfaceInk!!)))
+private fun themeTile(look: CardOverrides, design: String): ThemeTile {
+    val colours = look.pickedColours(design)
+    val wallpaper = look.backdrop?.id?.let(::wallpaperOf)?.takeIf { look.background == CardBackgrounds.WALLPAPER }
+    val ground = wallpaper?.ground(look.backdrop?.dim) ?: Color(hexToArgb(look.backdrop?.from?.takeIf { look.background == CardBackgrounds.GRADIENT } ?: colours.ground!!))
+    return ThemeTile(ground, wallpaper?.ink ?: Color(hexToArgb(colours.ink!!)), Color(hexToArgb(colours.surface!!)), Color(hexToArgb(colours.surfaceInk!!)))
 }
 
 // Every colour of the set at a glance: the ground with an ink line, a button band with its text, and the accent.
@@ -139,11 +138,11 @@ private fun styleLabel(style: ResolvedCardStyle, design: String): StringResource
     else -> schemeLabel(style.id)
 }
 
-// What sets a theme apart: its background, its ink, and its buttons' fill and corners.
+// What sets a theme apart on [design]: its background, its ink, and its buttons' fill and corners.
 @Composable
-internal fun CardThemeThumbnail(theme: CardTheme, modifier: Modifier) {
-    val look = theme.overrides
-    val tile = THEME_TILES.getValue(theme.id)
+internal fun CardThemeThumbnail(theme: CardTheme, design: String, modifier: Modifier) {
+    val look = remember(theme, design) { CardOverrides.EMPTY.withTheme(theme, design) }
+    val tile = remember(look, design) { themeTile(look, design) }
     val ink = tile.ink
     val background = look.background
     Box(modifier.background(tile.ground)) {

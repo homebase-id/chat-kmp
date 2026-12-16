@@ -2,9 +2,16 @@ package id.homebase.core.ui.screens.card
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import id.homebase.resources.MR
+import id.homebase.resources.profile_card_fix_colours
+import id.homebase.resources.profile_card_fix_dark_text
+import id.homebase.resources.profile_card_fix_darker_accent
+import id.homebase.resources.profile_card_fix_lighter_accent
+import id.homebase.resources.profile_card_fix_white_text
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import org.jetbrains.compose.resources.StringResource
 
 internal const val READABLE_CONTRAST = 4.5
 
@@ -61,14 +68,41 @@ internal fun nearestShade(colour: String, passes: (String) -> Boolean): String? 
     return null
 }
 
-/** White or near-black text, whichever reads best on every stop, as long as the accent reads there too. */
-internal fun readableInkOn(stops: List<String>, accent: String?): String? {
-    if (accent != null && stops.any { contrastRatio(accent, it) < ACCENT_CONTRAST }) return null
-    return TEXT_EXTREMES.filter { ink -> stops.all { contrastRatio(ink, it) >= READABLE_CONTRAST } }.maxByOrNull { ink -> stops.minOf { contrastRatio(ink, it) } }
+/** What the text and accent sit on: the gradient's stops, else the ground; a photo or wallpaper brings its own ink, so nothing. */
+internal fun CardOverrides.textGrounds(design: String): List<String> = when (background) {
+    CardBackgrounds.PHOTO, CardBackgrounds.WALLPAPER -> emptyList()
+    CardBackgrounds.GRADIENT -> backdrop?.gradientStops().orEmpty()
+    else -> listOf(pickedColours(design).ground!!)
 }
 
-/** The owner's text colour, its lightness moved until it reads on [under]; the hue stays. */
-internal fun readableShade(text: String, under: String): String? = nearestShade(text) { contrastRatio(it, under) >= READABLE_CONTRAST }
+internal fun CardOverrides.checkedAccent(design: String): String? =
+    shownAccent(design)?.takeIf { CardOption.ACCENT in CardDesignSpecs.of(design)?.options.orEmpty() }
+
+internal data class ColourFix(val ink: String?, val accent: String?, val label: StringResource)
+
+/** The ground the text, and the one the accent, reads worst on where it falls short; and the fix, if one reads. */
+internal data class Faintness(val inkOn: String?, val accentOn: String?, val fix: ColourFix?)
+
+/** Text that fails goes white or near-black, an accent that fails its nearest shade that reads; null when both read. */
+internal fun faintness(ink: String, accent: String?, grounds: List<String>): Faintness? {
+    fun worst(colour: String, needed: Double) = grounds.map { it to contrastRatio(colour, it) }.minByOrNull { it.second }?.takeIf { it.second < needed }?.first
+    val inkOn = worst(ink, READABLE_CONTRAST)
+    val accentOn = accent?.let { worst(it, ACCENT_CONTRAST) }
+    if (inkOn == null && accentOn == null) return null
+    val fixedInk = inkOn?.let { TEXT_EXTREMES.filter { text -> grounds.all { contrastRatio(text, it) >= READABLE_CONTRAST } }.maxByOrNull { text -> grounds.minOf { contrastRatio(text, it) } } }
+    val fixedAccent = accentOn?.let { nearestShade(accent!!) { shade -> grounds.all { contrastRatio(shade, it) >= ACCENT_CONTRAST } } }
+    if ((inkOn != null && fixedInk == null) || (accentOn != null && fixedAccent == null)) return Faintness(inkOn, accentOn, null)
+    val label = when {
+        fixedInk != null && fixedAccent != null -> MR.string.profile_card_fix_colours
+        fixedInk == TEXT_EXTREMES.first() -> MR.string.profile_card_fix_white_text
+        fixedInk != null -> MR.string.profile_card_fix_dark_text
+        toHsl(fixedAccent!!).third > toHsl(accent!!).third -> MR.string.profile_card_fix_lighter_accent
+        else -> MR.string.profile_card_fix_darker_accent
+    }
+    return Faintness(inkOn, accentOn, ColourFix(fixedInk, fixedAccent, label))
+}
+
+internal fun CardOverrides.faintness(design: String): Faintness? = faintness(pickedColours(design).ink!!, checkedAccent(design), textGrounds(design))
 
 internal fun readableButtonText(surface: String): String? =
     listOf("#FFFFFF", "#000000").filter { contrastRatio(it, surface) >= READABLE_CONTRAST }.maxByOrNull { contrastRatio(it, surface) }

@@ -60,6 +60,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -143,6 +144,7 @@ internal fun CardColourSheet(
     onAccent: (String) -> Unit,
     onGradient: (String) -> Unit,
     onPattern: (String) -> Unit,
+    onColourFix: (ColourFix) -> Unit,
     picking: ColourTarget?,
     fromRows: Boolean,
     onPick: (ColourTarget?) -> Unit,
@@ -158,7 +160,7 @@ internal fun CardColourSheet(
         ?: Modifier.heightIn(max = with(density) { (window * SHEET_HEIGHT_FRACTION).toDp() })
     AdaptiveSheet(onDismiss = onDismiss, expandFully = true, scrimColor = Color.Transparent, edge = edge, dragHandle = false) {
         CardColourPicker(
-            design, overrides, enabled, onColours, onButtonColours, onAccent, onGradient, onPattern, picking, fromRows, onPick,
+            design, overrides, enabled, onColours, onButtonColours, onAccent, onGradient, onPattern, onColourFix, picking, fromRows, onPick,
             onClose = { dismiss() },
             modifier = size.padding(start = 24.dp, end = 24.dp, top = 12.dp),
         )
@@ -177,6 +179,7 @@ internal fun CardColourPicker(
     onAccent: (String) -> Unit,
     onGradient: (String) -> Unit,
     onPattern: (String) -> Unit,
+    onColourFix: (ColourFix) -> Unit,
     picking: ColourTarget?,
     fromRows: Boolean,
     onPick: (ColourTarget?) -> Unit,
@@ -194,9 +197,13 @@ internal fun CardColourPicker(
     if (picking == null) {
         SheetColumn(stringResource(MR.string.profile_card_colours_custom_title), onClose, 8.dp, modifier) {
             PALETTE_TARGETS.forEach { target -> ColourRow(stringResource(target.label), colours.of(target), enabled) { onPick(target) } }
-            if (contrastRatio(colours.ink!!, colours.ground!!) < READABLE_CONTRAST) {
-                ContrastLine(ColourTarget.INK.label, colours.ink, colours.ground, enabled, readableShade(colours.ink, colours.ground)) { pick(colours.copy(ink = it)) }
-            }
+            // Judged on what the text sits on, so a gradient's fix and this check agree.
+            val faint = remember(overrides, design) { overrides.faintness(design) }
+            val fix = faint?.fix
+            val fixLabel = fix?.let { stringResource(it.label) }
+            val onFix = { if (fix != null) onColourFix(fix) }
+            if (faint?.inkOn != null) ContrastLine(ColourTarget.INK.label, colours.ink!!, faint.inkOn, enabled, fixLabel, onFix = onFix)
+            else if (faint?.accentOn != null) ContrastLine(ColourTarget.ACCENT.label, overrides.checkedAccent(design)!!, faint.accentOn, enabled, fixLabel, ACCENT_CONTRAST, onFix)
         }
         return
     }
@@ -258,8 +265,11 @@ internal fun ButtonColourRows(design: String, overrides: CardOverrides, enabled:
     val colours = overrides.buttonColours(design).copy(accent = null)
     Column(modifier) {
         listOf(ColourTarget.SURFACE, ColourTarget.SURFACE_INK).forEach { target -> ColourRow(stringResource(target.label), colours.of(target), enabled) { onPick(target) } }
-        if (contrastRatio(colours.surfaceInk!!, colours.surface!!) < READABLE_CONTRAST) ContrastLine(ColourTarget.SURFACE_INK.label, colours.surfaceInk, colours.surface, enabled, readableButtonText(colours.surface)) {
-            onColours(colours.copy(surfaceInk = it))
+        val buttonText = readableButtonText(colours.surface!!)
+        if (contrastRatio(colours.surfaceInk!!, colours.surface) < READABLE_CONTRAST) {
+            ContrastLine(ColourTarget.SURFACE_INK.label, colours.surfaceInk, colours.surface, enabled, buttonText?.let { stringResource(MR.string.profile_card_colours_use, it.uppercase()) }) {
+                buttonText?.let { onColours(colours.copy(surfaceInk = it)) }
+            }
         }
     }
 }
@@ -369,7 +379,7 @@ private fun ContrastLine(
     enabled: Boolean,
     fix: String?,
     needed: Double = READABLE_CONTRAST,
-    onFix: (String) -> Unit,
+    onFix: () -> Unit,
 ) {
     val ratio = contrastRatio(text, under)
     val colors = MaterialTheme.colorScheme
@@ -398,14 +408,13 @@ private fun ContrastLine(
 }
 
 @Composable
-internal fun FixButton(fix: String, enabled: Boolean, context: String, onFix: (String) -> Unit) {
-    val use = stringResource(MR.string.profile_card_colours_use, fix.uppercase())
+internal fun FixButton(label: String, enabled: Boolean, context: String, onFix: () -> Unit) {
     TextButton(
-        onClick = { onFix(fix) },
+        onClick = onFix,
         enabled = enabled,
         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-        modifier = Modifier.semantics { contentDescription = "$use, $context" },
-    ) { Text(use, maxLines = 1) }
+        modifier = Modifier.semantics { contentDescription = "$label, $context" },
+    ) { Text(label, maxLines = 1) }
 }
 
 private const val SHEET_HEIGHT_FRACTION = 0.55f

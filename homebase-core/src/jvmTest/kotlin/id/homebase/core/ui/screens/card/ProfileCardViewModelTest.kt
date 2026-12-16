@@ -369,6 +369,34 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun shuffleRollsTheLookOnTheSameLayoutMarksNothingAndOneUndoTakesItBack() = runTest(dispatcher) {
+        val host = FakeHost()
+        val vm = viewModel(host, FakeSource(profile))
+        advanceUntilIdle()
+        val orchard = CARD_THEMES.first { it.id == "orchard" }
+        vm.onThemeSelected(orchard)
+        advanceUntilIdle()
+
+        repeat(5) {
+            val previous = vm.uiState.value.overrides
+            vm.onShuffle()
+            advanceUntilIdle()
+            assertEquals(CardDesign.LINKS, vm.uiState.value.design)
+            assertTrue(vm.uiState.value.shuffled)
+            assertTrue(vm.uiState.value.overrides.isReadable(CardDesign.LINKS))
+            assertNotEquals(previous, vm.uiState.value.overrides)
+        }
+
+        val rolled = vm.uiState.value.overrides
+        vm.onShuffle()
+        advanceUntilIdle()
+        vm.onUndo()
+        advanceUntilIdle()
+        assertEquals(rolled, vm.uiState.value.overrides)
+        assertEquals(CardDesign.LINKS, vm.uiState.value.design)
+    }
+
+    @Test
     fun aLayoutKeepsTheLookAndUndoTakesItBack() = runTest(dispatcher) {
         val host = FakeHost()
         val vm = viewModel(host, FakeSource(profile))
@@ -1358,6 +1386,52 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aBannerLayoutOnACircleCardStartsOnThePhotoOrNoBannerNeverTheCoverItCantShow() = runTest(dispatcher) {
+        for ((attributes, expected) in listOf(profile to CardHeaders.PHOTO, profile.take(2) to CardHeaders.NONE)) {
+            val vm = viewModel(FakeHost(), FakeSource(attributes + publicCardAttribute + circleCardAttribute(FRIENDS_CIRCLE_ID, "Friends", CardDesign.LINKS, 0)))
+            vm.onCardOpened(friends)
+            advanceUntilIdle()
+            assertFalse(vm.uiState.value.coverAvailable)
+
+            vm.onDesignSelected(CardDesign.COVER)
+            advanceUntilIdle()
+
+            assertEquals(expected, vm.uiState.value.overrides.header?.source, expected)
+            assertEquals(expected, vm.uiState.value.bannerSource)
+        }
+    }
+
+    @Test
+    fun theBannerDefaultDoesNotFollowTheCircleCardBackToAHeaderLayout() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile + publicCardAttribute + circleCardAttribute(FRIENDS_CIRCLE_ID, "Friends", CardDesign.LINKS, 0)))
+        vm.onCardOpened(friends)
+        advanceUntilIdle()
+
+        vm.onDesignSelected(CardDesign.COVER)
+        advanceUntilIdle()
+        vm.onDesignSelected(CardDesign.LINKS)
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.overrides.header)
+    }
+
+    @Test
+    fun noBannerIsStoredAsNoneAndUndoTakesItBack() = runTest(dispatcher) {
+        val (vm, _, _) = boardVm()
+        advanceUntilIdle()
+        vm.onOptionSelected(CardOption.HEADER_LAYOUT, CardHeaders.BANNER)
+        val before = vm.uiState.value.overrides
+
+        vm.onOptionSelected(CardOption.HEADER_SOURCE, CardHeaders.NONE)
+        val none = vm.uiState.value.overrides
+        assertEquals(CardHeader(CardHeaders.BANNER, CardHeaders.NONE), none.header)
+        assertEquals(none.header, CardOverrides.fromJson(none.toJson()).header)
+
+        vm.onUndo()
+        assertEquals(before, vm.uiState.value.overrides)
+    }
+
+    @Test
     fun aReloadAfterTheSelectedCircleCardVanishedFallsBackToPublic() = runTest(dispatcher) {
         val host = FakeHost()
         val source = FakeSource(profile + publicCardAttribute + circleCardAttribute(FRIENDS_CIRCLE_ID, "Friends", CardDesign.DOSSIER, 0))
@@ -1926,18 +2000,54 @@ class ProfileCardViewModelTest {
         val start = vm.uiState.value.overrides
         val accent = start.shownAccent(CardDesign.BOARD)
         val ink = androidx.compose.ui.graphics.Color(hexToArgb(start.pickedColours(CardDesign.BOARD).ink!!))
-        val mesh = MESH_GRADIENTS.first { !readsOn(ink, null, *it.stops.toTypedArray()) && readableInkOn(it.stops, accent) != null }
+        val mesh = MESH_GRADIENTS.first { !readsOn(ink, null, *it.stops.toTypedArray()) && faintness(start.pickedColours(CardDesign.BOARD).ink!!, accent, it.stops)?.fix?.let { f -> f.ink != null && f.accent == null } == true }
         vm.onBackdropSelected(CardBackgrounds.GRADIENT, mesh.backdrop(CardBackdrop()))
         val before = vm.uiState.value.overrides
-        val fix = readableInkOn(mesh.stops, accent)!!
+        val fix = before.faintness(CardDesign.BOARD)?.fix!!
 
-        vm.onCustomColours(before.pickedColours(CardDesign.BOARD).copy(ink = fix))
+        vm.onColourFix(fix)
         val after = vm.uiState.value.overrides
         assertEquals(mesh.stops, after.backdrop?.stops, "the picked mesh stays")
         assertTrue(readsOn(androidx.compose.ui.graphics.Color(hexToArgb(after.pickedColours(CardDesign.BOARD).ink!!)), accent?.let { androidx.compose.ui.graphics.Color(hexToArgb(it)) }, *mesh.stops.toTypedArray()))
 
         vm.onUndo()
         assertEquals(before, vm.uiState.value.overrides)
+    }
+
+    @Test
+    fun aFaintAccentAndTextAreFixedTogetherInOneStep() = runTest(dispatcher) {
+        val (vm, _, _) = boardVm()
+        advanceUntilIdle()
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, CardBackdrop(from = "#3B2418", to = "#5C3A24"))
+        vm.onOptionSelected(CardOption.ACCENT, "#5A3A2A")
+        val before = vm.uiState.value.overrides
+        val fix = assertNotNull(before.faintness(CardDesign.BOARD)?.fix)
+        assertNotNull(fix.accent)
+
+        vm.onColourFix(fix)
+        val after = vm.uiState.value.overrides
+        assertNull(after.faintness(CardDesign.BOARD))
+        assertEquals(CardBackgrounds.GRADIENT, after.background)
+
+        vm.onUndo()
+        assertEquals(before, vm.uiState.value.overrides)
+    }
+
+    @Test
+    fun fixingTextAndAccentTogetherKeepsAPickedPresetGradient() = runTest(dispatcher) {
+        val (vm, _, _) = boardVm()
+        advanceUntilIdle()
+        val ink = vm.uiState.value.overrides.pickedColours(CardDesign.BOARD).ink!!
+        // An accent the colour of the gradient's start fails there for sure.
+        val (from, to) = assertNotNull(GRADIENTS.firstOrNull { (f, t) -> faintness(ink, f, listOf(f, t))?.fix?.let { it.ink != null && it.accent != null } == true })
+        vm.onOptionSelected(CardOption.ACCENT, from)
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, CardBackdrop(from = from, to = to))
+        val fix = assertNotNull(vm.uiState.value.overrides.faintness(CardDesign.BOARD)?.fix)
+
+        vm.onColourFix(fix)
+
+        assertEquals(listOf(from, to), vm.uiState.value.overrides.backdrop?.gradientStops())
+        assertNull(vm.uiState.value.overrides.faintness(CardDesign.BOARD))
     }
 
     @Test
