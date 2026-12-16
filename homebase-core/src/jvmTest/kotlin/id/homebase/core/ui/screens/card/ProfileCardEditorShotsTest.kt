@@ -774,7 +774,7 @@ class ProfileCardEditorShotsTest {
         editorPanel(base.copy(previewDesign = CardDesign.BOARD), EditorMode.Design) {
             onNodeWithContentDescription("Ready-made styles").performClick()
             waitForIdle()
-            onAllNodesWithContentDescription("Choose a design").assertCountEquals(1)
+            onAllNodesWithContentDescription("Choose a layout").assertCountEquals(1)
             onAllNodesWithContentDescription("Colours").assertCountEquals(0)
             onNodeWithText("Ocean").assertExists()
             onAllNodesWithText("Default").assertCountEquals(0)

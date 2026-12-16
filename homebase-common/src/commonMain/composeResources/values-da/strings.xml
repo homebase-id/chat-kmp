@@ -3120,14 +3120,16 @@
     <string name="profile_card_option_portrait_shape">Portrættets form</string>
     <string name="profile_card_option_socials_style">Stil for sociale links</string>
     <string name="profile_card_option_block_order">Sektionernes rækkefølge</string>
-    <string name="profile_card_tool_design">Design</string>
+    <string name="profile_card_tool_layout">Layout</string>
+    <string name="profile_card_tool_themes">Temaer</string>
     <string name="profile_card_tool_palette">Palet</string>
     <string name="profile_card_style_ocean">Hav</string>
     <string name="profile_card_style_espresso">Espresso</string>
     <string name="profile_card_style_linen">Hør</string>
     <string name="profile_card_style_onyx">Onyx</string>
     <string name="profile_card_style_frost">Frost</string>
-    <string name="profile_card_option_design">Vælg et design</string>
+    <string name="profile_card_option_layout">Vælg et layout</string>
+    <string name="profile_card_option_themes">Vælg et tema</string>
     <string name="profile_card_option_move_up">Flyt %1$s op</string>
     <string name="profile_card_option_move_down">Flyt %1$s ned</string>
     <string name="profile_card_option_drag">Træk for at flytte %1$s</string>
@@ -3852,8 +3854,6 @@
     <string name="filesync_delete_check_failed">Kunne ikke tjekke, hvad der er i mappen, så intet blev slettet.</string>
     <string name="filesync_kept_within">%1$s (i %2$s)</string>
     <string name="profile_card_theme_shuffle">Bland</string>
-    <string name="profile_card_design_row_layout">Layout</string>
-    <string name="profile_card_design_row_theme">Tema</string>
     <string name="profile_card_background_palette_replaced_wallpaper">Paletten erstattede dit tapet. Fortryd for at få det tilbage.</string>
     <string name="profile_card_background_palette_replaced_photo">Paletten erstattede dit foto. Fortryd for at få det tilbage.</string>
     <string name="profile_card_snackbar_palette_replaced_wallpaper">Paletten erstattede dit tapet</string>

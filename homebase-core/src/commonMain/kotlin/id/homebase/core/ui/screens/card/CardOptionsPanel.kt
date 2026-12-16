@@ -171,6 +171,7 @@ import id.homebase.resources.profile_card_tool_socials
 import id.homebase.resources.profile_card_tool_order
 import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.ViewAgenda
 import id.homebase.resources.profile_card_option_colours
@@ -280,9 +281,11 @@ import id.homebase.resources.profile_card_option_accent_swatch
 import id.homebase.resources.profile_card_option_block_order
 import id.homebase.resources.profile_card_option_block_style
 import id.homebase.resources.profile_card_tool_style
-import id.homebase.resources.profile_card_tool_design
+import id.homebase.resources.profile_card_tool_layout
+import id.homebase.resources.profile_card_tool_themes
 import id.homebase.resources.profile_card_tool_palette
-import id.homebase.resources.profile_card_option_design
+import id.homebase.resources.profile_card_option_layout
+import id.homebase.resources.profile_card_option_themes
 import id.homebase.resources.profile_card_option_presets
 import id.homebase.resources.profile_card_presentation_bare
 import id.homebase.resources.profile_card_presentation_boxed
@@ -405,7 +408,7 @@ internal fun CardOptionsPanel(
         val shown = options.filter { !(palette && it == CardOption.COLOURS) }
         val grouped = TAB_GROUPS.map { group -> group.filter { it in shown } }.filter { it.isNotEmpty() }
         val groups = grouped + (shown - grouped.flatten().toSet()).map { listOf(it) }
-        listOf(DESIGN_TOOL) + listOfNotNull(PALETTE_TOOL.takeIf { palette }) + groups.map { group -> group.first().let { PanelTool(it.name, optionIcon(it), toolLabel(it), optionLabel(it), group) } }
+        listOf(LAYOUT_TOOL, THEMES_TOOL) + listOfNotNull(PALETTE_TOOL.takeIf { palette }) + groups.map { group -> group.first().let { PanelTool(it.name, optionIcon(it), toolLabel(it), optionLabel(it), group) } }
     }
     // Not keyed on the design: a theme switches it from the Palette tab, which then stays open.
     var picked by rememberSaveable { mutableStateOf(tools.firstOrNull()?.key.orEmpty()) }
@@ -451,7 +454,8 @@ internal fun CardOptionsPanel(
                 // The picked tool names itself in the group below, so the control stands alone here.
                 Box(modifier = Modifier.fillMaxWidth().animateContentSize(motion.defaultSpatialSpec()), contentAlignment = Alignment.Center) {
                     val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
-                    if (shown == DESIGN_TOOL.key) DesignStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, overrides = overrides, onTheme = onTheme, onShuffle = onShuffle, shuffled = shuffled, modifier = Modifier.fillMaxWidth().height(designHeight * 2))
+                    if (shown == LAYOUT_TOOL.key) LayoutStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, shuffled = shuffled, modifier = Modifier.fillMaxWidth().height(designHeight))
+                    else if (shown == THEMES_TOOL.key) ThemeStrip(design, overrides, enabled = designsEnabled, dimmed = !designsEnabled, onTheme = onTheme, onShuffle = onShuffle, shuffled = shuffled, modifier = Modifier.fillMaxWidth().height(designHeight))
                     else if (group.isEmpty()) CardStyleRow(
                         styles, overrides, design, enabled, onStyle,
                         custom = custom,
@@ -1663,7 +1667,8 @@ private fun List<String>.swap(a: Int, b: Int): List<String> {
 
 private data class PanelTool(val key: String, val icon: ImageVector, val label: StringResource, val description: StringResource, val options: List<CardOption> = emptyList())
 
-private val DESIGN_TOOL = PanelTool("design", Icons.Outlined.Dashboard, MR.string.profile_card_tool_design, MR.string.profile_card_option_design)
+private val LAYOUT_TOOL = PanelTool("design", Icons.Outlined.Dashboard, MR.string.profile_card_tool_layout, MR.string.profile_card_option_layout)
+private val THEMES_TOOL = PanelTool("themes", Icons.Outlined.AutoAwesome, MR.string.profile_card_tool_themes, MR.string.profile_card_option_themes)
 private val PALETTE_TOOL = PanelTool("presets", Icons.Outlined.Palette, MR.string.profile_card_tool_palette, MR.string.profile_card_option_presets)
 
 // After Palette: Photo (size, with the shape row under it), Background, Style, then the rest one tab each in their usual order.

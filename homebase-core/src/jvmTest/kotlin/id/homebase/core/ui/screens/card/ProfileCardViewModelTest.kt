@@ -365,6 +365,34 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun shuffleRollsTheLookOnTheSameLayoutMarksNothingAndOneUndoTakesItBack() = runTest(dispatcher) {
+        val host = FakeHost()
+        val vm = viewModel(host, FakeSource(profile))
+        advanceUntilIdle()
+        val orchard = CARD_THEMES.first { it.id == "orchard" }
+        vm.onThemeSelected(orchard)
+        advanceUntilIdle()
+        val themed = vm.uiState.value.overrides
+
+        repeat(5) {
+            vm.onShuffle()
+            advanceUntilIdle()
+            assertEquals(CardDesign.LINKS, vm.uiState.value.design)
+            assertTrue(vm.uiState.value.shuffled)
+            assertTrue(vm.uiState.value.overrides.isReadable(CardDesign.LINKS))
+        }
+        assertNotEquals(themed, vm.uiState.value.overrides)
+
+        val rolled = vm.uiState.value.overrides
+        vm.onShuffle()
+        advanceUntilIdle()
+        vm.onUndo()
+        advanceUntilIdle()
+        assertEquals(rolled, vm.uiState.value.overrides)
+        assertEquals(CardDesign.LINKS, vm.uiState.value.design)
+    }
+
+    @Test
     fun aLayoutKeepsTheLookAndUndoTakesItBack() = runTest(dispatcher) {
         val host = FakeHost()
         val vm = viewModel(host, FakeSource(profile))
