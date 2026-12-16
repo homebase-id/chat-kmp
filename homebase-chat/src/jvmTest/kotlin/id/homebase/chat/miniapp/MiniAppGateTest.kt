@@ -1,5 +1,6 @@
 package id.homebase.chat.miniapp
 
+import id.homebase.api.client.FailureKind
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.TargetDrive
@@ -37,6 +38,7 @@ import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import java.net.UnknownHostException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -87,7 +89,7 @@ class MiniAppGateTest {
     private val grant = """{ "permissionedDrive": { "drive": { "alias": "$driveAlias", "type": "$driveType" }, "permission": "read" } }"""
 
     @Volatile private var answer = Answer.Granted
-    private enum class Answer { Granted, Missing, Fails, DriveOnly }
+    private enum class Answer { Granted, Missing, Fails, Offline, DriveOnly }
 
     @Volatile private var slow = 0L
 
@@ -95,12 +97,17 @@ class MiniAppGateTest {
         val answer = answer
         delay(slow)
         if (answer == Answer.Fails) return@MockEngine respondError(HttpStatusCode.ServiceUnavailable)
+        if (answer == Answer.Offline) {
+            unreached.incrementAndFetch()
+            throw UnknownHostException("me.example.com")
+        }
         val grants = if (answer == Answer.Missing) "" else grant
         val keys = if (answer == Answer.Granted) "${AppPermissionType.ReadConnections.value}" else ""
         val body = """{ "caller": { "odinId": "me.example.com", "securityLevel": "app" }, "permissionContext": { "permissionGroups": [ { "driveGrants": [ $grants ], "permissionSet": { "keys": [ $keys ] } } ] } }"""
         respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     }
     private val checks get() = engine.requestHistory.size
+    private val unreached = AtomicInt(0)
 
     private val signIn = object : MiniAppSignIn {
         override val needsSetUp = MutableStateFlow(true)
@@ -140,6 +147,7 @@ class MiniAppGateTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val eventBus = EventBus()
+    private val online = MutableStateFlow(false)
     private val mounts = AtomicInt(0)
     private val notInstalled = AtomicInt(0)
 
@@ -176,7 +184,7 @@ class MiniAppGateTest {
     ): MiniAppGate {
         signInWith("app-token")
         return MiniAppGate(
-            MiniAppGrant(SecurityContextProvider(HttpClient(engine), credentials), credentials, eventBus, config), signIn, scope,
+            MiniAppGrant(SecurityContextProvider(HttpClient(engine), credentials), credentials, eventBus, config, online), signIn, scope,
             mounts = listOf(MiniAppDrive(ownDrive ?: TargetDrive(Uuid.random(), Uuid.random()), mounted, denied, onDevice, mount)),
             onNotInstalled = { notInstalled.incrementAndFetch() },
         )
@@ -384,10 +392,50 @@ class MiniAppGateTest {
 
         gate.resumed()
 
-        gate.reaches { it.step == MiniAppStep.Installed && it.checkFailed }
+        gate.reaches { it.step == MiniAppStep.Installed && it.checkFailure == FailureKind.Server }
         answer = Answer.Granted
         gate.retry()
         gate.reaches { it.granted && !it.checkFailed }
+    }
+
+    @Test
+    fun aCheckThatCantReachTheServerIsQuietAndChecksAgainOnceConnected() = runBlocking<Unit> {
+        val gate = saidNo()
+        answer = Answer.Offline
+
+        gate.resumed()
+
+        gate.reaches { it.step == MiniAppStep.Installed && it.checkFailure == FailureKind.Network }
+        answer = Answer.Granted
+        online.value = true
+        gate.reaches { it.granted && !it.checkFailed }
+    }
+
+    @Test
+    fun aCheckThatCantReachTheServerWhileConnectedWaitsForTheNextResume() = runBlocking<Unit> {
+        online.value = true
+        val gate = saidNo()
+        answer = Answer.Offline
+
+        gate.resumed()
+        gate.reaches { it.step == MiniAppStep.Installed && it.checkFailure == FailureKind.Network }
+        delay(300)
+        assertEquals(1, unreached.load(), "a failed check tried again by itself")
+
+        answer = Answer.Granted
+        gate.resumed()
+        gate.reaches { it.granted && !it.checkFailed }
+    }
+
+    @Test
+    fun aConnectionBackChecksNothingAfterACheckThatDidntFail() = runBlocking<Unit> {
+        val gate = saidNo()
+        val before = checks
+
+        online.value = true
+        delay(300)
+
+        assertEquals(before, checks, "a connection back checked again with nothing failed")
     }
 
     @Test
