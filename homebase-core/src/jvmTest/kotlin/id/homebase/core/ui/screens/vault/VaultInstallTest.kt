@@ -1,6 +1,8 @@
 package id.homebase.core.ui.screens.vault
 
+import id.homebase.api.client.drives.FileDecryptionException
 import id.homebase.core.config.vaultDefaultSections
+import id.homebase.core.config.vaultLabeledDrive
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -17,6 +19,7 @@ class VaultInstallTest {
     private val made = mutableSetOf<Uuid>()
     private val onServerSections = mutableSetOf<Uuid>()
     private var serverUnsure = false
+    private val unopenedSections = mutableSetOf<Uuid>()
     private var identity: String? = "frodo.example.com"
     private val install = VaultInstall(
         mount = { first ->
@@ -28,7 +31,11 @@ class VaultInstallTest {
         },
         registeredOnServer = { onServer ?: throw IllegalStateException("offline") },
         sectionIds = { made.toSet() },
-        sectionOnServer = { id -> if (serverUnsure) throw IllegalStateException("a proxy's 404") else id in onServerSections },
+        sectionOnServer = { id ->
+            if (serverUnsure) throw IllegalStateException("a proxy's 404")
+            if (id in unopenedSections) throw FileDecryptionException.NoDriveKey(vaultLabeledDrive.drive.alias)
+            id in onServerSections
+        },
         createSection = { id, _ -> (failCreates-- <= 0).also { if (it) made += id } },
         identity = { identity },
     )
@@ -72,6 +79,16 @@ class VaultInstallTest {
         install()
 
         assertEquals(defaults - renamed, made, "the section on the server keeps its title and order")
+    }
+
+    @Test
+    fun aDefaultSectionThisSignInCantOpenIsNotMadeAgain() = runBlocking {
+        val unopened = vaultDefaultSections.first().first
+        unopenedSections += unopened
+
+        install()
+
+        assertFalse(unopened in made)
     }
 
     @Test

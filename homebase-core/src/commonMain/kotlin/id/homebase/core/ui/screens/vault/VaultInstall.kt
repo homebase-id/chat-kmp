@@ -7,6 +7,7 @@ import id.homebase.core.sync.DriveRegistry
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.vault.model.VaultSectionContent
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.drives.FileDecryptionException
 import id.homebase.api.client.drives.files.DriveFileProvider
 import kotlin.uuid.Uuid
 
@@ -69,10 +70,17 @@ internal class VaultInstall(
         val existing = sectionIds()
         val made = vaultDefaultSections.withIndex().all { (index, section) ->
             // A default section's uniqueId is fixed: one already on the server (renamed, perhaps) is never overwritten.
-            section.first in existing || sectionOnServer(section.first) || createSection(section.first, VaultSectionContent(section.second, index))
+            section.first in existing || onServer(section.first) || createSection(section.first, VaultSectionContent(section.second, index))
         }
         // The gate's Try again runs this again.
         check(made) { "Vault's default sections weren't all made" }
         sectionsOwedOn = null
+    }
+
+    // One this sign-in can't open is there all the same.
+    private suspend fun onServer(id: Uuid) = try {
+        sectionOnServer(id)
+    } catch (e: FileDecryptionException) {
+        true
     }
 }
