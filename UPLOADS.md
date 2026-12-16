@@ -317,8 +317,11 @@ photo_live   the clip to play, SDR H.264            {"v":1,"k":"v","o":0,"w":...
 | WebDrop | existing | none | KEEP | link key | its own outbox path |
 | Contact photo | none | its own sizes | STRIP | yes | contacts image API |
 | Profile and card photos | none | its own sizes | STRIP | server-side | profile attribute API |
+| A card's own photo | `crd_pht0` | STANDARD | STRIP | a circle card's yes, the Public card's no | `UploadService.prepare`, sent at once by `DriveUploadProvider` |
 
 Each app that sends media people pick has its own photo setting and video setting, on its page in Settings → Apps. A photo setting is STANDARD, HD or ORIGINAL; a video setting outside Photos is STANDARD or HD, because ORIGINAL there is HD's 1080p (`THUMBNAILS.md`, "The three settings"). The share sheet and view-once send with Chat's settings. Each app starts at its default; the single setting every app shared before (`media_quality`) isn't read.
+
+**A card's own photo** (a card's background and banner, #3154) is its own file on the standard profile drive, `fileType` 7711, never a profile attribute, so it can't become a profile photo, and never on the home page drive, which anyone can read. It carries its card's access rules: the Public card's photo is readable by anyone and not encrypted; a circle card's is readable by that circle only (`connected` plus the circle) and encrypted. It builds through the builder and `UploadService.prepare`, but is sent at once, not queued: the card stores the file's id (`overrides.ownPhoto`: `fileId` and `key`), which only the server's answer gives. A replaced or removed photo's file is deleted once the card no longer points at it, and an unsaved one when the edit is discarded.
 
 Filesync, WebDrop and the two photo APIs use the builder's rules but keep their transport:
 

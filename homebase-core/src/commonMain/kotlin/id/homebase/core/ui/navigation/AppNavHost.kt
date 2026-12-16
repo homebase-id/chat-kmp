@@ -1959,11 +1959,11 @@ fun AppNavHost(
                                             onDismiss = { navController.popBackStack() },
                                             actions = SettingsPaneActions(
                                                 appsPageLinks = appsPageLinks,
-                                                onNavigateToCropper = { requestId ->
+                                                onNavigateToCropper = { requestId, square ->
                                                     navController.navigate(
                                                         Route.Crop(
                                                             requestId.toString(),
-                                                            lockedAspect = "square",
+                                                            lockedAspect = "square".takeIf { square },
                                                         )
                                                     )
                                                 },
@@ -2047,8 +2047,8 @@ fun AppNavHost(
                                         ),
                                         avatarViewModel = koinViewModel(),
                                         onBack = { navController.popBackStack() },
-                                        onNavigateToCropper = { requestId ->
-                                            navController.navigate(Route.Crop(requestId.toString(), lockedAspect = "square"))
+                                        onNavigateToCropper = { requestId, square ->
+                                            navController.navigate(Route.Crop(requestId.toString(), lockedAspect = "square".takeIf { square }))
                                         },
                                         cardsEnabled = profileCardEnabled,
                                         openDesign = route.design,

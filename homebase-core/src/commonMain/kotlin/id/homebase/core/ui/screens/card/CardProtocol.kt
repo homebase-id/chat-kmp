@@ -96,6 +96,7 @@ data class CardData(
     val bio: String? = null,
     val photo: CardImage? = null,
     val header: CardImage? = null,
+    val own: CardImage? = null,
     val links: List<CardLink> = emptyList(),
     val socials: List<CardSocial> = emptyList(),
     val posts: List<CardPost> = emptyList(),
