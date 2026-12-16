@@ -399,6 +399,8 @@ class CardOverridesTest {
             assertEquals(banner.header.takeIf { kept }, banner.prunedFor(design).header, design)
             assertEquals(banner.header.takeIf { kept }, banner.switchedTo(design).header, design)
         }
+        val hero = CardOverrides(header = CardHeader(CardHeaders.HERO, CardHeaders.PHOTO))
+        for (design in CardDesign.BANNER_DESIGNS) assertEquals(CardHeader(CardHeaders.BANNER, CardHeaders.PHOTO), hero.switchedTo(design).header, design)
     }
 
     @Test

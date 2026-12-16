@@ -183,7 +183,7 @@ internal fun CardOverrides.withTheme(theme: CardTheme, design: String): CardOver
     val themed = theme.overrides.copy(fields = fields, socials = socials, blocks = null)
         .with(CardOption.BLOCK_STYLE, theme.overrides.valueOf(CardOption.BLOCK_STYLE), presetOrder, design)
         .with(CardOption.PORTRAIT_SIZE, valueOf(CardOption.PORTRAIT_SIZE))
-        .with(CardOption.HEADER_SOURCE, header?.source)
+        .with(CardOption.HEADER_SOURCE, header?.source, presetOrder, design)
         .let { if (blocks == null) it else it.withBlockOrder(blockOrder()) }.prunedFor(design)
         .let { if (showsButtons(design, it)) it else it.copy(buttons = null) }
     return themed.readableOn(design)
@@ -247,7 +247,7 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random, cov
         val rolled = CardDesign.all.filter { !keepsPhoto || CardBackgrounds.PHOTO in CardBackgrounds.variantsFor(it) }.random(random)
         val spec = CardDesignSpecs.of(rolled) ?: return@repeat
         fun has(option: CardOption) = option in spec.options
-        var next = CardOverrides(fields = fields, socials = socials, blocks = blocks, header = header?.takeIf { has(CardOption.HEADER_LAYOUT) })
+        var next = CardOverrides(fields = fields, socials = socials, blocks = blocks, header = header?.takeIf { has(CardOption.HEADER_LAYOUT) || has(CardOption.HEADER_SOURCE) })
         if (keepsPhoto) next = next.withBackdrop(CardBackgrounds.PHOTO, backdrop ?: CardBackdrop())
         next = cardStylesFor(spec).randomOrNull(random)?.let { next.withStyle(it, rolled) } ?: next
         val backgrounds = CardBackgrounds.variantsFor(rolled).filter { CardBackgrounds.known(it) != null } - CardBackgrounds.PHOTO
@@ -271,6 +271,7 @@ internal fun CardOverrides.shuffled(design: String, random: Random = Random, cov
         // The owner's banner image stays; without one, a banner takes the one a first banner would.
         if (has(CardOption.HEADER_LAYOUT)) next = next.with(CardOption.HEADER_LAYOUT, CardHeaders.LAYOUTS.random(random))
             .with(CardOption.HEADER_SOURCE, header?.source ?: CardHeaders.COVER.takeIf { coverAvailable })
+        else if (has(CardOption.HEADER_SOURCE)) next = next.with(CardOption.HEADER_SOURCE, header?.source ?: CardHeaders.PHOTO.takeUnless { coverAvailable }, design = rolled)
         if (has(CardOption.PORTRAIT_SIZE)) next = next.with(CardOption.PORTRAIT_SIZE, CardDesignSpecs.PORTRAIT_SIZES.random(random))
         if (has(CardOption.PORTRAIT_SHAPE)) next = next.with(CardOption.PORTRAIT_SHAPE, CardDesignSpecs.PORTRAIT_SHAPES.random(random))
         if (has(CardOption.BLOCK_STYLE)) next = next.with(CardOption.BLOCK_STYLE, CardDesignSpecs.BUTTON_PRESENTATIONS.random(random), spec.presetOrder, rolled)

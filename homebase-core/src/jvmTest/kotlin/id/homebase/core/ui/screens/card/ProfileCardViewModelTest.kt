@@ -1611,7 +1611,7 @@ class ProfileCardViewModelTest {
     )
 
     @Test
-    fun aCircleMadeInThisAppGetsACardAndOpensOnTheCardNotTheEditor() = runTest(dispatcher) {
+    fun aCircleMadeInThisAppGetsAStoredNewCardAndOpensOnTheCardNotTheEditor() = runTest(dispatcher) {
         val store = FakeCardStore(keepWrites = true, attributes = listOf(publicCardAttribute))
         val (vm, source, _) = circleVm(store)
         val made = CardCircle("9e22b42952f74d2580e11250b651d343", "Climbing")
@@ -1623,9 +1623,12 @@ class ProfileCardViewModelTest {
         advanceUntilIdle()
 
         val audience = CardAudience.Circle(made.id, "Climbing")
-        assertTrue(vm.uiState.value.cards.any { it.audience == audience })
+        val card = vm.uiState.value.cards.single { it.audience == audience }
         assertEquals(audience, vm.uiState.value.selectedAudience)
-        assertTrue(store.writes.isEmpty())
+        assertEquals(NEW_CARD_TEMPLATE.design, card.design)
+        assertEquals(NEW_CARD_TEMPLATE.overrides.buttons, card.overrides.buttons)
+        assertFalse(card.isDefault, "stored, so /card serves the circle this card and not the public one")
+        assertEquals(1, store.writes.size)
     }
 
     @Test

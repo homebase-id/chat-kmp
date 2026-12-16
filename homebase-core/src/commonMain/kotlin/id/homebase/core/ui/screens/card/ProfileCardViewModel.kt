@@ -406,7 +406,9 @@ class ProfileCardViewModel(
     private val _introTiles = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     val introTiles: StateFlow<Map<String, ImageBitmap>> = _introTiles.asStateFlow()
     private var hostJob: Job? = null
+    private var reloadJob: Job? = null
     private var reloadingPage = false
+    private var capturingTiles = false
     private var loadJob: Job? = null
     private var postsJob: Job? = null
     private var renderJob: Job? = null
@@ -626,6 +628,16 @@ class ProfileCardViewModel(
     }
 
     suspend fun captureEditorTiles() {
+        reloadJob?.join()
+        capturingTiles = true
+        try {
+            captureTiles()
+        } finally {
+            capturingTiles = false
+        }
+    }
+
+    private suspend fun captureTiles() {
         val host = _host.value ?: return
         // A tile captured before the posts land would be stored without them.
         storedTilesJob?.join()
@@ -934,12 +946,16 @@ class ProfileCardViewModel(
             val listed = _uiState.value.cards.firstOrNull { it.audience.isSameAs(CardAudience.Circle(id, "")) }
                 ?: return@launch
             // Unsaved, it borrows the public card; a card created here starts from the plain default instead.
-            val card = if (listed.isDefault && source.supportsCircleCards) {
-                listed.copy(design = NEW_CARD_TEMPLATE.design, overrides = NEW_CARD_TEMPLATE.overrides.copy(fields = listed.overrides.fields))
-                    .also { fresh -> _uiState.update { s -> s.copy(cards = s.cards.map { if (it.audience == listed.audience) fresh else it }) } }
-            } else listed
-            selectAudience(card.audience)
-            if (card.isDefault && !_uiState.value.isCircleReadOnly) editFields { it.startingBlank(_uiState.value.contentItems) }
+            if (listed.isDefault && source.supportsCircleCards) {
+                val fields = listed.overrides.fields.startingBlank(_uiState.value.contentItems)
+                val fresh = listed.copy(design = NEW_CARD_TEMPLATE.design, overrides = NEW_CARD_TEMPLATE.overrides.copy(fields = fields))
+                _uiState.update { s -> s.copy(cards = s.cards.map { if (it.audience == listed.audience) fresh else it }) }
+                selectAudience(fresh.audience)
+                fieldsLock.withLock { writeFields(fresh.audience) }
+                return@launch
+            }
+            selectAudience(listed.audience)
+            if (listed.isDefault && !_uiState.value.isCircleReadOnly) editFields { it.startingBlank(_uiState.value.contentItems) }
         }
     }
 
@@ -1067,11 +1083,17 @@ class ProfileCardViewModel(
     // On the editor's resume: a stale page reloads under a still of the card, which lifts once the reloaded card paints.
     fun onEditorResumed() {
         val host = _host.value ?: return
-        if (!host.isPageStale() || reloadingPage || _uiState.value.isExporting) return
-        reloadingPage = true
-        viewModelScope.launch {
+        if (!host.isPageStale() || capturingTiles || reloadJob?.isActive == true || _uiState.value.isExporting) return
+        reloadJob = viewModelScope.launch {
             coverOutgoingDesign()
+            if (_host.value !== host || !host.isLoaded.value) {
+                _designCover.value = null
+                _uiState.update { it.copy(isSwitchingDesign = false) }
+                return@launch
+            }
+            reloadingPage = true
             host.reload()
+            withTimeoutOrNull(CARD_LOADED_TIMEOUT) { host.isLoaded.first { it } }
         }
     }
 

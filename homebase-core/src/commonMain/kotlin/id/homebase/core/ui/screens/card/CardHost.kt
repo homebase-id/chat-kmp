@@ -27,6 +27,8 @@ import id.homebase.api.util.truncateToCodePoints
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
@@ -165,7 +167,8 @@ internal object CardLog {
     fun error(message: String) = Logger.e(tag = TAG) { message }
 }
 
-internal abstract class CardHostBase(protected val pageUrl: String, private val clock: TimeSource = TimeSource.Monotonic) : CardHost {
+// Wall-clock, not monotonic: a phone asleep overnight must count as time passed.
+internal abstract class CardHostBase(protected val pageUrl: String, private val clock: Clock = Clock.System) : CardHost {
     private val _events = MutableSharedFlow<CardEvent>(
         extraBufferCapacity = 16,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -183,7 +186,7 @@ internal abstract class CardHostBase(protected val pageUrl: String, private val 
     private var paintRequested: TimeMark? = null
     private var mainFrameSettled = false
     private var loadedTimeout: Job? = null
-    private var loadedAt: TimeMark? = null
+    private var loadedAt: Instant? = null
 
     protected abstract fun loadUrl(url: String)
     protected abstract fun send(command: CardCommand)
@@ -197,7 +200,7 @@ internal abstract class CardHostBase(protected val pageUrl: String, private val 
         loadUrl(pageUrl)
     }
 
-    override fun isPageStale(): Boolean = loadedAt?.let { it.elapsedNow() > CARD_PAGE_MAX_AGE } == true
+    override fun isPageStale(): Boolean = loadedAt?.let { clock.now() - it > CARD_PAGE_MAX_AGE } == true
 
     override fun reload() {
         if (scope.isActive) loadPage()
@@ -293,7 +296,7 @@ internal abstract class CardHostBase(protected val pageUrl: String, private val 
     private fun onLoaded() {
         CardLog.info("loaded")
         loadedTimeout?.cancel()
-        loadedAt = clock.markNow()
+        loadedAt = clock.now()
         _isLoaded.value = true
         hostStyle?.let(::send)
         // Covers a render queued before load and a page that reloaded under a rendered card.

@@ -1679,7 +1679,8 @@ private val HEADER_ROWS = setOf(CardOption.HEADER_LAYOUT, CardOption.HEADER_SOUR
 
 // A hero draws no portrait to size or shape.
 private fun CardOverrides.showsRow(option: CardOption, design: String, coverAvailable: Boolean): Boolean = when (option) {
-    CardOption.HEADER_SOURCE -> (header != null || design in CardDesign.BANNER_DESIGNS) && (coverAvailable || header?.source == CardHeaders.COVER)
+    CardOption.HEADER_SOURCE -> (header != null || design in CardDesign.BANNER_DESIGNS) &&
+        (coverAvailable || CardDesignSpecs.selectedValue(design, option, header?.source) == CardHeaders.COVER)
     CardOption.PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE -> header?.layout != CardHeaders.HERO
     else -> true
 }

@@ -92,8 +92,12 @@ object CardDesignSpecs {
         presetOrder = listOf("links", "moments"),
         defaults = mapOf(CardOption.HEADER_SOURCE to CardHeaders.COVER, CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to fonts.first, CardOption.TEXT_FONT to fonts.second, CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to shape, CardOption.SOCIALS_STYLE to "glyphs"),
         accent = accent,
+        presetAccents = (listOf(accent) + PRESET_GROUND_ACCENTS).distinct().take(4),
         schemes = schemes,
     )
+
+    // The banner designs' preset grounds are all light; these read on each of them.
+    private val PRESET_GROUND_ACCENTS = listOf("#1F5F8F", "#2F6B4F", "#7A2F5F", "#8A4B14")
 
     // Poster's ground tints a photo and its paper section is set in the ground colour, so it only takes dark grounds (posterTakes).
     private val specs = listOf(
@@ -327,7 +331,11 @@ fun CardOverrides.prunedFor(design: String, swapFaintGradient: Boolean = true): 
             colour = buttons?.colour?.takeIf { has(CardOption.COLOURS) },
             textColour = buttons?.textColour?.takeIf { has(CardOption.COLOURS) },
         ).orNull(),
-        header = header?.takeIf { has(CardOption.HEADER_LAYOUT) || has(CardOption.HEADER_SOURCE) },
+        header = when {
+            has(CardOption.HEADER_LAYOUT) -> header
+            has(CardOption.HEADER_SOURCE) -> header?.let { CardHeader(CardHeaders.BANNER, it.source) }
+            else -> null
+        },
     )
 }
 
