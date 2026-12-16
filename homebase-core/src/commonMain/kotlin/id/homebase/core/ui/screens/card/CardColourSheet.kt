@@ -1,10 +1,21 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 
 package id.homebase.core.ui.screens.card
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import id.homebase.resources.profile_card_gradient_colour
+import id.homebase.resources.profile_card_pattern_colour
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
@@ -12,8 +23,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +31,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -37,26 +45,23 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -64,23 +69,21 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.homebase.common.util.formatDecimal
-import id.homebase.core.ui.screens.profile.PanelHeader
 import id.homebase.core.widget.AdaptiveSheet
-import id.homebase.core.widget.connectedButtonShapes
 import id.homebase.resources.MR
 import id.homebase.resources.decimal_separator
-import id.homebase.resources.done
 import id.homebase.resources.profile_card_colours_custom_title
-import id.homebase.resources.profile_card_colours_fix
 import id.homebase.resources.profile_card_colours_hex
 import id.homebase.resources.profile_card_colours_hex_invalid
+import id.homebase.resources.profile_card_colours_suggested
+import id.homebase.resources.close
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.IconButton
 import id.homebase.resources.profile_card_colours_contrast_description
 import id.homebase.resources.profile_card_colours_contrast_status
-import id.homebase.resources.profile_card_colours_fix_short
-import id.homebase.resources.profile_card_colours_readable
+import id.homebase.resources.profile_card_colours_use
 import id.homebase.resources.profile_card_colours_too_faint
 import id.homebase.resources.profile_card_colours_poster_dark
 import id.homebase.resources.profile_card_colours_swatch
@@ -93,20 +96,26 @@ import kotlin.math.floor
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-internal enum class ColourTarget(val label: StringResource) {
+internal enum class ColourTarget(val label: StringResource, val isButton: Boolean = false) {
     GROUND(MR.string.profile_card_colours_target_ground),
     INK(MR.string.profile_card_colours_target_ink),
-    SURFACE(MR.string.profile_card_colours_target_surface),
-    SURFACE_INK(MR.string.profile_card_colours_target_surface_ink),
+    SURFACE(MR.string.profile_card_colours_target_surface, isButton = true),
+    SURFACE_INK(MR.string.profile_card_colours_target_surface_ink, isButton = true),
     ACCENT(MR.string.profile_card_tool_accent),
+    GRADIENT(MR.string.profile_card_gradient_colour),
+    PATTERN(MR.string.profile_card_pattern_colour),
 }
 
-private fun CardPalette.of(target: ColourTarget): String = when (target) {
+// The button colours live with the button style, in Links.
+private val PALETTE_TARGETS = listOf(ColourTarget.GROUND, ColourTarget.INK)
+
+internal fun CardPalette.of(target: ColourTarget): String = when (target) {
     ColourTarget.GROUND -> ground
     ColourTarget.INK -> ink
     ColourTarget.SURFACE -> surface
     ColourTarget.SURFACE_INK -> surfaceInk
     ColourTarget.ACCENT -> accent
+    ColourTarget.GRADIENT, ColourTarget.PATTERN -> null
 }!!
 
 private fun CardPalette.with(target: ColourTarget, hex: String): CardPalette = when (target) {
@@ -115,6 +124,7 @@ private fun CardPalette.with(target: ColourTarget, hex: String): CardPalette = w
     ColourTarget.SURFACE -> copy(surface = hex)
     ColourTarget.SURFACE_INK -> copy(surfaceInk = hex)
     ColourTarget.ACCENT -> copy(accent = hex)
+    ColourTarget.GRADIENT, ColourTarget.PATTERN -> this
 }
 
 // Floored, so a ratio just short of the bar never reads as reaching it.
@@ -122,87 +132,116 @@ private fun CardPalette.with(target: ColourTarget, hex: String): CardPalette = w
 private fun ratioText(ratio: Double): String =
     formatDecimal(floor(ratio * 10) / 10, 1).let { if ('.' in it) it else "$it.0" }.replace(".", stringResource(MR.string.decimal_separator))
 
+// Scrim-free and short, so the card stays in view above it and changes as the colour does.
 @Composable
 internal fun CardColourSheet(
     design: String,
     overrides: CardOverrides,
     enabled: Boolean,
     onColours: (CardPalette) -> Unit,
+    onButtonColours: (CardPalette) -> Unit,
     onAccent: (String) -> Unit,
-    initial: ColourTarget,
+    onGradient: (String) -> Unit,
+    onPattern: (String) -> Unit,
+    onColourFix: (ColourFix) -> Unit,
+    picking: ColourTarget?,
+    fromRows: Boolean,
+    onPick: (ColourTarget?) -> Unit,
     edge: AdaptiveSheetEdge?,
+    top: Float?,
     onDismiss: () -> Unit,
 ) {
-    // Scrim-free and a fixed height, so the top of the card stays in view above it while its colours change.
-    val height = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * SHEET_HEIGHT_FRACTION).toDp() }
-    AdaptiveSheet(onDismiss = onDismiss, expandFully = true, scrimColor = Color.Transparent, edge = edge) {
+    val density = LocalDensity.current
+    val window = LocalWindowInfo.current.containerSize.height
+    val chrome = with(density) { BottomSheetDefaults.modalWindowInsets.getBottom(this).toDp() }
+    // Level with the panel it came from, so the card above doesn't move.
+    val size = top?.let { Modifier.height(maxOf(with(density) { (window - it).toDp() } - chrome, MIN_PICKER_HEIGHT)) }
+        ?: Modifier.heightIn(max = with(density) { (window * SHEET_HEIGHT_FRACTION).toDp() })
+    AdaptiveSheet(onDismiss = onDismiss, expandFully = true, scrimColor = Color.Transparent, edge = edge, dragHandle = false) {
         CardColourPicker(
-            design, overrides, enabled, onColours, onAccent, initial,
-            modifier = Modifier.height(height).padding(start = 24.dp, end = 24.dp),
-            scrollBody = true,
+            design, overrides, enabled, onColours, onButtonColours, onAccent, onGradient, onPattern, onColourFix, picking, fromRows, onPick,
+            onClose = { dismiss() },
+            modifier = size.padding(start = 24.dp, end = 24.dp, top = 12.dp),
         )
     }
 }
 
-// Low contrast warns and offers a fix, but is allowed.
+// No picking shows the Your colours rows; a row opens its colour, and that picker's X goes back to the rows.
+// Low contrast warns and offers a fix, but is allowed; undo covers a colour regretted.
 @Composable
 internal fun CardColourPicker(
     design: String,
     overrides: CardOverrides,
     enabled: Boolean,
     onColours: (CardPalette) -> Unit,
+    onButtonColours: (CardPalette) -> Unit,
     onAccent: (String) -> Unit,
-    initial: ColourTarget,
+    onGradient: (String) -> Unit,
+    onPattern: (String) -> Unit,
+    onColourFix: (ColourFix) -> Unit,
+    picking: ColourTarget?,
+    fromRows: Boolean,
+    onPick: (ColourTarget?) -> Unit,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    onDone: (() -> Unit)? = null,
-    scrollBody: Boolean = false,
 ) {
-    val spec = CardDesignSpecs.of(design)
     val accent = overrides.shownAccent(design) ?: CardDesignSpecs.accentsFor(design, overrides.valueOf(CardOption.COLOURS)).firstOrNull()
-    val colours = overrides.pickedColours(design).copy(accent = accent)
-    // The accent opens alone, from its own chip, so the four colours keep the shade square and hue slider in the half-open sheet.
-    val targets = if (initial == ColourTarget.ACCENT && accent != null && CardOption.ACCENT in spec?.options.orEmpty()) listOf(ColourTarget.ACCENT)
-    else ColourTarget.entries - ColourTarget.ACCENT
-    // Fixed when the picker opens, so a swatch doesn't move under the finger as the colours change.
-    val swatches = remember(design) {
-        (listOf(colours.ground, colours.ink, colours.surface, colours.surfaceInk) +
-            CardDesignSpecs.accentsFor(design, colours.ground) + listOf("#FFFFFF", "#000000"))
-            .filterNotNull().distinctBy { it.uppercase() }
-    }
-    var target by rememberSaveable { mutableStateOf(initial.takeIf { it in targets } ?: ColourTarget.GROUND) }
-    val value = colours.of(target)
+    val forButtons = picking?.isButton == true
+    val colours = (if (forButtons) overrides.buttonColours(design) else overrides.pickedColours(design)).copy(accent = accent)
     // The accent is its own option, so it never rides along with the four colours.
     val pick = { edited: CardPalette ->
         if (edited.accent != colours.accent) edited.accent?.let(onAccent)
-        else if (edited != colours) onColours(edited.copy(accent = null))
+        else if (edited != colours) (if (forButtons) onButtonColours else onColours)(edited.copy(accent = null))
     }
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            PanelHeader(icon = Icons.Outlined.Palette, title = stringResource(targets.singleOrNull()?.label ?: MR.string.profile_card_colours_custom_title), modifier = Modifier.weight(1f))
-            if (onDone != null) TextButton(onClick = onDone) { Text(stringResource(MR.string.done)) }
+    if (picking == null) {
+        SheetColumn(stringResource(MR.string.profile_card_colours_custom_title), onClose, 8.dp, modifier) {
+            PALETTE_TARGETS.forEach { target -> ColourRow(stringResource(target.label), colours.of(target), enabled) { onPick(target) } }
+            // Judged on what the text sits on, so a gradient's fix and this check agree.
+            val faint = remember(overrides, design) { overrides.faintness(design) }
+            val fix = faint?.fix
+            val fixLabel = fix?.let { stringResource(it.label) }
+            val onFix = { if (fix != null) onColourFix(fix) }
+            if (faint?.inkOn != null) ContrastLine(ColourTarget.INK.label, colours.ink!!, faint.inkOn, enabled, fixLabel, onFix = onFix)
+            else if (faint?.accentOn != null) ContrastLine(ColourTarget.ACCENT.label, overrides.checkedAccent(design)!!, faint.accentOn, enabled, fixLabel, ACCENT_CONTRAST, onFix)
         }
-        // Two by two keeps the shade square in the half-open sheet on a phone, with room for the longest label at a large font.
-        if (targets.size > 1) Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-            targets.chunked(2).forEach { pair ->
-                Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-                    pair.forEachIndexed { index, entry ->
-                        TargetButton(
-                            label = stringResource(entry.label),
-                            hex = colours.of(entry),
-                            selected = entry == target,
-                            shapes = connectedButtonShapes(index, pair.size),
-                            onClick = { target = entry },
-                        )
-                    }
-                }
-            }
+        return
+    }
+    val gradient = overrides.backdrop?.from?.takeIf { overrides.background == CardBackgrounds.GRADIENT }
+    val value = when (picking) {
+        ColourTarget.GRADIENT -> gradient ?: colours.ground!!
+        ColourTarget.PATTERN -> overrides.patternColour(design)
+        else -> colours.of(picking)
+    }
+    val onHex: (String) -> Unit = { hex ->
+        when (picking) {
+            ColourTarget.GRADIENT -> onGradient(hex)
+            ColourTarget.PATTERN -> onPattern(hex)
+            else -> pick(colours.with(picking, hex))
         }
-        Column(
-            modifier = if (scrollBody) Modifier.weight(1f).verticalScroll(rememberScrollState()).imePadding().padding(bottom = 24.dp) else Modifier,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            var dragging by remember { mutableStateOf(false) }
-            HsvColourPicker(value, enabled, onHex = { pick(colours.with(target, it)) }, onDragging = { dragging = it })
+    }
+    // Fixed per colour being edited, so a swatch doesn't move under the finger as the colours change.
+    val swatches = remember(design, picking) {
+        suggestedColours(picking, when (picking) {
+            ColourTarget.GRADIENT -> colours.copy(ground = value)
+            ColourTarget.PATTERN -> colours.copy(accent = value)
+            else -> colours
+        })
+    }
+    SheetColumn(stringResource(picking.label), { if (fromRows) onPick(null) else onClose() }, 12.dp, modifier) {
+        HsvColourPicker(value, enabled, onHex = onHex)
+        key(picking) { HexField(value, enabled, onHex) }
+        if (design == CardDesign.POSTER && picking == ColourTarget.GROUND) Text(
+            text = stringResource(MR.string.profile_card_colours_poster_dark),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        HorizontalDivider()
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = stringResource(MR.string.profile_card_colours_suggested),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             ScrollableChoiceRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 swatches.forEach { hex ->
                     Swatch(
@@ -210,42 +249,71 @@ internal fun CardColourPicker(
                         selected = hex.equals(value, ignoreCase = true),
                         enabled = enabled,
                         description = stringResource(MR.string.profile_card_colours_swatch, hex),
-                        onClick = { pick(colours.with(target, hex)) },
+                        onClick = { onHex(hex) },
+                        // Revealing it would scroll the sheet to its last row on open, past the title.
+                        reveal = false,
                     )
                 }
             }
-            if (design == CardDesign.POSTER && target == ColourTarget.GROUND) {
-                Text(
-                    text = stringResource(MR.string.profile_card_colours_poster_dark),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            // Fixed lines, not cards that come and go, so nothing below moves while a colour is dragged or typed.
-            Column {
-                ContrastLine(ColourTarget.INK.label, colours.ink!!, colours.ground!!, dragging, enabled) { pick(colours.copy(ink = it)) }
-                ContrastLine(ColourTarget.SURFACE_INK.label, colours.surfaceInk!!, colours.surface!!, dragging, enabled) { pick(colours.copy(surfaceInk = it)) }
-            }
-            // Last, under the contrast lines: the focused field is scrolled above the keyboard, and the lines with it.
-            key(target) { HexField(value, enabled) { pick(colours.with(target, it)) } }
         }
     }
 }
 
 @Composable
-private fun RowScope.TargetButton(label: String, hex: String, selected: Boolean, shapes: ToggleButtonShapes, onClick: () -> Unit) {
+internal fun ButtonColourRows(design: String, overrides: CardOverrides, enabled: Boolean, onColours: (CardPalette) -> Unit, onPick: (ColourTarget) -> Unit, modifier: Modifier = Modifier) {
+    val colours = overrides.buttonColours(design).copy(accent = null)
+    Column(modifier) {
+        listOf(ColourTarget.SURFACE, ColourTarget.SURFACE_INK).forEach { target -> ColourRow(stringResource(target.label), colours.of(target), enabled) { onPick(target) } }
+        val buttonText = readableButtonText(colours.surface!!)
+        if (contrastRatio(colours.surfaceInk!!, colours.surface) < READABLE_CONTRAST) {
+            ContrastLine(ColourTarget.SURFACE_INK.label, colours.surfaceInk, colours.surface, enabled, buttonText?.let { stringResource(MR.string.profile_card_colours_use, it.uppercase()) }) {
+                buttonText?.let { onColours(colours.copy(surfaceInk = it)) }
+            }
+        }
+    }
+}
+
+// The title, its X and the divider stay put; only what's below them scrolls.
+@Composable
+private fun SheetColumn(title: String, onClose: () -> Unit, gap: Dp, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+            IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, contentDescription = stringResource(MR.string.close)) }
+        }
+        HorizontalDivider()
+        Column(
+            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).imePadding().padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(gap),
+            content = content,
+        )
+    }
+}
+
+// A label, and the colour as a swatch and its hex; the whole row opens the picker.
+@Composable
+internal fun ColourRow(label: String, hex: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    ToggleButton(
-        checked = selected,
-        onCheckedChange = { onClick() },
-        shapes = shapes,
-        colors = quietToggleColors(),
-        contentPadding = PaddingValues(horizontal = 8.dp),
-        modifier = Modifier.weight(1f).heightIn(min = 48.dp).handCursor().semantics { role = Role.RadioButton },
+    val swatchShape = RoundedCornerShape(8.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .handCursor(enabled)
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        InkDot(Color(hexToArgb(hex)), 16.dp, edge = colors.outline)
-        Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Row(
+            modifier = Modifier.background(colors.surfaceContainerHighest, CircleShape).padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.size(28.dp).background(Color(hexToArgb(hex)), swatchShape).border(1.dp, colors.outlineVariant, swatchShape))
+            Text(hex.uppercase(), style = MaterialTheme.typography.labelLarge)
+        }
     }
 }
 
@@ -302,21 +370,28 @@ private fun HexField(value: String, enabled: Boolean, onHex: (String) -> Unit) {
     )
 }
 
-// The style settles when the finger lifts, so a drag across 4.5:1 changes only the ratio, not the look.
 @Composable
-private fun ContrastLine(pair: StringResource, text: String, under: String, dragging: Boolean, enabled: Boolean, onFix: (String) -> Unit) {
+private fun ContrastLine(
+    pair: StringResource,
+    text: String,
+    under: String,
+    enabled: Boolean,
+    fix: String?,
+    needed: Double = READABLE_CONTRAST,
+    onFix: () -> Unit,
+) {
     val ratio = contrastRatio(text, under)
-    val readable = ratio >= READABLE_CONTRAST
-    var shownReadable by remember { mutableStateOf(readable) }
-    LaunchedEffect(readable, dragging) { if (!dragging) shownReadable = readable }
     val colors = MaterialTheme.colorScheme
-    val tint = if (shownReadable) colors.onSurfaceVariant else colors.error
+    val tint = colors.error
     val label = stringResource(pair)
-    val status = stringResource(if (shownReadable) MR.string.profile_card_colours_readable else MR.string.profile_card_colours_too_faint)
-    val description = stringResource(MR.string.profile_card_colours_contrast_description, label, ratioText(ratio), status, ratioText(READABLE_CONTRAST))
-    Row(Modifier.fillMaxWidth().height(CONTRAST_LINE_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
+    val status = stringResource(MR.string.profile_card_colours_too_faint)
+    val description = stringResource(MR.string.profile_card_colours_contrast_description, label, ratioText(ratio), status, ratioText(needed))
+    Row(
+        Modifier.fillMaxWidth().height(CONTRAST_LINE_HEIGHT),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Row(Modifier.weight(1f).clearAndSetSemantics { contentDescription = description }, verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (shownReadable) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
             Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = tint, maxLines = 1)
             Spacer(Modifier.width(6.dp))
@@ -327,18 +402,23 @@ private fun ContrastLine(pair: StringResource, text: String, under: String, drag
                 maxLines = 1,
             )
         }
-        // Always laid out, so the line keeps its width whether or not it can be fixed.
-        val fix = stringResource(MR.string.profile_card_colours_fix)
-        TextButton(
-            onClick = { nearestShade(text) { contrastRatio(it, under) >= READABLE_CONTRAST }?.let(onFix) },
-            enabled = enabled && !shownReadable,
-            colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
-            modifier = if (shownReadable) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier.semantics { contentDescription = "$fix, $description" },
-        ) { Text(stringResource(MR.string.profile_card_colours_fix_short), maxLines = 1) }
+        if (fix != null) FixButton(fix, enabled, description, onFix)
     }
 }
 
-private const val SHEET_HEIGHT_FRACTION = 0.45f
+@Composable
+internal fun FixButton(label: String, enabled: Boolean, context: String, onFix: () -> Unit) {
+    TextButton(
+        onClick = onFix,
+        enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        modifier = Modifier.semantics { contentDescription = "$label, $context" },
+    ) { Text(label, maxLines = 1) }
+}
+
+private const val SHEET_HEIGHT_FRACTION = 0.55f
+// The title, the colour square and the hue track stay in view above a short panel such as Plain's.
+private val MIN_PICKER_HEIGHT = 300.dp
 private val CONTRAST_LINE_HEIGHT = 56.dp
 
 private const val HEX_PREFIX = "#"

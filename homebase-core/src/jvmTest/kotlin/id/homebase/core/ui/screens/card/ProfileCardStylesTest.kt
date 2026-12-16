@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.card
 
+import id.homebase.core.config.FAMILY_CIRCLE_ID
+import id.homebase.core.config.FRIENDS_CIRCLE_ID
+import id.homebase.core.config.WORK_CIRCLE_ID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -56,6 +59,12 @@ class ProfileCardStylesTest {
             CardDesign.COLLAGE to ("#F3EADB" to "#3A2E22"),
             CardDesign.DOSSIER to ("#0E1013" to "#E9ECF1"),
             CardDesign.LINKS to ("#F1F3F6" to "#1B1F24"),
+            CardDesign.BENTO to ("#ECEEE8" to "#1D211C"),
+            CardDesign.COVER to ("#F2EDE4" to "#1A1714"),
+            CardDesign.PASS to ("#D7E2EC" to "#12202E"),
+            CardDesign.TABS to ("#F6EFE6" to "#2B2118"),
+            CardDesign.SPINE to ("#FAFAF7" to "#121212"),
+            CardDesign.MONO to ("#F4F1EA" to "#26221C"),
         )
         for (design in CardDesign.all) {
             val style = default(design)
@@ -151,16 +160,11 @@ class ProfileCardStylesTest {
     }
 
     @Test
-    fun anUntouchedFriendsCardSelectsSage() = assertSelects("sage", cardTemplateFor(CardAudience.Circle(FRIENDS_CIRCLE_ID, ""))!!)
-
-    @Test
-    fun anUntouchedFamilyCardSelectsWine() = assertSelects("wine", cardTemplateFor(CardAudience.Circle(FAMILY_CIRCLE_ID, ""))!!)
-
-    @Test
-    fun anUntouchedWorkCardSelectsTheDesignsOwnStyle() = assertSelects(DEFAULT_STYLE_ID, cardTemplateFor(CardAudience.Circle(WORK_CIRCLE_ID, ""))!!)
-
-    @Test
-    fun anUntouchedPublicCardSelectsMint() = assertSelects("mint", cardTemplateFor(CardAudience.Public)!!)
+    fun everyUntouchedCardSelectsTheDesignsOwnStyle() {
+        for (audience in listOf(FRIENDS_CIRCLE_ID, FAMILY_CIRCLE_ID, WORK_CIRCLE_ID).map { CardAudience.Circle(it, "") } + CardAudience.Public) {
+            assertSelects(DEFAULT_STYLE_ID, cardTemplateFor(audience)!!)
+        }
+    }
 
     // What a templated card stores on its first edit, read back from the server.
     @Test

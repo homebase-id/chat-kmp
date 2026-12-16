@@ -170,6 +170,7 @@ import id.homebase.core.ui.screens.card.CardPreferences
 import id.homebase.core.ui.screens.card.CardRepository
 import id.homebase.core.ui.screens.card.ProfileRepositoryCardStore
 import id.homebase.core.ui.screens.card.CardTapShare
+import id.homebase.core.ui.screens.card.CardTileStore
 import id.homebase.core.ui.screens.card.DefaultProfileCardSource
 import id.homebase.core.ui.screens.card.ProfileCardSource
 import id.homebase.core.ui.screens.card.ProfileCardViewModel
@@ -395,6 +396,7 @@ import id.homebase.core.config.EMAIL_APP
 import id.homebase.core.config.FEED_APP
 import id.homebase.core.config.getFeedAppPermissionExtensionConfig
 import id.homebase.core.config.MINI_APPS
+import id.homebase.core.config.drivesChatAsksFor
 import id.homebase.core.config.FILESYNC_MINI_APP
 import id.homebase.core.config.VAULT_APP
 import id.homebase.core.location.LocationEmergencyShares
@@ -734,9 +736,9 @@ val appModule = module {
     // Stickers) — see OptionalDriveActivation.
     single { OptionalDriveActivation(get(), get()) }
 
-    single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
+    single { AppClients(get<YouAuthFlowManager>(), get(), get(), get(), sharedUntilSignedIn = drivesChatAsksFor()) }
     single { get<AppClients>().drives }
-    single { ChatGrantTrim(get(), get()) }
+    single { ChatGrantTrim(get(), get(), keep = drivesChatAsksFor()) }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook
     // needs platform singletons (Coil ImageLoader, FileOperationsProvider) that
@@ -773,6 +775,7 @@ val appModule = module {
                 get<VaultShareFlowState>().clear()
             },
             clearPlatformCaches = {
+                get<CardTileStore>().clear()
                 // Logout sweep. In dry-run for the broader cleanup; the orphan
                 // coil3_disk_cache is actually deleted by CacheSweeper now — that absorbs
                 // the role the standalone safeDeleteRecursively("coil3_disk_cache") line
@@ -1128,6 +1131,7 @@ val appModule = module {
     singleOf(::ChatMessageSenderService) bind StatusMessageSender::class
     singleOf(::HomebaseImageLoader)
     factoryOf(::DefaultProfileCardSource) bind ProfileCardSource::class
+    single { CardTileStore(get<FileOperationsProvider>().getCacheDirectory()) }
     singleOf(::CardPreferences)
     single { CardRepository(ProfileRepositoryCardStore(get())) }
     single { CardTapShare(get<DeveloperPreferences>(), get<CardPreferences>(), get<OwnerSessionRepository>()) }

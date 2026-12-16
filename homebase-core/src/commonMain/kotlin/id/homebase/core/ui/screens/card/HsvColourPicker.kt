@@ -80,7 +80,7 @@ private val ARROWS = mapOf(Key.DirectionLeft to (-1 to 0), Key.DirectionRight to
 
 // Holds the HSV being dragged, since a grey, white or black hex has no hue to come back from, even once Poster darkens it.
 @Composable
-internal fun HsvColourPicker(hex: String, enabled: Boolean, onHex: (String) -> Unit, modifier: Modifier = Modifier, onDragging: (Boolean) -> Unit = {}) {
+internal fun HsvColourPicker(hex: String, enabled: Boolean, onHex: (String) -> Unit, modifier: Modifier = Modifier) {
     var held by remember { mutableStateOf(Hsv.of(hex)) }
     val hsv = if (held.toHex().equals(hex, ignoreCase = true)) held else Hsv.of(hex).let { if (it.saturation == 0f) it.copy(hue = held.hue) else it }
     val set = { next: Hsv ->
@@ -88,19 +88,18 @@ internal fun HsvColourPicker(hex: String, enabled: Boolean, onHex: (String) -> U
         onHex(next.toHex())
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ShadeSquare(hsv, enabled, onDragging) { s, v -> set(hsv.copy(saturation = s, value = v)) }
-        HueSlider(hsv, enabled, onDragging) { set(hsv.copy(hue = it)) }
+        ShadeSquare(hsv, enabled) { s, v -> set(hsv.copy(saturation = s, value = v)) }
+        HueSlider(hsv, enabled) { set(hsv.copy(hue = it)) }
     }
 }
 
 @Composable
-private fun ShadeSquare(hsv: Hsv, enabled: Boolean, onDragging: (Boolean) -> Unit, onShade: (Float, Float) -> Unit) {
+private fun ShadeSquare(hsv: Hsv, enabled: Boolean, onShade: (Float, Float) -> Unit) {
     val description = stringResource(MR.string.profile_card_colours_shade)
     val state = stringResource(MR.string.profile_card_colours_shade_state, (hsv.saturation * 100).roundToInt(), (hsv.value * 100).roundToInt())
     ColourArea(
         enabled = enabled,
         shape = RoundedCornerShape(SQUARE_CORNER),
-        onDragging = onDragging,
         onPoint = { x, y -> onShade(x, 1 - y) },
         onNudge = { dx, dy -> onShade((hsv.saturation + dx * KEY_STEP).coerceIn(0f, 1f), (hsv.value + dy * KEY_STEP).coerceIn(0f, 1f)) },
         modifier = Modifier.height(SQUARE_HEIGHT).semantics {
@@ -117,12 +116,11 @@ private fun ShadeSquare(hsv: Hsv, enabled: Boolean, onDragging: (Boolean) -> Uni
 }
 
 @Composable
-private fun HueSlider(hsv: Hsv, enabled: Boolean, onDragging: (Boolean) -> Unit, onHue: (Float) -> Unit) {
+private fun HueSlider(hsv: Hsv, enabled: Boolean, onHue: (Float) -> Unit) {
     val description = stringResource(MR.string.profile_card_colours_hue)
     ColourArea(
         enabled = enabled,
         shape = CircleShape,
-        onDragging = onDragging,
         onPoint = { x, _ -> onHue(x * 360f) },
         onNudge = { dx, dy -> onHue((hsv.hue + (dx + dy) * 360f * KEY_STEP).coerceIn(0f, 360f)) },
         modifier = Modifier.height(MIN_TOUCH_TARGET).semantics {
@@ -147,14 +145,12 @@ private fun HueSlider(hsv: Hsv, enabled: Boolean, onDragging: (Boolean) -> Unit,
 private fun ColourArea(
     enabled: Boolean,
     shape: Shape,
-    onDragging: (Boolean) -> Unit,
     onPoint: (Float, Float) -> Unit,
     onNudge: (dx: Int, dy: Int) -> Unit,
     modifier: Modifier,
     draw: DrawScope.() -> Unit,
 ) {
     val point by rememberUpdatedState(onPoint)
-    val dragging by rememberUpdatedState(onDragging)
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
     Canvas(
@@ -174,15 +170,10 @@ private fun ColourArea(
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
-                    dragging(true)
-                    try {
-                        report(down.position)
-                        drag(down.id) {
-                            it.consume()
-                            report(it.position)
-                        }
-                    } finally {
-                        dragging(false)
+                    report(down.position)
+                    drag(down.id) {
+                        it.consume()
+                        report(it.position)
                     }
                 }
             },

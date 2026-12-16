@@ -80,13 +80,12 @@ The sync engine distinguishes two categories of drives:
 
 | Category | Constant / Source | Examples |
 |---|---|---|
-| **Mandatory** | `mandatorySyncDrives` in `AppConfig.kt` | Chat, Contacts |
+| **Mandatory** | `mandatorySyncDrives` in `AppConfig.kt` | Chat, Contacts, Profile |
 | **Optional** | `DriveRegistry` (files on the Chat drive) | Feed, Vault, … |
 
-**Mandatory drives** (`chatLabeledDrive`, `contactLabeledDrive`) are always mounted. They cannot
-be removed and require no user action. These are the minimum set needed for the chat app to
-function. (Profile data is loaded via the public `/pub/profile` HTTP endpoint, not via the
-drive sync engine, so the profile drive is intentionally absent from the mandatory list.)
+**Mandatory drives** (`chatLabeledDrive`, `contactLabeledDrive`, `profileLabeledDrive`) are always
+mounted. They cannot be removed and require no user action. The Contacts and Profile drives are the
+Contacts app's: they sync on its own sign-in, so until it is set up they wait.
 
 **Optional drives** are persisted as a **single singleton file** on the user's **Chat drive**:
 

@@ -26,14 +26,14 @@ object ZkLock {
     private const val TAG_LENGTH = 16
     const val OVERHEAD = IV_LENGTH + TAG_LENGTH
 
-    suspend fun lock(data: ByteArray, key: ByteArray): ByteArray {
+    suspend fun lock(data: ByteArray, key: ByteArray, aad: ByteArray? = null): ByteArray {
         val iv = ByteArrayUtil.getRndByteArray(IV_LENGTH)
-        return iv + AesGcm.encrypt(data, key, iv)
+        return iv + AesGcm.encrypt(data, key, iv, aad)
     }
 
-    suspend fun open(locked: ByteArray, key: ByteArray): ByteArray {
+    suspend fun open(locked: ByteArray, key: ByteArray, aad: ByteArray? = null): ByteArray {
         if (locked.size <= OVERHEAD) throw ZkOpenException("Not a zkLock value")
-        return opening { AesGcm.decrypt(locked.copyOfRange(IV_LENGTH, locked.size), key, locked.copyOf(IV_LENGTH)) }
+        return opening { AesGcm.decrypt(locked.copyOfRange(IV_LENGTH, locked.size), key, locked.copyOf(IV_LENGTH), aad) }
     }
 }
 

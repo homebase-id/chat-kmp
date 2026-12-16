@@ -6,22 +6,17 @@ import kotlin.test.assertEquals
 
 class PermissionRequesterTest {
 
-    private val everyRequest = listOf(
-        getPermissionExtensionConfig(),
-        getMomentsPermissionExtensionConfig(),
-        getStickerPermissionExtensionConfig(),
-        getCirclePermissionExtensionConfig(),
+    private val everyRequest = chatPermissionRequests() + listOf(
         getVaultPermissionExtensionConfig(),
         getEmailPermissionExtensionConfig(),
         getFilesyncPermissionExtensionConfig(),
         getPhotobasePermissionExtensionConfig(),
         getWebDropPermissionExtensionConfig(),
         getFeedAppPermissionExtensionConfig(),
+        getContactsAppPermissionExtensionConfig(),
         getLocationPermissionExtensionConfig(),
         getLocationAppPermissionExtensionConfig(),
     )
-
-    private val chatsRequests = everyRequest.filter { it.appId == AppConfig.APP_ID }
 
     @Test
     fun everyMiniAppAnswersOnlyToItsOwnReturn() {
@@ -36,13 +31,11 @@ class PermissionRequesterTest {
         assertEquals(listOf(DrivePermission.Read), drive.permissions)
     }
 
-
-    // The mini apps' drives go with their own sign-ins; Chat's grant trim drops every one Chat still holds.
+    // The mini apps' drives go with their own sign-ins; Chat still asks for Contacts', which its token uses until Contacts' do.
     @Test
-    fun chatAsksForNoMiniAppsDrive() {
-        val miniAppDrives = MINI_APPS.flatMap { it.app.drives }.map { it.alias.toString() }.toSet()
-        val asked = chatsRequests.flatMap { it.drives + it.circleDrives.orEmpty() }.map { it.alias }
-        assertEquals(emptyList(), asked.filter { it in miniAppDrives }, "Chat's sign-in asks for these mini apps' drives")
+    fun chatAsksForNoMiniAppsDriveButContacts() {
+        val miniAppDrives = MINI_APPS.flatMap { it.app.drives }.map { it.alias }.toSet()
+        assertEquals(CONTACTS_APP.drives.map { it.alias }.toSet(), drivesChatAsksFor().filter { it in miniAppDrives }.toSet(), "Chat's sign-in asks for these mini apps' drives")
     }
 
     @Test

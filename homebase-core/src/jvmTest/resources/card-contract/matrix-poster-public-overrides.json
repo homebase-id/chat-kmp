@@ -64,7 +64,7 @@
                 "presentation": "button"
             },
             {
-                "kind": "chat",
+                "kind": "moments",
                 "presentation": "boxed"
             }
         ],

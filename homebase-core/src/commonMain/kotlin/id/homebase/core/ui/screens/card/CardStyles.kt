@@ -37,10 +37,18 @@ internal fun cardStylesFor(spec: CardDesignSpec): List<ResolvedCardStyle> {
 }
 
 internal fun CardOverrides.withStyle(style: ResolvedCardStyle, design: String): CardOverrides {
-    if (style.isDefault) return with(CardOption.COLOURS, null, design = design).with(CardOption.ACCENT, null).prunedFor(design)
+    if (style.isDefault) return with(CardOption.COLOURS, null, design = design).with(CardOption.ACCENT, null).prunedAfter(this, design)
     val coloured = with(CardOption.COLOURS, style.ground, design = design)
-    return (style.accent?.let { coloured.with(CardOption.ACCENT, it) } ?: coloured).prunedFor(design)
+    return (style.accent?.let { coloured.with(CardOption.ACCENT, it) } ?: coloured).prunedAfter(this, design)
 }
+
+internal fun CardOverrides.withPalettePick(style: ResolvedCardStyle, design: String): CardOverrides = withStyle(style, design).plainIfOver(background, design)
+
+internal fun String?.coversColours() = this == CardBackgrounds.WALLPAPER || this == CardBackgrounds.PHOTO
+
+// The web draws a wallpaper's or photo's own colours over the ground and text colour, so picking either there takes the card back to Plain.
+internal fun CardOverrides.plainIfOver(before: String?, design: String): CardOverrides =
+    if (before.coversColours()) withBackground(CardBackgrounds.NONE, design) else this
 
 // The accent is its own chip, so a colour set stays the one in use whatever accent is picked over it.
 internal fun ResolvedCardStyle.matches(overrides: CardOverrides): Boolean {

@@ -119,10 +119,16 @@ class HsvColourPickerTest {
                             CardColourPicker(
                                 CardDesign.BOARD, overrides, enabled = true,
                                 onColours = { overrides = overrides.withCustomColours(it, CardDesign.BOARD) },
+                                onButtonColours = { overrides = overrides.withButtonColours(it, CardDesign.BOARD) },
                                 onAccent = {},
-                                initial = ColourTarget.GROUND,
-                                modifier = Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
-                                onDone = {}.takeIf { panel },
+                                onGradient = {},
+                                onPattern = {},
+                                onColourFix = {},
+                                picking = ColourTarget.GROUND,
+                                fromRows = panel,
+                                onPick = {},
+                                onClose = {},
+                                modifier = Modifier.padding(start = 24.dp, end = 24.dp),
                             )
                         }
                     } }

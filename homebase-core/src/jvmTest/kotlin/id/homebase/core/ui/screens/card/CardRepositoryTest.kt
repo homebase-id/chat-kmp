@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.card
 
+import id.homebase.core.config.FAMILY_CIRCLE_ID
+import id.homebase.core.config.FRIENDS_CIRCLE_ID
+import id.homebase.core.config.WORK_CIRCLE_ID
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.ProblemDetails
 import id.homebase.api.client.profile.ProfileAttributeTypes

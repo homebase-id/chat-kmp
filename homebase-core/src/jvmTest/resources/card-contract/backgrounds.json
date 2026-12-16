@@ -101,6 +101,108 @@
             "contours",
             "halftone",
             "sparkles"
+        ],
+        "bento": [
+            "none",
+            "gradient",
+            "photo",
+            "wallpaper",
+            "dots",
+            "waves",
+            "lines",
+            "rings",
+            "grid",
+            "checker",
+            "zigzag",
+            "confetti",
+            "contours",
+            "halftone",
+            "sparkles"
+        ],
+        "cover": [
+            "none",
+            "gradient",
+            "photo",
+            "wallpaper",
+            "dots",
+            "waves",
+            "lines",
+            "rings",
+            "grid",
+            "checker",
+            "zigzag",
+            "confetti",
+            "contours",
+            "halftone",
+            "sparkles"
+        ],
+        "pass": [
+            "none",
+            "gradient",
+            "photo",
+            "wallpaper",
+            "dots",
+            "waves",
+            "lines",
+            "rings",
+            "grid",
+            "checker",
+            "zigzag",
+            "confetti",
+            "contours",
+            "halftone",
+            "sparkles"
+        ],
+        "tabs": [
+            "none",
+            "gradient",
+            "photo",
+            "wallpaper",
+            "dots",
+            "waves",
+            "lines",
+            "rings",
+            "grid",
+            "checker",
+            "zigzag",
+            "confetti",
+            "contours",
+            "halftone",
+            "sparkles"
+        ],
+        "spine": [
+            "none",
+            "gradient",
+            "photo",
+            "wallpaper",
+            "dots",
+            "waves",
+            "lines",
+            "rings",
+            "grid",
+            "checker",
+            "zigzag",
+            "confetti",
+            "contours",
+            "halftone",
+            "sparkles"
+        ],
+        "mono": [
+            "none",
+            "gradient",
+            "photo",
+            "wallpaper",
+            "dots",
+            "waves",
+            "lines",
+            "rings",
+            "grid",
+            "checker",
+            "zigzag",
+            "confetti",
+            "contours",
+            "halftone",
+            "sparkles"
         ]
     },
     "samples": [
@@ -160,13 +262,13 @@
         {
             "background": "dots",
             "backdrop": {
-                "strength": "medium"
+                "strength": 0.6
             }
         },
         {
             "background": "dots",
             "backdrop": {
-                "strength": "bold"
+                "strength": 1
             }
         },
         {

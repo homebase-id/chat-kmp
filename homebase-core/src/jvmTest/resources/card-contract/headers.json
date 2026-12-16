@@ -18,9 +18,33 @@
         ],
         "dossier": [
             "classic"
+        ],
+        "bento": [
+            "classic"
+        ],
+        "cover": [
+            "classic"
+        ],
+        "pass": [
+            "classic"
+        ],
+        "tabs": [
+            "classic"
+        ],
+        "spine": [
+            "classic"
+        ],
+        "mono": [
+            "classic"
         ]
     },
     "samples": [
+        {
+            "header": {
+                "layout": "hero",
+                "source": "none"
+            }
+        },
         {
             "header": {
                 "layout": "hero",
@@ -31,6 +55,12 @@
             "header": {
                 "layout": "hero",
                 "source": "header"
+            }
+        },
+        {
+            "header": {
+                "layout": "banner",
+                "source": "none"
             }
         },
         {

@@ -60,19 +60,26 @@ data class CardOverrides(
                 },
                 blocks = (json["blocks"] as? JsonArray)?.mapNotNull { el ->
                     val o = el as? JsonObject
-                    o?.strictString("kind")?.let { CardBlock(it, o.strictString("presentation")) }
+                    // A kind the card no longer draws, such as the retired chat block, is dropped.
+                    o?.strictString("kind")?.takeIf { it in CardDesignSpecs.BLOCK_KINDS }?.let { CardBlock(it, o.strictString("presentation")) }
                 },
                 socials = json.strictString("socials"),
                 fields = json.field("fields") { o -> CardFields(order = o.texts("order"), hidden = o.texts("hidden"), hiddenSections = o.texts("hiddenSections")) },
                 background = CardBackgrounds.known(json.strictString("background")),
                 backdrop = json.field("backdrop") { o ->
                     CardBackdrop(
-                        strength = o.strictString("strength")?.takeIf { it in CardBackgrounds.STRENGTHS },
+                        strength = (o["strength"] as? JsonPrimitive)?.let(CardBackgrounds::strengthOf),
+                        colour = o.colour("colour"),
                         from = o.colour("from"), to = o.colour("to"),
                         direction = o.strictString("direction")?.takeIf { it in CardBackgrounds.DIRECTIONS },
                         source = o.strictString("source")?.takeIf { it in CardBackgrounds.SOURCES },
                         dim = o.strictString("dim")?.takeIf { it in CardBackgrounds.DIMS },
                         id = o.strictString("id")?.takeIf { wallpaperOf(it) != null },
+                        stops = (o["stops"] as? JsonArray)?.let { raw ->
+                            raw.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf(HEX_COLOUR::matches) }.takeIf { it.size == raw.size && it.size in 3..4 }
+                        },
+                        noise = o.strictBoolean("noise")?.takeIf { it },
+                        animate = o.strictBoolean("animate")?.takeIf { it },
                     )
                 }?.takeUnless { it == CardBackdrop() },
                 buttons = json.field("buttons") { o ->
@@ -80,6 +87,8 @@ data class CardOverrides(
                         fill = o.strictString("fill")?.takeIf { it in CardDesignSpecs.BUTTON_FILLS },
                         corners = o.strictString("corners")?.takeIf { it in CardDesignSpecs.BUTTON_CORNERS },
                         shadow = o.strictString("shadow")?.takeIf { it in CardDesignSpecs.BUTTON_SHADOWS },
+                        colour = o.colour("colour"),
+                        textColour = o.colour("textColour"),
                     )
                 }?.orNull(),
                 header = json.field("header") { o -> CardHeader.of(o.strictString("layout"), o.strictString("source")) },
@@ -142,9 +151,15 @@ data class CardPortrait(
 @Serializable
 data class CardBlock(val kind: String, val presentation: String? = null)
 
-/** How boxed, button and label blocks are drawn; a missing part keeps the block's own look. */
+/** How boxed, button and label blocks are drawn; a missing part keeps the block's own look. The colours win over any fill and backdrop. */
 @Serializable
-data class CardButtons(val fill: String? = null, val corners: String? = null, val shadow: String? = null) {
+data class CardButtons(
+    val fill: String? = null,
+    val corners: String? = null,
+    val shadow: String? = null,
+    val colour: String? = null,
+    val textColour: String? = null,
+) {
     fun orNull(): CardButtons? = takeUnless { it == CardButtons() }
 }
 
@@ -164,8 +179,9 @@ object CardHeaders {
     const val BANNER = "banner"
     const val PHOTO = "photo"
     const val COVER = "header"
+    const val NONE = "none"
     val LAYOUTS = listOf(CLASSIC, HERO, BANNER)
-    val SOURCES = listOf(PHOTO, COVER)
+    val SOURCES = listOf(NONE, PHOTO, COVER)
 }
 
 @Serializable
@@ -174,20 +190,25 @@ data class CardFields(val order: List<String>? = null, val hidden: List<String>?
 /** How a pattern, "gradient", "photo" or "wallpaper" [CardOverrides.background] is drawn; see odin-js `cards/overrides.ts` for the format. */
 @Serializable
 data class CardBackdrop(
-    val strength: String? = null,
+    @Serializable(with = CardNumberSerializer::class) val strength: Double? = null,
+    val colour: String? = null,
     val from: String? = null,
     val to: String? = null,
     val direction: String? = null,
     val source: String? = null,
     val dim: String? = null,
     val id: String? = null,
+    val stops: List<String>? = null,
+    val noise: Boolean? = null,
+    val animate: Boolean? = null,
 ) {
     /** Only the fields [kind] reads, so the wire never carries another kind's leftovers. */
     fun forKind(kind: String): CardBackdrop? = when (kind) {
-        CardBackgrounds.GRADIENT -> CardBackdrop(from = from, to = to, direction = direction).takeIf { from != null && to != null }
+        CardBackgrounds.GRADIENT -> CardBackdrop(from = from, to = to, direction = direction, stops = stops, noise = noise.takeIf { it == true }, animate = animate.takeIf { it == true })
+            .takeIf { from != null && to != null }
         CardBackgrounds.PHOTO -> CardBackdrop(source = source, dim = dim).takeUnless { it == CardBackdrop() }
         CardBackgrounds.WALLPAPER -> CardBackdrop(dim = dim, id = id).takeIf { id != null }
         CardBackgrounds.NONE -> null
-        else -> CardBackdrop(strength = strength).takeUnless { it == CardBackdrop() }
+        else -> CardBackdrop(strength = strength, colour = colour).takeUnless { it == CardBackdrop() }
     }
 }

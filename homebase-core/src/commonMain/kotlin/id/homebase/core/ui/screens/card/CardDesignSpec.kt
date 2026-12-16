@@ -1,6 +1,9 @@
 package id.homebase.core.ui.screens.card
 
 import androidx.compose.ui.graphics.Color
+import id.homebase.core.config.FAMILY_CIRCLE_ID
+import id.homebase.core.config.FRIENDS_CIRCLE_ID
+import id.homebase.core.config.WORK_CIRCLE_ID
 import id.homebase.api.util.compareStringUuId
 
 enum class CardOption {
@@ -28,14 +31,13 @@ data class CardDesignSpec(
     val options: Set<CardOption>,
     val portraitSlots: Int = 0,
     val schemes: List<CardColourScheme> = emptyList(),
-    val orderedKinds: List<String> = CardDesignSpecs.ORDERED_KINDS,
     val presetOrder: List<String> = CardDesignSpecs.ORDERED_KINDS,
     val defaults: Map<CardOption, String> = emptyMap(),
     val accent: String = "",
     val presetAccents: List<String> = emptyList(),
 ) {
     /** Chat and moments always render; links only when the card has some. */
-    fun reorderable(hasLinks: Boolean): List<String> = orderedKinds.filter { hasLinks || it != "links" }
+    fun reorderable(hasLinks: Boolean): List<String> = CardDesignSpecs.ORDERED_KINDS.filter { hasLinks || it != "links" }
 }
 
 /** Ground, ink and surfaces set together so the ink always reads; [accents] are the curated accents that suit this ground, the first being the fallback. [id] names it in the UI. */
@@ -74,22 +76,37 @@ object CardDesignSpecs {
         val preset = of(design)?.defaults?.get(option)?.takeIf { it in all } ?: return all
         return listOf(preset) + (all - preset)
     }
-    val BLOCK_KINDS = listOf("chat", "links", "moments", "posts")
+    val BLOCK_KINDS = listOf("links", "moments", "posts")
     val ORDERED_KINDS = BLOCK_KINDS - "posts"
 
-    // These renderers pin chat and socials outside the ordered list.
-    private val PINNED_CHAT_KINDS = listOf("links", "moments")
     private val ALL_OPTIONS = CardOption.entries.toSet()
     private val BUTTON_OPTIONS = setOf(CardOption.BUTTON_FILL, CardOption.BUTTON_CORNERS, CardOption.BUTTON_SHADOW)
     // Mirrors odin-js HEADER_DESIGNS: only links and board draw a hero or a banner.
     private val OWN_HEADER_OPTIONS = ALL_OPTIONS - CardOption.HEADER_LAYOUT - CardOption.HEADER_SOURCE
+    private val BANNER_OPTIONS = ALL_OPTIONS - CardOption.HEADER_LAYOUT - CardOption.BLOCK_STYLE - BUTTON_OPTIONS
+
+    private fun bannerSpec(design: String, fonts: Pair<String, String>, shape: String, accent: String, schemes: List<CardColourScheme>, buttons: Boolean = false) = CardDesignSpec(
+        design,
+        if (buttons) BANNER_OPTIONS + BUTTON_OPTIONS else BANNER_OPTIONS,
+        portraitSlots = 1,
+        presetOrder = listOf("links", "moments"),
+        defaults = mapOf(CardOption.HEADER_SOURCE to CardHeaders.COVER, CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to fonts.first, CardOption.TEXT_FONT to fonts.second, CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to shape, CardOption.SOCIALS_STYLE to "glyphs") +
+            // Not a choice on these designs, but Bento's preset boxes are buttons, which is what shows its button rows.
+            listOfNotNull((CardOption.BLOCK_STYLE to "boxed").takeIf { buttons }),
+        accent = accent,
+        presetAccents = (listOf(accent) + PRESET_GROUND_ACCENTS).distinct().take(4),
+        schemes = schemes,
+    )
+
+    // The banner designs' preset grounds are all light; these read on each of them.
+    private val PRESET_GROUND_ACCENTS = listOf("#1F5F8F", "#2F6B4F", "#7A2F5F", "#8A4B14")
 
     // Poster's ground tints a photo and its paper section is set in the ground colour, so it only takes dark grounds (posterTakes).
     private val specs = listOf(
         CardDesignSpec(
             CardDesign.POSTER,
             setOf(CardOption.COLOURS, CardOption.BACKGROUND, CardOption.DISPLAY_FONT, CardOption.TEXT_FONT, CardOption.SOCIALS_STYLE, CardOption.BLOCK_ORDER, CardOption.BLOCK_STYLE) + BUTTON_OPTIONS,
-            presetOrder = listOf("chat", "moments", "links"),
+            presetOrder = listOf("moments", "links"),
             defaults = mapOf(CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to "newsreader", CardOption.TEXT_FONT to "newsreader", CardOption.BLOCK_STYLE to "bare", CardOption.SOCIALS_STYLE to "glyphs"),
             accent = "#F4F0EA",
             schemes = listOf(
@@ -106,7 +123,7 @@ object CardDesignSpecs {
             CardDesign.BOARD,
             ALL_OPTIONS,
             portraitSlots = 1,
-            presetOrder = listOf("links", "moments", "chat"),
+            presetOrder = listOf("links", "moments"),
             defaults = mapOf(CardOption.HEADER_LAYOUT to CardHeaders.CLASSIC, CardOption.HEADER_SOURCE to CardHeaders.PHOTO, CardOption.BACKGROUND to "circles", CardOption.DISPLAY_FONT to "montserrat-alt", CardOption.TEXT_FONT to "montserrat", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "circle", CardOption.BLOCK_STYLE to "boxed", CardOption.SOCIALS_STYLE to "bar"),
             accent = "#4FD1C5",
             schemes = listOf(
@@ -123,9 +140,8 @@ object CardDesignSpecs {
         CardDesignSpec(
             CardDesign.COLLAGE,
             OWN_HEADER_OPTIONS,
-            orderedKinds = PINNED_CHAT_KINDS,
             portraitSlots = 2,
-            presetOrder = listOf("chat", "links", "moments"),
+            presetOrder = listOf("links", "moments"),
             defaults = mapOf(CardOption.BACKGROUND to "speckle", CardOption.DISPLAY_FONT to "caveat", CardOption.TEXT_FONT to "montserrat", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "square", CardOption.SOCIALS_STYLE to "wordmark", CardOption.BLOCK_STYLE to "boxed"),
             accent = "#B4553A",
             schemes = listOf(
@@ -144,9 +160,8 @@ object CardDesignSpecs {
         CardDesignSpec(
             CardDesign.DOSSIER,
             OWN_HEADER_OPTIONS,
-            orderedKinds = PINNED_CHAT_KINDS,
             portraitSlots = 1,
-            presetOrder = listOf("chat", "moments", "links"),
+            presetOrder = listOf("moments", "links"),
             defaults = mapOf(CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to "archivo-black", CardOption.TEXT_FONT to "space-mono", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "square", CardOption.BLOCK_STYLE to "row", CardOption.SOCIALS_STYLE to "handles"),
             accent = "#7FD4E8",
             schemes = listOf(
@@ -165,7 +180,7 @@ object CardDesignSpecs {
             CardDesign.LINKS,
             ALL_OPTIONS,
             portraitSlots = 1,
-            presetOrder = listOf("links", "moments", "chat"),
+            presetOrder = listOf("links", "moments"),
             defaults = mapOf(CardOption.HEADER_LAYOUT to CardHeaders.CLASSIC, CardOption.HEADER_SOURCE to CardHeaders.PHOTO, CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to "montserrat", CardOption.TEXT_FONT to "montserrat", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "circle", CardOption.SOCIALS_STYLE to "glyphs", CardOption.BLOCK_STYLE to "boxed"),
             accent = "#1A66D6",
             presetAccents = listOf("#2E6FB5", "#5A4FB5", "#1F7A70", "#C23B2A"),
@@ -181,9 +196,72 @@ object CardDesignSpecs {
                 CardColourScheme("plum", "#3A2A58", "#F3EFF9", "#C3B8D6", "#F3EFF9", "#2E2147", listOf("#C9B8EA", "#B6C5FA", "#DBE1FC", "#A9C8BF")),
             ),
         ),
+        bannerSpec(
+            CardDesign.BENTO, "montserrat-alt" to "montserrat", "circle", "#2F6B4F",
+            listOf(
+                CardColourScheme("amber", "#111317", "#ECEDEF", "#9EA2A8", "#2B2D31", "#ECEDEF", listOf("#E8B04B", "#7FD4C1", "#F26B5B", "#9BB4FF")),
+                CardColourScheme("matcha", "#E3EADF", "#1D211C", "#6C716A", "#FFFFFF", "#1D211C", listOf("#1F5F8F", "#2F6B4F", "#7A2F5F", "#8A4B14")),
+                CardColourScheme("custard", "#F3EBCF", "#1D211C", "#737264", "#FFFFFF", "#1D211C", listOf("#1F5F8F", "#8A4B14", "#2F6B4F", "#7A2F5F")),
+                CardColourScheme("nori", "#15261E", "#ECEDEF", "#969D9B", "#2F3E37", "#ECEDEF", listOf("#E8B04B", "#7FD4C1", "#9BB4FF", "#F26B5B")),
+                CardColourScheme("sesame", "#1E2126", "#ECEDEF", "#9A9B9F", "#37393E", "#ECEDEF", listOf("#E8B04B", "#F26B5B", "#7FD4C1", "#9BB4FF")),
+            ),
+            buttons = true,
+        ),
+        bannerSpec(
+            CardDesign.COVER, "archivo-black" to "newsreader", "circle", "#B33A27",
+            listOf(
+                CardColourScheme("evening", "#0F1A2B", "#F3EFE6", "#A9B0BC", "#2A3441", "#F3EFE6", listOf("#F2C14E", "#7FD4C1", "#F26B5B", "#9BB4FF")),
+                CardColourScheme("blossom", "#F4E1DC", "#1A1714", "#716864", "#FFFFFF", "#1A1714", listOf("#1F5F8F", "#8A4B14", "#7A2F5F", "#2F6B4F")),
+                CardColourScheme("morning", "#DDE8F2", "#1A1714", "#686B6D", "#FFFFFF", "#1A1714", listOf("#1F5F8F", "#7A2F5F", "#2F6B4F", "#8A4B14")),
+                CardColourScheme("claret", "#2A1214", "#F3EFE6", "#A39792", "#422D2D", "#F3EFE6", listOf("#E8B04B", "#F26B5B", "#9BB4FF", "#7FD4C1")),
+                CardColourScheme("gloss", "#15171C", "#F3EFE6", "#9A9995", "#303134", "#F3EFE6", listOf("#E8B04B", "#9BB4FF", "#7FD4C1", "#F26B5B")),
+            ),
+        ),
+        bannerSpec(
+            CardDesign.PASS, "montserrat" to "montserrat", "rounded", "#B4472A",
+            listOf(
+                CardColourScheme("redeye", "#18181C", "#F1F1F1", "#A3A3AD", "#323236", "#F1F1F1", listOf("#7FD4C1", "#E8B04B", "#F26B5B", "#8EC5FF")),
+                CardColourScheme("lagoon", "#DDEFE7", "#12202E", "#637378", "#FFFFFF", "#12202E", listOf("#1F5F8F", "#7A2F5F", "#8A4B14", "#2F6B4F")),
+                CardColourScheme("sunrise", "#F7E3D6", "#12202E", "#6E6E71", "#FFFFFF", "#12202E", listOf("#2F6B4F", "#1F5F8F", "#8A4B14", "#7A2F5F")),
+                CardColourScheme("altitude", "#101C33", "#F1F1F1", "#979CA5", "#2B364A", "#F1F1F1", listOf("#E8B04B", "#9BB4FF", "#F26B5B", "#7FD4C1")),
+                CardColourScheme("tarmac", "#142019", "#F1F1F1", "#999D9B", "#2F3933", "#F1F1F1", listOf("#7FD4C1", "#E8B04B", "#F26B5B", "#9BB4FF")),
+            ),
+        ),
+        bannerSpec(
+            CardDesign.TABS, "montserrat-alt" to "montserrat", "circle", "#C46A1E",
+            listOf(
+                CardColourScheme("archive", "#131C18", "#E8EFE9", "#A3B1A8", "#2D3531", "#E8EFE9", listOf("#9BD17A", "#F2B66D", "#7FC8E0", "#F28B82")),
+                CardColourScheme("manila", "#EEE3CF", "#2B2118", "#796F61", "#FFFDF9", "#2B2118", listOf("#2F6B4F", "#1F5F8F", "#7A2F5F", "#8A4B14")),
+                CardColourScheme("memo", "#E9E2F0", "#2B2118", "#776E6E", "#FFFDF9", "#2B2118", listOf("#2F6B4F", "#8A4B14", "#1F5F8F", "#7A2F5F")),
+                CardColourScheme("cabinet", "#2B1419", "#E8EFE9", "#9C9796", "#422E32", "#E8EFE9", listOf("#7FD4C1", "#E8B04B", "#9BB4FF", "#F26B5B")),
+                CardColourScheme("drawer", "#1F2023", "#E8EFE9", "#989C9A", "#37393B", "#E8EFE9", listOf("#7FD4C1", "#F26B5B", "#E8B04B", "#9BB4FF")),
+            ),
+        ),
+        bannerSpec(
+            CardDesign.SPINE, "montserrat" to "montserrat", "circle", "#2445C9",
+            listOf(
+                CardColourScheme("ember", "#1A1310", "#F5EBDD", "#B8AA98", "#342D29", "#F5EBDD", listOf("#E36A3D", "#E8B04B", "#7FC8E0", "#9BD17A")),
+                CardColourScheme("cloth", "#E4E9EE", "#121212", "#66686A", "#FFFFFF", "#121212", listOf("#2F6B4F", "#8A4B14", "#7A2F5F", "#1F5F8F")),
+                CardColourScheme("parchment", "#F6F1D2", "#121212", "#6D6B5F", "#FFFFFF", "#121212", listOf("#2F6B4F", "#7A2F5F", "#1F5F8F", "#8A4B14")),
+                CardColourScheme("indigo", "#121E4A", "#F5EBDD", "#9A99A2", "#2D375C", "#F5EBDD", listOf("#7FD4C1", "#F26B5B", "#9BB4FF", "#E8B04B")),
+                CardColourScheme("binding", "#10211A", "#F5EBDD", "#999A8F", "#2B3931", "#F5EBDD", listOf("#7FD4C1", "#9BB4FF", "#E8B04B", "#F26B5B")),
+            ),
+        ),
+        bannerSpec(
+            CardDesign.MONO, "newsreader" to "montserrat", "circle", "#846536",
+            listOf(
+                CardColourScheme("noir", "#0E0E0E", "#EDE6D8", "#A8A091", "#292826", "#EDE6D8", listOf("#C9A96E", "#9FB8D6", "#D9A3A3", "#A9C79A")),
+                CardColourScheme("petal", "#F3E3E1", "#26221C", "#786F6B", "#FFFFFF", "#26221C", listOf("#2F6B4F", "#7A2F5F", "#8A4B14", "#1F5F8F")),
+                CardColourScheme("wisteria", "#E6E2F2", "#26221C", "#736F72", "#FFFFFF", "#26221C", listOf("#8A4B14", "#1F5F8F", "#2F6B4F", "#7A2F5F")),
+                CardColourScheme("velour", "#221A2A", "#EDE6D8", "#9C9492", "#3A323F", "#EDE6D8", listOf("#7FD4C1", "#9BB4FF", "#F26B5B", "#E8B04B")),
+                CardColourScheme("pewter", "#262B33", "#EDE6D8", "#9D9B96", "#3E4147", "#EDE6D8", listOf("#F26B5B", "#E8B04B", "#7FD4C1", "#9BB4FF")),
+            ),
+        ),
     ).associateBy { it.design }
 
     fun of(design: String): CardDesignSpec? = specs[design]
+
+    fun presetAccent(design: String): String? = of(design)?.accent?.takeIf { it.isNotEmpty() }
 
     /** The value [option] shows as selected: the owner's override, else what [design]'s preset draws. */
     fun selectedValue(design: String, option: CardOption, override: String?): String? =
@@ -203,7 +281,14 @@ object CardDesignSpecs {
 }
 
 /** Keeps only what [design] exposes; an unknown design keeps nothing but [CardOverrides.fields], which are not part of a design. */
-fun CardOverrides.prunedFor(design: String): CardOverrides {
+/** [prunedFor] after an edit of [before]: a ready-made gradient is swapped for a readable one only if the ink or accent changed. */
+internal fun CardOverrides.prunedAfter(before: CardOverrides, design: String): CardOverrides {
+    val ink = pickedColours(design).ink.equals(before.pickedColours(design).ink, ignoreCase = true)
+    val accent = shownAccent(design).equals(before.shownAccent(design), ignoreCase = true)
+    return prunedFor(design, swapFaintGradient = !ink || !accent)
+}
+
+fun CardOverrides.prunedFor(design: String, swapFaintGradient: Boolean = true): CardOverrides {
     val spec = CardDesignSpecs.of(design) ?: return CardOverrides(fields = fields)
     fun has(option: CardOption) = option in spec.options
     val shape = portraits?.firstOrNull()?.shape?.takeIf { has(CardOption.PORTRAIT_SHAPE) }
@@ -217,12 +302,13 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
     val ink = Color(colours?.ink?.let { hexToArgb(it) } ?: CardDesign.inkArgb(design))
     val chosen = background?.takeIf { has(CardOption.BACKGROUND) && it in CardBackgrounds.variantsFor(design) }
     val accent = palette?.accent?.takeIf { has(CardOption.ACCENT) }
-    val shownAccent = (accent ?: spec.accent.takeIf { it.isNotEmpty() })?.let { Color(hexToArgb(it)) }
-    // The web keeps ink and accent as set over a gradient, so whatever the last edit was, they're kept readable here.
+    val shownAccent = (accent ?: CardDesignSpecs.presetAccent(design))?.let { Color(hexToArgb(it)) }
+    // The web keeps ink and accent as set over a gradient, so when they change a ready-made one is swapped for one they read on;
+    // the owner's own pair, or a ready-made one they just picked, stays as set, with the editor's warning.
     val kept = chosen?.let { kind ->
         val set = backdrop?.forKind(kind)
         when (kind) {
-            CardBackgrounds.GRADIENT -> set?.readableWith(ink, shownAccent)?.let { kind to it }
+            CardBackgrounds.GRADIENT -> (if (!swapFaintGradient || set?.isPresetGradient() == false) set else set?.readableWith(ink, shownAccent))?.let { kind to it }
             // Without a wallpaper this app ships, the web draws the preset, so the editor shows it too.
             CardBackgrounds.WALLPAPER -> set?.let { kind to it }
             else -> kind to set
@@ -246,41 +332,30 @@ fun CardOverrides.prunedFor(design: String): CardOverrides {
             fill = buttons?.fill?.takeIf { has(CardOption.BUTTON_FILL) },
             corners = buttons?.corners?.takeIf { has(CardOption.BUTTON_CORNERS) },
             shadow = buttons?.shadow?.takeIf { has(CardOption.BUTTON_SHADOW) },
+            colour = buttons?.colour?.takeIf { has(CardOption.COLOURS) },
+            textColour = buttons?.textColour?.takeIf { has(CardOption.COLOURS) },
         ).orNull(),
-        header = header?.takeIf { has(CardOption.HEADER_LAYOUT) },
+        header = when {
+            has(CardOption.HEADER_LAYOUT) -> header
+            has(CardOption.HEADER_SOURCE) -> header?.let { CardHeader(CardHeaders.BANNER, it.source) }
+            else -> null
+        },
     )
 }
 
 /** What a fixed card renders until first saved, and what its reset returns to. */
 internal data class CardTemplate(val design: String, val overrides: CardOverrides)
 
-private fun template(design: String, scheme: String) = CardTemplate(
-    design,
-    CardOverrides(palette = CardDesignSpecs.of(design)!!.schemes.first { it.id == scheme }.applyTo(null)),
-)
+internal val NEW_CARD_TEMPLATE = CardTemplate(CardDesign.LINKS, CardOverrides(buttons = CardButtons(corners = "rounded", shadow = "none")))
 
-private val FIXED_CIRCLE_TEMPLATES = listOf(
-    FRIENDS_CIRCLE_ID to template(CardDesign.COLLAGE, "sage"),
-    FAMILY_CIRCLE_ID to template(CardDesign.POSTER, "wine"),
-    WORK_CIRCLE_ID to CardTemplate(CardDesign.LINKS, CardOverrides.EMPTY),
-)
-
-internal val PUBLIC_CARD_TEMPLATE = template(CardDesign.LINKS, "mint")
+private val FIXED_CIRCLES = listOf(FRIENDS_CIRCLE_ID, FAMILY_CIRCLE_ID, WORK_CIRCLE_ID)
 
 internal fun cardTemplateFor(audience: CardAudience): CardTemplate? = when (audience) {
-    CardAudience.Public -> PUBLIC_CARD_TEMPLATE
-    is CardAudience.Circle -> FIXED_CIRCLE_TEMPLATES.firstOrNull { compareStringUuId(it.first, audience.id) }?.second
+    CardAudience.Public -> NEW_CARD_TEMPLATE
+    is CardAudience.Circle -> NEW_CARD_TEMPLATE.takeIf { FIXED_CIRCLES.any { compareStringUuId(it, audience.id) } }
 }
 
 /** A design switch: like [prunedFor], but an accent left on a preset ground must be one that preset offers. */
-/** [design]'s own look over this card's content; an own photo stays the backdrop only where [design] can show it. */
-internal fun CardOverrides.withDefaultLook(design: String): CardOverrides {
-    val presetOrder = CardDesignSpecs.of(design)?.presetOrder ?: CardDesignSpecs.ORDERED_KINDS
-    val content = CardOverrides(fields = fields, socials = socials, blocks = blocks).with(CardOption.BLOCK_STYLE, null, presetOrder, design)
-    val photo = background == CardBackgrounds.PHOTO && CardBackgrounds.PHOTO in CardBackgrounds.variantsFor(design)
-    return (if (photo) content.withBackdrop(CardBackgrounds.PHOTO, backdrop ?: CardBackdrop()) else content).prunedFor(design)
-}
-
 fun CardOverrides.switchedTo(design: String): CardOverrides {
     val pruned = prunedFor(design)
     val accent = pruned.palette?.accent ?: return pruned

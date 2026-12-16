@@ -45,13 +45,18 @@ class AppClient(
 }
 
 /** The clients of every app the sign-in names besides this one. */
-class AppClients(apps: Map<String, AppClient> = emptyMap()) {
-    constructor(flow: YouAuthFlowManager, httpClient: HttpClient, fileOperations: FileOperationsProvider, driveCache: DriveFileProviderCached) :
-        this(flow.alsoApps.associate { it.app.slug to AppClient(it, httpClient, fileOperations, driveCache) })
+class AppClients(apps: Map<String, AppClient> = emptyMap(), sharedUntilSignedIn: Set<Uuid> = emptySet()) {
+    constructor(
+        flow: YouAuthFlowManager,
+        httpClient: HttpClient,
+        fileOperations: FileOperationsProvider,
+        driveCache: DriveFileProviderCached,
+        sharedUntilSignedIn: Set<Uuid>,
+    ) : this(flow.alsoApps.associate { it.app.slug to AppClient(it, httpClient, fileOperations, driveCache) }, sharedUntilSignedIn)
 
     private val apps = apps.mapKeys { it.key.lowercase() }
 
-    val drives = AppDrives(this.apps.values.flatMap { client -> client.session.app.drives.map { it to client } })
+    val drives = AppDrives(this.apps.values.flatMap { client -> client.session.app.drives.map { it to client } }, sharedUntilSignedIn)
 
     fun of(clientId: String): AppClient = find(clientId) ?: throw UnknownApp(clientId)
 
@@ -61,15 +66,18 @@ class AppClients(apps: Map<String, AppClient> = emptyMap()) {
 /** Work for an app this version's sign-in doesn't name: no sign-in here can ever send it. */
 class UnknownApp(clientId: String) : IllegalStateException("$clientId isn't one of the apps this sign-in names")
 
-/** The drives each app owns, synced, uploaded to and heard on that app's sign-in only. */
-class AppDrives(owners: List<Pair<TargetDrive, AppClient>> = emptyList()) {
+/**
+ * The drives each app owns, synced, uploaded to and heard on that app's sign-in only. A drive in [sharedUntilSignedIn]
+ * this app still holds grants on: it stays on this app's token until its owner is signed in.
+ */
+class AppDrives(owners: List<Pair<TargetDrive, AppClient>> = emptyList(), private val sharedUntilSignedIn: Set<Uuid> = emptySet()) {
     init {
         require(owners.map { it.first.alias }.toSet().size == owners.size) { "a drive has one owning app" }
     }
 
     private val byAlias = owners.associate { (drive, app) -> drive.alias to app }
 
-    fun appOf(drive: Uuid): AppClient? = byAlias[drive]
+    fun appOf(drive: Uuid): AppClient? = byAlias[drive]?.takeUnless { drive in sharedUntilSignedIn && !it.session.signedIn }
 
     val apps: Map<AppClient, List<TargetDrive>> = owners.groupBy({ it.second }, { it.first })
 
