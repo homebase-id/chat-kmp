@@ -2429,6 +2429,7 @@ fun AppNavHost(
                                                 }
                                             }
                                         },
+                                        onBack = { navController.popBackStack() },
                                     ) {
                                         WebDropScreen(viewModel = webDropViewModel, onNavigateBack = { navController.popBackStack() })
                                     }
