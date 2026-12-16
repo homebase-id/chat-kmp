@@ -296,6 +296,8 @@ internal val PHOTO_DIM = mapOf("light" to 0.25f, "medium" to 0.45f, "strong" to 
 // The tiles draw patterns in the ink, stronger than the card's accent wash, so the steps read at tile size.
 internal val PATTERN_PREVIEW_ALPHA = mapOf("subtle" to 0.22f, "medium" to 0.42f, "bold" to 0.7f)
 
+internal fun patternPreviewAlpha(strength: String?): Float = PATTERN_PREVIEW_ALPHA[strength] ?: PATTERN_PREVIEW_ALPHA.getValue(CardBackgrounds.DEFAULT_STRENGTH)
+
 @Composable
 internal fun BackgroundTileFrame(
     selected: Boolean,
@@ -335,7 +337,7 @@ internal fun BackgroundTile(
         drawRect(ground)
         when (id) {
             CardBackgrounds.NONE -> drawLine(ink.copy(alpha = 0.5f), Offset(size.width * 0.2f, size.height * 0.8f), Offset(size.width * 0.8f, size.height * 0.2f), strokeWidth = 3f)
-            else -> backgroundPattern(id, ink.copy(alpha = PATTERN_PREVIEW_ALPHA[strength] ?: 0.22f))
+            else -> backgroundPattern(id, ink.copy(alpha = patternPreviewAlpha(strength)))
         }
     }
 }

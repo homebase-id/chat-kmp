@@ -42,6 +42,12 @@ internal fun CardOverrides.withStyle(style: ResolvedCardStyle, design: String): 
     return (style.accent?.let { coloured.with(CardOption.ACCENT, it) } ?: coloured).prunedAfter(this, design)
 }
 
+// The web draws a wallpaper's or photo's own colours over the palette, so a palette pick there takes the card back to Plain.
+internal fun CardOverrides.withPalettePick(style: ResolvedCardStyle, design: String): CardOverrides {
+    val styled = withStyle(style, design)
+    return if (background == CardBackgrounds.WALLPAPER || background == CardBackgrounds.PHOTO) styled.withBackground(CardBackgrounds.NONE, design) else styled
+}
+
 // The accent is its own chip, so a colour set stays the one in use whatever accent is picked over it.
 internal fun ResolvedCardStyle.matches(overrides: CardOverrides): Boolean {
     val palette = overrides.palette ?: CardPalette()

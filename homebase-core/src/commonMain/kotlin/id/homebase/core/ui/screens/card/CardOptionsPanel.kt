@@ -826,6 +826,14 @@ private fun LabelledGroup(label: StringResource, content: @Composable () -> Unit
 internal fun showsButtons(design: String, overrides: CardOverrides): Boolean =
     CardDesignSpecs.selectedValue(design, CardOption.BLOCK_STYLE, overrides.valueOf(CardOption.BLOCK_STYLE)) in CardDesignSpecs.BUTTON_PRESENTATIONS
 
+/** How round [corners] are, from square at 0 to pill at 1. */
+internal fun buttonCornerShare(corners: String?): Float = when (corners) {
+    "square" -> 0f
+    "slight" -> 0.3f
+    "rounded" -> 0.6f
+    else -> 1f
+}
+
 @Composable
 private fun CornerGlyph(corners: String) {
     val color = LocalContentColor.current
@@ -833,12 +841,7 @@ private fun CornerGlyph(corners: String) {
         val width = 2.dp.toPx()
         val inset = width / 2 + size.minDimension * 0.15f
         val extent = size.minDimension - inset
-        val radius = (extent - inset) * when (corners) {
-            "square" -> 0f
-            "slight" -> 0.3f
-            "rounded" -> 0.6f
-            else -> 1f
-        }
+        val radius = (extent - inset) * buttonCornerShare(corners)
         val path = Path().apply {
             moveTo(inset, extent)
             lineTo(inset, inset + radius)

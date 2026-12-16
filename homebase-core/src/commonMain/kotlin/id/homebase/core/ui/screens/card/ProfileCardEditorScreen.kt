@@ -1219,16 +1219,18 @@ internal fun DesignStrip(
         Column(if (bounded) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
             val rowModifier = if (bounded) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth()
             DesignRowLabel(MR.string.profile_card_design_row_layout)
+            val layoutIndex = if (shuffled) -1 else 1 + designs.indexOf(selected)
+            val themeIndex = if (shuffled) -1 else CARD_THEMES.indexOf(theme)
             CardTileStrip(
                 count = 1 + designs.size,
-                selectedIndex = if (shuffled) -1 else 1 + designs.indexOf(selected),
+                selectedIndex = layoutIndex,
                 key = { designs.getOrNull(it - 1) ?: "shuffle" },
                 modifier = rowModifier,
             ) { index, labelHeight, tileModifier ->
                 val design = designs.getOrNull(index - 1)
                 DesignTile(
                     label = stringResource(design?.let(::designLabel) ?: MR.string.profile_card_theme_shuffle),
-                    selected = !shuffled && design == selected,
+                    selected = index == layoutIndex,
                     enabled = enabled,
                     dimmed = dimmed,
                     labelHeight = labelHeight,
@@ -1255,14 +1257,14 @@ internal fun DesignStrip(
             DesignRowLabel(MR.string.profile_card_design_row_theme)
             CardTileStrip(
                 count = CARD_THEMES.size,
-                selectedIndex = if (shuffled) -1 else CARD_THEMES.indexOf(theme),
+                selectedIndex = themeIndex,
                 key = { CARD_THEMES[it].id },
                 modifier = rowModifier,
             ) { index, labelHeight, tileModifier ->
                 val itemTheme = CARD_THEMES[index]
                 DesignTile(
                     label = stringResource(itemTheme.label),
-                    selected = !shuffled && itemTheme == theme,
+                    selected = index == themeIndex,
                     enabled = enabled,
                     dimmed = dimmed,
                     labelHeight = labelHeight,

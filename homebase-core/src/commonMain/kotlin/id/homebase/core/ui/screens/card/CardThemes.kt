@@ -166,7 +166,7 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme("velvet", MR.string.profile_card_theme_velvet, CardDesign.POSTER, scheme(CardDesign.POSTER, "wine"), "newsreader" to "newsreader"),
 )
 
-/** [theme]'s look on [design], the layout in use; what [design] can't show is left out, and so are colours, then a background, that don't read on it. */
+// Colours, then the background, are dropped until the look reads on [design].
 internal fun CardOverrides.withTheme(theme: CardTheme, design: String): CardOverrides {
     val presetOrder = CardDesignSpecs.of(design)?.presetOrder ?: CardDesignSpecs.ORDERED_KINDS
     val themed = theme.overrides.copy(fields = fields, socials = socials, blocks = null)
@@ -220,7 +220,7 @@ private const val SHUFFLE_TRIES = 50
 private val SHUFFLE_STRENGTHS = CardBackgrounds.STRENGTHS - "bold"
 
 // The preset is stored as no background, as the Background row stores it.
-private fun CardOverrides.withBackground(kind: String, design: String) =
+internal fun CardOverrides.withBackground(kind: String, design: String) =
     with(CardOption.BACKGROUND, kind.takeIf { it != CardBackgrounds.presetFor(design) })
 
 /** Rolls every visual choice, the layout included; only the content and an own photo already in use as the backdrop stay. Every roll reads. */

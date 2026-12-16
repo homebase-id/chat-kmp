@@ -106,7 +106,7 @@ data class ProfileCardUiState(
     val pendingNameless: ContentWrite? = null,
     // The last pick was Shuffle, so no tile in the strip is marked; any other pick clears it.
     val shuffled: Boolean = false,
-    // The background kind (wallpaper or photo) the last palette pick replaced, which the Background tab says undo brings back.
+    // The wallpaper or photo the last palette pick replaced.
     val replacedBackdrop: String? = null,
     val postsVersion: Int = 0,
     val canUndo: Boolean = false,
@@ -447,15 +447,11 @@ class ProfileCardViewModel(
         editOverrides(step = if (flipped) null else "backdrop $kind") { it.withBackdrop(kind, backdrop) }
     }
 
-    // The web draws a wallpaper's or photo's own colours over the palette, so a palette pick there takes the card back to Plain.
     internal fun onStyleSelected(style: ResolvedCardStyle) {
-        val design = _uiState.value.design
-        val replaced = _uiState.value.overrides.background?.takeIf { it == CardBackgrounds.WALLPAPER || it == CardBackgrounds.PHOTO }
-        editOverrides(covered = true) { overrides ->
-            val styled = overrides.withStyle(style, design)
-            if (replaced == null) styled else styled.with(CardOption.BACKGROUND, CardBackgrounds.NONE.takeIf { it != CardBackgrounds.presetFor(design) })
-        }
-        if (replaced != null && _uiState.value.overrides.background != replaced) _uiState.update { it.copy(replacedBackdrop = replaced) }
+        val before = _uiState.value.overrides.background
+        editOverrides(covered = true) { it.withPalettePick(style, _uiState.value.design) }
+        val replaced = before == CardBackgrounds.WALLPAPER || before == CardBackgrounds.PHOTO
+        if (replaced && _uiState.value.overrides.background != before) _uiState.update { it.copy(replacedBackdrop = before) }
     }
 
     fun onCustomColours(colours: CardPalette) = editOverrides(step = "colours") { it.withCustomColours(colours, _uiState.value.design) }
