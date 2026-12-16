@@ -1042,15 +1042,6 @@ private fun GradientSection(
         }
         if (mode == GRADIENT_CUSTOM) {
             ColourRow(stringResource(MR.string.profile_card_gradient_colour), saved.from.takeIf { custom } ?: colours.ground!!, enabled, Modifier.padding(horizontal = OPTION_SIDE_INSET), onCustomColour)
-            if (picked) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.padding(horizontal = OPTION_SIDE_INSET)) {
-                    Text(stringResource(MR.string.profile_card_gradient_direction), style = MaterialTheme.typography.titleSmall)
-                    Text(stringResource(MR.string.profile_card_gradient_direction_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                ChoiceTiles(CardBackgrounds.DIRECTIONS, direction, enabled, { stringResource(directionLabel(it)) }, showLabel = true, onSelect = { onBackdrop(CardBackgrounds.GRADIENT, saved.copy(direction = it)) }) {
-                    Icon(directionGlyph(it), contentDescription = null, modifier = Modifier.size(16.dp))
-                }
-            }
         } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // The warning shares the label's line, so picking a faint pair doesn't move the card.
             Row(Modifier.fillMaxWidth().padding(horizontal = OPTION_SIDE_INSET), verticalAlignment = Alignment.CenterVertically) {
@@ -1080,6 +1071,15 @@ private fun GradientSection(
             }
         }
         if (picked) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(horizontal = OPTION_SIDE_INSET)) {
+                    Text(stringResource(MR.string.profile_card_gradient_direction), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(MR.string.profile_card_gradient_direction_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                ChoiceTiles(CardBackgrounds.DIRECTIONS, direction, enabled, { stringResource(directionLabel(it)) }, showLabel = true, onSelect = { onBackdrop(CardBackgrounds.GRADIENT, saved.copy(direction = it)) }) {
+                    Icon(directionGlyph(it), contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+            }
             GradientSwitch(MR.string.profile_card_gradient_animate, MR.string.profile_card_gradient_animate_hint, saved.animate == true, enabled) {
                 onBackdrop(CardBackgrounds.GRADIENT, saved.copy(animate = it.takeIf { on -> on }))
             }

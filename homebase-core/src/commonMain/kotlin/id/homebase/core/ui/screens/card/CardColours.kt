@@ -139,7 +139,7 @@ fun CardOverrides.withCustomColours(colours: CardPalette, design: String): CardO
     val followsGround = poster && !groundKept && colours.surface == ownSurface && untouched
     val surface = if (followsGround && ground != null) posterPresetSurface(ground) else colours.surface
     val muted = palette?.muted?.takeIf { groundKept && colours.ink.equals(current.ink, ignoreCase = true) }
-    return copy(palette = colours.copy(ground = ground, muted = muted, surface = surface, accent = palette?.accent)).prunedFor(design)
+    return copy(palette = colours.copy(ground = ground, muted = muted, surface = surface, accent = palette?.accent)).prunedAfter(this, design)
 }
 
 internal fun CardOverrides.shownAccent(design: String): String? = palette?.accent ?: CardDesignSpecs.of(design)?.accent?.takeIf { it.isNotEmpty() }

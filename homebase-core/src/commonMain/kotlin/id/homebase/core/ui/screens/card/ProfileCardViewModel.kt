@@ -460,8 +460,7 @@ class ProfileCardViewModel(
         if (state.isSavingDesign) return
         _uiState.update { it.copy(shuffled = false) }
         val spec = CardDesignSpecs.of(state.design) ?: return
-        val raw = edit(state.overrides)
-        val edited = raw.prunedFor(state.design, swapFaintGradient = raw.palette != state.overrides.palette)
+        val edited = edit(state.overrides).prunedAfter(state.overrides, state.design)
         if (edited == state.overrides || spec.options.isEmpty()) return
         recordStep(step)
         _uiState.update { it.copy(previewOverrides = edited) }

@@ -1740,6 +1740,27 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aPickedFaintGradientIsSwappedOnlyWhenTheInkOrAccentChanges() = runTest(dispatcher) {
+        val (vm, _, _) = boardVm()
+        advanceUntilIdle()
+        val colours = vm.uiState.value.overrides.pickedColours(CardDesign.BOARD)
+        val faint = GRADIENTS.first { (f, t) -> !readsOn(androidx.compose.ui.graphics.Color(hexToArgb(colours.ink!!)), null, f, t) }
+        val gradient = CardBackdrop(from = faint.first, to = faint.second, direction = "down")
+        vm.onBackdropSelected(CardBackgrounds.GRADIENT, gradient)
+
+        vm.onCustomColours(colours.copy(surface = "#123456"))
+        assertEquals(gradient, vm.uiState.value.overrides.backdrop, "a surface change leaves the picked pair alone")
+
+        val newInk = if (colours.ink.equals("#111111", true)) "#EEEEEE" else "#111111"
+        vm.onCustomColours(colours.copy(surface = "#123456", ink = newInk))
+        val after = vm.uiState.value.overrides
+        val swapped = after.backdrop
+        val accent = after.shownAccent(CardDesign.BOARD)?.let { androidx.compose.ui.graphics.Color(hexToArgb(it)) }
+        assertTrue(swapped != gradient, "an ink change doesn't keep the pair as picked")
+        swapped?.let { assertTrue(readsOn(androidx.compose.ui.graphics.Color(hexToArgb(newInk)), accent, it.from!!, it.to!!), "and what replaces it reads") }
+    }
+
+    @Test
     fun savingACircleCardDoesNotReloadTheProfile() = runTest(dispatcher) {
         val store = FakeCardStore(keepWrites = true, attributes = listOf(publicCardAttribute, circleCardAttribute(FRIENDS_CIRCLE_ID, "Friends", CardDesign.BOARD, 2)))
         val (vm, source, _) = circleVm(store)

@@ -201,6 +201,13 @@ object CardDesignSpecs {
 }
 
 /** Keeps only what [design] exposes; an unknown design keeps nothing but [CardOverrides.fields], which are not part of a design. */
+/** [prunedFor] after an edit of [before]: a ready-made gradient is swapped for a readable one only if the ink or accent changed. */
+internal fun CardOverrides.prunedAfter(before: CardOverrides, design: String): CardOverrides {
+    val ink = pickedColours(design).ink.equals(before.pickedColours(design).ink, ignoreCase = true)
+    val accent = shownAccent(design).equals(before.shownAccent(design), ignoreCase = true)
+    return prunedFor(design, swapFaintGradient = !ink || !accent)
+}
+
 fun CardOverrides.prunedFor(design: String, swapFaintGradient: Boolean = true): CardOverrides {
     val spec = CardDesignSpecs.of(design) ?: return CardOverrides(fields = fields)
     fun has(option: CardOption) = option in spec.options
