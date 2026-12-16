@@ -128,7 +128,15 @@ class AppSetUp internal constructor(
         _onPage.value = false
     }
 
+    private var uses = 0
+
+    override fun used() {
+        uses++
+    }
+
     override fun closed() {
+        uses = (uses - 1).coerceAtLeast(0)
+        if (uses > 0) return
         // Either may still be reading the stored sign-in, and would open a page nobody waits for.
         pressing?.cancel()
         signingInAgain?.cancel()

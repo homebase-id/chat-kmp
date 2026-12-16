@@ -59,7 +59,10 @@ interface MiniAppSignIn {
     /** A screen of the app opened: a stored sign-in that couldn't be read is read again. */
     fun opened() {}
 
-    /** No screen of the app is open: a Set up still pending, and a sign-in page not opened yet, are dropped. */
+    /** A screen that can start a Set up or a sign-in again opened; [closed] when it goes. */
+    fun used() {}
+
+    /** One of [used]'s screens went: with the last, a Set up still pending and a sign-in page not opened yet are dropped. */
     fun closed() {}
 }
 
@@ -168,6 +171,8 @@ class MiniAppGate(
     /** A screen opened: the app's sign-in is checked while one is, never before and never after. */
     fun start() {
         signIn.opened()
+        if (!using) signIn.used()
+        using = true
         if (running != null) return
         val run = scope + SupervisorJob(scope.coroutineContext.job)
         running = run
@@ -271,13 +276,16 @@ class MiniAppGate(
         ready = verdict.ready
     }
 
+    private var using = false
+
     // What a run found stays for the next screen on the same sign-in; another sign-in starts over (see init).
     private fun stop() {
         running?.cancel()
         running = null
         // A screen closed while the user is in the owner console or on a sign-in page (Android dropping the activity) isn't left.
         if (!_state.value.away && !signIn.onPage.value && !_state.value.granted) onLeftUngranted()
-        signIn.closed()
+        if (using) signIn.closed()
+        using = false
     }
 
     /** "Set it up": the app's Set up first when it has no sign-in, whose sign-in checks again. */

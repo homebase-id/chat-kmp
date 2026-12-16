@@ -1,22 +1,27 @@
 package id.homebase.core.sync
 
-import kotlinx.coroutines.CompletableDeferred
+import id.homebase.core.auth.LoginMount
+import id.homebase.core.auth.awaitMounted
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class MountOnInstallTest {
     private var mounted = false
     private var registered = false
-    private val startupMounted = CompletableDeferred<Unit>()
+    private val loginMount = MutableStateFlow(LoginMount.Mounting)
     private val calls = mutableListOf<String>()
 
     private suspend fun install() = mountOnInstall(
         mounted = { mounted },
         registered = { registered },
-        startupMounted = { startupMounted.await() },
+        loginMounted = { loginMount.awaitMounted() },
         activate = { calls += "activate" },
         mountAgain = { calls += "mount again" },
     )
@@ -46,7 +51,7 @@ class MountOnInstallTest {
         assertEquals(emptyList(), calls, "nothing before the pre-mount has run")
 
         mounted = true
-        startupMounted.complete(Unit)
+        loginMount.value = LoginMount.Mounted
         run.join()
 
         assertEquals(emptyList(), calls)
@@ -58,7 +63,7 @@ class MountOnInstallTest {
         val run = launch { install() }
         runCurrent()
 
-        startupMounted.complete(Unit)
+        loginMount.value = LoginMount.Mounted
         run.join()
 
         assertEquals(listOf("mount again"), calls)
@@ -71,7 +76,7 @@ class MountOnInstallTest {
         runCurrent()
 
         registered = false
-        startupMounted.complete(Unit)
+        loginMount.value = LoginMount.Mounted
         run.join()
 
         assertEquals(emptyList(), calls)
@@ -80,9 +85,51 @@ class MountOnInstallTest {
     @Test
     fun aRegisteredDriveThePreMountLeftIsMountedWithoutRegisteringIt() = runTest {
         registered = true
-        startupMounted.complete(Unit)
+        loginMount.value = LoginMount.Mounted
 
         install()
+
+        assertEquals(listOf("mount again"), calls)
+    }
+
+    @Test
+    fun aFailedLoginMountFailsTheHookAndTryAgainAfterTheNextSignInMounts() = runTest {
+        registered = true
+        val run = async { runCatching { install() } }
+        runCurrent()
+
+        loginMount.value = LoginMount.Failed
+
+        assertTrue(run.await().isFailure)
+        assertEquals(emptyList(), calls)
+
+        loginMount.value = LoginMount.Mounting
+        loginMount.value = LoginMount.Mounted
+        install()
+
+        assertEquals(listOf("mount again"), calls)
+    }
+
+    @Test
+    fun noOneSignedInFailsTheHook() = runTest {
+        registered = true
+        loginMount.value = LoginMount.Idle
+
+        assertFailsWith<IllegalStateException> { install() }
+        assertEquals(emptyList(), calls)
+    }
+
+    @Test
+    fun anIdentitySwapWaitsForTheNewSessionsPreMount() = runTest {
+        registered = true
+        loginMount.value = LoginMount.Mounted
+        loginMount.value = LoginMount.Mounting
+        val run = launch { install() }
+        runCurrent()
+        assertEquals(emptyList(), calls, "the old session's mount doesn't count")
+
+        loginMount.value = LoginMount.Mounted
+        run.join()
 
         assertEquals(listOf("mount again"), calls)
     }

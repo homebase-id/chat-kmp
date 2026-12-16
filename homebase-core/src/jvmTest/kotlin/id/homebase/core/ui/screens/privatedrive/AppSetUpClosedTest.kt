@@ -82,12 +82,15 @@ class AppSetUpClosedTest {
         return thread { runBlocking { keeper.load(OdinId("frodo.example.com")) } }.also { reading.await(10, TimeUnit.SECONDS) }
     }
 
-    private fun closedWhileReading(start: (AppSetUp) -> Unit) = runBlocking {
+    private fun closedWhileReading(otherUses: Int = 0, start: (AppSetUp) -> Unit): Int = runBlocking {
         val setUp = AppSetUp(FEED_MINI_APP, session, pages, scope)
         withTimeout(5.seconds) { setUp.needsSetUp.first { it } }
         val load = keychainBusy()
 
-        withContext(main) { start(setUp) }
+        withContext(main) {
+            repeat(otherUses + 1) { setUp.used() }
+            start(setUp)
+        }
         delay(200)
         withContext(main) { setUp.closed() }
         unlock.countDown()
@@ -95,16 +98,23 @@ class AppSetUpClosedTest {
         delay(300)
 
         assertTrue(session.needsSetUp.value, "the keychain was read: a press still running would open the set-up page now")
-        assertEquals(0, opened.get())
+        opened.get()
     }
 
     @Test
     fun aPressReadingTheStoredSignInIsStopped() {
         var pressed = false
-        closedWhileReading { it.press { pressed = true } }
+        assertEquals(0, closedWhileReading { it.press { pressed = true } })
         assertEquals(false, pressed)
     }
 
     @Test
-    fun aSignInAgainReadingTheStoredSignInIsStopped() = closedWhileReading { it.signInAgain() }
+    fun aBannerLeftWhileItsSignInAgainReadsTheStoredSignInOpensNoPage() {
+        assertEquals(0, closedWhileReading { it.signInAgain() })
+    }
+
+    @Test
+    fun aSignInAgainKeepsGoingWhileAnotherScreenStillUsesTheApp() {
+        assertEquals(1, closedWhileReading(otherUses = 1) { it.signInAgain() })
+    }
 }

@@ -3,9 +3,9 @@ package id.homebase.core.sync
 import id.homebase.api.sync.DriveState
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.core.auth.AuthConnectionCoordinator
+import id.homebase.core.auth.awaitMounted
 import id.homebase.core.config.LabeledDrive
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /**
@@ -66,7 +66,7 @@ class OptionalDriveActivation(
     suspend fun mountOnInstall(drive: LabeledDrive) = mountOnInstall(
         mounted = { isActivated(drive) },
         registered = { driveRegistry.hasDrive(drive.drive.alias) },
-        startupMounted = { authConnectionCoordinator.startupMounted.first { it } },
+        loginMounted = { authConnectionCoordinator.loginMount.awaitMounted() },
         activate = { activate(drive) },
         mountAgain = { authConnectionCoordinator.mountDrive(drive, persist = false) },
     )
@@ -77,13 +77,13 @@ class OptionalDriveActivation(
 internal suspend fun mountOnInstall(
     mounted: () -> Boolean,
     registered: suspend () -> Boolean,
-    startupMounted: suspend () -> Unit,
+    loginMounted: suspend () -> Unit,
     activate: suspend () -> Unit,
     mountAgain: suspend () -> Unit,
 ) {
     if (mounted()) return
     if (!registered()) return activate()
-    startupMounted()
+    loginMounted()
     // Its gate stops the wait on another sign-in; a drive taken out of the registry meanwhile isn't this one's to mount.
     if (!mounted() && registered()) mountAgain()
 }

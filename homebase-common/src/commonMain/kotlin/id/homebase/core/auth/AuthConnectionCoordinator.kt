@@ -160,10 +160,10 @@ class AuthConnectionCoordinator(
     private val _connectionState = MutableStateFlow(AuthConnectionState())
     val connectionState: StateFlow<AuthConnectionState> = _connectionState.asStateFlow()
 
-    private val _startupMounted = MutableStateFlow(false)
+    private val _loginMount = MutableStateFlow(LoginMount.Idle)
 
-    /** This session's login pre-mount of the registered drives has run. */
-    val startupMounted: StateFlow<Boolean> = _startupMounted.asStateFlow()
+    /** Where this session's login pre-mount of the registered drives is. */
+    val loginMount: StateFlow<LoginMount> = _loginMount.asStateFlow()
 
     // region Headless mode — FCM-cold-wake suppression of foreground-only work.
     //
@@ -239,7 +239,12 @@ class AuthConnectionCoordinator(
         Logger.i(tag = "AuthLifecycle") { "AuthCC: collector started" }
         scope.launch {
             youAuthFlowManager.authState.collect {
-                onAuthStateChanged(it)
+                try {
+                    onAuthStateChanged(it)
+                } catch (e: Throwable) {
+                    _loginMount.compareAndSet(LoginMount.Mounting, LoginMount.Failed)
+                    throw e
+                }
             }
         }
         for (app in appDrives.apps.keys) {
@@ -319,6 +324,7 @@ class AuthConnectionCoordinator(
         logLifecycleSnapshot("onAuthStateChanged:${state::class.simpleName}")
         when (state) {
             is YouAuthState.Authenticated -> {
+                _loginMount.value = LoginMount.Mounting
                 // FIRST, before anything resolves a per-identity service: open this
                 // identity's scope. runPostAuthenticatedOnce() below resolves out of it,
                 // so opening later would build those objects in the wrong (or no) scope.
@@ -383,7 +389,7 @@ class AuthConnectionCoordinator(
                 for (drive in initialDrives.retainGrantedDrives()) {
                     driveSyncManager.mountDrive(drive.drive.alias, drive.label, drive.ownerOdinId)
                 }
-                _startupMounted.value = true
+                _loginMount.value = LoginMount.Mounted
                 logLifecycleSnapshot("drives mounted")
 
                 // Stash the FULL registry list: it's the baseline for the registry-change observer
@@ -942,7 +948,7 @@ class AuthConnectionCoordinator(
         // which is exactly what a fresh connect wants: mount from the local registry and let
         // scheduleGrantReconcile prune in the background.
         grantedDriveIds = null
-        _startupMounted.value = false
+        _loginMount.value = LoginMount.Idle
         refreshWsSubscription.cancel()
         driveRegistry.stop()
         // Close every per-owner peer websocket so a second login doesn't inherit the first user's

@@ -94,6 +94,10 @@ class MiniAppGateTest {
             onPage.value = false
         }
         override fun signInAgain() = Unit
+        val used = AtomicInt(0)
+        override fun used() {
+            used.incrementAndFetch()
+        }
         override fun closed() {
             closed.incrementAndFetch()
         }
@@ -1038,6 +1042,8 @@ class MiniAppGateTest {
         assertEquals(0, signIn.closed.load())
         gate.left(second)
         assertEquals(1, signIn.closed.load())
+        gate.start()
+        assertEquals(2, signIn.used.load(), "one use per run, each closed when its last screen goes")
     }
 
     @Test
@@ -1057,6 +1063,7 @@ class MiniAppGateTest {
         gate.start()
 
         assertEquals(2, signIn.opened.load())
+        assertEquals(1, signIn.used.load())
     }
 
     private fun asks(gate: MiniAppGate) = gate.state.value.asking
