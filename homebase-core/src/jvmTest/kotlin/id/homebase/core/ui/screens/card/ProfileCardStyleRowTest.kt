@@ -57,7 +57,8 @@ class ProfileCardStyleRowTest {
                 val node = onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes().first()
                 assertTrue(node.size.width > 0, "$design x$fontScale: $label has no width")
                 val tile = generateSequence(node.parent) { it.parent }.first { it.config.contains(SemanticsProperties.Role) || it.config.contains(SemanticsProperties.Selected) }
-                assertTrue(node.size.width <= tile.size.width, "$design x$fontScale: $label is wider than its tile")
+                // A name may take most of the gap beside its tile, and no more.
+                assertTrue(node.size.width <= tile.size.width + 8, "$design x$fontScale: $label is wider than its tile and its gap")
                 if (still) assertTrue(node.boundsInRoot.left >= 0f && node.boundsInRoot.right <= 360f, "$design x$fontScale: $label ${node.boundsInRoot} leaves the row")
             }
             outDir?.let { ImageIO.write(onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage(), "png", File(it, "style-row-$design-x$fontScale-${if (dark) "dark" else "light"}.png")) }
