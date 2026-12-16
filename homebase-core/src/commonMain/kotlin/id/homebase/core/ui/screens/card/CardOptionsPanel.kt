@@ -20,6 +20,8 @@ import id.homebase.resources.profile_card_background_category_plain
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
@@ -95,6 +97,12 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.material.icons.outlined.DragIndicator
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.heading
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -376,6 +384,11 @@ private val BUTTON_FILL_ORDER = listOf(SOLID_FILL, "outline", "glass")
 private val SIZE_GLYPH_GAP = 6.dp
 private val BLOCK_TILE_SPACING = 6.dp
 private val BLOCK_TILE_CORNER = 12.dp
+internal val RAIL_WIDTH = 96.dp
+private val PANE_EDGE = 24.dp
+private val WRAPPED_ROW_GAP = 8.dp
+
+internal val LocalWrapChoices = staticCompositionLocalOf { false }
 
 @Composable
 internal fun CardOptionsPanel(
@@ -407,6 +420,7 @@ internal fun CardOptionsPanel(
     colourSheet: AdaptiveSheetEdge? = null,
     ownPhoto: OwnPhotoUi? = null,
     panelTop: () -> Float? = { null },
+    railed: Boolean = false,
 ) {
     val spec = CardDesignSpecs.of(design)
     val orderable = spec?.reorderable(hasLinks).orEmpty()
@@ -438,13 +452,74 @@ internal fun CardOptionsPanel(
     val current = tools.firstOrNull { it.key == picked } ?: tools.firstOrNull() ?: return
     val motion = MaterialTheme.motionScheme
     val chipHeight = CHIP_HEIGHT * LocalDensity.current.fontScale.coerceIn(1f, LARGE_TEXT_SCALE)
+    val toolBody: @Composable (String) -> Unit = { shown ->
+        val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
+        val stripModifier = if (railed) Modifier.fillMaxWidth().verticalScroll(rememberScrollState()) else Modifier.fillMaxWidth().height(designHeight)
+        if (shown == LAYOUT_TOOL.key) LayoutStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, modifier = stripModifier)
+        else if (shown == THEMES_TOOL.key) ThemeStrip(design, overrides, enabled = designsEnabled, dimmed = !designsEnabled, onTheme = onTheme, onShuffle = onShuffle, shuffled = shuffled, modifier = stripModifier)
+        else if (group.isEmpty()) CardStyleRow(
+            styles, overrides, design, enabled, onStyle,
+            custom = custom,
+            onCustom = { yourColours = true },
+            modifier = stripModifier,
+        )
+        else Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
+        ) {
+            for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, design) }) {
+                OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, ownPhoto, bannerSource, { picking = ColourTarget.GROUND }.takeIf { hasPalette }, onColourFix.takeIf { hasPalette }, onButtonColours, replacedBackdrop) { picking = it }
+            }
+        }
+    }
+    val colourPicker: @Composable (Modifier) -> Unit = { pickerModifier ->
+        @OptIn(ExperimentalComposeUiApi::class) @Suppress("DEPRECATION") BackHandler { close() }
+        CardColourPicker(design, overrides, enabled, onCustomColours, onButtonColours, onAccent, onGradient, onPattern, onColourFix, picking, yourColours, { picking = it }, close, pickerModifier)
+    }
+    val crossfade: AnimatedContentTransitionScope<*>.() -> ContentTransform = { fadeIn(motion.defaultEffectsSpec()).togetherWith(fadeOut(motion.fastEffectsSpec())) }
+    if (railed) {
+        Row(modifier = modifier) {
+            ToolRail(tools, current, onPick = { close(); picked = it.key }, Modifier.fillMaxHeight())
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.extraLargeIncreased,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            ) {
+                AnimatedContent(
+                    targetState = colouring && pickInPanel,
+                    transitionSpec = crossfade,
+                ) { inPanel ->
+                    if (inPanel) {
+                        colourPicker(Modifier.padding(PANE_EDGE))
+                        return@AnimatedContent
+                    }
+                    Column(Modifier.fillMaxSize().padding(vertical = PANE_EDGE), verticalArrangement = Arrangement.spacedBy(gap)) {
+                        Text(
+                            text = stringResource(current.label),
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.padding(horizontal = OPTION_SIDE_INSET).semantics { heading() },
+                        )
+                        // Rows wrap here rather than scroll: the pane is tall, and a row cut at its edge hides choices.
+                        CompositionLocalProvider(LocalWrapChoices provides true) {
+                            AnimatedContent(
+                                targetState = current.key,
+                                transitionSpec = crossfade,
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                contentAlignment = Alignment.TopCenter,
+                            ) { shown -> toolBody(shown) }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
     AnimatedContent(
         targetState = colouring && pickInPanel,
-        transitionSpec = { fadeIn(motion.defaultEffectsSpec()).togetherWith(fadeOut(motion.fastEffectsSpec())) },
+        transitionSpec = crossfade,
     ) { inPanel ->
         if (inPanel) {
-            @OptIn(ExperimentalComposeUiApi::class) @Suppress("DEPRECATION") BackHandler { close() }
-            CardColourPicker(design, overrides, enabled, onCustomColours, onButtonColours, onAccent, onGradient, onPattern, onColourFix, picking, yourColours, { picking = it }, close, modifier.padding(horizontal = 24.dp))
+            colourPicker(modifier.padding(horizontal = 24.dp))
             return@AnimatedContent
         }
         // The panel is as tall as the open tool's rows, so the card above takes the rest; a change of height animates.
@@ -461,23 +536,7 @@ internal fun CardOptionsPanel(
             ) { shown ->
                 // The picked tool names itself in the group below, so the control stands alone here.
                 Box(modifier = Modifier.fillMaxWidth().animateContentSize(motion.defaultSpatialSpec()), contentAlignment = Alignment.Center) {
-                    val group = tools.firstOrNull { it.key == shown }?.options.orEmpty()
-                    if (shown == LAYOUT_TOOL.key) LayoutStrip(design, enabled = designsEnabled, dimmed = !designsEnabled, onSelect = onSelect, modifier = Modifier.fillMaxWidth().height(designHeight))
-                    else if (shown == THEMES_TOOL.key) ThemeStrip(design, overrides, enabled = designsEnabled, dimmed = !designsEnabled, onTheme = onTheme, onShuffle = onShuffle, shuffled = shuffled, modifier = Modifier.fillMaxWidth().height(designHeight))
-                    else if (group.isEmpty()) CardStyleRow(
-                        styles, overrides, design, enabled, onStyle,
-                        custom = custom,
-                        onCustom = { yourColours = true },
-                        modifier = Modifier.fillMaxWidth().height(designHeight),
-                    )
-                    else Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(if (group.size > 2) STYLE_ROWS_GAP else PHOTO_ROWS_GAP),
-                    ) {
-                        for (option in group.sortedBy { it !in HEADER_ROWS }.filter { overrides.showsRow(it, design) }) {
-                            OptionControl(option, design, overrides, enabled, chipHeight, orderable, onOption, onBlockOrder, images, onBackdrop, coverAvailable, ownPhoto, bannerSource, { picking = ColourTarget.GROUND }.takeIf { hasPalette }, onColourFix.takeIf { hasPalette }, onButtonColours, replacedBackdrop) { picking = it }
-                        }
-                    }
+                    toolBody(shown)
                 }
             }
             OptionToolbar(
@@ -486,6 +545,37 @@ internal fun CardOptionsPanel(
                 onPick = { picked = it.key },
                 modifier = Modifier.fillMaxWidth().height(TOOLBAR_HEIGHT).padding(horizontal = TOOLBAR_SIDE_INSET),
             )
+        }
+    }
+}
+
+@Composable
+private fun ToolRail(tools: List<PanelTool>, current: PanelTool, onPick: (PanelTool) -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.width(RAIL_WIDTH).verticalScroll(rememberScrollState()).padding(vertical = 4.dp).selectableGroup(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        tools.forEach { tool ->
+            val description = stringResource(tool.description)
+            val selected = tool == current
+            WithTooltip(description) {
+                NavigationRailItem(
+                    selected = selected,
+                    onClick = { onPick(tool) },
+                    icon = { Icon(tool.icon, contentDescription = null) },
+                    label = { Text(stringResource(tool.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier
+                        .width(RAIL_WIDTH)
+                        .handCursor()
+                        .clearAndSetSemantics {
+                            contentDescription = description
+                            role = Role.Tab
+                            this.selected = selected
+                            onClick { onPick(tool); true }
+                        },
+                )
+            }
         }
     }
 }
@@ -813,7 +903,8 @@ private fun SegmentedChoices(
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         // A connected group that fits shares the row out evenly, so it reads as one control rather than loose buttons.
         val even = (maxWidth - OPTION_SIDE_INSET * 2 - spacing * (values.size - 1)) / values.size
-        val segmentWidth = if (connected) maxOf(minSegmentWidth, even) else 0.dp
+        // Wrapped, an even share would cut long names.
+        val segmentWidth = if (!connected) 0.dp else if (LocalWrapChoices.current) minSegmentWidth else maxOf(minSegmentWidth, even)
         ScrollableChoiceRow(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = OPTION_SIDE_INSET,
@@ -1654,6 +1745,16 @@ internal fun ScrollableChoiceRow(
     verticalAlignment: Alignment.Vertical = Alignment.Top,
     content: @Composable RowScope.() -> Unit,
 ) {
+    if (LocalWrapChoices.current) {
+        FlowRow(
+            modifier = modifier.padding(horizontal = contentPadding).selectableGroup(),
+            horizontalArrangement = horizontalArrangement,
+            verticalArrangement = Arrangement.spacedBy(maxOf(horizontalArrangement.spacing, WRAPPED_ROW_GAP)),
+            itemVerticalAlignment = verticalAlignment,
+            content = content,
+        )
+        return
+    }
     val scroll = rememberScrollState()
     Row(
         modifier = modifier

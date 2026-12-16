@@ -38,6 +38,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import kotlin.math.ceil
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -211,6 +216,7 @@ private val WIDE_PANEL_WIDTH = 440.dp
 // Room for every tool and the picked one's name once the window can spare it.
 private val ROOMY_PANEL_WIDTH = 488.dp
 private val ROOMY_LAYOUT_MIN_WIDTH = 1080.dp
+private val TOOL_PANE_WIDTH = 400.dp
 private val PREVIEW_MAX_WIDTH = 440.dp
 // Past the site's 768 CSS px breakpoint, where it lays the card out as its wide page.
 private val DESKTOP_PREVIEW_WIDTH = 1024.dp
@@ -584,6 +590,7 @@ internal fun ProfileCardEditorContent(
             // The viewer's sheet width: the preview lays the card out there and scales it down, so it wraps like the saved card.
             val cardWidth = minOf(maxWidth, WIDE_SHEET_MAX_WIDTH)
             val contentOpen = mode == EditorMode.Content
+            val railed = contentLayout == ContentLayout.Wide && !contentOpen && !uiState.isCircleReadOnly
             var previewOpen by rememberSaveable { mutableStateOf(false) }
             var previewWidth by rememberSaveable { mutableStateOf(PreviewWidth.Desktop) }
             val previewing = previewOpen && contentOpen && showCard
@@ -633,6 +640,7 @@ internal fun ProfileCardEditorContent(
                     metrics = metrics,
                     shape = shape,
                     colourSheet = colourSheet,
+                    railed = railed,
                     modifier = modifier,
                 )
             }
@@ -757,12 +765,18 @@ internal fun ProfileCardEditorContent(
                             .weight(1f)
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .padding(start = 24.dp, end = 24.dp, bottom = 24.dp, top = 8.dp),
+                            .padding(start = if (railed) 0.dp else 24.dp, end = 24.dp, bottom = 24.dp, top = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.Top,
                     ) {
+                        if (railed) {
+                            panel(
+                                Modifier.width(RAIL_WIDTH + TOOL_PANE_WIDTH).fillMaxHeight(),
+                                MaterialTheme.shapes.extraLargeIncreased,
+                            )
+                        }
                         Column(
-                            modifier = Modifier.weight(1f, fill = desktopPreview).fillMaxHeight(),
+                            modifier = Modifier.weight(1f, fill = desktopPreview || railed).fillMaxHeight(),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(WIDE_CHIP_GAP),
                         ) {
@@ -792,10 +806,12 @@ internal fun ProfileCardEditorContent(
                                 modifier = Modifier.weight(1f).then(if (desktopPreview) Modifier.fillMaxWidth() else Modifier),
                             ) { preview(if (desktopPreview) DESKTOP_PREVIEW_WIDTH else cardWidth) }
                         }
-                        panel(
-                            Modifier.width(widePanelWidth).then(if (contentOpen) Modifier.verticalScroll(rememberScrollState()) else Modifier),
-                            MaterialTheme.shapes.extraLargeIncreased,
-                        )
+                        if (!railed) {
+                            panel(
+                                Modifier.width(widePanelWidth).then(if (contentOpen) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+                                MaterialTheme.shapes.extraLargeIncreased,
+                            )
+                        }
                     }
                 } else {
                     CardPreviewFrame(
@@ -1082,6 +1098,7 @@ private fun EditorPanel(
     metrics: PanelMetrics,
     shape: Shape,
     colourSheet: AdaptiveSheetEdge,
+    railed: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val fontScale = LocalDensity.current.fontScale
@@ -1099,8 +1116,9 @@ private fun EditorPanel(
     }
     // Not state: read only when the colour sheet opens, so placing the panel recomposes nothing.
     val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    // Railed, the options draw their own pane beside the rail.
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = if (railed) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
         shape = shape,
         modifier = modifier.onPlaced { placed[0] = it },
     ) {
@@ -1136,7 +1154,7 @@ private fun EditorPanel(
         }
         // Bounded, not scrolled: the open tool scrolls inside the panel, under the height cap.
         Column(
-            modifier = Modifier
+            modifier = if (railed) Modifier else Modifier
                 .navigationBarsPadding()
                 .padding(top = metrics.edge, bottom = metrics.edge),
             verticalArrangement = Arrangement.spacedBy(metrics.gap),
@@ -1173,7 +1191,8 @@ private fun EditorPanel(
                 designHeight = designHeight,
                 colourSheet = colourSheet,
                 panelTop = { placed[0]?.takeIf { it.isAttached }?.positionInWindow()?.y },
-                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                railed = railed,
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = railed),
             )
         }
     }
@@ -1321,6 +1340,31 @@ internal fun CardTileStrip(
     val labelHeight = DESIGN_LABEL_HEIGHT * fontScale
     // Large text widens the tiles rather than cutting their names; the strip then scrolls with a peek.
     val minTile = DESIGN_TILE_MIN_WIDTH * fontScale.coerceAtMost(LARGE_TILE_GROWTH)
+    if (LocalWrapChoices.current) {
+        BoxWithConstraints(modifier = modifier) {
+            val room = maxWidth - DESIGN_STRIP_INSET * 2 + DESIGN_TILE_SPACING
+            val columns = minOf(ceil(room / (DESIGN_TILE_MAX_WIDTH + DESIGN_TILE_SPACING)).toInt(), (room / (minTile + DESIGN_TILE_SPACING)).toInt()).coerceAtLeast(1)
+            val itemWidth = room / columns - DESIGN_TILE_SPACING
+            // The grid outgrows the pane, so the picked tile is scrolled into view, as the strip leads with it.
+            val reveal = remember { BringIntoViewRequester() }
+            LaunchedEffect(Unit) {
+                withFrameNanos {}
+                if (selectedIndex >= 0) reveal.bringIntoView()
+            }
+            FlowRow(
+                maxItemsInEachRow = columns,
+                horizontalArrangement = Arrangement.spacedBy(DESIGN_TILE_SPACING),
+                verticalArrangement = Arrangement.spacedBy(DESIGN_TILE_SPACING),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = DESIGN_STRIP_INSET).selectableGroup(),
+            ) {
+                (0 until count).forEach {
+                    val size = Modifier.size(itemWidth, itemWidth / CARD_THUMB_ASPECT + labelHeight)
+                    tile(it, labelHeight, if (it == selectedIndex) size.bringIntoViewRequester(reveal) else size)
+                }
+            }
+        }
+        return
+    }
     BoxWithConstraints(modifier = modifier) {
         val byHeight = (maxHeight - labelHeight) * CARD_THUMB_ASPECT
         val fitAll = (maxWidth - DESIGN_STRIP_INSET * 2 - DESIGN_TILE_SPACING * (count - 1)) / count
