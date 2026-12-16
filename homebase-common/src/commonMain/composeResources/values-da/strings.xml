@@ -3929,7 +3929,6 @@
     <string name="chat_moment_share_to">Del som moment i</string>
     <string name="chat_moment_share_in">Del som moment i %1$s</string>
     <string name="chat_moment_description">Beskrivelse (valgfri)</string>
-    <string name="chat_moment_sharing">Deler…</string>
     <string name="chat_moment_share_no_access">Kunne ikke dele momentet: appen har ikke længere adgang. Giv den adgang igen i dine Homebase-indstillinger.</string>
     <string name="chat_moment_share_storage_full">Kunne ikke dele momentet: din Homebase-lagerplads er fuld. Frigør plads, og prøv igen.</string>
     <string name="chat_moment_video_not_converted">Kunne ikke dele momentet: en video kunne ikke laves til en fil, der kan sendes.</string>
