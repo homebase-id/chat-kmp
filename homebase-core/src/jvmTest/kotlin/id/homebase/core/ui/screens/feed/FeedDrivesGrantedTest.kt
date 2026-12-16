@@ -61,6 +61,7 @@ class FeedDrivesGrantedTest {
     private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mounted = CopyOnWriteArraySet<LabeledDrive>()
+    private val feedDenied = MutableStateFlow(false)
     private val channelDenied = MutableStateFlow(false)
 
     private val signIn = TestMiniAppSignIn()
@@ -75,7 +76,7 @@ class FeedDrivesGrantedTest {
             autoCheck = false, recheckOnAuthorizationFailure = false, showsDialog = false,
         )
         fun drive(drive: LabeledDrive, denied: Flow<Boolean>) = MiniAppDrive(drive.drive, { drive in mounted }, denied, { false }) { mounted += drive }
-        val mounts = listOf(drive(feedLabeledDrive, MutableStateFlow(false)), drive(publicChannelLabeledDrive, channelDenied))
+        val mounts = listOf(drive(feedLabeledDrive, feedDenied), drive(publicChannelLabeledDrive, channelDenied))
         return MiniAppGate(check, signIn, scope, mounts).also { it.start() }
     }
 
@@ -144,6 +145,21 @@ class FeedDrivesGrantedTest {
     fun aChannelDriveDeniedWhileTheGrantStillReadsItMountsAgain() = runBlocking<Unit> {
         gate()
         signIn()
+        waitFor(setOf(feedLabeledDrive, publicChannelLabeledDrive))
+
+        mounted -= publicChannelLabeledDrive
+        channelDenied.value = true
+
+        waitFor(setOf(feedLabeledDrive, publicChannelLabeledDrive))
+    }
+
+    @Test
+    fun aChannelDriveDeniedAfterTheFeedDriveMountsAgainToo() = runBlocking<Unit> {
+        gate()
+        signIn()
+        waitFor(setOf(feedLabeledDrive, publicChannelLabeledDrive))
+        mounted -= feedLabeledDrive
+        feedDenied.value = true
         waitFor(setOf(feedLabeledDrive, publicChannelLabeledDrive))
 
         mounted -= publicChannelLabeledDrive

@@ -50,6 +50,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -1074,6 +1075,29 @@ class MiniAppGateTest {
         gate.start()
 
         waitFor("mounted again") { mounts.load() == 2 }
+    }
+
+    @Test
+    fun aRunQueuedWhileTheGrantLostTheDriveInstallsNothing() = runBlocking<Unit> {
+        val denied = MutableStateFlow(false)
+        val release = CompletableDeferred<Unit>()
+        signIn(true)
+        val gate = gate(ownDrive = ownDrive, mounted = { !denied.value }, denied = denied) {
+            if (mounts.incrementAndFetch() == 1) release.await()
+        }
+        waitFor("the first run started") { mounts.load() == 1 }
+        // A 403 queues a second run behind the first; the grant then stops reading the drive.
+        denied.value = true
+        answer = Answer.Missing
+        gate.retry()
+        gate.reaches { it.missing }
+
+        release.complete(Unit)
+        gate.reaches { it.hookRun != null }
+        delay(300)
+
+        assertEquals(1, mounts.load(), "the queued run mounted on a grant that can't read the drive")
+        assertEquals(1, gate.state.value.hookRun?.count, "the queued run counted as an install")
     }
 
     private val noBrowser = object : MiniAppBrowser {

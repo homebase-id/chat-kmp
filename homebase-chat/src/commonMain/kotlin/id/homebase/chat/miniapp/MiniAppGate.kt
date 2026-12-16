@@ -211,7 +211,7 @@ class MiniAppGate(
         run.launch { permissions.recheckOnAuthorizationFailures() }
         for (drive in mounts) {
             // Once per verdict: a mount the server 403s again waits for the next check.
-            run.launch { drive.denied.distinctUntilChanged().filter { it }.collect { if (remountAllowed) { remountAllowed = false; reinstall() } } }
+            run.launch { drive.denied.distinctUntilChanged().filter { it }.collect { if (remounted.add(drive.drive)) reinstall() } }
         }
     }
 
@@ -280,7 +280,7 @@ class MiniAppGate(
         }
         // A grant answers the no.
         if (verdict.granted) declinedOn.value = null
-        remountAllowed = true
+        remounted.clear()
         val lost = verdict.unmounted && !installing.isLocked
         if (verdict.installed == true && verdict.ready && (!ready || verdict.granted && !was.granted || lost)) {
             signIn.withdraw()
@@ -290,7 +290,7 @@ class MiniAppGate(
     }
 
     private var using = false
-    private var remountAllowed = true
+    private val remounted = mutableSetOf<TargetDrive>()
 
     // What a run found stays for the next screen on the same sign-in; another sign-in starts over (see init).
     private fun stop() {
@@ -367,7 +367,7 @@ class MiniAppGate(
     private suspend fun runHook(token: String) {
         try {
             // A hook waiting on something that won't come for this sign-in gives the lock up when the sign-in changes.
-            val ran = merge(flow { mount(); emit(true) }, signIn.token.filter { it != token }.map { false }).first()
+            val ran = merge(flow { emit(mount()) }, signIn.token.filter { it != token }.map { false }).first()
             if (!ran || signIn.token.value != token) return
             hookFailed.value = false
             _state.update { now ->
@@ -382,9 +382,12 @@ class MiniAppGate(
         }
     }
 
-    private suspend fun mount() {
+    // False when the grant no longer reads the app's own drive: a run queued before that installs nothing.
+    private suspend fun mount(): Boolean {
         val unreadable = permissions.unreadableDrives.value
+        if (ownDrive != null && !unreadable.reads(ownDrive)) return false
         for (drive in mounts) if (unreadable.reads(drive.drive)) drive.mount()
+        return true
     }
 
     /** Until the whole grant is there. */
