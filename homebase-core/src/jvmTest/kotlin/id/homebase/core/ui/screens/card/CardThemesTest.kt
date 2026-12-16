@@ -103,37 +103,42 @@ class CardThemesTest {
     }
 
     @Test
-    fun shuffleRollsTheLookOnTheSameLayoutKeepsTheContentAndEveryRollReads() {
+    fun shuffleAppliesAnotherShownThemeOnTheSameLayoutAndKeepsTheContent() {
         val card = CardOverrides(fields = CardFields(hidden = listOf("bio")), socials = "bar", header = CardHeader(CardHeaders.BANNER, CardHeaders.COVER))
             .withBlockOrder(listOf("links", "moments"))
         for (design in CardDesign.all) {
             val start = card.prunedFor(design)
+            val looks = themesFor(design).map { start.withTheme(it, design) }
             val random = Random(design.hashCode())
-            repeat(200) {
-                val rolled = design
-                val shuffled = start.shuffled(design, random, coverAvailable = true)
-                assertTrue(shuffled.isReadable(rolled), "$rolled $shuffled")
-                assertEquals(shuffled, shuffled.prunedFor(rolled), rolled)
-                assertEquals(shuffled, CardOverrides.fromJson(shuffled.toJson()), rolled)
-                assertEquals(start.fields, shuffled.fields, rolled)
-                assertEquals(start.socials, shuffled.socials, rolled)
-                assertEquals(start.blockOrder(), shuffled.blockOrder(), rolled)
-                shuffled.header?.source?.let { assertEquals(CardHeaders.COVER, it, rolled) }
-                assertEquals(start.valueOf(CardOption.PORTRAIT_SIZE), shuffled.valueOf(CardOption.PORTRAIT_SIZE), rolled)
-                assertNotEquals(start, shuffled, rolled)
+            repeat(50) {
+                val shuffled = start.shuffled(design, random)
+                assertTrue(shuffled in looks, design)
+                assertNotEquals(start, shuffled, design)
+                assertEquals(start.fields, shuffled.fields, design)
+                assertEquals(start.socials, shuffled.socials, design)
+                assertEquals(start.blockOrder(), shuffled.blockOrder(), design)
             }
         }
     }
 
     @Test
-    fun shuffleKeepsTheOwnersPhotoBackdrop() {
-        val photo = CardOverrides.EMPTY.withBackdrop(CardBackgrounds.PHOTO, CardBackdrop(source = CardBackgrounds.PHOTO)).prunedFor(CardDesign.LINKS)
-        assertEquals(CardBackgrounds.PHOTO, photo.background)
-        val random = Random(1)
-        repeat(50) {
-            val shuffled = photo.shuffled(CardDesign.LINKS, random)
-            assertEquals(photo.background, shuffled.background)
-            assertEquals(photo.backdrop, shuffled.backdrop)
+    fun everyThemeShownOnALayoutAppliesInFullAndLooksItsOwn() {
+        assertEquals(CARD_THEMES, themesFor(CardDesign.LINKS))
+        for (design in CardDesign.all) {
+            val themes = themesFor(design)
+            assertTrue(themes.isNotEmpty(), design)
+            val looks = themes.map { CardOverrides.EMPTY.withTheme(it, design) }
+            assertEquals(looks.size, looks.toSet().size, "$design shows two themes with one look")
+            themes.zip(looks).forEach { (theme, look) ->
+                assertEquals(theme.overrides.background, look.background, "${theme.id} on $design")
+                assertEquals(theme.overrides.palette != null, look.palette != null, "${theme.id} on $design")
+                assertTrue(look.isTheme(theme, design), "${theme.id} on $design")
+            }
+        }
+        val dusk = CARD_THEMES.first { it.id == "dusk" }
+        val pitch = CARD_THEMES.first { it.id == "pitch" }
+        if (CardOverrides.EMPTY.withTheme(dusk, CardDesign.POSTER) == CardOverrides.EMPTY.withTheme(pitch, CardDesign.POSTER)) {
+            assertTrue(dusk !in themesFor(CardDesign.POSTER) || pitch !in themesFor(CardDesign.POSTER))
         }
     }
 }

@@ -443,7 +443,7 @@ class ProfileCardViewModel(
     fun onShuffle() {
         val state = _uiState.value
         if (state.isSavingDesign) return
-        editOverrides(covered = true) { it.shuffled(state.design, coverAvailable = state.coverAvailable) }
+        editOverrides(covered = true) { it.shuffled(state.design) }
         _uiState.update { it.copy(shuffled = true) }
     }
 

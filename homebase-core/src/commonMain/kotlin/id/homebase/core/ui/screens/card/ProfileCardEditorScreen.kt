@@ -1251,14 +1251,14 @@ internal fun ThemeStrip(
     modifier: Modifier = Modifier,
     shuffled: Boolean = false,
 ) {
-    // Two themes can come to the same look on a layout that shows less of them; then neither is marked.
-    val theme = remember(design, overrides) { CARD_THEMES.filter { overrides.isTheme(it, design) }.singleOrNull() }
-    val selectedIndex = if (shuffled) -1 else CARD_THEMES.indexOf(theme).let { if (it < 0) -1 else it + 1 }
+    val themes = remember(design) { themesFor(design) }
+    val theme = remember(themes, overrides) { themes.firstOrNull { overrides.isTheme(it, design) } }
+    val selectedIndex = if (shuffled) -1 else themes.indexOf(theme).let { if (it < 0) -1 else it + 1 }
     var spins by remember { mutableIntStateOf(0) }
     val spin by animateFloatAsState(spins * 180f, MaterialTheme.motionScheme.fastSpatialSpec())
     val colors = MaterialTheme.colorScheme
-    CardTileStrip(count = 1 + CARD_THEMES.size, selectedIndex = selectedIndex, key = { CARD_THEMES.getOrNull(it - 1)?.id ?: "shuffle" }, modifier = modifier) { index, labelHeight, tileModifier ->
-        val itemTheme = CARD_THEMES.getOrNull(index - 1)
+    CardTileStrip(count = 1 + themes.size, selectedIndex = selectedIndex, key = { themes.getOrNull(it - 1)?.id ?: "shuffle" }, modifier = modifier) { index, labelHeight, tileModifier ->
+        val itemTheme = themes.getOrNull(index - 1)
         if (itemTheme == null) {
             DesignTile(
                 label = stringResource(MR.string.profile_card_theme_shuffle),
@@ -1283,7 +1283,7 @@ internal fun ThemeStrip(
                 labelHeight = labelHeight,
                 onClick = { onTheme(itemTheme) },
                 modifier = tileModifier,
-            ) { CardThemeThumbnail(itemTheme, it) }
+            ) { CardThemeThumbnail(itemTheme, design, it) }
         }
     }
 }

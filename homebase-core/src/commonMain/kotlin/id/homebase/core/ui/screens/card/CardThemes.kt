@@ -178,15 +178,27 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme("signet", MR.string.profile_card_theme_signet, CardDesign.MONO, scheme(CardDesign.MONO, "noir", accent = "#C9A96E"), "newsreader" to "montserrat"),
 )
 
-internal fun CardOverrides.withTheme(theme: CardTheme, design: String): CardOverrides {
+internal fun CardOverrides.withTheme(theme: CardTheme, design: String): CardOverrides = themed(theme, design).readableOn(design)
+
+// The theme's whole look on [design], before any fallback that drops its colours or background to read there.
+private fun CardOverrides.themed(theme: CardTheme, design: String): CardOverrides {
     val presetOrder = CardDesignSpecs.of(design)?.presetOrder ?: CardDesignSpecs.ORDERED_KINDS
-    val themed = theme.overrides.copy(fields = fields, socials = socials, blocks = null)
+    return theme.overrides.copy(fields = fields, socials = socials, blocks = null)
         .with(CardOption.BLOCK_STYLE, theme.overrides.valueOf(CardOption.BLOCK_STYLE), presetOrder, design)
         .with(CardOption.PORTRAIT_SIZE, valueOf(CardOption.PORTRAIT_SIZE))
         .with(CardOption.HEADER_SOURCE, header?.source, presetOrder, design)
         .let { if (blocks == null) it else it.withBlockOrder(blockOrder()) }.prunedFor(design)
         .let { if (showsButtons(design, it)) it else it.copy(buttons = null) }
-    return themed.readableOn(design)
+}
+
+/** The themes [design] shows in full, each a look of its own there; one that would lose its colours or background there is left out. */
+internal fun themesFor(design: String): List<CardTheme> {
+    val looks = mutableSetOf<CardOverrides>()
+    return CARD_THEMES.filter { theme ->
+        val look = CardOverrides.EMPTY.themed(theme, design)
+        look.isReadable(design) && look.background == theme.overrides.background &&
+            (look.palette != null || theme.overrides.palette == null) && looks.add(look)
+    }
 }
 
 /** This look, or without its colours, then without its background, whichever first reads on [design]. */
@@ -219,66 +231,10 @@ internal fun CardOverrides.isReadable(design: String): Boolean {
         (design != CardDesign.COLLAGE || contrastRatio(colours.ink!!, colours.surface!!) >= ACCENT_CONTRAST)
 }
 
-private val FONT_PAIRS = listOf(
-    "montserrat-alt" to "montserrat",
-    "montserrat" to "montserrat",
-    "newsreader" to "newsreader",
-    "newsreader" to "montserrat",
-    "archivo-black" to "montserrat",
-    "archivo-black" to "space-mono",
-    "space-mono" to "space-mono",
-    "caveat" to "montserrat",
-)
-
-private const val SHUFFLE_TRIES = 50
-
-// A bold pattern runs through the writing, so only a theme picks it.
-private val SHUFFLE_STRENGTHS = listOf(CardBackgrounds.DEFAULT_STRENGTH, 0.6)
-
 // The preset is stored as no background, as the Background row stores it.
 internal fun CardOverrides.withBackground(kind: String, design: String) =
     with(CardOption.BACKGROUND, kind.takeIf { it != CardBackgrounds.presetFor(design) })
 
-/** Rolls everything a theme sets on [design], which stays; only the content, the photo size and an own photo already in use as the backdrop stay too. Every roll reads. */
-internal fun CardOverrides.shuffled(design: String, random: Random = Random, coverAvailable: Boolean = false): CardOverrides {
-    // The owner's own photo stays the backdrop; a preset's own art (Collage's speckle) isn't a value the web accepts back.
-    val keepsPhoto = background == CardBackgrounds.PHOTO
-    val spec = CardDesignSpecs.of(design) ?: return this
-    repeat(SHUFFLE_TRIES) {
-        fun has(option: CardOption) = option in spec.options
-        var next = CardOverrides(fields = fields, socials = socials, blocks = blocks, header = header?.takeIf { has(CardOption.HEADER_LAYOUT) || has(CardOption.HEADER_SOURCE) })
-        if (keepsPhoto) next = next.withBackdrop(CardBackgrounds.PHOTO, backdrop ?: CardBackdrop())
-        next = cardStylesFor(spec).randomOrNull(random)?.let { next.withStyle(it, design) } ?: next
-        val backgrounds = CardBackgrounds.variantsFor(design).filter { CardBackgrounds.known(it) != null } - CardBackgrounds.PHOTO
-        if (has(CardOption.BACKGROUND) && !keepsPhoto) {
-            val kind = backgrounds.random(random)
-            next = when {
-                kind == CardBackgrounds.GRADIENT -> {
-                    val colours = next.pickedColours(design)
-                    val accent = (next.palette?.accent ?: spec.accent).takeIf { it.isNotEmpty() }?.let { Color(hexToArgb(it)) }
-                    val gradient = gradientsReadableWith(Color(hexToArgb(colours.ink!!)), accent).randomOrNull(random)
-                    if (gradient == null) next.withBackground(CardBackgrounds.NONE, design)
-                    else next.withBackdrop(kind, CardBackdrop(from = gradient.first, to = gradient.second, direction = CardBackgrounds.DIRECTIONS.random(random)))
-                }
-                kind == CardBackgrounds.WALLPAPER -> CARD_WALLPAPERS.random(random).let { next.withBackdrop(kind, it.backdrop(it.readableDims.randomOrNull(random))) }
-                CardBackgrounds.isPattern(kind) && kind != CardBackgrounds.presetFor(design) -> next.withBackdrop(kind, CardBackdrop(strength = SHUFFLE_STRENGTHS.random(random)))
-                else -> next.withBackground(kind, design)
-            }
-        }
-        val (display, text) = FONT_PAIRS.random(random)
-        next = next.with(CardOption.DISPLAY_FONT, display).with(CardOption.TEXT_FONT, text)
-        // The owner's banner image stays; without one, a banner takes the one a first banner would.
-        if (has(CardOption.HEADER_LAYOUT)) next = next.with(CardOption.HEADER_LAYOUT, CardHeaders.LAYOUTS.random(random))
-            .with(CardOption.HEADER_SOURCE, header?.source ?: CardHeaders.COVER.takeIf { coverAvailable })
-        else if (has(CardOption.HEADER_SOURCE)) next = next.with(CardOption.HEADER_SOURCE, header?.source ?: CardHeaders.PHOTO.takeUnless { coverAvailable }, design = design)
-        if (has(CardOption.PORTRAIT_SIZE)) next = next.with(CardOption.PORTRAIT_SIZE, valueOf(CardOption.PORTRAIT_SIZE))
-        if (has(CardOption.PORTRAIT_SHAPE)) next = next.with(CardOption.PORTRAIT_SHAPE, CardDesignSpecs.PORTRAIT_SHAPES.random(random))
-        if (has(CardOption.BLOCK_STYLE)) next = next.with(CardOption.BLOCK_STYLE, CardDesignSpecs.BUTTON_PRESENTATIONS.random(random), spec.presetOrder, design)
-        if (showsButtons(design, next)) next = next.with(CardOption.BUTTON_FILL, CardDesignSpecs.BUTTON_FILLS.random(random))
-            .with(CardOption.BUTTON_CORNERS, CardDesignSpecs.BUTTON_CORNERS.random(random))
-            .with(CardOption.BUTTON_SHADOW, CardDesignSpecs.BUTTON_SHADOWS.random(random))
-        next = next.prunedFor(design)
-        if (next != this && next.isReadable(design)) return next
-    }
-    return this
-}
+/** One of the themes [design] shows, other than the look already on the card. */
+internal fun CardOverrides.shuffled(design: String, random: Random = Random): CardOverrides =
+    themesFor(design).map { withTheme(it, design) }.filter { it != this }.randomOrNull(random) ?: this
