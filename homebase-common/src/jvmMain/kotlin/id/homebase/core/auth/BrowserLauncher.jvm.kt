@@ -12,7 +12,7 @@ import id.homebase.api.browser.LocalCallbackServer
 actual object BrowserLauncher {
     private const val TAG = "BrowserLauncher.desktop"
 
-    actual fun onAuthBrowserOpened(url: String, onCallbackUrl: (String) -> Unit) {
+    actual fun onAuthBrowserOpened(url: String, onCallbackUrl: (String) -> Unit, onClosed: () -> Unit) {
         try {
             // Start the local callback server before browser opens
             if (!LocalCallbackServer.isRunning()) {

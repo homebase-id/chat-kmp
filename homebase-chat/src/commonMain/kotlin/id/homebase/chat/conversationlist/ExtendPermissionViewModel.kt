@@ -11,6 +11,7 @@ import id.homebase.api.youauth.PermissionCheckResult
 import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.PermissionExtensionManager
 import id.homebase.api.youauth.SecurityContextProvider
+import id.homebase.api.youauth.TargetDriveAccessRequest
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +32,8 @@ class ExtendPermissionViewModel(
     private val config: PermissionExtensionConfig,
     private val autoCheck: Boolean = true,
     private val recheckOnAuthorizationFailure: Boolean = true,
+    /** False: [uiState] stays Idle and a check only fetches the verdict; the caller derives its dialog from [missing]. */
+    private val showsDialog: Boolean = true,
 ) : ViewModel(), AutoCloseable {
 
     // Never in a ViewModelStore: the owning view model's addCloseable ends it.
@@ -41,6 +44,16 @@ class ExtendPermissionViewModel(
 
     private val _permissionsGranted = MutableStateFlow(false)
     val permissionsGranted: StateFlow<Boolean> = _permissionsGranted.asStateFlow()
+
+    private val _missing = MutableStateFlow<ExtendPermissionUiState.ShowDialog?>(null)
+
+    /** What the last verdict found missing, as the dialog shows it; null when nothing is, or no verdict stands. */
+    val missing: StateFlow<ExtendPermissionUiState.ShowDialog?> = _missing.asStateFlow()
+
+    private val _unreadableDrives = MutableStateFlow<List<TargetDriveAccessRequest>>(emptyList())
+
+    /** Of the config's drives, those the last verdict's grant can't read. */
+    val unreadableDrives: StateFlow<List<TargetDriveAccessRequest>> = _unreadableDrives.asStateFlow()
 
     /**
      * Flips to true once [checkPermissions] has actually completed against the active
@@ -78,6 +91,11 @@ class ExtendPermissionViewModel(
     /** The user said no, in the dialog or in the owner console; confirming the dialog is not a cancel. */
     val cancelled: SharedFlow<Unit> = _cancelled.asSharedFlow()
 
+    private val _returned = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Back from the owner console with an answer, without [showsDialog]: the caller checks again. */
+    val returned: SharedFlow<Unit> = _returned.asSharedFlow()
+
     private val _navigateAwayRequest = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val navigateAwayRequest: SharedFlow<Unit> = _navigateAwayRequest.asSharedFlow()
 
@@ -91,20 +109,17 @@ class ExtendPermissionViewModel(
 
     private var checkGeneration = 0
 
+    // Without the dialog: each check's place in line, and the newest applied on its token, so an older one can't undo it.
+    private var verdictSequence = 0L
+    private var appliedToken: String? = null
+    private var appliedSequence = 0L
+
     init {
         if (autoCheck) {
-            viewModelScope.launch { checkPermissions() }
+            viewModelScope.launch { checkPermissions(showsDialog) }
         }
 
-        if (recheckOnAuthorizationFailure) {
-            viewModelScope.launch {
-                eventBus.events
-                    .filterIsInstance<BackendEvent.DriveAuthorizationFailed>()
-                    // Every drive of a revoked grant 403s in the same round: one check answers them all.
-                    .conflate()
-                    .collect { checkPermissions() }
-            }
-        }
+        if (recheckOnAuthorizationFailure) viewModelScope.launch { recheckOnAuthorizationFailures() }
 
         viewModelScope.launch {
             eventBus.events
@@ -112,7 +127,7 @@ class ExtendPermissionViewModel(
                 .filter { answersMe(it.requester) }
                 .collect {
                     Logger.i(tag = TAG) { "Permissions-extension return — rechecking" }
-                    recheckPermissions()
+                    if (showsDialog) recheckPermissions() else _returned.tryEmit(Unit)
                 }
         }
 
@@ -136,13 +151,30 @@ class ExtendPermissionViewModel(
 
     fun callbackUrl(): String = config.callbackUrl()
 
+    val appName: String get() = config.appName
+
     // Another mini-app's answer isn't ours; an untagged return (an older URL) is everyone's.
     private fun answersMe(requester: String?) = requester == null || requester == config.requester
 
-    private suspend fun checkPermissions() {
-        if (_uiState.value is ExtendPermissionUiState.Dismissed) return
-        // Latest wins: a slow check finishing last must not replace a newer verdict.
-        val generation = ++checkGeneration
+    /**
+     * With [dialog], the latest check wins: a slow one finishing last must not replace a newer verdict or bring a
+     * dismissed dialog back. Without, a result (verdict or failure) on the token still in use stands unless a newer check on it
+     * was applied first, and one on an older token is dropped.
+     */
+    private suspend fun checkPermissions(dialog: Boolean = true) {
+        if (dialog && _uiState.value is ExtendPermissionUiState.Dismissed) return
+        val generation = if (dialog) ++checkGeneration else checkGeneration
+        val sequence = ++verdictSequence
+        var checkedToken: String? = null
+        suspend fun stale() = if (dialog) {
+            generation != checkGeneration
+        } else {
+            credentialsManager.getActiveCredentials()?.clientAccessToken != checkedToken || appliedToken == checkedToken && appliedSequence > sequence
+        }
+        fun applied() {
+            appliedToken = checkedToken
+            appliedSequence = sequence
+        }
         _checkFailed.value = false
         try {
             val active = credentialsManager.getActiveCredentials()
@@ -153,6 +185,7 @@ class ExtendPermissionViewModel(
             }
             val activeDomain = active.domain.domainName
             val activeToken = active.clientAccessToken
+            checkedToken = activeToken
             // Rebind on a token change; do not give up. This used to return, which disabled the
             // VM permanently: after a logout/login the app token is new, so every later check was
             // skipped and the PREVIOUS identity's verdict stayed live. The app then reported
@@ -175,7 +208,8 @@ class ExtendPermissionViewModel(
             val manager = PermissionExtensionManager(securityContextProvider, activeDomain)
 
             val result = manager.getMissingPermissions(config)
-            if (generation != checkGeneration) return
+            if (stale()) return
+            applied()
             when (result) {
                 // An unreachable security context is not a grant. Leaving _permissionsChecked
                 // false is the point: a wrong verdict cached here would be treated as final
@@ -193,19 +227,25 @@ class ExtendPermissionViewModel(
                         "Missing permissions detected: drives=${details.missingDrives.map { it.name.ifEmpty { it.alias } }}, permissions=${details.missingPermissions.size}"
                     }
                     lastMissingResult = details
+                    _unreadableDrives.value = details.unreadableDrives
                     _permissionsGranted.value = false
-                    _uiState.value =
-                        ExtendPermissionUiState.ShowDialog(
-                            appName = config.appName,
-                            missingDriveAliases = details.missingDrives.map { it.alias },
-                            missingAppPermissions = details.missingPermissions.isNotEmpty(),
-                        )
+                    val missing = ExtendPermissionUiState.ShowDialog(
+                        appName = config.appName,
+                        missingDriveAliases = details.missingDrives.map { it.alias },
+                        missingAppPermissions = details.missingPermissions.isNotEmpty(),
+                    )
+                    _missing.value = missing
+                    _checkFailed.value = false
+                    if (dialog) _uiState.value = missing
                     _permissionsChecked.value = true
                 }
 
                 PermissionCheckResult.AllGranted -> {
                     Logger.d(tag = TAG) { "All permissions are granted" }
                     lastMissingResult = null
+                    _unreadableDrives.value = emptyList()
+                    _missing.value = null
+                    _checkFailed.value = false
                     _permissionsGranted.value = true
                     _permissionsChecked.value = true
                 }
@@ -213,10 +253,11 @@ class ExtendPermissionViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (generation != checkGeneration) {
+            if (stale()) {
                 Logger.w(throwable = e, tag = TAG) { "Superseded permission check failed: ${e.message}" }
                 return
             }
+            applied()
             Logger.e(throwable = e, tag = TAG) { "Error checking permissions: ${e.message}" }
             _checkFailed.value = true
         }
@@ -232,15 +273,33 @@ class ExtendPermissionViewModel(
         viewModelScope.launch { checkPermissions() }
     }
 
+    /** Without [showsDialog]: the verdict on the token in use, which the caller may wait for. */
+    suspend fun refreshNow() = checkPermissions(dialog = false)
+
+    fun refresh() {
+        viewModelScope.launch { refreshNow() }
+    }
+
     fun cancelDialog() {
         dismissDialog()
         _cancelled.tryEmit(Unit)
     }
 
     /** The app signed out: the last verdict was its old token's, and none stands until a check on the next one. */
+    /** Checks again on every drive the grant can't read, for as long as it's collected. */
+    suspend fun recheckOnAuthorizationFailures() {
+        eventBus.events
+            .filterIsInstance<BackendEvent.DriveAuthorizationFailed>()
+            // Every drive of a revoked grant 403s in the same round: one check answers them all.
+            .conflate()
+            .collect { checkPermissions(showsDialog) }
+    }
+
     fun forgetVerdict() {
         checkGeneration++
         boundToken = null
+        _missing.value = null
+        _unreadableDrives.value = emptyList()
         _permissionsGranted.value = false
         _permissionsChecked.value = false
     }

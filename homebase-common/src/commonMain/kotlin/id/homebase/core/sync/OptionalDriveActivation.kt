@@ -3,6 +3,7 @@ package id.homebase.core.sync
 import id.homebase.api.sync.DriveState
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.core.auth.AuthConnectionCoordinator
+import id.homebase.core.auth.awaitMounted
 import id.homebase.core.config.LabeledDrive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.map
 class OptionalDriveActivation(
     private val driveSyncManager: DriveSyncManager,
     private val authConnectionCoordinator: AuthConnectionCoordinator,
+    private val driveRegistry: DriveRegistry,
 ) {
     /**
      * True when [drive] is mounted right now — the activation signal. Works for any drive:
@@ -59,4 +61,39 @@ class OptionalDriveActivation(
     suspend fun activate(drive: LabeledDrive) {
         authConnectionCoordinator.mountDrive(drive)
     }
+
+    /** A gated app's install hook. */
+    suspend fun mountOnInstall(drive: LabeledDrive) = mountOnInstall(
+        mounted = { isActivated(drive) },
+        registered = { driveRegistry.hasDrive(drive.drive.alias) },
+        loginMounted = { authConnectionCoordinator.loginMount.awaitMounted() },
+        activate = { activate(drive) },
+        mountAgain = { authConnectionCoordinator.mountDrive(drive, persist = false) },
+        mountDenied = { authConnectionCoordinator.mountDenied(drive) },
+    )
+}
+
+// A registered drive is the login pre-mount's: mounted here first, it would rewrite the registry and refresh the socket.
+// One the pre-mount left unmounted (taken down since) mounts once it has run, the registry left as it is.
+internal suspend fun mountOnInstall(
+    mounted: () -> Boolean,
+    registered: suspend () -> Boolean,
+    loginMounted: suspend () -> Unit,
+    activate: suspend () -> Unit,
+    mountAgain: suspend () -> Unit,
+    mountDenied: suspend () -> Unit,
+) {
+    if (mounted()) return
+    if (registered()) {
+        loginMounted()
+        // Its gate stops the wait on another sign-in; a drive taken out of the registry meanwhile is turned off, not installed.
+        if (mounted()) return
+        check(registered()) { "The drive was taken out of the registry" }
+        mountAgain()
+    } else {
+        activate()
+    }
+    // Refused on an older grant: the gate runs the hook only once the grant reads it, so it's mounted again.
+    if (!mounted()) mountDenied()
+    check(mounted()) { "The drive wasn't mounted" }
 }

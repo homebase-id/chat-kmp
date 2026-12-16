@@ -31,7 +31,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -127,6 +126,8 @@ import id.homebase.chat.archivedconversations.ArchivedConversationsScreen
 import id.homebase.api.crypto.Md5
 import id.homebase.chat.contactcard.ContactCardDescriptor
 import id.homebase.chat.conversationlist.ConversationListScreen
+import id.homebase.chat.miniapp.MiniAppGateHost
+import id.homebase.chat.miniapp.MiniAppGateState
 import id.homebase.chat.conversationmedia.ConversationMediaScreen
 import id.homebase.chat.conversationlist.ConversationListViewModel
 import id.homebase.chat.conversationlist.ConversationLoadTrigger
@@ -264,11 +265,9 @@ import id.homebase.photobase.backup.backupPhaseOf
 import id.homebase.photobase.ui.BackupIndicatorButton
 import id.homebase.photobase.ui.BackupStatusScreen
 import id.homebase.photobase.ui.KeepOpenBackupScreen
-import id.homebase.core.ui.screens.filesync.FilesyncCheckingScreen
 import id.homebase.core.ui.screens.filesync.FilesyncPlaces
 import id.homebase.core.ui.screens.filesync.FilesyncRecentScreen
 import id.homebase.core.ui.screens.filesync.FilesyncScreen
-import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
 import id.homebase.core.ui.screens.openedfile.OpenedFileInbox
 import id.homebase.core.ui.screens.openedfile.OpenedFileRequest
 import id.homebase.core.ui.screens.openedfile.OpenedFileScreen
@@ -335,6 +334,7 @@ import id.homebase.core.share.ShareContentProcessor
 import id.homebase.core.share.isAppShare
 import org.koin.compose.koinInject
 import id.homebase.core.ui.screens.privatedrive.PhotosSetUpBanner
+import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.ui.ViewerPresence
 import id.homebase.core.ui.theme.NavigationIndicatorShape
 import id.homebase.core.feed.services.toEmbeddedPostJson
@@ -362,7 +362,11 @@ import kotlinx.coroutines.flow.combine
 import androidx.navigation.toRoute
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
+import id.homebase.core.di.FilesyncAppQualifier
+import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.resources.MR
+import id.homebase.resources.filesync_share_waits_for_access
+import id.homebase.resources.filesync_check_failed
 import id.homebase.resources.nav_moments
 import org.jetbrains.compose.resources.StringResource
 import kotlin.uuid.Uuid
@@ -670,6 +674,12 @@ fun AppNavHost(
 
     // Get the lifecycle owner of the current composable
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    val filesyncGate = koinInject<MiniAppGate>(FilesyncAppQualifier)
+    val miniAppGateOf: (NavBackStackEntry) -> MiniAppGate? = { entry ->
+        // Drive's tab shows its gate only when signed in.
+        filesyncGate.takeIf { isAuthenticated && entry.destination.hasRoute(Route.Filesync::class) || entry.destination.hasRoute(Route.FilesyncSetup::class) }
+    }
 
     // Lifecycle: foreground tracking, refresh, badge clear on focus; Photos backup on visibility
     LifecycleResumeEffect(viewModel) {
@@ -1242,7 +1252,7 @@ fun AppNavHost(
                         }
                     }
 
-                    SharedTransitionHost(modifier = Modifier.weight(1f)) {
+                    SharedTransitionHost(navController, modifier = Modifier.weight(1f), gateOf = miniAppGateOf) {
                         NavHost(
                             navController = navController,
                             startDestination = Route.AppLoading,
@@ -2474,7 +2484,7 @@ fun AppNavHost(
 
                             tab<Route.Filesync>(tabRoot) {
                                 if (isAuthenticated) {
-                                    FilesyncSetupGate(onDismiss = { navController.popBackStack() }) { filesyncViewModel ->
+                                    FilesyncSetupGate(onDismiss = { navController.popBackStack() }) { filesyncViewModel, _ ->
                                         LaunchedEffect(filesyncToDo) {
                                             filesyncToDo?.let(filesyncViewModel::onAction)
                                             filesyncToDo = null
@@ -2494,8 +2504,13 @@ fun AppNavHost(
                             }
 
                             scoped<Route.FilesyncSetup> {
-                                FilesyncSetupGate(onDismiss = { navController.popBackStack() }) {
-                                    LaunchedEffect(Unit) { navController.popBackStack<Route.FilesyncSetup>(inclusive = true) }
+                                FilesyncSetupGate(onDismiss = { navController.popBackStack() }, onBack = { navController.popBackStack() }) { filesyncViewModel, gate ->
+                                    // Asked from a file: its Set up stays until the grant it needs is there.
+                                    if (gate.granted) {
+                                        LaunchedEffect(Unit) { navController.popBackStack<Route.FilesyncSetup>(inclusive = true) }
+                                    } else {
+                                        FilesyncOnboardingScreen(filesyncViewModel, onDismiss = { navController.popBackStack() })
+                                    }
                                 }
                             }
 
@@ -2908,31 +2923,17 @@ private fun DriveSignedIn(onNeedsSetUp: () -> Unit, content: @Composable () -> U
 }
 
 @Composable
-private fun FilesyncSetupGate(onDismiss: () -> Unit, installed: @Composable (FilesyncViewModel) -> Unit) {
+private fun FilesyncSetupGate(onDismiss: () -> Unit, onBack: (() -> Unit)? = null, installed: @Composable (FilesyncViewModel, MiniAppGateState) -> Unit) {
     val filesyncViewModel: FilesyncViewModel = koinViewModel()
-    val filesyncUiState by filesyncViewModel.uiState.collectAsStateWithLifecycle()
-    val filesyncShare = koinInject<FilesyncShareFlowState>()
-    val installed by rememberUpdatedState(filesyncUiState.installed)
-    // A share left at setup mustn't open the picker once setup is done another day.
-    DisposableEffect(Unit) { onDispose { if (installed != true) filesyncShare.clear() } }
-    Crossfade(
-        targetState = filesyncUiState.installed,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-    ) { state ->
-        when (state) {
-            null -> FilesyncCheckingScreen(
-                failed = filesyncUiState.checkFailed,
-                onRetry = { filesyncViewModel.onAction(FilesyncUiAction.RetryCheck) },
-            )
-            false -> FilesyncOnboardingScreen(
-                viewModel = filesyncViewModel,
-                setupInitiated = filesyncUiState.setupInitiated,
-                checkFailed = filesyncUiState.checkFailed,
-                onDismiss = onDismiss,
-            )
-            true -> installed(filesyncViewModel)
-        }
-    }
+    val shareWaits by filesyncViewModel.shareWaits.collectAsStateWithLifecycle()
+    MiniAppGateHost(
+        gate = filesyncViewModel.gate,
+        checkFailed = MR.string.filesync_check_failed,
+        browser = rememberSignInAgainLauncher(filesyncViewModel.setUp),
+        setUp = { FilesyncOnboardingScreen(filesyncViewModel, onDismiss) },
+        onBack = onBack,
+        declinedBody = MR.string.filesync_share_waits_for_access.takeIf { shareWaits },
+    ) { installed(filesyncViewModel, it) }
 }
 
 // One Boolean, not the status: the status changes every second of a run, and this sits above the whole gallery.

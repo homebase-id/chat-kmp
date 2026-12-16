@@ -20,6 +20,8 @@ expect object BrowserLauncher {
      * @param url The authorization URL being opened
      * @param onCallbackUrl Callback for url handling. On iOS, desktop and web it can come on any thread, after the
      *   screen that opened the browser is gone; Android returns through MainActivity's deep link and never calls it.
+     * @param onClosed The browser closed without a callback, where the app's screen gets no resume of its own: iOS's
+     *   sheet, cancelled or failed. Elsewhere the browser is another window, and coming back resumes the screen.
      */
-    fun onAuthBrowserOpened(url: String, onCallbackUrl: (String) -> Unit)
+    fun onAuthBrowserOpened(url: String, onCallbackUrl: (String) -> Unit, onClosed: () -> Unit = {})
 }

@@ -33,7 +33,7 @@ class FilesyncSharedSidebarTest {
             nav = rememberNavController()
             val snackbar = remember { SnackbarHostState() }
             MaterialTheme {
-                SharedTransitionHost {
+                SharedTransitionHost(nav) {
                     NavHost(
                         navController = nav,
                         startDestination = "files",

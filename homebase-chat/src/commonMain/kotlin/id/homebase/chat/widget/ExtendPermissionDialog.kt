@@ -51,53 +51,42 @@ fun ExtendPermissionDialog(
         }
     }
 
-    when (val state = uiState) {
-        is ExtendPermissionUiState.ShowDialog -> {
-            ReportOverlay()
-            LaunchedEffect(state.appName) {
-                Logger.i(tag = "ExtendPermissionDialog") {
-                    "rendering AlertDialog for ${state.appName}"
+    val state = uiState
+    if (state is ExtendPermissionUiState.ShowDialog) {
+        ExtendPermissionAlert(
+            state = state,
+            onExtend = {
+                viewModel.buildExtendPermissionUrl()?.let {
+                    uriHandler.openUrl(it)
+                    onOpenedOwnerConsole?.invoke()
                 }
-            }
-            // Only when every missing drive has one and nothing else is missing: a list of some would hide the rest.
-            val reasons = state.missingDriveAliases.map { driveAccessReasons[it] }
-                .takeIf { it.isNotEmpty() && null !in it && !state.missingAppPermissions }.orEmpty().filterNotNull().distinct().map { stringResource(it) }
-            val body = if (reasons.isEmpty()) {
-                stringResource(MR.string.permissions_missing_body, state.appName)
-            } else {
-                (listOf(stringResource(MR.string.permissions_missing_reasons_body, state.appName)) + reasons).joinToString("\n")
-            }
-            AlertDialog(
-                onDismissRequest = {
-                    viewModel.cancelDialog()
-                    onCancel?.invoke()
-                },
-                title = { Text(stringResource(MR.string.permissions_missing_title)) },
-                text = { Text(body) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        viewModel.buildExtendPermissionUrl()?.let {
-                            uriHandler.openUrl(it)
-                            onOpenedOwnerConsole?.invoke()
-                        }
-                        viewModel.dismissDialog()
-                    }) {
-                        Text(stringResource(MR.string.permissions_extend))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = {
-                        viewModel.cancelDialog()
-                        onCancel?.invoke()
-                    }) {
-                        Text(stringResource(MR.string.cancel))
-                    }
-                }
-            )
-        }
-
-        else -> {
-            /* No dialog shown */
-        }
+                viewModel.dismissDialog()
+            },
+            onCancel = {
+                viewModel.cancelDialog()
+                onCancel?.invoke()
+            },
+        )
     }
+}
+
+/** The dialog asking for what [state] says is missing; its owner decides when it shows. */
+@Composable
+fun ExtendPermissionAlert(state: ExtendPermissionUiState.ShowDialog, onExtend: () -> Unit, onCancel: () -> Unit) {
+    ReportOverlay()
+    // Only when every missing drive has one and nothing else is missing: a list of some would hide the rest.
+    val reasons = state.missingDriveAliases.map { driveAccessReasons[it] }
+        .takeIf { it.isNotEmpty() && null !in it && !state.missingAppPermissions }.orEmpty().filterNotNull().distinct().map { stringResource(it) }
+    val body = if (reasons.isEmpty()) {
+        stringResource(MR.string.permissions_missing_body, state.appName)
+    } else {
+        (listOf(stringResource(MR.string.permissions_missing_reasons_body, state.appName)) + reasons).joinToString("\n")
+    }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(MR.string.permissions_missing_title)) },
+        text = { Text(body) },
+        confirmButton = { TextButton(onClick = onExtend) { Text(stringResource(MR.string.permissions_extend)) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(MR.string.cancel)) } },
+    )
 }

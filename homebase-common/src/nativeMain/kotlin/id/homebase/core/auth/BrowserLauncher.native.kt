@@ -13,7 +13,7 @@ import platform.Foundation.NSURL
  * to this API constraint, we launch the browser here rather than in the UI layer.
  */
 actual object BrowserLauncher {
-    actual fun onAuthBrowserOpened(url: String, onCallbackUrl: (String) -> Unit) {
+    actual fun onAuthBrowserOpened(url: String, onCallbackUrl: (String) -> Unit, onClosed: () -> Unit) {
         // iOS ASWebAuthenticationSession handles both browser launching AND callback
         // This is an iOS-specific API constraint - we can't separate the two
         val session =
@@ -24,8 +24,9 @@ actual object BrowserLauncher {
                             val urlString = callbackURL?.absoluteString
                             if (urlString != null) {
                                 onCallbackUrl(urlString)
-                            } else if (error != null) {
-                                println("Auth error: $error")
+                            } else {
+                                if (error != null) println("Auth error: $error")
+                                onClosed()
                             }
                         }
                 )

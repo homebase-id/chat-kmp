@@ -4,7 +4,7 @@ import id.homebase.core.privatedrive.SetUpOutcome
 import kotlinx.coroutines.CoroutineStart
 import id.homebase.api.youauth.AppSession
 import id.homebase.core.config.MiniApp
-import id.homebase.core.privatedrive.PrivateDriveOptIn
+import id.homebase.core.privatedrive.SignInPages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -12,10 +12,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
-/** A view model's sign-in again: [open] carries the browser URL, and [failed] says whether it couldn't start. */
+/** A view model's sign-in again: [open] carries the browser URL, [cancelled] a Set up's cancel, and [failed] says whether it couldn't start. */
 class SignInAgainAction(
-    private val optIn: PrivateDriveOptIn,
+    private val optIn: SignInPages,
     private val scope: CoroutineScope,
+    private val cancelled: () -> Unit = {},
     private val failed: (Boolean) -> Unit,
 ) {
     // Opened by the composition showing now, not one from before a rotation; kept until one collects it.
@@ -56,7 +57,7 @@ class SignInAgainAction(
                 when (outcome) {
                     SetUpOutcome.SignedIn -> then()
                     SetUpOutcome.Failed -> if (!reported) failed(true)
-                    SetUpOutcome.Cancelled -> Unit
+                    SetUpOutcome.Cancelled -> cancelled()
                 }
             } finally {
                 // A cancelled earlier one ends after this one started: only its own job clears the guard.
@@ -70,5 +71,12 @@ class SignInAgainAction(
     /** Stops waiting for a Set up: its sign-in, should it still end, carries nothing on. */
     fun cancelSetUp() {
         settingUp?.cancel()
+    }
+
+    /** Nobody is left to open a page: what's starting is stopped, and a page not opened yet is dropped. */
+    fun stop() {
+        settingUp?.cancel()
+        starting?.cancel()
+        _open.tryReceive()
     }
 }

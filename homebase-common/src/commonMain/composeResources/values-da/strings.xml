@@ -3610,7 +3610,10 @@
     <string name="photobase_setup_finishing">Afslutter opsætning…</string>
     <string name="photobase_setup_finishing_cancel">Annullér</string>
     <string name="photobase_check_failed">Kunne ikke tjekke, om Photos er sat op. Tjek din forbindelse og prøv igen.</string>
-    <string name="photobase_check_retry">Prøv igen</string>
+    <string name="mini_app_try_again">Prøv igen</string>
+    <string name="mini_app_declined_title">%1$s har brug for mere adgang</string>
+    <string name="mini_app_declined_body">Noget af det virker ikke, før du giver adgang.</string>
+    <string name="filesync_share_waits_for_access">De filer, du delte, bliver tilføjet, når du giver adgang.</string>
     <string name="photobase_home_subtitle">Dine billeder og videoer med backup</string>
     <string name="settings_photobase_icon_desc">Vis Photos i navigationslinjen</string>
     <string name="photobase_gallery_refresh">Opdater</string>

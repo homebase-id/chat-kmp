@@ -160,6 +160,11 @@ class AuthConnectionCoordinator(
     private val _connectionState = MutableStateFlow(AuthConnectionState())
     val connectionState: StateFlow<AuthConnectionState> = _connectionState.asStateFlow()
 
+    private val _loginMount = MutableStateFlow(LoginMount.Idle)
+
+    /** Where this session's login pre-mount of the registered drives is. */
+    val loginMount: StateFlow<LoginMount> = _loginMount.asStateFlow()
+
     // region Headless mode — FCM-cold-wake suppression of foreground-only work.
     //
     // On Android (and iOS) the process is woken for FCM data messages before
@@ -234,7 +239,12 @@ class AuthConnectionCoordinator(
         Logger.i(tag = "AuthLifecycle") { "AuthCC: collector started" }
         scope.launch {
             youAuthFlowManager.authState.collect {
-                onAuthStateChanged(it)
+                try {
+                    onAuthStateChanged(it)
+                } catch (e: Throwable) {
+                    _loginMount.compareAndSet(LoginMount.Mounting, LoginMount.Failed)
+                    throw e
+                }
             }
         }
         for (app in appDrives.apps.keys) {
@@ -314,6 +324,7 @@ class AuthConnectionCoordinator(
         logLifecycleSnapshot("onAuthStateChanged:${state::class.simpleName}")
         when (state) {
             is YouAuthState.Authenticated -> {
+                _loginMount.value = LoginMount.Mounting
                 // FIRST, before anything resolves a per-identity service: open this
                 // identity's scope. runPostAuthenticatedOnce() below resolves out of it,
                 // so opening later would build those objects in the wrong (or no) scope.
@@ -378,6 +389,7 @@ class AuthConnectionCoordinator(
                 for (drive in initialDrives.retainGrantedDrives()) {
                     driveSyncManager.mountDrive(drive.drive.alias, drive.label, drive.ownerOdinId)
                 }
+                _loginMount.value = LoginMount.Mounted
                 logLifecycleSnapshot("drives mounted")
 
                 // Stash the FULL registry list: it's the baseline for the registry-change observer
@@ -936,6 +948,7 @@ class AuthConnectionCoordinator(
         // which is exactly what a fresh connect wants: mount from the local registry and let
         // scheduleGrantReconcile prune in the background.
         grantedDriveIds = null
+        _loginMount.value = LoginMount.Idle
         refreshWsSubscription.cancel()
         driveRegistry.stop()
         // Close every per-owner peer websocket so a second login doesn't inherit the first user's
@@ -1044,6 +1057,12 @@ class AuthConnectionCoordinator(
 
     private fun Uuid.ownedByApp() = appDrives.appOf(this) != null
 
+
+    /** An app's own drive denied on an older grant, mounted again as a sign-in brings it back: for a grant that reads it now. */
+    suspend fun mountDenied(drive: LabeledDrive) {
+        val denied = driveSyncManager.deniedDrives.value[drive.drive.alias] ?: return
+        if (driveSyncManager.mountDrive(drive.drive.alias, denied, onlyIfDenied = true)) refreshWsSubscription.trigger()
+    }
 
     // A new sign-in brings its drives back: one denied on the old token is mounted again, the rest synced.
     private suspend fun appSignedIn(app: AppClient) {
