@@ -801,6 +801,30 @@ class MiniAppGateTest {
     }
 
     @Test
+    fun aRunQueuedForTheGrantRunsAfterTheLastScreenLeft() = runBlocking<Unit> {
+        answer = Answer.Missing
+        signIn(true)
+        val hooks = AtomicInt(0)
+        val gate = gate(opened = false) {
+            hooks.incrementAndFetch()
+            delay(500)
+            mounts.incrementAndFetch()
+        }
+        val screen = Any()
+        gate.hosted(screen)
+        gate.start()
+        waitFor("the first run started") { hooks.load() == 1 }
+        answer = Answer.Granted
+        gate.retry()
+        gate.reaches { it.granted }
+
+        gate.left(screen)
+
+        waitFor("the grant's run ran") { mounts.load() == 2 }
+        gate.reaches { it.hookRun?.count == 2 }
+    }
+
+    @Test
     fun aScreenOpeningAgainOnTheSameSignInShowsWhatTheLastOneHad() = runBlocking<Unit> {
         signIn(true)
         val gate = gate(opened = false)

@@ -324,11 +324,9 @@ class MiniAppGate(
     }
 
     // One run at a time; a failure is the check's failure, with its Try again, on the sign-in it ran for only.
-    // Once started a hook finishes, even if its screen leaves: a mount or the first sections cut short would stay half done.
-    private fun install(token: String) = running?.launch {
-        installing.withLock {
-            withContext(NonCancellable) { runHook(token) }
-        }
+    // Once queued a hook runs and finishes, even if its screen leaves: a mount or a grant's run cut short stays undone.
+    private fun install(token: String) = scope.launch {
+        withContext(NonCancellable) { installing.withLock { runHook(token) } }
     }
 
     private suspend fun runHook(token: String) {
