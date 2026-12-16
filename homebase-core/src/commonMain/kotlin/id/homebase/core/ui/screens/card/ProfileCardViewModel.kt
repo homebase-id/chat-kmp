@@ -411,7 +411,7 @@ class ProfileCardViewModel(
     fun onDesignSelected(design: String) {
         val state = _uiState.value
         if (design == state.design) return
-        switchDesign(design, if (state.overrides.isEmpty() && state.previewOverrides == null) null else state.overrides.switchedTo(design))
+        switchDesign(design, if (state.overrides.isEmpty() && state.previewOverrides == null) null else state.overrides.switchedTo(design).readableOn(design))
     }
 
     internal fun onThemeSelected(theme: CardTheme) = editOverrides(covered = true) { it.withTheme(theme, _uiState.value.design) }

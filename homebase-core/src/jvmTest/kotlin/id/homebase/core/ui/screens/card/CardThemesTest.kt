@@ -84,6 +84,17 @@ class CardThemesTest {
     }
 
     @Test
+    fun aLookTakenToAnotherLayoutStillReads() {
+        for (theme in CARD_THEMES) for (design in CardDesign.all) {
+            val moved = theme.overrides.switchedTo(design).readableOn(design)
+            assertTrue(moved.isReadable(design), "${theme.id} to $design")
+            assertEquals(moved, moved.prunedFor(design), "${theme.id} to $design")
+        }
+        val unreadableOnCollage = CARD_THEMES.map { it.overrides.switchedTo(CardDesign.COLLAGE) }.first { !it.isReadable(CardDesign.COLLAGE) }
+        assertEquals(null, unreadableOnCollage.readableOn(CardDesign.COLLAGE).palette)
+    }
+
+    @Test
     fun anEditAfterAThemeShowsAsCustom() {
         val theme = CARD_THEMES.first { it.design == CardDesign.LINKS }
         val edited = CardOverrides.EMPTY.withTheme(theme, theme.design).with(CardOption.BUTTON_SHADOW, "hard").prunedFor(theme.design)

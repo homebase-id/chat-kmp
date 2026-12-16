@@ -166,7 +166,6 @@ internal val CARD_THEMES: List<CardTheme> = listOf(
     theme("velvet", MR.string.profile_card_theme_velvet, CardDesign.POSTER, scheme(CardDesign.POSTER, "wine"), "newsreader" to "newsreader"),
 )
 
-// Colours, then the background, are dropped until the look reads on [design].
 internal fun CardOverrides.withTheme(theme: CardTheme, design: String): CardOverrides {
     val presetOrder = CardDesignSpecs.of(design)?.presetOrder ?: CardDesignSpecs.ORDERED_KINDS
     val themed = theme.overrides.copy(fields = fields, socials = socials, blocks = null)
@@ -175,8 +174,13 @@ internal fun CardOverrides.withTheme(theme: CardTheme, design: String): CardOver
         .with(CardOption.HEADER_SOURCE, header?.source)
         .let { if (blocks == null) it else it.withBlockOrder(blockOrder()) }.prunedFor(design)
         .let { if (showsButtons(design, it)) it else it.copy(buttons = null) }
-    val plainColours = themed.copy(palette = null)
-    return listOf(themed, plainColours, plainColours.copy(background = null, backdrop = null)).firstOrNull { it.isReadable(design) } ?: themed
+    return themed.readableOn(design)
+}
+
+/** This look, or without its colours, then without its background, whichever first reads on [design]. */
+internal fun CardOverrides.readableOn(design: String): CardOverrides {
+    val plainColours = copy(palette = null)
+    return listOf(this, plainColours, plainColours.copy(background = null, backdrop = null)).firstOrNull { it.isReadable(design) } ?: this
 }
 
 internal fun CardOverrides.isTheme(theme: CardTheme, design: String): Boolean = withTheme(theme, design) == this

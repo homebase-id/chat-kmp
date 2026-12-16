@@ -368,7 +368,7 @@ class ProfileCardViewModelTest {
         advanceUntilIdle()
 
         assertEquals(CardDesign.BOARD, vm.uiState.value.design)
-        assertEquals(themed.switchedTo(CardDesign.BOARD), vm.uiState.value.overrides)
+        assertEquals(themed.switchedTo(CardDesign.BOARD).readableOn(CardDesign.BOARD), vm.uiState.value.overrides)
         assertEquals(themed.palette, vm.uiState.value.overrides.palette)
         assertEquals(themed.type, vm.uiState.value.overrides.type)
         assertEquals(themed.buttons, vm.uiState.value.overrides.buttons)

@@ -1209,7 +1209,8 @@ internal fun DesignStrip(
 ) {
     val designs = CardDesign.all
     // Shuffle is an action, so after a roll nothing is marked; a theme is marked only while the card is still exactly it.
-    val theme = remember(selected, overrides) { CARD_THEMES.firstOrNull { overrides.isTheme(it, selected) } }
+    // Two themes can come to the same look on a layout that shows less of them; then neither is marked.
+    val theme = remember(selected, overrides) { CARD_THEMES.filter { overrides.isTheme(it, selected) }.singleOrNull() }
     var spins by remember { mutableIntStateOf(0) }
     val spin by animateFloatAsState(spins * 180f, MaterialTheme.motionScheme.fastSpatialSpec())
     val colors = MaterialTheme.colorScheme
