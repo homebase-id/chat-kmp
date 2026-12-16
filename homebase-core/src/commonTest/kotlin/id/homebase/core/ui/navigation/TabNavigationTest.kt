@@ -110,6 +110,16 @@ class TabNavigationTest {
         assertEquals(listOf("conversation", "vault"), nav.stack())
     }
 
+    // Tapping the app on screen leaves it as it is: its entry, and so its scroll position, isn't rebuilt.
+    @Test
+    fun opening_the_app_on_screen_keeps_its_entry() = runComposeUiTest {
+        val nav = host()
+        act { nav.openApp(Route.Vault) }
+        val shown = nav.currentBackStackEntry?.id
+        act { nav.openApp(Route.Vault) }
+        assertEquals(shown, nav.currentBackStackEntry?.id)
+    }
+
     // An app keeps its root across a switch away and back.
     @Test
     fun a_tab_keeps_its_root_across_switches() = runComposeUiTest {
