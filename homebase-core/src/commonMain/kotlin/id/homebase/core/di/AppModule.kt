@@ -338,9 +338,6 @@ import id.homebase.core.config.FILESYNC_MINI_APP
 import id.homebase.core.config.VAULT_MINI_APP
 import id.homebase.core.config.WEBDROP_MINI_APP
 import id.homebase.core.config.EMAIL_MINI_APP
-import id.homebase.core.config.vaultLabeledDrive
-import id.homebase.core.config.webDropLabeledDrive
-import id.homebase.core.config.emailLabeledDrive
 import id.homebase.core.ui.screens.vault.VaultInstall
 import id.homebase.core.connections.ConnectRequestViewModel
 import id.homebase.core.image.HomebaseImageLoader

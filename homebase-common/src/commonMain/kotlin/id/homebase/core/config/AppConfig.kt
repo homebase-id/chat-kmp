@@ -265,6 +265,7 @@ val photosLabeledDrive = LabeledDrive(
 
 private val appLabeledDrives = listOf(
     vaultLabeledDrive, webDropLabeledDrive, feedLabeledDrive, publicChannelLabeledDrive, locationLabeledDrive, photosLabeledDrive, emailLabeledDrive,
+    contactLabeledDrive, profileLabeledDrive, filesyncLabeledDrive,
 ).associateBy { it.drive }
 
 /** The drives a mini app mounts on this device: its own, under the label the registry keeps them by. */
