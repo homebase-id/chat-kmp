@@ -30,7 +30,7 @@ import id.homebase.api.file.FileOperationsProvider
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.HomebaseImageLoader
 import id.homebase.core.ui.screens.contactbook.UserCircleService
-import id.homebase.core.ui.screens.contactbook.isPresentedByThisApp
+import id.homebase.core.ui.screens.contactbook.isListedByContacts
 import id.homebase.core.ui.screens.contactbook.isUserMadeCircle
 import id.homebase.core.ui.screens.profile.LoadedProfileAttributes
 import id.homebase.core.ui.screens.profile.ProfileAudience
@@ -332,7 +332,7 @@ class DefaultProfileCardSource(
 
 internal fun contactsCircles(circles: List<CircleWithMembers>, changesHere: (RedactedCircleDefinition) -> Boolean): List<CardCircle> =
     circles
-        .filter { it.circle.isPresentedByThisApp() && !it.circle.disabled && it.circle.name.isNotBlank() }
+        .filter { it.circle.isListedByContacts() && !it.circle.disabled }
         .map {
             CardCircle(
                 it.circle.id,
