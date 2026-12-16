@@ -2,6 +2,7 @@ package id.homebase.chat.conversationlist
 
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.api.image.SendQuality
+import id.homebase.core.settings.SendQualityApp
 import id.homebase.chat.widget.preview.FilePreviewKind
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Immutable
@@ -16,6 +17,9 @@ import id.homebase.chat.event.EventDescriptor
 import id.homebase.api.video.VideoProcessingPhase
 import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.moments.ConversationMoments
+import id.homebase.chat.moments.MomentThumbnail
+import id.homebase.chat.moments.UnseenMoments
 import id.homebase.chat.services.ReplyPreview
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
 import id.homebase.core.avatars.AppConnectionStatus
@@ -24,6 +28,11 @@ import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.util.ScrollPosition
 import id.homebase.core.widget.ReactionDisplayItem
 import io.github.vinceglb.filekit.PlatformFile
+import io.github.vinceglb.filekit.mimeType
+import io.github.vinceglb.filekit.name
+import id.homebase.api.file.contentType
+import id.homebase.api.file.detectContentTypeFromExtensionOrHint
+import id.homebase.api.file.resolveContentType
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentListOf
@@ -95,6 +104,8 @@ data class MessageListUiState(
     val replyToMessage: MessageUiModel? = null,
     val replyToPayloadKey: String? = null,
     val sendQuality: SendQuality = SendQuality.Standard,
+    /** The Moments app's send quality, where the editor's Moment toggle starts. */
+    val momentSendQuality: SendQuality = SendQualityApp.Moments.default,
     val battleTargetMessage: MessageUiModel? = null,
     val isSearchActive: Boolean = false,
     val searchQuery: String = "",
@@ -172,6 +183,15 @@ data class MessageListUiState(
     val savedContactIdentities: Set<OdinId> = emptySet(),
     /** Lowercased odinId -> display name, for the mention chips in message bodies. */
     val mentionNames: ImmutableMap<String, String> = persistentMapOf(),
+    val momentsInChat: Boolean = false,
+    /** Null until the first read for the open conversation lands. */
+    val moments: ConversationMoments? = null,
+    /** Messages whose mark or remove is running. */
+    val momentsBusy: Set<Uuid> = emptySet(),
+    /** The conversations whose editor is sharing a moment; a second share in one is ignored until it ends. */
+    val sharingMomentIn: Set<Uuid> = emptySet(),
+    /** What the open conversation's Moments button shows; null when it has no moments or the flag is off. */
+    val unseenMoments: UnseenMoments? = null,
 )
 
 /**
@@ -304,6 +324,17 @@ sealed class MessageListContentModel(val id: String) {
     data object Header : MessageListContentModel("header")
     data class Section(val date: LocalDate) : MessageListContentModel(date.toString())
     data class System(val text: String, val userDate: Instant, val index: Int) : MessageListContentModel("system-$index")
+
+    /** One status line for moments in a row by one sharer; keyed by the first so the row survives the run growing. */
+    data class Moment(
+        val messageIds: List<Uuid>,
+        val sharer: OdinId?,
+        val sharerName: String,
+        val sharedByYou: Boolean,
+        val userDate: Instant,
+        /** Newest first, at most three. */
+        val thumbnails: List<MomentThumbnail> = emptyList(),
+    ) : MessageListContentModel("moment-${messageIds.first()}")
     data class Message(
         val message: MessageUiModel,
         val clusterPosition: MessageClusterPosition = MessageClusterPosition.ALONE,
@@ -541,6 +572,25 @@ sealed class AttachmentPendingFile(val attachmentId: Uuid) {
     data class Audio(val id: Uuid, val audioFile: PlatformFile, val waveformFile: PlatformFile?, val lengthSeconds: Int) : AttachmentPendingFile(id)
 }
 
+
+/** The content type the send gives this item. */
+internal fun AttachmentPendingFile.sendContentType(): String = when (this) {
+    is AttachmentPendingFile.File -> sourceContentType ?: file.contentType()
+    is AttachmentPendingFile.FileImage -> sourceContentType ?: file.contentType()
+    is AttachmentPendingFile.FileVideo -> sourceContentType ?: resolveContentType(
+        fileName = sourceFileName ?: file.name,
+        platformMimeType = file.mimeType()?.toString(),
+    )
+    is AttachmentPendingFile.Gallery -> resolveContentType(
+        fileName = image.fileName,
+        platformMimeType = image.file.mimeType()?.toString(),
+    )
+    // Our recorder named it; Android's MIME table calls .m4a audio/mpeg (UPLOADS.md 3.1).
+    is AttachmentPendingFile.Audio -> detectContentTypeFromExtensionOrHint(audioFile.name)
+}
+
+internal val AttachmentPendingFile.sendsAsSticker: Boolean
+    get() = (this as? AttachmentPendingFile.FileImage)?.forceSticker ?: (this as? AttachmentPendingFile.Gallery)?.forceSticker ?: false
 
 @Immutable
 data class RecordingData(

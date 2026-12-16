@@ -53,6 +53,18 @@ fun videoContentTypeFromBytes(header: ByteArray): String {
     return OCTET_STREAM
 }
 
+/** An audio file's type by its container: MPEG-4 and WAV, the formats the recorders write; [OCTET_STREAM] otherwise. */
+fun audioContentTypeFromBytes(header: ByteArray): String = when {
+    header.size < 12 -> OCTET_STREAM
+    header.decodeToString(4, 8) == "ftyp" -> "audio/mp4"
+    header.decodeToString(0, 4) == "RIFF" && header.decodeToString(8, 12) == "WAVE" -> "audio/wav"
+    else -> OCTET_STREAM
+}
+
+/** [audioContentTypeFromBytes] for the file at [path]; [OCTET_STREAM] when it can't be read. */
+suspend fun audioContentTypeOfFile(path: String, fileOps: FileOperationsProvider): String =
+    headerOf(path, fileOps)?.let(::audioContentTypeFromBytes) ?: OCTET_STREAM
+
 /** [videoContentTypeFromBytes] for the file at [path]; [OCTET_STREAM] when it can't be read. */
 suspend fun videoContentTypeOfFile(path: String, fileOps: FileOperationsProvider): String =
     headerOf(path, fileOps)?.let(::videoContentTypeFromBytes) ?: OCTET_STREAM

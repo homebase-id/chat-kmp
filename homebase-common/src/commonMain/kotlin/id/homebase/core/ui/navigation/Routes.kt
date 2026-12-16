@@ -278,6 +278,23 @@ sealed class Route {
         val openComments: Boolean = false,
     ) : Route()
 
+    /** One chat's moments in the Moments viewer, opened at the first of [momentIds] that is among them. */
+    @Serializable
+    @SerialName("chat-moments")
+    data class ChatMoments(val conversationId: String, val momentIds: List<String> = emptyList()) : Route()
+
+    /** [MomentDetail] for [ChatMoments]: pages through the same chat's moments. */
+    @Serializable
+    @SerialName("chat-moment-detail")
+    data class ChatMomentDetail(
+        val conversationId: String,
+        val momentId: String,
+        val initialPayloadKey: String? = null,
+        val openComments: Boolean = false,
+        /** Opened from the chat: Back skips the moments list it came through. */
+        val backToChat: Boolean = false,
+    ) : Route()
+
     @Serializable
     @SerialName("moment-compose")
     data object MomentCompose : Route() { @JvmField internal val Companion = this }

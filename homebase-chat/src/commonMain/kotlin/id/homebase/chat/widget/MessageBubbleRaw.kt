@@ -97,6 +97,14 @@ import id.homebase.chat.viewonce.ViewOnceRules
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.ui.theme.Dimens
 import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.resources.chat_moment_sharing
+import id.homebase.resources.chat_moment_sharing_failed
+import id.homebase.resources.chat_moment_marking
+import id.homebase.resources.chat_moment_mark_failed
+import id.homebase.resources.chat_moment_removing
+import id.homebase.resources.chat_moment_remove_failed
+import androidx.compose.material.icons.outlined.AutoAwesome
+import id.homebase.chat.calling.EventBubbleLayout
 import id.homebase.core.ui.theme.withEmojiFont
 import id.homebase.core.util.formatMessageTimestamp
 import id.homebase.core.util.ifTrue
@@ -397,6 +405,49 @@ fun MessageBubbleRaw(
                 dataType = content.dataType,
                 modifier = modifier,
             )
+            return
+        }
+        is MessageContent.Moment -> {
+            // My moment keeps a bubble until it's on the server, for its failed icon and retry; then it's a status line.
+            val descriptor = content.descriptor
+            if (sentByYou && !message.isOnServer && descriptor != null) {
+                val failed = message.isFailedSend
+                val title = when {
+                    descriptor.isRetraction -> if (failed) MR.string.chat_moment_remove_failed else MR.string.chat_moment_removing
+                    descriptor.isShared -> if (failed) MR.string.chat_moment_sharing_failed else MR.string.chat_moment_sharing
+                    else -> if (failed) MR.string.chat_moment_mark_failed else MR.string.chat_moment_marking
+                }
+                val contentColor = HomebaseTheme.extendedColors.bubbleSentOnSurface
+                EventBubbleLayout(
+                    modifier = modifier,
+                    shape = remember(clusterPosition) { messageBubbleShape(true, clusterPosition) },
+                    containerColor = HomebaseTheme.extendedColors.bubbleSentSurface,
+                    contentColor = contentColor,
+                    icon = Icons.Outlined.AutoAwesome,
+                    iconTint = contentColor.copy(alpha = 0.72f),
+                    title = stringResource(title),
+                    titleStyle = MaterialTheme.typography.bodyMedium,
+                    titleColor = contentColor,
+                    subtitle = null,
+                    trailing = null,
+                    footer = { footerColor ->
+                        MessageTimestampFooter(
+                            infoText = formatMessageTimestamp(message.userDate),
+                            contentColor = footerColor,
+                            showDeliveryStatus = true,
+                            isPendingSend = isPendingSend,
+                            deliveryStatus = message.messageAppData.deliveryStatus,
+                            pendingSince = message.userDate,
+                        )
+                    },
+                )
+            } else {
+                // A moment this build won't show as its status line: the flag is off or its descriptor is unreadable.
+                UnknownMessageBubble(
+                    dataType = ChatProtocol.ChatMomentMessageDataType,
+                    modifier = modifier,
+                )
+            }
             return
         }
         is MessageContent.CallEvent -> {

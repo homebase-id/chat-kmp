@@ -58,6 +58,16 @@ class ContentTypesTest {
     }
 
     @Test
+    fun anAudioFileIsTypedByItsContainer() {
+        assertEquals("audio/mp4", audioContentTypeFromBytes(isoFile("M4A ")))
+        assertEquals("audio/mp4", audioContentTypeFromBytes(isoFile("isom")))
+        val wav = "RIFF".encodeToByteArray() + ByteArray(4) + "WAVEfmt ".encodeToByteArray()
+        assertEquals("audio/wav", audioContentTypeFromBytes(wav))
+        assertEquals("application/octet-stream", audioContentTypeFromBytes("ID3".encodeToByteArray() + ByteArray(16)))
+        assertEquals("application/octet-stream", audioContentTypeFromBytes(ByteArray(4)))
+    }
+
+    @Test
     fun returnsOctetStreamWhenNothingIsResolvable() {
         assertEquals(
             "application/octet-stream",

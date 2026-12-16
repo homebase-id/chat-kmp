@@ -12,8 +12,6 @@ import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.api.youauth.TargetDriveAccessRequest
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +48,8 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -140,7 +140,6 @@ class MiniAppGateTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val eventBus = EventBus()
-    private val checkers = java.util.concurrent.CopyOnWriteArrayList<ExtendPermissionViewModel>()
     private val mounts = AtomicInt(0)
     private val notInstalled = AtomicInt(0)
 
@@ -155,7 +154,6 @@ class MiniAppGateTest {
         // The permission checks run on Main: all done before Main is reset.
         runBlocking {
             scope.coroutineContext.job.cancelAndJoin()
-            checkers.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() }
         }
         Dispatchers.resetMain()
         main.close()
@@ -170,22 +168,17 @@ class MiniAppGateTest {
         ownDrive: TargetDrive? = null,
         opened: Boolean = true,
         onDevice: suspend () -> Boolean = { false },
-        ownDriveMount: OwnDriveMount? = null,
-        onInstalled: suspend () -> Unit = { mounts.incrementAndFetch() },
+        // [ownDrive] on this device: whether it's mounted now, and whether a 403 has taken it. Without it, a drive the grant
+        // always reads stands in, mounted from the start.
+        mounted: () -> Boolean = { true },
+        denied: Flow<Boolean> = MutableStateFlow(false),
+        mount: suspend () -> Unit = { mounts.incrementAndFetch() },
     ): MiniAppGate {
         signInWith("app-token")
-        val permissions = ExtendPermissionViewModel(
-            securityContextProvider = SecurityContextProvider(HttpClient(engine), credentials),
-            credentialsManager = credentials,
-            eventBus = eventBus,
-            config = config,
-            autoCheck = false,
-            recheckOnAuthorizationFailure = false,
-            showsDialog = false,
-        ).also { checkers += it }
         return MiniAppGate(
-            permissions, signIn, scope, ownDrive, onDevice, ownDriveMount,
-            onNotInstalled = { notInstalled.incrementAndFetch() }, onInstalled = onInstalled,
+            MiniAppGrant(SecurityContextProvider(HttpClient(engine), credentials), credentials, eventBus, config), signIn, scope,
+            mounts = listOf(MiniAppDrive(ownDrive ?: TargetDrive(Uuid.random(), Uuid.random()), mounted, denied, onDevice, mount)),
+            onNotInstalled = { notInstalled.incrementAndFetch() },
         )
             .also { if (opened) it.start() }
     }
@@ -796,7 +789,7 @@ class MiniAppGateTest {
     }
 
     @Test
-    fun anOlderFailureBeforeANewerVerdictLeavesNoFailure() = runBlocking<Unit> {
+    fun anOlderFailureBeforeANewerVerdictNeverShows() = runBlocking<Unit> {
         signIn(true)
         val gate = gate()
         gate.reaches { it.granted }
@@ -807,10 +800,13 @@ class MiniAppGateTest {
         answer = Answer.Granted
         slow = 500
 
+        val failures = mutableListOf<Boolean>()
+        val watch = launch(Dispatchers.Default) { gate.state.collect { failures += it.checkFailed } }
         gate.retry()
-        gate.reaches { it.checkFailed }
-        gate.reaches { !it.checkFailed }
+        delay(800)
+        watch.cancel()
 
+        assertFalse(true in failures, "the older check's failure showed")
         assertTrue(gate.state.value.granted)
     }
 
@@ -994,7 +990,7 @@ class MiniAppGateTest {
     fun aDriveDeniedWhileTheGrantStillReadsItIsMountedAgain() = runBlocking<Unit> {
         val denied = MutableStateFlow(false)
         signIn(true)
-        gate(ownDrive = ownDrive, ownDriveMount = OwnDriveMount(mounted = { !denied.value }, denied = denied))
+        gate(ownDrive = ownDrive, mounted = { !denied.value }, denied = denied)
         waitFor("installed") { mounts.load() == 1 }
 
         denied.value = true
@@ -1007,7 +1003,7 @@ class MiniAppGateTest {
         val denied = MutableSharedFlow<Boolean>(replay = 1)
         var mountedNow = true
         signIn(true)
-        val gate = gate(ownDrive = ownDrive, ownDriveMount = OwnDriveMount(mounted = { mountedNow }, denied = denied))
+        val gate = gate(ownDrive = ownDrive, mounted = { mountedNow }, denied = denied)
         val screen = Any()
         gate.hosted(screen)
         waitFor("installed") { mounts.load() == 1 }
@@ -1026,6 +1022,30 @@ class MiniAppGateTest {
         gate.hosted(Any())
         gate.start()
         waitFor("a new verdict mounts again") { mounts.load() == 3 }
+    }
+
+    @Test
+    fun aRecheckAskingTheSameIsNotANewVerdictForADeniedDrive() = runBlocking<Unit> {
+        answer = Answer.DriveOnly
+        val denied = MutableSharedFlow<Boolean>(replay = 1)
+        var mountedNow = true
+        signIn(true)
+        gate(ownDrive = ownDrive, mounted = { mountedNow }, denied = denied)
+        waitFor("installed") { mounts.load() == 1 }
+
+        mountedNow = false
+        denied.emit(true)
+        waitFor("mounted again") { mounts.load() == 2 }
+        val checked = checks
+        eventBus.emit(BackendEvent.DriveAuthorizationFailed("denied again"))
+        waitFor("checked again") { checks > checked }
+        delay(100)
+        denied.emit(false)
+        delay(100)
+        denied.emit(true)
+        delay(300)
+
+        assertEquals(2, mounts.load(), "a check that asks the same mounted again")
     }
 
     @Test
@@ -1058,7 +1078,7 @@ class MiniAppGateTest {
     fun aDriveLostWhileNoScreenWasOpenIsMountedAgainOnTheNextOne() = runBlocking<Unit> {
         var mountedNow = true
         signIn(true)
-        val gate = gate(ownDrive = ownDrive, ownDriveMount = OwnDriveMount(mounted = { mountedNow }, denied = MutableStateFlow(false)))
+        val gate = gate(ownDrive = ownDrive, mounted = { mountedNow })
         val screen = Any()
         gate.hosted(screen)
         waitFor("installed") { mounts.load() == 1 }
@@ -1069,6 +1089,29 @@ class MiniAppGateTest {
         gate.start()
 
         waitFor("mounted again") { mounts.load() == 2 }
+    }
+
+    @Test
+    fun aRunQueuedWhileTheGrantLostTheDriveInstallsNothing() = runBlocking<Unit> {
+        val denied = MutableStateFlow(false)
+        val release = CompletableDeferred<Unit>()
+        signIn(true)
+        val gate = gate(ownDrive = ownDrive, mounted = { !denied.value }, denied = denied) {
+            if (mounts.incrementAndFetch() == 1) release.await()
+        }
+        waitFor("the first run started") { mounts.load() == 1 }
+        // A 403 queues a second run behind the first; the grant then stops reading the drive.
+        denied.value = true
+        answer = Answer.Missing
+        gate.retry()
+        gate.reaches { it.missing }
+
+        release.complete(Unit)
+        gate.reaches { it.hookRun != null }
+        delay(300)
+
+        assertEquals(1, mounts.load(), "the queued run mounted on a grant that can't read the drive")
+        assertEquals(1, gate.state.value.hookRun?.count, "the queued run counted as an install")
     }
 
     private val noBrowser = object : MiniAppBrowser {

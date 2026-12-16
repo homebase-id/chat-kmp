@@ -42,6 +42,7 @@ class PayloadBundleEncryptionService(
         val staged = mutableListOf<PayloadFile>()
         val processed = mutableSetOf<String>()
         val thumbnails = mutableListOf<ThumbnailFile>()
+        val resolvedHashes = mutableMapOf<String, Uuid>()
         try {
             // Always a copy: the outbox deletes a row's payload files once sent, and the source may be the person's own.
             for ((index, payload) in bundle.payloads.withIndex()) {
@@ -50,13 +51,18 @@ class PayloadBundleEncryptionService(
                     staged += result.payloads
                     thumbnails += result.thumbnails
                     processed += payload.key
+                    result.sourceHash?.let { resolvedHashes[payload.key] = it }
                 } else {
                     val path = fileOps.createOutboxStagingPath("public_", ".bin")
                     staged += payload.copy(filePath = path)
                     fileOps.writeStream(path, plaintextOf(payload, STAGE_CHUNK))
                 }
             }
-            return bundle.copy(payloads = staged, thumbnails = bundle.thumbnails.filter { it.key !in processed } + thumbnails)
+            return bundle.copy(
+                payloads = staged,
+                thumbnails = bundle.thumbnails.filter { it.key !in processed } + thumbnails,
+                sourceHashes = bundle.sourceHashes + resolvedHashes,
+            )
         } catch (e: Throwable) {
             discard(PayloadBundle(staged, emptyList(), emptyList()))
             throw e
@@ -99,6 +105,7 @@ class PayloadBundleEncryptionService(
         // be unencrypted and ordered
         val newPayloads = mutableListOf<PayloadFile>()
         val newThumbnails = mutableListOf<ThumbnailFile>()
+        val resolvedHashes = mutableMapOf<String, Uuid>()
 
         try {
             var index = 0;
@@ -119,6 +126,7 @@ class PayloadBundleEncryptionService(
                     val result = processVideo(uniqueId, payload, index, keyHeader)
                     newPayloads += result.payloads
                     newThumbnails += result.thumbnails
+                    result.sourceHash?.let { resolvedHashes[payload.key] = it }
                 } else {
                     val encrypted = encryptFile(payload, keyHeader, hashes)
                     newPayloads += payload.copy(
@@ -148,7 +156,7 @@ class PayloadBundleEncryptionService(
         }
 
         return bundle.copy(
-            payloads = newPayloads, thumbnails = newThumbnails
+            payloads = newPayloads, thumbnails = newThumbnails, sourceHashes = bundle.sourceHashes + resolvedHashes,
         )
     }
 

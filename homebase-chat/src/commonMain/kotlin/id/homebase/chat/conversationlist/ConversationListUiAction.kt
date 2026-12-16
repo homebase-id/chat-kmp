@@ -91,6 +91,14 @@ sealed interface ConversationListUiAction {
         val viewOnce: Boolean = false,
     ) : ConversationListUiAction
 
+    /** The editor's set shared as one moment at [quality], this send's own. */
+    data class ShareMoment(
+        val conversationId: Uuid,
+        val description: String,
+        val attachments: List<AttachmentPendingFile>,
+        val quality: SendQuality,
+    ) : ConversationListUiAction
+
     data class AttachGalleryItem(
         val conversationId: Uuid,
         val files: List<GalleryImage>,
@@ -269,6 +277,11 @@ sealed interface ConversationListUiAction {
      * everything else falls back to [ScrollToMessageId].
      */
     data class OpenReplyTarget(val messageId: Uuid, val payloadKey: String? = null) : ConversationListUiAction
+    /** A status line's run of moments; the viewer opens at the first it still has. */
+    data class OpenMoment(val momentMessageIds: List<Uuid>) : ConversationListUiAction
+    data class MarkMoment(val message: MessageUiModel, val payloadKeys: List<String>?) : ConversationListUiAction
+    data class RemoveMoment(val message: MessageUiModel, val payloadKeys: List<String>?) : ConversationListUiAction
+    data class HideMoment(val message: MessageUiModel, val payloadKeys: List<String>?) : ConversationListUiAction
 
     /** Dismiss the host-level Event detail dialog opened from a reply target. */
     data object DismissEventDetailFromReply : ConversationListUiAction
@@ -486,4 +499,17 @@ sealed interface ConversationListUiAction {
 
     /** Open (creating if needed) the 1:1 conversation with the identity on a shared contact card. */
     data class MessageIdentity(val odinId: String) : ConversationListUiAction
+}
+
+/** The conversation whose attachment editor set this changes, which a moment share running there must not see. */
+internal fun ConversationListUiAction.changesEditorSetOf(): Uuid? = when (this) {
+    is ConversationListUiAction.AttachPlatformFile -> conversationId
+    is ConversationListUiAction.AttachGalleryItem -> conversationId
+    is ConversationListUiAction.AttachClipboardImage -> conversationId
+    is ConversationListUiAction.UnAttachFile -> conversationId
+    is ConversationListUiAction.RequestCropAttachment -> conversationId
+    is ConversationListUiAction.RequestDrawAttachment -> conversationId
+    is ConversationListUiAction.ApplyTrimResult -> conversationId
+    is ConversationListUiAction.ToggleStickerAttachment -> conversationId
+    else -> null
 }

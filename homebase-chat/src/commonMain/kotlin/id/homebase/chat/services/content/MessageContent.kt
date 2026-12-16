@@ -10,6 +10,7 @@ import id.homebase.chat.fileshare.FileShareDescriptor
 import id.homebase.chat.dice.DiceRollDescriptor
 import id.homebase.chat.event.EventDescriptor
 import id.homebase.chat.groodle.GroodleDescriptor
+import id.homebase.chat.moments.MomentDescriptor
 import id.homebase.chat.poll.PollDescriptor
 import id.homebase.chat.services.builder.LocationPreviewDescriptor
 import id.homebase.chat.viewonce.ViewOnceDescriptor
@@ -264,6 +265,18 @@ sealed interface MessageContent {
         override val pushesToRecipient: Boolean get() = false
     }
 
+    /** A moment (ADDING_TYPED_MESSAGE_KIND.md, "Moment"). [descriptor] follows the [Event.descriptor] nullability contract. */
+    data class Moment(val descriptor: MomentDescriptor?) : MessageContent {
+        override val displayLabel: String get() = descriptor?.summaryLine() ?: MomentDescriptor.LABEL
+        override val notificationLabel: String get() = MomentDescriptor.LABEL
+
+        override val actions: ActionPolicy
+            get() = if (descriptor?.isRetractedShare == true) TakenBackMomentActions else MomentActions
+
+        // Shared, not sent: no push.
+        override val pushesToRecipient: Boolean get() = false
+    }
+
     /**
      * A typed message whose [dataType] this client doesn't recognize — typically
      * a newer kind (poll, doodle, …) sent from a more up-to-date peer. The
@@ -321,6 +334,7 @@ data class ActionPolicy(
     /** "Show all reactions" / per-emoji reactor breakdown sheet. */
     val allowReactionDetails: Boolean,
     val allowCopy: Boolean = true,
+    val allowPin: Boolean = true,
 ) {
     companion object {
         val Standard = ActionPolicy(
@@ -344,3 +358,9 @@ data class ActionPolicy(
         )
     }
 }
+
+// Taken back, a moment is drawn as a plain photo message; editing as text would overwrite the descriptor.
+private val TakenBackMomentActions = ActionPolicy.Standard.copy(allowEdit = false)
+
+// Sent, a moment is drawn as a line with no menu: nothing to copy, and no way to unpin.
+private val MomentActions = ActionPolicy.StructuredOneShot.copy(allowCopy = false, allowPin = false)

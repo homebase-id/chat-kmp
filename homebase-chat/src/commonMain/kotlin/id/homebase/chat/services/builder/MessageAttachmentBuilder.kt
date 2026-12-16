@@ -9,6 +9,7 @@ import id.homebase.upload.PayloadBundle
 import id.homebase.upload.UploadOptions
 import id.homebase.upload.UploadSource
 import id.homebase.upload.UserUploadBuilder
+import kotlin.uuid.Uuid
 
 object MessageAttachmentBuilder {
 
@@ -34,14 +35,23 @@ object MessageAttachmentBuilder {
         attachments: List<AttachmentInput>,
         fileOperationsProvider: FileOperationsProvider,
         quality: SendQuality = SendQuality.Standard,
+        sourceHashes: Boolean = false,
         payloadKeyFactory: (index: Int, attachment: AttachmentInput) -> String
     ): PayloadBundle =
         UserUploadBuilder.build(
             sources = attachments.map { it.toUploadSource() },
-            options = quality.uploadOptions(),
+            options = quality.uploadOptions().copy(sourceHashes = sourceHashes),
             fileOps = fileOperationsProvider,
             pdfPageRenderer = { path, width -> generatePdfThumbnailFromFile(path, width)?.thumbnailBytes },
         ) { index -> payloadKeyFactory(index, attachments[index]) }
+
+    /** Each attachment's source hash as [build] would give it, or null; nothing is built. */
+    suspend fun sourceHashes(attachments: List<AttachmentInput>, fileOperationsProvider: FileOperationsProvider): List<Uuid?> =
+        UserUploadBuilder.sourceHashes(
+            sources = attachments.map { it.toUploadSource() },
+            options = SendQuality.Standard.uploadOptions(),
+            fileOps = fileOperationsProvider,
+        )
 }
 
 private fun AttachmentInput.toUploadSource() = UploadSource(
@@ -54,6 +64,7 @@ private fun AttachmentInput.toUploadSource() = UploadSource(
     trimStartMs = trimStartMs,
     trimEndMs = trimEndMs,
     inputBlobUrl = inputBlobUrl,
+    sourceHash = sourceHash,
 )
 
 internal fun SendQuality.uploadOptions(): UploadOptions =

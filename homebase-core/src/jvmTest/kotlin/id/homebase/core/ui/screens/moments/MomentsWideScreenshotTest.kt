@@ -229,6 +229,7 @@ class MomentsWideScreenshotTest {
                     onAddReaction = { _, _ -> },
                     onDeleteFailedMoment = {},
                     onDismissUpload = {},
+                    momentsSource = FakeMomentsSource(items),
                     onFeedPaneWidthChange = onFeedPaneWidthChange,
                     detailPane = { id ->
                         onDetail(id)
@@ -252,6 +253,9 @@ class MomentsWideScreenshotTest {
                     animatedVisibilityScope = this@AnimatedContent,
                     isActivePage = isActivePage,
                     isShownPage = isShownPage,
+                    page = rememberMomentPageState(openComments = false),
+                    floatingController = rememberFloatingReactionController(),
+                    drawsChrome = true,
                     commentsDocked = commentsDocked,
                 )
             }

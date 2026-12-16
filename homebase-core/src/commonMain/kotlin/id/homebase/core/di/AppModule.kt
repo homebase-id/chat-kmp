@@ -148,6 +148,7 @@ import id.homebase.core.contacts.ConnectionCacheRepository
 import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.outbox.OptimisticWriter
+import id.homebase.chat.services.outbox.LocalAppDataLocks
 import id.homebase.core.contacts.ConnectionRequestService
 import id.homebase.core.ChatNotificationActions
 import id.homebase.core.NotificationActionBridge
@@ -295,8 +296,11 @@ import id.homebase.core.moments.services.MomentActionService
 import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.moments.services.MomentCommentsService
 import id.homebase.core.moments.services.MomentGroupService
+import id.homebase.core.moments.services.MomentsDriveSource
 import id.homebase.core.moments.services.MomentsFeedService
+import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.ui.screens.moments.CreateMomentGroupViewModel
+import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
 import id.homebase.core.moments.services.MomentsPostSenderService
 import id.homebase.core.moments.services.MomentsRecipientLookupService
 import id.homebase.core.moments.services.MomentsVideoSession
@@ -324,6 +328,7 @@ import id.homebase.api.sync.database.enqueued
 import id.homebase.api.sync.database.KeyHeaderTransformQueue
 import id.homebase.core.config.chatLabeledDrive
 import id.homebase.core.config.feedLabeledDrive
+import id.homebase.core.config.labeledDrives
 import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.moments.services.MomentsUserStateStore
 import id.homebase.core.sync.DriveRegistry
@@ -331,15 +336,13 @@ import id.homebase.core.sync.RegistryDriveFileType
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.chat.miniapp.MiniAppGate
-import id.homebase.chat.miniapp.OwnDriveMount
+import id.homebase.chat.miniapp.MiniAppDrive
+import id.homebase.chat.miniapp.MiniAppGrant
 import id.homebase.core.config.PHOTOS_MINI_APP
 import id.homebase.core.config.FILESYNC_MINI_APP
 import id.homebase.core.config.VAULT_MINI_APP
 import id.homebase.core.config.WEBDROP_MINI_APP
 import id.homebase.core.config.EMAIL_MINI_APP
-import id.homebase.core.config.vaultLabeledDrive
-import id.homebase.core.config.webDropLabeledDrive
-import id.homebase.core.config.emailLabeledDrive
 import id.homebase.core.ui.screens.vault.VaultInstall
 import id.homebase.core.connections.ConnectRequestViewModel
 import id.homebase.core.image.HomebaseImageLoader
@@ -361,7 +364,6 @@ import id.homebase.core.ui.screens.contactbook.enrollment.EnrollmentCandidatesVi
 import id.homebase.core.ui.screens.devmenu.DeveloperMenuViewModel
 import id.homebase.core.ui.screens.devmenu.scheduledpush.DeveloperScheduledPushTestViewModel
 import id.homebase.core.ui.screens.feed.FeedViewModel
-import id.homebase.core.ui.screens.feed.installFeed
 import id.homebase.core.ui.screens.help.HelpViewModel
 import id.homebase.core.ui.screens.home.HomeViewModel
 import id.homebase.core.ui.screens.loading.AppLoadingViewModel
@@ -429,6 +431,7 @@ import id.homebase.core.location.GpsRequestReason
 import id.homebase.core.location.PushLocationCapture
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.settings.DeveloperPreferences
+import id.homebase.chat.moments.MomentStream
 import id.homebase.core.location.tracking.LocationDeviceId
 import id.homebase.core.location.tracking.DeviceSensors
 import id.homebase.core.location.tracking.createDeviceSensors
@@ -515,6 +518,7 @@ val appModule = module {
     singleOf(::MomentsVideoSession)
     singleOf(::MomentCommentsService)
     singleOf(::MomentActionService)
+    singleOf(::MomentsDriveSource)
     singleOf(::MomentGroupService)
 
     // Native Feed services. The contact page's follow lines are Feed's too.
@@ -1047,6 +1051,7 @@ val appModule = module {
     }
 
     factoryOf(::PayloadBundleEncryptionService) bind PayloadBundleEncryptor::class
+    single { LocalAppDataLocks() }
     factoryOf(::OptimisticWriter)
     // Adapts chat's OptimisticWriter onto the upload pipeline's OptimisticLocalWriter port, so
     // the shared UploadService writes optimistic rows without homebase-upload depending on chat.
@@ -1152,6 +1157,7 @@ val appModule = module {
         )
     }
     single<MessageLookup> { get<ChatMessageStream>() }
+    singleOf(::MomentStream)
     singleOf(::ChatMediaAutoSaveService)
     singleOf(::ShareSuggestionDonor)
     singleOf(::ChatMessageSenderService) bind StatusMessageSender::class
@@ -1434,6 +1440,8 @@ val appModule = module {
             optionalDriveActivation = get(),
             albumSaver = get(),
             vaultFileSaver = get(),
+            developerPreferences = get(),
+            momentStream = get(),
         )
     }
     viewModelOf(::ArchivedConversationsViewModel)
@@ -1597,7 +1605,28 @@ val appModule = module {
         )
     }
     viewModelOf(::CreateMomentGroupViewModel)
-    viewModelOf(::MomentsFeedViewModel)
+    viewModel { params ->
+        ChatMomentsViewModel(
+            conversationId = params.get(),
+            momentStream = get(),
+            actions = get(),
+            sender = get(),
+            credentialsManager = get(),
+            conversationStream = get(),
+            contactService = get(),
+            ownerSessionRepository = get(),
+            conversationService = get(),
+        )
+    }
+    viewModel { params ->
+        MomentsFeedViewModel(
+            momentsSource = params.getOrNull<MomentsSource>() ?: get<MomentsDriveSource>(),
+            ownerSessionRepository = get(),
+            authConnectionCoordinator = get(),
+            eventBus = get(),
+            momentsPreferences = get(),
+        )
+    }
 
     viewModelOf(::PostComposeViewModel)
     // Explicit (not viewModelOf) for Feed's own grant check and session.
@@ -1642,10 +1671,8 @@ val appModule = module {
         MomentDetailViewModel(
             momentId = params.get(),
             initialPayloadKey = params.getOrNull(),
-            feedService = get(),
-            commentsService = get(),
+            momentsSource = params.get(),
             postSender = get(),
-            actionService = get(),
             credentialsManager = get(),
             userPreferences = get(),
             momentGroupService = get(),
@@ -1662,13 +1689,10 @@ val appModule = module {
     single(VaultAppQualifier) { AppSetUp(VAULT_MINI_APP, get<AppClients>().of(VAULT_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(VaultAppQualifier) {
         MiniAppGate(
-            gateCheck(VAULT_APP, getVaultPermissionExtensionConfig()),
+            grantOf(VAULT_APP, getVaultPermissionExtensionConfig()),
             get<AppSetUp>(VaultAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
-            ownDrive = vaultLabeledDrive.drive,
-            onDevice = onDevice(vaultLabeledDrive.drive),
-            ownDriveMount = ownDriveMount(vaultLabeledDrive.drive),
-            onInstalled = VaultInstall(get<OptionalDriveActivation>(), get(), get(), get(), get<CredentialsManager>(), get<AppClients>().of(VAULT_APP.slug).files)::invoke,
+            mounts = mountsOf(VAULT_APP, VaultInstall(get<OptionalDriveActivation>(), get(), get(), get(), get<CredentialsManager>(), get<AppClients>().of(VAULT_APP.slug).files)::invoke),
         )
     }
     viewModel(CirclePermissionQualifier) {
@@ -1684,36 +1708,27 @@ val appModule = module {
     viewModel { CreateCircleViewModel(get(), ExtendPermissionCircleAccess(get(CirclePermissionQualifier))) }
     single(WebDropAppQualifier) { AppSetUp(WEBDROP_MINI_APP, get<AppClients>().of(WEBDROP_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(WebDropAppQualifier) {
-        val activation = get<OptionalDriveActivation>()
         MiniAppGate(
-            gateCheck(WEBDROP_APP, getWebDropPermissionExtensionConfig()),
+            grantOf(WEBDROP_APP, getWebDropPermissionExtensionConfig()),
             get<AppSetUp>(WebDropAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
-            ownDrive = webDropLabeledDrive.drive,
-            onDevice = onDevice(webDropLabeledDrive.drive),
-            ownDriveMount = ownDriveMount(webDropLabeledDrive.drive),
-            onInstalled = { activation.mountOnInstall(webDropLabeledDrive) },
+            mounts = mountsOf(WEBDROP_APP),
         )
     }
     single(FeedAppQualifier) { AppSetUp(FEED_MINI_APP, feed().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FeedAppQualifier) {
-        val activation = get<OptionalDriveActivation>()
-        val check = gateCheck(FEED_APP, getFeedAppPermissionExtensionConfig())
         MiniAppGate(
-            check,
+            grantOf(FEED_APP, getFeedAppPermissionExtensionConfig()),
             get<AppSetUp>(FeedAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
-            ownDrive = feedLabeledDrive.drive,
-            onDevice = onDevice(feedLabeledDrive.drive),
-            ownDriveMount = ownDriveMount(feedLabeledDrive.drive),
-            onInstalled = { installFeed(check.unreadableDrives.value) { activation.mountOnInstall(it) } },
+            mounts = mountsOf(FEED_APP),
         )
     }
     single(ContactsAppQualifier) { AppSetUp(CONTACTS_MINI_APP, contacts().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     // Chat's contacts drive is Contacts' too: nothing of its own to mount, and its data is on the device.
     single(ContactsAppQualifier) {
         MiniAppGate(
-            gateCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig()),
+            grantOf(CONTACTS_APP, getContactsAppPermissionExtensionConfig()),
             get<AppSetUp>(ContactsAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             onDevice = onDevice(SystemDriveConstants.contactDrive),
@@ -1721,29 +1736,22 @@ val appModule = module {
     }
     single(LocationAppQualifier) { AppSetUp(LOCATION_MINI_APP, get<AppClients>().of(LOCATION_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(LocationAppQualifier) {
-        val activation = get<OptionalDriveActivation>()
         MiniAppGate(
-            gateCheck(LOCATION_APP, getLocationPermissionExtensionConfig()),
+            grantOf(LOCATION_APP, getLocationPermissionExtensionConfig()),
             get<AppSetUp>(LocationAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
-            ownDrive = locationLabeledDrive.drive,
-            onDevice = onDevice(locationLabeledDrive.drive),
-            ownDriveMount = ownDriveMount(locationLabeledDrive.drive),
-            onInstalled = { activation.mountOnInstall(locationLabeledDrive) },
+            mounts = mountsOf(LOCATION_APP),
         )
     }
     single(PhotosAppQualifier) { AppSetUp(PHOTOS_MINI_APP, photos().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     // Checked once Photos is signed in, not on open: an uninstall tells the phone nothing, but its sign-in fails then.
     single(PhotosAppQualifier) {
         MiniAppGate(
-            gateCheck(PhotobaseProtocol.App, getPhotobasePermissionExtensionConfig()),
+            grantOf(PhotobaseProtocol.App, getPhotobasePermissionExtensionConfig()),
             get<AppSetUp>(PhotosAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
-            ownDrive = photosLabeledDrive.drive,
-            onDevice = onDevice(photosLabeledDrive.drive),
-            ownDriveMount = ownDriveMount(photosLabeledDrive.drive),
+            mounts = mountsOf(PhotobaseProtocol.App),
             onNotInstalled = get<PhotobaseUninstallCleanup>()::onNotInstalled,
-            onInstalled = { get<OptionalDriveActivation>().mountOnInstall(photosLabeledDrive) },
         )
     }
     viewModel { PhotosSetUpViewModel(photos(), get(PhotosAppQualifier)) }
@@ -1826,7 +1834,7 @@ val appModule = module {
     single(FilesyncAppQualifier) { AppSetUp(FILESYNC_MINI_APP, filesync().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FilesyncAppQualifier) {
         MiniAppGate(
-            gateCheck(FilesyncProtocol.App, getFilesyncPermissionExtensionConfig()),
+            grantOf(FilesyncProtocol.App, getFilesyncPermissionExtensionConfig()),
             get<AppSetUp>(FilesyncAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             // Mounts nothing, so nothing of it is on this device: Drive's own part waits on it until the grant reads Drive's drive.
@@ -1836,15 +1844,11 @@ val appModule = module {
     single(EmailAppQualifier) { AppSetUp(EMAIL_MINI_APP, get<AppClients>().of(EMAIL_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     // Email's own grant means its drive exists: the server makes it with the grant.
     single(EmailAppQualifier) {
-        val activation = get<OptionalDriveActivation>()
         MiniAppGate(
-            gateCheck(EMAIL_APP, getEmailPermissionExtensionConfig()),
+            grantOf(EMAIL_APP, getEmailPermissionExtensionConfig()),
             get<AppSetUp>(EmailAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
-            ownDrive = emailLabeledDrive.drive,
-            onDevice = onDevice(emailLabeledDrive.drive),
-            ownDriveMount = ownDriveMount(emailLabeledDrive.drive),
-            onInstalled = { activation.mountOnInstall(emailLabeledDrive) },
+            mounts = mountsOf(EMAIL_APP),
         )
     }
     viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig(), autoCheck = false) }
@@ -2174,18 +2178,20 @@ private fun Scope.contacts() = get<AppClients>().of(CONTACTS_APP.slug)
 private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true, recheckOnAuthorizationFailure: Boolean = true) =
     get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck, recheckOnAuthorizationFailure) }
 
-// Synced here, or in this device's copy of the registry: what an app opens on offline.
-private fun Scope.ownDriveMount(drive: TargetDrive): OwnDriveMount {
-    val drives = get<DriveSyncManager>()
-    return OwnDriveMount(mounted = { drive.alias in drives.driveStatuses.value }, denied = drives.deniedDrives.map { drive.alias in it })
+private fun Scope.mountsOf(app: HomebaseApp, mount: (suspend () -> Unit)? = null): List<MiniAppDrive> {
+    val activation = get<OptionalDriveActivation>()
+    val denied = get<DriveSyncManager>().deniedDrives
+    return app.labeledDrives.map { drive ->
+        MiniAppDrive(drive.drive, { activation.isActivated(drive) }, denied.map { drive.drive.alias in it }, onDevice(drive.drive), mount ?: { activation.mountOnInstall(drive) })
+    }
 }
 
+// Synced here, or in this device's copy of the registry: what an app opens on offline.
 private fun Scope.onDevice(drive: TargetDrive): suspend () -> Boolean {
     val statuses = get<DriveSyncManager>().driveStatuses
     val registry = get<DriveRegistry>()
     return { drive.alias in statuses.value || registry.hasDrive(drive.alias) }
 }
 
-// A gate's: it checks when a screen opens, and derives its dialog from its own state.
-private fun Scope.gateCheck(app: HomebaseApp, config: PermissionExtensionConfig) =
-    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck = false, recheckOnAuthorizationFailure = false, showsDialog = false) }
+private fun Scope.grantOf(app: HomebaseApp, config: PermissionExtensionConfig) =
+    get<AppClients>().of(app.slug).let { MiniAppGrant(it.grant, it.session.credentials, get(), config) }
