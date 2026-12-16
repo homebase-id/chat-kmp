@@ -1,6 +1,21 @@
 package id.homebase.core.ui.screens.vault
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import id.homebase.chat.miniapp.MiniAppBrowser
+import id.homebase.chat.miniapp.MiniAppGateHost
+import id.homebase.chat.miniapp.MiniAppScreens
+import id.homebase.resources.MR
+import id.homebase.resources.vault_label
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.youauth.SecurityContextProvider
@@ -125,6 +140,41 @@ class VaultGateShareTest {
         leftAt(installed = false)
 
         withTimeout(5.seconds) { shares.pending.first { it == null } }
+        assertFalse(file.exists())
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun aTabSwitchAwayFromTheSetUpScreenDropsTheShare() {
+        // The navigation's lifecycles are the compose test's to drive, on its own Main.
+        Dispatchers.resetMain()
+        val file = draft()
+        val gate = MiniAppGate(check, signIn, scope, ownDrive = vaultLabeledDrive.drive, onLeftNotSetUp = shares::clear)
+        val browser = object : MiniAppBrowser {
+            override val blockedUrl: String? = null
+            override fun open(url: String) = Unit
+        }
+        val activity = object : ViewModelStoreOwner {
+            override val viewModelStore = ViewModelStore()
+        }
+        lateinit var nav: NavHostController
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalViewModelStoreOwner provides activity) {
+                    nav = rememberNavController()
+                    MiniAppScreens(nav, gateOf = { null }) {
+                        NavHost(nav, startDestination = "vault") {
+                            composable("vault") { MiniAppGateHost(gate, MR.string.vault_label, browser, setUp = {}) {} }
+                            composable("chats") {}
+                        }
+                    }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { gate.state.value.installed == false }
+
+            runOnIdle { nav.navigate("chats") { popUpTo("vault") { inclusive = true; saveState = true } } }
+            waitUntil(timeoutMillis = 5_000) { shares.pending.value == null }
+        }
         assertFalse(file.exists())
     }
 
