@@ -7,6 +7,7 @@ import id.homebase.core.sync.DriveRegistry
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.vault.model.VaultSectionContent
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.drives.files.DriveFileProvider
 import kotlin.uuid.Uuid
 
 private const val TAG = "VaultInstall"
@@ -28,6 +29,8 @@ internal class VaultInstall(
     /** Throws when the server can't be asked. */
     private val registeredOnServer: suspend () -> Boolean,
     private val sectionIds: suspend () -> Set<Uuid>,
+    /** Throws when the server can't say. */
+    private val sectionOnServer: suspend (id: Uuid) -> Boolean,
     private val createSection: suspend (id: Uuid, content: VaultSectionContent) -> Boolean,
     private val identity: suspend () -> String?,
 ) {
@@ -37,10 +40,12 @@ internal class VaultInstall(
         stream: VaultStream,
         service: VaultService,
         credentials: CredentialsManager,
+        files: DriveFileProvider,
     ) : this(
         mount = { first -> activation.mountOnInstall(vaultLabeledDrive, first) },
         registeredOnServer = { registry.serverHasDrive(vaultLabeledDrive.drive.alias) },
         sectionIds = { stream.loadAll(); stream.sections.value.map { it.sectionId }.toSet() },
+        sectionOnServer = { id -> files.getFileHeaderByUid(vaultLabeledDrive.drive.alias, id, identityNotFoundOnly = true) != null },
         createSection = { id, content -> service.createSection(id, content) },
         identity = { credentials.getActiveCredentials()?.domain?.domainName },
     )
@@ -63,7 +68,8 @@ internal class VaultInstall(
         }
         val existing = sectionIds()
         val made = vaultDefaultSections.withIndex().all { (index, section) ->
-            section.first in existing || createSection(section.first, VaultSectionContent(section.second, index))
+            // A default section's uniqueId is fixed: one already on the server (renamed, perhaps) is never overwritten.
+            section.first in existing || sectionOnServer(section.first) || createSection(section.first, VaultSectionContent(section.second, index))
         }
         // The gate's Try again runs this again.
         check(made) { "Vault's default sections weren't all made" }

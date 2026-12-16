@@ -15,6 +15,8 @@ class VaultInstallTest {
     private var onServer: Boolean? = false
     private var failCreates = 0
     private val made = mutableSetOf<Uuid>()
+    private val onServerSections = mutableSetOf<Uuid>()
+    private var serverUnsure = false
     private var identity: String? = "frodo.example.com"
     private val install = VaultInstall(
         mount = { first ->
@@ -26,6 +28,7 @@ class VaultInstallTest {
         },
         registeredOnServer = { onServer ?: throw IllegalStateException("offline") },
         sectionIds = { made.toSet() },
+        sectionOnServer = { id -> if (serverUnsure) throw IllegalStateException("a proxy's 404") else id in onServerSections },
         createSection = { id, _ -> (failCreates-- <= 0).also { if (it) made += id } },
         identity = { identity },
     )
@@ -58,6 +61,24 @@ class VaultInstallTest {
         identity = "samwise.example.com"
         install()
 
+        assertEquals(emptySet(), made)
+    }
+
+    @Test
+    fun aDefaultSectionAlreadyOnTheServerIsNotMadeAgain() = runBlocking {
+        val renamed = defaults.first()
+        onServerSections += renamed
+
+        install()
+
+        assertEquals(defaults - renamed, made, "the section on the server keeps its title and order")
+    }
+
+    @Test
+    fun aServerThatCantSayWhetherASectionIsThereFailsTheHook() = runBlocking {
+        serverUnsure = true
+
+        assertFailsWith<IllegalStateException> { install() }
         assertEquals(emptySet(), made)
     }
 

@@ -708,6 +708,7 @@ val appModule = module {
             uploadFile = { request -> uploader.uploadFile(request) },
             updateFileByUniqueId = { request -> uploader.updateFileByUniqueId(request) },
             eventBus = get(),
+            findFileHeaderByUid = { driveId, uniqueId -> files.getFileHeaderByUid(driveId, uniqueId, identityNotFoundOnly = true) },
         )
     }
 
@@ -1664,7 +1665,7 @@ val appModule = module {
             ownDriveMount = ownDriveMount(vaultLabeledDrive.drive),
             // A share left at set up mustn't be added once it's done another day.
             onLeftNotSetUp = get<VaultShareFlowState>()::clear,
-            onInstalled = VaultInstall(get<OptionalDriveActivation>(), get(), get(), get(), get<CredentialsManager>())::invoke,
+            onInstalled = VaultInstall(get<OptionalDriveActivation>(), get(), get(), get(), get<CredentialsManager>(), get<AppClients>().of(VAULT_APP.slug).files)::invoke,
         )
     }
     viewModel(CirclePermissionQualifier) {

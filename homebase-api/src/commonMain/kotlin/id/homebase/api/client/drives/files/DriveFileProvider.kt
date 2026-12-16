@@ -137,11 +137,13 @@ public class DriveFileProvider(
      *
      * @param driveId The target drive id containing the file
      * @param uniqueId The unique ID of the file
+     * @param identityNotFoundOnly Null only when the identity itself says it isn't there; a proxy's 404 throws.
      * @return The HomebaseFile or null if not found
      */
     suspend fun getFileHeaderByUid(
         driveId: Uuid,
-        uniqueId: Uuid
+        uniqueId: Uuid,
+        identityNotFoundOnly: Boolean = false,
     ): HomebaseFile? {
 
         ValidationUtil.requireValidUuid(driveId, "driveId")
@@ -159,7 +161,7 @@ public class DriveFileProvider(
             secret = creds.secret
         )
 
-        if (response.status == 404) {
+        if (response.status == 404 && (!identityNotFoundOnly || response.fromIdentity())) {
             return null
         }
 
