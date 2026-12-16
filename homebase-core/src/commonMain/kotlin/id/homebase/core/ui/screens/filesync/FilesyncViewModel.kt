@@ -11,6 +11,7 @@ import id.homebase.api.client.drives.isMissingDriveKey
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.chat.miniapp.MiniAppGate
+import id.homebase.chat.miniapp.MiniAppGateState
 import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.core.privatedrive.FilesyncPrivateDrive
 import id.homebase.core.privatedrive.PrivateDriveOptIn
@@ -151,13 +152,10 @@ class FilesyncViewModel(
     private val reactionWrites = Mutex()
 
     init {
-        // Each time Drive's gate sets it up (opening, a Set up, a grant just arrived): a drive it can't read says so.
-        // Without Drive's sign-in sharing reads nothing.
         viewModelScope.launch {
-            gate.state.map { it.hookRun }.distinctUntilChanged().filterNotNull().collect {
-                loadCurrentFolder()
+            followDriveGate(gate.state, ::loadCurrentFolder) {
                 sharing.start()
-                launch { editor.purgeOnce() }
+                viewModelScope.launch { editor.purgeOnce() }
             }
         }
         viewModelScope.launch {
@@ -598,5 +596,15 @@ class FilesyncViewModel(
                 _uiState.update { it.copy(isLoading = false, loadFailed = true, keyMissing = e.isMissingDriveKey()) }
             }
         }
+    }
+}
+
+// Browsing needs Drive installed, offline too; sharing and the purge need its grant, so they wait for each hook run,
+// and a hook run loads again: a drive it couldn't read says so.
+internal suspend fun followDriveGate(state: Flow<MiniAppGateState>, load: () -> Unit, onHookRun: () -> Unit) = coroutineScope {
+    launch { state.map { it.installed == true }.distinctUntilChanged().filter { it }.collect { load() } }
+    state.map { it.hookRun }.distinctUntilChanged().filterNotNull().collect {
+        load()
+        onHookRun()
     }
 }

@@ -743,7 +743,7 @@ val appModule = module {
 
     // Shared activation primitive for optional add-on drives (Vault, Moments, Location,
     // Stickers) — see OptionalDriveActivation.
-    single { OptionalDriveActivation(get(), get()) }
+    single { OptionalDriveActivation(get(), get(), get()) }
 
     single { AppClients(get<YouAuthFlowManager>(), get(), get(), get(), sharedUntilSignedIn = contactsDrivesOnChatUntilSignedIn()) }
     single { get<AppClients>().drives }
@@ -1669,7 +1669,7 @@ val appModule = module {
             ownDrive = photosLabeledDrive.drive,
             onDevice = onDevice(photosLabeledDrive.drive),
             onNotInstalled = get<PhotobaseUninstallCleanup>()::onNotInstalled,
-            onInstalled = { if (!photosMounted()) get<OptionalDriveActivation>().activate(photosLabeledDrive) },
+            onInstalled = { get<OptionalDriveActivation>().mountOnInstall(photosLabeledDrive) },
         )
     }
     viewModel { PhotosSetUpViewModel(photos(), get(PhotosAppQualifier)) }

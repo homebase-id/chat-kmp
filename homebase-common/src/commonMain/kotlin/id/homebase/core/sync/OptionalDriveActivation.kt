@@ -6,6 +6,7 @@ import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.config.LabeledDrive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlin.uuid.Uuid
 
 /**
  * The single primitive for an optional add-on drive's activation lifecycle (Vault, Moments,
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.map
 class OptionalDriveActivation(
     private val driveSyncManager: DriveSyncManager,
     private val authConnectionCoordinator: AuthConnectionCoordinator,
+    private val driveRegistry: DriveRegistry,
 ) {
     /**
      * True when [drive] is mounted right now — the activation signal. Works for any drive:
@@ -59,4 +61,18 @@ class OptionalDriveActivation(
     suspend fun activate(drive: LabeledDrive) {
         authConnectionCoordinator.mountDrive(drive)
     }
+
+    /** A gated app's install hook. */
+    suspend fun mountOnInstall(drive: LabeledDrive) =
+        mountUnlessRegistered(drive, isActivated(drive), driveRegistry::hasDrive, ::activate)
+}
+
+// A registered drive is the login pre-mount's: mounted here first, it would rewrite the registry and refresh the socket.
+internal suspend fun mountUnlessRegistered(
+    drive: LabeledDrive,
+    mounted: Boolean,
+    registered: suspend (Uuid) -> Boolean,
+    activate: suspend (LabeledDrive) -> Unit,
+) {
+    if (!mounted && !registered(drive.drive.alias)) activate(drive)
 }
