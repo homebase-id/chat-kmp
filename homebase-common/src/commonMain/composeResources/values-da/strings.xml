@@ -2482,7 +2482,6 @@
     <string name="profile_card_own_photo_upload">Upload billede</string>
     <string name="profile_card_own_photo_uploading">Uploader billede…</string>
     <string name="profile_card_own_photo">Dit uploadede billede</string>
-    <string name="profile_card_own_photo_choice">Dit billede</string>
     <string name="profile_card_own_photo_options">Billedvalg</string>
     <string name="profile_card_own_photo_replace">Erstat billede</string>
     <string name="profile_card_own_photo_remove">Fjern billede</string>

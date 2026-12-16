@@ -52,7 +52,7 @@ import id.homebase.resources.profile_card_photo_source_header
 import id.homebase.resources.profile_card_photo_source_photo
 import id.homebase.resources.profile_card_own_photo
 import id.homebase.resources.profile_card_own_photo_upload
-import id.homebase.resources.profile_card_own_photo_choice
+import id.homebase.resources.profile_card_background_photo
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -1640,7 +1640,6 @@ private fun headerLayoutLabel(layout: String): StringResource = when (layout) {
     else -> MR.string.profile_card_header_classic
 }
 
-// Until a photo is uploaded the segment is an action, so it reads as one; after that it is a choice.
 @Composable
 private fun OwnPhotoLead(own: OwnPhotoUi) {
     val lead = Modifier.size(18.dp)
@@ -1655,7 +1654,7 @@ private fun OwnPhotoLead(own: OwnPhotoUi) {
 
 private fun headerSourceLabel(source: String, ownUploaded: Boolean): StringResource = when (source) {
     CardHeaders.COVER -> MR.string.profile_card_header_source_cover
-    CardHeaders.OWN -> if (ownUploaded) MR.string.profile_card_own_photo_choice else MR.string.profile_card_own_photo_upload
+    CardHeaders.OWN -> if (ownUploaded) MR.string.profile_card_background_photo else MR.string.profile_card_own_photo_upload
     else -> MR.string.profile_card_header_source_photo
 }
 
