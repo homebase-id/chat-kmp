@@ -537,32 +537,33 @@ private fun OptionControl(
         CardOption.HEADER_SOURCE -> LabelledGroup(MR.string.profile_card_group_banner_image) {
             val current = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option))
             var ownMenu by remember { mutableStateOf(false) }
-            Box {
-                SegmentedChoices(
-                    values = CardHeaders.SOURCES.filter {
-                        it == current || when (it) {
-                            CardHeaders.COVER -> coverAvailable
-                            CardHeaders.OWN -> ownPhoto != null
-                            else -> true
-                        }
-                    },
-                    selected = current,
-                    enabled = enabled && ownPhoto?.uploading != true,
-                    chipHeight = GROUP_TARGET,
-                    reveal = false,
-                    onSelect = {
-                        when {
-                            it != CardHeaders.OWN -> onOption(option, it.takeIf { v -> v != preset })
-                            ownPhoto?.uploaded != true -> ownPhoto?.onUpload(OwnPhotoUse.BANNER)
-                            current == CardHeaders.OWN -> ownMenu = true
-                            else -> onOption(option, it)
-                        }
-                    },
-                ) { source ->
-                    if (source == CardHeaders.OWN && ownPhoto != null) OwnPhotoLead(ownPhoto)
-                    SegmentLabel(stringResource(headerSourceLabel(source.orEmpty(), ownUploaded = ownPhoto?.uploaded == true)))
+            SegmentedChoices(
+                values = CardHeaders.SOURCES.filter {
+                    it == current || when (it) {
+                        CardHeaders.COVER -> coverAvailable
+                        CardHeaders.OWN -> ownPhoto != null
+                        else -> true
+                    }
+                },
+                selected = current,
+                enabled = enabled && ownPhoto?.uploading != true,
+                chipHeight = GROUP_TARGET,
+                reveal = false,
+                onSelect = {
+                    when {
+                        it != CardHeaders.OWN -> onOption(option, it.takeIf { v -> v != preset })
+                        ownPhoto?.uploaded != true -> ownPhoto?.onUpload(OwnPhotoUse.BANNER)
+                        current == CardHeaders.OWN -> ownMenu = true
+                        else -> onOption(option, it)
+                    }
+                },
+            ) { source ->
+                if (source == CardHeaders.OWN && ownPhoto != null) {
+                    OwnPhotoLead(ownPhoto)
+                    // Inside the chip, so the menu drops from it rather than from the start of the row.
+                    OwnPhotoMenu(ownPhoto, expanded = ownMenu, onDismiss = { ownMenu = false }, use = OwnPhotoUse.BANNER)
                 }
-                ownPhoto?.let { OwnPhotoMenu(it, expanded = ownMenu, onDismiss = { ownMenu = false }, use = OwnPhotoUse.BANNER) }
+                SegmentLabel(stringResource(headerSourceLabel(source.orEmpty(), ownUploaded = ownPhoto?.uploaded == true)))
             }
         }
         CardOption.BLOCK_STYLE -> LabelledGroup(MR.string.profile_card_style_layout) {
