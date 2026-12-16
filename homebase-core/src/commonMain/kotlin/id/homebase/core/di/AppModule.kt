@@ -2,7 +2,6 @@
 
 package id.homebase.core.di
 
-import id.homebase.api.client.auth.OwnElseChatCredentials
 import id.homebase.api.di.ContactsCredentials
 import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.drives.files.PayloadDownloadService
@@ -401,7 +400,6 @@ import org.koin.dsl.bind
 import org.koin.dsl.module
 import org.koin.dsl.onClose
 import id.homebase.core.config.getLocationPermissionExtensionConfig
-import id.homebase.core.config.getCirclePermissionExtensionConfig
 import id.homebase.core.config.getVaultPermissionExtensionConfig
 import id.homebase.core.ui.screens.contactbook.CreateCircleViewModel
 import id.homebase.core.ui.screens.contactbook.DefaultUserCircleBackend
@@ -421,7 +419,7 @@ import id.homebase.core.config.getContactsAppPermissionExtensionConfig
 import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.MINI_APPS
 import id.homebase.core.config.CONTACTS_APP
-import id.homebase.core.config.contactsDrivesOnChatUntilSignedIn
+import id.homebase.core.config.contactsDrivesChatStillHolds
 import id.homebase.core.config.VAULT_APP
 import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.location.LocationAppPermissions
@@ -766,10 +764,10 @@ val appModule = module {
     // Stickers) — see OptionalDriveActivation.
     single { OptionalDriveActivation(get(), get(), get()) }
 
-    single { AppClients(get<YouAuthFlowManager>(), get(), get(), get(), sharedUntilSignedIn = contactsDrivesOnChatUntilSignedIn()) }
+    single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
     single { get<AppClients>().drives }
-    single<CredentialsManager>(ContactsCredentials) { OwnElseChatCredentials(get<AppClients>().of(CONTACTS_APP.slug).session, get()) }
-    single { ChatGrantTrim(get(), get(), keep = contactsDrivesOnChatUntilSignedIn()) }
+    single<CredentialsManager>(ContactsCredentials) { contacts().session.credentials }
+    single { ChatGrantTrim(get(), get(), keep = contactsDrivesChatStillHolds()) }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook
     // needs platform singletons (Coil ImageLoader, FileOperationsProvider) that
@@ -1704,12 +1702,7 @@ val appModule = module {
         )
     }
     viewModel(CirclePermissionQualifier) {
-        // A new circle is Contacts': checked on its sign-in, or on this app's until an older identity's Contacts is signed in.
-        if (contacts().session.signedIn) {
-            ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
-        } else {
-            ExtendPermissionViewModel(get(), get(), get(), getCirclePermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
-        }
+        ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
     }
     single<UserCircleBackend> { DefaultUserCircleBackend(get(), get()) }
     single { UserCircleService(get()) }
