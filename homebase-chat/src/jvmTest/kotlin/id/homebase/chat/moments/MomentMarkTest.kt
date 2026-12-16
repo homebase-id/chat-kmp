@@ -147,7 +147,7 @@ class MomentMarkTest {
         val marks = listOf(only("chat_web0"))
         assertEquals(MomentMenuEntry.Remove, entry(photos(), marks, pressed = "chat_web0"))
         assertEquals(MomentMenuEntry.Mark, entry(photos(), marks, pressed = "chat_web1"))
-        assertEquals(MomentMenuEntry.Mark, entry(photos(), marks), "the whole set still has an unmarked item")
+        assertEquals(MomentMenuEntry.Remove, entry(photos(), marks), "the whole set has an item of mine to remove")
         assertEquals(MomentMenuEntry.Remove, entry(photos(), marks + only("chat_web1")), "every item is covered")
     }
 

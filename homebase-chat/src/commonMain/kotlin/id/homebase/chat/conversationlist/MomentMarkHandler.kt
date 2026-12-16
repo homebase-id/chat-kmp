@@ -11,17 +11,22 @@ import id.homebase.chat.moments.MomentMarkResult
 import id.homebase.chat.moments.MomentPointer
 import id.homebase.chat.moments.MomentStream
 import id.homebase.chat.moments.MomentUnmarkResult
+import id.homebase.chat.moments.hideMoments
 import id.homebase.chat.moments.markMoment
 import id.homebase.chat.moments.planMomentMark
 import id.homebase.chat.moments.unmarkMoment
 import id.homebase.chat.services.ChatMessageActionService
 import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.resources.MR
+import id.homebase.resources.chat_error_moment_hide
+import id.homebase.resources.chat_error_moment_hide_incomplete
 import id.homebase.resources.chat_error_moment_mark
 import id.homebase.resources.chat_error_moment_remove
 import id.homebase.resources.chat_error_moment_remove_incomplete
 import id.homebase.resources.chat_moment_already
+import id.homebase.resources.chat_moment_hidden
 import id.homebase.resources.chat_moment_marked
+import id.homebase.resources.chat_moment_nothing_to_hide
 import id.homebase.resources.chat_moment_nothing_to_remove
 import id.homebase.resources.chat_moment_removed
 import kotlinx.coroutines.CancellationException
@@ -91,6 +96,17 @@ internal class MomentMarkHandler(
                     MomentUnmarkResult.Removed -> ShowInfoMessage(MR.string.chat_moment_removed)
                     MomentUnmarkResult.NothingToRemove -> ShowInfoMessage(MR.string.chat_moment_nothing_to_remove)
                     MomentUnmarkResult.Incomplete -> ShowErrorMessage(MR.string.chat_error_moment_remove_incomplete)
+                }
+            )
+        }
+
+    fun hide(target: MessageUiModel, payloadKeys: List<String>?) =
+        runOnce(target.id, MR.string.chat_error_moment_hide) {
+            sendEvent(
+                when (hideMoments(target, payloadKeys, momentStream, chatMessageActionService, self())) {
+                    MomentUnmarkResult.Removed -> ShowInfoMessage(MR.string.chat_moment_hidden)
+                    MomentUnmarkResult.NothingToRemove -> ShowInfoMessage(MR.string.chat_moment_nothing_to_hide)
+                    MomentUnmarkResult.Incomplete -> ShowErrorMessage(MR.string.chat_error_moment_hide_incomplete)
                 }
             )
         }

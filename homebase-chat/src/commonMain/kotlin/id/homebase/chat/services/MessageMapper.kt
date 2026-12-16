@@ -133,6 +133,7 @@ suspend fun mapToMessageData(
     val isPinned = localTags?.contains(ChatProtocol.MessagePinnedTag) ?: false
     val isAutoPinDismissed = localTags?.contains(ChatProtocol.AutoPinDismissedTag) ?: false
     val isManuallyPinned = localTags?.contains(ChatProtocol.ManualPinnedTag) ?: false
+    val isMomentHidden = localTags?.contains(ChatProtocol.MomentHiddenTag) ?: false
 
     val localReadTimestamp = metadata.localAppData?.readTime
     // Neither the server nor the optimistic writer nulls the summary when the last reaction goes.
@@ -352,6 +353,7 @@ suspend fun mapToMessageData(
             isPinned = isPinned,
             isAutoPinDismissed = isAutoPinDismissed,
             isManuallyPinned = isManuallyPinned,
+            isMomentHidden = isMomentHidden,
             messageContent = messageContent,
             dataType = appData.dataType ?: 0,
             hasMore = hasMore

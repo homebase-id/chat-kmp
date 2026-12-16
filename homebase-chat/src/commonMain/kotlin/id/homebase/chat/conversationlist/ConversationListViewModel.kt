@@ -99,6 +99,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import id.homebase.chat.moments.ConversationMoments
+import id.homebase.chat.moments.momentsInWindow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1560,6 +1561,7 @@ class ConversationListViewModel(
             is ConversationListUiAction.OpenMoment -> Unit
             is ConversationListUiAction.MarkMoment -> momentMarkHandler.mark(action.message, action.payloadKeys)
             is ConversationListUiAction.RemoveMoment -> momentMarkHandler.unmark(action.message, action.payloadKeys)
+            is ConversationListUiAction.HideMoment -> momentMarkHandler.hide(action.message, action.payloadKeys)
 
             ConversationListUiAction.DismissEventDetailFromReply -> messageActionsHandler.handleDismissEventDetailFromReply()
 
@@ -2472,11 +2474,11 @@ class ConversationListViewModel(
             ?.conversation?.exitedAt
 
     private fun isExcludedFromView(conversationId: Uuid, messageId: Uuid): Boolean {
-        val message = chatMessageStream.messageInWindow(conversationId, messageId) ?: return false
+        val window = chatMessageStream.messagesInWindow(conversationId)
+        val message = window.firstOrNull { it.id == messageId } ?: return false
         return message.isHiddenByExit(exitedAtFor(conversationId)) ||
-            message.isLeftOutMoment(developerPreferences.momentsInChatEnabled.value) {
-                chatMessageStream.messageInWindow(conversationId, it)
-            }
+            (developerPreferences.momentsInChatEnabled.value &&
+                messageId in momentsInWindow(window, _uiState.value.ownerSession?.odinId).leftOut)
     }
 
     private fun logJumpTargetLookup(

@@ -270,6 +270,10 @@ sealed interface MessageContent {
         override val displayLabel: String get() = descriptor?.summaryLine() ?: MomentDescriptor.LABEL
         override val notificationLabel: String get() = MomentDescriptor.LABEL
 
+        // Taken back, it is drawn as a plain photo message; editing as text would overwrite the descriptor.
+        override val actions: ActionPolicy
+            get() = if (descriptor?.isRetractedShare == true) ActionPolicy.Standard.copy(allowEdit = false) else ActionPolicy.StructuredOneShot
+
         // Shared, not sent: no push.
         override val pushesToRecipient: Boolean get() = false
     }

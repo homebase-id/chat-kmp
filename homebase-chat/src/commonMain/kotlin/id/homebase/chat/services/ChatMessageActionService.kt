@@ -572,6 +572,11 @@ class ChatMessageActionService(
         }
     }
 
+    /** Hides a moment from my own stream; synced to my devices like a pin. */
+    suspend fun hideMoment(messageId: Uuid) {
+        updateMessageTags(messageId) { it + ChatProtocol.MomentHiddenTag }
+    }
+
     suspend fun getPayloadBytes(
         fileId: Uuid, payloadKey: String, keyHeader: KeyHeader
     ): ByteArray? {

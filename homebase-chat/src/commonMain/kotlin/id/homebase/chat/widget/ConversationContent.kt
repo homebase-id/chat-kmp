@@ -1280,6 +1280,7 @@ fun ConversationContent(
                                                 savedStickerSourceIds = savedStickerSourceIds,
                                                 momentsInChat = uiState.momentsInChat,
                                                 myMarks = uiState.moments?.let { it.mine[item.message.id].orEmpty() },
+                                                othersMarks = uiState.moments?.others?.get(item.message.id).orEmpty(),
                                                 momentBusy = item.message.id in uiState.momentsBusy,
                                             )
                                         }
