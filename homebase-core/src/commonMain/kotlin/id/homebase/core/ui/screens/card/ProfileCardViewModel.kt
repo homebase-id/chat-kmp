@@ -106,8 +106,7 @@ data class ProfileCardUiState(
     val pendingNameless: ContentWrite? = null,
     // The last pick was Shuffle, so no tile in the strip is marked; any other pick clears it.
     val shuffled: Boolean = false,
-    // The wallpaper or photo the last palette pick replaced.
-    val replacedBackdrop: String? = null,
+    val replacedBackdrop: ReplacedBackdrop? = null,
     val postsVersion: Int = 0,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
@@ -164,6 +163,9 @@ data class ContentWrite(
     val removal: Boolean = false,
 )
 
+/** The wallpaper or photo the last palette pick, or Your colours' background or text colour, took the card off. */
+data class ReplacedBackdrop(val kind: String, val byPalette: Boolean)
+
 sealed interface ProfileCardEvent {
     data class ShareImage(val path: String, val fileName: String) : ProfileCardEvent
     data class OpenLink(val url: String) : ProfileCardEvent
@@ -177,7 +179,7 @@ sealed interface ProfileCardEvent {
     data object ImportUndoExpired : ProfileCardEvent
     data class AudienceChanged(val itemLabel: String, val nowPublic: Boolean) : ProfileCardEvent
     data object ContentRemovedFromCard : ProfileCardEvent
-    data class BackdropReplaced(val kind: String) : ProfileCardEvent
+    data class BackdropReplaced(val replaced: ReplacedBackdrop) : ProfileCardEvent
 }
 
 interface ProfileCardSource {
@@ -448,14 +450,21 @@ class ProfileCardViewModel(
         editOverrides(step = if (flipped) null else "backdrop $kind") { it.withBackdrop(kind, backdrop) }
     }
 
-    internal fun onStyleSelected(style: ResolvedCardStyle) {
+    internal fun onStyleSelected(style: ResolvedCardStyle) =
+        editReplacingBackdrop(byPalette = true, covered = true) { it.withPalettePick(style, _uiState.value.design) }
+
+    private fun editReplacingBackdrop(byPalette: Boolean, covered: Boolean = false, step: String? = null, edit: (CardOverrides) -> CardOverrides) {
         val before = _uiState.value.overrides.background
-        editOverrides(covered = true) { it.withPalettePick(style, _uiState.value.design) }
-        val replaced = before == CardBackgrounds.WALLPAPER || before == CardBackgrounds.PHOTO
-        if (replaced && _uiState.value.overrides.background != before) {
+        val ongoing = _uiState.value.replacedBackdrop
+        editOverrides(covered, step, edit)
+        if (before.coversColours() && _uiState.value.overrides.background != before) {
+            val replaced = ReplacedBackdrop(before!!, byPalette)
             replacementStep = stepCount
-            _uiState.update { it.copy(replacedBackdrop = before) }
-            _events.tryEmit(ProfileCardEvent.BackdropReplaced(before!!))
+            _uiState.update { it.copy(replacedBackdrop = replaced) }
+            _events.tryEmit(ProfileCardEvent.BackdropReplaced(replaced))
+        } else if (ongoing != null && replacementStep == stepCount) {
+            // A colour drag joined to the replacing step keeps its note.
+            _uiState.update { it.copy(replacedBackdrop = ongoing) }
         }
     }
 
@@ -464,7 +473,12 @@ class ProfileCardViewModel(
         if (replacementStep == stepCount) onUndo()
     }
 
-    fun onCustomColours(colours: CardPalette) = editOverrides(step = "colours") { it.withCustomColours(colours, _uiState.value.design) }
+    fun onCustomColours(colours: CardPalette) {
+        val design = _uiState.value.design
+        val shown = _uiState.value.overrides.pickedColours(design)
+        val covered = !colours.ground.equals(shown.ground, ignoreCase = true) || !colours.ink.equals(shown.ink, ignoreCase = true)
+        editReplacingBackdrop(byPalette = false, step = "colours") { o -> o.withCustomColours(colours, design).let { if (covered) it.plainIfOver(o.background, design) else it } }
+    }
 
     fun onButtonColours(colours: CardPalette) = editOverrides(step = "button colours") { it.withButtonColours(colours, _uiState.value.design) }
 

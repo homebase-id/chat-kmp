@@ -73,6 +73,8 @@ import kotlin.math.roundToInt
 import id.homebase.resources.profile_card_pattern_strength
 import id.homebase.resources.profile_card_pattern_strength_state
 import id.homebase.resources.profile_card_pattern_colour
+import id.homebase.resources.profile_card_background_colours_replaced_photo
+import id.homebase.resources.profile_card_background_colours_replaced_wallpaper
 import id.homebase.resources.profile_card_background_category_gradient
 import id.homebase.resources.profile_card_background_category_image
 import id.homebase.resources.profile_card_background_category_pattern
@@ -356,7 +358,7 @@ internal fun CardOptionsPanel(
     onShuffle: () -> Unit,
     modifier: Modifier = Modifier,
     shuffled: Boolean = false,
-    replacedBackdrop: String? = null,
+    replacedBackdrop: ReplacedBackdrop? = null,
     images: Map<String, HomebaseImageData> = emptyMap(),
     onBackdrop: (String, CardBackdrop) -> Unit = { _, _ -> },
     coverAvailable: Boolean = false,
@@ -460,7 +462,7 @@ private fun OptionControl(
     onCustomGradient: () -> Unit,
     onBackgroundColour: (() -> Unit)?,
     onButtonColours: (CardPalette) -> Unit,
-    replacedBackdrop: String?,
+    replacedBackdrop: ReplacedBackdrop?,
     onPickColour: (ColourTarget) -> Unit,
 ) {
     val preset = CardDesignSpecs.of(design)?.defaults?.get(option)
@@ -927,7 +929,7 @@ private fun BackgroundRow(
     onCustomGradient: () -> Unit,
     onBackgroundColour: (() -> Unit)?,
     onPatternColour: () -> Unit,
-    replacedBackdrop: String?,
+    replacedBackdrop: ReplacedBackdrop?,
 ) {
     val colours = overrides.pickedColours(design)
     val ground = Color(hexToArgb(colours.ground!!))
@@ -966,7 +968,7 @@ private fun BackgroundRow(
             ) { Text(stringResource(backgroundCategoryLabel(it)), style = MaterialTheme.typography.labelLarge, maxLines = 1) }
         }
         if (replacedBackdrop != null) Text(
-            text = stringResource(if (replacedBackdrop == CardBackgrounds.PHOTO) MR.string.profile_card_background_palette_replaced_photo else MR.string.profile_card_background_palette_replaced_wallpaper),
+            text = stringResource(replacedBackdrop.note()),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = OPTION_SIDE_INSET),
@@ -1020,6 +1022,13 @@ private fun BackgroundRow(
             }
         }
     }
+}
+
+private fun ReplacedBackdrop.note(): StringResource = when {
+    byPalette && kind == CardBackgrounds.PHOTO -> MR.string.profile_card_background_palette_replaced_photo
+    byPalette -> MR.string.profile_card_background_palette_replaced_wallpaper
+    kind == CardBackgrounds.PHOTO -> MR.string.profile_card_background_colours_replaced_photo
+    else -> MR.string.profile_card_background_colours_replaced_wallpaper
 }
 
 @Composable

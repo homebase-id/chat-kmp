@@ -2229,7 +2229,7 @@ class ProfileCardViewModelTest {
         assertEquals(CardBackgrounds.NONE, vm.uiState.value.overrides.background)
         assertNull(vm.uiState.value.overrides.backdrop)
         assertEquals(style.ground, vm.uiState.value.overrides.palette?.ground)
-        assertEquals(CardBackgrounds.WALLPAPER, vm.uiState.value.replacedBackdrop)
+        assertEquals(ReplacedBackdrop(CardBackgrounds.WALLPAPER, byPalette = true), vm.uiState.value.replacedBackdrop)
         assertEquals(CardBackgrounds.NONE, host.rendered.last().overrides?.background)
 
         vm.onUndo()
@@ -2249,7 +2249,7 @@ class ProfileCardViewModelTest {
 
         val charcoal = cardStylesFor(CardDesign.BOARD).first { it.id == "charcoal" }
         vm.onStyleSelected(charcoal)
-        assertEquals(listOf<ProfileCardEvent>(ProfileCardEvent.BackdropReplaced(CardBackgrounds.WALLPAPER)), events)
+        assertEquals(listOf<ProfileCardEvent>(ProfileCardEvent.BackdropReplaced(ReplacedBackdrop(CardBackgrounds.WALLPAPER, byPalette = true))), events)
 
         vm.onOptionSelected(CardOption.DISPLAY_FONT, "caveat")
         vm.onBackdropReplacementUndone()
@@ -2264,6 +2264,37 @@ class ProfileCardViewModelTest {
         vm.onBackdropReplacementUndone()
         assertEquals(pool, vm.uiState.value.overrides.backdrop)
         assertNull(vm.uiState.value.overrides.palette?.ground)
+    }
+
+    @Test
+    fun aGroundOrTextColourOverAWallpaperGoesPlainInTheSameStepButButtonColoursAndAccentDoNot() = runTest(dispatcher) {
+        val (vm, host, _) = boardVm()
+        val pool = wallpaperOf("pool")!!.backdrop(null)
+        vm.onBackdropSelected(CardBackgrounds.WALLPAPER, pool)
+        val events = mutableListOf<ProfileCardEvent>()
+        backgroundScope.launch { vm.events.collect { events += it } }
+        val colours = vm.uiState.value.overrides.pickedColours(CardDesign.BOARD)
+
+        vm.onButtonColours(vm.uiState.value.overrides.buttonColours(CardDesign.BOARD).copy(surface = "#123456"))
+        vm.onOptionSelected(CardOption.ACCENT, "#F26B5B")
+        assertEquals(CardBackgrounds.WALLPAPER, vm.uiState.value.overrides.background)
+        assertTrue(events.isEmpty(), "$events")
+
+        vm.onCustomColours(colours.copy(ground = "#203040"))
+        vm.onCustomColours(colours.copy(ground = "#203050"))
+        val replaced = ReplacedBackdrop(CardBackgrounds.WALLPAPER, byPalette = false)
+        assertEquals(CardBackgrounds.NONE, vm.uiState.value.overrides.background)
+        assertEquals("#203050", vm.uiState.value.overrides.palette?.ground)
+        assertEquals(replaced, vm.uiState.value.replacedBackdrop, "the note stays through the drag")
+        assertEquals(listOf<ProfileCardEvent>(ProfileCardEvent.BackdropReplaced(replaced)), events)
+        assertEquals(CardBackgrounds.NONE, host.rendered.last().overrides?.background)
+
+        vm.onBackdropReplacementUndone()
+        assertEquals(pool, vm.uiState.value.overrides.backdrop, "the colour and the switch to Plain are one step")
+        assertEquals(CardBackgrounds.WALLPAPER, vm.uiState.value.overrides.background)
+
+        vm.onCustomColours(vm.uiState.value.overrides.pickedColours(CardDesign.BOARD).copy(ink = "#FAFAFA"))
+        assertEquals(CardBackgrounds.NONE, vm.uiState.value.overrides.background, "a text colour does it too")
     }
 
     @Test

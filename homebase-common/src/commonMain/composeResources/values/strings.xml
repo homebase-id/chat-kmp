@@ -3972,6 +3972,10 @@
     <string name="profile_card_background_palette_replaced_photo">The palette replaced your photo. Undo to bring it back.</string>
     <string name="profile_card_snackbar_palette_replaced_wallpaper">Palette replaced your wallpaper</string>
     <string name="profile_card_snackbar_palette_replaced_photo">Palette replaced your photo</string>
+    <string name="profile_card_background_colours_replaced_wallpaper">Your colours replaced your wallpaper. Undo to bring it back.</string>
+    <string name="profile_card_background_colours_replaced_photo">Your colours replaced your photo. Undo to bring it back.</string>
+    <string name="profile_card_snackbar_colours_replaced_wallpaper">Your colours replaced your wallpaper</string>
+    <string name="profile_card_snackbar_colours_replaced_photo">Your colours replaced your photo</string>
     <string name="profile_card_theme_aurora">Aurora</string>
     <string name="profile_card_theme_blueprint">Blueprint</string>
     <string name="profile_card_theme_scrapbook">Scrapbook</string>
