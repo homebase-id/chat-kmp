@@ -197,6 +197,7 @@ sealed interface ProfileCardEvent {
     data class AudienceChanged(val itemLabel: String, val nowPublic: Boolean) : ProfileCardEvent
     data object ContentRemovedFromCard : ProfileCardEvent
     data class BackdropReplaced(val replaced: ReplacedBackdrop) : ProfileCardEvent
+    data object BackdropReplacementExpired : ProfileCardEvent
 }
 
 interface ProfileCardSource {
@@ -540,6 +541,7 @@ class ProfileCardViewModel(
         undoSteps.addLast(DesignStep(state.previewDesign, state.previewOverrides))
         if (undoSteps.size > MAX_UNDO_STEPS) undoSteps.removeFirst()
         stepCount++
+        expireReplacement()
         redoSteps.clear()
         publishSteps()
     }
@@ -554,7 +556,7 @@ class ProfileCardViewModel(
         val step = from.removeLastOrNull() ?: return
         to.addLast(DesignStep(state.previewDesign, state.previewOverrides))
         lastStep = null
-        replacementStep = null
+        expireReplacement()
         publishSteps()
         if (state.copy(previewDesign = step.design).design != state.design) return showDesign(step.design, step.overrides)
         _uiState.update { it.copy(previewDesign = step.design, previewOverrides = step.overrides, shuffled = false, replacedBackdrop = null) }
@@ -565,8 +567,14 @@ class ProfileCardViewModel(
         undoSteps.clear()
         redoSteps.clear()
         lastStep = null
-        replacementStep = null
+        expireReplacement()
         publishSteps()
+    }
+
+    private fun expireReplacement() {
+        if (replacementStep == null) return
+        replacementStep = null
+        _events.tryEmit(ProfileCardEvent.BackdropReplacementExpired)
     }
 
     private fun publishSteps() = _uiState.update { it.copy(canUndo = undoSteps.isNotEmpty(), canRedo = redoSteps.isNotEmpty()) }

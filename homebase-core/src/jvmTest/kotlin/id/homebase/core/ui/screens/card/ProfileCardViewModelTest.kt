@@ -2252,6 +2252,7 @@ class ProfileCardViewModelTest {
         assertEquals(listOf<ProfileCardEvent>(ProfileCardEvent.BackdropReplaced(ReplacedBackdrop(CardBackgrounds.WALLPAPER, byPalette = true))), events)
 
         vm.onOptionSelected(CardOption.DISPLAY_FONT, "caveat")
+        assertEquals(ProfileCardEvent.BackdropReplacementExpired, events.last(), "the next step takes the snackbar down")
         vm.onBackdropReplacementUndone()
         assertEquals("caveat", vm.uiState.value.overrides.type?.display, "an edit after the replacement isn't undone by its snackbar")
         assertEquals(CardBackgrounds.NONE, vm.uiState.value.overrides.background)
@@ -2260,7 +2261,7 @@ class ProfileCardViewModelTest {
         vm.onUndo()
         assertEquals(pool, vm.uiState.value.overrides.backdrop)
         vm.onStyleSelected(charcoal)
-        assertEquals(2, events.size)
+        assertEquals(ProfileCardEvent.BackdropReplaced(ReplacedBackdrop(CardBackgrounds.WALLPAPER, byPalette = true)), events.last())
         vm.onBackdropReplacementUndone()
         assertEquals(pool, vm.uiState.value.overrides.backdrop)
         assertNull(vm.uiState.value.overrides.palette?.ground)
