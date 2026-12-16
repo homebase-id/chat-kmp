@@ -85,6 +85,16 @@ object CardDesignSpecs {
     private val OWN_HEADER_OPTIONS = ALL_OPTIONS - CardOption.HEADER_LAYOUT - CardOption.HEADER_SOURCE
     private val BANNER_OPTIONS = ALL_OPTIONS - CardOption.HEADER_LAYOUT - CardOption.BLOCK_STYLE - BUTTON_OPTIONS
 
+    private fun bannerSpec(design: String, fonts: Pair<String, String>, shape: String, accent: String, schemes: List<CardColourScheme>, buttons: Boolean = false) = CardDesignSpec(
+        design,
+        if (buttons) BANNER_OPTIONS + BUTTON_OPTIONS else BANNER_OPTIONS,
+        portraitSlots = 1,
+        presetOrder = listOf("links", "moments"),
+        defaults = mapOf(CardOption.HEADER_SOURCE to CardHeaders.COVER, CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to fonts.first, CardOption.TEXT_FONT to fonts.second, CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to shape, CardOption.SOCIALS_STYLE to "glyphs"),
+        accent = accent,
+        schemes = schemes,
+    )
+
     // Poster's ground tints a photo and its paper section is set in the ground colour, so it only takes dark grounds (posterTakes).
     private val specs = listOf(
         CardDesignSpec(
@@ -180,29 +190,20 @@ object CardDesignSpecs {
                 CardColourScheme("plum", "#3A2A58", "#F3EFF9", "#C3B8D6", "#F3EFF9", "#2E2147", listOf("#C9B8EA", "#B6C5FA", "#DBE1FC", "#A9C8BF")),
             ),
         ),
-        CardDesignSpec(
-            CardDesign.BENTO,
-            BANNER_OPTIONS + BUTTON_OPTIONS,
-            portraitSlots = 1,
-            presetOrder = listOf("links", "moments"),
-            defaults = mapOf(CardOption.HEADER_SOURCE to CardHeaders.COVER, CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to "montserrat-alt", CardOption.TEXT_FONT to "montserrat", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "circle", CardOption.SOCIALS_STYLE to "glyphs"),
-            accent = "#2F6B4F",
-            schemes = listOf(
+        bannerSpec(
+            CardDesign.BENTO, "montserrat-alt" to "montserrat", "circle", "#2F6B4F",
+            listOf(
                 CardColourScheme("amber", "#111317", "#ECEDEF", "#9EA2A8", "#2B2D31", "#ECEDEF", listOf("#E8B04B", "#7FD4C1", "#F26B5B", "#9BB4FF")),
                 CardColourScheme("matcha", "#E3EADF", "#1D211C", "#6C716A", "#FFFFFF", "#1D211C", listOf("#1F5F8F", "#2F6B4F", "#7A2F5F", "#8A4B14")),
                 CardColourScheme("custard", "#F3EBCF", "#1D211C", "#737264", "#FFFFFF", "#1D211C", listOf("#1F5F8F", "#8A4B14", "#2F6B4F", "#7A2F5F")),
                 CardColourScheme("nori", "#15261E", "#ECEDEF", "#969D9B", "#2F3E37", "#ECEDEF", listOf("#E8B04B", "#7FD4C1", "#9BB4FF", "#F26B5B")),
                 CardColourScheme("sesame", "#1E2126", "#ECEDEF", "#9A9B9F", "#37393E", "#ECEDEF", listOf("#E8B04B", "#F26B5B", "#7FD4C1", "#9BB4FF")),
             ),
+            buttons = true,
         ),
-        CardDesignSpec(
-            CardDesign.COVER,
-            BANNER_OPTIONS,
-            portraitSlots = 1,
-            presetOrder = listOf("links", "moments"),
-            defaults = mapOf(CardOption.HEADER_SOURCE to CardHeaders.COVER, CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to "archivo-black", CardOption.TEXT_FONT to "newsreader", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "circle", CardOption.SOCIALS_STYLE to "glyphs"),
-            accent = "#B33A27",
-            schemes = listOf(
+        bannerSpec(
+            CardDesign.COVER, "archivo-black" to "newsreader", "circle", "#B33A27",
+            listOf(
                 CardColourScheme("evening", "#0F1A2B", "#F3EFE6", "#A9B0BC", "#2A3441", "#F3EFE6", listOf("#F2C14E", "#7FD4C1", "#F26B5B", "#9BB4FF")),
                 CardColourScheme("blossom", "#F4E1DC", "#1A1714", "#716864", "#FFFFFF", "#1A1714", listOf("#1F5F8F", "#8A4B14", "#7A2F5F", "#2F6B4F")),
                 CardColourScheme("morning", "#DDE8F2", "#1A1714", "#686B6D", "#FFFFFF", "#1A1714", listOf("#1F5F8F", "#7A2F5F", "#2F6B4F", "#8A4B14")),
@@ -210,14 +211,9 @@ object CardDesignSpecs {
                 CardColourScheme("gloss", "#15171C", "#F3EFE6", "#9A9995", "#303134", "#F3EFE6", listOf("#E8B04B", "#9BB4FF", "#7FD4C1", "#F26B5B")),
             ),
         ),
-        CardDesignSpec(
-            CardDesign.PASS,
-            BANNER_OPTIONS,
-            portraitSlots = 1,
-            presetOrder = listOf("links", "moments"),
-            defaults = mapOf(CardOption.HEADER_SOURCE to CardHeaders.COVER, CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to "montserrat", CardOption.TEXT_FONT to "montserrat", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "rounded", CardOption.SOCIALS_STYLE to "glyphs"),
-            accent = "#B4472A",
-            schemes = listOf(
+        bannerSpec(
+            CardDesign.PASS, "montserrat" to "montserrat", "rounded", "#B4472A",
+            listOf(
                 CardColourScheme("redeye", "#18181C", "#F1F1F1", "#A3A3AD", "#323236", "#F1F1F1", listOf("#7FD4C1", "#E8B04B", "#F26B5B", "#8EC5FF")),
                 CardColourScheme("lagoon", "#DDEFE7", "#12202E", "#637378", "#FFFFFF", "#12202E", listOf("#1F5F8F", "#7A2F5F", "#8A4B14", "#2F6B4F")),
                 CardColourScheme("sunrise", "#F7E3D6", "#12202E", "#6E6E71", "#FFFFFF", "#12202E", listOf("#2F6B4F", "#1F5F8F", "#8A4B14", "#7A2F5F")),
@@ -225,14 +221,9 @@ object CardDesignSpecs {
                 CardColourScheme("tarmac", "#142019", "#F1F1F1", "#999D9B", "#2F3933", "#F1F1F1", listOf("#7FD4C1", "#E8B04B", "#F26B5B", "#9BB4FF")),
             ),
         ),
-        CardDesignSpec(
-            CardDesign.TABS,
-            BANNER_OPTIONS,
-            portraitSlots = 1,
-            presetOrder = listOf("links", "moments"),
-            defaults = mapOf(CardOption.HEADER_SOURCE to CardHeaders.COVER, CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to "montserrat-alt", CardOption.TEXT_FONT to "montserrat", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "circle", CardOption.SOCIALS_STYLE to "glyphs"),
-            accent = "#C46A1E",
-            schemes = listOf(
+        bannerSpec(
+            CardDesign.TABS, "montserrat-alt" to "montserrat", "circle", "#C46A1E",
+            listOf(
                 CardColourScheme("archive", "#131C18", "#E8EFE9", "#A3B1A8", "#2D3531", "#E8EFE9", listOf("#9BD17A", "#F2B66D", "#7FC8E0", "#F28B82")),
                 CardColourScheme("manila", "#EEE3CF", "#2B2118", "#796F61", "#FFFDF9", "#2B2118", listOf("#2F6B4F", "#1F5F8F", "#7A2F5F", "#8A4B14")),
                 CardColourScheme("memo", "#E9E2F0", "#2B2118", "#776E6E", "#FFFDF9", "#2B2118", listOf("#2F6B4F", "#8A4B14", "#1F5F8F", "#7A2F5F")),
@@ -240,14 +231,9 @@ object CardDesignSpecs {
                 CardColourScheme("drawer", "#1F2023", "#E8EFE9", "#989C9A", "#37393B", "#E8EFE9", listOf("#7FD4C1", "#F26B5B", "#E8B04B", "#9BB4FF")),
             ),
         ),
-        CardDesignSpec(
-            CardDesign.SPINE,
-            BANNER_OPTIONS,
-            portraitSlots = 1,
-            presetOrder = listOf("links", "moments"),
-            defaults = mapOf(CardOption.HEADER_SOURCE to CardHeaders.COVER, CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to "montserrat", CardOption.TEXT_FONT to "montserrat", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "circle", CardOption.SOCIALS_STYLE to "glyphs"),
-            accent = "#2445C9",
-            schemes = listOf(
+        bannerSpec(
+            CardDesign.SPINE, "montserrat" to "montserrat", "circle", "#2445C9",
+            listOf(
                 CardColourScheme("ember", "#1A1310", "#F5EBDD", "#B8AA98", "#342D29", "#F5EBDD", listOf("#E36A3D", "#E8B04B", "#7FC8E0", "#9BD17A")),
                 CardColourScheme("cloth", "#E4E9EE", "#121212", "#66686A", "#FFFFFF", "#121212", listOf("#2F6B4F", "#8A4B14", "#7A2F5F", "#1F5F8F")),
                 CardColourScheme("parchment", "#F6F1D2", "#121212", "#6D6B5F", "#FFFFFF", "#121212", listOf("#2F6B4F", "#7A2F5F", "#1F5F8F", "#8A4B14")),
@@ -255,14 +241,9 @@ object CardDesignSpecs {
                 CardColourScheme("binding", "#10211A", "#F5EBDD", "#999A8F", "#2B3931", "#F5EBDD", listOf("#7FD4C1", "#9BB4FF", "#E8B04B", "#F26B5B")),
             ),
         ),
-        CardDesignSpec(
-            CardDesign.MONO,
-            BANNER_OPTIONS,
-            portraitSlots = 1,
-            presetOrder = listOf("links", "moments"),
-            defaults = mapOf(CardOption.HEADER_SOURCE to CardHeaders.COVER, CardOption.BACKGROUND to "none", CardOption.DISPLAY_FONT to "newsreader", CardOption.TEXT_FONT to "montserrat", CardOption.PORTRAIT_SIZE to DEFAULT_PORTRAIT_SIZE, CardOption.PORTRAIT_SHAPE to "circle", CardOption.SOCIALS_STYLE to "glyphs"),
-            accent = "#846536",
-            schemes = listOf(
+        bannerSpec(
+            CardDesign.MONO, "newsreader" to "montserrat", "circle", "#846536",
+            listOf(
                 CardColourScheme("noir", "#0E0E0E", "#EDE6D8", "#A8A091", "#292826", "#EDE6D8", listOf("#C9A96E", "#9FB8D6", "#D9A3A3", "#A9C79A")),
                 CardColourScheme("petal", "#F3E3E1", "#26221C", "#786F6B", "#FFFFFF", "#26221C", listOf("#2F6B4F", "#7A2F5F", "#8A4B14", "#1F5F8F")),
                 CardColourScheme("wisteria", "#E6E2F2", "#26221C", "#736F72", "#FFFFFF", "#26221C", listOf("#8A4B14", "#1F5F8F", "#2F6B4F", "#7A2F5F")),

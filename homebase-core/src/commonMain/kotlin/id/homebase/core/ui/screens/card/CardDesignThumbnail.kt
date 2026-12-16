@@ -15,22 +15,9 @@ internal const val CARD_THUMB_ASPECT = 0.66f
 
 /** The accent the card's page draws its links and highlights with: the chosen one, else the design's own. */
 internal fun cardAccentArgb(design: String, overrides: CardOverrides): Int =
-    overrides.palette?.accent?.let(::hexToArgb) ?: thumbnailAccentArgb(design).toInt()
+    overrides.palette?.accent?.let(::hexToArgb) ?: thumbnailAccentArgb(design)
 
-// The accent each page draws with none set (odin-js cards/presets.ts), so a Default tile shows the card it gives; Poster's is its ink.
-private fun thumbnailAccentArgb(design: String): Long = when (design) {
-    CardDesign.POSTER -> 0xFFF4F0EA
-    CardDesign.COLLAGE -> 0xFFB4553A
-    CardDesign.DOSSIER -> 0xFF7FD4E8
-    CardDesign.LINKS -> 0xFF1A66D6
-    CardDesign.BENTO -> 0xFF2F6B4F
-    CardDesign.COVER -> 0xFFB33A27
-    CardDesign.PASS -> 0xFFB4472A
-    CardDesign.TABS -> 0xFFC46A1E
-    CardDesign.SPINE -> 0xFF2445C9
-    CardDesign.MONO -> 0xFF846536
-    else -> 0xFF4FD1C5
-}
+private fun thumbnailAccentArgb(design: String): Int = hexToArgb(CardDesignSpecs.of(design)?.accent ?: CardDesignSpecs.of(CardDesign.BOARD)!!.accent)
 
 /** A schematic of the design's layout, so picking reads as picking a look rather than a word. */
 @Composable
@@ -62,14 +49,7 @@ internal fun CardDesignThumbnail(
     }
 }
 
-private fun DrawScope.bar(x: Float, y: Float, w: Float, h: Float, color: Color) {
-    drawRoundRect(
-        color = color,
-        topLeft = Offset(size.width * x, size.height * y),
-        size = Size(size.width * w, size.height * h),
-        cornerRadius = CornerRadius(size.height * h / 2),
-    )
-}
+private fun DrawScope.bar(x: Float, y: Float, w: Float, h: Float, color: Color) = box(x, y, w, h, color, size.height * h / 2 / size.width)
 
 private fun DrawScope.poster(ink: Color, accent: Color) {
     bar(0.12f, 0.12f, 0.18f, 0.03f, ink.copy(alpha = 0.5f))
