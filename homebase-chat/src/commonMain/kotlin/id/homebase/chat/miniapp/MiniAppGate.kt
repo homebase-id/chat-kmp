@@ -112,8 +112,8 @@ data class MiniAppGateState(
  * every screen of it, on a scope that lives as long as the app does. It checks nothing until a screen [start]s it.
  * Its dialog follows its state ([MiniAppGateState.asking]); a check only fetches the verdict.
  * [onNotInstalled] runs each time it has no sign-in. Once it's installed and its grant reads [ownDrive] it mounts each of
- * [mounts] the grant reads and then runs [onInstalled]; again when the whole grant lands or one of [mounts] isn't mounted:
- * one run at a time and not inline, so the content doesn't wait on it.
+ * [mounts] the grant reads; again when the whole grant lands or one of them isn't mounted: one run at a time and not
+ * inline, so the content doesn't wait on it.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MiniAppGate(
@@ -127,7 +127,6 @@ class MiniAppGate(
     /** Whether the app's drive is on this device already: a check that can't reach the server opens on what it has. */
     private val onDevice: suspend () -> Boolean = { mounts.firstOrNull()?.onDevice?.invoke() == true },
     private val onNotInstalled: () -> Unit = {},
-    private val onInstalled: suspend () -> Unit = {},
 ) {
     private data class Verdict(
         val token: String?,
@@ -368,7 +367,7 @@ class MiniAppGate(
     private suspend fun runHook(token: String) {
         try {
             // A hook waiting on something that won't come for this sign-in gives the lock up when the sign-in changes.
-            val ran = merge(flow { mountAndInstall(); emit(true) }, signIn.token.filter { it != token }.map { false }).first()
+            val ran = merge(flow { mount(); emit(true) }, signIn.token.filter { it != token }.map { false }).first()
             if (!ran || signIn.token.value != token) return
             hookFailed.value = false
             _state.update { now ->
@@ -383,10 +382,9 @@ class MiniAppGate(
         }
     }
 
-    private suspend fun mountAndInstall() {
+    private suspend fun mount() {
         val unreadable = permissions.unreadableDrives.value
         for (drive in mounts) if (unreadable.reads(drive.drive)) drive.mount()
-        onInstalled()
     }
 
     /** Until the whole grant is there. */

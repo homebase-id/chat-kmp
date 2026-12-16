@@ -2152,10 +2152,10 @@ private fun Scope.contacts() = get<AppClients>().of(CONTACTS_APP.slug)
 private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true, recheckOnAuthorizationFailure: Boolean = true) =
     get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck, recheckOnAuthorizationFailure) }
 
-private fun Scope.mountOf(drive: LabeledDrive, mount: suspend () -> Unit = get<OptionalDriveActivation>().let { { it.mountOnInstall(drive) } }): MiniAppDrive {
-    val alias = drive.drive.alias
-    val drives = get<DriveSyncManager>()
-    return MiniAppDrive(drive.drive, mounted = { alias in drives.driveStatuses.value }, denied = drives.deniedDrives.map { alias in it }, onDevice(drive.drive), mount)
+private fun Scope.mountOf(drive: LabeledDrive, mount: (suspend () -> Unit)? = null): MiniAppDrive {
+    val activation = get<OptionalDriveActivation>()
+    val denied = get<DriveSyncManager>().deniedDrives.map { drive.drive.alias in it }
+    return MiniAppDrive(drive.drive, { activation.isActivated(drive) }, denied, onDevice(drive.drive), mount ?: { activation.mountOnInstall(drive) })
 }
 
 // Synced here, or in this device's copy of the registry: what an app opens on offline.

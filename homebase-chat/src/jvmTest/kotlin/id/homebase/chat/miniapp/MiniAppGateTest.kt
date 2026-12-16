@@ -171,10 +171,11 @@ class MiniAppGateTest {
         ownDrive: TargetDrive? = null,
         opened: Boolean = true,
         onDevice: suspend () -> Boolean = { false },
-        // The hook's mount of [ownDrive] on this device: whether it's mounted now, and whether a 403 has taken it.
-        mounted: (() -> Boolean)? = null,
+        // [ownDrive] on this device: whether it's mounted now, and whether a 403 has taken it. Without it, a drive the grant
+        // always reads stands in, mounted from the start.
+        mounted: () -> Boolean = { true },
         denied: Flow<Boolean> = MutableStateFlow(false),
-        onInstalled: suspend () -> Unit = { mounts.incrementAndFetch() },
+        mount: suspend () -> Unit = { mounts.incrementAndFetch() },
     ): MiniAppGate {
         signInWith("app-token")
         val permissions = ExtendPermissionViewModel(
@@ -188,10 +189,8 @@ class MiniAppGateTest {
         ).also { checkers += it }
         return MiniAppGate(
             permissions, signIn, scope,
-            mounts = listOfNotNull(mounted?.let { MiniAppDrive(ownDrive!!, it, denied, onDevice, mount = {}) }),
-            ownDrive = ownDrive,
-            onDevice = onDevice,
-            onNotInstalled = { notInstalled.incrementAndFetch() }, onInstalled = onInstalled,
+            mounts = listOf(MiniAppDrive(ownDrive ?: TargetDrive(Uuid.random(), Uuid.random()), mounted, denied, onDevice, mount)),
+            onNotInstalled = { notInstalled.incrementAndFetch() },
         )
             .also { if (opened) it.start() }
     }

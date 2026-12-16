@@ -7,6 +7,8 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.api.client.drives.TargetDrive
+import id.homebase.chat.miniapp.MiniAppDrive
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.chat.miniapp.MiniAppSignIn
 import id.homebase.core.config.getPhotobasePermissionExtensionConfig
@@ -44,6 +46,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlin.uuid.Uuid
 
 // Photos checks its grant on its own sign-in: without one it shows onboarding, asking nothing.
 class PhotobaseSetUpSignInTest {
@@ -129,7 +132,9 @@ class PhotobaseSetUpSignInTest {
             autoCheck = false,
             showsDialog = false,
         ).also { created += it }
-        return MiniAppGate(permissions, signIn, scope, onNotInstalled = { notInstalled++ }, onInstalled = { mounts++ }).also { it.start() }
+        // A drive the grant always reads, mounted from the start: its mount runs on each of the gate's runs.
+        val drive = MiniAppDrive(TargetDrive(Uuid.random(), Uuid.random()), { true }, MutableStateFlow(false), { false }) { mounts++ }
+        return MiniAppGate(permissions, signIn, scope, listOf(drive), onNotInstalled = { notInstalled++ }).also { it.start() }
     }
 
     private suspend fun PhotobaseSetupViewModel.reaches(step: PhotobaseSetupStep) =
