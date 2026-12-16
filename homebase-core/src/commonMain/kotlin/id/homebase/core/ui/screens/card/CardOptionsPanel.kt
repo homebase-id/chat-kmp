@@ -576,10 +576,11 @@ private fun OptionControl(
             }
         }
         CardOption.HEADER_SOURCE -> LabelledGroup(MR.string.profile_card_group_banner_image) {
-            val sources = CardHeaders.SOURCES.filter { it != CardHeaders.COVER || coverAvailable }
+            val stored = overrides.valueOf(option)
+            val sources = CardHeaders.SOURCES.filter { it != CardHeaders.COVER || coverAvailable || stored == it }
             SegmentedChoices(
                 values = sources,
-                selected = CardDesignSpecs.selectedValue(design, option, overrides.valueOf(option)).takeIf { it in sources } ?: bannerSource,
+                selected = stored ?: CardDesignSpecs.selectedValue(design, option, null).takeIf { it in sources } ?: bannerSource,
                 enabled = enabled,
                 chipHeight = GROUP_TARGET,
                 reveal = false,
