@@ -48,6 +48,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -431,6 +432,7 @@ class ProfileCardViewModel(
     private var renderJob: Job? = null
     private val ownPhotoCleanup = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var cropping = false
+    private var circlesRead = false
     private var editGeneration = 0
 
     init {
@@ -581,11 +583,12 @@ class ProfileCardViewModel(
         _uiState.update { it.copy(isUploadingOwnPhoto = true) }
         var pending: CardOwnPhoto? = null
         try {
-            val uploaded = photos.upload(bytes, audience).also { pending = it }
+            // Finished even if the screen goes, so the finally below can delete what the server already stored.
+            val uploaded = withContext(NonCancellable) { photos.upload(bytes, audience) }.also { pending = it }
             Logger.i(tag = TAG) { "card own photo uploaded for $audience: ${uploaded.fileId}" }
             val image = attempt("reading the card photo ${uploaded.fileId}") { photos.image(uploaded) }
             val state = _uiState.value
-            if (state.selectedAudience != audience || state.isSavingDesign || edit != editGeneration) return
+            if (!state.selectedAudience.isSameAs(audience) || state.isSavingDesign || edit != editGeneration) return
             editPhotos += uploaded
             recordStep()
             val withPhoto = state.overrides.copy(ownPhoto = uploaded)
@@ -643,6 +646,11 @@ class ProfileCardViewModel(
     // Kept until the edit ends, as an earlier step of it may point at any of them again; a saved card's goes once the card is saved without it.
     private val editPhotos = mutableSetOf<CardOwnPhoto>()
 
+    // A save under way keeps them: it drops all but the one it stores once it lands.
+    private fun dropUnsavedEditPhotos() {
+        if (!_uiState.value.isSavingDesign) dropEditPhotos(kept = null)
+    }
+
     private fun dropEditPhotos(kept: CardOwnPhoto?) {
         (editPhotos - setOfNotNull(kept)).forEach(::discardOwnPhoto)
         editPhotos.clear()
@@ -650,7 +658,8 @@ class ProfileCardViewModel(
 
     // A circle card can borrow the Public card's overrides, so a file another card still points at stays.
     private fun discardUnlessShared(photo: CardOwnPhoto, owner: CardAudience) {
-        if (_uiState.value.cards.none { !it.audience.isSameAs(owner) && it.overrides.ownPhoto == photo }) discardOwnPhoto(photo)
+        // Without the circles the circle cards are missing from the list, and one may still point at the photo.
+        if (circlesRead && _uiState.value.cards.none { !it.audience.isSameAs(owner) && it.overrides.ownPhoto == photo }) discardOwnPhoto(photo)
     }
 
     private fun discardOwnPhoto(photo: CardOwnPhoto) {
@@ -860,7 +869,7 @@ class ProfileCardViewModel(
         dropUndo()
         designSwitchJob?.cancel()
         _cover.value = null
-        dropEditPhotos(kept = null)
+        dropUnsavedEditPhotos()
         clearSteps()
         _uiState.update { it.copy(selectedAudience = audience, previewDesign = null, previewOverrides = null, shuffled = false, replacedBackdrop = null) }
         designSwitchJob = viewModelScope.launch {
@@ -1160,7 +1169,7 @@ class ProfileCardViewModel(
         // Opening the cropper takes the editor off screen, which must not throw the edit away.
         if (cropping) return
         editGeneration++
-        dropEditPhotos(kept = null)
+        dropUnsavedEditPhotos()
         clearSteps()
         if (_uiState.value.previewDesign == null && _uiState.value.previewOverrides == null) return
         _uiState.update { it.copy(previewDesign = null, previewOverrides = null, shuffled = false, replacedBackdrop = null) }
@@ -1473,6 +1482,7 @@ class ProfileCardViewModel(
         ))
             .let { card -> if (pendingOverrides != null) card.copy(overrides = pendingOverrides) else card }
         val cards = (listOf(publicCard) + circleCards(stored, publicCard)).sortedCards()
+        circlesRead = circlesLoaded
         // A failed circles read leaves only the public card, which must not prune the circle tiles.
         if (circlesLoaded) viewModelScope.launch { attempt("pruning the stored tiles") { source.retainTiles(odinId.domainName, cards.mapTo(mutableSetOf()) { audienceKey(it.audience) }) } }
         _uiState.update {

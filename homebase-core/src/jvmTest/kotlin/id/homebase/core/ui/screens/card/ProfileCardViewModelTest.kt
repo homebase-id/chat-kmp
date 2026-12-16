@@ -633,6 +633,28 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun leavingTheEditorWhileASaveIsUnderWayKeepsThePhotoBeingSaved() = runTest(dispatcher) {
+        val photos = FakePhotoStore()
+        val bus = CropResultBus()
+        val gate = CompletableDeferred<Unit>()
+        val source = FakeSource(profile).apply { onSaveDesign = { gate.await() } }
+        val vm = ProfileCardViewModel(source, photos, bus) { FakeHost() }.also { it.startHost() }
+        advanceUntilIdle()
+        val file = PlatformFile(kotlin.io.path.createTempFile().toFile().apply { writeBytes(byteArrayOf(1)) })
+        vm.uploadOwnPhoto(bus, file, "photo-1")
+
+        val saved = async { vm.events.first { it == ProfileCardEvent.DesignSaved } }
+        vm.onSaveDesign()
+        vm.onPreviewDiscarded()
+        gate.complete(Unit)
+        saved.await()
+        advanceUntilIdle()
+
+        assertEquals(CardOwnPhoto("photo-1", "key"), vm.uiState.value.savedOverrides.ownPhoto)
+        assertEquals(emptyList(), photos.deleted.value)
+    }
+
+    @Test
     fun saveWaitsForAnOwnPhotoUpload() {
         val state = ProfileCardUiState(previewOverrides = CardOverrides(socials = "bar"))
         assertTrue(state.canSaveDesign)
