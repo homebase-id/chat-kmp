@@ -56,7 +56,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,6 +65,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlin.test.fail
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -658,9 +660,15 @@ class ProfileCardViewModelTest {
         assertEquals(emptyList(), photos.deleted.value)
     }
 
-    // The upload runs off the test scheduler, so its render lands in real time.
-    private suspend fun FakeHost.awaitOwnSrc(src: String) = withContext(Dispatchers.Default) {
-        withTimeout(10.seconds) { while (rendered.lastOrNull()?.data?.own?.src != src) delay(10) }
+    // Part of the upload runs off the test scheduler: drive the scheduler and give the rest real time.
+    private suspend fun FakeHost.awaitOwnSrc(src: String) {
+        val scheduler = currentCoroutineContext()[TestCoroutineScheduler]!!
+        repeat(500) {
+            scheduler.advanceUntilIdle()
+            if (rendered.lastOrNull()?.data?.own?.src == src) return
+            withContext(Dispatchers.Default) { delay(10) }
+        }
+        fail("never rendered $src; rendered ${rendered.map { it.data.own?.src }}")
     }
 
     @Test
