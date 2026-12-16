@@ -301,8 +301,9 @@ class MiniAppGate(
         // A screen closed while the user is in the owner console or on a sign-in page (Android dropping the activity) isn't left,
         // nor one whose sign-in's check hasn't answered: only a verdict that the app isn't set up or lacks a permission drops.
         val now = _state.value
-        if (!now.away && !signIn.onPage.value && (now.missing || now.installed == false)) onLeftUngranted()
-        if (now.installed == false) onLeftNotSetUp()
+        val leaving = !now.away && !signIn.onPage.value
+        if (leaving && (now.missing || now.installed == false)) onLeftUngranted()
+        if (leaving && now.installed == false) onLeftNotSetUp()
         if (using) signIn.closed()
         using = false
     }

@@ -21,6 +21,10 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import kotlinx.coroutines.delay
 import java.io.IOException
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -48,7 +52,19 @@ class VaultGateShareTest {
     private val shares = VaultShareFlowState(ShareContentProcessor(storage))
     private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val http = HttpClient(MockEngine { throw IOException("offline") })
+    @Volatile private var online = false
+    private val http = HttpClient(
+        MockEngine {
+            if (!online) throw IOException("offline")
+            val config = getVaultPermissionExtensionConfig()
+            val grants = config.drives.joinToString(",") {
+                """{ "permissionedDrive": { "drive": { "alias": "${it.alias}", "type": "${it.type}" }, "permission": "readwrite" } }"""
+            }
+            val keys = config.permissions.joinToString(",") { it.value.toString() }
+            val context = """{ "caller": { "odinId": "frodo.example.com", "securityLevel": "app" }, "permissionContext": { "permissionGroups": [ { "driveGrants": [ $grants ], "permissionSet": { "keys": [ $keys ] } } ] } }"""
+            respond(context, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        },
+    )
     private val credentials = CredentialsManager()
     private val check = credentials.let {
         ExtendPermissionViewModel(
@@ -60,6 +76,7 @@ class VaultGateShareTest {
         override val needsSetUp = MutableStateFlow(true)
         override val token = MutableStateFlow<String?>(null)
         override val failed = MutableStateFlow(false)
+        override val onPage = MutableStateFlow(false)
         override fun press(action: suspend () -> Unit) = Unit
         override fun withdraw() = Unit
         override fun signInAgain() = Unit
@@ -109,6 +126,33 @@ class VaultGateShareTest {
 
         withTimeout(5.seconds) { shares.pending.first { it == null } }
         assertFalse(file.exists())
+    }
+
+    @Test
+    fun aShareLeftForTheSetUpPageIsKeptForTheSignIn() = runBlocking {
+        val file = draft()
+        val gate = MiniAppGate(check, signIn, scope, ownDrive = vaultLabeledDrive.drive, onLeftNotSetUp = shares::clear)
+        val screen = Any()
+        gate.hosted(screen)
+        gate.start()
+        withTimeout(5.seconds) { gate.state.first { it.installed == false } }
+        signIn.onPage.value = true
+
+        gate.left(screen)
+        delay(300)
+        assertNotNull(shares.pending.value)
+
+        online = true
+        credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.example.com"), "vault-token", SecureByteArray(ByteArray(16) { 1 })))
+        signIn.needsSetUp.value = false
+        signIn.token.value = "vault-token"
+        signIn.onPage.value = false
+        gate.hosted(Any())
+        gate.start()
+        withTimeout(5.seconds) { gate.granted() }
+
+        assertNotNull(shares.consume(), "the share waits for the screen to add it")
+        assertTrue(file.exists())
     }
 
     @Test
