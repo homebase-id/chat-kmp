@@ -136,8 +136,10 @@ class CardColoursTest {
     @Test
     fun theButtonRowsWriteTheButtonsOwnColoursAndLeaveThePaletteAlone() {
         val start = CardOverrides(palette = own, buttons = CardButtons(fill = "glass"))
-        val picked = start.withButtonColours(start.buttonColours(CardDesign.BOARD).copy(surface = "#C0FFEE"))
-        assertEquals(CardButtons(fill = "glass", colour = "#C0FFEE", textColour = own.surfaceInk), picked.buttons)
+        val picked = start.withButtonColours(start.buttonColours(CardDesign.BOARD).copy(surface = "#C0FFEE"), CardDesign.BOARD)
+        assertEquals(CardButtons(fill = "glass", colour = "#C0FFEE"), picked.buttons)
+        val both = picked.withButtonColours(picked.buttonColours(CardDesign.BOARD).copy(surfaceInk = "#102030"), CardDesign.BOARD)
+        assertEquals(CardButtons(fill = "glass", colour = "#C0FFEE", textColour = "#102030"), both.buttons)
         assertEquals(own, picked.palette)
         assertEquals("#C0FFEE", picked.buttonColours(CardDesign.BOARD).surface)
         assertEquals(picked, CardOverrides.fromJson(picked.toJson()))

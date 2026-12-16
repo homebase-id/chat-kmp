@@ -456,7 +456,7 @@ class ProfileCardViewModel(
 
     fun onCustomColours(colours: CardPalette) = editOverrides(step = "colours") { it.withCustomColours(colours, _uiState.value.design) }
 
-    fun onButtonColours(colours: CardPalette) = editOverrides(step = "button colours") { it.withButtonColours(colours) }
+    fun onButtonColours(colours: CardPalette) = editOverrides(step = "button colours") { it.withButtonColours(colours, _uiState.value.design) }
 
     fun onBlockOrderChanged(kinds: List<String>?) = editOverrides { it.withBlockOrder(kinds) }
 
