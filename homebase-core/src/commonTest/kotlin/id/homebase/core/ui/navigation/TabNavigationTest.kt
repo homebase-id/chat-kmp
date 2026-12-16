@@ -14,6 +14,7 @@ import id.homebase.core.ui.screens.settings.AppsPage
 import id.homebase.core.ui.screens.settings.route
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 
 @OptIn(ExperimentalTestApi::class)
 class TabNavigationTest {
@@ -115,9 +116,9 @@ class TabNavigationTest {
     fun opening_the_app_on_screen_keeps_its_entry() = runComposeUiTest {
         val nav = host()
         act { nav.openApp(Route.Vault) }
-        val shown = nav.currentBackStackEntry?.id
+        val shown = nav.currentBackStackEntry
         act { nav.openApp(Route.Vault) }
-        assertEquals(shown, nav.currentBackStackEntry?.id)
+        assertSame(shown, nav.currentBackStackEntry)
     }
 
     // An app keeps its root across a switch away and back.

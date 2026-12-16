@@ -396,8 +396,6 @@ import id.homebase.core.config.CONTACTS_MINI_APP
 import id.homebase.core.config.FEED_MINI_APP
 import id.homebase.core.ui.screens.feed.FeedTimelineViewModel
 
-// Set on the current destination when its already-selected bottom-nav / rail item is re-tapped.
-
 // Set on the ChatList entry by the rail's Archive action; the list pane owns the archived
 // view as state, so it cannot be reached by navigating to a route.
 private const val SHOW_ARCHIVED_KEY = "showArchived"
@@ -1125,11 +1123,9 @@ fun AppNavHost(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                             topLevelRoutes.forEach { topLevelRoute ->
-                                val isSelected = !settingsOpen &&
-                                    selectedTab?.hasRoute(topLevelRoute.route::class) == true
                                 RailItem(
                                     topLevelRoute = topLevelRoute,
-                                    selected = isSelected,
+                                    selected = !settingsOpen && selectedTab?.hasRoute(topLevelRoute.route::class) == true,
                                     showMomentsBadge = momentsUnseenCount > 0,
                                     showCallsBadge = callsBadge,
                                     showEmailBadge = emailUnreadCount > 0,
