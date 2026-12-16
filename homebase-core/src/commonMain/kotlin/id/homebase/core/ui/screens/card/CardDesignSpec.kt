@@ -262,16 +262,13 @@ fun CardOverrides.prunedFor(design: String, swapFaintGradient: Boolean = true): 
 /** What a fixed card renders until first saved, and what its reset returns to. */
 internal data class CardTemplate(val design: String, val overrides: CardOverrides)
 
-/** Where every new card starts: Links with its classic header, plain ground, neutral colours and fonts, solid rounded buttons without a shadow. */
 internal val NEW_CARD_TEMPLATE = CardTemplate(CardDesign.LINKS, CardOverrides(buttons = CardButtons(corners = "rounded", shadow = "none")))
 
-private val FIXED_CIRCLE_TEMPLATES = listOf(FRIENDS_CIRCLE_ID, FAMILY_CIRCLE_ID, WORK_CIRCLE_ID).map { it to NEW_CARD_TEMPLATE }
-
-internal val PUBLIC_CARD_TEMPLATE = NEW_CARD_TEMPLATE
+private val FIXED_CIRCLES = listOf(FRIENDS_CIRCLE_ID, FAMILY_CIRCLE_ID, WORK_CIRCLE_ID)
 
 internal fun cardTemplateFor(audience: CardAudience): CardTemplate? = when (audience) {
-    CardAudience.Public -> PUBLIC_CARD_TEMPLATE
-    is CardAudience.Circle -> FIXED_CIRCLE_TEMPLATES.firstOrNull { compareStringUuId(it.first, audience.id) }?.second
+    CardAudience.Public -> NEW_CARD_TEMPLATE
+    is CardAudience.Circle -> NEW_CARD_TEMPLATE.takeIf { FIXED_CIRCLES.any { compareStringUuId(it, audience.id) } }
 }
 
 /** A design switch: like [prunedFor], but an accent left on a preset ground must be one that preset offers. */

@@ -397,7 +397,6 @@ private fun ContrastLine(
     }
 }
 
-// Names the colour it applies; ignoring the warning keeps the owner's own.
 @Composable
 internal fun FixButton(fix: String, enabled: Boolean, context: String, onFix: (String) -> Unit) {
     val use = stringResource(MR.string.profile_card_colours_use, fix.uppercase())

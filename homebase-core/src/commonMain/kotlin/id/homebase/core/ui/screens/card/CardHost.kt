@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 
 internal val CARD_LOADED_TIMEOUT = 10.seconds
 
-// The page lives as long as the app, so a newer card bundle on the host shows only once the page is reloaded.
+// The page lives as long as the app; only a reload picks up a newer card bundle.
 internal val CARD_PAGE_MAX_AGE = 5.minutes
 
 internal enum class CardPageHost(val param: String) { APP("app"), FRAME("frame") }

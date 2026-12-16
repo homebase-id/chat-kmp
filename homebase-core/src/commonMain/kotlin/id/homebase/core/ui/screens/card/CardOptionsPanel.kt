@@ -1055,7 +1055,7 @@ private fun GradientSection(
     val custom = savedPair != null && !saved.isPresetGradient()
     val direction = saved.direction ?: CardBackgrounds.DEFAULT_DIRECTION
     val faint = savedPair != null && !readsOn(ink, accent, *saved.gradientStops().toTypedArray())
-    val fix = onInk?.let { readableInkOn(saved.gradientStops(), overrides.shownAccent(design)) }.takeIf { faint }
+    val fix = if (faint && onInk != null) readableInkOn(saved.gradientStops(), overrides.shownAccent(design)) else null
     var mode by remember(design) { mutableStateOf(if (custom) GRADIENT_CUSTOM else GRADIENT_PREMADE) }
     Column(verticalArrangement = Arrangement.spacedBy(STYLE_ROWS_GAP)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

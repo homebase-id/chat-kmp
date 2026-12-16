@@ -406,7 +406,6 @@ class ProfileCardViewModel(
     private val _introTiles = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     val introTiles: StateFlow<Map<String, ImageBitmap>> = _introTiles.asStateFlow()
     private var hostJob: Job? = null
-    private var reloadJob: Job? = null
     private var reloadingPage = false
     private var loadJob: Job? = null
     private var postsJob: Job? = null
@@ -1068,9 +1067,9 @@ class ProfileCardViewModel(
     // On the editor's resume: a stale page reloads under a still of the card, which lifts once the reloaded card paints.
     fun onEditorResumed() {
         val host = _host.value ?: return
-        if (!host.isPageStale() || reloadJob?.isActive == true || _uiState.value.isExporting) return
-        reloadJob = viewModelScope.launch {
-            reloadingPage = true
+        if (!host.isPageStale() || reloadingPage || _uiState.value.isExporting) return
+        reloadingPage = true
+        viewModelScope.launch {
             coverOutgoingDesign()
             host.reload()
         }
@@ -1270,12 +1269,12 @@ class ProfileCardViewModel(
         val cardDesign = storedPublic?.design?.takeIf { it in CardDesign.all }
         val siteDesign = defaults.design?.takeIf { it in CardDesign.all }
         val useTemplate = storedDesign == null && pending == null && siteDesign == null
-        val saved = pending?.design ?: cardDesign ?: storedDesign ?: siteDesign ?: PUBLIC_CARD_TEMPLATE.design
+        val saved = pending?.design ?: cardDesign ?: storedDesign ?: siteDesign ?: NEW_CARD_TEMPLATE.design
         if (pending != null && pending == unsavedCard && cardJob?.isActive != true) writeCard(pending)
         val pendingOverrides = pending?.overrides
         val publicCard = (storedPublic ?: ProfileCard(
             Uuid.NIL, Uuid.NIL, CardAudience.Public, saved,
-            if (useTemplate) PUBLIC_CARD_TEMPLATE.overrides else CardOverrides.EMPTY,
+            if (useTemplate) NEW_CARD_TEMPLATE.overrides else CardOverrides.EMPTY,
         ))
             .let { card -> if (pendingOverrides != null) card.copy(overrides = pendingOverrides) else card }
         val cards = (listOf(publicCard) + circleCards(stored, publicCard)).sortedCards()

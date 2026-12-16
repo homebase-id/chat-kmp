@@ -2115,7 +2115,7 @@ class ProfileCardViewModelTest {
         assertTrue(events.isEmpty())
         assertTrue(vm.uiState.value.selectedCard!!.isDefault)
         assertEquals(CardDesign.LINKS, host.rendered.last().design)
-        assertEquals(PUBLIC_CARD_TEMPLATE.overrides, vm.uiState.value.overrides)
+        assertEquals(NEW_CARD_TEMPLATE.overrides, vm.uiState.value.overrides)
         collecting.cancel()
     }
 
@@ -2169,9 +2169,9 @@ class ProfileCardViewModelTest {
         val host = FakeHost()
         val vm = viewModel(host, FakeSource(profile, defaults = { CardSiteDefaults() }))
 
-        assertEquals(PUBLIC_CARD_TEMPLATE.design, vm.uiState.value.design)
-        assertEquals(PUBLIC_CARD_TEMPLATE.overrides, vm.uiState.value.overrides)
-        assertEquals(PUBLIC_CARD_TEMPLATE.design, host.rendered.last().design)
+        assertEquals(NEW_CARD_TEMPLATE.design, vm.uiState.value.design)
+        assertEquals(NEW_CARD_TEMPLATE.overrides, vm.uiState.value.overrides)
+        assertEquals(NEW_CARD_TEMPLATE.design, host.rendered.last().design)
     }
 
     @Test
