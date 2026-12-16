@@ -55,21 +55,10 @@ class AppSetUp internal constructor(
     internal val blockedUrl = mutableStateOf<String?>(null)
     override val failed: StateFlow<Boolean> = failure.failed
 
-    private val signIn = SignInAgainAction(pages, scope, cancelled = { _onPage.value = false }) { failed ->
-        failure.report(failed)
-        if (failed) _onPage.value = false
-    }
-
-    private val _onPage = MutableStateFlow(false)
-    override val onPage: StateFlow<Boolean> = _onPage.asStateFlow()
+    private val signIn = SignInAgainAction(pages, scope, failure::report)
 
     /** Collected by the screen showing now; kept until one does. */
     val openSignIn: Flow<String> = signIn.open
-
-    /** The window [openSignIn] asked for opened: one the browser blocked leaves the user on the app's screen. */
-    internal fun pageOpened() {
-        _onPage.value = true
-    }
 
     private var pressing: Job? = null
     private var signingInAgain: Job? = null
@@ -79,7 +68,6 @@ class AppSetUp internal constructor(
         // Nothing else reads it again until a press or a screen opening: without this a screen waiting for it would wait for good.
         read()
         scope.launch { signedIn.filter { it }.collect { unread.value = false } }
-        scope.launch { session.signIn.filterNotNull().collect { _onPage.value = false } }
     }
 
     private fun read() {
@@ -110,10 +98,6 @@ class AppSetUp internal constructor(
             }
             action()
         }
-    }
-
-    override fun returned() {
-        _onPage.value = false
     }
 
     private var uses = 0

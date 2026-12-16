@@ -56,7 +56,6 @@ import java.util.concurrent.Executors
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -107,16 +106,14 @@ class VaultGateShareTest {
         val name = "vault-left/0/a.jpg"
         val file = File(ShareContentProcessor(storage).resolveFilePath(name)).apply { parentFile.mkdirs(); writeText("x") }
         shares.setDraft(
-            VaultShareDraft(
-                listOf(platformFileFromPath(file.path)), emptyList(),
-                SharedContentDescriptor(contentType = SharedContentType.FILE, fileNames = listOf(name), mimeTypes = listOf("image/jpeg")),
-            ),
+            listOf(VaultSharedFile(platformFileFromPath(file.path), isImage = true)),
+            SharedContentDescriptor(contentType = SharedContentType.FILE, fileNames = listOf(name), mimeTypes = listOf("image/jpeg")),
         )
         return file
     }
 
     private suspend fun leftAt(installed: Boolean, onDevice: Boolean = false) {
-        val gate = MiniAppGate(check, signIn, scope, ownDrive = vaultLabeledDrive.drive, onDevice = { onDevice }, onLeftNotSetUp = shares::clear)
+        val gate = MiniAppGate(check, signIn, scope, ownDrive = vaultLabeledDrive.drive, onDevice = { onDevice })
         val screen = Any()
         gate.hosted(screen)
         gate.start()
@@ -125,22 +122,23 @@ class VaultGateShareTest {
     }
 
     @Test
-    fun aShareLeftAtTheSetUpScreenIsDropped() = runBlocking {
+    fun aShareLeftAtTheSetUpScreenIsKept() = runBlocking {
         val file = draft()
 
         leftAt(installed = false)
+        delay(300)
 
-        withTimeout(5.seconds) { shares.pending.first { it == null } }
-        assertFalse(file.exists())
+        assertNotNull(shares.pending.value)
+        assertTrue(file.exists())
     }
 
     @OptIn(ExperimentalTestApi::class)
     @Test
-    fun aTabSwitchAwayFromTheSetUpScreenDropsTheShare() {
+    fun aTabSwitchAwayFromTheSetUpScreenKeepsTheShare() {
         // The navigation's lifecycles are the compose test's to drive, on its own Main.
         Dispatchers.resetMain()
         val file = draft()
-        val gate = MiniAppGate(check, signIn, scope, ownDrive = vaultLabeledDrive.drive, onLeftNotSetUp = shares::clear)
+        val gate = MiniAppGate(check, signIn, scope, ownDrive = vaultLabeledDrive.drive)
         val browser = object : MiniAppBrowser {
             override val blockedUrl: String? = null
             override fun open(url: String) = Unit
@@ -164,20 +162,20 @@ class VaultGateShareTest {
             waitUntil(timeoutMillis = 5_000) { gate.state.value.installed == false }
 
             runOnIdle { nav.navigate("chats") { popUpTo("vault") { inclusive = true; saveState = true } } }
-            waitUntil(timeoutMillis = 5_000) { shares.pending.value == null }
+            waitForIdle()
         }
-        assertFalse(file.exists())
+        assertNotNull(shares.pending.value)
+        assertTrue(file.exists())
     }
 
     @Test
-    fun aShareLeftForTheSetUpPageIsKeptForTheSignIn() = runBlocking {
+    fun aShareLeftAtTheSetUpScreenWaitsForTheSignIn() = runBlocking {
         val file = draft()
-        val gate = MiniAppGate(check, signIn, scope, ownDrive = vaultLabeledDrive.drive, onLeftNotSetUp = shares::clear)
+        val gate = MiniAppGate(check, signIn, scope, ownDrive = vaultLabeledDrive.drive)
         val screen = Any()
         gate.hosted(screen)
         gate.start()
         withTimeout(5.seconds) { gate.state.first { it.installed == false } }
-        signIn.onPage.value = true
 
         gate.left(screen)
         delay(300)

@@ -312,17 +312,13 @@ fun VaultScreen(
         onPickerHandled = { isPickerActive = false },
     ) {
         val pendingShare by viewModel.pendingShare.collectAsStateWithLifecycle()
-        val soleSection = uiState.sections.singleOrNull()
+        // Asked even with one section: a share may have waited through the set up, and comes back on a later visit.
         if (pendingShare != null && !uiState.isLoading && uiState.pendingEditor == null) {
-            if (soleSection != null) {
-                LaunchedEffect(pendingShare) { viewModel.onAction(VaultUiAction.AddSharedFiles(soleSection.sectionId)) }
-            } else {
-                VaultShareSectionDialog(
-                    sections = uiState.sections,
-                    onPick = { viewModel.onAction(VaultUiAction.AddSharedFiles(it)) },
-                    onDismiss = { viewModel.onAction(VaultUiAction.DismissShare) },
-                )
-            }
+            VaultShareSectionDialog(
+                sections = uiState.sections,
+                onPick = { viewModel.onAction(VaultUiAction.AddSharedFiles(it)) },
+                onDismiss = { viewModel.onAction(VaultUiAction.DismissShare) },
+            )
         }
         val showGridChrome = uiState.fullScreenOverlay == null && uiState.pendingEditor == null
         val motion = MaterialTheme.motionScheme

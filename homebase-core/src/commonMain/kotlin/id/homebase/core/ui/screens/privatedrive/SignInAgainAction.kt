@@ -12,11 +12,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
-/** A view model's sign-in again: [open] carries the browser URL, [cancelled] a Set up's cancel, and [failed] says whether it couldn't start. */
+/** A view model's sign-in again: [open] carries the browser URL, and [failed] says whether it couldn't start. */
 class SignInAgainAction(
     private val optIn: SignInPages,
     private val scope: CoroutineScope,
-    private val cancelled: () -> Unit = {},
     private val failed: (Boolean) -> Unit,
 ) {
     // Opened by the composition showing now, not one from before a rotation; kept until one collects it.
@@ -57,7 +56,7 @@ class SignInAgainAction(
                 when (outcome) {
                     SetUpOutcome.SignedIn -> then()
                     SetUpOutcome.Failed -> if (!reported) failed(true)
-                    SetUpOutcome.Cancelled -> cancelled()
+                    SetUpOutcome.Cancelled -> Unit
                 }
             } finally {
                 // A cancelled earlier one ends after this one started: only its own job clears the guard.

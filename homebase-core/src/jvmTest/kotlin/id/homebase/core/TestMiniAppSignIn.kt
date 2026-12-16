@@ -8,7 +8,6 @@ class TestMiniAppSignIn : MiniAppSignIn {
     override val needsSetUp = MutableStateFlow(true)
     override val token = MutableStateFlow<String?>(null)
     override val failed = MutableStateFlow(false)
-    override val onPage = MutableStateFlow(false)
 
     override fun press(action: suspend () -> Unit) = Unit
     override fun withdraw() = Unit
@@ -17,6 +16,5 @@ class TestMiniAppSignIn : MiniAppSignIn {
     fun signedIn(token: String) {
         this.token.value = token
         needsSetUp.value = false
-        onPage.value = false
     }
 }

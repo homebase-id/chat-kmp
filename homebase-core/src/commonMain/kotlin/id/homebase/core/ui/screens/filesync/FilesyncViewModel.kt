@@ -114,6 +114,11 @@ class FilesyncViewModel(
     /** A share into Drive waits for the grant to write Drive's drive. */
     val shareWaits: StateFlow<Boolean> = _shareWaits.asStateFlow()
 
+    fun dismissSetUp() {
+        gate.dismissed()
+        filesyncShareFlowState.clear()
+    }
+
     // Collected only while the screen is started.
     suspend fun receiveSharedFiles() {
         filesyncShareFlowState.pending.filterNotNull().collect {

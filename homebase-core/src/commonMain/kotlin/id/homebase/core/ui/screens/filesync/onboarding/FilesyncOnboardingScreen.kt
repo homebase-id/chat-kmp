@@ -94,7 +94,7 @@ fun FilesyncOnboardingScreen(viewModel: FilesyncViewModel, onDismiss: () -> Unit
             Spacer(modifier = Modifier.height(8.dp))
             TextButton(
                 onClick = {
-                    viewModel.gate.dismissed()
+                    viewModel.dismissSetUp()
                     onDismiss()
                 },
                 modifier = Modifier.fillMaxWidth(),

@@ -109,10 +109,6 @@ class MiniAppGateTest {
         val opened = AtomicInt(0)
         val closed = AtomicInt(0)
         override val failed = MutableStateFlow(false)
-        override val onPage = MutableStateFlow(false)
-        override fun returned() {
-            onPage.value = false
-        }
         override fun signInAgain() = Unit
         val used = AtomicInt(0)
         override fun used() {
@@ -147,7 +143,6 @@ class MiniAppGateTest {
     private val checkers = java.util.concurrent.CopyOnWriteArrayList<ExtendPermissionViewModel>()
     private val mounts = AtomicInt(0)
     private val notInstalled = AtomicInt(0)
-    private val leftUngranted = AtomicInt(0)
 
     // One thread, as Main is: a gate driving the permission check from another shows in [onMain].
     private val main = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, MAIN) }.asCoroutineDispatcher()
@@ -190,7 +185,7 @@ class MiniAppGateTest {
         ).also { checkers += it }
         return MiniAppGate(
             permissions, signIn, scope, ownDrive, onDevice, ownDriveMount,
-            onNotInstalled = { notInstalled.incrementAndFetch() }, onLeftUngranted = { leftUngranted.incrementAndFetch() }, onInstalled = onInstalled,
+            onNotInstalled = { notInstalled.incrementAndFetch() }, onInstalled = onInstalled,
         )
             .also { if (opened) it.start() }
     }
@@ -996,71 +991,6 @@ class MiniAppGateTest {
     }
 
     @Test
-    fun aGrantedAppsScreenLeavingKeepsWhatWaitsOnItsSetUp() = runBlocking<Unit> {
-        signIn(true)
-        val gate = gate()
-        val screen = Any()
-        gate.hosted(screen)
-        gate.reaches { it.granted }
-
-        gate.left(screen)
-
-        assertEquals(0, leftUngranted.load())
-    }
-
-    @Test
-    fun anUngrantedAppsScreenLeavingDropsWhatWaitsOnItsSetUp() = runBlocking<Unit> {
-        answer = Answer.Missing
-        signIn(true)
-        val gate = gate()
-        val screen = Any()
-        gate.hosted(screen)
-        gate.reaches { it.missing }
-
-        gate.left(screen)
-
-        assertEquals(1, leftUngranted.load())
-    }
-
-    @Test
-    fun aScreenDroppedWhileTheUserIsOnTheSetUpPageIsNotLeft() = runBlocking<Unit> {
-        signIn(false)
-        val gate = gate()
-        val screen = Any()
-        gate.hosted(screen)
-        gate.reaches { it.installed == false }
-        signIn.onPage.value = true
-
-        gate.left(screen)
-        assertEquals(0, leftUngranted.load())
-
-        signIn(true)
-        val back = Any()
-        gate.hosted(back)
-        gate.start()
-        gate.resumed()
-        gate.reaches { it.granted }
-        assertFalse(signIn.onPage.value)
-    }
-
-    @Test
-    fun aScreenLeftWhileASignInAgainIsStillCheckedKeepsWhatWaitsOnItsSetUp() = runBlocking<Unit> {
-        answer = Answer.Missing
-        signIn(true, token = "a")
-        val gate = gate()
-        val screen = Any()
-        gate.hosted(screen)
-        gate.reaches { it.missing }
-        slow = 2_000
-
-        signIn(true, token = "b")
-        gate.reaches { it.installed == true && !it.missing }
-        gate.left(screen)
-
-        assertEquals(0, leftUngranted.load())
-    }
-
-    @Test
     fun aDriveDeniedWhileTheGrantStillReadsItIsMountedAgain() = runBlocking<Unit> {
         val denied = MutableStateFlow(false)
         signIn(true)
@@ -1233,7 +1163,6 @@ class MiniAppGateTest {
             waitForIdle()
 
             assertEquals(0, signIn.closed.load(), "the gate didn't stop")
-            assertEquals(0, leftUngranted.load(), "what waited on the set up stays")
             assertEquals(1, inUse)
         }
     }
@@ -1287,21 +1216,6 @@ class MiniAppGateTest {
             waitForIdle()
             assertEquals(1, signIn.closed.load())
         }
-    }
-
-    @Test
-    fun aScreenDroppedWhileTheUserIsInTheOwnerConsoleIsNotLeft() = runBlocking<Unit> {
-        answer = Answer.Missing
-        signIn(true)
-        val gate = gate()
-        val screen = Any()
-        gate.hosted(screen)
-        gate.reaches { it.asking }
-        gate.openedOwnerConsole()
-
-        gate.left(screen)
-
-        assertEquals(0, leftUngranted.load())
     }
 
     @Test

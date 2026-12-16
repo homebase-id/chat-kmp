@@ -52,12 +52,6 @@ interface MiniAppSignIn {
     fun withdraw()
     fun signInAgain()
 
-    /** The user is on the app's set-up or sign-in page: from its opening until a sign-in, a failure or [returned]. */
-    val onPage: StateFlow<Boolean> get() = notOnPage
-
-    /** Back on the app's screen. */
-    fun returned() {}
-
     /** A screen of the app opened: a stored sign-in that couldn't be read is read again. */
     fun opened() {}
 
@@ -125,10 +119,6 @@ class MiniAppGate(
     /** [ownDrive] on this device: [onInstalled] runs again when a 403 takes it while the grant still reads it. */
     private val ownDriveMount: OwnDriveMount? = null,
     private val onNotInstalled: () -> Unit = {},
-    /** The app's last screen left while it wasn't granted: what was waiting on the set up is dropped. */
-    private val onLeftUngranted: () -> Unit = {},
-    /** The app's last screen left from its set-up screen. */
-    private val onLeftNotSetUp: () -> Unit = {},
     private val onInstalled: suspend () -> Unit = {},
 ) {
     private data class Verdict(
@@ -298,12 +288,6 @@ class MiniAppGate(
     private fun stop() {
         running?.cancel()
         running = null
-        // A screen closed while the user is in the owner console or on a sign-in page (Android dropping the activity) isn't left,
-        // nor one whose sign-in's check hasn't answered: only a verdict that the app isn't set up or lacks a permission drops.
-        val now = _state.value
-        val leaving = !now.away && !signIn.onPage.value
-        if (leaving && (now.missing || now.installed == false)) onLeftUngranted()
-        if (leaving && now.installed == false) onLeftNotSetUp()
         if (using) signIn.closed()
         using = false
     }
@@ -405,7 +389,6 @@ class MiniAppGate(
 
     /** Back on the screen: back from the owner console, or a permission still missing is checked again. */
     fun resumed() {
-        signIn.returned()
         val now = _state.value
         when {
             now.away -> back()
@@ -433,5 +416,3 @@ class MiniAppGate(
 private fun String.sameDrive(id: Uuid) = compareStringUuId(this, id.toString())
 
 private const val TAG = "MiniAppGate"
-
-private val notOnPage: StateFlow<Boolean> = MutableStateFlow(false)

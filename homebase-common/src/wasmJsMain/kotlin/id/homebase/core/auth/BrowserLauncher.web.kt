@@ -20,7 +20,7 @@ import org.w3c.dom.events.Event
 actual object BrowserLauncher {
     private var listener: ((Event) -> Unit)? = null
 
-    actual fun onAuthBrowserOpened(url: String, onCallbackUrl: (String) -> Unit, onClosed: () -> Unit) {
+    actual fun onAuthBrowserOpened(url: String, onCallbackUrl: (String) -> Unit) {
         // Drop any stale listener from a previous (cancelled) attempt.
         removeListener()
 
