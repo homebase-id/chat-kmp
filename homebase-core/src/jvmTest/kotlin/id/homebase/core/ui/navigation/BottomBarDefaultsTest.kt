@@ -5,6 +5,7 @@ import id.homebase.api.sync.database.DatabaseManager
 import kotlin.uuid.Uuid
 import id.homebase.core.contactbook.ContactBookPreferences
 import id.homebase.core.email.EmailPreferences
+import id.homebase.core.feed.FeedPreferences
 import id.homebase.core.feed.newInMemoryJdbcDriver
 import id.homebase.core.filesync.FilesyncPreferences
 import id.homebase.core.photobase.PhotobasePreferences
@@ -37,6 +38,7 @@ class BottomBarDefaultsTest {
         emailVisible = EmailPreferences(db).iconVisible.value,
         filesyncVisible = FilesyncPreferences(db).iconVisible.value,
         photobaseVisible = PhotobasePreferences(db).iconVisible.value,
+        feedVisible = FeedPreferences(db).iconVisible.value,
         everyApp = false,
         emailAvailable = true,
     )
@@ -121,6 +123,15 @@ class BottomBarDefaultsTest {
         val db = db()
         db.store(callsEnabledKey, true)
         db.store(ContactBookPreferences.ICON_VISIBLE_KEY, false)
+        assertTrue(ContactBookPreferences(db, migrationScope = backgroundScope).iconVisible.value)
+        runCurrent()
+        assertEquals(1, db.keyValue.selectByKey(ContactBookPreferences.ICON_VISIBLE_KEY)?.data_?.single()?.toInt())
+    }
+
+    @Test
+    fun contactsComesBackWhenCallsWasVisibleAndContactsNeverSet() = runTest {
+        val db = db()
+        db.store(callsEnabledKey, true)
         assertTrue(ContactBookPreferences(db, migrationScope = backgroundScope).iconVisible.value)
         runCurrent()
         assertEquals(1, db.keyValue.selectByKey(ContactBookPreferences.ICON_VISIBLE_KEY)?.data_?.single()?.toInt())

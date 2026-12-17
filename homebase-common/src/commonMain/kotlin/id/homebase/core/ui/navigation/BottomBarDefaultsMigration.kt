@@ -59,9 +59,9 @@ object BottomBarDefaultsMigration {
     }
 
     /**
-     * Calls moved into Contacts: a user whose bar had the Calls icon but hid Contacts would lose
-     * both, so Contacts comes back once. The done key is written whatever the outcome, so a later
-     * hide is final.
+     * Calls moved into Contacts: a user whose bar had the Calls icon but not Contacts (hidden, or
+     * off by default) would lose both, so Contacts comes back once. The done key is written
+     * whatever the outcome, so a later hide is final.
      */
     internal fun resolveContactBookIconVisible(databaseManager: DatabaseManager, scope: CoroutineScope?): Boolean {
         val keyValue = databaseManager.keyValue
@@ -70,7 +70,7 @@ object BottomBarDefaultsMigration {
             val done = keyValue.selectByKeyBootstrapSync(CONTACTS_DONE_KEY) != null
             val callsWasVisible = readFlag(keyValue, RETIRED_CALLS_ENABLED_KEY) == true &&
                 readFlag(keyValue, RETIRED_CALLS_ICON_KEY) != false
-            ContactsResolution(visible = stored ?: false, restore = !done && stored == false && callsWasVisible, done = done)
+            ContactsResolution(visible = stored ?: false, restore = !done && stored != true && callsWasVisible, done = done)
         }.getOrDefault(ContactsResolution(visible = false, restore = false, done = true))
         if (!state.done && scope != null) {
             scope.launch {

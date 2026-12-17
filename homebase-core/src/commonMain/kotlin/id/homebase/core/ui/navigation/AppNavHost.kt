@@ -3062,9 +3062,9 @@ internal fun topLevelRoutesFor(
     locationVisible: Boolean,
     contactBookVisible: Boolean,
     emailVisible: Boolean,
-    filesyncVisible: Boolean = false,
-    photobaseVisible: Boolean = false,
-    feedVisible: Boolean = true,
+    filesyncVisible: Boolean,
+    photobaseVisible: Boolean,
+    feedVisible: Boolean,
     // Desktop and web show every available app; a phone's switches choose.
     everyApp: Boolean,
     emailAvailable: Boolean,
