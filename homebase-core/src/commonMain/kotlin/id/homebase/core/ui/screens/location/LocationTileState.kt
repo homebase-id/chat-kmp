@@ -30,6 +30,7 @@ fun deriveLocationTiles(s: LocationUiState, nowMs: Long): LocationTiles {
     val recentDevice = s.devices
         .filter { device -> device.lastFix?.let { nowMs - it.t <= LOCATE_STALE_WARN_MS } == true }
         .maxByOrNull { it.lastFix!!.t }
+    // Viewer devices never request permissions, so their settings are always complete.
     val settingsOn = !s.trackingAvailable || (s.whileInUseGranted && s.alwaysGranted)
     val thisDeviceSharesLocation = s.allowLocationHistory || canLocateMe > 0 || s.outgoingShares.isNotEmpty()
     return LocationTiles(
@@ -45,7 +46,6 @@ fun deriveLocationTiles(s: LocationUiState, nowMs: Long): LocationTiles {
         liveOn = s.outgoingShares.isNotEmpty() || s.incomingShares.isNotEmpty(),
         outgoingCount = s.outgoingShares.size,
         incomingCount = s.incomingShares.size,
-        // Viewer devices never request permissions, so their settings are always complete.
         settingsOn = settingsOn,
         permissionBanner = !settingsOn && thisDeviceSharesLocation,
     )
