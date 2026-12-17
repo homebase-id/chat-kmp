@@ -208,6 +208,7 @@ class PhotoGalleryViewModel(
     private val moveScope: CoroutineScope? = null,
     private val albumSource: PhotoAlbumSource? = null,
     phoneFolders: PhotoAlbumList? = null,
+    momentAlbums: PhotoAlbumList? = null,
     val photoInfo: PhotoInfoSource? = null,
     private val comments: PhotoCommentsService? = null,
     private val actions: PhotoActionService? = null,
@@ -233,6 +234,7 @@ class PhotoGalleryViewModel(
         // Deleted on another device: once the albums are read without it, there's nothing here to show. Read while shown only.
         is PhotoGallery.Album -> gallery.id to albums.onEach { list -> if (list != null && list.none { it.id == gallery.id }) leaveAlbum() }
         is PhotoGallery.PhoneFolder -> phoneFolders?.let { gallery.id to it.albums }
+        is PhotoGallery.MomentsAlbum -> momentAlbums?.let { gallery.id to it.albums }
         else -> null
     }?.let { (id, named) ->
         named.map { list -> list?.firstOrNull { it.id == id }?.name?.takeIf { it.isNotBlank() } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

@@ -117,6 +117,13 @@ sealed interface PhotoGallery {
         override val kind: AlbumKind get() = AlbumKind.Album
     }
 
+    /** A chat's moments copied into Photos, carrying its album's tag, the conversation's unique id. */
+    data class MomentsAlbum(override val id: Uuid) : Tagged, OfRecord {
+        override val key: String get() = "$MOMENTS_ALBUM_KEY$id"
+        override val tag: Uuid get() = id
+        override val kind: AlbumKind get() = AlbumKind.Moments
+    }
+
     /** The photos backed up from the phone app folder of that name (WhatsApp, Screenshots), from every phone. */
     data class PhoneFolder(override val id: Uuid) : OfRecord {
         override val key: String get() = "$PHONE_FOLDER_KEY$id"
@@ -161,6 +168,7 @@ sealed interface PhotoGallery {
 
         fun ofKey(key: String): PhotoGallery? =
             away.firstOrNull { it.key == key } ?: key.idAfter(ALBUM_KEY)?.let(::Album) ?: key.idAfter(PHONE_FOLDER_KEY)?.let(::PhoneFolder)
+                ?: key.idAfter(MOMENTS_ALBUM_KEY)?.let(::MomentsAlbum)
 
         private fun String.idAfter(prefix: String): Uuid? = if (startsWith(prefix)) Uuid.parseOrNull(drop(prefix.length)) else null
     }
@@ -168,6 +176,7 @@ sealed interface PhotoGallery {
 
 private const val ALBUM_KEY = "album-"
 private const val PHONE_FOLDER_KEY = "phone-folder-"
+private const val MOMENTS_ALBUM_KEY = "moments-album-"
 
 internal fun List<ArchivalStatus>.longs(): List<Long> = map { it.value.toLong() }
 

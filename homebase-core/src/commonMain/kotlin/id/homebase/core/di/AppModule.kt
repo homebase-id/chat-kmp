@@ -25,6 +25,7 @@ import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
@@ -115,6 +116,9 @@ import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.chat.services.XorIdUtil
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.ChatMediaAutoSaveService
+import id.homebase.chat.moments.MomentPhotoCopyService
+import id.homebase.chat.moments.MomentPhotoLibrary
+import id.homebase.photobase.backup.MomentCopies
 import id.homebase.chat.services.ChatMessageStream
 import id.homebase.chat.services.SurfacedListener
 import id.homebase.chat.services.ChatNotificationMessageResolver
@@ -466,6 +470,7 @@ val FeedAppQualifier = named("feedApp")
 val ContactsAppQualifier = named("contactsApp")
 val LocationAppQualifier = named("locationApp")
 val PhoneFoldersQualifier = named("phoneFolders")
+val MomentAlbumsQualifier = named("momentAlbums")
 
 val MomentsPermissionQualifier = named("momentsPermission")
 val StickerPermissionQualifier = named("stickerPermission")
@@ -961,6 +966,7 @@ val appModule = module {
                 // An event collector with no UI referent, so nothing else constructs it. Resolved
                 // here and NOT createdAtStart: Koin starts before the database (AppStartup).
                 get<ChatMediaAutoSaveService>()
+                get<MomentPhotoCopyService>().start()
                 // Likewise: it takes the sealed key headers files arrive with, so it's in place before the first sync.
                 get<KeyHeaderTransformQueue>()
 
@@ -1162,6 +1168,7 @@ val appModule = module {
     single<MessageLookup> { get<ChatMessageStream>() }
     singleOf(::MomentStream)
     singleOf(::ChatMediaAutoSaveService)
+    single { MomentPhotoCopyService(getOrNull(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     singleOf(::ShareSuggestionDonor)
     singleOf(::ChatMessageSenderService) bind StatusMessageSender::class
     singleOf(::HomebaseImageLoader)
@@ -1762,6 +1769,7 @@ val appModule = module {
                 get<PhotoGalleries>().forget()
                 get<PhotoAlbumSource>().forget()
                 get<PhotoAlbumList>(PhoneFoldersQualifier).forget()
+                get<PhotoAlbums>(MomentAlbumsQualifier).forget()
                 get<PhotoBackupEntry>().forgetDrive()
                 // The next install asks for the qualities again, and turns backup on with them.
                 get<PhotoBackupController>().takeIf { it.isSupported && !it.settings.value.qualityUnconfirmed }
@@ -1808,6 +1816,22 @@ val appModule = module {
     }
     single<PhotoAlbumSource> { photoAlbums(AlbumKind.Album) }
     single<PhotoAlbumList>(PhoneFoldersQualifier) { photoAlbums(AlbumKind.PhoneFolder) }
+    single(MomentAlbumsQualifier) { photoAlbums(AlbumKind.Moments) }
+    single<MomentPhotoLibrary> {
+        val photos = photos()
+        MomentCopies(
+            fileOps = get(),
+            ready = combine(get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive), photos.driveKeys.lockedDrives) { mounted, locked ->
+                mounted && PhotobaseProtocol.DriveAlias !in locked
+            }.distinctUntilChanged(),
+            readyNow = { photosMounted() && PhotosDrive(photos).notReadyNow() == null },
+            dedupe = ServerBackupDedupe(photos.query),
+            albums = get(MomentAlbumsQualifier),
+            outboxSync = get(),
+            uploadService = get(),
+            scope = supervisedScope("moment-copies", ioDispatcher),
+        )
+    }
     single { PhotoCommentsService(get(), get(), get(), get(), get(), get(), photos().query, get()) }
     single { PhotoActionService(get(), get(), get(), get(), photos().reactions) }
     factory<PhotoInfoSource> {
@@ -1823,7 +1847,7 @@ val appModule = module {
     viewModel { params -> photoGalleryViewModel(params.getOrNull<PhotoGallery>() ?: PhotoGallery.Library) }
     viewModel {
         val galleries = get<PhotoGalleries>()
-        PhotoLibraryViewModel(PhotoGallery.away.map { it to galleries.of(it).days.days }, get(), get(PhoneFoldersQualifier), writeScope = get())
+        PhotoLibraryViewModel(PhotoGallery.away.map { it to galleries.of(it).days.days }, get(), get(PhoneFoldersQualifier), get<PhotoAlbums>(MomentAlbumsQualifier), writeScope = get())
     }
     single(FilesyncAppQualifier) { AppSetUp(FILESYNC_MINI_APP, filesync().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FilesyncAppQualifier) {
@@ -2150,6 +2174,7 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         moveScope = get(),
         albumSource = get(),
         phoneFolders = get(PhoneFoldersQualifier),
+        momentAlbums = get<PhotoAlbums>(MomentAlbumsQualifier),
         comments = get(),
         actions = get(),
         photoInfo = get(),
