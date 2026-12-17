@@ -255,7 +255,7 @@ private fun PlanAndStorage(uiState: AccountSettingsUiState, onAction: (AccountSe
             title = stringResource(MR.string.plan_public_page_title),
             body = stringResource(MR.string.public_page_nudge_body, hosting.displayName),
             button = stringResource(MR.string.public_page_nudge_action),
-            onClick = { onAction(AccountSettingsUiAction.UpgradeContinueClicked) },
+            onClick = { onAction(AccountSettingsUiAction.PublicPageClicked) },
         )
     }
     val provider = usage.hostingProvider?.takeIf { it.upgradeUrl != null }
