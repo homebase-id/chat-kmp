@@ -138,6 +138,22 @@ class BottomBarDefaultsTest {
     }
 
     @Test
+    fun contactsComesBackForCallsUsersWhoseEarlierCallsStepAlreadyRan() = runTest {
+        val db = db()
+        db.store(callsEnabledKey, true)
+        db.store(BottomBarDefaultsMigration.CONTACTS_DONE_KEY, true)
+        assertTrue(ContactBookPreferences(db, migrationScope = backgroundScope).iconVisible.value)
+        runCurrent()
+        assertEquals(1, db.keyValue.selectByKey(ContactBookPreferences.ICON_VISIBLE_KEY)?.data_?.single()?.toInt())
+
+        val hiddenAfterTheEarlierStep = db()
+        hiddenAfterTheEarlierStep.store(callsEnabledKey, true)
+        hiddenAfterTheEarlierStep.store(BottomBarDefaultsMigration.CONTACTS_DONE_KEY, true)
+        hiddenAfterTheEarlierStep.store(ContactBookPreferences.ICON_VISIBLE_KEY, false)
+        assertFalse(ContactBookPreferences(hiddenAfterTheEarlierStep, migrationScope = backgroundScope).iconVisible.value)
+    }
+
+    @Test
     fun contactsStaysHiddenWhenCallsIconWasHiddenOrNeverEnabled() = runTest {
         val iconHidden = db()
         iconHidden.store(callsEnabledKey, true)

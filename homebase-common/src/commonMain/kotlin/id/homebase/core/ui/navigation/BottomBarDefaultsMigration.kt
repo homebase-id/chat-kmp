@@ -22,6 +22,8 @@ import kotlin.uuid.Uuid
 object BottomBarDefaultsMigration {
     val DONE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0d01")
     val CONTACTS_DONE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0d02")
+    // Contacts went from default-on to default-off after CONTACTS_DONE_KEY had run on most installs.
+    val CONTACTS_DEFAULT_OFF_DONE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0d03")
     private val RETIRED_CALLS_ENABLED_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0c03")
     private val RETIRED_CALLS_ICON_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0c01")
     private val pinnedVisible = listOf(EmailPreferences.ICON_VISIBLE_KEY)
@@ -60,23 +62,30 @@ object BottomBarDefaultsMigration {
 
     /**
      * Calls moved into Contacts: a user whose bar had the Calls icon but not Contacts (hidden, or
-     * off by default) would lose both, so Contacts comes back once. The done key is written
-     * whatever the outcome, so a later hide is final.
+     * off by default) would lose both, so Contacts comes back once per case. The done keys are
+     * written whatever the outcome, so a later hide is final.
      */
     internal fun resolveContactBookIconVisible(databaseManager: DatabaseManager, scope: CoroutineScope?): Boolean {
         val keyValue = databaseManager.keyValue
         val state = runCatching {
             val stored = readFlag(keyValue, ContactBookPreferences.ICON_VISIBLE_KEY)
-            val done = keyValue.selectByKeyBootstrapSync(CONTACTS_DONE_KEY) != null
+            val hiddenDone = keyValue.selectByKeyBootstrapSync(CONTACTS_DONE_KEY) != null
+            val unsetDone = keyValue.selectByKeyBootstrapSync(CONTACTS_DEFAULT_OFF_DONE_KEY) != null
             val callsWasVisible = readFlag(keyValue, RETIRED_CALLS_ENABLED_KEY) == true &&
                 readFlag(keyValue, RETIRED_CALLS_ICON_KEY) != false
-            ContactsResolution(visible = stored ?: false, restore = !done && stored != true && callsWasVisible, done = done)
+            val restore = callsWasVisible && when (stored) {
+                false -> !hiddenDone
+                null -> !unsetDone
+                true -> false
+            }
+            ContactsResolution(visible = stored ?: false, restore = restore, done = hiddenDone && unsetDone)
         }.getOrDefault(ContactsResolution(visible = false, restore = false, done = true))
         if (!state.done && scope != null) {
             scope.launch {
                 try {
                     if (state.restore) keyValue.upsertValue(ContactBookPreferences.ICON_VISIBLE_KEY, byteArrayOf(1))
                     keyValue.upsertValue(CONTACTS_DONE_KEY, byteArrayOf(1))
+                    keyValue.upsertValue(CONTACTS_DEFAULT_OFF_DONE_KEY, byteArrayOf(1))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (t: Throwable) {
