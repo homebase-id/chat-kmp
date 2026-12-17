@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * The owner console's data-upgrade page for [domainName], sending the owner back to [returnUrl]
@@ -62,7 +63,7 @@ class PendingUpgradeManager(
     internal suspend fun onUpgradeCheckResult(status: UpgradeStatus) {
         Logger.d(tag = TAG) { "onUpgradeCheckResult(status=$status)" }
         if (status == UpgradeStatus.NONE) {
-            SharedPreferences.remove(KEY_FIRST_SEEN_MS)
+            clearFirstSeen()
             _state.value = PendingUpgradeState.None
             return
         }
@@ -73,11 +74,18 @@ class PendingUpgradeManager(
             return
         }
 
-        var firstSeenMs = SharedPreferences.getLong(KEY_FIRST_SEEN_MS)
-        if (firstSeenMs == 0L) {
-            firstSeenMs = clock.now().toEpochMilliseconds()
-            SharedPreferences.putLong(KEY_FIRST_SEEN_MS, firstSeenMs)
-            Logger.d(tag = TAG) { "First upgrade detection recorded at $firstSeenMs" }
+        val pendingFor = if (status == UpgradeStatus.NUDGE) {
+            // A nudge never escalates, and keeps no first sighting: a required step after it gets its own week.
+            clearFirstSeen()
+            null
+        } else {
+            var firstSeenMs = SharedPreferences.getLong(KEY_FIRST_SEEN_MS)
+            if (firstSeenMs == 0L) {
+                firstSeenMs = clock.now().toEpochMilliseconds()
+                SharedPreferences.putLong(KEY_FIRST_SEEN_MS, firstSeenMs)
+                Logger.d(tag = TAG) { "First upgrade detection recorded at $firstSeenMs" }
+            }
+            (clock.now().toEpochMilliseconds() - firstSeenMs).milliseconds
         }
 
         val domain = credentialsManager.getActiveDomain()
@@ -88,24 +96,21 @@ class PendingUpgradeManager(
         }
 
         val upgradeUrl = dataUpgradeUrl(domain.domainName, dataUpgradeReturnUrl())
-        val nowMs = clock.now().toEpochMilliseconds()
-        val elapsedDays = (nowMs - firstSeenMs) / (1000 * 60 * 60 * 24)
-
         val nextEpoch = ++epoch
-        _state.value = if (nowMs - firstSeenMs >= ESCALATION_THRESHOLD_MS) {
-            Logger.i(tag = TAG) { "Upgrade pending for $elapsedDays days — escalating to dialog" }
+        _state.value = if (pendingFor != null && pendingFor >= ESCALATION_THRESHOLD) {
+            Logger.i(tag = TAG) { "Upgrade pending for ${pendingFor.inWholeDays} days — escalating to dialog" }
             if (!dialogLogged) {
                 dialogLogged = true
                 Logger.i(tag = TAG) { "upgrade dialog shown (not dismissable)" }
             }
             PendingUpgradeState.ShowDialog(upgradeUrl, nextEpoch)
         } else {
-            Logger.d(tag = TAG) { "Upgrade pending for $elapsedDays days — ${if (putOff) "card put off" else "showing card"}" }
+            Logger.d(tag = TAG) { "Upgrade ($status) pending — ${if (putOff) "card put off" else "showing card"}" }
             if (putOff) PendingUpgradeState.PutOff else PendingUpgradeState.ShowCard(upgradeUrl)
         }
     }
 
-    /** "Later" on the card: put away until the app starts again; the dialog still comes on time. */
+    /** "Later" on the card: put away until the app starts again; a required upgrade's dialog still comes on time. */
     fun later() {
         putOff = true
         _state.update { if (it is PendingUpgradeState.ShowCard) PendingUpgradeState.PutOff else it }
@@ -114,13 +119,17 @@ class PendingUpgradeManager(
     fun reset() {
         Logger.d(tag = TAG) { "Resetting upgrade state (logout)" }
         putOff = false
-        SharedPreferences.remove(KEY_FIRST_SEEN_MS)
+        clearFirstSeen()
         _state.value = PendingUpgradeState.None
+    }
+
+    private fun clearFirstSeen() {
+        if (SharedPreferences.contains(KEY_FIRST_SEEN_MS)) SharedPreferences.remove(KEY_FIRST_SEEN_MS)
     }
 
     companion object {
         private const val TAG = "PendingUpgradeManager"
         const val KEY_FIRST_SEEN_MS = "pending_upgrade_first_seen_ms"
-        private val ESCALATION_THRESHOLD_MS = 7.days.inWholeMilliseconds
+        private val ESCALATION_THRESHOLD = 7.days
     }
 }

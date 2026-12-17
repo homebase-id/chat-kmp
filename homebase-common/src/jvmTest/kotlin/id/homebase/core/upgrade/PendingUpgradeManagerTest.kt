@@ -77,6 +77,31 @@ class PendingUpgradeManagerTest {
     }
 
     @Test
+    fun aNudgeShowsTheCardAndNeverTheDialog() = runTest {
+        val cm = createCredentialsManager()
+        val manager = PendingUpgradeManager(cm, STUB_CHECK, clock = TestClock(Clock.System.now() + 30.days))
+        manager.onUpgradeCheckResult(UpgradeStatus.NUDGE)
+        assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
+
+        manager.later()
+        manager.onUpgradeCheckResult(UpgradeStatus.NUDGE)
+        assertIs<PendingUpgradeState.PutOff>(manager.state.value)
+    }
+
+    @Test
+    fun aNudgeKeepsNoFirstSighting_soARequiredStepAfterItGetsItsOwnWeek() = runTest {
+        val cm = createCredentialsManager()
+        PendingUpgradeManager(cm, STUB_CHECK, clock = TestClock(Clock.System.now() - 8.days))
+            .onUpgradeCheckResult(UpgradeStatus.REQUIRED)
+        val manager = PendingUpgradeManager(cm, STUB_CHECK)
+        manager.onUpgradeCheckResult(UpgradeStatus.NUDGE)
+        assertEquals(0L, SharedPreferences.getLong(PendingUpgradeManager.KEY_FIRST_SEEN_MS))
+
+        manager.onUpgradeCheckResult(UpgradeStatus.REQUIRED)
+        assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
+    }
+
+    @Test
     fun upgradeNotRequired_clearsState() = runTest {
         val cm = createCredentialsManager()
         val manager = PendingUpgradeManager(cm, STUB_CHECK)

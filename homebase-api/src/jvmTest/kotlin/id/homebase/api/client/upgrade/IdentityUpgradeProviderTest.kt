@@ -51,6 +51,20 @@ class IdentityUpgradeProviderTest {
         assertEquals(UpgradeStatus.REQUIRED, createProvider(engine).checkUpgradeStatus())
     }
 
+    private suspend fun statusWith(vararg headers: Pair<String, List<String>>) =
+        createProvider(MockEngine { respond("{}", HttpStatusCode.OK, headersOf(*headers)) }).checkUpgradeStatus()
+
+    @Test
+    fun aPendingUpgradeIsANudgeOnlyWhenItsLevelSaysSo() = runTest {
+        val pending = "X-REQUIRES-UPGRADE" to listOf("1")
+        assertEquals(UpgradeStatus.NUDGE, statusWith(pending, "X-UPGRADE-LEVEL" to listOf("nudge")))
+        assertEquals(UpgradeStatus.NUDGE, statusWith(pending, "X-UPGRADE-LEVEL" to listOf("Nudge")))
+        assertEquals(UpgradeStatus.REQUIRED, statusWith(pending, "X-UPGRADE-LEVEL" to listOf("required")))
+        assertEquals(UpgradeStatus.REQUIRED, statusWith(pending, "X-UPGRADE-LEVEL" to listOf("later")))
+        assertEquals(UpgradeStatus.RUNNING, statusWith(pending, "X-UPGRADE-LEVEL" to listOf("nudge"), "X-UPGRADE-RUNNING" to listOf("1")))
+        assertEquals(UpgradeStatus.NONE, statusWith("X-UPGRADE-LEVEL" to listOf("nudge")))
+    }
+
     @Test
     fun returnsNone_whenNoUpgradeHeaders() = runTest {
         val engine = MockEngine {
