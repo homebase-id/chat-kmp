@@ -8,6 +8,7 @@ import id.homebase.api.image.MediaQuality
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -51,7 +52,7 @@ class UserUploadBuilderSourceHashTest {
     }
 
     @Test
-    fun anIosLibraryVideoIsNotHashedButALibraryPhotoIs() = runTest {
+    fun anIosLibraryVideoIsLeftToTheEncryptionStepButALibraryPhotoIsHashed() = runTest {
         val video = temp(ByteArray(200_000) { (it % 251).toByte() }, ".mov")
         val image = temp(photo, ".jpg")
         val library = object : FileOperationsProvider by fileOps {
@@ -64,6 +65,23 @@ class UserUploadBuilderSourceHashTest {
             canReadVideo = { true },
         ) { "chat_web$it" }
         assertEquals(mapOf("chat_web1" to photosId(photo)), bundle.sourceHashes)
+        assertTrue(bundle.payloads.single { it.key == "chat_web0" }.sourceHashWhenResolved)
+        assertFalse(bundle.payloads.single { it.key == "chat_web1" }.sourceHashWhenResolved)
+    }
+
+    @Test
+    fun onlyAnAppThatAsksHasALibraryVideoHashedWhenResolved() = runTest {
+        val video = temp(ByteArray(200_000) { (it % 251).toByte() }, ".mov")
+        val library = object : FileOperationsProvider by fileOps {
+            override fun isPhotoLibraryAsset(path: String) = path == video
+        }
+        val bundle = UserUploadBuilder.build(
+            listOf(UploadSource(video, "video/quicktime", libraryKind = LibraryKind.VIDEO)),
+            UploadOptions(),
+            library,
+            canReadVideo = { true },
+        ) { "chat_web$it" }
+        assertFalse(bundle.payloads.single().sourceHashWhenResolved)
     }
 
     @Test
@@ -84,6 +102,20 @@ class UserUploadBuilderSourceHashTest {
         val given = PhotoUniqueId.fromContentDigests(listOf(ByteArray(32) { 7 }))
         val bundle = build(listOf(UploadSource(temp(photo, ".jpg"), "image/jpeg", sourceHash = given)), UploadOptions(sourceHashes = true))
         assertEquals(mapOf("chat_web0" to given), bundle.sourceHashes)
+    }
+
+    @Test
+    fun aGivenSourceHashIsUsedInsteadOfTheFilesButOnlyWhereOneWouldBeTaken() = runTest {
+        val (photoId, videoId, stickerId) = List(3) { kotlin.uuid.Uuid.random() }
+        val bundle = build(
+            listOf(
+                UploadSource(temp(photo, ".jpg"), "image/jpeg", sourceHash = photoId),
+                UploadSource(temp(ByteArray(200_000) { (it % 247).toByte() }, ".mp4"), "video/mp4", sourceHash = videoId),
+                UploadSource(temp(photo, ".jpg"), "image/jpeg", sticker = true, sourceHash = stickerId),
+            ),
+            UploadOptions(MediaQuality.HD, sourceHashes = true),
+        )
+        assertEquals(mapOf("chat_web0" to photoId, "chat_web1" to videoId), bundle.sourceHashes)
     }
 
     @Test

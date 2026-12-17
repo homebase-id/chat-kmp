@@ -57,6 +57,7 @@ Use the shared component in the first column; never a raw `ModalBottomSheet` or 
 | Photo and video viewer, attachment editor | `ViewerHost` where the viewer replaces the screen and a tile flies into it; `SharedMediaOverlay` where it is drawn over a screen that stays | The whole window, over every pane: never inside a pane (#2717) | | |
 | Date and time | M3 `DatePickerDialog` / `TimePicker` | Same everywhere | | |
 | A short message after an action | `SnackbarHost`; `SnackbarAboveInput` in a chat | Same everywhere | | |
+| A suggestion the owner can act on or put off (run the data upgrade, turn on your public page) | `FloatingNudgeCard`; `NudgeSnooze` for one put off for days | Under a tab's content, never over it; never under an open conversation | Same | Same, centred, at most 480dp wide |
 
 \* `paneDestination` still gates on `isDesktopOrWeb()`, so tablets get the full-screen route (#2631).
 Follow the table when fixing it.
@@ -66,12 +67,14 @@ Follow the table when fixing it.
   the Moments recipient sheet. Find them with `git grep -n "ModalBottomSheet("`.
 - Detail popups that are raw `Dialog`s (event, poll, Groodle, contact card), and hand-rolled confirmations
   in the conversation list and group settings.
-- Layout chosen by platform instead of a gate (#1320); crossing 840dp rebuilds the pane and drops its dialog (#2645); right-click on a message shows the text
-  menu (#2919); two snackbar mechanisms in chat (#2544).
+- Layout chosen by platform instead of a gate (#1320); crossing 840dp rebuilds the pane and drops its dialog (#2645); two snackbar mechanisms in chat (#2544).
 
 **Other rules:**
 - Text and forms don't stretch across a wide pane. Cap reading width and centre it, as the feed
   (`FeedContentMaxWidth`) and the post composer (`ComposerMaxWidth`) do.
+- A picker whose point is watching something else change (the card's own colours) never covers it. On a
+  phone it is a scrim-free sheet; wider, it takes the place of the options panel, which may shrink the
+  preview above it but never hides it.
 - A dialog's branch animates in too (#1730). A sheet that's still working can't be dismissed: use
   `AdaptiveSheet`'s `dismissible`.
 

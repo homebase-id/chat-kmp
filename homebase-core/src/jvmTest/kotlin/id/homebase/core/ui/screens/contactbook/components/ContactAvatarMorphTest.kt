@@ -45,7 +45,7 @@ class ContactAvatarMorphTest {
             setContent {
                 nav = rememberNavController()
                 MaterialTheme {
-                    SharedTransitionHost {
+                    SharedTransitionHost(nav) {
                         NavHost(
                             navController = nav,
                             startDestination = "list",

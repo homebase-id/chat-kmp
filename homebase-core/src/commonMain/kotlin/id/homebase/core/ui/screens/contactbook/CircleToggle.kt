@@ -8,7 +8,6 @@ import id.homebase.api.client.OdinApiException
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.errorCodeEnum
-import id.homebase.chat.services.ChatProtocol
 import id.homebase.core.contacts.ConnectionService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -16,9 +15,9 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 /** Why this app can't enable/disable the circle, or null when it may: only the owning app can. */
-fun RedactedCircleDefinition?.toggleBlockedReason(): ContactBookError? = when {
+fun RedactedCircleDefinition?.toggleBlockedReason(changesHere: (RedactedCircleDefinition) -> Boolean): ContactBookError? = when {
     this == null -> ContactBookError.CircleToggleNotFound
-    appId == ChatProtocol.ChatAppId -> null
+    changesHere(this) -> null
     else -> ContactBookError.CircleToggleForbidden
 }
 
@@ -52,5 +51,5 @@ fun CoroutineScope.launchCircleToggle(
 }
 
 /** Re-reads the open sheet's circle, so a toggle made anywhere lands on it. */
-fun CircleMembersUi.withCircle(def: RedactedCircleDefinition?): CircleMembersUi =
-    copy(disabled = def?.disabled ?: disabled, toggleBlockedReason = def.toggleBlockedReason())
+fun CircleMembersUi.withCircle(def: RedactedCircleDefinition?, changesHere: (RedactedCircleDefinition) -> Boolean): CircleMembersUi =
+    copy(disabled = def?.disabled ?: disabled, toggleBlockedReason = def.toggleBlockedReason(changesHere))

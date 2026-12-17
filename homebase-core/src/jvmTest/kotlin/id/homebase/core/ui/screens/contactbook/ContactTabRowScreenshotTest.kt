@@ -72,7 +72,7 @@ class ContactTabRowScreenshotTest {
 
     private fun ComposeUiTest.screen(selected: ContactTab, dark: Boolean, onNewCall: () -> Unit = {}) = setContent {
         HomebaseTheme(darkTheme = dark, followsSystemTheme = false) {
-            Scaffold(floatingActionButton = { ContactBookFab(selected, onboarding = false, onAdd = {}, onNewCall = onNewCall) }) { padding ->
+            Scaffold(floatingActionButton = { ContactBookFab(selected, onAdd = {}, onNewCall = onNewCall) }) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding)) {
                     ContactTabRow(
                         tabs = contactTabs(callsAvailable = true),

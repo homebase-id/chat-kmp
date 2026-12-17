@@ -1,5 +1,6 @@
 package id.homebase.chat.conversationlist
 
+import id.homebase.api.client.lostConnection
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.video.isHlsVideo
@@ -29,6 +30,7 @@ import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.viewonce.ViewOnceActions
 import id.homebase.chat.viewonce.viewOnceViewerFor
+import id.homebase.chat.widget.preview.audioCopyNamedByItsBytes
 import id.homebase.chat.widget.preview.chatChipPreviewKind
 import id.homebase.chat.widget.preview.decryptedCopyName
 import id.homebase.core.config.chatTargetDrive
@@ -46,6 +48,7 @@ import id.homebase.resources.chat_error_download_file
 import id.homebase.resources.chat_error_download_for_sharing
 import id.homebase.resources.chat_error_downloading_file
 import id.homebase.resources.chat_error_downloading_file_detail
+import id.homebase.resources.chat_error_downloading_unreachable
 import id.homebase.resources.chat_error_file_too_large_here
 import id.homebase.resources.chat_error_media_click
 import id.homebase.resources.chat_error_share
@@ -254,12 +257,8 @@ internal class MediaDownloadHandler(
             } catch (e: FileTooLargeForMemoryException) {
                 sendEvent(ShowErrorMessage(MR.string.chat_error_file_too_large_here))
             } catch (e: Exception) {
-                sendEvent(
-                    ShowErrorMessage(
-                        MR.string.chat_error_downloading_file_detail,
-                        e.message ?: "",
-                    )
-                )
+                Logger.w(throwable = e, tag = "DownloadMedia") { "save failed file=${message.fileId} key=${action.payloadKey}" }
+                sendEvent(downloadFailed(e))
             } finally {
                 messagesUiState.update {
                     it.copy(downloadingFiles = it.downloadingFiles - fileKey)
@@ -285,7 +284,8 @@ internal class MediaDownloadHandler(
             } catch (e: FileTooLargeForMemoryException) {
                 sendEvent(ShowErrorMessage(MR.string.chat_error_file_too_large_here))
             } catch (e: Exception) {
-                sendEvent(ShowErrorMessage(MR.string.chat_error_downloading_file_detail, e.message ?: ""))
+                Logger.w(throwable = e, tag = "DownloadMedia") { "video save failed file=${action.fileId} key=${action.payloadKey}" }
+                sendEvent(downloadFailed(e))
             } finally {
                 messagesUiState.update { it.copy(downloadingFiles = it.downloadingFiles - fileKey) }
             }
@@ -336,10 +336,11 @@ internal class MediaDownloadHandler(
                 )
 
                 if (success) {
+                    val copyPath = if (payload.isAudio()) audioCopyNamedByItsBytes(filePath, fileOperationsProvider) else filePath
                     val decryptedFiles =
                         messagesUiState.value.decryptedFiles.toMutableMap()
                     decryptedFiles[DecryptedFileKey(message.fileId, action.payloadKey)] =
-                        filePath
+                        copyPath
                     messagesUiState.update { it.copy(decryptedFiles = decryptedFiles.toPersistentMap()) }
                 } else {
                     Logger.e(tag = "DecryptFile") {
@@ -364,9 +365,7 @@ internal class MediaDownloadHandler(
                         "bytesWritten=${payload?.bytesWritten} hasIv=${payload?.iv != null} " +
                         "aesKeySize=${aesKey.size} aesKeyZeroed=${aesKey.all { it == 0.toByte() }}"
                 }
-                sendEvent(
-                    ShowErrorMessage(MR.string.chat_error_downloading_file_detail, e.message ?: "")
-                )
+                sendEvent(downloadFailed(e))
             } finally {
                 decryptsInFlight.remove(fileKey)
                 // 4. Remove from downloadingFiles set
@@ -612,3 +611,7 @@ internal fun imageViewerFor(message: MessageUiModel, title: String, selectedPayl
         keyHeader = message.keyHeader,
     )
 }
+
+internal fun downloadFailed(e: Exception) =
+    if (e.lostConnection()) ShowErrorMessage(MR.string.chat_error_downloading_unreachable)
+    else ShowErrorMessage(MR.string.chat_error_downloading_file_detail, e.message ?: "")

@@ -121,6 +121,7 @@ class ContactServiceTest {
                 contactRepository = repo,
                 connections = ConnectionService(
                     provider = ConnectionNetworkProvider(http, credentialsManager),
+                    asContacts = ConnectionNetworkProvider(http, credentialsManager),
                     eventBus = eventBus,
                     scope = scope,
                     cache = cache,

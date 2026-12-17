@@ -1,6 +1,10 @@
 package id.homebase.core.media
 
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -12,7 +16,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.IntSize
@@ -84,5 +91,71 @@ class MediaPagerSwipeTest {
         assertEquals(1, settledPageAfterSwipe(0.15f, 80) { state, modifier, photo ->
             MediaPager(pageCount = 3, modifier = modifier, state = state) { photo() }
         })
+    }
+
+    // The Moments viewer: newest at the bottom, so a swipe down brings in the next page from above.
+    @Test
+    fun aSwipeDownTurnsAReversedVerticalPager() {
+        lateinit var state: PagerState
+        runComposeUiTest {
+            setContent {
+                state = rememberPagerState { 3 }
+                MediaPager(
+                    pageCount = 3,
+                    modifier = Modifier.testTag("viewer"),
+                    orientation = Orientation.Vertical,
+                    reverseLayout = true,
+                    state = state,
+                    pageSpacing = 0.dp,
+                ) { Box(Modifier.fillMaxSize()) }
+            }
+            onNodeWithTag("viewer").performTouchInput {
+                swipeDown(startY = height * 0.2f, endY = height * 0.5f, durationMillis = 100)
+            }
+            waitForIdle()
+        }
+        assertEquals(1, state.settledPage)
+    }
+
+    // A bar over the Moments viewer's reversed pager: its own surface catches taps, as a top bar's does.
+    @Composable
+    private fun PagerUnderABar(state: PagerState, onPageClick: () -> Unit) {
+        Box(Modifier.fillMaxSize()) {
+            MediaPager(pageCount = 3, orientation = Orientation.Vertical, reverseLayout = true, state = state) {
+                Box(Modifier.fillMaxSize().clickable(onClick = onPageClick))
+            }
+            Box(
+                Modifier.fillMaxWidth().height(200.dp).testTag("bar")
+                    .pagesPager(state, Orientation.Vertical, reverseLayout = true)
+                    .pointerInput(Unit) {},
+            )
+        }
+    }
+
+    @Test
+    fun aSwipeThatStartsOnABarOverThePagerStillTurnsIt() {
+        lateinit var state: PagerState
+        runComposeUiTest {
+            setContent {
+                state = rememberPagerState { 3 }
+                PagerUnderABar(state) {}
+            }
+            onNodeWithTag("bar").performTouchInput {
+                swipeDown(startY = height * 0.1f, endY = height * 0.1f + 300f, durationMillis = 100)
+            }
+            waitForIdle()
+        }
+        assertEquals(1, state.settledPage)
+    }
+
+    @Test
+    fun aTapOnABarOverThePagerDoesNotReachThePage() {
+        var pageClicks = 0
+        runComposeUiTest {
+            setContent { PagerUnderABar(rememberPagerState { 3 }) { pageClicks++ } }
+            onNodeWithTag("bar").performTouchInput { click() }
+            waitForIdle()
+        }
+        assertEquals(0, pageClicks)
     }
 }

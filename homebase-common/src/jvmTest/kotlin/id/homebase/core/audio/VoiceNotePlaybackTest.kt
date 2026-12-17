@@ -1,20 +1,30 @@
 package id.homebase.core.audio
 
+import java.util.concurrent.Executors
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private class RecordingAudioPlayer : AudioPlayer {
+private class RecordingAudioPlayer(private val failsToPlay: Boolean = false) : AudioPlayer {
     val calls = mutableListOf<String>()
     var observer: AudioPlaybackObserver? = null
     var appliedSpeed = 1f
 
-    override fun play(filePath: String) { calls += "play:$filePath" }
+    override fun play(filePath: String) {
+        calls += "play:$filePath"
+        if (failsToPlay) observer?.onComplete()
+    }
     override fun jumpTo(positionMs: Long) { calls += "jumpTo:$positionMs" }
     override fun resume() { calls += "resume" }
     override fun pause() { calls += "pause" }
@@ -44,7 +54,7 @@ class VoiceNotePlaybackTest {
         player: AudioPlayer,
         router: ProximityAudioRouter = RecordingProximityRouter(),
         scope: TestScope,
-    ) = DefaultVoiceNotePlayback(player, router, scope)
+    ) = DefaultVoiceNotePlayback(player, router, scope, StandardTestDispatcher(scope.testScheduler))
 
     @Test
     fun playingASecondKeyStopsTheFirst() = runTest(StandardTestDispatcher()) {
@@ -152,7 +162,45 @@ class VoiceNotePlaybackTest {
         assertEquals(2, router.startCount)
 
         player.observer?.onComplete()
+        testScheduler.advanceUntilIdle()
         assertEquals(2, router.stopCount)
+    }
+
+    // iOS traps when the proximity switch is flipped off the main thread, and a failed play
+    // reports onComplete on the thread that called play().
+    @Test
+    fun aFailedPlayStopsTheRouterOnTheMainThread() = runBlocking {
+        val player = RecordingAudioPlayer(failsToPlay = true)
+        val stoppedOn = CompletableDeferred<String>()
+        val router = object : ProximityAudioRouter {
+            override val isNearEar = kotlinx.coroutines.flow.MutableStateFlow(false)
+            override fun start() = Unit
+            override fun stop() { stoppedOn.complete(Thread.currentThread().name.substringBefore(" @")) }
+        }
+        val main = Executors.newSingleThreadExecutor { Thread(it, "fake-main") }.asCoroutineDispatcher()
+        try {
+            val service = DefaultVoiceNotePlayback(player, router, CoroutineScope(SupervisorJob()), main)
+            service.play("bubble-a", "/tmp/unplayable.mp3")
+            assertEquals("fake-main", withTimeout(5_000) { stoppedOn.await() })
+            assertFalse(service.state.value.isPlaying)
+        } finally {
+            main.close()
+        }
+    }
+
+    @Test
+    fun aLateCompletionLeavesTheNextPlaysRouterOn() = runTest(StandardTestDispatcher()) {
+        val player = RecordingAudioPlayer()
+        val router = RecordingProximityRouter()
+        val service = playback(player, router, this)
+
+        service.play("bubble-a", "/tmp/a.m4a")
+        player.observer?.onComplete()
+        service.play("bubble-b", "/tmp/b.m4a")
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(0, router.stopCount)
+        assertTrue(service.state.value.isPlaying)
     }
 
     @Test

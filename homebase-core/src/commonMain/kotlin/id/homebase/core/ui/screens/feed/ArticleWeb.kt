@@ -17,19 +17,26 @@ import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.youauth.AppClients
+import id.homebase.api.youauth.AppSession
+import id.homebase.core.config.FEED_APP
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.authorOdinId
+import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.session.IdentityScoped
 import id.homebase.core.settings.ThemeState
 import id.homebase.core.settings.UserPreferences
 import id.homebase.core.util.getUriHandler
+import id.homebase.resources.MR
+import id.homebase.resources.feed_web_needs_set_up
 import io.ktor.http.encodeURLPathPart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.koin.compose.currentKoinScope
@@ -95,29 +102,34 @@ internal data class ArticleWebUiState(
     val isLoading: Boolean = false,
 )
 
-/** The article's page, null when the post has none, and the script that signs it in, in [isDark]'s theme. */
-internal fun articlePage(credentials: ApiCredentials, post: FeedPostItem, isDark: Boolean) =
+/** The article's page, null when the post has none, and the script that signs it in as Feed, in [isDark]'s theme. */
+internal fun articlePage(ownDomain: String, feedSignIn: ApiCredentials?, post: FeedPostItem, isDark: Boolean) =
     ArticleWebUiState(
         url = articleWebUrl(
-            ownDomain = credentials.domain.domainName,
+            ownDomain = ownDomain,
             authorDomain = post.authorOdinId?.domainName,
             type = post.type,
             channelId = post.channelId,
             slug = post.slug,
             postId = post.id.toString(),
         ),
-        injectionScript = buildFeedInjectionScript(
-            sharedSecretBase64 = credentials.sharedSecret.base64Encode(),
-            authToken = credentials.clientAccessToken,
-            isDark = isDark,
-        ),
+        injectionScript = feedSignIn?.let { buildFeedInjectionScript(it, isDark) },
     )
 
+// Signed in as Feed itself, never as this app. The browser opens the page on its own sign-in.
 class ArticleWebViewModel(
+    private val feed: AppSession,
     private val credentialsManager: CredentialsManager,
+    private val inBrowser: Boolean = !FeedWebViewAvailable,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ArticleWebUiState())
     internal val uiState: StateFlow<ArticleWebUiState> = _uiState.asStateFlow()
+    private var shown: Pair<FeedPostItem, Boolean>? = null
+
+    init {
+        // A new Feed token must reach the open page; the browser's tab has its own sign-in.
+        if (!inBrowser) viewModelScope.launch { feed.signIn.drop(1).collect { shown?.let { (post, isDark) -> load(post, isDark) } } }
+    }
 
     internal fun onPageStarted() = _uiState.update { it.copy(isLoading = true) }
 
@@ -127,10 +139,16 @@ class ArticleWebViewModel(
         _uiState.update { it.copy(isLoading = false, error = message) }
 
     internal fun load(post: FeedPostItem, isDark: Boolean) {
+        shown = post to isDark
         ArticleOpenTrace.step("load start")
         viewModelScope.launch {
             try {
-                _uiState.value = articlePage(credentialsManager.requireActiveCredentials(), post, isDark)
+                val feedSignIn = if (inBrowser) null else feed.readyCredentials() ?: run {
+                    _uiState.update { it.copy(error = TranslationUtil.getString(MR.string.feed_web_needs_set_up)) }
+                    return@launch
+                }
+                val ownDomain = credentialsManager.requireActiveCredentials().domain.domainName
+                _uiState.value = articlePage(ownDomain, feedSignIn, post, isDark)
                 ArticleOpenTrace.step("url and credentials ready")
             } catch (e: Exception) {
                 Logger.e(e, tag = "ArticleWebViewModel") { "Failed to prepare the article page" }
@@ -155,7 +173,8 @@ private fun articleIsDark(): Boolean {
 @Composable
 internal fun WarmArticlePage(posts: List<FeedPostItem>, listState: LazyListState) {
     KeepArticlePagesForSession()
-    val credentialsManager = koinInject<CredentialsManager>()
+    val apps = koinInject<AppClients>()
+    val feed = remember(apps) { apps.of(FEED_APP.slug).session }
     val isDark = articleIsDark()
     val currentPosts by rememberUpdatedState(posts)
     LaunchedEffect(listState, isDark) {
@@ -169,8 +188,8 @@ internal fun WarmArticlePage(posts: List<FeedPostItem>, listState: LazyListState
         }.collectLatest { id ->
             val post = currentPosts.firstOrNull { it.id == id } ?: return@collectLatest
             delay(ArticleWarmDelay)
-            val credentials = credentialsManager.getActiveCredentials() ?: return@collectLatest
-            val page = articlePage(credentials, post, isDark)
+            val credentials = feed.readyCredentials() ?: return@collectLatest
+            val page = articlePage(credentials.domain.domainName, credentials, post, isDark)
             val url = page.url ?: return@collectLatest
             val script = page.injectionScript ?: return@collectLatest
             if (feedStartScriptSupported()) feedStartScript(url, script)?.let { warmFeedWebView(url, it) }
@@ -230,7 +249,6 @@ internal fun ArticleWebContent(
                 url = url,
                 injectionScript = state.injectionScript,
                 isLoading = state.isLoading,
-                minDisplayMs = 0,
                 identityHosts = setOfNotNull(post.authorOdinId?.domainName?.lowercase()),
                 reusable = true,
                 onAction = { action ->
@@ -238,7 +256,6 @@ internal fun ArticleWebContent(
                         FeedUiAction.PageStarted -> viewModel.onPageStarted()
                         FeedUiAction.PageFinished -> viewModel.onPageFinished()
                         is FeedUiAction.PageError -> viewModel.onPageError(action.message)
-                        FeedUiAction.RetryClicked -> Unit
                     }
                 },
             )

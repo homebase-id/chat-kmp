@@ -42,11 +42,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -119,13 +118,12 @@ internal val COMPANION_APP_IDS = setOf(COMMUNITY_APP_ID, OWNER_APP_ID, MAIL_APP_
 
 /**
  * A feed tap opens in-app. [tagId] is the post's globalTransitId (new post, comment) or our own
- * post's fileId (reaction); PostDetail resolves either. The web feed app has no route for a bare
- * id, so the WebView feed opens at its root, as the web's own notification click does.
+ * post's fileId (reaction); PostDetail resolves either.
  */
-internal fun buildFeedTapEvent(tagId: String, useNativeFeed: Boolean): NotificationNavigationEvent {
+internal fun buildFeedTapEvent(tagId: String): NotificationNavigationEvent {
     // The server sends Guid.Empty when a feed file carries no globalTransitId.
     val postId = Uuid.parseOrNull(tagId)?.takeIf { it != Uuid.NIL }
-    return if (useNativeFeed && postId != null) {
+    return if (postId != null) {
         NotificationNavigationEvent.OpenFeedPost(postId.toString())
     } else {
         NotificationNavigationEvent.OpenApp(Route.Feed)
@@ -293,11 +291,6 @@ class NotificationService(
     private val _navigationEvents = Channel<NotificationNavigationEvent>(Channel.BUFFERED)
     val navigationEvents: Flow<NotificationNavigationEvent> = _navigationEvents.receiveAsFlow()
 
-    private val _inAppNotificationEvents =
-        MutableSharedFlow<RichNotificationData>(extraBufferCapacity = 1)
-    val inAppNotificationEvents: SharedFlow<RichNotificationData> =
-        _inAppNotificationEvents.asSharedFlow()
-
     /** Set by the UI layer to indicate whether the app is in the foreground. */
     var isAppInForeground: Boolean = false
         set(value) {
@@ -311,11 +304,10 @@ class NotificationService(
 
     init {
         startListening()
-        // Clear message counts when user opens a conversation
         scope.launch {
-            ActiveConversation.conversation.collect { id ->
-                if (id != null) clearConversationNotifications(id.toString(), ClearReason.Opened)
-            }
+            combine(ActiveConversation.conversation, ActiveConversation.chatsInFront) { id, inFront -> id.takeIf { inFront } }
+                .distinctUntilChanged()
+                .collect { id -> if (id != null) clearConversationNotifications(id.toString(), ClearReason.Opened) }
         }
         scope.launch {
             replacedSignIns.collect { handOverPush(it, pushHandover) }
@@ -589,21 +581,8 @@ class NotificationService(
                 if (PushInterceptors.tryHandle(notification)) return@launch
                 if (notification.options.silent) return@launch
 
-                // Suppress chat notifications when user is on the conversation list
-                // or viewing the same conversation — they can already see the updates
                 val conversationId = resolveConversationId(notification)
-                val activeConversationId = ActiveConversation.conversation.value?.toString()
-                val isOnChatListScreen = ActiveConversation.isDisplayingChatList.value
-                if (isAppInForeground && conversationId != null &&
-                    (isOnChatListScreen || conversationId == activeConversationId)
-                ) {
-                    Logger.d(tag = "NotificationService") {
-                        "Suppressing notification — user is on chat screen"
-                    }
-                    counts.clear(conversationId)
-                    return@launch
-                }
-
+                if (suppressedWhileViewing(conversationId)) return@launch
                 val contentLevel =
                     NotificationContentLevel.fromCode(userPreferences.notificationContentLevel)
                 val showsRealContent = contentLevel.showsContent
@@ -621,6 +600,8 @@ class NotificationService(
                     }
                     Triple(name.await(), preview.await(), avatar.await())
                 }
+                // Again after the resolve, which can take seconds: the user may have opened the chat meanwhile.
+                if (suppressedWhileViewing(conversationId)) return@launch
                 val decryptedMessage = resolved?.preview ?: notification.options.unEncryptedMessage
 
                 // Real content only — not the sender-side placeholder (and not the
@@ -672,7 +653,7 @@ class NotificationService(
                 val richData = RichNotificationData(
                     notificationId = notification.options.conversationNotificationId,
                     channelId = channelId,
-                    conversationId = resolveConversationId(notification),
+                    conversationId = conversationId,
                     title = displayTitle,
                     body = finalBody,
                     senderName = displayName,
@@ -689,10 +670,7 @@ class NotificationService(
                     imageBytes = resolved?.imageBytes?.takeIf { chat != null },
                 )
 
-                if (isAppInForeground) {
-                    // Show in-app banner instead of system notification
-                    _inAppNotificationEvents.tryEmit(richData)
-                } else if (isIos()) {
+                if (isIos()) {
                     // iOS: the Notification Service Extension owns both the visible
                     // notification and the badge. It runs for every mutable-content push
                     // whether or not this process is alive, so counting here double-counts.
@@ -702,7 +680,8 @@ class NotificationService(
                     // RichNotificationDisplayer.
                     if (shouldAlert) lastAlertMark = TimeSource.Monotonic.markNow()
                     showRichNotification(richData)
-                    BadgeManager.increment()
+                    // In the foreground AppViewModel keeps the badge at the real unread total.
+                    if (!isAppInForeground) BadgeManager.increment()
                 }
             } catch (e: Exception) {
                 Logger.e(tag = "NotificationService") {
@@ -710,6 +689,31 @@ class NotificationService(
                 }
             }
         }
+    }
+
+    /**
+     * The user is looking at [conversationId]: it's open in Chats. No alert for it then, on any platform: Android and
+     * desktop check before posting, iOS in `willPresent` via [shouldPresentInForeground]. Web's service worker shows
+     * every push and can't ask.
+     */
+    private fun isViewing(conversationId: String): Boolean =
+        ActiveConversation.chatsInFront.value &&
+            conversationId == ActiveConversation.conversation.value?.toString()
+
+    private fun suppressedWhileViewing(conversationId: String?): Boolean {
+        if (conversationId == null || !isAppInForeground || !isViewing(conversationId)) return false
+        Logger.d(tag = "NotificationService") { "Suppressing notification — its conversation is open" }
+        counts.clear(conversationId)
+        return true
+    }
+
+    fun shouldPresentInForeground(data: PayloadData): Boolean {
+        val json = data["data"] as? String ?: return false
+        val notification = runCatching { OdinSystemSerializer.deserialize<PushNotification>(json) }.getOrNull()
+            ?: return false
+        if (notification.options.silent || PushInterceptors.owns(notification)) return false
+        val conversationId = resolveConversationId(notification) ?: return true
+        return !isViewing(conversationId)
     }
 
     private suspend fun resolveSenderName(senderId: String): String =
@@ -748,11 +752,10 @@ class NotificationService(
     /** Extracts conversation ID for chat notifications. */
     private fun resolveConversationId(notification: PushNotification): String? {
         val appId = notification.options.appId
-        if (appId != Uuid.parse(AppConfig.APP_ID).toString()) return null
+        if (appId != AppConfig.APP.id.toString()) return null
         // Old Moments app posts/comments ride on the chat appId (this is the chat app) but
         // are not conversations. Excluding them keeps moment pushes from being
-        // suppressed while the user is on the chat list, counted into a chat
-        // conversation's summary, or cancelled as chat notifications.
+        // counted into a chat conversation's summary or cancelled as chat notifications.
         if (isMomentsPush(notification.options.typeId, notification.options.tagId)) return null
         return notification.options.typeId
     }
@@ -778,7 +781,7 @@ class NotificationService(
             Logger.i(tag = "NotificationService") {
                 "tap payload: appId=$appId typeId=$typeId tagId=$tagId sender=${notification.senderId}"
             }
-            val isChat = appId == Uuid.parse(AppConfig.APP_ID).toString()
+            val isChat = appId == AppConfig.APP.id.toString()
             val connectionRequestTap =
                 buildConnectionRequestTapEvent(appId, typeId, notification.senderId)
             when {
@@ -825,7 +828,7 @@ class NotificationService(
                 }
 
                 appId == FEED_APP_ID ->
-                    emitNavigationEvent(buildFeedTapEvent(tagId, userPreferences.useNativeFeed))
+                    emitNavigationEvent(buildFeedTapEvent(tagId))
 
                 appId in COMPANION_APP_IDS -> {
                     // Community, owner and mail open the *logged-in* identity's

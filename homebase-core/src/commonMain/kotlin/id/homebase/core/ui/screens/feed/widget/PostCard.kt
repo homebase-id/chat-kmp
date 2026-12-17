@@ -74,6 +74,7 @@ import id.homebase.core.util.WarmLinkWhileShown
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.feed.services.EmbeddedPost
 import id.homebase.core.feed.services.toUuidOrNull
+import id.homebase.core.feed.services.feedPeerRef
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.SpanStyle
@@ -589,7 +590,7 @@ private fun rememberQuotedMedia(embedded: EmbeddedPost, author: OdinId?, selfOdi
         val thumb = embedded.previewThumbnail?.let { element ->
             runCatching { OdinSystemSerializer.json.decodeFromJsonElement(EmbeddedThumb.serializer(), element) }.getOrNull()
         }
-        QuotedMedia(payloads, fileId, driveId, thumb, if (author == selfOdinId) null else PeerFileRef(author, globalTransitId))
+        QuotedMedia(payloads, fileId, driveId, thumb, if (author == selfOdinId) null else feedPeerRef(author, globalTransitId))
     }
 
 @Composable

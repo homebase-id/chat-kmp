@@ -32,6 +32,13 @@ fun RedactedCircleDefinition.withDrivePermission(drive: TargetDrive, permission:
     return granting(current + (drive to if (granted) held + permission else held - permission))
 }
 
+/** This circle granting exactly [permissions] on [drive], its other grants as they are; null when it does so already, or when a grant can't be read in full. */
+fun RedactedCircleDefinition.withDriveGrant(drive: TargetDrive, permissions: List<DrivePermission>): CircleDefinitionUpdate? {
+    val current = readGrants() ?: return null
+    if (current[drive].orEmpty().toSet() == permissions.toSet()) return null
+    return granting(current + (drive to permissions))
+}
+
 /** False when a grant can't be read in full: [widenedTo] and [withDrivePermission] then change nothing. */
 val RedactedCircleDefinition.grantsReadable: Boolean get() = readGrants() != null
 

@@ -56,6 +56,10 @@ class DriveSyncManager(
     // [mandatoryDrives], assembled in AppModule; this layer stays drive-agnostic.
     private val collectionHead: List<Uuid> = emptyList(),
     private val collectionTail: List<Uuid> = emptyList(),
+    // An app's own drive: synced on its sign-in, outside Chat's collection.
+    private val appQuery: (Uuid) -> DriveQueryProvider? = { null },
+    private val appSignedIn: (Uuid) -> Boolean = { true },
+    private val loadAppSignIns: suspend () -> Unit = {},
 ) {
     // Immutable map reference — always replaced, never mutated in-place, preventing CME.
     // All writes are serialized via driveSyncsMutex, which provides the happens-before
@@ -152,8 +156,10 @@ class DriveSyncManager(
                                 "drive ${event.driveId} denied (403) — unmounting for this session"
                             }
                             scope.launch {
-                                // As the socket's 403: the extend-permissions dialog checks the grants again.
-                                if (denyDrive(event.driveId)) eventBus.emit(BackendEvent.DriveAuthorizationFailed("drive ${event.driveId} denied (403)"))
+                                // Chat's extend-permissions dialog can't give another app's drive what its app lacks.
+                                if (denyDrive(event.driveId) && appQuery(event.driveId) == null) {
+                                    eventBus.emit(BackendEvent.DriveAuthorizationFailed("drive ${event.driveId} denied (403)"))
+                                }
                             }
                         }
                     }
@@ -243,6 +249,7 @@ class DriveSyncManager(
             }
             return
         }
+        loadAppSignIns()
         val snapshot = driveSyncsMutex.withLock { driveSyncs.toList() }
 
         // Fold the own-host drives' page-1 pulls into ONE query-batch-collection call (#1102).
@@ -258,19 +265,26 @@ class DriveSyncManager(
         val ordered = snapshot.sortedBy { (driveId, _) -> headOrder[driveId] ?: tailOrder[driveId] ?: 0 }
 
         val rounds = mutableListOf<BatchedDrive>()
+        // Waited for, as the collection is; a remote drive isn't, so an offline owner never stalls the round.
+        val ownedByApps = mutableListOf<Job>()
         for ((driveId, sync) in ordered) {
             if (sync.isRemote) {
                 sync.sync()
                 continue
             }
+            if (appQuery(driveId) != null) {
+                sync.sync()?.let(ownedByApps::add)
+                continue
+            }
             val round = sync.beginBatchedRound() ?: continue // busy (killroy set), paused or closed
             rounds += BatchedDrive(driveId, sync, round)
         }
-        if (rounds.isEmpty()) return
-
-        // Manager scope, not the caller's coroutine: a cancelled caller (e.g. a ViewModel scope
-        // going away mid-round) must not strand N drives holding their sync locks.
-        scope.launch { runCollectionRound(rounds) }.join()
+        if (rounds.isNotEmpty()) {
+            // Manager scope, not the caller's coroutine: a cancelled caller (e.g. a ViewModel scope
+            // going away mid-round) must not strand N drives holding their sync locks.
+            scope.launch { runCollectionRound(rounds) }.join()
+        }
+        ownedByApps.joinAll()
     }
 
     private class BatchedDrive(val driveId: Uuid, val sync: DriveSync, val round: DriveSync.BatchedRound)
@@ -493,14 +507,15 @@ class DriveSyncManager(
                 DriveSync(
                     identityId = identityId,
                     driveId = driveId,
-                    driveQueryProvider = driveQueryProvider,
+                    // A peer's drive goes on this app's peer route, whatever its alias.
+                    driveQueryProvider = { (if (ownerOdinId == null) appQuery(driveId) else null) ?: driveQueryProvider },
                     databaseManager = databaseManager,
                     eventBus = eventBus,
                     scope = scope,
                     expectFreshCursor = freshLogin,
                     policy = driveSyncPolicies[driveId] ?: DriveSyncPolicy(),
                     ownerOdinId = ownerOdinId,
-                    running = { _isRunning },
+                    running = { _isRunning && (ownerOdinId != null || appSignedIn(driveId)) },
                 )
             } catch (e: CancellationException) {
                 // Don't swallow cancellation — let the caller's scope tear down cleanly.
@@ -514,7 +529,8 @@ class DriveSyncManager(
             driveSyncs = driveSyncs + (driveId to newSync)
             _deniedDrives.update { it - driveId }
             _driveStatuses.update {
-                it + (driveId to DriveStatus(driveId, label, DriveState.Initialized, ownerOdinId = ownerOdinId))
+                val ownedByApp = ownerOdinId == null && appQuery(driveId) != null
+                it + (driveId to DriveStatus(driveId, label, DriveState.Initialized, ownerOdinId = ownerOdinId, ownedByApp = ownedByApp))
             }
             Logger.i(tag = "DriveSync") {
                 "mountDrive($driveId, $label) registered " +

@@ -49,12 +49,12 @@ class AppsSettingsScreenTest {
     }
 
     @Test
-    fun allElevenRowsAreThereInOrder() = runComposeUiTest {
+    fun allTenRowsAreThereInOrder() = runComposeUiTest {
         apps()
         assertEquals(
             listOf(
                 "chatSettingsButton", "photobaseSettingsButton", "feedSettingsButton", "vaultSettingsButton",
-                "filesyncSettingsButton", "locationSettingsButton", "emailSettingsButton", "momentsSettingsButton",
+                "filesyncSettingsButton", "locationSettingsButton", "emailSettingsButton",
                 "callsSettingsButton", "contactBookSettingsButton", "webDropButton",
             ),
             AppsSettingsRowTags,
@@ -83,7 +83,7 @@ class AppsSettingsScreenTest {
                 Box(Modifier.requiredWidth(1000.dp)) { FeedSettingsUi(uiState = FeedSettingsUiState(), onAction = {}, onBackClick = {}, onOpenFeed = {}) }
             }
         }
-        listOf("feedOpenButton", "nativeFeedToggle").forEach { tag ->
+        listOf("feedOpenButton", "feedIconToggle").forEach { tag ->
             val bounds = onNodeWithTag(tag).getUnclippedBoundsInRoot()
             assertTrue(bounds.right - bounds.left <= 640.dp, "$tag is ${bounds.right - bounds.left} wide")
         }
@@ -111,7 +111,7 @@ class AppsSettingsScreenTest {
     @Test
     fun hasNoFeatureToggles() = runComposeUiTest {
         apps()
-        listOf("nativeFeedToggle", "feedIconToggle", "filesyncIconToggle", "callsBetaToggle").forEach {
+        listOf("feedIconToggle", "filesyncIconToggle", "callsBetaToggle").forEach {
             onNodeWithTag(it).assertDoesNotExist()
         }
     }
@@ -123,18 +123,16 @@ class AppsSettingsScreenTest {
         setContent {
             MaterialTheme {
                 when (page) {
-                    0 -> FeedSettingsUi(FeedSettingsUiState(useNativeFeed = true), { seen += it }, {})
+                    0 -> FeedSettingsUi(FeedSettingsUiState(), { seen += it }, {})
                     else -> FilesyncSettingsUi(FilesyncSettingsUiState(iconVisible = true), { seen += it }, {})
                 }
             }
         }
-        tap("nativeFeedToggle")
         tap("feedIconToggle")
         page = 1
         tap("filesyncIconToggle")
         assertEquals(
             listOf(
-                FeedSettingsUiAction.SetUseNativeFeed(false),
                 FeedSettingsUiAction.SetIconVisible(false),
                 FilesyncSettingsUiAction.SetIconVisible(false),
             ),
@@ -143,12 +141,11 @@ class AppsSettingsScreenTest {
     }
 
     @Test
-    fun theElevenNavigationRowsOpenTheirPages() = runComposeUiTest {
+    fun theTenNavigationRowsOpenTheirPages() = runComposeUiTest {
         apps()
         listOf(
             "chatSettingsButton" to "Chat",
             "feedSettingsButton" to "Feed",
-            "momentsSettingsButton" to "Moments",
             "vaultSettingsButton" to "Vault",
             "filesyncSettingsButton" to "Filesync",
             "photobaseSettingsButton" to "Photobase",
@@ -161,7 +158,7 @@ class AppsSettingsScreenTest {
             tap(tag)
             assertEquals(route, fired.last(), tag)
         }
-        assertEquals(11, fired.size)
+        assertEquals(10, fired.size)
     }
 
     @Test

@@ -50,7 +50,7 @@ actual fun platformModule(): Module = module {
     // the view models depend on resolves.
     single<PlatformGalleryManager> { WebGalleryManager() }
     single { GalleryCache(get<PlatformGalleryManager>()) }
-    single<PlatformInfo> { WebPlatformInfo() }
+    single<PlatformInfo> { WebPlatformInfo(getKoin().getProperty(WEB_VERSION_PROPERTY, "web")) }
     single<DiagnosticsCrashTrigger> { NoOpDiagnosticsCrashTrigger }
     single<AudioRecorder> { WebAudioRecorder() }
     single<AudioPlayer> { getAudioPlayer() }

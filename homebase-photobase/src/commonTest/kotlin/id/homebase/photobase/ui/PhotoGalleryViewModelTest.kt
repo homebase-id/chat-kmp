@@ -22,6 +22,7 @@ import id.homebase.photobase.gallery.PhotoAlbumSource
 import id.homebase.photobase.RecordGoneException
 import id.homebase.photobase.gallery.PhotoAlbum
 import id.homebase.photobase.gallery.PhotoShelf
+import id.homebase.photobase.gallery.StatusMove
 import id.homebase.photobase.gallery.galleryTestFile
 import id.homebase.photobase.gallery.addedAt
 import id.homebase.api.client.drives.files.ArchivalStatus
@@ -116,11 +117,14 @@ class PhotoGalleryViewModelTest {
             touchedDays = library.touched,
             reading = StandardTestDispatcher(testScheduler),
         )
-        // The screen collects the days while it's shown.
-        val screen = launch { viewModel.library.collect { } }
-        advanceUntilIdle()
-        return viewModel to screen
+        return viewModel to shown(viewModel)
     }
+
+    // What PhotoGalleryScreen collects while it's shown.
+    private fun TestScope.shown(viewModel: PhotoGalleryViewModel): Job = launch {
+        launch { viewModel.library.collect { } }
+        viewModel.albumName.collect { }
+    }.also { advanceUntilIdle() }
 
     @Test
     fun theDaysOnScreenAndAMarginAroundThemAreRead() = runTest {
@@ -617,9 +621,7 @@ class PhotoGalleryViewModelTest {
             reading = StandardTestDispatcher(testScheduler),
             albumSource = albums,
         )
-        val screen = launch { viewModel.library.collect { } }
-        advanceUntilIdle()
-        return viewModel to screen
+        return viewModel to shown(viewModel)
     }
 
     @Test
@@ -833,8 +835,8 @@ class PhotoGalleryViewModelTest {
 
         assertEquals(listOf(ArchivalStatus.Removed to picked), server.moved.map { it.first to it.second.toSet() })
         val done = assertIs<PhotoGalleryEvent.Moved>(events.single())
-        assertEquals(PhotoMoveResult(done = 2, written = picked), done.result)
-        assertEquals(PhotoGalleryUiAction.Undo(picked, from = PhotoShelf.Bin, to = PhotoShelf.Library), done.undo)
+        assertEquals(PhotoMoveResult(done = 2, written = picked), done.result.copy(moved = emptyMap()))
+        assertEquals(PhotoGalleryUiAction.PutBack(picked.associateWith { StatusMove(ArchivalStatus.None, ArchivalStatus.Removed) }), done.undo)
         assertFalse(viewModel.uiState.value.busy)
 
         viewModel.onAction(done.undo!!)
@@ -907,7 +909,7 @@ class PhotoGalleryViewModelTest {
         viewModel.onAction(PhotoGalleryUiAction.MovePhotoToBin(second))
         runCurrent()
         assertTrue(viewModel.uiState.value.busy)
-        viewModel.onAction(PhotoGalleryUiAction.Undo(setOf(first), from = PhotoShelf.Bin, to = PhotoShelf.Library))
+        viewModel.onAction(PhotoGalleryUiAction.PutBack(mapOf(first to StatusMove(ArchivalStatus.None, ArchivalStatus.Removed))))
         server.gate?.complete(Unit)
         advanceUntilIdle()
 
@@ -954,7 +956,7 @@ class PhotoGalleryViewModelTest {
         val photo = library.photos.getValue(3).first().fileId
         viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(photo))
 
-        viewModel.onAction(PhotoGalleryUiAction.MoveSelectedToTimeline)
+        viewModel.onAction(PhotoGalleryUiAction.ToTimeline())
         advanceUntilIdle()
         val moved = assertIs<PhotoGalleryEvent.Moved>(events.removeLast())
         assertEquals(MoveAction.ToTimeline, moved.action)
@@ -985,7 +987,7 @@ class PhotoGalleryViewModelTest {
         advanceUntilIdle()
         val restored = assertIs<PhotoGalleryEvent.Moved>(events.single())
         assertEquals(MoveAction.Restore, restored.action)
-        assertEquals(PhotoGalleryUiAction.Undo(setOf(photo), from = PhotoShelf.Library, to = PhotoShelf.Bin), restored.undo)
+        assertEquals(PhotoGalleryUiAction.PutBack(mapOf(photo to StatusMove(ArchivalStatus.Removed, ArchivalStatus.None))), restored.undo)
         assertEquals(ArchivalStatus.None, server.status[photo])
         listening.cancel()
         screen.cancel()
@@ -1020,7 +1022,7 @@ class PhotoGalleryViewModelTest {
         val listening = launch { viewModel.events.collect { events += it } }
         val picked = library.photos.getValue(3).take(2).mapTo(HashSet()) { it.fileId }
         picked.forEach { viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(it)) }
-        assertFalse(viewModel.uiState.value.selectedAreFavorites())
+        assertFalse(viewModel.uiState.value.picked().favorites)
 
         viewModel.onAction(PhotoGalleryUiAction.SetFavorite(true))
         advanceUntilIdle()
@@ -1088,9 +1090,9 @@ class PhotoGalleryViewModelTest {
         advanceUntilIdle()
 
         viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(a))
-        assertTrue(viewModel.uiState.value.selectedAreFavorites())
+        assertTrue(viewModel.uiState.value.picked().favorites)
         viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(b))
-        assertFalse(viewModel.uiState.value.selectedAreFavorites())
+        assertFalse(viewModel.uiState.value.picked().favorites)
         screen.cancel()
     }
 
@@ -1234,6 +1236,31 @@ class PhotoGalleryViewModelTest {
     }
 
     @Test
+    fun aHiddenAlbumGalleryKeepsNoAlbumListReadAndLeavesOneDeletedMeanwhileOnceShown() = runTest {
+        val library = Library(1..3, perDay = 4)
+        val album = PhotoGallery.Album(Uuid.random())
+        val albums = Albums().apply { this.albums.value = listOf(PhotoAlbum(album.id, "Trip")) }
+        val (viewModel, screen) = moverViewModel(library, Server(), gallery = album, albums = albums)
+        val events = mutableListOf<PhotoGalleryEvent>()
+        val listening = launch { viewModel.events.collect { events += it } }
+
+        screen.cancel()
+        advanceTimeBy(5_001)
+        advanceUntilIdle()
+        // The real list is shared while subscribed: each subscriber keeps it reading on every sync round.
+        assertEquals(0, albums.albums.subscriptionCount.value, "a hidden gallery keeps the album list read")
+
+        albums.albums.value = emptyList()
+        advanceUntilIdle()
+        assertEquals(emptyList(), events, "nothing is read while hidden")
+        val shown = launch { viewModel.albumName.collect { } }
+        advanceUntilIdle()
+        assertEquals(listOf<PhotoGalleryEvent>(PhotoGalleryEvent.AlbumDeleted), events, "left once shown")
+        shown.cancel()
+        listening.cancel()
+    }
+
+    @Test
     fun anAlbumDeletedElsewhereIsLeftOnceTheAlbumsAreReadWithoutIt() = runTest {
         val library = Library(1..3, perDay = 4)
         val album = PhotoGallery.Album(Uuid.random())
@@ -1256,19 +1283,94 @@ class PhotoGalleryViewModelTest {
     }
 
     @Test
-    fun aTaggedGalleryMovesNothingItsPhotosAreOnEitherShelf() = runTest {
+    fun anAlbumsCopyFromAnAppIsAddedToTheLibraryAndUndoTakesItOutAgain() = runTest {
         val library = Library(1..3, perDay = 4)
         val server = Server()
-        val (viewModel, screen) = viewModel(library, mover = noMover(server), gallery = PhotoGallery.Favorites)
-        val photo = library.photos.getValue(3).first().fileId
-        viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(photo))
+        val album = PhotoGallery.Album(Uuid.random())
+        val (copy, other) = library.photos.getValue(3).take(2).map { it.fileId }
+        server.status[copy] = PhotoShelf.Library.fromApp
+        server.status[other] = PhotoShelf.Library.fromApp
+        val (viewModel, screen) = moverViewModel(library, server, gallery = album)
+        val events = mutableListOf<PhotoGalleryEvent>()
+        val listening = launch { viewModel.events.collect { events += it } }
 
-        viewModel.onAction(PhotoGalleryUiAction.MoveSelected(PhotoShelf.Bin))
-        viewModel.onAction(PhotoGalleryUiAction.MovePhotoToBin(photo))
+        viewModel.onAction(PhotoGalleryUiAction.ToTimeline(copy))
         advanceUntilIdle()
+        val added = assertIs<PhotoGalleryEvent.Moved>(events.removeLast())
+        assertEquals(MoveAction.AddToLibrary, added.action)
+        assertEquals(ArchivalStatus.None, server.status[copy])
 
-        assertEquals(emptyList(), server.moved)
-        assertEquals(setOf(photo), viewModel.uiState.value.selected, "nothing taken from the selection either")
+        viewModel.onAction(added.undo!!)
+        advanceUntilIdle()
+        val undone = assertIs<PhotoGalleryEvent.Moved>(events.removeLast())
+        assertEquals(MoveAction.OutOfLibrary, undone.action)
+        assertNull(undone.undo)
+        assertEquals(PhotoShelf.Library.fromApp, server.status[copy])
+
+        viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(other))
+        viewModel.onAction(PhotoGalleryUiAction.ToTimeline())
+        advanceUntilIdle()
+        assertEquals(ArchivalStatus.None, server.status[other])
+        assertTrue(viewModel.uiState.value.selected.isEmpty())
+        listening.cancel()
+        screen.cancel()
+    }
+
+    @Test
+    fun anAlbumArchivesAndBinsEachPhotoFromItsOwnShelfAndUndoPutsItBack() = runTest {
+        val library = Library(1..3, perDay = 4)
+        val server = Server()
+        val album = PhotoGallery.Album(Uuid.random())
+        val (copy, archived) = library.photos.getValue(3).take(2).map { it.fileId }
+        server.status[copy] = PhotoShelf.Library.fromApp
+        server.status[archived] = ArchivalStatus.Archived
+        val (viewModel, screen) = moverViewModel(library, server, gallery = album)
+        val events = mutableListOf<PhotoGalleryEvent>()
+        val listening = launch { viewModel.events.collect { events += it } }
+
+        viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(copy))
+        viewModel.onAction(PhotoGalleryUiAction.MoveSelected(PhotoShelf.Archive))
+        advanceUntilIdle()
+        val archiving = assertIs<PhotoGalleryEvent.Moved>(events.removeLast())
+        assertEquals(MoveAction.Archive, archiving.action)
+        assertEquals(PhotoShelf.Archive.fromApp, server.status[copy])
+        viewModel.onAction(archiving.undo!!)
+        advanceUntilIdle()
+        assertEquals(MoveAction.Unarchive, assertIs<PhotoGalleryEvent.Moved>(events.removeLast()).action)
+        assertEquals(PhotoShelf.Library.fromApp, server.status[copy])
+
+        viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(copy))
+        viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(archived))
+        viewModel.onAction(PhotoGalleryUiAction.MoveSelected(PhotoShelf.Bin))
+        advanceUntilIdle()
+        val binned = assertIs<PhotoGalleryEvent.Moved>(events.removeLast())
+        assertEquals(MoveAction.MoveToBin, binned.action)
+        assertEquals(listOf(PhotoShelf.Bin.fromApp, ArchivalStatus.Removed), listOf(server.status[copy], server.status[archived]))
+        viewModel.onAction(binned.undo!!)
+        advanceUntilIdle()
+        assertEquals(MoveAction.Restore, assertIs<PhotoGalleryEvent.Moved>(events.removeLast()).action)
+        assertEquals(listOf(PhotoShelf.Library.fromApp, ArchivalStatus.Archived), listOf(server.status[copy], server.status[archived]))
+
+        viewModel.onAction(PhotoGalleryUiAction.MovePhotoToBin(copy))
+        advanceUntilIdle()
+        assertEquals(PhotoShelf.Bin.fromApp, server.status[copy], "from the viewer too")
+        listening.cancel()
+        screen.cancel()
+    }
+
+    @Test
+    fun theSelectionIsAddableToTheLibraryOnlyWhenEveryPickIsACopyOnlyItsAlbumsShow() = runTest {
+        val library = Library(1..3, perDay = 4)
+        val photos = library.photos.getValue(3)
+        val copy = photos[0].copy(archival = PhotoShelf.Library.fromApp)
+        val archivedCopy = photos[1].copy(archival = PhotoShelf.Archive.fromApp)
+        library.photos[3] = listOf(copy, archivedCopy) + photos.drop(2)
+        val (viewModel, screen) = moverViewModel(library, Server(), gallery = PhotoGallery.Album(Uuid.random()))
+
+        viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(copy.fileId))
+        assertTrue(viewModel.uiState.value.picked().addableToLibrary)
+        viewModel.onAction(PhotoGalleryUiAction.ToggleSelected(archivedCopy.fileId))
+        assertFalse(viewModel.uiState.value.picked().addableToLibrary, "an archived copy shows in the Archive")
         screen.cancel()
     }
 

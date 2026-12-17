@@ -55,6 +55,7 @@ import id.homebase.resources.profile_card_read_only
 import id.homebase.resources.profile_card_not_saved
 import id.homebase.resources.profile_card_read_only_title
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -139,6 +140,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
@@ -191,6 +193,12 @@ import id.homebase.resources.profile_card_design_board
 import id.homebase.resources.profile_card_design_collage
 import id.homebase.resources.profile_card_design_dossier
 import id.homebase.resources.profile_card_design_links
+import id.homebase.resources.profile_card_design_bento
+import id.homebase.resources.profile_card_design_cover
+import id.homebase.resources.profile_card_design_pass
+import id.homebase.resources.profile_card_design_tabs
+import id.homebase.resources.profile_card_design_spine
+import id.homebase.resources.profile_card_design_mono
 import id.homebase.resources.profile_card_design_poster
 import id.homebase.resources.edit
 import id.homebase.resources.profile_card_menu_edit_desc
@@ -359,7 +367,8 @@ internal fun ProfileCardPager(
                 ProfileCardEvent.ShareFailed -> launch { snackbarHostState.showSnackbar(errShare) }
                 ProfileCardEvent.CircleCardsUnsupported -> launch { snackbarHostState.showSnackbar(errCircleUnsupported) }
                 ProfileCardEvent.CircleDeleteFailed -> launch { snackbarHostState.showSnackbar(errCircleDelete) }
-                ProfileCardEvent.DesignSaved, ProfileCardEvent.DesignSaveFailed, ProfileCardEvent.ContentSaveFailed, ProfileCardEvent.ImportUndoExpired, is ProfileCardEvent.AudienceChanged, ProfileCardEvent.ContentRemovedFromCard -> Unit
+                ProfileCardEvent.DesignSaved, ProfileCardEvent.DesignSaveFailed, ProfileCardEvent.ContentSaveFailed, ProfileCardEvent.ImportUndoExpired, is ProfileCardEvent.AudienceChanged, ProfileCardEvent.ContentRemovedFromCard,
+                is ProfileCardEvent.NavigateToCropper, is ProfileCardEvent.OwnPhotoFailed -> Unit
             }
         }
     }
@@ -683,14 +692,27 @@ private fun CardOverviewPage(
     }
 }
 
-// Its accent washed 30% over white, or over the card's ground when that is dark.
-private fun pencilContainer(card: ProfileCard): Color {
-    val ground = Color(card.overrides.palette?.ground?.let(::hexToArgb) ?: CardDesign.baseArgb(card.design))
-    return lerp(if (ground.luminance() < 0.5f) ground else Color.White, Color(cardAccentArgb(card.design, card.overrides)), 0.3f)
+// Its accent washed over white, or over the card's ground when that is dark: 30% down to 8%, the first share whose icon reaches 7:1.
+private fun pencilContainer(card: ProfileCard): Color =
+    pencilTint(
+        Color(card.overrides.palette?.ground?.let(::hexToArgb) ?: CardDesign.baseArgb(card.design)),
+        Color(cardAccentArgb(card.design, card.overrides)),
+    )
+
+internal fun pencilTint(ground: Color, accent: Color): Color {
+    val base = if (ground.luminance() < 0.5f) ground else Color.White
+    var tint = base
+    for (share in PENCIL_ACCENT_SHARES) {
+        tint = lerp(base, accent, share)
+        if (contrast(readableOn(tint), tint) >= 7f) break
+    }
+    return tint
 }
 
+private val PENCIL_ACCENT_SHARES = floatArrayOf(0.30f, 0.20f, 0.14f, 0.08f)
+
 // Black or white, whichever has the higher WCAG contrast against [background].
-private fun readableOn(background: Color): Color {
+internal fun readableOn(background: Color): Color {
     val l = background.luminance()
     return if ((l + 0.05f) / 0.05f >= 1.05f / (l + 0.05f)) Color.Black else Color.White
 }
@@ -1189,6 +1211,7 @@ internal fun CardSurface(
     shape: Shape = RectangleShape,
     cover: ImageBitmap? = null,
     coverHeld: Boolean = false,
+    onCoverShown: (ImageBitmap) -> Unit = {},
     skeleton: Boolean = false,
 ) {
     val motion = MaterialTheme.motionScheme
@@ -1235,14 +1258,18 @@ internal fun CardSurface(
         if (cover != null && !uiState.cardUnsupported) {
             AnimatedVisibility(
                 visible = !live || coverHeld,
-                enter = fadeIn(motion.fastEffectsSpec()),
+                // A held cover stands in for the card it was taken of, so it is whole from its first frame.
+                enter = if (coverHeld) EnterTransition.None else fadeIn(motion.fastEffectsSpec()),
                 exit = fadeOut(motion.defaultEffectsSpec()),
             ) {
                 Image(
                     bitmap = cover,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().drawWithContent {
+                        drawContent()
+                        if (coverHeld) onCoverShown(cover)
+                    },
                 )
             }
         }
@@ -1271,6 +1298,12 @@ internal fun designLabel(design: String): StringResource = when (design) {
     CardDesign.COLLAGE -> MR.string.profile_card_design_collage
     CardDesign.DOSSIER -> MR.string.profile_card_design_dossier
     CardDesign.LINKS -> MR.string.profile_card_design_links
+    CardDesign.BENTO -> MR.string.profile_card_design_bento
+    CardDesign.COVER -> MR.string.profile_card_design_cover
+    CardDesign.PASS -> MR.string.profile_card_design_pass
+    CardDesign.TABS -> MR.string.profile_card_design_tabs
+    CardDesign.SPINE -> MR.string.profile_card_design_spine
+    CardDesign.MONO -> MR.string.profile_card_design_mono
     else -> MR.string.profile_card_design_board
 }
 

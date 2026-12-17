@@ -1,5 +1,6 @@
 package id.homebase.chat.services
 import id.homebase.api.client.payload.PayloadReader
+import id.homebase.core.config.AppConfig
 import id.homebase.upload.PayloadCacheSeeder
 import id.homebase.upload.PayloadBundleEncryptor
 import id.homebase.upload.deleteStored
@@ -37,6 +38,7 @@ import id.homebase.api.sync.database.enqueued
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.chat.ChatMessageSizer
+import id.homebase.chat.moments.MomentDescriptor
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.content.MessageContentParser
 import id.homebase.chat.services.convo.ConversationParticipantLookup
@@ -123,6 +125,7 @@ class ChatMessageSenderService(
             payloadBundle = built.payloadBundle,
             dataType = dataType,
             userDate = userDate,
+            withSourceHashes = MessageAppData::contentWithSourceHashes,
         )
     }
 
@@ -158,6 +161,7 @@ class ChatMessageSenderService(
             payloadBundle = built.payloadBundle,
             dataType = dataType,
             userDate = userDate,
+            withSourceHashes = MessageAppData::contentWithSourceHashes,
         )
     }
 
@@ -218,6 +222,7 @@ class ChatMessageSenderService(
         payloadBundle = payloadBundle,
         dataType = id.homebase.chat.services.content.MessageContentParser.dataTypeFor(content),
         userDate = userDate,
+        withSourceHashes = if (content is MessageContent.Moment) MomentDescriptor::contentWithSourceHashes else null,
     )
 
     private data class ResolvedRecipients(val recipients: List<OdinId>, val isLocalOnly: Boolean)
@@ -272,6 +277,7 @@ class ChatMessageSenderService(
         userDate: UnixTimeUtc? = null,
         recipientOverride: List<OdinId>? = null,
         keyHeader: KeyHeader = KeyHeader.newRandom16(),
+        withSourceHashes: ((content: String, hashes: Map<String, Uuid>) -> String)? = null,
     ): SendMessageResult {
         Logger.d(tag = TAG) { "sendMessageInternal: starting message=$messageUniqueId conversation=$conversationId" }
 
@@ -363,7 +369,7 @@ class ChatMessageSenderService(
                     sendContents = SendContents.All,
                     useAppNotification = pushNotification && !isStatusMessage && !isLocalOnly,
                     appNotificationOptions = PushNotificationOptions(
-                        appId = ChatProtocol.ChatAppId.toString(),
+                        appId = AppConfig.APP.id.toString(),
                         typeId = conversationId.toString(),
                         tagId = messageUniqueId.toString(),
                         silent = false,
@@ -376,6 +382,7 @@ class ChatMessageSenderService(
                 // View-once bytes must not land in the payload cache or carry any thumbnail.
                 seedCache = !isViewOnce,
                 omitThumbnails = isViewOnce,
+                withSourceHashes = withSourceHashes,
             ),
             scope = scope,
         )
@@ -777,7 +784,7 @@ class ChatMessageSenderService(
                 sendContents = SendContents.All,
                 useAppNotification = !isLocalOnly && msg.messageContent?.pushesToRecipient != false,
                 appNotificationOptions = PushNotificationOptions(
-                    appId = ChatProtocol.ChatAppId.toString(),
+                    appId = AppConfig.APP.id.toString(),
                     typeId = msg.conversationId.toString(),
                     tagId = messageId.toString(),
                     silent = false,

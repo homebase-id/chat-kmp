@@ -134,11 +134,12 @@ class UploadService(
         val encrypted = spec.metadata.isEncrypted
         val fullBundle = sealOrStage(spec.uniqueId, spec.bundle, spec.keyHeader.aesKey, encrypted, scope, spec.contentHashes)
         try {
+            val written = spec.withSourceHashesOf(fullBundle)
             val sent = if (spec.omitThumbnails) fullBundle.withoutThumbnails() else fullBundle
             val request = UploadFileRequest(
                 driveId = spec.driveId,
                 keyHeader = spec.keyHeader,
-                metadata = if (encrypted) spec.metadata.encryptContent(spec.keyHeader) else spec.metadata,
+                metadata = if (encrypted) written.metadata.encryptContent(spec.keyHeader) else written.metadata,
                 transitOptions = spec.transit,
                 payloads = sent.payloads,
                 thumbnails = sent.thumbnails,
@@ -146,8 +147,11 @@ class UploadService(
                 fileSystemType = spec.requestFileSystemType,
                 sealDescriptorContent = spec.sealDescriptorContent,
                 withCommentedFileKey = spec.withCommentedFileKey,
+                shares = spec.shares,
+                globalTransitId = spec.globalTransitId,
+                app = spec.app,
             )
-            return PreparedUpload(spec, request, sent, encryptor)
+            return PreparedUpload(written, request, sent, encryptor)
         } catch (e: Throwable) {
             encryptor.discard(fullBundle)
             throw e
@@ -316,6 +320,7 @@ class UploadService(
                 thumbnails = thumbnails.ifEmpty { null },
                 fileSystemType = spec.requestFileSystemType,
                 withCommentedFileKey = spec.withCommentedFileKey,
+                app = spec.app,
             )
             withContext(NonCancellable) {
                 if (spec.replace) {

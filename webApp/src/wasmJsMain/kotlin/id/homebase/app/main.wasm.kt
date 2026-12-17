@@ -15,6 +15,7 @@ import id.homebase.api.youauth.YouAuthState
 import id.homebase.common.util.WindowTitle
 import kotlinx.browser.document
 import id.homebase.core.AppStartup
+import id.homebase.core.di.WEB_VERSION_PROPERTY
 import id.homebase.core.App
 import id.homebase.core.config.AppConfig
 import id.homebase.core.config.appPermissions
@@ -70,7 +71,7 @@ fun main() {
     })
     // sql.js compiles its wasm asynchronously: started first, it compiles while Koin builds.
     val sqlJs = MainScope().async(start = CoroutineStart.UNDISPATCHED) { initWebSqlJs() }
-    AppStartup.startKoin()
+    AppStartup.startKoin { properties(mapOf(WEB_VERSION_PROPERTY to WEB_VERSION_NAME)) }
     installPermissionCallbackListener { url ->
         AppStartup.whenStarted { GlobalContext.get().get<IncomingLinks>().permissionReturned(url) }
     }
@@ -101,7 +102,7 @@ fun main() {
                         identity = OdinId(SeamlessOwnerLogin.identityFromOrigin()),
                         appId = AppConfig.APP_ID,
                         appName = AppConfig.APP_NAME,
-                        appSlug = AppConfig.APP_SLUG,
+                        appSlug = AppConfig.APP.slug,
                         drives = targetDriveAccessRequest,
                         permissions = appPermissions,
                         circleDrives = circleDriveTargetRequest,

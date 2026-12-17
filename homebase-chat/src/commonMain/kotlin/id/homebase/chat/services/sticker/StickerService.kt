@@ -103,7 +103,7 @@ class StickerService(
         val tempPath = fileOperationsProvider.writeBytesToTempFile(uploadBytes, "sticker_", ".$ext")
         return try {
             val keyHeader = KeyHeader.newRandom16()
-            // A saved sticker is the user's cut-out, kept as it is; its metadata goes (UPLOADS.md section 5).
+            // A saved sticker is the user's cut-out, kept as it is up to 512 px; its metadata goes (UPLOADS.md section 5).
             val bundle = UserUploadBuilder.build(
                 sources = listOf(UploadSource(tempPath, uploadType, sticker = true)),
                 options = UploadOptions(quality = MediaQuality.ORIGINAL, metadata = MetadataPolicy.STRIP),

@@ -4,13 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.youauth.MissingPermissionsResult
 import id.homebase.api.youauth.PermissionCheckResult
 import id.homebase.api.youauth.PermissionExtensionConfig
-import id.homebase.api.youauth.PermissionExtensionManager
+import id.homebase.api.youauth.missingPermissions
 import id.homebase.api.youauth.SecurityContextProvider
+import id.homebase.chat.miniapp.MiniAppGrant
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,8 +19,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -82,7 +80,7 @@ class ExtendPermissionViewModel(
     val navigateAwayRequest: SharedFlow<Unit> = _navigateAwayRequest.asSharedFlow()
 
     /**
-     * Latest result from [PermissionExtensionManager.getMissingPermissions]. Held so the
+     * Latest result from [missingPermissions]. Held so the
      * dialog's confirm-click can rebuild the extend-permission URL with a freshly
      * resolved `returnUrl` (which on JVM may need to start a new callback server if
      * the previous one was stopped).
@@ -91,58 +89,45 @@ class ExtendPermissionViewModel(
 
     private var checkGeneration = 0
 
+    private val grant = MiniAppGrant(securityContextProvider, credentialsManager, eventBus, config)
+
     init {
         if (autoCheck) {
             viewModelScope.launch { checkPermissions() }
         }
 
         if (recheckOnAuthorizationFailure) {
-            viewModelScope.launch {
-                eventBus.events
-                    .filterIsInstance<BackendEvent.DriveAuthorizationFailed>()
-                    // Every drive of a revoked grant 403s in the same round: one check answers them all.
-                    .conflate()
-                    .collect { checkPermissions() }
+            // Every drive of a revoked grant 403s in the same round: one check answers them all.
+            viewModelScope.launch { grant.authorizationFailures.conflate().collect { checkPermissions() } }
+        }
+
+        viewModelScope.launch {
+            grant.returned.collect {
+                Logger.i(tag = TAG) { "Permissions-extension return — rechecking" }
+                recheckPermissions()
             }
         }
 
         viewModelScope.launch {
-            eventBus.events
-                .filterIsInstance<BackendEvent.PermissionsExtensionReturned>()
-                .filter { answersMe(it.requester) }
-                .collect {
-                    Logger.i(tag = TAG) { "Permissions-extension return — rechecking" }
-                    recheckPermissions()
+            grant.cancelled.collect {
+                Logger.i(tag = TAG) {
+                    "Permissions-extension canceled — dismissing dialog, requesting nav-away"
                 }
-        }
-
-        viewModelScope.launch {
-            eventBus.events
-                .filterIsInstance<BackendEvent.PermissionsExtensionCanceled>()
-                .filter { answersMe(it.requester) }
-                .collect {
-                    Logger.i(tag = TAG) {
-                        "Permissions-extension canceled — dismissing dialog, requesting nav-away"
-                    }
-                    // Dismiss without rechecking — the user already said "no thanks"
-                    // in the owner console, so re-prompting with the same dialog would
-                    // just be the second of two cancel taps.
-                    _uiState.value = ExtendPermissionUiState.Dismissed
-                    _cancelled.tryEmit(Unit)
-                    _navigateAwayRequest.tryEmit(Unit)
-                }
+                // Dismiss without rechecking — the user already said "no thanks"
+                // in the owner console, so re-prompting with the same dialog would
+                // just be the second of two cancel taps.
+                _uiState.value = ExtendPermissionUiState.Dismissed
+                _cancelled.tryEmit(Unit)
+                _navigateAwayRequest.tryEmit(Unit)
+            }
         }
     }
 
-    fun callbackUrl(): String = config.callbackUrl()
-
-    // Another mini-app's answer isn't ours; an untagged return (an older URL) is everyone's.
-    private fun answersMe(requester: String?) = requester == null || requester == config.requester
-
+    // The latest check wins: a slow one finishing last must not replace a newer verdict or bring a dismissed dialog back.
     private suspend fun checkPermissions() {
         if (_uiState.value is ExtendPermissionUiState.Dismissed) return
-        // Latest wins: a slow check finishing last must not replace a newer verdict.
         val generation = ++checkGeneration
+        fun stale() = generation != checkGeneration
         _checkFailed.value = false
         try {
             val active = credentialsManager.getActiveCredentials()
@@ -172,10 +157,8 @@ class ExtendPermissionViewModel(
                 }
                 boundToken = activeToken
             }
-            val manager = PermissionExtensionManager.create(securityContextProvider, activeDomain)
-
-            val result = manager.getMissingPermissions(config)
-            if (generation != checkGeneration) return
+            val result = securityContextProvider.missingPermissions(active.domain, config)
+            if (stale()) return
             when (result) {
                 // An unreachable security context is not a grant. Leaving _permissionsChecked
                 // false is the point: a wrong verdict cached here would be treated as final
@@ -194,13 +177,7 @@ class ExtendPermissionViewModel(
                     }
                     lastMissingResult = details
                     _permissionsGranted.value = false
-                    _uiState.value =
-                        ExtendPermissionUiState.ShowDialog(
-                            appName = config.appName,
-                            installs = details.installs,
-                            missingDriveAliases = details.missingDrives.map { it.alias },
-                            missingAppPermissions = details.missingPermissions.isNotEmpty(),
-                        )
+                    _uiState.value = details.dialog(config.appName)
                     _permissionsChecked.value = true
                 }
 
@@ -214,7 +191,7 @@ class ExtendPermissionViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (generation != checkGeneration) {
+            if (stale()) {
                 Logger.w(throwable = e, tag = TAG) { "Superseded permission check failed: ${e.message}" }
                 return
             }
@@ -265,7 +242,6 @@ sealed interface ExtendPermissionUiState {
     /** Missing permissions detected, dialog should be shown. */
     data class ShowDialog(
         val appName: String,
-        val installs: String? = null,
         val missingDriveAliases: List<String> = emptyList(),
         val missingAppPermissions: Boolean = false,
     ) : ExtendPermissionUiState
@@ -273,3 +249,6 @@ sealed interface ExtendPermissionUiState {
     /** User dismissed the dialog. */
     data object Dismissed : ExtendPermissionUiState
 }
+
+fun MissingPermissionsResult.dialog(appName: String) =
+    ExtendPermissionUiState.ShowDialog(appName, missingDrives.map { it.alias }, missingPermissions.isNotEmpty())

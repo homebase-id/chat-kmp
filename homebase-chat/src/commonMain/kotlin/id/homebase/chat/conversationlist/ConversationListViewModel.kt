@@ -130,13 +130,6 @@ import kotlin.time.measureTimedValue
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
-private data class ConnectionStatusContext(
-    val connectionMap: Map<id.homebase.api.common.OdinId, id.homebase.api.client.connections.RedactedIdentityConnectionRegistration>,
-    val incomingSenders: Set<id.homebase.api.common.OdinId>,
-    val outgoingRecipients: Set<id.homebase.api.common.OdinId>,
-    val statusKnown: Boolean,
-)
-
 /**
  * What triggered a conversation to be opened/loaded. Logged on every [ConversationListViewModel.selectConversation]
  * / loadMessagesForConversation so a burst of opens in the log can be attributed to a cause
@@ -202,7 +195,6 @@ class ConversationListViewModel(
     private val optionalDriveActivation: id.homebase.core.sync.OptionalDriveActivation? = null,
     private val albumSaver: id.homebase.core.util.AlbumSaver,
     private val vaultFileSaver: id.homebase.core.vault.VaultFileSaver? = null,
-    private val developerPreferences: id.homebase.core.settings.DeveloperPreferences,
     private val momentStream: id.homebase.chat.moments.MomentStream,
 ) : ViewModel() {
 
@@ -329,6 +321,10 @@ class ConversationListViewModel(
         dispatch = ::onAction,
     )
 
+    private val momentConfirmations = MomentSendConfirmations(viewModelScope, eventBus.events, chatTargetDrive.alias) {
+        sendEvent(ShowInfoMessage(it))
+    }
+
     // ensureThumbnail closes over `this`, resolving `attachmentHandler` at call time
     // — that's fine because attachmentHandler is initialized further down in the same
     // class body and the lambda is only invoked by user-action paths after both are
@@ -351,7 +347,10 @@ class ConversationListViewModel(
         sendEvent = ::sendEvent,
         dispatch = ::onAction,
         ensureThumbnail = { f -> attachmentHandler.ensureThumbnail(f) },
-        markMomentForShare = { pointer, description, moments -> momentMarkHandler.markForShare(pointer, description, moments) },
+        markMomentForShare = { pointer, description, moments, onSending ->
+            momentMarkHandler.markForShare(pointer, description, moments, onSending)
+        },
+        momentConfirmations = momentConfirmations,
     )
 
     private val attachmentHandler: AttachmentHandler = AttachmentHandler(
@@ -380,6 +379,7 @@ class ConversationListViewModel(
         chatMessageActionService = chatMessageActionService,
         self = { credentialsManager.getActiveDomain() },
         sendEvent = ::sendEvent,
+        confirmations = momentConfirmations,
     )
 
     private val conversationLifecycleHandler = ConversationLifecycleHandler(
@@ -572,12 +572,7 @@ class ConversationListViewModel(
     init {
         addCloseable(stickerPermissionViewModel)
         viewModelScope.launch {
-            developerPreferences.momentsInChatEnabled.collect { on -> _messagesUiState.update { it.copy(momentsInChat = on) } }
-        }
-        viewModelScope.launch {
-            combine(_uiState.map { it.selectedConversationId }, developerPreferences.momentsInChatEnabled) { id, on ->
-                id.takeIf { on }
-            }
+            _uiState.map { it.selectedConversationId }
                 .distinctUntilChanged()
                 .flatMapLatest { id ->
                     flow<MomentsInChat?> {
@@ -591,7 +586,7 @@ class ConversationListViewModel(
                     _messagesUiState.update {
                         it.copy(
                             moments = inChat?.moments,
-                            momentsStrip = inChat?.strip,
+                            unseenMoments = inChat?.unseen,
                             messages = it.messages.withMomentThumbnails(momentThumbnails).toPersistentList(),
                         )
                     }
@@ -750,21 +745,7 @@ class ConversationListViewModel(
             connectionService.start()
             connectionRequestService.start()
 
-            val connectionStatusFlow = combine(
-                connectionService.connections,
-                connectionRequestService.incomingRequests,
-                connectionRequestService.outgoingRequests,
-                connectionRequestService.isLoaded,
-            ) { connections, incoming, outgoing, requestsLoaded ->
-                ConnectionStatusContext(
-                    connectionMap = connections.map,
-                    incomingSenders = incoming.map { it.senderOdinId }.toSet(),
-                    outgoingRecipients = outgoing.map { it.recipientOdinId }.toSet(),
-                    // Only claim the status is "known" once both sources have produced
-                    // at least one snapshot (either from the cache or from the network).
-                    statusKnown = connections.isLoaded && requestsLoaded,
-                )
-            }.distinctUntilChanged()
+            val connectionStatusFlow = connectionStatus(connectionService, connectionRequestService)
 
             viewModelScope.launch {
                 conversationStream.conversations.first { it.dataReady }
@@ -823,15 +804,7 @@ class ConversationListViewModel(
                 val contactMap = contacts.associateBy { it.odinId }
 
                 Pair(conversationState.dataReady, conversationState.items.map {
-                    enricher.enrich(
-                        convo = it,
-                        contactMap = contactMap,
-                        ownerSession = effectiveSession,
-                        connectionMap = connectionCtx.connectionMap,
-                        incomingRequestSenders = connectionCtx.incomingSenders,
-                        outgoingRequestRecipients = connectionCtx.outgoingRecipients,
-                        connectionStatusKnown = connectionCtx.statusKnown,
-                    )
+                    enricher.enrich(it, contactMap, effectiveSession, connectionCtx)
                 })
             }.debounce { (dataReady, _) ->
                 // Leading-edge debounce: render the FIRST ready list immediately, then
@@ -1249,7 +1222,7 @@ class ConversationListViewModel(
         dialogClosed()
         viewModelScope.launch {
             try {
-                val conversationId = messageActionsHandler.conversationIdFor(recipient)
+                val conversationId = conversationService.conversationIdFor(recipient)
                 // The composer's editor outlives a switch of chat, and adding to it would send the file to its chat.
                 val editor = _messagesUiState.value.fullScreenOverlay as? FullScreenOverlay.AttachmentData
                 if (editor != null && editor.conversationId != conversationId) {
@@ -1667,7 +1640,7 @@ class ConversationListViewModel(
             is ConversationListUiAction.ConfirmSendTo -> messageActionsHandler.handleConfirmSendTo { selectConversation(it) }
             is ConversationListUiAction.ChooseChatForFile -> {
                 val earlier = _uiState.getAndUpdate {
-                    val recipients = recipientGroups(it.activeConversations, contactService.contacts.value)
+                    val recipients = it.activeConversations.forwardRecipients(contactService.contacts.value)
                     it.copy(uiDialog = ConversationListUiDialog.SendFile(action.path, action.name, recipients))
                 }.uiDialog
                 (earlier as? ConversationListUiDialog.SendFile)?.let { discardSentFile(it.path) }
@@ -1698,7 +1671,6 @@ class ConversationListViewModel(
                 _messagesUiState.update { it.copy(uiSheet = MessageListUiSheet.PinnedMessages) }
 
             is ConversationListUiAction.TogglePinMessage -> viewModelScope.launch {
-                // delete-style: allowed for every kind, independent of ActionPolicy.
                 val isPinned = chatMessageStream.getMessage(action.messageId)?.isPinned ?: false
                 if (isPinned) chatMessageActionService.unpinMessage(action.messageId, dismiss = true)
                 else chatMessageActionService.pinMessage(action.messageId, manual = true)
@@ -2236,7 +2208,6 @@ class ConversationListViewModel(
                                 models.addAll(
                                     messageListRows(
                                         messages = messages,
-                                        momentsInChat = developerPreferences.momentsInChatEnabled.value,
                                         self = credentialsManager.getActiveDomain(),
                                         timezone = TimeZone.currentSystemDefault(),
                                     )
@@ -2491,8 +2462,7 @@ class ConversationListViewModel(
         val window = chatMessageStream.messagesInWindow(conversationId)
         val message = window.firstOrNull { it.id == messageId } ?: return false
         return message.isHiddenByExit(exitedAtFor(conversationId)) ||
-            (developerPreferences.momentsInChatEnabled.value &&
-                messageId in momentsInWindow(window, _uiState.value.ownerSession?.odinId).leftOut)
+            messageId in momentsInWindow(window, _uiState.value.ownerSession?.odinId).leftOut
     }
 
     private fun logJumpTargetLookup(

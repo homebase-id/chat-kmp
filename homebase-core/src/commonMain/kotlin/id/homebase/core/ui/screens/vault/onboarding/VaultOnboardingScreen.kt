@@ -1,5 +1,9 @@
 package id.homebase.core.ui.screens.vault.onboarding
 
+import androidx.compose.runtime.getValue
+import id.homebase.core.ui.screens.privatedrive.AppSetUpButton
+import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -14,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -26,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.vault.VaultUiAction
 import id.homebase.core.ui.screens.vault.VaultViewModel
 import id.homebase.resources.MR
@@ -43,7 +45,9 @@ import org.jetbrains.compose.resources.stringResource
 fun VaultOnboardingScreen(
     viewModel: VaultViewModel,
 ) {
-    ExtendPermissionDialog(viewModel = viewModel.vaultExtendPermissionViewModel)
+    // Vault's Set up starts from here when Vault has no sign-in.
+    val signIn = rememberSignInAgainLauncher(viewModel.setUp)
+    val signInFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -89,12 +93,7 @@ fun VaultOnboardingScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(40.dp))
-            FilledTonalButton(
-                onClick = { viewModel.onAction(VaultUiAction.SetupClicked) },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(MR.string.vault_onboarding_setup))
-            }
+            AppSetUpButton(MR.string.vault_onboarding_setup, signInFailed, signIn, onSetUp = { viewModel.onAction(VaultUiAction.SetupClicked) })
             Spacer(modifier = Modifier.height(8.dp))
             TextButton(
                 onClick = { viewModel.onAction(VaultUiAction.DismissOnboardingClicked) },

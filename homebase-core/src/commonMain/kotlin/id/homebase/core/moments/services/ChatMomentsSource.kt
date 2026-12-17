@@ -27,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -37,6 +38,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.stateIn
 import org.jetbrains.compose.resources.StringResource
 import kotlin.time.Instant
@@ -88,6 +91,7 @@ class ChatMomentsSource(
     private val comments = mutableMapOf<Uuid, StateFlow<List<MomentCommentItem>>>()
     private val shownInChatAt = Channel<Uuid>(Channel.BUFFERED)
     private val noticesSent = Channel<StringResource>(Channel.BUFFERED)
+    private val unshownNotices = MutableStateFlow(0)
 
     /** The message each [showInChat] asks for: the marked one, or a shared moment's status line. */
     val shownInChat: Flow<Uuid> = shownInChatAt.receiveAsFlow()
@@ -124,7 +128,9 @@ class ChatMomentsSource(
 
     override suspend fun deleteMoment(momentId: Uuid, deleteForEveryone: Boolean) {
         val result = sender.removeFromViewer(moment(momentId), momentStream, actions, credentialsManager.getActiveDomain())
-        if (result == ViewerRemovalResult.OthersMarksKept) noticesSent.trySend(MR.string.chat_moment_others_marks_kept)
+        if (result == ViewerRemovalResult.OthersMarksKept && noticesSent.trySend(MR.string.chat_moment_others_marks_kept).isSuccess) {
+            unshownNotices.update { it + 1 }
+        }
     }
 
     override suspend fun markShown(moment: MomentFeedItem) {
@@ -143,7 +149,10 @@ class ChatMomentsSource(
         moments.value[momentId]?.let { shownInChatAt.trySend(it.source.id) }
     }
 
-    override val notices: Flow<StringResource> = noticesSent.receiveAsFlow()
+    override val notices: Flow<StringResource> = noticesSent.receiveAsFlow().onEach { unshownNotices.update { it - 1 } }
+
+    /** A notice is waiting for the moments list, the only screen that shows them. */
+    val hasNoticeWaiting: Boolean get() = unshownNotices.value > 0
 
     private fun moment(id: Uuid): ChatMoment =
         moments.value[id] ?: throw IllegalArgumentException("No moment $id in this chat")

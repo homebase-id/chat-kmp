@@ -7,8 +7,6 @@ import kotlin.uuid.Uuid
 
 object ChatProtocol {
 
-    val ChatAppId = Uuid.parse("2d781401-3804-4b57-b4aa-d8e4e2ef39f4")
-
     const val ContactFileType = 100
 
     const val MessageVersionNumberOne = 1
@@ -136,6 +134,9 @@ object ChatProtocol {
 
     /** Local metadata tag: conversation has been pinned by the user */
     val ConversationPinnedTag = Uuid.parse("3f7e4c1d-5a2b-4f89-b3e7-9c1d2e3f4a5b")
+
+    /** Local metadata tag: the user turned off copying this conversation's moments into Photos; on is no tag. */
+    val ConversationMomentsNotCopiedTag = Uuid.parse("6b0d2f8e-3c41-4a77-9e15-8d2b7c4f1a63")
 
     /**
      * Local metadata tag: an individual message has been pinned by the user into

@@ -59,6 +59,8 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.core.files.materializeForUpload
 import id.homebase.core.files.toUploadPath
+import id.homebase.core.ui.screens.privatedrive.AppSetUpButton
+import id.homebase.core.ui.screens.privatedrive.SignInAgainLauncher
 import id.homebase.core.ui.screens.webdrop.WebDropError
 import id.homebase.core.ui.screens.webdrop.WebDropUiAction
 import id.homebase.core.ui.screens.webdrop.WebDropUiState
@@ -68,6 +70,7 @@ import id.homebase.api.file.contentType
 import id.homebase.core.webdrop.WebDropProtocol
 import id.homebase.core.widget.rememberExpandedSheetState
 import id.homebase.resources.MR
+import id.homebase.resources.app_set_up_button
 import id.homebase.resources.webdrop_compose_title
 import id.homebase.resources.webdrop_condition_no_retention
 import id.homebase.resources.webdrop_condition_personal_data
@@ -77,6 +80,7 @@ import id.homebase.resources.webdrop_create
 import id.homebase.resources.webdrop_creating
 import id.homebase.resources.webdrop_error_create
 import id.homebase.resources.webdrop_error_create_hint
+import id.homebase.resources.webdrop_error_needs_set_up
 import id.homebase.resources.webdrop_error_source_unreadable
 import id.homebase.resources.webdrop_error_too_many
 import id.homebase.resources.webdrop_expires_after
@@ -116,6 +120,11 @@ private val Themes = listOf(
 fun WebDropComposeSheet(
     uiState: WebDropUiState,
     onAction: (WebDropUiAction) -> Unit,
+    // WebDrop's own sign-in, live: a drop goes out only on it, and its Set up runs from here so a share's files stay.
+    needsSetUp: Boolean,
+    signedIn: Boolean,
+    setUpFailed: Boolean,
+    signIn: SignInAgainLauncher,
 ) {
     val fileOps = koinInject<FileOperationsProvider>()
     val scope = rememberCoroutineScope()
@@ -175,7 +184,7 @@ fun WebDropComposeSheet(
                 if (url != null) {
                     LinkReadyStep(url = url, uiState = uiState, onAction = onAction)
                 } else {
-                    ComposeStep(uiState = uiState, onAction = onAction, onAddFiles = { filePicker.launch() })
+                    ComposeStep(uiState, onAction, onAddFiles = { filePicker.launch() }, needsSetUp, signedIn, setUpFailed, signIn)
                 }
             }
         }
@@ -188,6 +197,10 @@ private fun ComposeStep(
     uiState: WebDropUiState,
     onAction: (WebDropUiAction) -> Unit,
     onAddFiles: () -> Unit,
+    needsSetUp: Boolean,
+    signedIn: Boolean,
+    setUpFailed: Boolean,
+    signIn: SignInAgainLauncher,
 ) {
     val motion = MaterialTheme.motionScheme
     val editable = !uiState.isCreating
@@ -290,13 +303,18 @@ private fun ComposeStep(
             }
         }
 
-        val error = uiState.error
+        val error = when {
+            needsSetUp -> WebDropError.NeedsSetUp
+            uiState.error == WebDropError.NeedsSetUp && signedIn -> null
+            else -> uiState.error
+        }
         Reveal(visible = error != null) {
             if (error != null) {
                 Box(Modifier.padding(top = 16.dp)) {
                     ErrorBanner(
                         message = when (error) {
                             WebDropError.CreateFailed -> stringResource(MR.string.webdrop_error_create)
+                            WebDropError.NeedsSetUp -> stringResource(MR.string.webdrop_error_needs_set_up)
                             WebDropError.TooManyFiles ->
                                 stringResource(MR.string.webdrop_error_too_many, WebDropProtocol.MaxFilesPerDrop)
                             is WebDropError.SourceUnreadable ->
@@ -309,11 +327,17 @@ private fun ComposeStep(
         }
 
         Reveal(visible = hasFiles) {
-            CreateButton(
-                creating = uiState.isCreating,
-                retry = error == WebDropError.CreateFailed,
-                onClick = { onAction(WebDropUiAction.CreateClicked) },
-            )
+            if (needsSetUp) {
+                Column(Modifier.padding(top = 24.dp)) {
+                    AppSetUpButton(MR.string.app_set_up_button, setUpFailed, signIn, onSetUp = { onAction(WebDropUiAction.SignInAgain) })
+                }
+            } else {
+                CreateButton(
+                    creating = uiState.isCreating,
+                    retry = error == WebDropError.CreateFailed || error == WebDropError.NeedsSetUp,
+                    onClick = { onAction(WebDropUiAction.CreateClicked) },
+                )
+            }
         }
     }
 }

@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.chat.moments.CopyMomentsRow
 import id.homebase.chat.widget.AvatarViewerHost
 import id.homebase.chat.widget.AvatarNameDisplay
 import id.homebase.chat.widget.ChatMediaFullScreenHost
@@ -210,6 +211,12 @@ fun ConversationSettingsUi(
                                     onSeeAll = { onSeeAllMedia(conversationId) },
                                 )
                             }
+
+                            CopyMomentsRow(
+                                checked = conversation.copiesMomentsToPhotos,
+                                onCheckedChange = { onUiAction(ConversationSettingsUiAction.SetCopyMoments(it)) },
+                                modifier = Modifier.padding(top = 16.dp),
+                            )
 
                             if (uiState.groupsInCommon.isNotEmpty()) {
                                 GroupsInCommonSection(

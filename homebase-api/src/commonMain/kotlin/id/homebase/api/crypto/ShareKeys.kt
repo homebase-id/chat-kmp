@@ -88,7 +88,11 @@ object ShareKeys {
 }
 
 /** A Guid's bytes as .NET's `Guid.ToByteArray()` lays them out: the first three fields little-endian. */
-internal fun Uuid.toDotNetBytes(): ByteArray {
-    val b = toByteArray()
-    return byteArrayOf(b[3], b[2], b[1], b[0], b[5], b[4], b[7], b[6]) + b.copyOfRange(8, 16)
-}
+internal fun Uuid.toDotNetBytes(): ByteArray = toByteArray().dotNetOrder()
+
+/** The Guid .NET's `new Guid(bytes)` reads from [bytes], 16 of them. */
+internal fun uuidOfDotNetBytes(bytes: ByteArray): Uuid = Uuid.fromByteArray(bytes.dotNetOrder())
+
+// Its own inverse: the same three fields swap back.
+private fun ByteArray.dotNetOrder(): ByteArray =
+    byteArrayOf(this[3], this[2], this[1], this[0], this[5], this[4], this[7], this[6]) + copyOfRange(8, 16)

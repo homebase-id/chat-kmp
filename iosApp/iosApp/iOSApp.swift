@@ -112,9 +112,15 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
       willPresent notification: UNNotification,
       withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-      // Don't present system notification in foreground — NotificationService
-      // will show an in-app banner via Compose instead.
-      completionHandler([])
+      // Nothing behind the crash-recovery screen: Koin isn't up to tell a chat push from a call.
+      guard MainViewControllerKt.isDatabaseOpen() else {
+          completionHandler([])
+          return
+      }
+      let data = pushPayload(from: notification.request.content.userInfo)
+      let present = NotificationEntry.companion.fromKoin().shouldPresentInForeground(payload: data)
+      // No .badge: in the foreground the app sets the badge to the real unread total.
+      completionHandler(present ? [.banner, .list, .sound] : [])
   }
 
   // Handle notification action responses (reply, mark as read)
@@ -176,15 +182,20 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
           // never emits a navigation event — so chat-message taps opened nothing.
           // Build the payload the same way the arrival path does: skip the "aps"
           // envelope; the "data" key holds the JSON the handler deserialises.
-          var data: [String: Any] = [:]
-          for (k, v) in userInfo {
-              guard let key = k as? String, key != "aps" else { continue }
-              if let str = v as? String { data[key] = str }
-          }
-          NotificationEntry.companion.fromKoin().onNotificationTappedAsync(payload: data) {}
+          NotificationEntry.companion.fromKoin().onNotificationTappedAsync(payload: pushPayload(from: userInfo)) {}
       }
 
       completionHandler()
+  }
+
+  /// The payload map the Kotlin side reads: every string key but the "aps" envelope.
+  private func pushPayload(from userInfo: [AnyHashable: Any]) -> [String: String] {
+      var data: [String: String] = [:]
+      for (k, v) in userInfo {
+          guard let key = k as? String, key != "aps" else { continue }
+          if let str = v as? String { data[key] = str }
+      }
+      return data
   }
 
   /// Extracts the conversation ID (typeId) from the push payload's data JSON.
@@ -226,11 +237,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
       let alert = aps?["alert"] as? [String: Any]
       let title = alert?["title"] as? String
       let body = alert?["body"] as? String
-      var data: [String: String] = [:]
-      for (k, v) in userInfo {
-          guard let key = k as? String, key != "aps" else { continue }
-          if let str = v as? String { data[key] = str }
-      }
+      let data = pushPayload(from: userInfo)
       // Hop 1 of the push→capture chain (#988) — lands in homebase.log via the exported
       // Kotlin bridge (Kermit is up: initializeApp ran in didFinishLaunching). appState
       // raw values: 0=active, 1=inactive, 2=background. The delegate runs on the main

@@ -25,11 +25,11 @@ data class AttachmentInput(
      * auto-detection: a shared/normal image is never stickered without this opt-in (#854).
      */
     val forceSticker: Boolean = false,
-    /** Already read by [MessageAttachmentBuilder.sourceHashes], so the build doesn't read the file again. */
+    /** Its source hash when known up front: the app's own id for the picture (UPLOADS.md section 3.8), or the one [MessageAttachmentBuilder.sourceHashes] already read. */
     val sourceHash: Uuid? = null,
 )
 
 fun AttachmentInput.isPhotoOrVideo(): Boolean = isPhotoOrVideo(contentType, forceSticker)
 
-fun isPhotoOrVideo(contentType: String, sticker: Boolean): Boolean =
+fun isPhotoOrVideo(contentType: String, sticker: Boolean = false): Boolean =
     !sticker && (contentType.startsWith("image/") || VideoCompressionService.canRead(contentType))

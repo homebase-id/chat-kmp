@@ -16,8 +16,18 @@ import id.homebase.core.ui.screens.location.LocationViewModel
 import id.homebase.core.ui.screens.vault.settings.VaultSettingsScreen
 import org.koin.compose.viewmodel.koinViewModel
 
-internal enum class AppsPage {
-    Chat, Photobase, Feed, Vault, Filesync, Location, Email, Calls, Contacts, WebDrop;
+/** In the order Settings → Apps lists them, which the bar and the Apps tab follow; its Open row leads to [appRoute]. */
+internal enum class AppsPage(val appRoute: Route) {
+    Chat(Route.ChatList),
+    Photobase(Route.Photobase),
+    Feed(Route.Feed),
+    Vault(Route.Vault),
+    Filesync(Route.Filesync),
+    Location(Route.Location),
+    Email(Route.Email),
+    Calls(Route.ContactBook),
+    Contacts(Route.ContactBook),
+    WebDrop(Route.WebDrop);
 
     companion object {
         /** The page of the app whose screen [destination] is, if it's one's main screen. */
@@ -30,21 +40,6 @@ internal enum class AppsPage {
 internal val AppsPage.route: Route.AppSettings get() = Route.AppSettings(name)
 
 internal val Route.AppSettings.appsPage: AppsPage get() = AppsPage.valueOf(page)
-
-/** The app each page belongs to: its Open row leads there, and from there the row is left out. */
-internal val AppsPage.appRoute: Route
-    get() = when (this) {
-        AppsPage.Chat -> Route.ChatList
-        AppsPage.Photobase -> Route.Photobase
-        AppsPage.Filesync -> Route.Filesync
-        AppsPage.Email -> Route.Email
-        AppsPage.Feed -> Route.Feed
-        AppsPage.Vault -> Route.Vault
-        AppsPage.Location -> Route.Location
-        AppsPage.Calls -> Route.ContactBook
-        AppsPage.Contacts -> Route.ContactBook
-        AppsPage.WebDrop -> Route.WebDrop
-    }
 
 internal class AppsPageLinks(
     val onOpenApp: (AppsPage) -> Unit,

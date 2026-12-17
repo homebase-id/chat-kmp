@@ -66,6 +66,7 @@ fun CommentsModalSheet(
     },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
     val sheetState = rememberExpandedSheetState()
     val uriHandler = getUriHandler()
     // The sheet needs its OWN host: the timeline's Scaffold snackbar renders behind it (a separate window on
@@ -77,8 +78,8 @@ fun CommentsModalSheet(
     val postAllowsComment = post == null ||
         post.reactAccess == ReactAccess.All ||
         post.reactAccess == ReactAccess.CommentOnly
-    val canComment = postAllowsComment && uiState.canReact?.allowsComment != false
-    val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact)
+    val canComment = !needsSetUp && postAllowsComment && uiState.canReact?.allowsComment != false
+    val commentDenial = commentDenial(post != null, postAllowsComment, uiState.canReact, needsSetUp = needsSetUp)
 
     // Read the IME *outside* the sheet: an iOS sheet is lifted onto the keyboard and reads it as 0 inside.
     val composerPanel = rememberKeyboardPanelState()
@@ -154,6 +155,7 @@ fun CommentsModalSheet(
                             state = threadState,
                             displayNameFor = displayNameFor,
                             isMine = { it.isAuthoredBy(uiState.selfOdinId) },
+                            canEditOwn = !needsSetUp,
                             onToggleCommentReaction = viewModel::toggleCommentReaction,
                             onReply = { comment ->
                                 viewModel.startReply(comment)

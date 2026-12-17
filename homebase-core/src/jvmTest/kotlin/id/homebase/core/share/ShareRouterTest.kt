@@ -280,8 +280,7 @@ class ShareRouterTest {
         router.route(ShareDestination.Vault)
 
         val seeded = vaultFlow.consume()
-        assertEquals(listOf("photo.jpg"), seeded?.images?.map { it.name })
-        assertEquals(listOf("report.pdf"), seeded?.documents?.map { it.name })
+        assertEquals(listOf("photo.jpg" to true, "report.pdf" to false), seeded?.files?.map { it.file.name to it.isImage })
         assertEquals(descriptor, seeded?.share)
         assertNull(processor.readPendingContent(), "the router claims the share")
         assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())

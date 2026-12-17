@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.semantics
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.chat.contactcard.ContactCardDescriptor
-import id.homebase.core.contactbook.ContactBookPreferences
 import id.homebase.core.contactbook.ContactOverrideStore
 import id.homebase.core.ui.screens.contactbook.ContactCardImport
 import id.homebase.core.ui.screens.contactbook.ContactFieldValidation
@@ -134,7 +133,6 @@ fun ContactCardSaveHost(
 
     val repo: ContactRepository = koinInject()
     val store: ContactOverrideStore = koinInject()
-    val preferences: ContactBookPreferences = koinInject()
     // A composition-scoped launch would cancel a half-written contact when the host goes away.
     val appScope: CoroutineScope = koinInject()
     var stage by remember(descriptor) { mutableStateOf<SaveStage>(SaveStage.Editing) }
@@ -287,7 +285,7 @@ fun ContactCardSaveHost(
                         null
                     }
                     // An override write reports no id; for a merge we already know it.
-                    val next = saveStageFor(result).let {
+                    stage = saveStageFor(result).let {
                         if (it is SaveStage.Saved) {
                             it.copy(
                                 uniqueId = it.uniqueId ?: target?.uniqueId,
@@ -297,18 +295,6 @@ fun ContactCardSaveHost(
                             it
                         }
                     }
-                    // A contact saved from chat is a contact book with a contact in it; without
-                    // this AppNavHost still shows the first-run intro over it.
-                    if (next is SaveStage.Saved) {
-                        try {
-                            preferences.setOnboardingComplete(true)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Throwable) {
-                            Logger.w(tag = TAG, throwable = e) { "onboarding flag not stored" }
-                        }
-                    }
-                    stage = next
                 }
                 }
                 lastAttempt = attempt

@@ -1,6 +1,8 @@
 package id.homebase.chat.conversationlist
 
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.image.ArgbImage
+import id.homebase.api.image.ImageUtils
 import id.homebase.core.audio.AudioFileInfo
 import id.homebase.core.audio.AudioRecorder
 import id.homebase.core.audio.AudioWaveFormGenerator
@@ -32,11 +34,12 @@ class AttachmentToggleStickerTest {
 
     private fun handlerWith(
         messagesUiState: MutableStateFlow<MessageListUiState>,
+        fileOperationsProvider: FileOperationsProvider = NoopFileOps(),
     ): AttachmentHandler = AttachmentHandler(
         scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
         uiState = MutableStateFlow(ConversationListUiState()),
         messagesUiState = messagesUiState,
-        fileOperationsProvider = NoopFileOps(),
+        fileOperationsProvider = fileOperationsProvider,
         cropResultBus = CropResultBus(),
         drawResultBus = DrawResultBus(),
         audioRecorder = NoopAudioRecorder(),
@@ -160,6 +163,48 @@ class AttachmentToggleStickerTest {
         )
 
         assertEquals(before, state.value, "no attachment overlay -> state unchanged")
+    }
+
+    private val tempFileOps = object : FileOperationsProvider by NoopFileOps() {
+        override suspend fun writeBytesToTempFile(bytes: ByteArray, prefix: String, suffix: String) = "/tmp/$prefix$suffix"
+    }
+
+    @Test
+    fun crop_keepsTheStickerSetting() = runTest {
+        val image = fileImage(forceSticker = true)
+        val g = gallery(forceSticker = true)
+        val state = MutableStateFlow(MessageListUiState(fullScreenOverlay = overlayWith(image, g)))
+        val handler = handlerWith(state, tempFileOps)
+
+        val transparentCrop = ImageUtils.encodeArgbToPng(ArgbImage(IntArray(4), 2, 2))
+        handler.handleApplyCropResult(ConversationListUiAction.ApplyCropResult(Uuid.random(), image.attachmentId, transparentCrop))
+        handler.handleApplyCropResult(ConversationListUiAction.ApplyCropResult(Uuid.random(), g.attachmentId, ByteArray(1)))
+
+        assertTrue(state.value.fileImageById(image.attachmentId).forceSticker, "cropped image lost its sticker setting")
+        assertTrue(state.value.fileImageById(g.attachmentId).forceSticker, "cropped gallery image lost its sticker setting")
+        assertTrue(state.value.fileImageById(image.attachmentId).file.toString().endsWith(".png"), "a transparent sticker crop must stay PNG")
+    }
+
+    @Test
+    fun draw_keepsTheStickerSetting() = runTest {
+        val image = fileImage(forceSticker = true)
+        val state = MutableStateFlow(MessageListUiState(fullScreenOverlay = overlayWith(image)))
+        val handler = handlerWith(state, tempFileOps)
+
+        handler.handleApplyDrawResult(ConversationListUiAction.ApplyDrawResult(Uuid.random(), image.attachmentId, ByteArray(1)))
+
+        assertTrue(state.value.fileImageById(image.attachmentId).forceSticker, "drawn image lost its sticker setting")
+    }
+
+    @Test
+    fun crop_ofANonSticker_staysANonSticker() = runTest {
+        val image = fileImage(forceSticker = false)
+        val state = MutableStateFlow(MessageListUiState(fullScreenOverlay = overlayWith(image)))
+        val handler = handlerWith(state, tempFileOps)
+
+        handler.handleApplyCropResult(ConversationListUiAction.ApplyCropResult(Uuid.random(), image.attachmentId, ByteArray(1)))
+
+        assertFalse(state.value.fileImageById(image.attachmentId).forceSticker)
     }
 
     @Test

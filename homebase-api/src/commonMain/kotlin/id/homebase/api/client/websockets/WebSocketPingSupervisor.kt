@@ -1,9 +1,7 @@
 package id.homebase.api.client.websockets
 
-import id.homebase.api.client.SharedSecretEncryptedPayload
-import id.homebase.api.serialization.OdinSystemSerializer
-import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
-import io.ktor.websocket.Frame
+import co.touchlab.kermit.Logger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -13,8 +11,7 @@ import kotlin.time.Clock
 
 class WebSocketPingSupervisor(
     private val scope: CoroutineScope,
-    private val sessionProvider: suspend () -> DefaultClientWebSocketSession?,
-    private val encrypt: suspend (WebsocketCommand) -> SharedSecretEncryptedPayload,
+    private val sendPing: suspend () -> Unit,
     private val onOnline: suspend () -> Unit,
     private val onOffline: suspend () -> Unit,
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() }
@@ -35,6 +32,7 @@ class WebSocketPingSupervisor(
     @Volatile
     private var lastPongAt: Long = 0L
 
+    @Volatile
     private var job: Job? = null
 
     fun start() {
@@ -44,7 +42,7 @@ class WebSocketPingSupervisor(
 
         job = scope.launch {
             while (true) {
-                sendPingSafely()
+                launch { sendPingSafely() }
 
                 val pongTimeout = if (isInForeground) PONG_TIMEOUT_MS else PONG_TIMEOUT_BACKGROUND_MS
                 delay(pongTimeout)
@@ -52,7 +50,7 @@ class WebSocketPingSupervisor(
                 if (isPongFresh()) continue
 
                 delay(RETRY_DELAY_MS)
-                sendPingSafely()
+                launch { sendPingSafely() }
 
                 delay(RETRY_DELAY_MS)
 
@@ -63,7 +61,7 @@ class WebSocketPingSupervisor(
                     while (true) {
                         val offlineInterval = if (isInForeground) OFFLINE_PING_INTERVAL_MS else OFFLINE_PING_INTERVAL_BACKGROUND_MS
                         delay(offlineInterval)
-                        sendPingSafely()
+                        launch { sendPingSafely() }
 
                         if (isPongFresh()) {
                             onOnline()
@@ -89,21 +87,18 @@ class WebSocketPingSupervisor(
         return nowMs() - lastPongAt <= timeout
     }
 
-    fun notifySessionReconnected() {
-        lastPongAt = nowMs()
+    // A failed ping is a missing pong, which the checks act on; thrown, it would end the supervisor.
+    private suspend fun sendPingSafely() {
+        try {
+            sendPing()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e, tag = "WebSocket") { "ping failed: ${e.message}" }
+        }
     }
 
-    private suspend fun sendPingSafely() {
-        val session = sessionProvider() ?: return
-
-        val command = WebsocketCommand(
-            command = "ping",
-            data = "ping"
-        )
-
-        val encrypted = encrypt(command)
-        val json = OdinSystemSerializer.serialize(encrypted)
-
-        session.send(Frame.Text(json))
+    fun notifySessionReconnected() {
+        lastPongAt = nowMs()
     }
 }

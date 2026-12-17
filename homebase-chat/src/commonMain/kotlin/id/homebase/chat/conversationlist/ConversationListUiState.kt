@@ -1,5 +1,6 @@
 package id.homebase.chat.conversationlist
 
+import id.homebase.chat.services.convo.ConversationService
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.api.image.SendQuality
 import id.homebase.core.settings.SendQualityApp
@@ -19,7 +20,7 @@ import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.ConversationMoments
 import id.homebase.chat.moments.MomentThumbnail
-import id.homebase.chat.moments.MomentsStrip
+import id.homebase.chat.moments.UnseenMoments
 import id.homebase.chat.services.ReplyPreview
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
 import id.homebase.core.avatars.AppConnectionStatus
@@ -31,6 +32,7 @@ import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.mimeType
 import io.github.vinceglb.filekit.name
 import id.homebase.api.file.contentType
+import id.homebase.api.file.detectContentTypeFromExtensionOrHint
 import id.homebase.api.file.resolveContentType
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
@@ -182,15 +184,14 @@ data class MessageListUiState(
     val savedContactIdentities: Set<OdinId> = emptySet(),
     /** Lowercased odinId -> display name, for the mention chips in message bodies. */
     val mentionNames: ImmutableMap<String, String> = persistentMapOf(),
-    val momentsInChat: Boolean = false,
     /** Null until the first read for the open conversation lands. */
     val moments: ConversationMoments? = null,
     /** Messages whose mark or remove is running. */
     val momentsBusy: Set<Uuid> = emptySet(),
     /** The conversations whose editor is sharing a moment; a second share in one is ignored until it ends. */
     val sharingMomentIn: Set<Uuid> = emptySet(),
-    /** The open conversation's moments strip; null when it has no moments or the flag is off. */
-    val momentsStrip: MomentsStrip? = null,
+    /** What the open conversation's Moments button shows; null when it has no moments. */
+    val unseenMoments: UnseenMoments? = null,
 )
 
 /**
@@ -371,6 +372,17 @@ enum class RecipientType {
 sealed class RecipientModel(val name: String) {
     data class Conversation(val conversation: EnrichedConversationUiModel) : RecipientModel(conversation.getDisplayName())
     data class Contact(val contact: ContactUiModel) : RecipientModel(contact.name)
+}
+
+fun RecipientModel.label(youLabel: String): String = when (this) {
+    is RecipientModel.Contact -> name
+    is RecipientModel.Conversation -> conversation.getDisplayName(youLabel)
+}
+
+/** The chat [recipient] stands for; a contact's 1:1 chat is created when it has none. */
+suspend fun ConversationService.conversationIdFor(recipient: RecipientModel): Uuid = when (recipient) {
+    is RecipientModel.Contact -> oneOnOneConversationId(recipient.contact.odinId)
+    is RecipientModel.Conversation -> recipient.conversation.conversation.id
 }
 
 @Immutable
@@ -584,7 +596,8 @@ internal fun AttachmentPendingFile.sendContentType(): String = when (this) {
         fileName = image.fileName,
         platformMimeType = image.file.mimeType()?.toString(),
     )
-    is AttachmentPendingFile.Audio -> audioFile.contentType()
+    // Our recorder named it; Android's MIME table calls .m4a audio/mpeg (UPLOADS.md 3.1).
+    is AttachmentPendingFile.Audio -> detectContentTypeFromExtensionOrHint(audioFile.name)
 }
 
 internal val AttachmentPendingFile.sendsAsSticker: Boolean

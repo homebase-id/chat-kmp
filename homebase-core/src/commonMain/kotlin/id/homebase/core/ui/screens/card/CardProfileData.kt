@@ -6,6 +6,7 @@ import id.homebase.api.client.drives.isVisibleTo
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.api.client.profile.ProfileVisibility
+import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.image.ImageFormat
 import id.homebase.api.image.ImageUtils
 import id.homebase.core.image.CachedImage
@@ -49,6 +50,7 @@ fun buildCardPayload(
     photoSrc: String?,
     headerSrc: String?,
     tagLine: String?,
+    ownSrc: String? = null,
     posts: List<CardPost> = emptyList(),
     audience: CardAudience = CardAudience.Public,
     overrides: CardOverrides = CardOverrides.EMPTY,
@@ -79,6 +81,7 @@ fun buildCardPayload(
             bio = onCard.visibleBio(viewer)?.trim()?.ifEmpty { null },
             photo = photoSrc?.ifBlank { null }?.let(::CardImage),
             header = headerSrc?.ifBlank { null }?.let(::CardImage),
+            own = ownSrc?.ifBlank { null }?.let(::CardImage),
             links = cardLinks(onCard.visibleLinks(viewer).inCardOrder(fields) { it.id.toString() }),
             socials = cardSocialFields.mapNotNull { (type, social) ->
                 text(social.field)?.let { socialUsername(type, it) }?.let { CardSocial(type = type, username = it) }
@@ -130,21 +133,24 @@ internal fun socialUsername(type: String, raw: String): String? {
 }
 
 /**
- * Long edge ≤ [maxEdge] JPEG as a `data:` URL; SVG passes through unchanged, since it
- * can't be re-encoded and `<img>` draws it at any size. Null (logged) if the bytes don't decode.
+ * Long edge ≤ [maxEdge] JPEG, or PNG when the image has transparency, as a `data:` URL; SVG
+ * passes through unchanged, since it can't be re-encoded and `<img>` draws it at any size.
+ * Null (logged) if the bytes don't decode.
  */
 @OptIn(ExperimentalEncodingApi::class)
 suspend fun cardImageSrc(bytes: ByteArray, maxEdge: Int = CARD_IMAGE_MAX_EDGE): String? = withContext(Dispatchers.Default) {
     if (isSvg(bytes)) return@withContext "data:image/svg+xml;base64," + Base64.encode(bytes)
     try {
-        val jpeg = ImageUtils.resizePreserveAspect(
+        val transparent = contentTypeFromBytes(bytes) in ALPHA_CONTENT_TYPES && ImageUtils.hasNonOpaquePixels(bytes)
+        val format = if (transparent) ImageFormat.PNG else ImageFormat.JPEG
+        val resized = ImageUtils.resizePreserveAspect(
             srcBytes = bytes,
             maxWidth = maxEdge,
             maxHeight = maxEdge,
-            outputFormat = ImageFormat.JPEG,
+            outputFormat = format,
             quality = CARD_IMAGE_JPEG_QUALITY,
         )
-        "data:image/jpeg;base64," + Base64.encode(jpeg.bytes)
+        "data:${format.contentType};base64," + Base64.encode(resized.bytes)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -154,6 +160,7 @@ suspend fun cardImageSrc(bytes: ByteArray, maxEdge: Int = CARD_IMAGE_MAX_EDGE): 
 }
 
 private const val SVG_SNIFF_BYTES = 1024
+private val ALPHA_CONTENT_TYPES = setOf("image/png", "image/webp", "image/gif")
 
 // An SVG may open with a BOM, an XML declaration, a comment or a doctype before its root element.
 internal fun isSvg(bytes: ByteArray): Boolean {

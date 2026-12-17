@@ -5,6 +5,7 @@ import id.homebase.api.file.StartupCacheSweep
 import id.homebase.api.sync.database.DatabaseDriverFactory
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.DriveSyncManager
+import id.homebase.api.youauth.ChatGrantTrim
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.core.auth.AuthConnectionCoordinator
@@ -47,7 +48,7 @@ object AppStartup {
         val koin = KoinPlatformTools.defaultContext().get()
         // Every process, background wakes included; resolved per call, so Koin start builds nothing.
         ZkKeyStore.useServer(
-            fetchGrant = { koin.get<SecurityContextProvider>().readSecurityContext() },
+            fetchGrant = { koin.get<SecurityContextProvider>().readSecurityContext().also(koin.get<ChatGrantTrim>()::trim) },
             resync = { koin.get<DriveSyncManager>().resyncDriveLater(it) },
         )
         val info = koin.get<PlatformInfo>()

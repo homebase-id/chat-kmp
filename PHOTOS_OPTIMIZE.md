@@ -129,6 +129,12 @@ The bin is a photo with `archivalStatus = 2`, so every day query also filters on
   builds it at its first start with this version: 1.5 s on this 562 MB database, inside the database open at
   startup. A device with no photos still reads the table, but builds an empty index.
 
+### 2026-12-09, a third band: copies from an app (JVM query plans only)
+
+Copies from an app add 20-22 (`PhotobaseProtocol.FromAppStatus`), so the archive and the bin read three
+statuses and an album six. `PhotoDaysWrapperTest` now pins both: three statuses keep `IdxPhotoShelf` on every
+shelf query, and six give the tagged queries the same plans as two. No new index; not measured on a phone.
+
 ### 2026-12-08, the archive and the bin hold two statuses (JVM query plans only)
 
 A photo from a phone app folder has its shelf's status plus 10 (`PhotobaseProtocol.PhoneFolderStatus`): 10 in its
@@ -254,6 +260,32 @@ local days they were added and newest added first, so a drop of old photos sits 
   during a large backup before adding one.
 - **Recounts:** the cutoff moves to the start of each minute; while the gallery or the Albums screen is watched, its
   day index counts again once a minute (one count above) and re-reads days only if the counts changed.
+
+### 2026-12-08, iPhone backup: which albums each photo is in (IosDeviceChangeSource), simulator and iPhone 15
+
+Phone folders on iPhone need each asset's albums on every pass. PhotoKit has no asset-to-album index, so
+`albumsByAsset` reads each messenger album's members once per pass (`fetchAssetsInAssetCollection`, one `PHAsset`
+per member) and maps asset id to albums. The table below read every user album; only messenger albums (WhatsApp,
+Telegram, ...) are read now, so it is an upper bound. It runs only when a pass lists assets (lazy: an empty change-token pass
+skips it), not with albums chosen by id (those are tagged from the chosen albums already read). Each pass logs
+`album members: N albums, M members in T ms`.
+
+| Device, Debug build | Members | Album read | Scan stage of that pass |
+|---|---|---|---|
+| iPhone 18 Pro simulator (iOS 27.0, M1 Pro Mac), 14 photos, 2 albums | 4 | 8 ms | 18 ms (full listing) |
+| Same, 6,014 photos, 22 albums | 4,007 | 129 ms | 2,375 ms (6,000 new on the change path) |
+| Same, 20,014 photos, 22 albums | 13,327 | 367 ms | 4,435 ms (14,000 new on the change path) |
+| iPhone 15 (iOS 27.2.1), the owner's library (size not logged), 15 albums | 70 | 293 ms | 743 ms (first full listing) |
+
+On the simulator that is about 27 µs a member, about a tenth of the scan it runs in. On the phone the read is mostly
+fixed cost (15 album fetches for 70 members). The simulator's photos were made by a seeding app (a third in no album,
+the rest spread over 20 albums), dated 2020 and skipped by "Only new items from now", so nothing uploaded.
+
+Not tried:
+- **Asking per asset on small deltas** (`fetchAssetCollectionsContainingAsset`): a second code path. Worth it
+  only if a phone's log shows the read as a real part of a short background run.
+- **Caching the map across passes**: album membership changes are album changes, not asset changes, and a stale
+  map would route photos wrongly.
 
 ### Tried for albums, and why not
 

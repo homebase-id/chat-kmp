@@ -24,18 +24,11 @@ import platform.Foundation.NSNumber
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLIsExcludedFromBackupKey
-import platform.Foundation.NSUUID
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.create
 import platform.Photos.PHAsset
 import platform.Photos.PHAssetMediaTypeVideo
 import platform.Photos.PHAssetResource
-import platform.Photos.PHAssetResourceManager
-import platform.Photos.PHAssetResourceRequestOptions
-import platform.Photos.PHAssetResourceTypeFullSizePhoto
-import platform.Photos.PHAssetResourceTypeFullSizeVideo
-import platform.Photos.PHAssetResourceTypePhoto
-import platform.Photos.PHAssetResourceTypeVideo
 import platform.Photos.PHImageRequestOptions
 import platform.Photos.PHImageRequestOptionsDeliveryModeHighQualityFormat
 import platform.posix.memcpy
@@ -186,19 +179,16 @@ class IOSFileOperationsProvider : OkioFileOperationsProvider(FileSystem.SYSTEM, 
         if (!isPhotoLibraryPath(path)) return path
         return withContext(cpuDispatcher()) {
             val asset = phAssetOrNull(path) ?: throw SourceUnavailableException(path)
-            // requestImageDataForAsset is image-only (a video gets its poster frame), so a video streams its own resource.
-            if (asset.mediaType == PHAssetMediaTypeVideo) {
-                val tmpPath = "${NSTemporaryDirectory()}resolved_${NSUUID().UUIDString}.mov"
-                writeVideoAssetToFile(asset, tmpPath)
-                return@withContext tmpPath
-            }
             val resources = PHAssetResource.assetResourcesForAsset(asset).filterIsInstance<PHAssetResource>()
-            val photo = PhotoLibraryResources.pick(resources, PHAssetResourceTypeFullSizePhoto, PHAssetResourceTypePhoto)
-            val extension = photo?.let { extensionForContentType(PhotoLibraryResources.contentTypeOf(it)) } ?: "img"
+            // The resource backup reads, so a send and its source hash match the Photos ID (UPLOADS.md 3.8).
+            val isVideo = asset.mediaType == PHAssetMediaTypeVideo
+            val resource = if (isVideo) PhotoLibraryResources.video(resources) else PhotoLibraryResources.photo(resources)
+            if (isVideo && resource == null) throw IllegalStateException("No video resource for asset ${asset.localIdentifier}")
+            val extension = resource?.let { extensionForContentType(PhotoLibraryResources.contentTypeOf(it)) } ?: "img"
             val tmpPath = createUploadTempPath("resolved_", ".$extension")
             try {
-                if (photo != null) {
-                    PhotoLibraryResources.write(photo, tmpPath, mayDownload = true) { IllegalStateException("export refused") }
+                if (resource != null) {
+                    PhotoLibraryResources.write(resource, tmpPath, mayDownload = true) { IllegalStateException("export refused") }
                 } else {
                     // An image asset with no photo resource: what PhotoKit renders for it, as the send always had.
                     writeStream(tmpPath, flowOf(readPhotoLibraryAsset(path)))
@@ -218,38 +208,6 @@ class IOSFileOperationsProvider : OkioFileOperationsProvider(FileSystem.SYSTEM, 
         if (fetchResult.count.toInt() == 0) return null
         return fetchResult.objectAtIndex(0u) as PHAsset
     }
-
-    /** Streams a video PHAsset's original movie resource to [destPath] via PHAssetResourceManager. */
-    @OptIn(ExperimentalForeignApi::class)
-    private suspend fun writeVideoAssetToFile(asset: PHAsset, destPath: String): Unit =
-        suspendCancellableCoroutine { continuation ->
-            val videoResource = PHAssetResource.assetResourcesForAsset(asset)
-                .filterIsInstance<PHAssetResource>()
-                .firstOrNull { it.type == PHAssetResourceTypeVideo || it.type == PHAssetResourceTypeFullSizeVideo }
-            if (videoResource == null) {
-                continuation.resumeWithException(
-                    IllegalStateException("No video resource for asset ${asset.localIdentifier}")
-                )
-                return@suspendCancellableCoroutine
-            }
-
-            val options = PHAssetResourceRequestOptions().apply { setNetworkAccessAllowed(true) }
-            val destUrl = NSURL.fileURLWithPath(destPath)
-            PHAssetResourceManager.defaultManager().writeDataForAssetResource(
-                videoResource,
-                toFile = destUrl,
-                options = options,
-                completionHandler = { error ->
-                    if (error != null) {
-                        continuation.resumeWithException(
-                            IllegalStateException("Failed to export video resource: ${error.localizedDescription}")
-                        )
-                    } else {
-                        continuation.resume(Unit)
-                    }
-                },
-            )
-        }
 
     @OptIn(ExperimentalForeignApi::class)
     private suspend fun readPhotoLibraryAsset(phUri: String): ByteArray = suspendCancellableCoroutine { continuation ->
