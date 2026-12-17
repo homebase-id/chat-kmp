@@ -486,7 +486,6 @@ val MomentAlbumsQualifier = named("momentAlbums")
 val FeedAppPermissionQualifier = named("feedAppPermission")
 val MomentsPermissionQualifier = named("momentsPermission")
 val StickerPermissionQualifier = named("stickerPermission")
-val LocationPermissionQualifier = named("locationPermission")
 
 val appModule = module {
     single { UserPreferences(get()) }
@@ -1505,11 +1504,9 @@ val appModule = module {
     viewModelOf(::FeedSettingsViewModel)
     viewModelOf(::ChatSettingsViewModel)
     viewModelOf(::FilesyncSettingsViewModel)
-    viewModel(LocationPermissionQualifier) { ownPermissionCheck(LOCATION_APP, getLocationPermissionExtensionConfig()) }
     viewModel {
         LocationViewModel(
             locationPreferences = get(),
-            locationPermissionViewModel = get(LocationPermissionQualifier),
             optionalDriveActivation = get(),
             trackingCoordinator = get(),
             pointStore = get(),
@@ -1729,7 +1726,7 @@ val appModule = module {
     viewModel(CirclePermissionQualifier) {
         // A new circle is Contacts': checked on its sign-in, or on this app's until an older identity's Contacts is signed in.
         if (contacts().session.signedIn) {
-            ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
+            ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), recheckOnAuthorizationFailure = false)
         } else {
             ExtendPermissionViewModel(get(), get(), get(), getCirclePermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
         }
@@ -1899,7 +1896,7 @@ val appModule = module {
             mounts = mountsOf(EMAIL_APP),
         )
     }
-    viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig(), autoCheck = false) }
+    viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig()) }
     viewModelOf(::SettingsViewModel)
     viewModel {
         val cards = get<ProfileCardSource>()
@@ -2225,9 +2222,9 @@ private fun Scope.feed() = get<AppClients>().of(FEED_APP.slug)
 
 private fun Scope.contacts() = get<AppClients>().of(CONTACTS_APP.slug)
 
-/** A mini-app's own permission check: on its own sign-in, against [config], its own registration. */
-private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true, recheckOnAuthorizationFailure: Boolean = true) =
-    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck, recheckOnAuthorizationFailure) }
+/** A mini-app's own permission check, run when asked: on its own sign-in, against [config], its own registration. */
+private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, recheckOnAuthorizationFailure: Boolean = true) =
+    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck = false, recheckOnAuthorizationFailure) }
 
 private fun Scope.mountsOf(app: HomebaseApp, mount: (suspend () -> Unit)? = null): List<MiniAppDrive> {
     val activation = get<OptionalDriveActivation>()
@@ -2245,4 +2242,4 @@ private fun Scope.onDevice(drive: TargetDrive): suspend () -> Boolean {
 }
 
 private fun Scope.grantOf(app: HomebaseApp, config: PermissionExtensionConfig) =
-    get<AppClients>().of(app.slug).let { MiniAppGrant(it.grant, it.session.credentials, get(), config) }
+    get<AppClients>().of(app.slug).let { MiniAppGrant(it.grant, it.session.credentials, get(), config, get<AuthConnectionCoordinator>().isOnline) }
