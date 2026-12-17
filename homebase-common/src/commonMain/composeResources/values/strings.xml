@@ -1983,6 +1983,9 @@
     <string name="location_locatable_broken_cd">No longer connected</string>
     <string name="location_locate_no_data">no data</string>
     <string name="location_locatable_unreachable_cd">Can't reach their server</string>
+    <string name="location_locatable_card_stale">No signal for over 2 days: %1$s</string>
+    <string name="location_locatable_card_stale_cd">No signal for over 2 days</string>
+    <string name="location_locatable_card_broken">You can no longer locate %1$s</string>
     <string name="location_locate_panel_title">Emergency location request</string>
     <string name="location_locate_panel_explainer">You're about to activate an emergency function for %1$s and you will receive their location data. %1$s will be made aware you made this request — if you abuse it, expect to be removed as an emergency contact.</string>
     <string name="location_locate_reason_hint">Describe why you need to retrieve the emergency location data.</string>
