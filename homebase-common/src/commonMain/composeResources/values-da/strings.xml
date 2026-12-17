@@ -1278,7 +1278,6 @@
     <string name="feed_open_article">Åbn artikel</string>
     <string name="feed_article_label">Artikel</string>
     <string name="feed_quoted_date">· %1$s</string>
-    <string name="feed_unavailable_web">Feedet er endnu ikke tilgængeligt i browseren. Åbn Homebase på din telefon eller computer for at se det.</string>
     <string name="pending_attachment_one">1 vedhæftning</string>
     <string name="pending_attachment_many">%1$d vedhæftninger</string>
     <string name="crop">Beskær</string>
@@ -1337,7 +1336,6 @@
     <string name="settings_moments_desc">Billeder, klip og noter</string>
     <string name="settings_vault_desc">Krypteret dokumentopbevaring</string>
     <string name="settings_feed_desc">Opslag fra dem, du følger</string>
-    <string name="settings_native_feed">Indbygget feed (eksperimentel)</string>
     <string name="settings_filesync_icon_desc">Vis Drive i navigationslinjen</string>
     <string name="contactbook_tab_calls">Opkald</string>
     <string name="calls_empty_find_contact">Find en at ringe til</string>
@@ -1515,6 +1513,9 @@
     <string name="location_locatable_broken_cd">Ikke længere forbundet</string>
     <string name="location_locate_no_data">ingen data</string>
     <string name="location_locatable_unreachable_cd">Kan ikke nå deres server</string>
+    <string name="location_locatable_card_stale">Intet signal i over 2 dage: %1$s</string>
+    <string name="location_locatable_card_stale_cd">Intet signal i over 2 dage</string>
+    <string name="location_locatable_card_broken">Du kan ikke længere lokalisere %1$s</string>
     <string name="location_locate_panel_title">Anmodning om nødlokation</string>
     <string name="location_locate_panel_explainer">Du er ved at aktivere en nødfunktion for %1$s, og du vil modtage deres placeringsdata. %1$s bliver gjort opmærksom på, at du har sendt denne anmodning — misbruger du den, må du forvente at blive fjernet som nødkontakt.</string>
     <string name="location_locate_reason_hint">Beskriv, hvorfor du har brug for at hente nødplaceringsdataene.</string>
@@ -3225,6 +3226,7 @@
     <string name="chat_error_download_file">Kunne ikke downloade filen</string>
     <string name="chat_error_downloading_file">Fejl ved download af filen</string>
     <string name="chat_error_downloading_file_detail">Fejl ved download af filen: %1$s</string>
+    <string name="chat_error_downloading_unreachable">Kunne ikke nå din Homebase for at hente filen. Tjek din forbindelse, og prøv igen.</string>
     <string name="chat_error_convert_video">Kunne ikke konvertere videoen</string>
     <string name="chat_error_media_click">Kunne ikke åbne mediet: %1$s</string>
     <string name="chat_error_unattach_file">Kunne ikke fjerne den vedhæftede fil: %1$s</string>

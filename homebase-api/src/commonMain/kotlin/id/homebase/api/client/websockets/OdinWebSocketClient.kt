@@ -249,8 +249,6 @@ class OdinWebSocketClient(
                         }
                     }
                 } finally {
-                    // Read, not yet dispatched, still counts: the batch delay mustn't decide the backoff.
-                    if (connection.handshaken) loop.answered()
                     if (current.compareAndSet(connection, null)) ended(connection) else connection.close()
                     Logger.i { "WebSocket connection ended" }
                 }
@@ -273,6 +271,8 @@ class OdinWebSocketClient(
             }
 
             connection.receive(notification)
+            // Read, not yet dispatched, counts: the batch delay mustn't decide how long the connection stayed up.
+            if (connection.handshaken) loop.answered()
 
         } catch (e: CancellationException) {
             throw e

@@ -54,12 +54,10 @@ class MomentShareViewModelTest {
     private class Sent(val recipient: RecipientModel, val description: String, val attachments: List<AttachmentInput>)
 
     private fun kotlinx.coroutines.test.TestScope.viewModel(
-        enabled: Boolean = true,
         sent: MutableList<Sent>,
         fail: Exception? = null,
         recipients: List<RecipientGroupModel>? = listOf(RecipientGroupModel(RecipientType.Contacts, listOf(anna))),
     ) = MomentShareViewModel(
-        enabled = MutableStateFlow(enabled),
         recipients = flowOf(recipients),
         send = { recipient, description, attachments ->
             fail?.let { throw it }
@@ -67,13 +65,6 @@ class MomentShareViewModelTest {
         },
         scope = backgroundScope,
     )
-
-    @Test
-    fun withTheFlagOffNothingOpens() = runTest(UnconfinedTestDispatcher()) {
-        val viewModel = viewModel(enabled = false, sent = mutableListOf())
-        viewModel.open(MomentPicks(listOf("image/jpeg")) { files })
-        assertNull(viewModel.uiState.value)
-    }
 
     @Test
     fun aChatThenADescriptionSendsTheFilesAsOneMomentAndCloses() = runTest(UnconfinedTestDispatcher()) {
@@ -140,7 +131,7 @@ class MomentShareViewModelTest {
     @Test
     fun thePickerFollowsTheListAsItArrives() = runTest(UnconfinedTestDispatcher()) {
         val listed = MutableStateFlow<List<RecipientGroupModel>?>(emptyList())
-        val viewModel = MomentShareViewModel(MutableStateFlow(true), listed, { _, _, _ -> }, backgroundScope)
+        val viewModel = MomentShareViewModel(listed, { _, _, _ -> }, backgroundScope)
         viewModel.open(MomentPicks(listOf("image/jpeg")) { files })
         assertEquals(emptyList(), viewModel.uiState.value!!.recipients)
 
@@ -194,7 +185,6 @@ class MomentShareViewModelTest {
     private suspend fun kotlinx.coroutines.test.TestScope.outcomeAfterTheSheetIsGone(fail: Exception?): List<MomentShareEvent> {
         val gate = CompletableDeferred<Unit>()
         val viewModel = MomentShareViewModel(
-            enabled = MutableStateFlow(true),
             recipients = flowOf(listOf(RecipientGroupModel(RecipientType.Contacts, listOf(anna)))),
             send = { _, _, _ -> gate.await(); fail?.let { throw it } },
             scope = backgroundScope,

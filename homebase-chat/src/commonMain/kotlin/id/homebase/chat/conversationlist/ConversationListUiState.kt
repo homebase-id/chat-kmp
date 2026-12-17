@@ -184,14 +184,13 @@ data class MessageListUiState(
     val savedContactIdentities: Set<OdinId> = emptySet(),
     /** Lowercased odinId -> display name, for the mention chips in message bodies. */
     val mentionNames: ImmutableMap<String, String> = persistentMapOf(),
-    val momentsInChat: Boolean = false,
     /** Null until the first read for the open conversation lands. */
     val moments: ConversationMoments? = null,
     /** Messages whose mark or remove is running. */
     val momentsBusy: Set<Uuid> = emptySet(),
     /** The conversations whose editor is sharing a moment; a second share in one is ignored until it ends. */
     val sharingMomentIn: Set<Uuid> = emptySet(),
-    /** What the open conversation's Moments button shows; null when it has no moments or the flag is off. */
+    /** What the open conversation's Moments button shows; null when it has no moments. */
     val unseenMoments: UnseenMoments? = null,
 )
 

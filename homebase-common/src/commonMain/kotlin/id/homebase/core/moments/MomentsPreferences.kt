@@ -14,10 +14,7 @@ class MomentsPreferences(private val databaseManager: DatabaseManager) {
     // drive (see MomentsViewModel.isActivated), which reflects the cross-device
     // DriveRegistry. The old 0a0201 key is abandoned (no migration needed).
 
-    // Visible by default — Moments shows in the bottom nav out of the box; tapping
-    // it before onboarding routes to the activation flow (see AppNavHost.openMoments).
-    // Users can still hide it from Settings (persists false, overriding this default).
-    private val _iconVisible = MutableStateFlow(readBoolean(ICON_VISIBLE_KEY, default = true))
+    private val _iconVisible = MutableStateFlow(readBoolean(ICON_VISIBLE_KEY, default = false))
     val iconVisible: StateFlow<Boolean> = _iconVisible.asStateFlow()
 
     private val _viewMode = MutableStateFlow(readViewMode())

@@ -264,8 +264,7 @@ fun PhotoGalleryScreen(
     val state = viewModel.uiState.collectAsStateWithLifecycle()
     val uiState by state
     val library by viewModel.library.collectAsStateWithLifecycle()
-    val momentsInChat = momentShare?.enabled?.collectAsStateWithLifecycle()?.value == true
-    val shareAsMoment: (() -> Unit)? = momentShare?.takeIf { momentsInChat }?.let { share -> { viewModel.selectionForMoment()?.let(share::open) } }
+    val shareAsMoment: (() -> Unit)? = momentShare?.let { share -> { viewModel.selectionForMoment()?.let(share::open) } }
     val loaded = remember(state) { derivedStateOf { state.value.loaded } }
     val selected = remember(state) { derivedStateOf { state.value.selected } }
     // Only the read days that show another number than counted move the grid; other reads fill tiles in place.

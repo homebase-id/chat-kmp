@@ -171,7 +171,7 @@ class LocationViewModel(
         }
         viewModelScope.launch {
             emergencyContacts.staleIds.collect { stale ->
-                _uiState.update { it.copy(staleLocatableCount = stale.size) }
+                _uiState.update { it.copy(staleLocatableIds = stale) }
             }
         }
 
@@ -329,11 +329,12 @@ class LocationViewModel(
 
     private var staleReverifyJob: Job? = null
 
-    /** Tile home: reconfirm only the contacts already known to be stale, never the whole list. */
+    /** Tile home: reconfirm only the contacts it flags (stale or broken), never the whole list. */
     private fun reverifyStaleLocatable() {
-        val stale = emergencyContacts.staleIds.value
-        if (stale.isEmpty() || staleReverifyJob?.isActive == true) return
-        staleReverifyJob = viewModelScope.launch { emergencyContacts.refreshAll(only = stale) }
+        val flagged = emergencyContacts.staleIds.value +
+            emergencyContacts.status.value.filterValues { it is LocateVerifyStatus.Broken }.keys
+        if (flagged.isEmpty() || staleReverifyJob?.isActive == true) return
+        staleReverifyJob = viewModelScope.launch { emergencyContacts.refreshAll(only = flagged) }
     }
 
     // One sign-in at a time, however often the banner is pressed.

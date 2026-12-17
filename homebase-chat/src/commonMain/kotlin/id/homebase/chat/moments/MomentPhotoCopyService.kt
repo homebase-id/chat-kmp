@@ -27,7 +27,6 @@ import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.contacts.ContactService
 import id.homebase.api.client.contacts.ContactRepository
-import id.homebase.core.settings.DeveloperPreferences
 import id.homebase.core.util.receivedSaveName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -70,7 +69,6 @@ interface MomentCopyLedger {
  */
 class MomentPhotoCopier(
     private val library: MomentPhotoLibrary,
-    private val enabled: () -> Boolean,
     private val ledger: MomentCopyLedger,
     private val messagesOf: suspend (conversationId: Uuid, ids: List<Uuid>) -> List<MessageUiModel>,
     /** Those of the ids on this device in any state, a deleted one too. */
@@ -93,7 +91,7 @@ class MomentPhotoCopier(
 
     /** Copies what [read] gives, read only from the moments the server made since copying started. */
     suspend fun copy(read: suspend (sinceMs: Long) -> List<MessageUiModel>) = runLock.withLock {
-        if (!enabled() || !library.isReady()) return@withLock
+        if (!library.isReady()) return@withLock
         val since = ledger.copiesSince() ?: now().also { ledger.startCopying(it) }
         val found = read(since).filter {
             it.dataType == ChatProtocol.ChatMomentMessageDataType && !it.isDeleted && !it.isPendingSend &&
@@ -167,7 +165,7 @@ class MomentPhotoCopier(
 
     /** Renames each album whose chat is now named otherwise; [conversations] are the chats as listed. */
     suspend fun rename(conversations: List<ConversationUiModel>) {
-        if (!enabled() || !library.isReady()) return
+        if (!library.isReady()) return
         val albums = library.albumNames()
         if (albums.isEmpty()) return
         for (conversation in conversations) {
@@ -193,7 +191,6 @@ class MomentPhotoCopyService(
     private val conversationStream: ConversationStream,
     private val contactService: ContactService,
     private val contactRepository: ContactRepository,
-    private val developerPreferences: DeveloperPreferences,
 ) {
     private val scope: CoroutineScope = supervisedScope("moment-photo-copy", ioDispatcher)
     private val chatDrive = chatTargetDrive.alias
@@ -205,7 +202,6 @@ class MomentPhotoCopyService(
     private val copier = library?.let {
         MomentPhotoCopier(
             library = it,
-            enabled = { developerPreferences.momentsInChatEnabled.value },
             ledger = ledger,
             messagesOf = { conversationId, ids -> chatMessageStream.getMessages(ids, conversationId).records },
             onDevice = ::onDevice,

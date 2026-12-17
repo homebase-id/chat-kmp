@@ -62,7 +62,6 @@ object OutlivedMomentShares {
 
 /** Share as moment, opened by another app with what to send: a chat, an optional description, then the send. */
 class MomentShareViewModel(
-    val enabled: StateFlow<Boolean>,
     /** Null when there is no session to list them for. */
     private val recipients: Flow<List<RecipientGroupModel>?>,
     private val send: suspend (RecipientModel, description: String, List<AttachmentInput>) -> Unit,
@@ -79,7 +78,7 @@ class MomentShareViewModel(
     private var listing: Job? = null
 
     fun open(picks: MomentPicks) {
-        if (!enabled.value || _uiState.value != null) return
+        if (_uiState.value != null) return
         refusal(picks.contentTypes)?.let { deliver(it); return }
         this.picks = picks
         _uiState.value = MomentShareUiState()
