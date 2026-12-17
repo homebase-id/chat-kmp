@@ -19,7 +19,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.click
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -50,6 +51,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Canvas
+import org.jetbrains.skia.Color
+import org.jetbrains.skia.Paint
+import org.jetbrains.skia.Rect
+import com.github.panpf.zoomimage.util.setMainThreadChecker
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
@@ -57,10 +63,20 @@ import sun.misc.Unsafe
 
 @OptIn(ExperimentalTestApi::class)
 class FeedCarouselPointerTest {
-    private val photo = Bitmap().apply { allocN32Pixels(80, 100) }
+    // Stripes, so a zoom shows in a capture.
+    private val photo = Bitmap().apply {
+        allocN32Pixels(80, 100)
+        Canvas(this).run {
+            clear(Color.WHITE)
+            val black = Paint().apply { color = Color.BLACK }
+            for (x in 0 until 80 step 8) drawRect(Rect.makeXYWH(x.toFloat(), 0f, 4f, 100f), black)
+        }
+    }
 
     @BeforeTest
     fun startDi() {
+        // zoomimage checks for the AWT thread; this harness drives input from its own.
+        setMainThreadChecker { true }
         startKoin {
             modules(
                 module {
@@ -86,7 +102,10 @@ class FeedCarouselPointerTest {
     }
 
     @AfterTest
-    fun stopDi() = stopKoin()
+    fun stopDi() {
+        stopKoin()
+        setMainThreadChecker(null)
+    }
 
     private val payloads = List(3) {
         PayloadDescriptor(
@@ -102,6 +121,7 @@ class FeedCarouselPointerTest {
     private fun ComposeUiTest.showFeed(
         items: List<PayloadDescriptor> = payloads,
         minAspect: Float? = FeedMinMediaAspect,
+        fillers: Int = 10,
     ): LazyListState {
         lateinit var listState: LazyListState
         setContent {
@@ -127,7 +147,7 @@ class FeedCarouselPointerTest {
                                 peer = null,
                             )
                         }
-                        items(10) { Box(Modifier.fillMaxWidth().height(300.dp)) }
+                        items(fillers) { Box(Modifier.fillMaxWidth().height(300.dp)) }
                     }
                 }
             }
@@ -145,26 +165,32 @@ class FeedCarouselPointerTest {
         onAllNodesWithContentDescription(Previous).assertCountEquals(0)
     }
 
+    // No minimum aspect, as in the Moments timeline: the photo is zoomable.
     @Test
-    fun wheelOverAZoomablePhotoScrollsWithoutZooming() = runDesktopComposeUiTest {
-        // No minimum aspect, as in the Moments timeline: the photos are zoomable.
-        val listState = showFeed(listOf(payloads.first()), minAspect = null)
+    fun wheelOverAZoomablePhotoScrollsTheFeed() = runDesktopComposeUiTest {
+        assertWheelScrollsTheFeed(showFeed(listOf(payloads.first()), minAspect = null))
+    }
+
+    @Test
+    fun wheelOverAZoomablePhotoDoesNotZoomIt() = runDesktopComposeUiTest {
+        // Nothing to scroll, so only a zoom could change what's drawn; both ways, as macOS reverses the wheel.
+        showFeed(listOf(payloads.first()), minAspect = null, fillers = 0)
         mainClock.advanceTimeBy(1_000)
         waitForIdle()
-        onNodeWithTag(Carousel).performMouseInput {
-            moveTo(center)
-            repeat(3) { scroll(-1f) }
+        val before = onNodeWithTag(Carousel).captureToImage().toPixelMap()
+        for (delta in listOf(-1f, 1f)) {
+            onNodeWithTag(Carousel).performMouseInput {
+                moveTo(center)
+                repeat(3) { scroll(delta) }
+            }
+            mainClock.advanceTimeBy(1_000)
+            waitForIdle()
+            val after = onNodeWithTag(Carousel).captureToImage().toPixelMap()
+            assertTrue(
+                (0 until before.width).all { x -> (0 until before.height).all { y -> before[x, y] == after[x, y] } },
+                "the wheel ($delta) zoomed the photo",
+            )
         }
-        mainClock.advanceTimeBy(1_000)
-        waitForIdle()
-        assertEquals(0, listState.firstVisibleItemIndex)
-        assertEquals(0, listState.firstVisibleItemScrollOffset)
-        // A zoomed photo pans on a tap instead of opening.
-        onNodeWithTag(Carousel).performTouchInput { click(center) }
-        mainClock.advanceTimeBy(1_000)
-        waitForIdle()
-        assertEquals(1, opens, "the wheel zoomed the photo")
-        assertWheelScrollsTheFeed(listState)
     }
 
     private fun ComposeUiTest.assertWheelScrollsTheFeed(listState: LazyListState) {
