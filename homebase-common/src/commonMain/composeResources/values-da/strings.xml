@@ -1278,7 +1278,6 @@
     <string name="feed_open_article">Åbn artikel</string>
     <string name="feed_article_label">Artikel</string>
     <string name="feed_quoted_date">· %1$s</string>
-    <string name="feed_unavailable_web">Feedet er endnu ikke tilgængeligt i browseren. Åbn Homebase på din telefon eller computer for at se det.</string>
     <string name="pending_attachment_one">1 vedhæftning</string>
     <string name="pending_attachment_many">%1$d vedhæftninger</string>
     <string name="crop">Beskær</string>

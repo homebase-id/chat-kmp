@@ -52,8 +52,7 @@ internal fun FeedWebView(
     injectionScript: String?,
     isLoading: Boolean,
     onAction: (FeedUiAction) -> Unit,
-    minDisplayMs: Long = 700,
-    identityHosts: Set<String> = emptySet(),
+    identityHosts: Set<String>,
     reusable: Boolean = false,
 ) {
     val uriHandler = getUriHandler()
@@ -76,12 +75,6 @@ internal fun FeedWebView(
     // With a start script the first load is the signed-in one, so there is no reload to wait for.
     var reloadIssued by remember { mutableStateOf(startScript != null) }
     val handoffPending = startScript != null && lastInjectedScript == null
-    var minDisplayElapsed by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        delay(minDisplayMs)
-        minDisplayElapsed = true
-    }
 
     LaunchedEffect(Unit) {
         delay(8_000)
@@ -156,9 +149,6 @@ internal fun FeedWebView(
 
     LaunchedEffect(webView.state.lastLoadedUrl) {
         val lastUrl = webView.state.lastLoadedUrl ?: return@LaunchedEffect
-//        Logger.i(tag = "FeedWebView") {
-//            "nav: $lastUrl (loading=${webView.state.isLoading}, injected=${lastInjectedScript != null})"
-//        }
         if (lastUrl != url && extractHost(lastUrl) != feedHost) {
             webView.controller.stopLoading()
             webView.controller.navigateBack()
@@ -190,7 +180,7 @@ internal fun FeedWebView(
             )
         }
 
-        if (!isReady || !minDisplayElapsed) {
+        if (!isReady) {
             FeedLoadingOverlay()
         }
     }

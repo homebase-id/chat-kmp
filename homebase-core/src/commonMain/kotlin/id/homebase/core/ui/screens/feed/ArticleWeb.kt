@@ -249,7 +249,6 @@ internal fun ArticleWebContent(
                 url = url,
                 injectionScript = state.injectionScript,
                 isLoading = state.isLoading,
-                minDisplayMs = 0,
                 identityHosts = setOfNotNull(post.authorOdinId?.domainName?.lowercase()),
                 reusable = true,
                 onAction = { action ->
