@@ -2,6 +2,7 @@ package id.homebase.core.moments
 
 import id.homebase.api.common.OdinId
 import id.homebase.core.avatars.ConversationAvatarModel
+import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.moments.carriedCommentId
 import id.homebase.chat.moments.carriedMomentId
@@ -64,6 +65,15 @@ class MomentsMigrationTest {
         val from = chat(ben)
         assertEquals(MomentChats.In(from.id), momentChats(setOf(ben, cat), from.id, listOf(from, chat(ben, cat)), anna))
         assertEquals(MomentChats.OneOnOnes(listOf(ben)), momentChats(setOf(ben), Uuid.random(), listOf(from), anna))
+    }
+
+    @Test
+    fun aMomentWhoseChatILeftOrDeletedIsNotCarriedAndNeverReopensIt() {
+        val left = chat(ben, cat).copy(conversationState = ConversationState.Left)
+        assertEquals(MomentChats.Gone, momentChats(setOf(ben, cat), left.id, listOf(left), anna))
+        assertEquals(MomentChats.Gone, momentChats(setOf(ben, cat), null, listOf(left), anna))
+        val live = chat(ben, cat)
+        assertEquals(MomentChats.In(live.id), momentChats(setOf(ben, cat), null, listOf(left, live), anna))
     }
 
     @Test

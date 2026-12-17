@@ -968,6 +968,12 @@ class ChatMessageSenderService(
         val media = storedPayloadBundle(source, payloadDownloadService, payloadReader, fileOperationsProvider) {
             !it.isInternalDescriptor()
         } ?: error("No payload of ${source.fileMetadata.appData.uniqueId} could be read")
+        // Sent under a fixed id it is never sent again, so one with a photo missing waits for a later run.
+        val expected = source.fileMetadata.payloads.orEmpty().count { !it.isInternalDescriptor() }
+        if (media.payloads.size < expected) {
+            media.deleteStored(fileOperationsProvider)
+            error("${media.payloads.size} of $expected payloads of ${source.fileMetadata.appData.uniqueId} could be read")
+        }
         val content = MessageContent.Moment(MomentDescriptor.shared(description, emptyMap()))
         var originalTried = false
         try {
