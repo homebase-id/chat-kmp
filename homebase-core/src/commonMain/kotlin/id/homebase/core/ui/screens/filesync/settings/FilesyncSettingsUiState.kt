@@ -1,7 +1,7 @@
 package id.homebase.core.ui.screens.filesync.settings
 
 data class FilesyncSettingsUiState(
-    val iconVisible: Boolean = false,
+    val iconVisible: Boolean = true,
 )
 
 sealed interface FilesyncSettingsUiAction {

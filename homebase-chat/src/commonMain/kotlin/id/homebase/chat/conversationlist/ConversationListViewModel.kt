@@ -202,7 +202,6 @@ class ConversationListViewModel(
     private val optionalDriveActivation: id.homebase.core.sync.OptionalDriveActivation? = null,
     private val albumSaver: id.homebase.core.util.AlbumSaver,
     private val vaultFileSaver: id.homebase.core.vault.VaultFileSaver? = null,
-    private val developerPreferences: id.homebase.core.settings.DeveloperPreferences,
     private val momentStream: id.homebase.chat.moments.MomentStream,
 ) : ViewModel() {
 
@@ -580,12 +579,7 @@ class ConversationListViewModel(
     init {
         addCloseable(stickerPermissionViewModel)
         viewModelScope.launch {
-            developerPreferences.momentsInChatEnabled.collect { on -> _messagesUiState.update { it.copy(momentsInChat = on) } }
-        }
-        viewModelScope.launch {
-            combine(_uiState.map { it.selectedConversationId }, developerPreferences.momentsInChatEnabled) { id, on ->
-                id.takeIf { on }
-            }
+            _uiState.map { it.selectedConversationId }
                 .distinctUntilChanged()
                 .flatMapLatest { id ->
                     flow<MomentsInChat?> {
@@ -2243,7 +2237,6 @@ class ConversationListViewModel(
                                 models.addAll(
                                     messageListRows(
                                         messages = messages,
-                                        momentsInChat = developerPreferences.momentsInChatEnabled.value,
                                         self = credentialsManager.getActiveDomain(),
                                         timezone = TimeZone.currentSystemDefault(),
                                     )
@@ -2498,8 +2491,7 @@ class ConversationListViewModel(
         val window = chatMessageStream.messagesInWindow(conversationId)
         val message = window.firstOrNull { it.id == messageId } ?: return false
         return message.isHiddenByExit(exitedAtFor(conversationId)) ||
-            (developerPreferences.momentsInChatEnabled.value &&
-                messageId in momentsInWindow(window, _uiState.value.ownerSession?.odinId).leftOut)
+            messageId in momentsInWindow(window, _uiState.value.ownerSession?.odinId).leftOut
     }
 
     private fun logJumpTargetLookup(

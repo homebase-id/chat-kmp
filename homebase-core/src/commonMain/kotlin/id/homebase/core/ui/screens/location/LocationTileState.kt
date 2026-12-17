@@ -1,6 +1,8 @@
 package id.homebase.core.ui.screens.location
 
 import id.homebase.core.contactbook.LOCATE_STALE_WARN_MS
+import id.homebase.core.contactbook.LocateVerifyStatus
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.core.ui.screens.location.devices.LocationDeviceInfo
 
 data class LocationTiles(
@@ -31,7 +33,7 @@ fun deriveLocationTiles(s: LocationUiState, nowMs: Long): LocationTiles {
         emergencyOn = canLocateMe > 0 || s.whoICanLocate.isNotEmpty(),
         canLocateMeCount = canLocateMe,
         canLocateCount = s.whoICanLocate.size,
-        staleCount = s.staleLocatableCount,
+        staleCount = s.staleLocatableIds.size,
         historyOn = s.allowLocationHistory || recentDevice != null,
         // This device's own count only covers its own hour files; the day traces cover every device.
         pointsToday = maxOf(s.pointsToday, s.todayTraces.sumOf { it.pointCount }),
@@ -44,3 +46,19 @@ fun deriveLocationTiles(s: LocationUiState, nowMs: Long): LocationTiles {
         settingsOn = !s.trackingAvailable || (s.whileInUseGranted && s.alwaysGranted),
     )
 }
+
+enum class LocateFlag { Broken, Stale }
+
+data class LocatableFace(val contact: ContactUiModel, val flag: LocateFlag?)
+
+// Unreachable isn't flagged: nothing on the tile home checks it again, and it's inconclusive anyway.
+fun locatableFaces(s: LocationUiState): List<LocatableFace> =
+    s.whoICanLocate.map { contact ->
+        val key = contact.odinId.domainName
+        val flag = when {
+            s.whoICanLocateStatus[key] is LocateVerifyStatus.Broken -> LocateFlag.Broken
+            key in s.staleLocatableIds -> LocateFlag.Stale
+            else -> null
+        }
+        LocatableFace(contact, flag)
+    }.sortedWith(compareBy(nullsLast()) { it.flag })

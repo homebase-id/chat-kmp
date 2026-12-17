@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContactPage
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.LocationOn
@@ -96,8 +95,6 @@ import id.homebase.resources.dev_menu_crash_confirm_title
 import id.homebase.resources.dev_menu_force_sync
 import id.homebase.core.location.tracking.appBackgroundIsReported
 import id.homebase.resources.dev_menu_frame_hitch_logging
-import id.homebase.resources.dev_menu_moments_in_chat
-import id.homebase.resources.dev_menu_moments_in_chat_desc
 import id.homebase.resources.dev_menu_frame_hitch_logging_desc
 import id.homebase.resources.dev_menu_profile_card
 import id.homebase.resources.dev_menu_profile_card_desc
@@ -300,17 +297,6 @@ fun DeveloperMenuUi(
                     checked = uiState.profileCardEnabled,
                     onCheckedChange = {
                         onAction(DeveloperMenuUiAction.SetProfileCardEnabled(it))
-                    },
-                ),
-            )
-            SettingsRow(
-                icon = Icons.Outlined.AutoAwesome,
-                title = stringResource(MR.string.dev_menu_moments_in_chat),
-                supportingText = stringResource(MR.string.dev_menu_moments_in_chat_desc),
-                action = SettingsRowAction.Toggle(
-                    checked = uiState.momentsInChatEnabled,
-                    onCheckedChange = {
-                        onAction(DeveloperMenuUiAction.SetMomentsInChatEnabled(it))
                     },
                 ),
             )

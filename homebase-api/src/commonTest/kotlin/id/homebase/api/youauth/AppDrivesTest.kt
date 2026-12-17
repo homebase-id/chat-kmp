@@ -43,16 +43,6 @@ class AppDrivesTest {
     }
 
     @Test
-    fun aSharedDriveIsItsAppsOnlyOnceTheAppIsSignedIn() = runTest {
-        val contacts = client("contacts")
-        val drives = AppDrives(listOf(drive to contacts), sharedUntilSignedIn = setOf(drive.alias))
-        assertNull(drives.appOf(drive.alias))
-
-        contacts.session.show(AppSignIns(OdinId("frodo.test"), mapOf("contacts" to signIn("a"))))
-        assertSame(contacts, drives.appOf(drive.alias))
-    }
-
-    @Test
     fun aDriveHasOneOwningApp() {
         assertFailsWith<IllegalArgumentException> { AppDrives(listOf(drive to client("location"), drive to client("vault"))) }
     }

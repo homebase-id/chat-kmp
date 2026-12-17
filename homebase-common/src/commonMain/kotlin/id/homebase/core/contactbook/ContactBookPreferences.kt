@@ -14,7 +14,7 @@ import kotlin.uuid.Uuid
  * [id.homebase.core.vault.VaultPreferences] but without an `activated` flag —
  * the Contacts drive is mandatory (always mounted/synced), so there is no
  * extend-permissions / drive-activation step. [iconVisible] toggles the
- * bottom-bar icon, which is on by default and can be hidden in Settings.
+ * bottom-bar icon, which is off by default and can be shown in Settings.
  *
  * UUID namespace: `0a04xx` (claimed by Contact Book — see ADDING_ADDON_APPS.md).
  */

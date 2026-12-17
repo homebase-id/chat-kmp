@@ -1,6 +1,7 @@
 package id.homebase.api.client.websockets
 
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -13,7 +14,14 @@ class ConnectionLoopTest {
     private val errors = mutableListOf<Exception>()
     private var ends = 0
 
-    private enum class Attempt { AnsweredEnds, Fails, Stays, AnsweredStays, AnsweredDrops }
+    private enum class End { Returns, Throws, Hangs }
+
+    // Answered or not, how long it stays up (answering again each second, as frames arrive), and how it ends.
+    private enum class Attempt(val answers: Boolean, val end: End, val upMs: Long = 0) {
+        Fails(false, End.Returns), Stays(false, End.Hangs),
+        AnsweredEnds(true, End.Returns), AnsweredStays(true, End.Hangs), AnsweredDrops(true, End.Throws),
+        AnsweredLastsThenEnds(true, End.Returns, 10_000), AnsweredLastsThenDrops(true, End.Throws, 10_000),
+    }
 
     // Each attempt's outcome in turn; any after the last stays connected, unanswered.
     private fun TestScope.loop(vararg outcomes: Attempt): ConnectionLoop {
@@ -22,24 +30,23 @@ class ConnectionLoopTest {
             backgroundScope, "WS[test]",
             connect = {
                 attempts += testScheduler.currentTime
-                when (outcomes.getOrElse(attempts.size - 1) { Attempt.Stays }) {
-                    Attempt.AnsweredEnds -> loop.answered()
-                    Attempt.Fails -> {}
-                    Attempt.Stays -> awaitCancellation()
-                    Attempt.AnsweredStays -> {
-                        loop.answered()
-                        awaitCancellation()
-                    }
-                    Attempt.AnsweredDrops -> {
-                        loop.answered()
-                        throw IllegalStateException("Software caused connection abort")
-                    }
+                val o = outcomes.getOrElse(attempts.size - 1) { Attempt.Stays }
+                if (o.answers) loop.answered()
+                repeat((o.upMs / 1_000).toInt()) {
+                    delay(1_000)
+                    loop.answered()
+                }
+                when (o.end) {
+                    End.Returns -> {}
+                    End.Throws -> throw IllegalStateException("Software caused connection abort")
+                    End.Hangs -> awaitCancellation()
                 }
             },
             onEnd = { ends++ },
             onError = { errors += it },
             maxDelayMs = { 5_000L },
             withJitter = { it },
+            nowMs = { testScheduler.currentTime },
         )
         return loop
     }
@@ -84,11 +91,11 @@ class ConnectionLoopTest {
 
     @Test
     fun failedAttemptsBackOffToTheCapAndAReachedServerStartsOver() = runTest {
-        loop(Attempt.Fails, Attempt.Fails, Attempt.Fails, Attempt.Fails, Attempt.AnsweredEnds, Attempt.Fails).start()
+        loop(Attempt.Fails, Attempt.Fails, Attempt.Fails, Attempt.Fails, Attempt.AnsweredLastsThenEnds, Attempt.Fails).start()
         advanceTimeBy(30_000)
 
-        // 1 s, 2 s, 4 s, then the 5 s cap; the reached server resets the next wait to 1 s.
-        assertEquals(listOf(0L, 1_000L, 3_000L, 7_000L, 12_000L, 13_000L), attempts.take(6))
+        // 1 s, 2 s, 4 s, then the 5 s cap; the connection that stayed up resets the next wait to 1 s.
+        assertEquals(listOf(0L, 1_000L, 3_000L, 7_000L, 12_000L, 23_000L), attempts.take(6))
     }
 
     @Test
@@ -104,18 +111,18 @@ class ConnectionLoopTest {
         assertEquals(listOf(0L, 1_000L, 3_000L, 3_500L), attempts)
     }
 
-    // The ping hangs up a connection the server answered after earlier attempts failed: the backoff starts over.
+    // The ping hangs up a connection that had stayed up after earlier attempts failed: the backoff starts over.
     @Test
-    fun hangingUpAnAnsweredConnectionStartsTheBackoffOver() = runTest {
+    fun hangingUpAConnectionThatStayedUpStartsTheBackoffOver() = runTest {
         val loop = loop(Attempt.Fails, Attempt.Fails, Attempt.AnsweredStays)
         loop.start()
-        advanceTimeBy(3_500)
+        advanceTimeBy(13_500)
         assertEquals(listOf(0L, 1_000L, 3_000L), attempts)
 
         loop.hangUp()
         advanceTimeBy(1_001)
 
-        assertEquals(listOf(0L, 1_000L, 3_000L, 4_500L), attempts)
+        assertEquals(listOf(0L, 1_000L, 3_000L, 14_500L), attempts)
     }
 
     // The handshake watchdog hangs up a connection the server never answered: no fresh start for the backoff.
@@ -149,14 +156,24 @@ class ConnectionLoopTest {
         assertEquals(listOf(0L, 1_000L, 3_000L, 3_500L, 4_500L), attempts)
     }
 
-    // The network cutting a connection the server answered is a drop: reported, and the backoff starts over.
+    // The network cutting a connection that had stayed up is a drop: reported, and the backoff starts over.
     @Test
-    fun anAnsweredConnectionThatDropsStartsTheBackoffOver() = runTest {
-        loop(Attempt.Fails, Attempt.Fails, Attempt.AnsweredDrops).start()
-        advanceTimeBy(4_001)
+    fun aConnectionThatDropsAfterStayingUpStartsTheBackoffOver() = runTest {
+        loop(Attempt.Fails, Attempt.Fails, Attempt.AnsweredLastsThenDrops).start()
+        advanceTimeBy(14_001)
 
-        assertEquals(listOf(0L, 1_000L, 3_000L, 4_000L), attempts)
+        assertEquals(listOf(0L, 1_000L, 3_000L, 14_000L), attempts)
         assertEquals(listOf("Software caused connection abort"), errors.map { it.message })
+    }
+
+    // A network that cuts each connection moments after its handshake: reported, and the loop keeps backing off.
+    @Test
+    fun connectionsDroppedRightAfterTheirHandshakeKeepBackingOff() = runTest {
+        loop(*Array(5) { Attempt.AnsweredDrops }).start()
+        advanceTimeBy(13_000)
+
+        assertEquals(listOf(0L, 1_000L, 3_000L, 7_000L, 12_000L), attempts)
+        assertEquals(5, errors.size)
     }
 
     @Test
