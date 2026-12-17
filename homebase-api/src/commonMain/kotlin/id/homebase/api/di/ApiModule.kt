@@ -75,7 +75,7 @@ import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.bind
 import org.koin.dsl.module
 
-/** The contact, profile and connection calls' sign-in: Contacts' own once it's signed in here. */
+/** The contact, profile and connection calls' sign-in: Contacts' own, never this app's. */
 val ContactsCredentials = named("contactsCredentials")
 
 val apiModule = module {
@@ -148,7 +148,7 @@ val apiModule = module {
         val koin = getKoin()
         // Resolved on first read: the app clients are built after the reader's first users.
         val appDrives by lazy { koin.getOrNull<AppDrives>() }
-        // An app with no sign-in here reads nothing until it's set up: this app holds no grant on its drives.
+        // An app with no sign-in here reads nothing until it's set up.
         PayloadReader(
             get(), get(), get(),
             appFiles = { drive -> appDrives?.appOf(drive)?.also { it.session.ready() }?.files },
