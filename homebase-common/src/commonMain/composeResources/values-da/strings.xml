@@ -3225,6 +3225,7 @@
     <string name="chat_error_download_file">Kunne ikke downloade filen</string>
     <string name="chat_error_downloading_file">Fejl ved download af filen</string>
     <string name="chat_error_downloading_file_detail">Fejl ved download af filen: %1$s</string>
+    <string name="chat_error_downloading_unreachable">Kunne ikke nå din Homebase for at hente filen. Tjek din forbindelse, og prøv igen.</string>
     <string name="chat_error_convert_video">Kunne ikke konvertere videoen</string>
     <string name="chat_error_media_click">Kunne ikke åbne mediet: %1$s</string>
     <string name="chat_error_unattach_file">Kunne ikke fjerne den vedhæftede fil: %1$s</string>
