@@ -32,7 +32,8 @@ fun deriveLocationTiles(s: LocationUiState, nowMs: Long): LocationTiles {
         .maxByOrNull { it.lastFix!!.t }
     // Viewer devices never request permissions, so their settings are always complete.
     val settingsOn = !s.trackingAvailable || (s.whileInUseGranted && s.alwaysGranted)
-    val thisDeviceSharesLocation = s.allowLocationHistory || canLocateMe > 0 || s.outgoingShares.isNotEmpty()
+    // What makes this device record: a locate request takes a fix only then (LocationService.forceCaptureIfTracking).
+    val thisDeviceRecords = s.allowLocationHistory || s.outgoingShares.isNotEmpty()
     return LocationTiles(
         emergencyOn = canLocateMe > 0 || s.whoICanLocate.isNotEmpty(),
         canLocateMeCount = canLocateMe,
@@ -47,7 +48,7 @@ fun deriveLocationTiles(s: LocationUiState, nowMs: Long): LocationTiles {
         outgoingCount = s.outgoingShares.size,
         incomingCount = s.incomingShares.size,
         settingsOn = settingsOn,
-        permissionBanner = !settingsOn && thisDeviceSharesLocation,
+        permissionBanner = !settingsOn && thisDeviceRecords,
     )
 }
 
