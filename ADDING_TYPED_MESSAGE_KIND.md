@@ -600,10 +600,8 @@ photos drops out of the line; one whose target isn't loaded still counts, so the
 moment the stream later drops (missing target, duplicate photo). A retraction never shows. A mark I
 hid, or that a loaded retraction from its photo's owner takes all of, drops out of the line; a
 shared moment that is retracted, hidden by me or wholly retracted by its owner is a photo bubble
-instead. Only loaded retractions are seen by the line, like loaded targets. With the flag off, or with a descriptor that doesn't parse,
-the message is a bubble showing the Unknown chip, which is also what an older app shows. The flag
-is `DeveloperPreferences.momentsInChatEnabled`, off by default, in the developer menu; it hides
-every chat moment feature until the Moments button and the viewer are in.
+instead. Only loaded retractions are seen by the line, like loaded targets. With a descriptor that doesn't parse,
+the message is a bubble showing the Unknown chip, which is also what an older app shows.
 
 **Quiet.** A moment never knocks on the conversation's door:
 

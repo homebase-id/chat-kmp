@@ -16,17 +16,16 @@ import kotlin.uuid.Uuid
 
 /**
  * The conversation's rows for [messages], oldest first: each day under its section, status messages as
- * system lines, and with [momentsInChat] each run of moments by one sharer as one moment line.
+ * system lines, and each run of moments by one sharer as one moment line.
  */
 internal fun messageListRows(
     messages: List<MessageUiModel>,
-    momentsInChat: Boolean,
     self: OdinId?,
     timezone: TimeZone,
 ): List<MessageListContentModel> {
-    val moments = if (momentsInChat) momentsInWindow(messages, self) else MomentsInWindow()
+    val moments = momentsInWindow(messages, self)
     // A send still pending or failed keeps its bubble, with the failed icon and retry.
-    fun MessageUiModel.isMomentLine() = momentsInChat && dataType == ChatProtocol.ChatMomentMessageDataType &&
+    fun MessageUiModel.isMomentLine() = dataType == ChatProtocol.ChatMomentMessageDataType &&
         isOnServer && momentDescriptor() != null && id !in moments.plain
     fun MessageUiModel.day() = userDate.toLocalDateTime(timezone).date
 
