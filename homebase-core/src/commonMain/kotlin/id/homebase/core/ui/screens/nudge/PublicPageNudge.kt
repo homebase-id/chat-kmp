@@ -34,13 +34,6 @@ import org.jetbrains.compose.resources.stringResource
 internal fun StorageUsage?.publicPageProvider(): HostingProvider? =
     this?.takeIf { it.publicWebPresence == false }?.hostingProvider?.takeIf { it.upgradeUrl != null }
 
-/**
- * The upgrade page, told they came to verify for a public page: the hosting provider signs them in and goes straight
- * to verifying, not to its plans. A provider that does not know next=verify shows its upgrade page as before.
- */
-internal fun HostingProvider.verifyUrl(): String? =
-    upgradeUrl?.let { url -> url + (if ('?' in url) "&" else "?") + "next=verify" }
-
 class PublicPageNudgeViewModel(
     private val plan: StorageUsageProvider,
     private val credentialsManager: CredentialsManager,
@@ -100,7 +93,7 @@ fun PublicPageNudge(identityViewModels: ViewModelStoreOwner?, enabled: Boolean, 
                 later = stringResource(MR.string.public_page_nudge_later),
                 never = stringResource(MR.string.public_page_nudge_never),
                 onAction = {
-                    hosting.verifyUrl()?.let(uriHandler::openUrl)
+                    hosting.verifyUrl?.let(uriHandler::openUrl)
                     viewModel.opened()
                 },
                 onLater = viewModel::remindLater,
