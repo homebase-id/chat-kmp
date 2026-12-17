@@ -365,7 +365,6 @@ import id.homebase.core.updater.AppUpdates
 import id.homebase.core.ui.screens.contactbook.enrollment.EnrollmentCandidatesViewModel
 import id.homebase.core.ui.screens.devmenu.DeveloperMenuViewModel
 import id.homebase.core.ui.screens.devmenu.scheduledpush.DeveloperScheduledPushTestViewModel
-import id.homebase.core.ui.screens.feed.FeedViewModel
 import id.homebase.core.ui.screens.help.HelpViewModel
 import id.homebase.core.ui.screens.home.HomeViewModel
 import id.homebase.core.ui.screens.loading.AppLoadingViewModel
@@ -468,7 +467,6 @@ val ContactsAppQualifier = named("contactsApp")
 val LocationAppQualifier = named("locationApp")
 val PhoneFoldersQualifier = named("phoneFolders")
 
-val FeedAppPermissionQualifier = named("feedAppPermission")
 val MomentsPermissionQualifier = named("momentsPermission")
 val StickerPermissionQualifier = named("stickerPermission")
 
@@ -1401,7 +1399,6 @@ val appModule = module {
         )
     }
     viewModelOf(::HomeViewModel)
-    viewModel { FeedViewModel(feed().session, get(), get(FeedAppPermissionQualifier)) }
     // Manual `viewModel { ... }` rather than viewModelOf because the constructor
     // exceeds Koin's reified-generic helper ceiling (22 params). Adding the 23rd
     // (PostCreateIntroductionPreflightBus) overflowed the helpers; spelling the
@@ -1849,7 +1846,6 @@ val appModule = module {
             mounts = mountsOf(EMAIL_APP),
         )
     }
-    viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig()) }
     viewModelOf(::SettingsViewModel)
     viewModel {
         val cards = get<ProfileCardSource>()

@@ -271,7 +271,6 @@
     <string name="settings_security_setup">Security setup</string>
     <string name="settings_help">Help</string>
     <string name="settings_storage">Storage</string>
-    <string name="settings_native_feed">Native feed (experimental)</string>
     <string name="settings_logout">Log out</string>
     <string name="settings_logout_in_progress">Clearing this device's encrypted cache</string>
     <string name="settings_delete_account">Delete my account</string>
@@ -1699,7 +1698,6 @@
     <string name="feed_error_title">Failed to load feed</string>
     <string name="feed_error_retry">Retry</string>
     <string name="feed_loading">Loading feed…</string>
-    <string name="feed_unavailable_web">The feed isn't available in the browser yet. Open Homebase on your phone or desktop to view it.</string>
     <string name="pending_attachment_one">1 attachment</string>
     <string name="pending_attachment_many">%1$d attachments</string>
     <string name="crop">Crop</string>

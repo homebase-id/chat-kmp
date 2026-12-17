@@ -163,7 +163,6 @@ import id.homebase.core.ui.screens.defragmenter.DefragmenterScreen
 import id.homebase.core.ui.screens.help.HelpScreen
 import id.homebase.core.ui.screens.devmenu.DeveloperMenuScreen
 import id.homebase.core.settings.DeveloperPreferences
-import id.homebase.core.settings.UserPreferences
 import id.homebase.core.ui.screens.devmenu.scheduledpush.DeveloperScheduledPushTestScreen
 import id.homebase.chat.calling.CallLabScreen
 import id.homebase.chat.calling.history.CallsTab
@@ -171,7 +170,6 @@ import id.homebase.chat.calling.rememberPeerCallStarter
 import id.homebase.chat.services.calling.CallService
 import androidx.compose.foundation.lazy.rememberLazyListState
 import org.koin.compose.getKoin
-import id.homebase.core.ui.screens.feed.FeedScreen
 import id.homebase.core.ui.screens.feed.FeedTimelineScreen
 import id.homebase.core.ui.screens.feed.PostComposeDialogWidth
 import id.homebase.core.ui.screens.feed.PostComposeScreen
@@ -1278,41 +1276,34 @@ fun AppNavHost(
 
                             tab<Route.Feed>(tabRoot) {
                                 if (isAuthenticated) {
-                                    // Read on each Feed entry so the Settings toggle takes effect on return.
-                                    val useNativeFeed = koinInject<UserPreferences>().useNativeFeed
-                                    if (useNativeFeed) {
-                                        val feedViewModel: FeedTimelineViewModel = koinViewModel()
-                                        val feedSignIn = rememberSignInAgainLauncher(feedViewModel.setUp)
-                                        MiniAppGateHost(
-                                            gate = feedViewModel.gate,
-                                            appLabel = FEED_MINI_APP.label,
-                                            browser = feedSignIn,
-                                            setUp = { AppSetUpScreen(FEED_MINI_APP, TopLevelRoute.Feed.outlinedIcon, feedViewModel.setUp, feedSignIn, feedViewModel.gate) },
-                                        ) {
-                                            FeedTimelineScreen(
-                                                viewModel = feedViewModel,
-                                                onNavigateToDetail = {
-                                                    navController.navigate(Route.PostDetail(it.toString()))
-                                                },
-                                                onOpenQuoted = { navController.navigate(it) },
-                                                onNavigateToFollowing = {
-                                                    navController.navigate(Route.Following)
-                                                },
-                                                onNavigateToComposer = {
-                                                    navController.navigate(Route.PostCompose())
-                                                },
-                                                onRepost = { post ->
-                                                    val json = post.toEmbeddedPostJson()
-                                                    navController.navigate(Route.PostCompose(embeddedPostJson = json))
-                                                },
-                                                onAuthorClick = {
-                                                    navController.navigateToIdentity(it.domainName)
-                                                },
-                                            )
-                                        }
-                                    } else {
-                                        // Legacy WebView feed — user opted out of the native feed.
-                                        FeedScreen(viewModel = koinViewModel())
+                                    val feedViewModel: FeedTimelineViewModel = koinViewModel()
+                                    val feedSignIn = rememberSignInAgainLauncher(feedViewModel.setUp)
+                                    MiniAppGateHost(
+                                        gate = feedViewModel.gate,
+                                        appLabel = FEED_MINI_APP.label,
+                                        browser = feedSignIn,
+                                        setUp = { AppSetUpScreen(FEED_MINI_APP, TopLevelRoute.Feed.outlinedIcon, feedViewModel.setUp, feedSignIn, feedViewModel.gate) },
+                                    ) {
+                                        FeedTimelineScreen(
+                                            viewModel = feedViewModel,
+                                            onNavigateToDetail = {
+                                                navController.navigate(Route.PostDetail(it.toString()))
+                                            },
+                                            onOpenQuoted = { navController.navigate(it) },
+                                            onNavigateToFollowing = {
+                                                navController.navigate(Route.Following)
+                                            },
+                                            onNavigateToComposer = {
+                                                navController.navigate(Route.PostCompose())
+                                            },
+                                            onRepost = { post ->
+                                                val json = post.toEmbeddedPostJson()
+                                                navController.navigate(Route.PostCompose(embeddedPostJson = json))
+                                            },
+                                            onAuthorClick = {
+                                                navController.navigateToIdentity(it.domainName)
+                                            },
+                                        )
                                     }
                                 }
                             }
