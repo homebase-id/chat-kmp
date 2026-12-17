@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -98,7 +99,7 @@ class FeedCarouselPointerTest {
     private var opens = 0
     private var likes = 0
 
-    private fun ComposeUiTest.showFeed(items: List<PayloadDescriptor> = payloads): LazyListState {
+    private fun ComposeUiTest.showFeed(items: List<PayloadDescriptor> = payloads, minAspect: Float? = FeedMinMediaAspect): LazyListState {
         lateinit var listState: LazyListState
         setContent {
             HomebaseTheme {
@@ -119,7 +120,7 @@ class FeedCarouselPointerTest {
                                 animatedVisibilityScope = null,
                                 messageId = Uuid.random(),
                                 downloadingFiles = emptySet(),
-                                minAspect = FeedMinMediaAspect,
+                                minAspect = minAspect,
                                 peer = null,
                             )
                         }
@@ -148,6 +149,34 @@ class FeedCarouselPointerTest {
         waitForIdle()
         onAllNodesWithContentDescription(Next).assertCountEquals(1)
         onAllNodesWithContentDescription(Previous).assertCountEquals(0)
+    }
+
+    @Test
+    fun wheelOverAZoomablePhotoScrollsWithoutZooming() = runDesktopComposeUiTest {
+        // No minimum aspect, as in the Moments timeline: the photos are zoomable.
+        val listState = showFeed(listOf(payloads.first()), minAspect = null)
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        onNodeWithTag(Carousel).performMouseInput {
+            moveTo(center)
+            repeat(3) { scroll(-1f) }
+        }
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        assertEquals(0, listState.firstVisibleItemIndex)
+        assertEquals(0, listState.firstVisibleItemScrollOffset)
+        // A zoomed photo pans on a tap instead of opening.
+        onNodeWithTag(Carousel).performTouchInput { click(center) }
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        assertEquals(1, opens, "the wheel zoomed the photo")
+
+        onNodeWithTag(Carousel).performMouseInput {
+            moveTo(center)
+            repeat(5) { scroll(3f) }
+        }
+        waitForIdle()
+        assertTrue(listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0, "the wheel never reached the list")
     }
 
     @Test
