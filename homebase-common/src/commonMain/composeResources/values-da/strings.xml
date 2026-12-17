@@ -1513,6 +1513,9 @@
     <string name="location_locatable_broken_cd">Ikke længere forbundet</string>
     <string name="location_locate_no_data">ingen data</string>
     <string name="location_locatable_unreachable_cd">Kan ikke nå deres server</string>
+    <string name="location_locatable_card_stale">Intet signal i over 2 dage: %1$s</string>
+    <string name="location_locatable_card_stale_cd">Intet signal i over 2 dage</string>
+    <string name="location_locatable_card_broken">Du kan ikke længere lokalisere %1$s</string>
     <string name="location_locate_panel_title">Anmodning om nødlokation</string>
     <string name="location_locate_panel_explainer">Du er ved at aktivere en nødfunktion for %1$s, og du vil modtage deres placeringsdata. %1$s bliver gjort opmærksom på, at du har sendt denne anmodning — misbruger du den, må du forvente at blive fjernet som nødkontakt.</string>
     <string name="location_locate_reason_hint">Beskriv, hvorfor du har brug for at hente nødplaceringsdataene.</string>

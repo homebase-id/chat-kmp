@@ -1,6 +1,9 @@
 package id.homebase.core.ui.screens.location
 
 import id.homebase.core.contactbook.LOCATE_STALE_WARN_MS
+import id.homebase.core.contactbook.LocateVerifyStatus
+import id.homebase.core.contactbook.locateSignalStale
+import id.homebase.core.contacts.ContactUiModel
 import id.homebase.core.ui.screens.location.devices.LocationDeviceInfo
 
 data class LocationTiles(
@@ -44,3 +47,19 @@ fun deriveLocationTiles(s: LocationUiState, nowMs: Long): LocationTiles {
         settingsOn = !s.trackingAvailable || (s.whileInUseGranted && s.alwaysGranted),
     )
 }
+
+enum class LocateFlag { Broken, Stale, Unreachable }
+
+data class LocatableFace(val contact: ContactUiModel, val flag: LocateFlag?)
+
+/** Everyone I can locate, the flagged first; stale is the Emergency tile's own rule. */
+fun locatableFaces(s: LocationUiState, nowMs: Long): List<LocatableFace> =
+    s.whoICanLocate.map { contact ->
+        val flag = when (val status = s.whoICanLocateStatus[contact.odinId.domainName]) {
+            is LocateVerifyStatus.Broken -> LocateFlag.Broken
+            is LocateVerifyStatus.Unreachable -> LocateFlag.Unreachable
+            is LocateVerifyStatus.Active -> LocateFlag.Stale.takeIf { locateSignalStale(status.newestModifiedMs, nowMs) }
+            LocateVerifyStatus.Loading, null -> null
+        }
+        LocatableFace(contact, flag)
+    }.sortedBy { it.flag?.ordinal ?: LocateFlag.entries.size }

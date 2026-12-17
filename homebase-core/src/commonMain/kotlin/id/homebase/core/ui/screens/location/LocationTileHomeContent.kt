@@ -69,7 +69,9 @@ fun LocationTileHomeContent(
     onOpenSettings: () -> Unit,
     privateDriveBanners: @Composable () -> Unit = {},
 ) {
-    val tiles = deriveLocationTiles(uiState, Clock.System.now().toEpochMilliseconds())
+    val nowMs = Clock.System.now().toEpochMilliseconds()
+    val tiles = deriveLocationTiles(uiState, nowMs)
+    val faces = locatableFaces(uiState, nowMs)
     val pressToSetUp = stringResource(MR.string.location_tile_press_to_set_up)
     Column(
         modifier = Modifier
@@ -203,6 +205,7 @@ fun LocationTileHomeContent(
                     modifier = Modifier.weight(1f).aspectRatio(1f),
                 )
             }
+            if (faces.isNotEmpty()) LocatableFacesCard(faces, onClick = onOpenEmergency, modifier = Modifier.padding(top = 12.dp))
         }
         Spacer(modifier = Modifier.height(24.dp))
     }

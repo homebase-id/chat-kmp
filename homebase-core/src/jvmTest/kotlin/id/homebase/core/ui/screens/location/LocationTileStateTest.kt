@@ -4,6 +4,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.sync.database.BufferedLocationPoint
 import id.homebase.core.contacts.ContactUiModel
 import id.homebase.core.contactbook.LOCATE_STALE_WARN_MS
+import id.homebase.core.contactbook.LocateVerifyStatus
 import id.homebase.core.ui.screens.location.devices.LocationDeviceInfo
 import id.homebase.core.ui.screens.location.history.DeviceTrace
 import kotlin.test.Test
@@ -117,5 +118,27 @@ class LocationTileStateTest {
     @Test
     fun staleCountMirrorsState() {
         assertEquals(3, deriveLocationTiles(LocationUiState(staleLocatableCount = 3), now).staleCount)
+    }
+
+    @Test
+    fun theFacesFlagWhatTheTileFlagsAndPutTheFlaggedFirst() {
+        val carol = contact("carol.example")
+        val dave = contact("dave.example")
+        val erin = contact("erin.example")
+        val state = LocationUiState(
+            whoICanLocate = listOf(alice, bob, carol, dave, erin),
+            whoICanLocateStatus = mapOf(
+                alice.odinId.domainName to LocateVerifyStatus.Active(now - LOCATE_STALE_WARN_MS + 1, now),
+                bob.odinId.domainName to LocateVerifyStatus.Unreachable(now),
+                carol.odinId.domainName to LocateVerifyStatus.Active(now - LOCATE_STALE_WARN_MS - 1, now),
+                dave.odinId.domainName to LocateVerifyStatus.Broken(now),
+                erin.odinId.domainName to LocateVerifyStatus.Active(null, now),
+            ),
+        )
+
+        assertEquals(
+            listOf(dave to LocateFlag.Broken, carol to LocateFlag.Stale, bob to LocateFlag.Unreachable, alice to null, erin to null),
+            locatableFaces(state, now).map { it.contact to it.flag },
+        )
     }
 }
