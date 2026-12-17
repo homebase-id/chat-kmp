@@ -122,7 +122,7 @@ class EmailViewModel(
         }
     }
 
-    private val setupStepSource = SetupStepSource(viewModelScope, _uiState, gate.permissions.permissionsGranted)
+    private val setupStepSource = SetupStepSource(viewModelScope, _uiState, gate.verdict)
 
     /**
      * Where setup has got to, derived from the four signals rather than remembered. Recomputed
@@ -163,7 +163,7 @@ class EmailViewModel(
             }
 
             EmailUiAction.MakePrivate ->
-                privateDriveOptIn.makePrivateUrl(EmailPrivateDrive, gate.permissions.callbackUrl())
+                privateDriveOptIn.makePrivateUrl(EmailPrivateDrive, gate.grant.config.callbackUrl())
                     ?.let { _events.tryEmit(EmailUiEvent.OpenOwnerConsole(it)) }
 
             EmailUiAction.SignInAgain -> setUp.signInAgain()

@@ -41,8 +41,15 @@ class AppClient(
 
     /** What [config] asks that this app's own registration lacks, read on its own token. */
     suspend fun missingPermissions(identity: OdinId, config: PermissionExtensionConfig): PermissionCheckResult =
-        PermissionExtensionManager(grant, identity.domainName).getMissingPermissions(config)
+        grant.missingPermissions(identity, config)
 }
+
+suspend fun SecurityContextProvider.missingPermissions(identity: OdinId, config: PermissionExtensionConfig): PermissionCheckResult =
+    PermissionExtensionManager(this, identity.domainName).getMissingPermissions(config)
+
+/** As [missingPermissions], with a failed read thrown as it is: a lost connection isn't the server's answer. */
+suspend fun SecurityContextProvider.readMissingPermissions(identity: OdinId, config: PermissionExtensionConfig): PermissionCheckResult =
+    PermissionExtensionManager(this, identity.domainName).getMissingPermissions(config, readSecurityContext())
 
 /** The clients of every app the sign-in names besides this one. */
 class AppClients(apps: Map<String, AppClient> = emptyMap(), sharedUntilSignedIn: Set<Uuid> = emptySet()) {

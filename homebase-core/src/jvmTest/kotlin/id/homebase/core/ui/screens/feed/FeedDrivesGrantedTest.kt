@@ -1,13 +1,12 @@
 package id.homebase.core.ui.screens.feed
 
-import androidx.lifecycle.viewModelScope
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.youauth.SecurityContextProvider
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.miniapp.MiniAppGrant
 import id.homebase.chat.miniapp.MiniAppDrive
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.core.TestMiniAppSignIn
@@ -66,18 +65,13 @@ class FeedDrivesGrantedTest {
 
     private val signIn = TestMiniAppSignIn()
 
-    private lateinit var check: ExtendPermissionViewModel
-
     private fun gate(): MiniAppGate {
         val credentials = CredentialsManager()
         runBlocking { credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.example.com"), "feed-token", SecureByteArray(ByteArray(16) { 1 }))) }
-        check = ExtendPermissionViewModel(
-            SecurityContextProvider(http, credentials), credentials, EventBus(), getFeedAppPermissionExtensionConfig(),
-            autoCheck = false, recheckOnAuthorizationFailure = false, showsDialog = false,
-        )
+        val grant = MiniAppGrant(SecurityContextProvider(http, credentials), credentials, EventBus(), getFeedAppPermissionExtensionConfig())
         fun drive(drive: LabeledDrive, denied: Flow<Boolean>) = MiniAppDrive(drive.drive, { drive in mounted }, denied, { false }) { mounted += drive }
         val mounts = listOf(drive(feedLabeledDrive, feedDenied), drive(publicChannelLabeledDrive, channelDenied))
-        return MiniAppGate(check, signIn, scope, mounts).also { it.start() }
+        return MiniAppGate(grant, signIn, scope, mounts).also { it.start() }
     }
 
     private fun signIn() = signIn.signedIn("feed-token")
@@ -89,10 +83,7 @@ class FeedDrivesGrantedTest {
 
     @AfterTest
     fun tearDown() {
-        runBlocking {
-            scope.coroutineContext.job.cancelAndJoin()
-            check.viewModelScope.coroutineContext.job.cancelAndJoin()
-        }
+        runBlocking { scope.coroutineContext.job.cancelAndJoin() }
         http.close()
         Dispatchers.resetMain()
         main.close()

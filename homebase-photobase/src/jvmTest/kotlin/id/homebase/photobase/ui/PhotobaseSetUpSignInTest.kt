@@ -6,7 +6,7 @@ import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.youauth.SecurityContextProvider
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.miniapp.MiniAppGrant
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.chat.miniapp.MiniAppDrive
 import id.homebase.chat.miniapp.MiniAppGate
@@ -38,6 +38,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.asCoroutineDispatcher
+import java.util.concurrent.Executors
 import kotlinx.coroutines.withTimeout
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -101,7 +103,7 @@ class PhotobaseSetUpSignInTest {
     }
 
     @BeforeTest
-    fun setUp() = Dispatchers.setMain(Dispatchers.Default)
+    fun setUp() = Dispatchers.setMain(main)
 
     @AfterTest
     fun tearDown() {
@@ -111,9 +113,12 @@ class PhotobaseSetUpSignInTest {
             created.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() }
         }
         Dispatchers.resetMain()
+        main.close()
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // One thread, as the app's Main is: the gate's code isn't written to run beside itself.
+    private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val created = mutableListOf<ViewModel>()
 
     private suspend fun viewModel(backup: PhotoBackupController? = null, gate: MiniAppGate? = null): PhotobaseSetupViewModel =
@@ -124,17 +129,10 @@ class PhotobaseSetUpSignInTest {
         if (credentials.getActiveCredentials() == null) {
             credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.example.com"), "photos-token", SecureByteArray(ByteArray(16) { 1 })))
         }
-        val permissions = ExtendPermissionViewModel(
-            securityContextProvider = SecurityContextProvider(HttpClient(engine), credentials),
-            credentialsManager = credentials,
-            eventBus = EventBus(),
-            config = getPhotobasePermissionExtensionConfig(),
-            autoCheck = false,
-            showsDialog = false,
-        ).also { created += it }
+        val grant = MiniAppGrant(SecurityContextProvider(HttpClient(engine), credentials), credentials, EventBus(), getPhotobasePermissionExtensionConfig())
         // A drive the grant always reads, mounted from the start: its mount runs on each of the gate's runs.
         val drive = MiniAppDrive(TargetDrive(Uuid.random(), Uuid.random()), { true }, MutableStateFlow(false), { false }) { mounts++ }
-        return MiniAppGate(permissions, signIn, scope, listOf(drive), onNotInstalled = { notInstalled++ }).also { it.start() }
+        return MiniAppGate(grant, signIn, scope, listOf(drive), onNotInstalled = { notInstalled++ }).also { it.start() }
     }
 
     private suspend fun PhotobaseSetupViewModel.reaches(step: PhotobaseSetupStep) =
@@ -313,7 +311,7 @@ class PhotobaseSetUpSignInTest {
         val viewModel = viewModel()
         viewModel.reaches(PhotobaseSetupStep.Installed)
         viewModel.gate.openedOwnerConsole()
-        viewModel.gate.permissions.refresh()
+        viewModel.gate.retry()
 
         viewModel.onAction(PhotobaseSetupUiAction.FinishingCancelled)
         delay(500)

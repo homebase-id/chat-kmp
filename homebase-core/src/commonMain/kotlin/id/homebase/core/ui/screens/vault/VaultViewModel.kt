@@ -253,7 +253,7 @@ class VaultViewModel(
     }
 
     private fun makePrivate() {
-        privateDriveOptIn.makePrivateUrl(VaultPrivateDrive, gate.permissions.callbackUrl())
+        privateDriveOptIn.makePrivateUrl(VaultPrivateDrive, gate.grant.config.callbackUrl())
             ?.let { _events.tryEmit(VaultUiEvent.OpenOwnerConsole(it)) }
     }
 

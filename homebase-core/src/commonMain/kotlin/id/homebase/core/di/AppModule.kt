@@ -176,8 +176,10 @@ import id.homebase.core.ui.screens.card.CardPreferences
 import id.homebase.core.ui.screens.card.CardRepository
 import id.homebase.core.ui.screens.card.ProfileRepositoryCardStore
 import id.homebase.core.ui.screens.card.CardTapShare
+import id.homebase.core.ui.screens.card.CardPhotoStore
 import id.homebase.core.ui.screens.card.CardTileStore
 import id.homebase.core.ui.screens.card.DefaultProfileCardSource
+import id.homebase.core.ui.screens.card.DriveCardPhotoStore
 import id.homebase.core.ui.screens.card.ProfileCardSource
 import id.homebase.core.ui.screens.card.ProfileCardViewModel
 import id.homebase.core.ui.screens.card.createCardHost
@@ -290,6 +292,7 @@ import id.homebase.core.moments.MomentsPreferences
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import id.homebase.core.ui.screens.nudge.PublicPageNudgeViewModel
 import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptViewModel
 import id.homebase.photobase.backup.BackupDrive
 import id.homebase.photobase.backup.BackupPauseReason
@@ -341,6 +344,7 @@ import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.chat.miniapp.MiniAppDrive
+import id.homebase.chat.miniapp.MiniAppGrant
 import id.homebase.core.config.PHOTOS_MINI_APP
 import id.homebase.core.config.FILESYNC_MINI_APP
 import id.homebase.core.config.VAULT_MINI_APP
@@ -476,7 +480,6 @@ val MomentAlbumsQualifier = named("momentAlbums")
 val FeedAppPermissionQualifier = named("feedAppPermission")
 val MomentsPermissionQualifier = named("momentsPermission")
 val StickerPermissionQualifier = named("stickerPermission")
-val LocationPermissionQualifier = named("locationPermission")
 
 val appModule = module {
     single { UserPreferences(get()) }
@@ -790,6 +793,7 @@ val appModule = module {
         val homebaseImageLoader: HomebaseImageLoader = get()
         val fileOps: FileOperationsProvider = get()
         val pendingUpgradeManager: PendingUpgradeManager = get()
+        val storageQuota: StorageQuota = get()
         YouAuthFlowManager(
             driveSyncManager = get(),
             credentialsManager = get(),
@@ -845,6 +849,8 @@ val appModule = module {
                         }
                     }
                 pendingUpgradeManager.reset()
+                // A singleton, and a failed refresh keeps what it had: the next identity must not see this one's plan.
+                storageQuota.reset()
             },
         )
     }
@@ -871,6 +877,7 @@ val appModule = module {
         scoped { PostComposeShareFlowState(get()) }.onClose { it?.clear() }
         scoped { KeptArticlePage() }.onClose { dropKeptFeedWebView() }
         viewModelOf(::DriveSyncPromptViewModel)
+        viewModelOf(::PublicPageNudgeViewModel)
         viewModelOf(::MomentAudienceViewModel)
     }
 
@@ -1170,6 +1177,7 @@ val appModule = module {
     singleOf(::HomebaseImageLoader)
     factoryOf(::DefaultProfileCardSource) bind ProfileCardSource::class
     single { CardTileStore(get<FileOperationsProvider>().getCacheDirectory()) }
+    factoryOf(::DriveCardPhotoStore) bind CardPhotoStore::class
     singleOf(::CardPreferences)
     single { CardRepository(ProfileRepositoryCardStore(get())) }
     single { CardTapShare(get<DeveloperPreferences>(), get<CardPreferences>(), get<OwnerSessionRepository>()) }
@@ -1480,11 +1488,9 @@ val appModule = module {
     viewModelOf(::FeedSettingsViewModel)
     viewModelOf(::ChatSettingsViewModel)
     viewModelOf(::FilesyncSettingsViewModel)
-    viewModel(LocationPermissionQualifier) { ownPermissionCheck(LOCATION_APP, getLocationPermissionExtensionConfig()) }
     viewModel {
         LocationViewModel(
             locationPreferences = get(),
-            locationPermissionViewModel = get(LocationPermissionQualifier),
             optionalDriveActivation = get(),
             trackingCoordinator = get(),
             pointStore = get(),
@@ -1695,7 +1701,7 @@ val appModule = module {
     single(VaultAppQualifier) { AppSetUp(VAULT_MINI_APP, get<AppClients>().of(VAULT_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(VaultAppQualifier) {
         MiniAppGate(
-            gateCheck(VAULT_APP, getVaultPermissionExtensionConfig()),
+            grantOf(VAULT_APP, getVaultPermissionExtensionConfig()),
             get<AppSetUp>(VaultAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             mounts = mountsOf(VAULT_APP, VaultInstall(get<OptionalDriveActivation>(), get(), get(), get(), get<CredentialsManager>(), get<AppClients>().of(VAULT_APP.slug).files)::invoke),
@@ -1704,7 +1710,7 @@ val appModule = module {
     viewModel(CirclePermissionQualifier) {
         // A new circle is Contacts': checked on its sign-in, or on this app's until an older identity's Contacts is signed in.
         if (contacts().session.signedIn) {
-            ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
+            ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), recheckOnAuthorizationFailure = false)
         } else {
             ExtendPermissionViewModel(get(), get(), get(), getCirclePermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
         }
@@ -1715,7 +1721,7 @@ val appModule = module {
     single(WebDropAppQualifier) { AppSetUp(WEBDROP_MINI_APP, get<AppClients>().of(WEBDROP_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(WebDropAppQualifier) {
         MiniAppGate(
-            gateCheck(WEBDROP_APP, getWebDropPermissionExtensionConfig()),
+            grantOf(WEBDROP_APP, getWebDropPermissionExtensionConfig()),
             get<AppSetUp>(WebDropAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             mounts = mountsOf(WEBDROP_APP),
@@ -1724,7 +1730,7 @@ val appModule = module {
     single(FeedAppQualifier) { AppSetUp(FEED_MINI_APP, feed().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FeedAppQualifier) {
         MiniAppGate(
-            gateCheck(FEED_APP, getFeedAppPermissionExtensionConfig()),
+            grantOf(FEED_APP, getFeedAppPermissionExtensionConfig()),
             get<AppSetUp>(FeedAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             mounts = mountsOf(FEED_APP),
@@ -1734,7 +1740,7 @@ val appModule = module {
     // Chat's contacts drive is Contacts' too: nothing of its own to mount, and its data is on the device.
     single(ContactsAppQualifier) {
         MiniAppGate(
-            gateCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig()),
+            grantOf(CONTACTS_APP, getContactsAppPermissionExtensionConfig()),
             get<AppSetUp>(ContactsAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             onDevice = onDevice(SystemDriveConstants.contactDrive),
@@ -1743,7 +1749,7 @@ val appModule = module {
     single(LocationAppQualifier) { AppSetUp(LOCATION_MINI_APP, get<AppClients>().of(LOCATION_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(LocationAppQualifier) {
         MiniAppGate(
-            gateCheck(LOCATION_APP, getLocationPermissionExtensionConfig()),
+            grantOf(LOCATION_APP, getLocationPermissionExtensionConfig()),
             get<AppSetUp>(LocationAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             mounts = mountsOf(LOCATION_APP),
@@ -1753,7 +1759,7 @@ val appModule = module {
     // Checked once Photos is signed in, not on open: an uninstall tells the phone nothing, but its sign-in fails then.
     single(PhotosAppQualifier) {
         MiniAppGate(
-            gateCheck(PhotobaseProtocol.App, getPhotobasePermissionExtensionConfig()),
+            grantOf(PhotobaseProtocol.App, getPhotobasePermissionExtensionConfig()),
             get<AppSetUp>(PhotosAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             mounts = mountsOf(PhotobaseProtocol.App),
@@ -1857,7 +1863,7 @@ val appModule = module {
     single(FilesyncAppQualifier) { AppSetUp(FILESYNC_MINI_APP, filesync().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FilesyncAppQualifier) {
         MiniAppGate(
-            gateCheck(FilesyncProtocol.App, getFilesyncPermissionExtensionConfig()),
+            grantOf(FilesyncProtocol.App, getFilesyncPermissionExtensionConfig()),
             get<AppSetUp>(FilesyncAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             // Mounts nothing, so nothing of it is on this device: Drive's own part waits on it until the grant reads Drive's drive.
@@ -1868,19 +1874,19 @@ val appModule = module {
     // Email's own grant means its drive exists: the server makes it with the grant.
     single(EmailAppQualifier) {
         MiniAppGate(
-            gateCheck(EMAIL_APP, getEmailPermissionExtensionConfig()),
+            grantOf(EMAIL_APP, getEmailPermissionExtensionConfig()),
             get<AppSetUp>(EmailAppQualifier),
             get<kotlinx.coroutines.CoroutineScope>(),
             mounts = mountsOf(EMAIL_APP),
         )
     }
-    viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig(), autoCheck = false) }
+    viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig()) }
     viewModelOf(::SettingsViewModel)
     viewModel {
         val cards = get<ProfileCardSource>()
         ProfileAvatarEditViewModel(OwnerSessionAvatar(get()), get(), get(), get(), storageQuota = get()) { cards.circles() }
     }
-    viewModel { ProfileCardViewModel(get(), ::createCardHost) }
+    viewModel { ProfileCardViewModel(get(), get(), get(), ::createCardHost) }
     viewModelOf(::NotificationSettingsViewModel)
     viewModelOf(::DeveloperMenuViewModel)
     viewModelOf(::EnrollmentCandidatesViewModel)
@@ -2198,9 +2204,9 @@ private fun Scope.feed() = get<AppClients>().of(FEED_APP.slug)
 
 private fun Scope.contacts() = get<AppClients>().of(CONTACTS_APP.slug)
 
-/** A mini-app's own permission check: on its own sign-in, against [config], its own registration. */
-private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true, recheckOnAuthorizationFailure: Boolean = true) =
-    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck, recheckOnAuthorizationFailure) }
+/** A mini-app's own permission check, run when asked: on its own sign-in, against [config], its own registration. */
+private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, recheckOnAuthorizationFailure: Boolean = true) =
+    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck = false, recheckOnAuthorizationFailure) }
 
 private fun Scope.mountsOf(app: HomebaseApp, mount: (suspend () -> Unit)? = null): List<MiniAppDrive> {
     val activation = get<OptionalDriveActivation>()
@@ -2217,6 +2223,5 @@ private fun Scope.onDevice(drive: TargetDrive): suspend () -> Boolean {
     return { drive.alias in statuses.value || registry.hasDrive(drive.alias) }
 }
 
-// A gate's: it checks when a screen opens, and derives its dialog from its own state.
-private fun Scope.gateCheck(app: HomebaseApp, config: PermissionExtensionConfig) =
-    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck = false, recheckOnAuthorizationFailure = false, showsDialog = false) }
+private fun Scope.grantOf(app: HomebaseApp, config: PermissionExtensionConfig) =
+    get<AppClients>().of(app.slug).let { MiniAppGrant(it.grant, it.session.credentials, get(), config, get<AuthConnectionCoordinator>().isOnline) }

@@ -35,7 +35,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.api.client.FailureKind
+import id.homebase.chat.conversationlist.dialog
 import id.homebase.chat.widget.ExtendPermissionAlert
+import id.homebase.chat.widget.reasons
 import id.homebase.core.util.OpenUrlFailures
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.ui.screens.banner.PromptBanner
@@ -90,13 +93,13 @@ fun MiniAppGateHost(
         onDispose { presence.shown -= shown }
     }
     val prompts = gate.dialogHost.collectAsStateWithLifecycle().value == entry.id && presence.shown.lastOrNull() === shown
-    val missing by gate.permissions.missing.collectAsStateWithLifecycle()
+    val verdict by gate.verdict.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
-    missing?.takeIf { prompts && state.asking }?.let {
+    verdict.details?.takeIf { prompts && state.asking }?.let { missing ->
         ExtendPermissionAlert(
-            state = it,
+            state = missing.dialog(gate.grant.config.appName),
             onExtend = {
-                gate.permissions.buildExtendPermissionUrl()?.let { url ->
+                missing.buildExtendPermissionUrl().let { url ->
                     gate.openedOwnerConsole()
                     uriHandler.openUrl(url) {
                         OpenUrlFailures.report()
@@ -116,7 +119,7 @@ fun MiniAppGateHost(
             MiniAppStep.SetUp -> setUp()
             MiniAppStep.Installed -> TopBannerHost(
                 value = when {
-                    state.checkFailed -> MiniAppBanner.CheckFailed
+                    state.checkFailed && state.checkFailure != FailureKind.Network -> MiniAppBanner.CheckFailed
                     !prompts -> null
                     browser.blockedUrl != null -> MiniAppBanner.SignInBlocked
                     state.signInFailed -> MiniAppBanner.SignInFailed
@@ -149,14 +152,18 @@ fun MiniAppGateHost(
                             onAction = { browser.blockedUrl?.let(browser::open) },
                             modifier = modifier,
                         )
-                        MiniAppBanner.AsksAgain -> PromptBanner(
-                            icon = Icons.Outlined.Lock,
-                            title = stringResource(MR.string.mini_app_declined_title, appName),
-                            body = stringResource(declinedBody ?: MR.string.mini_app_declined_body),
-                            action = stringResource(MR.string.permissions_extend),
-                            onAction = gate::askAgain,
-                            modifier = modifier,
-                        )
+                        MiniAppBanner.AsksAgain -> {
+                            val reasons = verdict.details?.dialog(gate.grant.config.appName)?.reasons().orEmpty().map { stringResource(it) }
+                            PromptBanner(
+                                icon = Icons.Outlined.Lock,
+                                title = stringResource(MR.string.mini_app_declined_title, appName),
+                                body = declinedBody?.let { stringResource(it) }
+                                    ?: reasons.joinToString("\n").ifEmpty { stringResource(MR.string.mini_app_declined_body) },
+                                action = stringResource(MR.string.permissions_extend),
+                                onAction = gate::askAgain,
+                                modifier = modifier,
+                            )
+                        }
                     }
                 },
             ) { content(state) }

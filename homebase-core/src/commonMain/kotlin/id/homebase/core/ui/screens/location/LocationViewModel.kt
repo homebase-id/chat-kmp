@@ -7,7 +7,6 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.common.OdinId
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.livelocation.LiveLocationReceiveStore
 import id.homebase.chat.services.livelocation.LiveLocationShareService
@@ -61,7 +60,6 @@ private const val TAG = "LocationViewModel"
 
 class LocationViewModel(
     private val locationPreferences: LocationPreferences,
-    private val locationPermissionViewModel: ExtendPermissionViewModel,
     private val optionalDriveActivation: OptionalDriveActivation,
     private val trackingCoordinator: LocationTrackingCoordinator,
     private val pointStore: LocationPointStore,
@@ -114,11 +112,7 @@ class LocationViewModel(
     private val _events = MutableSharedFlow<LocationUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<LocationUiEvent> = _events.asSharedFlow()
 
-    // Synchronous one-shot guard for the auto-activate collector below — see MomentsViewModel.
-    private var activationKicked = false
-
     init {
-        addCloseable(locationPermissionViewModel)
         // "Who can locate you" = the members of our emergency-location-access circle. We host this
         // circle on our OWN identity, so its membership is the source of truth — no app-data flag.
         // Reactive: ConnectionService refreshes circle membership on the ConnectionChanged websocket
@@ -179,21 +173,6 @@ class LocationViewModel(
             emergencyContacts.staleIds.collect { stale ->
                 _uiState.update { it.copy(staleLocatableCount = stale.size) }
             }
-        }
-
-        viewModelScope.launch {
-            locationPermissionViewModel.permissionsGranted
-                .filter { it }
-                .collect {
-                    if (!activationKicked && !isActivated.value) {
-                        activationKicked = true
-                        // Auto-activate as soon as the drive is authorized — including the
-                        // passive launch-time autoCheck grant. mountDrive registers the drive
-                        // (persist=true) and mounts it; the drive appearing in driveStatuses
-                        // flips isActivated true. It does not move the user.
-                        optionalDriveActivation.activate(locationLabeledDrive)
-                    }
-                }
         }
 
         viewModelScope.launch { privateDriveOptIn.signedInAgain.collect { refresh() } }
@@ -376,7 +355,7 @@ class LocationViewModel(
     fun onAction(action: LocationUiAction) {
         when (action) {
             LocationUiAction.MakePrivateClicked ->
-                privateDriveOptIn.makePrivateUrl(LocationPrivateDrive, locationPermissionViewModel.callbackUrl())
+                privateDriveOptIn.makePrivateUrl(LocationPrivateDrive, gate.grant.config.callbackUrl())
                     ?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
             LocationUiAction.SignInAgainClicked -> if (signingIn?.isActive != true) signingIn = viewModelScope.launch {
                 _uiState.update { it.copy(appSignInFailed = false) }
@@ -484,7 +463,7 @@ class LocationViewModel(
                 throw e
             } catch (e: Exception) {
                 Logger.w(e, TAG) { "removeFromCircle failed for $odinId" }
-                _events.tryEmit(LocationUiEvent.EmergencyContactActionFailed)
+                _events.tryEmit(LocationUiEvent.EmergencyContactRemoveFailed(contactService.resolveByOdinId(OdinId(odinId)).name))
             } finally {
                 _uiState.update { it.copy(removingEmergencyContacts = it.removingEmergencyContacts - odinId) }
             }
