@@ -257,6 +257,7 @@ internal class MediaDownloadHandler(
             } catch (e: FileTooLargeForMemoryException) {
                 sendEvent(ShowErrorMessage(MR.string.chat_error_file_too_large_here))
             } catch (e: Exception) {
+                Logger.w(throwable = e, tag = "DownloadMedia") { "save failed file=${message.fileId} key=${action.payloadKey}" }
                 sendEvent(downloadFailed(e))
             } finally {
                 messagesUiState.update {
@@ -283,6 +284,7 @@ internal class MediaDownloadHandler(
             } catch (e: FileTooLargeForMemoryException) {
                 sendEvent(ShowErrorMessage(MR.string.chat_error_file_too_large_here))
             } catch (e: Exception) {
+                Logger.w(throwable = e, tag = "DownloadMedia") { "video save failed file=${action.fileId} key=${action.payloadKey}" }
                 sendEvent(downloadFailed(e))
             } finally {
                 messagesUiState.update { it.copy(downloadingFiles = it.downloadingFiles - fileKey) }
