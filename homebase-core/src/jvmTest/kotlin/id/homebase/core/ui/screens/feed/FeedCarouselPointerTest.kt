@@ -99,7 +99,10 @@ class FeedCarouselPointerTest {
     private var opens = 0
     private var likes = 0
 
-    private fun ComposeUiTest.showFeed(items: List<PayloadDescriptor> = payloads, minAspect: Float? = FeedMinMediaAspect): LazyListState {
+    private fun ComposeUiTest.showFeed(
+        items: List<PayloadDescriptor> = payloads,
+        minAspect: Float? = FeedMinMediaAspect,
+    ): LazyListState {
         lateinit var listState: LazyListState
         setContent {
             HomebaseTheme {
@@ -135,16 +138,7 @@ class FeedCarouselPointerTest {
 
     @Test
     fun wheelOverCarouselScrollsTheFeed() = runDesktopComposeUiTest {
-        val listState = showFeed()
-        onNodeWithTag(Carousel).performMouseInput {
-            moveTo(center)
-            repeat(5) { scroll(3f) }
-        }
-        waitForIdle()
-        assertTrue(
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0,
-            "the wheel over the carousel never reached the feed list",
-        )
+        assertWheelScrollsTheFeed(showFeed())
         onNodeWithTag(Carousel).performMouseInput { moveTo(center) }
         waitForIdle()
         onAllNodesWithContentDescription(Next).assertCountEquals(1)
@@ -170,13 +164,19 @@ class FeedCarouselPointerTest {
         mainClock.advanceTimeBy(1_000)
         waitForIdle()
         assertEquals(1, opens, "the wheel zoomed the photo")
+        assertWheelScrollsTheFeed(listState)
+    }
 
+    private fun ComposeUiTest.assertWheelScrollsTheFeed(listState: LazyListState) {
         onNodeWithTag(Carousel).performMouseInput {
             moveTo(center)
             repeat(5) { scroll(3f) }
         }
         waitForIdle()
-        assertTrue(listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0, "the wheel never reached the list")
+        assertTrue(
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0,
+            "the wheel over the carousel never reached the feed list",
+        )
     }
 
     @Test
