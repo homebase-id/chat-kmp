@@ -49,7 +49,6 @@ internal class ConnectionLoop(
     @Volatile
     private var delayMs = FIRST_DELAY_MS
 
-    // When the server answered the current attempt; null until it does.
     @Volatile
     private var answeredAt: TimeMark? = null
 
@@ -105,12 +104,12 @@ internal class ConnectionLoop(
             }
         }
         // A network that cuts each connection right after its handshake must not get a reconnect a second.
-        return answeredAt?.let { it.elapsedNow() >= STAYED_UP } == true
+        return answeredAt?.plus(STAYED_UP)?.hasPassedNow() == true
     }
 
-    /** The server answered the current connection: once it has stayed up a while, the backoff starts over however it ends. */
+    /** The server answered the current connection; the first call counts. */
     fun answered() {
-        answeredAt = timeSource.markNow()
+        if (answeredAt == null) answeredAt = timeSource.markNow()
     }
 
     /** Ends the current connection; the loop connects again after its backoff. */

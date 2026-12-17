@@ -14,7 +14,14 @@ class ConnectionLoopTest {
     private val errors = mutableListOf<Exception>()
     private var ends = 0
 
-    private enum class Attempt { AnsweredEnds, Fails, Stays, AnsweredStays, AnsweredDrops, AnsweredLastsThenEnds, AnsweredLastsThenDrops }
+    private enum class End { Returns, Throws, Hangs }
+
+    // Answered or not, how long it stays up (answering again each second, as frames arrive), and how it ends.
+    private enum class Attempt(val answers: Boolean, val end: End, val upMs: Long = 0) {
+        Fails(false, End.Returns), Stays(false, End.Hangs),
+        AnsweredEnds(true, End.Returns), AnsweredStays(true, End.Hangs), AnsweredDrops(true, End.Throws),
+        AnsweredLastsThenEnds(true, End.Returns, 10_000), AnsweredLastsThenDrops(true, End.Throws, 10_000),
+    }
 
     // Each attempt's outcome in turn; any after the last stays connected, unanswered.
     private fun TestScope.loop(vararg outcomes: Attempt): ConnectionLoop {
@@ -23,27 +30,16 @@ class ConnectionLoopTest {
             backgroundScope, "WS[test]",
             connect = {
                 attempts += testScheduler.currentTime
-                when (outcomes.getOrElse(attempts.size - 1) { Attempt.Stays }) {
-                    Attempt.AnsweredEnds -> loop.answered()
-                    Attempt.Fails -> {}
-                    Attempt.Stays -> awaitCancellation()
-                    Attempt.AnsweredStays -> {
-                        loop.answered()
-                        awaitCancellation()
-                    }
-                    Attempt.AnsweredDrops -> {
-                        loop.answered()
-                        throw IllegalStateException("Software caused connection abort")
-                    }
-                    Attempt.AnsweredLastsThenEnds -> {
-                        loop.answered()
-                        delay(10_000)
-                    }
-                    Attempt.AnsweredLastsThenDrops -> {
-                        loop.answered()
-                        delay(10_000)
-                        throw IllegalStateException("Software caused connection abort")
-                    }
+                val o = outcomes.getOrElse(attempts.size - 1) { Attempt.Stays }
+                if (o.answers) loop.answered()
+                repeat((o.upMs / 1_000).toInt()) {
+                    delay(1_000)
+                    loop.answered()
+                }
+                when (o.end) {
+                    End.Returns -> {}
+                    End.Throws -> throw IllegalStateException("Software caused connection abort")
+                    End.Hangs -> awaitCancellation()
                 }
             },
             onEnd = { ends++ },
@@ -173,7 +169,7 @@ class ConnectionLoopTest {
     // A network that cuts each connection moments after its handshake: reported, and the loop keeps backing off.
     @Test
     fun connectionsDroppedRightAfterTheirHandshakeKeepBackingOff() = runTest {
-        loop(Attempt.AnsweredDrops, Attempt.AnsweredDrops, Attempt.AnsweredDrops, Attempt.AnsweredDrops, Attempt.AnsweredDrops).start()
+        loop(*Array(5) { Attempt.AnsweredDrops }).start()
         advanceTimeBy(13_000)
 
         assertEquals(listOf(0L, 1_000L, 3_000L, 7_000L, 12_000L), attempts)
