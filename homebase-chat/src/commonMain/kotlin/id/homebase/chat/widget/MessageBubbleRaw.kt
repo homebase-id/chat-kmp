@@ -442,7 +442,7 @@ fun MessageBubbleRaw(
                     },
                 )
             } else {
-                // A moment this build won't show as its status line: the flag is off or its descriptor is unreadable.
+                // A moment this build won't show as its status line: its descriptor is unreadable.
                 UnknownMessageBubble(
                     dataType = ChatProtocol.ChatMomentMessageDataType,
                     modifier = modifier,
