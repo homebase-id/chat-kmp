@@ -332,7 +332,7 @@ class DefaultProfileCardSource(
 
 internal fun contactsCircles(circles: List<CircleWithMembers>, changesHere: (RedactedCircleDefinition) -> Boolean): List<CardCircle> =
     circles
-        .filter { it.circle.isPresentedByThisApp() && !it.circle.disabled && it.circle.name.isNotBlank() }
+        .filter { it.circle.isPresentedByThisApp() && !it.circle.disabled }
         .map {
             CardCircle(
                 it.circle.id,
