@@ -72,11 +72,6 @@ class DeveloperMenuViewModel(
             }
         }
         viewModelScope.launch {
-            developerPreferences.momentsInChatEnabled.collect { enabled ->
-                _uiState.update { it.copy(momentsInChatEnabled = enabled) }
-            }
-        }
-        viewModelScope.launch {
             userPreferences.frameHitchLogging.collect { enabled ->
                 _uiState.update { it.copy(frameHitchLoggingEnabled = enabled) }
             }
@@ -87,10 +82,6 @@ class DeveloperMenuViewModel(
         when (action) {
             is DeveloperMenuUiAction.SetProfileCardEnabled -> {
                 viewModelScope.launch { developerPreferences.setProfileCardEnabled(action.enabled) }
-            }
-
-            is DeveloperMenuUiAction.SetMomentsInChatEnabled -> {
-                viewModelScope.launch { developerPreferences.setMomentsInChatEnabled(action.enabled) }
             }
 
             is DeveloperMenuUiAction.SetFrameHitchLoggingEnabled -> userPreferences.setFrameHitchLogging(action.enabled)
@@ -358,7 +349,6 @@ class DeveloperMenuViewModel(
 @Immutable
 data class DeveloperMenuUiState(
     val profileCardEnabled: Boolean = false,
-    val momentsInChatEnabled: Boolean = false,
     val frameHitchLoggingEnabled: Boolean = false,
     val isRunningNetworkDiagnostic: Boolean = false,
     val lastKnownGoodIp: LastKnownServerIp? = null,
@@ -375,7 +365,6 @@ sealed interface DeveloperMenuUiEvent {
 sealed interface DeveloperMenuUiAction {
     data object BackClicked : DeveloperMenuUiAction
     data class SetProfileCardEnabled(val enabled: Boolean) : DeveloperMenuUiAction
-    data class SetMomentsInChatEnabled(val enabled: Boolean) : DeveloperMenuUiAction
     data class SetFrameHitchLoggingEnabled(val enabled: Boolean) : DeveloperMenuUiAction
     data object TestRichNotification : DeveloperMenuUiAction
     data object TestTemporalLocationRead : DeveloperMenuUiAction

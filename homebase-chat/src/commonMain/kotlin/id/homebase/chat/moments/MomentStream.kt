@@ -347,7 +347,7 @@ internal fun MessageUiModel.asShownMessage(): MessageUiModel {
 }
 
 /** The moments the chat window leaves out, and the shared ones it shows as plain photo messages. */
-internal data class MomentsInWindow(val leftOut: Set<Uuid> = emptySet(), val plain: Set<Uuid> = emptySet())
+internal data class MomentsInWindow(val leftOut: Set<Uuid>, val plain: Set<Uuid>)
 
 /**
  * Left out: deleted moments, retractions, and marks I hid, wholly retracted, or whose loaded target is deleted or
@@ -355,6 +355,7 @@ internal data class MomentsInWindow(val leftOut: Set<Uuid> = emptySet(), val pla
  * retracted by their owner.
  */
 internal fun momentsInWindow(window: List<MessageUiModel>, self: OdinId?): MomentsInWindow {
+    if (window.none { it.dataType == ChatProtocol.ChatMomentMessageDataType }) return MomentsInWindow(emptySet(), emptySet())
     val byId = window.associateBy { it.id }
     val retracted = honouredRetractions(window, byId::get, self)
     val leftOut = HashSet<Uuid>()

@@ -1443,7 +1443,6 @@ val appModule = module {
             optionalDriveActivation = get(),
             albumSaver = get(),
             vaultFileSaver = get(),
-            developerPreferences = get(),
             momentStream = get(),
         )
     }

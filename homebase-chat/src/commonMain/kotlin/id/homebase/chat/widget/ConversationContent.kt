@@ -860,12 +860,10 @@ fun ConversationContent(
                                 showConversationMenu = false
                                 onUiAction(ConversationListUiAction.SearchMessagesClicked)
                             },
-                            onMoments = if (uiState.momentsInChat) {
-                                {
-                                    showConversationMenu = false
-                                    onUiAction(ConversationListUiAction.OpenMoment(emptyList()))
-                                }
-                            } else null,
+                            onMoments = {
+                                showConversationMenu = false
+                                onUiAction(ConversationListUiAction.OpenMoment(emptyList()))
+                            },
                             onDelete = {
                                 showConversationMenu = false
                                 onUiAction(
@@ -1287,7 +1285,6 @@ fun ConversationContent(
                                                 ownLiveShareUntilMs = uiState.ownLiveShareUntilMs,
                                                 onCopyText = copyToClipboard,
                                                 savedStickerSourceIds = savedStickerSourceIds,
-                                                momentsInChat = uiState.momentsInChat,
                                                 myMarks = uiState.moments?.let { it.mine[item.message.id].orEmpty() },
                                                 othersMarks = uiState.moments?.others?.get(item.message.id).orEmpty(),
                                                 momentBusy = item.message.id in uiState.momentsBusy,

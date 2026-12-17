@@ -157,7 +157,7 @@ fun ConversationMenu(
     onIntroduceEveryone: () -> Unit,
     onMarkAsRead: (() -> Unit)? = null,
     onBlock: (() -> Unit)? = null,
-    onMoments: (() -> Unit)? = null,
+    onMoments: () -> Unit,
 ) {
     DropdownMenu(
         shape = RoundedCornerShape(Dimens.Message.cornerRadius),
@@ -187,13 +187,11 @@ fun ConversationMenu(
             text = { Text(text = stringResource(MR.string.search)) },
             leadingIcon = { Icon(imageVector = Icons.Filled.Search, contentDescription = null) })
 
-        if (onMoments != null) {
-            DropdownMenuItem(
-                onClick = onMoments,
-                text = { Text(text = stringResource(MR.string.moments_label)) },
-                leadingIcon = { Icon(imageVector = Icons.Outlined.AutoAwesome, contentDescription = null) },
-            )
-        }
+        DropdownMenuItem(
+            onClick = onMoments,
+            text = { Text(text = stringResource(MR.string.moments_label)) },
+            leadingIcon = { Icon(imageVector = Icons.Outlined.AutoAwesome, contentDescription = null) },
+        )
 
         if (onMarkAsRead != null) {
             DropdownMenuItem(
