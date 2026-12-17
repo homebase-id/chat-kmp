@@ -306,13 +306,14 @@ internal fun MomentsAdaptiveContent(
                     InitialMoment.Wait -> return@LaunchedEffect
                     InitialMoment.Missing -> onInitialMomentMissing().also { initialMomentOpened = true }
                     is InitialMoment.Open -> {
+                        initialMomentOpened = true
                         if (showPane) {
                             selectedMomentId = initial.id
-                            if (viewMode == MomentsViewMode.Timeline) listState.scrollToItem(momentIds.indexOf(initial.id))
+                            // A request, not scrollToItem: a forced remeasure can land inside a pending composition on iOS.
+                            if (viewMode == MomentsViewMode.Timeline) listState.requestScrollToItem(momentIds.indexOf(initial.id))
                         } else {
                             onOpenInitialMoment(initial.id.toString())
                         }
-                        initialMomentOpened = true
                     }
                 }
             }
