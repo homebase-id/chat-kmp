@@ -1337,7 +1337,6 @@
     <string name="settings_moments_desc">Billeder, klip og noter</string>
     <string name="settings_vault_desc">Krypteret dokumentopbevaring</string>
     <string name="settings_feed_desc">Opslag fra dem, du følger</string>
-    <string name="settings_native_feed">Indbygget feed (eksperimentel)</string>
     <string name="settings_filesync_icon_desc">Vis Drive i navigationslinjen</string>
     <string name="contactbook_tab_calls">Opkald</string>
     <string name="calls_empty_find_contact">Find en at ringe til</string>

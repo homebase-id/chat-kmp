@@ -257,7 +257,6 @@ internal fun ArticleWebContent(
                         FeedUiAction.PageStarted -> viewModel.onPageStarted()
                         FeedUiAction.PageFinished -> viewModel.onPageFinished()
                         is FeedUiAction.PageError -> viewModel.onPageError(action.message)
-                        FeedUiAction.RetryClicked -> Unit
                     }
                 },
             )

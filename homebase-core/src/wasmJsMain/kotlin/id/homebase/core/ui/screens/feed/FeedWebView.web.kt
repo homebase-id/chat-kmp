@@ -16,7 +16,7 @@ import id.homebase.resources.feed_unavailable_web
 import org.jetbrains.compose.resources.stringResource
 
 // No real WebView on wasmJs — kdroidfilter `composenativewebview` has no wasmJs
-// artifact. The controller is a no-op so FeedScreen compiles for the wasmJs target;
+// artifact. The controller is a no-op so FeedWebPage compiles for the wasmJs target;
 // an actual browser embed (iframe, web component) can come in a follow-up if/when
 // the Feed UX matters on web. Until then say so rather than rendering an empty
 // surface the user reads as a broken screen.

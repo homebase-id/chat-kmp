@@ -37,7 +37,6 @@ class KoinGraphTest {
                 definition<id.homebase.core.ui.screens.feed.FeedTimelineViewModel>(id.homebase.api.youauth.AppSession::class),
                 definition<id.homebase.core.ui.screens.feed.following.FollowGraph>(id.homebase.api.youauth.AppSession::class),
                 definition<id.homebase.core.ui.screens.feed.ArticleWebViewModel>(id.homebase.api.youauth.AppSession::class),
-                definition<id.homebase.core.ui.screens.feed.FeedViewModel>(id.homebase.api.youauth.AppSession::class),
                 definition<id.homebase.core.ui.screens.contactbook.ContactBookViewModel>(id.homebase.api.youauth.AppSession::class),
                 definition<id.homebase.core.ui.screens.feed.following.FollowingViewModel>(id.homebase.api.youauth.AppSession::class),
                 definition<id.homebase.core.ui.screens.webdrop.WebDropService>(id.homebase.api.youauth.AppSession::class),

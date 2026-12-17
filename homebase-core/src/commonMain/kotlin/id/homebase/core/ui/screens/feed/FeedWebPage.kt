@@ -1,8 +1,8 @@
 package id.homebase.core.ui.screens.feed
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.auth.ApiCredentials
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,10 +21,8 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,11 +30,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.util.getUriHandler
 import id.homebase.resources.MR
 import id.homebase.resources.feed_error_retry
@@ -47,86 +40,10 @@ import io.ktor.http.Url
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
-@Composable
-fun FeedScreen(
-    viewModel: FeedViewModel,
-    onNavigateToChat: () -> Unit = {},
-) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val permissionsChecked by viewModel.feedExtendPermissionViewModel.permissionsChecked.collectAsStateWithLifecycle()
-    val permissionsGranted by viewModel.feedExtendPermissionViewModel.permissionsGranted.collectAsStateWithLifecycle()
-    val isSystemDark = isSystemInDarkTheme()
-
-    LaunchedEffect(isSystemDark) {
-        viewModel.updateSystemDarkMode(isSystemDark)
-    }
-
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.feedExtendPermissionViewModel.recheckPermissions()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    var reloadKey by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        viewModel.reloadEvent.collect { reloadKey++ }
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.feedExtendPermissionViewModel.navigateAwayRequest.collect {
-            onNavigateToChat()
-        }
-    }
-
-    ExtendPermissionDialog(
-        viewModel = viewModel.feedExtendPermissionViewModel,
-        onCancel = onNavigateToChat,
-    )
-
-    FeedContent(
-        uiState = uiState,
-        permissionsChecked = permissionsChecked,
-        permissionsGranted = permissionsGranted,
-        onAction = viewModel::onAction,
-        reloadKey = reloadKey,
-    )
-}
-
-@Composable
-private fun FeedContent(
-    uiState: FeedUiState,
-    permissionsChecked: Boolean,
-    permissionsGranted: Boolean,
-    onAction: (FeedUiAction) -> Unit,
-    reloadKey: Int = 0,
-) {
-    when {
-        uiState.error != null -> {
-            FeedErrorView(
-                errorMessage = uiState.error,
-                onRetry = { onAction(FeedUiAction.RetryClicked) },
-            )
-        }
-
-        uiState.credentialsReady && permissionsChecked && permissionsGranted -> {
-            FeedWebView(
-                url = uiState.feedUrl,
-                injectionScript = uiState.injectionScript,
-                isLoading = uiState.isLoading,
-                onAction = onAction,
-                reloadKey = reloadKey,
-            )
-        }
-
-        else -> {
-            FeedLoadingOverlay()
-        }
-    }
+sealed interface FeedUiAction {
+    data object PageStarted : FeedUiAction
+    data object PageFinished : FeedUiAction
+    data class PageError(val message: String) : FeedUiAction
 }
 
 @Composable
@@ -135,7 +52,6 @@ internal fun FeedWebView(
     injectionScript: String?,
     isLoading: Boolean,
     onAction: (FeedUiAction) -> Unit,
-    reloadKey: Int = 0,
     minDisplayMs: Long = 700,
     identityHosts: Set<String> = emptySet(),
     reusable: Boolean = false,
@@ -161,12 +77,6 @@ internal fun FeedWebView(
     var reloadIssued by remember { mutableStateOf(startScript != null) }
     val handoffPending = startScript != null && lastInjectedScript == null
     var minDisplayElapsed by remember { mutableStateOf(false) }
-
-    LaunchedEffect(reloadKey) {
-        if (reloadKey > 0) {
-            webView.controller.loadUrl(url)
-        }
-    }
 
     LaunchedEffect(Unit) {
         delay(minDisplayMs)
@@ -401,4 +311,23 @@ private fun extractHost(url: String): String? {
     val hostEnd = url.indexOfAny(charArrayOf('/', ':', '?', '#'), startIndex = hostStart)
     return if (hostEnd >= 0) url.substring(hostStart, hostEnd).lowercase()
     else url.substring(hostStart).lowercase()
+}
+
+/** Escape a string for safe inclusion in a JS single-quoted string literal. */
+private fun escapeForJs(value: String): String =
+    value.replace("\\", "\\\\").replace("'", "\\'")
+
+internal fun buildFeedInjectionScript(credentials: ApiCredentials, isDark: Boolean): String {
+    val safeSecret = escapeForJs(credentials.sharedSecret.base64Encode())
+    val safeToken = escapeForJs(credentials.clientAccessToken)
+    return """
+        (function() {
+            try {
+                localStorage.setItem('APPS_feed', '$safeSecret');
+                localStorage.setItem('BX0900_feed', '$safeToken');
+                localStorage.setItem('client_type', 'react-native-v2');
+                localStorage.setItem('prefersDark', '${if (isDark) "1" else "0"}');
+            } catch(e) { console.error('Feed injection error:', e); }
+        })();
+    """.trimIndent()
 }
