@@ -298,26 +298,26 @@ internal fun MomentsAdaptiveContent(
             momentIds.isNotEmpty() &&
             MomentsLayoutSpec.showsDetailPane(availableWidth)
         val wide = availableWidth >= MomentsLayoutSpec.FeedMaxWidth
+        // One effect, so the default pin can't run on a selection read before the initial moment was picked.
         LaunchedEffect(showPane, momentIds, uiState.isLoading, uiState.loadFailed) {
-            if (initialMomentOpened) return@LaunchedEffect
-            when (val initial = initialMoment(initialMomentIds, momentIds, uiState.isLoading, uiState.loadFailed)) {
-                InitialMoment.None, InitialMoment.Wait -> return@LaunchedEffect
-                InitialMoment.Missing -> onInitialMomentMissing()
-                is InitialMoment.Open -> if (showPane) {
-                    selectedMomentId = initial.id
-                    if (viewMode == MomentsViewMode.Timeline) listState.scrollToItem(momentIds.indexOf(initial.id))
-                } else {
-                    onOpenInitialMoment(initial.id.toString())
+            if (!initialMomentOpened) {
+                when (val initial = initialMoment(initialMomentIds, momentIds, uiState.isLoading, uiState.loadFailed)) {
+                    InitialMoment.None -> Unit
+                    InitialMoment.Wait -> return@LaunchedEffect
+                    InitialMoment.Missing -> onInitialMomentMissing().also { initialMomentOpened = true }
+                    is InitialMoment.Open -> {
+                        if (showPane) {
+                            selectedMomentId = initial.id
+                            if (viewMode == MomentsViewMode.Timeline) listState.scrollToItem(momentIds.indexOf(initial.id))
+                        } else {
+                            onOpenInitialMoment(initial.id.toString())
+                        }
+                        initialMomentOpened = true
+                    }
                 }
             }
-            initialMomentOpened = true
-        }
-        // Pins the default so a newly synced moment cannot swap the pane mid-draft; the initial moment goes first.
-        LaunchedEffect(showPane, effectiveSelectedId, initialMomentOpened) {
-            if (initialMomentIds.isNotEmpty() && !initialMomentOpened) return@LaunchedEffect
-            // Resolved now: the initial moment may have been picked since this composition read effectiveSelectedId.
-            val resolved = MomentsLayoutSpec.resolveSelection(selectedMomentId, momentIds)
-            if (showPane && resolved != null && selectedMomentId != resolved) selectedMomentId = resolved
+            // Pins the default so a newly synced moment cannot swap the pane mid-draft.
+            if (showPane) MomentsLayoutSpec.resolveSelection(selectedMomentId, momentIds)?.let { selectedMomentId = it }
         }
         val feed: @Composable (Modifier) -> Unit = { feedModifier ->
             CompactMomentsLayout(
