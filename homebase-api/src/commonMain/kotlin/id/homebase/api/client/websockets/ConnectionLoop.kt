@@ -12,6 +12,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * Connects, and each time a connection ends or an attempt fails, waits out a backoff and connects again, until
@@ -28,6 +31,7 @@ internal class ConnectionLoop(
     private val withJitter: (Long) -> Long = { it + (-(it / 5)..(it / 5)).random() },
     // An Error with its throwable is a Crashlytics non-fatal, once per failed attempt.
     private val failureSeverity: Severity = Severity.Error,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     @Volatile
     var stopped = false
@@ -45,9 +49,9 @@ internal class ConnectionLoop(
     @Volatile
     private var delayMs = FIRST_DELAY_MS
 
-    // Whether the server answered the current attempt, which resets the backoff however it ends.
+    // When the server answered the current attempt; null until it does.
     @Volatile
-    private var wasAnswered = false
+    private var answeredAt: TimeMark? = null
 
     fun start() {
         val active = loop?.isActive == true
@@ -77,7 +81,7 @@ internal class ConnectionLoop(
     }
 
     private suspend fun attemptOnce(): Boolean {
-        wasAnswered = false
+        answeredAt = null
         try {
             supervisorScope {
                 val started = async { connect() }
@@ -94,18 +98,19 @@ internal class ConnectionLoop(
             Logger.i(e, tag = "WebSocket") { "$label connection hung up or cancelled: ${e.message}" }
         } catch (e: Exception) {
             onError(e)
-            if (wasAnswered) {
+            if (answeredAt != null) {
                 Logger.w(e, tag = "WebSocket") { "$label connection dropped: ${e.message}" }
             } else {
                 Logger.log(failureSeverity, "WebSocket", e, "$label connect loop caught exception: ${e.message}")
             }
         }
-        return wasAnswered
+        // A network that cuts each connection right after its handshake must not get a reconnect a second.
+        return answeredAt?.let { it.elapsedNow() >= STAYED_UP } == true
     }
 
-    /** The server answered the current connection: however it ends, the backoff starts over. */
+    /** The server answered the current connection: once it has stayed up a while, the backoff starts over however it ends. */
     fun answered() {
-        wasAnswered = true
+        answeredAt = timeSource.markNow()
     }
 
     /** Ends the current connection; the loop connects again after its backoff. */
@@ -128,5 +133,6 @@ internal class ConnectionLoop(
 
     private companion object {
         const val FIRST_DELAY_MS = 1_000L
+        val STAYED_UP = 10.seconds
     }
 }
