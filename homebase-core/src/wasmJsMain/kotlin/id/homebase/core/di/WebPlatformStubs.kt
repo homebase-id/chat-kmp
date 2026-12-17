@@ -27,8 +27,10 @@ internal class WebGalleryManager : PlatformGalleryManager {
     override suspend fun fetchGalleryImages(limit: Int): List<GalleryImage> = emptyList()
 }
 
-internal class WebPlatformInfo : PlatformInfo {
-    override val versionName: String = WEB_VERSION_NAME
+/** The Koin property webApp's start sets to its build's version. */
+const val WEB_VERSION_PROPERTY = "webVersionName"
+
+internal class WebPlatformInfo(override val versionName: String) : PlatformInfo {
     override val versionCode: Int = 1
 
     // The browser tab has no OS background-wake — it only runs while open.
