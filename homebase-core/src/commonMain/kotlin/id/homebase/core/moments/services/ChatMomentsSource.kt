@@ -45,7 +45,7 @@ import org.jetbrains.compose.resources.StringResource
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-/** What the viewer shows for a chat's moment beyond a drive moment's fields. */
+/** What the viewer shows about a moment's place in its chat. */
 data class MomentInChat(
     val isMarked: Boolean,
     /** For a mark, who posted the photos in the chat; null is me. */
@@ -120,13 +120,10 @@ class ChatMomentsSource(
     override suspend fun toggleReactionOnComment(commentId: Uuid, emoji: String): ToggleReactionResult =
         actions.toggleReaction(conversationId, commentId, emoji)
 
-    override suspend fun editComment(commentId: Uuid, versionTag: Uuid, body: String) = readOnly()
-    override suspend fun deleteComment(commentId: Uuid, deleteForEveryone: Boolean) = readOnly()
-
     override suspend fun editDescription(moment: MomentFeedItem, versionTag: Uuid, description: String) =
         sender.describeMoment(moment.id, description, momentStream)
 
-    override suspend fun deleteMoment(momentId: Uuid, deleteForEveryone: Boolean) {
+    override suspend fun deleteMoment(momentId: Uuid) {
         val result = sender.removeFromViewer(moment(momentId), momentStream, actions, credentialsManager.getActiveDomain())
         if (result == ViewerRemovalResult.OthersMarksKept && noticesSent.trySend(MR.string.chat_moment_others_marks_kept).isSuccess) {
             unshownNotices.update { it + 1 }
@@ -139,10 +136,10 @@ class ChatMomentsSource(
     }
 
     override fun removal(moment: MomentFeedItem): MomentRemoval =
-        if (moment.inChat?.removesForEveryone == true) {
-            MomentRemoval(MR.string.chat_moment_remove, confirms = false, failure = MR.string.chat_error_moment_remove)
+        if (moment.inChat.removesForEveryone) {
+            MomentRemoval(MR.string.chat_moment_remove, failure = MR.string.chat_error_moment_remove)
         } else {
-            MomentRemoval(MR.string.chat_moment_hide, confirms = false, failure = MR.string.chat_error_moment_hide)
+            MomentRemoval(MR.string.chat_moment_hide, failure = MR.string.chat_error_moment_hide)
         }
 
     override fun showInChat(momentId: Uuid) {
@@ -156,8 +153,6 @@ class ChatMomentsSource(
 
     private fun moment(id: Uuid): ChatMoment =
         moments.value[id] ?: throw IllegalArgumentException("No moment $id in this chat")
-
-    private fun readOnly(): Nothing = throw UnsupportedOperationException("A chat's comments are its replies, written in the chat")
 }
 
 internal fun ChatMoment.chatMomentFeedItem(self: OdinId?, chatDriveId: Uuid): MomentFeedItem {
@@ -167,7 +162,6 @@ internal fun ChatMoment.chatMomentFeedItem(self: OdinId?, chatDriveId: Uuid): Mo
         fileId = source.fileId,
         driveId = chatDriveId,
         keyHeader = source.keyHeader,
-        isEncrypted = true,
         payloads = payloads,
         description = description.orEmpty(),
         userDateMs = source.userDate.toEpochMilliseconds(),
@@ -176,9 +170,6 @@ internal fun ChatMoment.chatMomentFeedItem(self: OdinId?, chatDriveId: Uuid): Mo
         reactionPreview = source.reactionPreview,
         senderOdinId = message.postedBy(self).takeUnless { it == self },
         originalAuthor = photosBy,
-        source = MomentSource.Conversation(message.conversationId),
-        recipients = emptyList(),
-        commentsEnabled = true,
         versionTag = message.versionTag,
         ownReactions = source.ownReactions,
         inChat = MomentInChat(
@@ -201,7 +192,5 @@ internal fun MessageUiModel.chatComment(momentId: Uuid, chatDriveId: Uuid) = Mom
     keyHeader = keyHeader,
     payloads = payloads.orEmpty(),
     previewThumbnail = previewThumbnail,
-    // Null hides edit and delete: those stay in the chat.
-    versionTag = null,
     reactionPreview = reactionPreview,
 )

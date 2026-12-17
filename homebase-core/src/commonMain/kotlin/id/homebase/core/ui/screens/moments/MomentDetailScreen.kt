@@ -90,7 +90,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -160,30 +159,19 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.only
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.rememberImeOffsetState
-import id.homebase.core.widget.DialogButtons
-import id.homebase.core.widget.DialogCard
-import id.homebase.core.widget.DialogTitle
 import kotlinx.io.files.Path
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
-import id.homebase.resources.chat_message_delete_for_everyone
 import id.homebase.resources.error_unknown
 import id.homebase.resources.moments_chat_sent_by
 import id.homebase.resources.moments_chat_sent_by_you
 import id.homebase.resources.moments_chat_shared_by
 import id.homebase.resources.moments_chat_shared_by_you
 import id.homebase.resources.moments_chat_show_in_chat
-import id.homebase.resources.chat_message_delete_for_me
 import id.homebase.resources.failed
 import id.homebase.resources.menu_back
-import id.homebase.resources.moments_detail_comment_cancel
-import id.homebase.resources.moments_detail_comment_delete
-import id.homebase.resources.moments_detail_comment_edit
-import id.homebase.resources.moments_detail_comment_save
 import id.homebase.resources.moments_detail_comment_you
 import id.homebase.resources.moments_detail_comments_section
-import id.homebase.resources.moments_detail_delete_comment_dialog_title
-import id.homebase.resources.moments_detail_delete_dialog_title
 import id.homebase.resources.moments_detail_menu_delete
 import id.homebase.resources.moments_detail_menu_info
 import id.homebase.resources.moments_detail_menu_more
@@ -202,7 +190,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.toShape
-import androidx.compose.material3.TextField
 import androidx.compose.material3.MaterialShapes
 import id.homebase.resources.moments_detail_no_description
 import id.homebase.resources.moments_detail_reactions_filter_all
@@ -793,7 +780,6 @@ internal fun DetailContent(
                     if (moment != null) {
                         CommentsPanelContent(
                             uiState = uiState,
-                            commentsEnabled = moment.commentsEnabled,
                             onAction = onAction,
                             fillHeight = true,
                             docked = true,
@@ -824,7 +810,6 @@ internal fun DetailContent(
     if (!commentsDocked && page.showComments && moment != null) {
         CommentsSheet(
             uiState = uiState,
-            commentsEnabled = moment.commentsEnabled,
             onAction = onAction,
             onDismiss = { page.showComments = false },
             snackbarHostState = snackbarHostState,
@@ -837,42 +822,6 @@ internal fun DetailContent(
             // bright instead of being dimmed by the default modal scrim.
             scrimColor = Color.Transparent,
             sheetState = page.commentsSheetState,
-        )
-    }
-
-    if (uiState.showDeleteDialog) {
-        DeleteMomentDialog(
-            allowDeleteForEveryone = uiState.isMine,
-            onDeleteForMe = {
-                onAction(MomentDetailUiAction.ConfirmDeleteMoment(forEveryone = false))
-            },
-            onDeleteForEveryone = {
-                onAction(MomentDetailUiAction.ConfirmDeleteMoment(forEveryone = true))
-            },
-            onDismiss = { onAction(MomentDetailUiAction.DismissDeleteDialog) },
-        )
-    }
-
-    val deleteCommentTarget = uiState.deleteCommentDialogTarget
-    if (deleteCommentTarget != null) {
-        DeleteCommentDialog(
-            onDeleteForMe = {
-                onAction(
-                    MomentDetailUiAction.ConfirmDeleteComment(
-                        commentId = deleteCommentTarget,
-                        forEveryone = false,
-                    ),
-                )
-            },
-            onDeleteForEveryone = {
-                onAction(
-                    MomentDetailUiAction.ConfirmDeleteComment(
-                        commentId = deleteCommentTarget,
-                        forEveryone = true,
-                    ),
-                )
-            },
-            onDismiss = { onAction(MomentDetailUiAction.DismissDeleteCommentDialog) },
         )
     }
 
@@ -903,9 +852,8 @@ private fun MomentOverflowMenu(
 ) {
     var expanded by remember { mutableStateOf(false) }
     // While a delete, save, OR share is in flight the icon is swapped for a
-    // spinner. Same shape as the per-comment delete indicator: tells the user
-    // "something is happening" — for save/share, that covers the decrypt/remux
-    // of the visible payload before the device-gallery write / share sheet fires.
+    // spinner — for save/share, that covers the decrypt/remux of the visible
+    // payload before the device-gallery write / share sheet fires.
     val busy = isDeleting || isSaving || isSharing
     Box {
         IconButton(onClick = { expanded = true }, enabled = !busy) {
@@ -963,66 +911,6 @@ private fun MomentOverflowMenu(
                     onDeleteClick()
                 },
             )
-        }
-    }
-}
-
-@Composable
-private fun DeleteMomentDialog(
-    allowDeleteForEveryone: Boolean,
-    onDeleteForMe: () -> Unit,
-    onDeleteForEveryone: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        DialogCard(
-            buttons = {
-                DialogButtons(
-                    primaryText = stringResource(MR.string.chat_message_delete_for_me),
-                    onPrimaryClick = onDeleteForMe,
-                    secondaryText = if (allowDeleteForEveryone) {
-                        stringResource(MR.string.chat_message_delete_for_everyone)
-                    } else null,
-                    onSecondaryClick = {
-                        if (allowDeleteForEveryone) onDeleteForEveryone()
-                    },
-                    tertiaryText = stringResource(MR.string.cancel),
-                    onTertiaryClick = onDismiss,
-                    showButtonsVertically = true,
-                )
-            },
-        ) {
-            DialogTitle(text = stringResource(MR.string.moments_detail_delete_dialog_title))
-        }
-    }
-}
-
-/**
- * Comment delete is currently only offered for own comments (placed next to
- * Edit), so the "Delete for everyone" affordance is always available — same
- * "for me / for everyone / cancel" shape as [DeleteMomentDialog].
- */
-@Composable
-private fun DeleteCommentDialog(
-    onDeleteForMe: () -> Unit,
-    onDeleteForEveryone: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        DialogCard(
-            buttons = {
-                DialogButtons(
-                    primaryText = stringResource(MR.string.chat_message_delete_for_me),
-                    onPrimaryClick = onDeleteForMe,
-                    secondaryText = stringResource(MR.string.chat_message_delete_for_everyone),
-                    onSecondaryClick = onDeleteForEveryone,
-                    tertiaryText = stringResource(MR.string.cancel),
-                    onTertiaryClick = onDismiss,
-                    showButtonsVertically = true,
-                )
-            },
-        ) {
-            DialogTitle(text = stringResource(MR.string.moments_detail_delete_comment_dialog_title))
         }
     }
 }
@@ -1518,7 +1406,6 @@ private fun BoxScope.MomentMediaOverlays(
             commentCount = uiState.comments.size,
             heartActive = HeartEmoji in moment.ownReactions,
             flameActive = FlameEmoji in moment.ownReactions,
-            commentsEnabled = moment.commentsEnabled,
             onToggleHeart = {
                 // Read before dispatching: the toggle reaches uiState later.
                 val isRemoving = HeartEmoji in moment.ownReactions
@@ -1833,10 +1720,9 @@ private fun MomentDetailContent(
                             driveId = moment.driveId,
                             peer = null,
                             keyHeader = moment.keyHeader,
-                            isEncrypted = moment.isEncrypted,
+                            isEncrypted = true,
                             previewThumbnail = payload.previewThumbnail?.toEmbeddedThumb()
                                 ?: moment.previewThumbnail,
-                            isUploading = false,
                             isPlaying = playingPayloadKey == payload.key,
                             onPlayTap = {
                                 playingPayloadKey = when {
@@ -1865,7 +1751,7 @@ private fun MomentDetailContent(
                             peer = null,
                             previewThumbnail = moment.previewThumbnail,
                             keyHeader = moment.keyHeader,
-                            isEncrypted = moment.isEncrypted,
+                            isEncrypted = true,
                             modifier = Modifier.fillMaxSize(),
                             stepUpToPayload = settledHere,
                             showsHdr = settledHere,
@@ -1924,7 +1810,6 @@ private fun DetailActionColumn(
     commentCount: Int,
     heartActive: Boolean,
     flameActive: Boolean,
-    commentsEnabled: Boolean,
     onToggleHeart: () -> Unit,
     onToggleFlame: () -> Unit,
     onShowReactors: () -> Unit,
@@ -1950,14 +1835,12 @@ private fun DetailActionColumn(
             onClick = onToggleFlame,
             onLongPress = onShowReactors,
         )
-        if (commentsEnabled) {
-            OverlayActionButton(
-                icon = Icons.AutoMirrored.Filled.Chat,
-                contentDescription = stringResource(MR.string.moments_detail_comments_section),
-                count = commentCount,
-                onClick = onOpenComments,
-            )
-        }
+        OverlayActionButton(
+            icon = Icons.AutoMirrored.Filled.Chat,
+            contentDescription = stringResource(MR.string.moments_detail_comments_section),
+            count = commentCount,
+            onClick = onOpenComments,
+        )
     }
 }
 
@@ -2139,7 +2022,6 @@ private fun DetailBottomOverlay(
 @Composable
 private fun CommentsSheet(
     uiState: MomentDetailUiState,
-    commentsEnabled: Boolean,
     onAction: (MomentDetailUiAction) -> Unit,
     onDismiss: () -> Unit,
     // When set, the sheet content is pinned to this fraction of the available
@@ -2195,7 +2077,6 @@ private fun CommentsSheet(
     ) {
         CommentsPanelContent(
             uiState = uiState,
-            commentsEnabled = commentsEnabled,
             onAction = onAction,
             // Fill the middle on a fixed-height sheet (composer pinned at the
             // bottom); on a content-sized sheet, wrap so the sheet only grows
@@ -2227,7 +2108,6 @@ internal suspend fun SnackbarHostState.showRemovalFailed(failure: StringResource
 @Composable
 private fun CommentsPanelContent(
     uiState: MomentDetailUiState,
-    commentsEnabled: Boolean,
     onAction: (MomentDetailUiAction) -> Unit,
     // True when the host gives this panel a bounded height (a fixed-height sheet
     // or the full-height rail) so the thread fills the middle and the composer
@@ -2448,10 +2328,8 @@ private fun RailReactionPill(
 }
 
 /**
- * A single [CommentRow] wired from [MomentDetailUiState] — derives the
- * "is mine" / editing / deleting flags and forwards the per-comment actions.
- * Extracted so the detail [CommentsSheet] (also reused by the timeline's
- * [MomentCommentsSheet]) renders identical rows from one place.
+ * A single [CommentRow] wired from [MomentDetailUiState]. Extracted so the detail [CommentsSheet] (also reused by
+ * the timeline's [MomentCommentsSheet]) renders identical rows from one place.
  */
 @Composable
 private fun CommentRowFromState(
@@ -2465,16 +2343,7 @@ private fun CommentRowFromState(
     CommentRow(
         comment = comment,
         isMine = isMine,
-        isEditing = uiState.editingCommentId == comment.id,
-        editDraft = if (uiState.editingCommentId == comment.id) uiState.editingCommentDraft else "",
-        isSaving = uiState.isSavingCommentEdit,
-        isDeleting = uiState.deletingCommentIds.contains(comment.id),
         quickReactions = uiState.userDefaultReactions,
-        onEditClick = { onAction(MomentDetailUiAction.StartEditComment(comment.id)) },
-        onEditDraftChanged = { onAction(MomentDetailUiAction.EditCommentDraftChanged(it)) },
-        onSaveEdit = { onAction(MomentDetailUiAction.SaveCommentEdit) },
-        onCancelEdit = { onAction(MomentDetailUiAction.CancelCommentEdit) },
-        onDeleteClick = { onAction(MomentDetailUiAction.RequestDeleteComment(comment.id)) },
         onToggleReaction = { emoji ->
             onAction(MomentDetailUiAction.ToggleReactionOnComment(comment.id, emoji))
         },
@@ -2485,9 +2354,7 @@ private fun CommentRowFromState(
 /**
  * Modal comments + description sheet for a moment on the compact timeline (see
  * [MomentsScreen]). Wraps the same [CommentsSheet] the full-screen detail view
- * uses — so both surfaces show an identical thread — and adds the
- * comment-delete confirmation dialog (the detail screen wires that itself in
- * `DetailContent`, which this entry point doesn't go through).
+ * uses, so both surfaces show an identical thread.
  *
  * As a `ModalBottomSheet`, [CommentsSheet] brings its own scrim and blocks the
  * feed behind it until the user swipes it down or taps the scrim, so the thread
@@ -2507,9 +2374,6 @@ internal fun MomentCommentsSheet(
 ) {
     CommentsSheet(
         uiState = uiState,
-        // Until the moment resolves from the feed, assume comments are allowed
-        // so the composer doesn't flash hidden then in on first frame.
-        commentsEnabled = uiState.moment?.commentsEnabled ?: true,
         onAction = onAction,
         onDismiss = onDismiss,
         // Leave the top third showing the tapped moment (MomentsScreen shrinks
@@ -2521,46 +2385,6 @@ internal fun MomentCommentsSheet(
         sheetState = sheetState,
         snackbarHostState = snackbarHostState,
     )
-
-    // The description menu's Delete lands here. Wired in this entry point (the
-    // timeline feed sheet) the same way DetailContent wires it for reels — this
-    // path doesn't go through DetailContent, so without this the RequestDelete
-    // action would toggle showDeleteDialog with no dialog ever rendered.
-    if (uiState.showDeleteDialog) {
-        DeleteMomentDialog(
-            allowDeleteForEveryone = uiState.isMine,
-            onDeleteForMe = {
-                onAction(MomentDetailUiAction.ConfirmDeleteMoment(forEveryone = false))
-            },
-            onDeleteForEveryone = {
-                onAction(MomentDetailUiAction.ConfirmDeleteMoment(forEveryone = true))
-            },
-            onDismiss = { onAction(MomentDetailUiAction.DismissDeleteDialog) },
-        )
-    }
-
-    val deleteCommentTarget = uiState.deleteCommentDialogTarget
-    if (deleteCommentTarget != null) {
-        DeleteCommentDialog(
-            onDeleteForMe = {
-                onAction(
-                    MomentDetailUiAction.ConfirmDeleteComment(
-                        commentId = deleteCommentTarget,
-                        forEveryone = false,
-                    ),
-                )
-            },
-            onDeleteForEveryone = {
-                onAction(
-                    MomentDetailUiAction.ConfirmDeleteComment(
-                        commentId = deleteCommentTarget,
-                        forEveryone = true,
-                    ),
-                )
-            },
-            onDismiss = { onAction(MomentDetailUiAction.DismissDeleteCommentDialog) },
-        )
-    }
 }
 
 // Width budget for the detail-pane media block. Below MediaWideBreakpoint the
@@ -2710,30 +2534,9 @@ private fun decodeReactionEmoji(reactionContent: String): String? = runCatching 
 }.getOrNull()
 
 @Composable
-private fun DescriptionSection(
-    description: String,
-    modifier: Modifier = Modifier,
-) {
-    if (description.isBlank()) {
-        Text(
-            text = stringResource(MR.string.moments_detail_no_description),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = modifier,
-        )
-    } else {
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = modifier,
-        )
-    }
-}
-
-@Composable
 private fun MetadataSection(
     capturedAtMs: Long,
-    sharedWith: SharedWithDisplay.InChat?,
+    sharedWith: SharedWithDisplay?,
     onShowInChat: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -2750,7 +2553,7 @@ private fun MetadataSection(
 }
 
 @Composable
-private fun InChatRow(inChat: SharedWithDisplay.InChat, onShowInChat: () -> Unit) {
+private fun InChatRow(inChat: SharedWithDisplay, onShowInChat: () -> Unit) {
     val sharedBy = inChat.sharedBy?.let { stringResource(MR.string.moments_chat_shared_by, it) }
         ?: stringResource(MR.string.moments_chat_shared_by_you)
     val sentBy = if (!inChat.isMarked) null else {
@@ -2993,16 +2796,7 @@ private fun CommentsEmpty(
 private fun CommentRow(
     comment: id.homebase.core.moments.services.MomentCommentItem,
     isMine: Boolean,
-    isEditing: Boolean,
-    editDraft: String,
-    isSaving: Boolean,
-    isDeleting: Boolean,
     quickReactions: List<String>,
-    onEditClick: () -> Unit,
-    onEditDraftChanged: (String) -> Unit,
-    onSaveEdit: () -> Unit,
-    onCancelEdit: () -> Unit,
-    onDeleteClick: () -> Unit,
     onToggleReaction: (emoji: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -3037,113 +2831,22 @@ private fun CommentRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // Own-comment overflow menu — Edit + Delete live here so the
-            // actions cluster on the header row next to the timestamp,
-            // matching MomentOverflowMenu's placement on the moment card.
-            // Hidden during inline edit (the Save/Cancel row covers exit)
-            // and until versionTag is confirmed (optimistic write before
-            // server ack has no tag to update against).
-            if (isMine && comment.versionTag != null && !isEditing) {
-                CommentOverflowMenu(
-                    isDeleting = isDeleting,
-                    onEditClick = onEditClick,
-                    onDeleteClick = onDeleteClick,
-                )
-            }
         }
 
-        if (isEditing) {
-            // Inline edit field — replaces the body until Save or Cancel.
-            // Disabled while a save is in flight so the user can't double-tap.
-            OutlinedTextField(
-                value = editDraft,
-                onValueChange = onEditDraftChanged,
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !isSaving,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                TextButton(
-                    onClick = onCancelEdit,
-                    enabled = !isSaving,
-                ) {
-                    Text(stringResource(MR.string.moments_detail_comment_cancel))
-                }
-                TextButton(
-                    onClick = onSaveEdit,
-                    enabled = !isSaving && editDraft.isNotBlank(),
-                ) {
-                    if (isSaving) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        Text(stringResource(MR.string.moments_detail_comment_save))
-                    }
-                }
-            }
-        } else {
-            Text(
-                text = comment.body.withEmojiFont(),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.fillMaxWidth(),
-            )
+        Text(
+            text = comment.body.withEmojiFont(),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.fillMaxWidth(),
+        )
 
-            // Reaction pills + react affordance. Same toggle-on-tap shape as
-            // the moment-level row, just denser (smaller chips, smaller
-            // picker target).
-            CommentReactionsRow(
-                summary = comment.reactionPreview,
-                quickReactions = quickReactions,
-                onToggle = onToggleReaction,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CommentOverflowMenu(
-    isDeleting: Boolean,
-    onEditClick: () -> Unit,
-    onDeleteClick: () -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { expanded = true }, enabled = !isDeleting) {
-            if (isDeleting) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = stringResource(MR.string.moments_detail_menu_more),
-                )
-            }
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            DropdownMenuItem(
-                text = { Text(stringResource(MR.string.moments_detail_comment_edit)) },
-                onClick = {
-                    expanded = false
-                    onEditClick()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(MR.string.moments_detail_comment_delete)) },
-                onClick = {
-                    expanded = false
-                    onDeleteClick()
-                },
-            )
-        }
+        // Reaction pills + react affordance. Same toggle-on-tap shape as
+        // the moment-level row, just denser (smaller chips, smaller
+        // picker target).
+        CommentReactionsRow(
+            summary = comment.reactionPreview,
+            quickReactions = quickReactions,
+            onToggle = onToggleReaction,
+        )
     }
 }
 

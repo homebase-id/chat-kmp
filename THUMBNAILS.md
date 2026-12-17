@@ -98,7 +98,7 @@ These are agreed. Change one only with the evidence described in [Changing the t
 | **HD** (Moments' and Feed's default) | Stays sharp when zoomed | 4096 px, WebP q80 | 1080p |
 | **Original** | The exact file | The file, untouched | 1080p, as HD; in Photos only, the file untouched plus a 1080p copy for playback (see [Video](#video)) |
 
-**Per app.** Chat, Moments and Feed each have a photo setting and a video setting, on their pages in Settings → Apps (`UPLOADS.md` section 5); Photos has its own two ([Where each caller lands](#where-each-caller-lands)). Outside Photos a video setting is Standard or HD, since Original there is HD's 1080p.
+**Per app.** Chat and Feed each have a photo setting and a video setting, on their pages in Settings → Apps (`UPLOADS.md` section 5); a moment in chat goes at the Moments setting, which has no page (HD, HD); Photos has its own two ([Where each caller lands](#where-each-caller-lands)). Outside Photos a video setting is Standard or HD, since Original there is HD's 1080p.
 
 **Names.** Every screen uses exactly these names: chat, Moments, the share sheet, settings, badges and Photos. They're **Standard**, **HD** and **Original**, in every language, all from one place (`MediaQualityLabels.kt`). Descriptions quote this table's numbers, for example "Photos up to 2048 pixels". Change the table, and its names and descriptions change with it.
 
@@ -523,7 +523,7 @@ HEIC keeps its metadata in HEIF items rather than JPEG segments. Read it from th
 | Photobase backup | Its photo setting (default Original) and its video setting (default HD), each Standard, HD or Original. A Live or motion photo's clip follows the photo setting |
 | Chat, share sheet, view-once | Chat's photo setting and video setting (default Standard, Standard) |
 | Photos' Share, to another app | Asked each time: Standard, HD or Original, default HD; location off unless switched on |
-| Moments posts and comments | Moments' photo setting and video setting (default HD, HD) |
+| A moment in chat (the toggle, Share as moment) | The Moments setting, HD and HD; it has no page in Settings |
 | Feed posts and comments | Feed's photo setting and video setting (default HD, HD) |
 | Group avatars and other incidental images through `MessageAttachmentBuilder` | Standard |
 | Stickers | Chat's photo setting for thumbnails, planned from the sticker at 512 px at most; a still sticker over 512 px gets a 512 px final image, otherwise the file stays the final image. No quality is recorded |

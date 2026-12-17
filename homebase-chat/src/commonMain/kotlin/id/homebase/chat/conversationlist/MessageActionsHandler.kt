@@ -7,7 +7,6 @@ import id.homebase.api.file.SourceUnavailableException
 import id.homebase.api.image.ImageUtils
 import id.homebase.api.image.aspectRatio
 import id.homebase.api.image.readImageSize
-import id.homebase.api.util.isBlobUrl
 import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.contactcard.SharedVCardDetector
 import id.homebase.chat.contactcard.VCardDescriptorFactory
@@ -33,7 +32,7 @@ import id.homebase.chat.viewonce.sendAttachmentsMessage
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.MessageAttachmentBuilder
-import id.homebase.chat.services.builder.toImageAttachmentInput
+import id.homebase.chat.services.builder.toAttachmentInput
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.builder.LocationPreviewPayloadBuilder
@@ -106,7 +105,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
-import id.homebase.core.files.toUploadPath
 
 private const val TAG = "ConversationListViewModel"
 
@@ -928,70 +926,8 @@ internal class MessageActionsHandler(
         messagesUiState.update { it.copy(messageReactions = null, isReactionsLoading = false, reactionDetailsMessageId = null) }
     }
 
-    private suspend fun toAttachmentInputs(resolvedFiles: List<AttachmentPendingFile>): List<AttachmentInput> {
-        val attachments = mutableListOf<AttachmentInput>()
-        resolvedFiles.forEach { attachment ->
-            when (attachment) {
-                is AttachmentPendingFile.File -> {
-                    attachments.add(
-                        AttachmentInput(
-                            filePath = attachment.file.toUploadPath(fileOperationsProvider),
-                            contentType = attachment.sendContentType(),
-                            displayName = attachment.file.name,
-                        )
-                    )
-                }
-
-                is AttachmentPendingFile.FileImage -> {
-                    attachments.add(
-                        attachment.file
-                            .toImageAttachmentInput(fileOperationsProvider, attachment.sendContentType())
-                            .copy(forceSticker = attachment.forceSticker),
-                    )
-                }
-
-                is AttachmentPendingFile.FileVideo -> {
-                    attachments.add(
-                        AttachmentInput(
-                            filePath = attachment.file.toUploadPath(fileOperationsProvider),
-                            contentType = attachment.sendContentType(),
-                            displayName = attachment.sourceFileName ?: attachment.file.name,
-                            trimStartMs = attachment.trimStartMs,
-                            trimEndMs = attachment.trimEndMs,
-                            // Web-only ffmpeg input (blob: object URL); native ffmpeg reads the
-                            // withResolvedFile path. Not revoked here — it also backs the sent
-                            // bubble's local preview; freed on logout/reload.
-                            inputBlobUrl = attachment.playablePath?.takeIf { it.isBlobUrl() },
-                        )
-                    )
-                }
-
-                is AttachmentPendingFile.Gallery -> {
-                    attachments.add(
-                        AttachmentInput(
-                            filePath = attachment.image.file.toUploadPath(fileOperationsProvider),
-                            contentType = attachment.sendContentType(),
-                            displayName = attachment.image.fileName,
-                            forceSticker = attachment.forceSticker,
-                        )
-                    )
-                }
-
-                is AttachmentPendingFile.Audio -> {
-                    attachments.add(
-                        AttachmentInput(
-                            filePath = attachment.audioFile.toUploadPath(fileOperationsProvider),
-                            contentType = attachment.sendContentType(),
-                            displayName = attachment.audioFile.name,
-                            waveformFile = attachment.waveformFile?.toUploadPath(fileOperationsProvider),
-                            audioLengthSeconds = attachment.lengthSeconds,
-                        )
-                    )
-                }
-            }
-        }
-        return attachments
-    }
+    private suspend fun toAttachmentInputs(resolvedFiles: List<AttachmentPendingFile>): List<AttachmentInput> =
+        resolvedFiles.map { it.toAttachmentInput(fileOperationsProvider) }
 
     /**
      * Awaits in-flight thumbnail extraction for any FileVideo entries (set up

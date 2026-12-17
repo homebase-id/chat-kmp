@@ -73,24 +73,14 @@ class MomentDetailViewModel(
     private val _overlay = MutableStateFlow<FullScreenOverlay?>(null)
     private val _selfOdinId = MutableStateFlow<OdinId?>(null)
 
-    /**
-     * Compose-screen-local state — comment edit fields plus the
-     * moment-delete dialog. Bundled into a single flow so the
-     * [uiState] combine stays within the 5-flow typed overload.
-     */
+    /** Bundled into a single flow so the [uiState] combine stays within the 5-flow typed overload. */
     private data class ScreenLocalState(
-        val editingCommentId: Uuid? = null,
-        val editingCommentDraft: String = "",
-        val isSavingCommentEdit: Boolean = false,
         val isEditingDescription: Boolean = false,
         val descriptionDraft: String = "",
         val isSavingDescription: Boolean = false,
-        val showDeleteDialog: Boolean = false,
         val isDeletingMoment: Boolean = false,
         val isSavingMedia: Boolean = false,
         val isSharingMedia: Boolean = false,
-        val deletingCommentIds: Set<Uuid> = emptySet(),
-        val deleteCommentDialogTarget: Uuid? = null,
         val showReactionsSheet: Boolean = false,
         val isReactionsLoading: Boolean = false,
         val reactions: List<MomentReactionUiModel> = emptyList(),
@@ -145,20 +135,14 @@ class MomentDetailViewModel(
             initialPayloadKey = initialPayloadKey,
             comments = comments,
             selfOdinId = self,
-            editingCommentId = local.editingCommentId,
-            editingCommentDraft = local.editingCommentDraft,
-            isSavingCommentEdit = local.isSavingCommentEdit,
             isEditingDescription = local.isEditingDescription,
             descriptionDraft = local.descriptionDraft,
             isSavingDescription = local.isSavingDescription,
             userDefaultReactions = userDefaultReactions,
             isMine = isMine,
-            showDeleteDialog = local.showDeleteDialog,
             isDeleting = local.isDeletingMoment,
             isSavingMedia = local.isSavingMedia,
             isSharingMedia = local.isSharingMedia,
-            deletingCommentIds = local.deletingCommentIds,
-            deleteCommentDialogTarget = local.deleteCommentDialogTarget,
             sharedWith = momentBundle.sharedWith,
             showReactionsSheet = local.showReactionsSheet,
             isReactionsLoading = local.isReactionsLoading,
@@ -203,18 +187,15 @@ class MomentDetailViewModel(
 
     private data class MomentWithSharedWith(
         val moment: MomentFeedItem?,
-        val sharedWith: SharedWithDisplay.InChat?,
+        val sharedWith: SharedWithDisplay?,
     )
 
-    private fun resolveSharedWith(moment: MomentFeedItem, contacts: List<ContactUiModel>): SharedWithDisplay.InChat? {
-        val chat = moment.inChat ?: return null
-        return SharedWithDisplay.InChat(
-            sharedBy = moment.senderOdinId?.displayName(contacts),
-            sentBy = chat.sentBy?.displayName(contacts),
-            isMarked = chat.isMarked,
-            sharedAtMs = moment.createdMs,
-        )
-    }
+    private fun resolveSharedWith(moment: MomentFeedItem, contacts: List<ContactUiModel>) = SharedWithDisplay(
+        sharedBy = moment.senderOdinId?.displayName(contacts),
+        sentBy = moment.inChat.sentBy?.displayName(contacts),
+        isMarked = moment.inChat.isMarked,
+        sharedAtMs = moment.createdMs,
+    )
 
     /**
      * Friendly display name from the user's contacts when one is on file;
@@ -288,21 +269,6 @@ class MomentDetailViewModel(
                 _overlay.value = null
             }
 
-            is MomentDetailUiAction.StartEditComment -> {
-                val target = uiState.value.comments.firstOrNull { it.id == action.commentId } ?: return
-                _screenLocal.update {
-                    it.copy(editingCommentId = action.commentId, editingCommentDraft = target.body)
-                }
-            }
-
-            is MomentDetailUiAction.EditCommentDraftChanged ->
-                _screenLocal.update { it.copy(editingCommentDraft = action.text) }
-
-            MomentDetailUiAction.SaveCommentEdit -> saveCommentEdit()
-
-            MomentDetailUiAction.CancelCommentEdit ->
-                _screenLocal.update { it.copy(editingCommentId = null, editingCommentDraft = "") }
-
             MomentDetailUiAction.StartEditDescription -> {
                 // Owner-only; seed the draft with the current description.
                 if (!uiState.value.isMine) return
@@ -325,26 +291,9 @@ class MomentDetailViewModel(
             is MomentDetailUiAction.ToggleReactionOnComment ->
                 toggleCommentReaction(action.commentId, action.emoji)
 
-            MomentDetailUiAction.RequestDeleteMoment ->
-                if (uiState.value.removal?.confirms == false) deleteMoment(forEveryone = true)
-                else _screenLocal.update { it.copy(showDeleteDialog = true) }
+            MomentDetailUiAction.RequestDeleteMoment -> deleteMoment()
 
             MomentDetailUiAction.ShowInChat -> momentsSource.showInChat(momentId)
-
-            MomentDetailUiAction.DismissDeleteDialog ->
-                _screenLocal.update { it.copy(showDeleteDialog = false) }
-
-            is MomentDetailUiAction.ConfirmDeleteMoment ->
-                deleteMoment(action.forEveryone)
-
-            is MomentDetailUiAction.RequestDeleteComment ->
-                _screenLocal.update { it.copy(deleteCommentDialogTarget = action.commentId) }
-
-            MomentDetailUiAction.DismissDeleteCommentDialog ->
-                _screenLocal.update { it.copy(deleteCommentDialogTarget = null) }
-
-            is MomentDetailUiAction.ConfirmDeleteComment ->
-                deleteComment(action.commentId, action.forEveryone)
 
             is MomentDetailUiAction.ShareMedia -> shareMedia(action.payloadKey)
 
@@ -513,44 +462,6 @@ class MomentDetailViewModel(
         }
     }
 
-    private fun saveCommentEdit() {
-        val local = _screenLocal.value
-        val commentId = local.editingCommentId ?: return
-        val body = local.editingCommentDraft.trim()
-        if (body.isEmpty() || local.isSavingCommentEdit) return
-
-        // The version tag is needed to submit; if we don't have one yet (still
-        // optimistic), bail rather than racing with the in-flight initial post.
-        val current = uiState.value.comments.firstOrNull { it.id == commentId }
-        val versionTag = current?.versionTag
-        if (versionTag == null) {
-            _events.tryEmit(
-                MomentDetailUiEvent.CommentEditFailed(
-                    "Comment is still being posted — try again in a moment."
-                )
-            )
-            return
-        }
-
-        _screenLocal.update { it.copy(isSavingCommentEdit = true) }
-        viewModelScope.launch {
-            try {
-                momentsSource.editComment(commentId = commentId, versionTag = versionTag, body = body)
-                _screenLocal.update {
-                    it.copy(
-                        editingCommentId = null,
-                        editingCommentDraft = "",
-                        isSavingCommentEdit = false,
-                    )
-                }
-            } catch (t: Throwable) {
-                Logger.e(throwable = t, tag = TAG) { "updateComment failed: ${t.message}" }
-                _screenLocal.update { it.copy(isSavingCommentEdit = false) }
-                _events.tryEmit(MomentDetailUiEvent.CommentEditFailed(t.message))
-            }
-        }
-    }
-
     private fun saveDescriptionEdit() {
         val local = _screenLocal.value
         if (local.isSavingDescription) return
@@ -593,38 +504,12 @@ class MomentDetailViewModel(
         }
     }
 
-    private fun deleteComment(commentId: Uuid, forEveryone: Boolean) {
-        if (_screenLocal.value.deletingCommentIds.contains(commentId)) return
-        _screenLocal.update {
-            it.copy(
-                deleteCommentDialogTarget = null,
-                deletingCommentIds = it.deletingCommentIds + commentId,
-            )
-        }
-        viewModelScope.launch {
-            try {
-                momentsSource.deleteComment(commentId, deleteForEveryone = forEveryone)
-            } catch (t: Throwable) {
-                Logger.e(throwable = t, tag = TAG) { "deleteComment failed: ${t.message}" }
-                _events.tryEmit(MomentDetailUiEvent.CommentDeleteFailed(t.message))
-            } finally {
-                // Clear the in-flight marker either way — on success the comment
-                // has already been dropped from the comments list by the
-                // optimistic writer, so the row is gone; on failure the row
-                // is still visible and should accept further input.
-                _screenLocal.update {
-                    it.copy(deletingCommentIds = it.deletingCommentIds - commentId)
-                }
-            }
-        }
-    }
-
-    private fun deleteMoment(forEveryone: Boolean) {
+    private fun deleteMoment() {
         if (_screenLocal.value.isDeletingMoment) return
-        _screenLocal.update { it.copy(isDeletingMoment = true, showDeleteDialog = false) }
+        _screenLocal.update { it.copy(isDeletingMoment = true) }
         viewModelScope.launch {
             try {
-                momentsSource.deleteMoment(momentId, deleteForEveryone = forEveryone)
+                momentsSource.deleteMoment(momentId)
                 // Optimistic delete already removed the moment from the feed;
                 // surface the event so the screen pops back to the feed
                 // without waiting for a follow-up state read.

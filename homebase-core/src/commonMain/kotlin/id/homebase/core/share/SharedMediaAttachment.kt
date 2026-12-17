@@ -9,7 +9,7 @@ import kotlin.uuid.Uuid
 
 /** Wrap a shared file, already copied to a readable path, as the editor's per-attachment model. */
 @OptIn(ExperimentalUuidApi::class)
-fun sharedMediaAttachment(path: String, mimeType: String): AttachmentPendingFile {
+private fun sharedMediaAttachment(path: String, mimeType: String): AttachmentPendingFile {
     val file = platformFileFromPath(path)
     return when {
         mimeType.startsWith("image/") ->

@@ -109,7 +109,6 @@ fun MomentMediaItem(
     animatedVisibilityScope: AnimatedVisibilityScope?,
     isDownloading: Boolean = false,
     messageId: Uuid? = null,
-    isUploading: Boolean = false,
     peer: PeerFileRef?,
 ) {
     val contentType = payload.contentType ?: ""
@@ -319,13 +318,11 @@ fun MomentMediaItem(
             }
             var isPreloading by remember(fileId, payload.key) { mutableStateOf(false) }
             var preloadProgress by remember(fileId, payload.key) { mutableFloatStateOf(0f) }
-            if (!isUploading) {
-                VideoPreloadEffect(
-                    data = videoPlayerData,
-                    onPreloading = { isPreloading = it },
-                    onProgress = { preloadProgress = it },
-                )
-            }
+            VideoPreloadEffect(
+                data = videoPlayerData,
+                onPreloading = { isPreloading = it },
+                onProgress = { preloadProgress = it },
+            )
             val imageData = remember(driveId, fileId, payload.key, payload.lastModified, perPayloadKeyHeader, isEncrypted, peer) {
                 HomebaseImageData.from(
                     driveId = driveId,
@@ -375,32 +372,30 @@ fun MomentMediaItem(
                         animatedVisibilityScope = animatedVisibilityScope,
                     )
                 }
-                if (!isUploading) {
-                    Icon(
-                        imageVector = Icons.Default.PlayCircle,
-                        contentDescription = null,
+                Icon(
+                    imageVector = Icons.Default.PlayCircle,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .align(Alignment.Center),
+                    tint = Color.White.copy(alpha = 0.85f)
+                )
+                if (displayDurationMs != null) {
+                    Text(
+                        text = formatHms(displayDurationMs, showHours = false),
+                        color = Color.White,
+                        fontSize = 10.sp,
                         modifier = Modifier
-                            .size(48.dp)
-                            .align(Alignment.Center),
-                        tint = Color.White.copy(alpha = 0.85f)
+                            .align(Alignment.BottomStart)
+                            .padding(4.dp)
+                            .background(
+                                Color.Black.copy(alpha = 0.55f),
+                                RoundedCornerShape(4.dp),
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
-                    if (displayDurationMs != null) {
-                        Text(
-                            text = formatHms(displayDurationMs, showHours = false),
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(4.dp)
-                                .background(
-                                    Color.Black.copy(alpha = 0.55f),
-                                    RoundedCornerShape(4.dp),
-                                )
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
                 }
-                if (isPreloading && !isUploading) {
+                if (isPreloading) {
                     Box(
                         modifier = Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.4f)),
                         contentAlignment = Alignment.Center,

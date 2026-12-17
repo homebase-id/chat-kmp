@@ -63,8 +63,7 @@ Use the shared component in the first column; never a raw `ModalBottomSheet` or 
 Follow the table when fixing it.
 
 **Known gaps** (fix them when you touch the screen; don't copy them):
-- Raw `ModalBottomSheet`s with no wide branch, most visibly chat's reactions list and forward sheet, and
-  the Moments recipient sheet. Find them with `git grep -n "ModalBottomSheet("`.
+- Raw `ModalBottomSheet`s with no wide branch, most visibly chat's reactions list and forward sheet. Find them with `git grep -n "ModalBottomSheet("`.
 - Detail popups that are raw `Dialog`s (event, poll, Groodle, contact card), and hand-rolled confirmations
   in the conversation list and group settings.
 - Layout chosen by platform instead of a gate (#1320); crossing 840dp rebuilds the pane and drops its dialog (#2645); two snackbar mechanisms in chat (#2544).

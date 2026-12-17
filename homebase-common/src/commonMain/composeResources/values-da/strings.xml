@@ -404,24 +404,14 @@
     <string name="moments_detail_description_hint">Tilføj en beskrivelse</string>
     <string name="moments_detail_description_save">Gem</string>
     <string name="moments_detail_metadata_captured">Optaget</string>
-    <string name="moments_detail_metadata_device">Enhed</string>
     <string name="moments_detail_comments_section">Kommentarer</string>
     <string name="moments_detail_no_comments">Ingen kommentarer endnu</string>
     <string name="moments_detail_comment_you">Dig</string>
-    <string name="moments_detail_comment_edit">Redigér</string>
-    <string name="moments_detail_comment_save">Gem</string>
-    <string name="moments_detail_comment_cancel">Annullér</string>
     <string name="moments_detail_menu_more">Flere muligheder</string>
     <string name="moments_detail_menu_delete">Slet</string>
     <string name="moments_detail_menu_save_current">Gem nuværende</string>
     <string name="moments_detail_menu_share">Del</string>
     <string name="moments_detail_menu_info">Info</string>
-    <string name="moments_add_people_added">Delt med %1$d flere</string>
-    <string name="moments_add_people_failed">Kunne ikke tilføje personer. Prøv igen.</string>
-    <string name="moments_add_people_still_posting">Øjeblikket er stadig ved at blive delt — prøv igen om lidt.</string>
-    <string name="moments_detail_delete_dialog_title">Slet dette øjeblik?</string>
-    <string name="moments_detail_comment_delete">Slet</string>
-    <string name="moments_detail_delete_comment_dialog_title">Slet denne kommentar?</string>
     <string name="moments_detail_shared_with_more">+%1$d</string>
     <string name="moments_resize_panes">Tilpas bredden på feedet og øjebliksvisningen</string>
     <string name="moments_chat_shared_by">Delt af %1$s</string>
@@ -433,17 +423,6 @@
     <string name="moments_detail_reactions_see_who">Se hvem der reagerede</string>
     <string name="moments_detail_reactions_sheet_empty">Ingen reaktioner endnu</string>
     <string name="moments_detail_reactions_filter_all">Alle %1$d</string>
-    <string name="moments_create_title">Send til</string>
-    <string name="moments_create_section_recent">Seneste</string>
-    <string name="moments_create_section_quick">Hurtige valg</string>
-    <string name="moments_create_section_groups">Grupper</string>
-    <string name="moments_create_section_contacts">Kontakter</string>
-    <string name="moments_create_new_group">Ny gruppe</string>
-    <string name="moments_create_one_off">Engangs</string>
-    <string name="moments_create_continue">Næste</string>
-    <string name="moments_create_chat_group_label">Chatgruppe</string>
-    <string name="moments_compose_add_media">Tilføj foto eller video</string>
-    <string name="moments_compose_remove_media">Fjern</string>
 
     <!-- System messages -->
     <string name="system_conversation_title_updated">%1$s opdaterede samtalens titel</string>

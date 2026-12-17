@@ -426,24 +426,14 @@
     <string name="moments_detail_description_hint">Add a description</string>
     <string name="moments_detail_description_save">Save</string>
     <string name="moments_detail_metadata_captured">Captured</string>
-    <string name="moments_detail_metadata_device">Device</string>
     <string name="moments_detail_comments_section">Comments</string>
     <string name="moments_detail_no_comments">No comments yet</string>
     <string name="moments_detail_comment_you">You</string>
-    <string name="moments_detail_comment_edit">Edit</string>
-    <string name="moments_detail_comment_save">Save</string>
-    <string name="moments_detail_comment_cancel">Cancel</string>
     <string name="moments_detail_menu_more">More options</string>
     <string name="moments_detail_menu_delete">Delete</string>
     <string name="moments_detail_menu_save_current">Save current</string>
     <string name="moments_detail_menu_share">Share</string>
     <string name="moments_detail_menu_info">Info</string>
-    <string name="moments_add_people_added">Shared with %1$d more</string>
-    <string name="moments_add_people_failed">Couldn't add people. Please try again.</string>
-    <string name="moments_add_people_still_posting">Moment is still being posted — try again in a moment.</string>
-    <string name="moments_detail_delete_dialog_title">Delete this moment?</string>
-    <string name="moments_detail_comment_delete">Delete</string>
-    <string name="moments_detail_delete_comment_dialog_title">Delete this comment?</string>
     <string name="moments_detail_shared_with_more">+%1$d</string>
     <string name="moments_resize_panes">Resize the feed and moment panes</string>
     <string name="moments_chat_shared_by">Shared by %1$s</string>
@@ -455,17 +445,6 @@
     <string name="moments_detail_reactions_see_who">See who reacted</string>
     <string name="moments_detail_reactions_sheet_empty">No reactions yet</string>
     <string name="moments_detail_reactions_filter_all">All %1$d</string>
-    <string name="moments_create_title">Send to</string>
-    <string name="moments_create_section_recent">Recent</string>
-    <string name="moments_create_section_quick">Quick options</string>
-    <string name="moments_create_section_groups">Groups</string>
-    <string name="moments_create_section_contacts">Contacts</string>
-    <string name="moments_create_new_group">New group</string>
-    <string name="moments_create_one_off">One-off</string>
-    <string name="moments_create_continue">Next</string>
-    <string name="moments_create_chat_group_label">Chat group</string>
-    <string name="moments_compose_add_media">Add photo or video</string>
-    <string name="moments_compose_remove_media">Remove</string>
 
     <!-- System messages -->
     <string name="system_conversation_title_updated">%1$s updated the conversation title</string>

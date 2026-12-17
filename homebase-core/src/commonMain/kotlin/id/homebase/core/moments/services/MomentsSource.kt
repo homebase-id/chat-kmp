@@ -7,15 +7,12 @@ import id.homebase.api.client.drives.files.reactions.ToggleReactionResult
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.common.OdinId
 import id.homebase.core.widget.EmojiReaction
-import id.homebase.resources.MR
-import id.homebase.resources.moments_detail_menu_delete
 import org.jetbrains.compose.resources.StringResource
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlin.uuid.Uuid
 
@@ -45,24 +42,21 @@ interface MomentsSource {
     suspend fun toggleReactionOnMoment(momentId: Uuid, emoji: String): ToggleReactionResult
     suspend fun toggleReactionOnComment(commentId: Uuid, emoji: String): ToggleReactionResult
 
-    suspend fun editComment(commentId: Uuid, versionTag: Uuid, body: String)
     suspend fun editDescription(moment: MomentFeedItem, versionTag: Uuid, description: String)
 
-    suspend fun deleteMoment(momentId: Uuid, deleteForEveryone: Boolean)
-    suspend fun deleteComment(commentId: Uuid, deleteForEveryone: Boolean)
+    suspend fun deleteMoment(momentId: Uuid)
 
-    /** [moment]'s detail page is showing; a source that keeps per-moment seen state records it here. */
-    suspend fun markShown(moment: MomentFeedItem) = Unit
+    /** [moment]'s detail page is showing; records it as seen. */
+    suspend fun markShown(moment: MomentFeedItem)
 
     /** How the detail menu takes [moment] away ([deleteMoment]). */
-    fun removal(moment: MomentFeedItem): MomentRemoval =
-        MomentRemoval(label = MR.string.moments_detail_menu_delete, confirms = true, failure = null)
+    fun removal(moment: MomentFeedItem): MomentRemoval
 
-    /** Back to where [momentId] was shared, for a source that has such a place; else nothing. */
-    fun showInChat(momentId: Uuid) = Unit
+    /** Back to where [momentId] was shared. */
+    fun showInChat(momentId: Uuid)
 
     /** Something the viewer should say that no screen's own event covers, e.g. a removal only partly done. */
-    val notices: Flow<StringResource> get() = emptyFlow()
+    val notices: Flow<StringResource>
 }
 
 /** The moments and how far their reading got, in one value so the two can't disagree. */
@@ -85,8 +79,8 @@ fun <T, R> StateFlow<T>.view(transform: (T) -> R): StateFlow<R> = object : State
     }
 }
 
-/** The menu entry's [label]; whether it asks "for me or for everyone" first; what a failure says (null: nothing). */
-data class MomentRemoval(val label: StringResource, val confirms: Boolean, val failure: StringResource?)
+/** The menu entry's [label]; what a failure says (null: nothing). */
+data class MomentRemoval(val label: StringResource, val failure: StringResource?)
 
 /**
  * Everything the feed list and detail screens need from a single moment. Drive-level fields stay
@@ -97,8 +91,6 @@ data class MomentFeedItem(
     val fileId: Uuid,
     val driveId: Uuid,
     val keyHeader: KeyHeader,
-    /** Whether the server stores the file encrypted: its payloads then need [keyHeader] and their own IVs. */
-    val isEncrypted: Boolean,
     val payloads: List<PayloadDescriptor>,
     val description: String,
     /** Falls back to the capture time; drives the Album sort, where [createdMs] (when it was shared) drives Timeline. */
@@ -110,20 +102,12 @@ data class MomentFeedItem(
     val senderOdinId: OdinId?,
     /** Whose photos they are, set on my own moments too: the feed avatar. */
     val originalAuthor: OdinId?,
-    val source: MomentSource?,
-    val recipients: List<OdinId>,
-    /** False hides the whole comments section. */
-    val commentsEnabled: Boolean,
     /** Needed to edit the description; null while the write is still local. */
     val versionTag: Uuid?,
     /** Emojis I have reacted with, so a tap can show adding or taking away. */
     val ownReactions: List<String>,
-    val inChat: MomentInChat? = null,
+    val inChat: MomentInChat,
 )
-
-sealed interface MomentSource {
-    data class Conversation(val conversationId: Uuid) : MomentSource
-}
 
 /** Everything a comment list/item needs from a single comment. */
 data class MomentCommentItem(
@@ -138,7 +122,5 @@ data class MomentCommentItem(
     val keyHeader: KeyHeader,
     val payloads: List<PayloadDescriptor>,
     val previewThumbnail: EmbeddedThumb?,
-    /** Null hides edit and delete. */
-    val versionTag: Uuid?,
     val reactionPreview: ReactionSummary?,
 )

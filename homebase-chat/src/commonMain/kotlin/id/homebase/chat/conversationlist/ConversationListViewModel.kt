@@ -560,8 +560,7 @@ class ConversationListViewModel(
 
     /**
      * Extend-permissions VM for the optional Stickers drive. Exposed so the host
-     * ([ConversationListScreen]) can render the shared [ExtendPermissionDialog] for it,
-     * exactly like Moments exposes [MomentsViewModel.momentsExtendPermissionViewModel].
+     * ([ConversationListScreen]) can render the shared [ExtendPermissionDialog] for it.
      * The drive is requested via this gate (ask-permission / extend-permissions flow)
      * rather than silently mounted, so a not-yet-granted Stickers drive surfaces the
      * owner-console permission prompt instead of failing.

@@ -95,7 +95,6 @@ fun MomentMediaCarousel(
     isEncrypted: Boolean,
     messageId: Uuid,
     downloadingFiles: Set<String>,
-    isUploading: Boolean,
     isMuted: Boolean,
     onToggleMute: () -> Unit,
     onMediaClick: ((PayloadDescriptor) -> Unit)?,
@@ -225,7 +224,6 @@ fun MomentMediaCarousel(
                     peer = peer,
                     previewThumbnail = payload.previewThumbnail?.toEmbeddedThumb()
                         ?: previewThumbnail,
-                    isUploading = isUploading,
                     isPlaying = playingPayloadKey == payload.key,
                     onPlayTap = {
                         if (onVideoTap != null) {
@@ -271,7 +269,6 @@ fun MomentMediaCarousel(
                     animatedVisibilityScope = animatedVisibilityScope,
                     isDownloading = downloadingFiles.contains("${messageId}_${payload.key}"),
                     messageId = messageId,
-                    isUploading = isUploading,
                     peer = peer,
                     // Inline pinch-zoom; while shrunk for comments the box is a
                     // short band, so keep the lightweight fit render there.
