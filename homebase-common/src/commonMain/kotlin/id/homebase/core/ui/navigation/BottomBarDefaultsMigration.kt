@@ -6,7 +6,6 @@ import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.KeyValueWrapper
 import id.homebase.core.contactbook.ContactBookPreferences
 import id.homebase.core.email.EmailPreferences
-import id.homebase.core.vault.VaultPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -15,9 +14,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
 
 /**
- * Vault and Email default to hidden. An install that already synced chat (logout wipes the DB, so
- * a chat cursor means a returning session) keeps them visible: the migration writes an explicit
- * `true` for any icon it never toggled, then marks itself done. Resolved by the prefs themselves
+ * Email defaults to hidden. An install that already synced chat (logout wipes the DB, so a chat
+ * cursor means a returning session) keeps it visible: the migration writes an explicit `true` if
+ * it was never toggled, then marks itself done. Resolved by the prefs themselves
  * on every read, so it cannot depend on a bootstrap hook having run.
  */
 object BottomBarDefaultsMigration {
@@ -25,7 +24,7 @@ object BottomBarDefaultsMigration {
     val CONTACTS_DONE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0d02")
     private val RETIRED_CALLS_ENABLED_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0c03")
     private val RETIRED_CALLS_ICON_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0c01")
-    private val pinnedVisible = listOf(VaultPreferences.ICON_VISIBLE_KEY, EmailPreferences.ICON_VISIBLE_KEY)
+    private val pinnedVisible = listOf(EmailPreferences.ICON_VISIBLE_KEY)
     private val writeLock = Mutex()
 
     /** Synchronous: the stored value, else what the migration decides (or will decide) for this DB. */
@@ -71,8 +70,8 @@ object BottomBarDefaultsMigration {
             val done = keyValue.selectByKeyBootstrapSync(CONTACTS_DONE_KEY) != null
             val callsWasVisible = readFlag(keyValue, RETIRED_CALLS_ENABLED_KEY) == true &&
                 readFlag(keyValue, RETIRED_CALLS_ICON_KEY) != false
-            ContactsResolution(visible = stored ?: true, restore = !done && stored == false && callsWasVisible, done = done)
-        }.getOrDefault(ContactsResolution(visible = true, restore = false, done = true))
+            ContactsResolution(visible = stored ?: false, restore = !done && stored == false && callsWasVisible, done = done)
+        }.getOrDefault(ContactsResolution(visible = false, restore = false, done = true))
         if (!state.done && scope != null) {
             scope.launch {
                 try {

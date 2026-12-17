@@ -1,8 +1,6 @@
 package id.homebase.core.vault
 
 import id.homebase.api.sync.database.DatabaseManager
-import id.homebase.core.ui.navigation.BottomBarDefaultsMigration
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,7 +10,6 @@ import kotlin.uuid.Uuid
 class VaultPreferences(
     private val databaseManager: DatabaseManager,
     private val clock: Clock = Clock.System,
-    private val migrationScope: CoroutineScope? = null,
 ) {
 
     private val keyValue get() = databaseManager.keyValue
@@ -78,8 +75,7 @@ class VaultPreferences(
         return if (bytes.isEmpty()) default else bytes[0].toInt() != 0
     }
 
-    private fun readIconVisible(): Boolean =
-        BottomBarDefaultsMigration.resolveIconVisible(databaseManager, ICON_VISIBLE_KEY, migrationScope)
+    private fun readIconVisible(): Boolean = readBoolean(ICON_VISIBLE_KEY, default = true)
 
     private fun encode(value: Boolean): ByteArray = byteArrayOf(if (value) 1 else 0)
 

@@ -530,7 +530,7 @@ val appModule = module {
     single { feed().let { feed -> FeedPermissionService(feed.grant, get(), get(), get(), loadFeedSignIn = { feed.session.ready() }, feedSignIn = feed.session.signIn) } }
     singleOf(::ReportingUrlProvider)
 
-    single { VaultPreferences(get(), migrationScope = get()) }
+    single { VaultPreferences(get()) }
     single { EmailPreferences(get(), migrationScope = get()) }
 
     // Contact Book add-on (contact manager). Reads from the mandatory Contacts
