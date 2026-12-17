@@ -1,7 +1,7 @@
 package id.homebase.core.ui.screens.contactbook.settings
 
 data class ContactBookSettingsUiState(
-    val iconVisible: Boolean = true,
+    val iconVisible: Boolean = false,
 )
 
 sealed interface ContactBookSettingsUiAction {

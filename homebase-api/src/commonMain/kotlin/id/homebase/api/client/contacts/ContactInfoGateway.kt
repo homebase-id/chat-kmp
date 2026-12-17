@@ -67,8 +67,14 @@ class ContactInfoGateway internal constructor(
     private suspend fun localAvatarBytes(contact: Contact, ref: ContactImageRef): ByteArray? {
         readAvatarOrWarn(ref) { "local avatar read failed for ${ref.fileId}; re-reading its header" }
             ?.let { return it }
-        val current = contactHeaders.getHeaderByUid(ref.driveId, contact.uniqueId)?.toContact()?.image
-            ?: return null
+        // Unreadable too (no Contacts sign-in here): the public image is the answer.
+        val current = try {
+            contactHeaders.getHeaderByUid(ref.driveId, contact.uniqueId)?.toContact()?.image
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } ?: return null
         return readAvatarOrWarn(current) { "local avatar retry failed for ${ref.fileId}" }
     }
 

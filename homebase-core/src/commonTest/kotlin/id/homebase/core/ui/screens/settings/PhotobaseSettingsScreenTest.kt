@@ -28,7 +28,7 @@ class PhotobaseSettingsScreenTest {
     ) = setContent {
         MaterialTheme {
             PhotobaseSettingsUi(
-                uiState = SettingsUiState(),
+                uiState = SettingsUiState(photobaseIconVisible = false),
                 onAction = onAction,
                 onBack = {},
                 onOpenPhotos = onOpenPhotos,

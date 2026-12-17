@@ -293,7 +293,7 @@ val appPermissions: List<AppPermissionType> =
         AppPermissionType.ReceiveDataFromOtherIdentitiesOnMyBehalf,
         AppPermissionType.SendPushNotifications,
         AppPermissionType.SendIntroductions,
-        // The profile editor's writes, on this app's sign-in until an older identity's Contacts is signed in.
+        // Older versions of this app still edit the profile on its sign-in.
         AppPermissionType.ManageProfile,
     )
 
@@ -460,22 +460,6 @@ fun getPermissionExtensionConfig(): PermissionExtensionConfig {
 
 fun getVaultPermissionExtensionConfig(): PermissionExtensionConfig =
     VAULT_MINI_APP.permissionExtensionConfig(requester = "vault")
-
-// Creating a circle grants Read on the profile drive, which the server only allows with its storage key.
-val circleCreateDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
-    profileDriveRequest.copy(permissions = listOf(DrivePermission.Read), requireStorageKey = true),
-)
-
-fun getCirclePermissionExtensionConfig(): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
-        drives = circleCreateDriveAccessRequest,
-        permissions = emptyList(),
-        returnUrl = ::returnUrl,
-        requester = "circles",
-    )
-}
 
 fun getEmailPermissionExtensionConfig(): PermissionExtensionConfig =
     EMAIL_MINI_APP.permissionExtensionConfig(requester = "email")
@@ -825,8 +809,8 @@ fun chatPermissionRequests(): List<PermissionExtensionConfig> = listOf(
     getStickerPermissionExtensionConfig(),
 )
 
-// An older identity reaches these on Chat's sign-in until its Contacts is signed in.
-fun contactsDrivesOnChatUntilSignedIn(): Set<Uuid> = CONTACTS_APP.drives.map { it.alias }.toSet()
+// Chat keeps its grants on these: older versions of this app still read them on Chat's sign-in.
+fun contactsDrivesChatStillHolds(): Set<Uuid> = CONTACTS_APP.drives.map { it.alias }.toSet()
 
 fun drivesChatAsksFor(): Set<Uuid> =
     chatPermissionRequests().flatMap { it.drives + it.circleDrives.orEmpty() }.mapNotNull { Uuid.parseOrNull(it.alias) }.toSet()

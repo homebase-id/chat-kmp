@@ -55,8 +55,8 @@ sealed interface LocateVerifyStatus {
     /** We hold access; [newestModifiedMs] is the peer's newest-file time, null when no data yet. */
     data class Active(val newestModifiedMs: Long?, override val verifiedAtMs: Long) : Resolved
 
-    /** The verify threw (network/parse) — inconclusive, must never look like [Broken]. */
-    data class Unreachable(override val verifiedAtMs: Long) : Resolved
+    /** The verify threw (network/parse) — inconclusive, must never look like [Broken]. [newestModifiedMs] is the last verify's. */
+    data class Unreachable(override val verifiedAtMs: Long, val newestModifiedMs: Long? = null) : Resolved
 }
 
 const val LOCATE_VERIFY_TTL_MS = 60_000L
@@ -86,6 +86,13 @@ fun LocateVerifyStatus?.needsReverify(nowMs: Long): Boolean = when (this) {
 /** A contact that never produced a data point is not stale; only a real timestamp can be. */
 fun locateSignalStale(newestModifiedMs: Long?, nowMs: Long): Boolean =
     newestModifiedMs != null && nowMs - newestModifiedMs > LOCATE_STALE_WARN_MS
+
+/** The newest data time known for a peer: an unreachable verify keeps the last one's, so it stays stale. */
+fun LocateVerifyStatus?.newestModifiedMs(): Long? = when (this) {
+    is LocateVerifyStatus.Active -> newestModifiedMs
+    is LocateVerifyStatus.Unreachable -> newestModifiedMs
+    else -> null
+}
 
 data class LocatableContact(
     val contact: Contact,
@@ -155,8 +162,7 @@ class EmergencyContactService internal constructor(
         combine(locatable, staleTicker()) { list, _ ->
             val now = now()
             list.orEmpty().filter { entry ->
-                val active = entry.status as? LocateVerifyStatus.Active
-                active != null && locateSignalStale(active.newestModifiedMs, now)
+                locateSignalStale(entry.status.newestModifiedMs(), now)
             }.map { it.odinId.domainName }.toSet()
         }.stateIn(scope, SharingStarted.Eagerly, emptySet())
 
@@ -225,7 +231,7 @@ class EmergencyContactService internal constructor(
             }
             val now = now()
             val result = when {
-                access == null -> LocateVerifyStatus.Unreachable(now)
+                access == null -> LocateVerifyStatus.Unreachable(now, previous.newestModifiedMs())
                 !access.hasAccess -> return recordAccessLost(peer, now)
                 else -> LocateVerifyStatus.Active(
                     newestModifiedMs = access.newestFileModified.milliseconds.takeIf { it > 0 },

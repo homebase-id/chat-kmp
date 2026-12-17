@@ -2,7 +2,6 @@
 
 package id.homebase.core.di
 
-import id.homebase.api.client.auth.OwnElseChatCredentials
 import id.homebase.api.di.ContactsCredentials
 import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.drives.files.PayloadDownloadService
@@ -366,7 +365,6 @@ import id.homebase.core.updater.AppUpdates
 import id.homebase.core.ui.screens.contactbook.enrollment.EnrollmentCandidatesViewModel
 import id.homebase.core.ui.screens.devmenu.DeveloperMenuViewModel
 import id.homebase.core.ui.screens.devmenu.scheduledpush.DeveloperScheduledPushTestViewModel
-import id.homebase.core.ui.screens.feed.FeedViewModel
 import id.homebase.core.ui.screens.help.HelpViewModel
 import id.homebase.core.ui.screens.home.HomeViewModel
 import id.homebase.core.ui.screens.loading.AppLoadingViewModel
@@ -401,7 +399,6 @@ import org.koin.dsl.bind
 import org.koin.dsl.module
 import org.koin.dsl.onClose
 import id.homebase.core.config.getLocationPermissionExtensionConfig
-import id.homebase.core.config.getCirclePermissionExtensionConfig
 import id.homebase.core.config.getVaultPermissionExtensionConfig
 import id.homebase.core.ui.screens.contactbook.CreateCircleViewModel
 import id.homebase.core.ui.screens.contactbook.DefaultUserCircleBackend
@@ -420,8 +417,7 @@ import id.homebase.core.config.getFeedAppPermissionExtensionConfig
 import id.homebase.core.config.getContactsAppPermissionExtensionConfig
 import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.MINI_APPS
-import id.homebase.core.config.CONTACTS_APP
-import id.homebase.core.config.contactsDrivesOnChatUntilSignedIn
+import id.homebase.core.config.contactsDrivesChatStillHolds
 import id.homebase.core.config.VAULT_APP
 import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.location.LocationAppPermissions
@@ -460,7 +456,6 @@ import id.homebase.core.share.IncomingLinks
 import id.homebase.core.share.ShareRouter
 import id.homebase.core.session.IdentitySessionQualifier
 
-val CirclePermissionQualifier = named("circlePermission")
 // Each mini app's one sign-in and gate, shared by all its screens.
 val FilesyncAppQualifier = named("filesyncApp")
 val PhotosAppQualifier = named("photosApp")
@@ -472,7 +467,6 @@ val ContactsAppQualifier = named("contactsApp")
 val LocationAppQualifier = named("locationApp")
 val PhoneFoldersQualifier = named("phoneFolders")
 
-val FeedAppPermissionQualifier = named("feedAppPermission")
 val MomentsPermissionQualifier = named("momentsPermission")
 val StickerPermissionQualifier = named("stickerPermission")
 
@@ -536,7 +530,7 @@ val appModule = module {
     single { feed().let { feed -> FeedPermissionService(feed.grant, get(), get(), get(), loadFeedSignIn = { feed.session.ready() }, feedSignIn = feed.session.signIn) } }
     singleOf(::ReportingUrlProvider)
 
-    single { VaultPreferences(get(), migrationScope = get()) }
+    single { VaultPreferences(get()) }
     single { EmailPreferences(get(), migrationScope = get()) }
 
     // Contact Book add-on (contact manager). Reads from the mandatory Contacts
@@ -765,10 +759,13 @@ val appModule = module {
     // Stickers) — see OptionalDriveActivation.
     single { OptionalDriveActivation(get(), get(), get()) }
 
-    single { AppClients(get<YouAuthFlowManager>(), get(), get(), get(), sharedUntilSignedIn = contactsDrivesOnChatUntilSignedIn()) }
+    single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
     single { get<AppClients>().drives }
-    single<CredentialsManager>(ContactsCredentials) { OwnElseChatCredentials(get<AppClients>().of(CONTACTS_APP.slug).session, get()) }
-    single { ChatGrantTrim(get(), get(), keep = contactsDrivesOnChatUntilSignedIn()) }
+    single<CredentialsManager>(ContactsCredentials) {
+        // Reads a stored sign-in a locked start couldn't yet, as Feed's calls do.
+        contacts().session.let { session -> object : CredentialsManager() { override suspend fun getActiveCredentials() = session.readyCredentials() } }
+    }
+    single { ChatGrantTrim(get(), get(), keep = contactsDrivesChatStillHolds()) }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook
     // needs platform singletons (Coil ImageLoader, FileOperationsProvider) that
@@ -1246,7 +1243,7 @@ val appModule = module {
             dataUpgradeReturnUrl = ::dataUpgradeReturnUrl,
         )
     }
-    singleOf(::ConnectionRequestService)
+    single { ConnectionRequestService(get(), get(), get(), get(), get(), get(), contacts().session.signIn) }
     single<NotificationActions> { ChatNotificationActions(get(), get(), get(), get()) }
     singleOf(::NotificationActionBridge)
     singleOf(::VaultStream)
@@ -1402,7 +1399,6 @@ val appModule = module {
         )
     }
     viewModelOf(::HomeViewModel)
-    viewModel { FeedViewModel(feed().session, get(), get(FeedAppPermissionQualifier)) }
     // Manual `viewModel { ... }` rather than viewModelOf because the constructor
     // exceeds Koin's reified-generic helper ceiling (22 params). Adding the 23rd
     // (PostCreateIntroductionPreflightBus) overflowed the helpers; spelling the
@@ -1699,17 +1695,11 @@ val appModule = module {
             mounts = mountsOf(VAULT_APP, VaultInstall(get<OptionalDriveActivation>(), get(), get(), get(), get<CredentialsManager>(), get<AppClients>().of(VAULT_APP.slug).files)::invoke),
         )
     }
-    viewModel(CirclePermissionQualifier) {
-        // A new circle is Contacts': checked on its sign-in, or on this app's until an older identity's Contacts is signed in.
-        if (contacts().session.signedIn) {
-            ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), recheckOnAuthorizationFailure = false)
-        } else {
-            ExtendPermissionViewModel(get(), get(), get(), getCirclePermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
-        }
-    }
     single<UserCircleBackend> { DefaultUserCircleBackend(get(), get()) }
     single { UserCircleService(get()) }
-    viewModel { CreateCircleViewModel(get(), ExtendPermissionCircleAccess(get(CirclePermissionQualifier))) }
+    viewModel {
+        CreateCircleViewModel(get(), ExtendPermissionCircleAccess(ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), recheckOnAuthorizationFailure = false)))
+    }
     single(WebDropAppQualifier) { AppSetUp(WEBDROP_MINI_APP, get<AppClients>().of(WEBDROP_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(WebDropAppQualifier) {
         MiniAppGate(
@@ -1855,7 +1845,6 @@ val appModule = module {
             mounts = mountsOf(EMAIL_APP),
         )
     }
-    viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig()) }
     viewModelOf(::SettingsViewModel)
     viewModel {
         val cards = get<ProfileCardSource>()

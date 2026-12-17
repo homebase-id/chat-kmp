@@ -368,7 +368,7 @@ class ContactBookViewModel(
                 ?.senderOdinId?.domainName,
             reviewCircleGroups = CircleMembershipState(isLoaded = true, circles = circlesData.circles)
                 .reviewCircleGroups(),
-            circles = circlesData.circles.filter { it.matchesQuery(ui.query) },
+            circles = circlesData.circles.onCirclesTab(ui.query),
             circlesLoading = circlesData.loading,
             circleMembers = circlesData.members,
             isLoading = !contactsData.loaded,
@@ -740,6 +740,9 @@ class ContactBookViewModel(
     }
 
 }
+
+// The card's circles, disabled ones too: this is where they're turned back on.
+internal fun List<CircleWithMembers>.onCirclesTab(query: String) = filter { it.circle.isPresentedByThisApp() && it.matchesQuery(query) }
 
 /** Name/description match for the search box, which now spans both tabs. */
 private fun CircleWithMembers.matchesQuery(query: String): Boolean {

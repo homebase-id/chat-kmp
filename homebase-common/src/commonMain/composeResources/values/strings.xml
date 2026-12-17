@@ -271,7 +271,6 @@
     <string name="settings_security_setup">Security setup</string>
     <string name="settings_help">Help</string>
     <string name="settings_storage">Storage</string>
-    <string name="settings_native_feed">Native feed (experimental)</string>
     <string name="settings_logout">Log out</string>
     <string name="settings_logout_in_progress">Clearing this device's encrypted cache</string>
     <string name="settings_delete_account">Delete my account</string>
@@ -1699,7 +1698,6 @@
     <string name="feed_error_title">Failed to load feed</string>
     <string name="feed_error_retry">Retry</string>
     <string name="feed_loading">Loading feed…</string>
-    <string name="feed_unavailable_web">The feed isn't available in the browser yet. Open Homebase on your phone or desktop to view it.</string>
     <string name="pending_attachment_one">1 attachment</string>
     <string name="pending_attachment_many">%1$d attachments</string>
     <string name="crop">Crop</string>
@@ -1983,6 +1981,9 @@
     <string name="location_locatable_broken_cd">No longer connected</string>
     <string name="location_locate_no_data">no data</string>
     <string name="location_locatable_unreachable_cd">Can't reach their server</string>
+    <string name="location_locatable_card_stale">No signal for over 2 days: %1$s</string>
+    <string name="location_locatable_card_stale_cd">No signal for over 2 days</string>
+    <string name="location_locatable_card_broken">You can no longer locate %1$s</string>
     <string name="location_locate_panel_title">Emergency location request</string>
     <string name="location_locate_panel_explainer">You're about to activate an emergency function for %1$s and you will receive their location data. %1$s will be made aware you made this request — if you abuse it, expect to be removed as an emergency contact.</string>
     <string name="location_locate_reason_hint">Describe why you need to retrieve the emergency location data.</string>
@@ -3026,6 +3027,7 @@
     <string name="chat_error_download_file">Could not download file</string>
     <string name="chat_error_downloading_file">Error downloading file</string>
     <string name="chat_error_downloading_file_detail">Error downloading file: %1$s</string>
+    <string name="chat_error_downloading_unreachable">Couldn't reach your Homebase to download the file. Check your connection and try again.</string>
     <string name="chat_error_file_too_large_here">This file is too big to open in the browser.</string>
     <string name="chat_error_convert_video">Could not convert video</string>
     <string name="chat_error_media_click">Failed to handle media click: %1$s</string>

@@ -1,13 +1,11 @@
 package id.homebase.core.config
 
-import id.homebase.api.youauth.DrivePermission
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class PermissionRequesterTest {
 
     private val everyRequest = chatPermissionRequests() + listOf(
-        getCirclePermissionExtensionConfig(),
         getVaultPermissionExtensionConfig(),
         getEmailPermissionExtensionConfig(),
         getFilesyncPermissionExtensionConfig(),
@@ -22,13 +20,6 @@ class PermissionRequesterTest {
     fun everyMiniAppAnswersOnlyToItsOwnReturn() {
         val requesters = everyRequest.map { it.requester }
         assertEquals(requesters.size, requesters.toSet().size, "requesters must be unique: $requesters")
-    }
-
-    @Test
-    fun circleCreationNeedsTheProfileDriveStorageKey() {
-        val drive = getCirclePermissionExtensionConfig().drives.single()
-        assertEquals(true, drive.requireStorageKey)
-        assertEquals(listOf(DrivePermission.Read), drive.permissions)
     }
 
     @Test

@@ -119,13 +119,12 @@ internal val COMPANION_APP_IDS = setOf(COMMUNITY_APP_ID, OWNER_APP_ID, MAIL_APP_
 
 /**
  * A feed tap opens in-app. [tagId] is the post's globalTransitId (new post, comment) or our own
- * post's fileId (reaction); PostDetail resolves either. The web feed app has no route for a bare
- * id, so the WebView feed opens at its root, as the web's own notification click does.
+ * post's fileId (reaction); PostDetail resolves either.
  */
-internal fun buildFeedTapEvent(tagId: String, useNativeFeed: Boolean): NotificationNavigationEvent {
+internal fun buildFeedTapEvent(tagId: String): NotificationNavigationEvent {
     // The server sends Guid.Empty when a feed file carries no globalTransitId.
     val postId = Uuid.parseOrNull(tagId)?.takeIf { it != Uuid.NIL }
-    return if (useNativeFeed && postId != null) {
+    return if (postId != null) {
         NotificationNavigationEvent.OpenFeedPost(postId.toString())
     } else {
         NotificationNavigationEvent.OpenApp(Route.Feed)
@@ -850,7 +849,7 @@ class NotificationService(
                 }
 
                 appId == FEED_APP_ID ->
-                    emitNavigationEvent(buildFeedTapEvent(tagId, userPreferences.useNativeFeed))
+                    emitNavigationEvent(buildFeedTapEvent(tagId))
 
                 appId in COMPANION_APP_IDS -> {
                     // Community, owner and mail open the *logged-in* identity's

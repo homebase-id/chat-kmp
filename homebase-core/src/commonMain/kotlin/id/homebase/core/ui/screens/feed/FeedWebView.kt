@@ -10,7 +10,7 @@ import androidx.compose.ui.Modifier
  * are backed by Compose `State` on platforms with a real WebView, so reads
  * inside composition / snapshotFlow correctly re-subscribe.
  *
- * The platform facade lives here so commonMain code (FeedScreen) never
+ * The platform facade lives here so commonMain code (FeedWebPage) never
  * references the kdroidfilter `composenativewebview` types directly — that
  * library has no wasmJs artifact and must stay off the commonMain
  * dependency graph. See step 9b of the WASM pre-flight plan.
@@ -54,7 +54,7 @@ sealed interface FeedWebRequestDecision {
     data object Reject : FeedWebRequestDecision
 }
 
-/** Composite handle bundling state + controller; what FeedScreen sees. */
+/** Composite handle bundling state + controller; what FeedWebPage sees. */
 @Stable
 interface FeedWebView {
     val state: FeedWebViewState
