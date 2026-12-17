@@ -113,14 +113,13 @@ sealed interface MomentMenuEntry {
 /** For the item long-pressed, else the whole set; ADDING_TYPED_MESSAGE_KIND.md has the rules. Null [myMarks]: not read yet. */
 internal fun momentMenuEntry(
     message: MessageUiModel,
-    momentsInChat: Boolean,
     myMarks: List<MyMark>?,
     busy: Boolean,
     pressedKey: String?,
     othersMarks: List<OtherMark> = emptyList(),
     self: OdinId? = null,
 ): MomentMenuEntry? {
-    if (!momentsInChat || myMarks == null || busy || message.isDeleted || !message.isOnServer) return null
+    if (myMarks == null || busy || message.isDeleted || !message.isOnServer) return null
     if (message.dataType == ChatProtocol.ChatMomentMessageDataType) return null
     val media = message.momentMedia().map { it.key }
     if (media.isEmpty()) return null
