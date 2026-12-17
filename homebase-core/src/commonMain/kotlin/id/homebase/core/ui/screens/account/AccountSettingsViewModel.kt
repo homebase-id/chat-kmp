@@ -38,6 +38,7 @@ class AccountSettingsViewModel(
             AccountSettingsUiAction.HowToUpgradeClicked -> _uiState.update { it.copy(showUpgradeDialog = true) }
             AccountSettingsUiAction.UpgradeDialogDismissed -> _uiState.update { it.copy(showUpgradeDialog = false) }
             AccountSettingsUiAction.UpgradeContinueClicked -> _uiState.update { it.afterUpgradeContinue() }
+            AccountSettingsUiAction.PublicPageClicked -> _uiState.update { it.afterPublicPageClicked() }
         }
     }
 

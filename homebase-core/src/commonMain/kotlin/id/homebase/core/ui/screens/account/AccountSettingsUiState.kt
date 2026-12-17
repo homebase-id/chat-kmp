@@ -16,6 +16,7 @@ sealed interface AccountSettingsUiAction {
     data object SeeWhatEachAppStoresClicked : AccountSettingsUiAction
     data object HowToUpgradeClicked : AccountSettingsUiAction
     data object UpgradeContinueClicked : AccountSettingsUiAction
+    data object PublicPageClicked : AccountSettingsUiAction
     data object UpgradeDialogDismissed : AccountSettingsUiAction
 }
 
@@ -23,10 +24,14 @@ sealed interface AccountSettingsUiAction {
  * Continue in the upgrade dialog: close it and open the hosting provider's upgrade page. The identity builds that
  * address (who the owner is, which host), so it is opened exactly as given; without one there is nothing to open.
  */
-internal fun AccountSettingsUiState.afterUpgradeContinue(): AccountSettingsUiState {
-    val url = usage?.hostingProvider?.upgradeUrl
-    return copy(showUpgradeDialog = false, uiEvent = url?.let { AccountSettingsUiEvent.OpenUrl(it) } ?: uiEvent)
-}
+internal fun AccountSettingsUiState.afterUpgradeContinue(): AccountSettingsUiState =
+    opening(usage?.hostingProvider?.upgradeUrl).copy(showUpgradeDialog = false)
+
+internal fun AccountSettingsUiState.afterPublicPageClicked(): AccountSettingsUiState =
+    opening(usage?.hostingProvider?.verifyUrl)
+
+private fun AccountSettingsUiState.opening(url: String?): AccountSettingsUiState =
+    copy(uiEvent = url?.let(AccountSettingsUiEvent::OpenUrl) ?: uiEvent)
 
 sealed interface AccountSettingsUiEvent {
     data class OpenUrl(val url: String) : AccountSettingsUiEvent

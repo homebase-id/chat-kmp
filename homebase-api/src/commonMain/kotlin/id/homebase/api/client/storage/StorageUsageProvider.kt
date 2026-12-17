@@ -2,6 +2,7 @@ package id.homebase.api.client.storage
 
 import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.youauth.withQueryParam
 import io.ktor.client.HttpClient
 import kotlinx.serialization.Serializable
 
@@ -24,7 +25,10 @@ data class StorageUsage(
 data class HostingProvider(
     val displayName: String = "",
     val upgradeUrl: String? = null,
-)
+) {
+    // next=verify: the provider signs them in and goes straight to verifying for a public page, not to its plans.
+    val verifyUrl: String? get() = upgradeUrl?.withQueryParam("next", "verify")
+}
 
 /** GET /api/v2/plan: the identity's plan, what it gives, how much of its storage is used, and its hosting provider. */
 @Serializable
