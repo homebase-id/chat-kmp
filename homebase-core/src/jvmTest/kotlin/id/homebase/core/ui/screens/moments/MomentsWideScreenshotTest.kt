@@ -32,6 +32,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.SemanticsMatcher
@@ -238,6 +239,54 @@ class MomentsWideScreenshotTest {
                 )
             }
         }
+    }
+
+    private fun ComposeUiTest.showChatAt(state: MutableState<MomentsFeedUiState>, initial: Uuid, onDetail: (Uuid) -> Unit) = setContent {
+        HomebaseTheme(darkTheme = false, followsSystemTheme = false) {
+            Surface {
+                val ui = state.value
+                MomentsAdaptiveContent(
+                    uiState = ui,
+                    viewMode = MomentsViewMode.Timeline,
+                    onViewModeChange = {},
+                    onAlbumZoomChange = {},
+                    onCreateMoment = {},
+                    onProfileClick = {},
+                    onOpenMoment = { _, _ -> },
+                    onAddReaction = { _, _ -> },
+                    onDeleteFailedMoment = {},
+                    onDismissUpload = {},
+                    momentsSource = FakeMomentsSource(ui.moments),
+                    initialMomentIds = listOf(initial),
+                    detailPane = { id ->
+                        onDetail(id)
+                        Detail(ui.moments.first { it.id == id }, isActivePage = false, commentsDocked = true)
+                    },
+                )
+            }
+        }
+    }
+
+    @Test
+    fun aChatOpensTheWidePaneAtTheTappedMoment_loaded() = runDesktopComposeUiTest(1135, 800) {
+        var shown: Uuid? = null
+        showChatAt(mutableStateOf(MomentsFeedUiState(moments = moments)), moments[5].id) { shown = it }
+        waitForIdle()
+        assertEquals(moments[5].id, shown)
+    }
+
+    @Test
+    fun aChatOpensTheWidePaneAtTheTappedMoment_afterLoading() = runDesktopComposeUiTest(1135, 800) {
+        var shown: Uuid? = null
+        val state = mutableStateOf(MomentsFeedUiState(moments = emptyList(), isLoading = true))
+        showChatAt(state, moments[5].id) { shown = it }
+        waitForIdle()
+        state.value = MomentsFeedUiState(moments = moments, isLoading = false)
+        waitForIdle()
+        assertEquals(moments[5].id, shown, "shown ${moments.indexOfFirst { it.id == shown }}")
+        // The list on the left scrolled to it, not left at the newest.
+        val list = onAllNodes(hasScrollAction()).fetchSemanticsNodes().minBy { it.boundsInRoot.left }
+        assertTrue(list.config[SemanticsProperties.VerticalScrollAxisRange].value() > 0f, "the list stayed at the top")
     }
 
     @Composable

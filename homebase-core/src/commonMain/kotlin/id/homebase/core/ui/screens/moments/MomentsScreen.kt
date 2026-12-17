@@ -303,17 +303,21 @@ internal fun MomentsAdaptiveContent(
             when (val initial = initialMoment(initialMomentIds, momentIds, uiState.isLoading, uiState.loadFailed)) {
                 InitialMoment.None, InitialMoment.Wait -> return@LaunchedEffect
                 InitialMoment.Missing -> onInitialMomentMissing()
-                is InitialMoment.Open ->
-                    if (showPane) selectedMomentId = initial.id else onOpenInitialMoment(initial.id.toString())
+                is InitialMoment.Open -> if (showPane) {
+                    selectedMomentId = initial.id
+                    if (viewMode == MomentsViewMode.Timeline) listState.scrollToItem(momentIds.indexOf(initial.id))
+                } else {
+                    onOpenInitialMoment(initial.id.toString())
+                }
             }
             initialMomentOpened = true
         }
         // Pins the default so a newly synced moment cannot swap the pane mid-draft; the initial moment goes first.
         LaunchedEffect(showPane, effectiveSelectedId, initialMomentOpened) {
             if (initialMomentIds.isNotEmpty() && !initialMomentOpened) return@LaunchedEffect
-            if (showPane && effectiveSelectedId != null && selectedMomentId != effectiveSelectedId) {
-                selectedMomentId = effectiveSelectedId
-            }
+            // Resolved now: the initial moment may have been picked since this composition read effectiveSelectedId.
+            val resolved = MomentsLayoutSpec.resolveSelection(selectedMomentId, momentIds)
+            if (showPane && resolved != null && selectedMomentId != resolved) selectedMomentId = resolved
         }
         val feed: @Composable (Modifier) -> Unit = { feedModifier ->
             CompactMomentsLayout(
