@@ -29,7 +29,6 @@ import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.config.momentsLabeledDrive
-import id.homebase.core.settings.DeveloperPreferences
 import id.homebase.core.sync.OptionalDriveActivation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -97,7 +96,6 @@ class MomentsMigration(
     private val chatMessageStream: ChatMessageStream,
     private val sender: ChatMessageSenderService,
     private val actions: ChatMessageActionService,
-    private val developerPreferences: DeveloperPreferences,
     private val optionalDriveActivation: OptionalDriveActivation,
     private val scope: CoroutineScope,
 ) {
@@ -118,10 +116,9 @@ class MomentsMigration(
             .map { }
         scope.launch {
             combine(
-                developerPreferences.momentsInChatEnabled,
                 optionalDriveActivation.isActivatedFlow(momentsLabeledDrive),
                 conversationStream.conversations.map { it.dataReady },
-            ) { on, mounted, ready -> on && mounted && ready }
+            ) { mounted, ready -> mounted && ready }
                 .distinctUntilChanged()
                 .flatMapLatest { runs -> if (runs) merge(flowOf(Unit), drivesSynced) else emptyFlow() }
                 .conflate()
