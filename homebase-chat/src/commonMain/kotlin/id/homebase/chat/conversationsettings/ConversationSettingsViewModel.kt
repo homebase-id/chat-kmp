@@ -15,8 +15,6 @@ import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.livelocation.LiveLocationReceiveStore
 import id.homebase.chat.services.livelocation.LiveLocationShareService
 import id.homebase.chat.services.livelocation.conversationLiveSharePinUntilMs
-import id.homebase.core.settings.DeveloperPreferences
-import id.homebase.chat.moments.followCopyMomentsShown
 import id.homebase.chat.moments.setCopyMoments
 import id.homebase.core.ui.navigation.Route
 import kotlinx.collections.immutable.persistentListOf
@@ -43,7 +41,6 @@ class ConversationSettingsViewModel(
     private val contactService: ContactService,
     private val liveLocationShareService: LiveLocationShareService,
     private val liveLocationReceiveStore: LiveLocationReceiveStore,
-    private val developerPreferences: DeveloperPreferences,
 ) : ViewModel() {
 
     val route = savedStateHandle.toRoute<Route.ConversationSettings>()
@@ -54,7 +51,6 @@ class ConversationSettingsViewModel(
         loadData()
         loadOverview()
         observeLiveShare()
-        followCopyMomentsShown(developerPreferences) { shown -> _uiState.update { it.copy(showsMomentCopy = shown) } }
     }
 
 

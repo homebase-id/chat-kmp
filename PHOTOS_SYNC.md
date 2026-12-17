@@ -291,7 +291,7 @@ member who has Photos set up, so it stays theirs whatever happens to the chat.
   failure) stays to the next scan. One that never can is done: its marked message deleted, no photo or video
   (stickers and audio aren't copied), a descriptor that doesn't parse, an own send that failed, every item held by
   an earlier moment, or hidden from me by my leaving the chat (`exitedAt`), as the chat hides it.
-  It copies only while the Moments in chat developer flag is on and Photos is set up and unlocked on this device.
+  It copies only while Photos is set up and unlocked on this device.
 - **No backfill.** When a device first finds Photos set up and unlocked it notes the time; moments the server
   created before it are never copied by that device.
 - **Per chat, on by default.** The chat's settings screen has "Copy moments to Photos". Off is a local tag

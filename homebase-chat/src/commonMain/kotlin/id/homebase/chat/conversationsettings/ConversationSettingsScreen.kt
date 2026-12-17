@@ -212,13 +212,11 @@ fun ConversationSettingsUi(
                                 )
                             }
 
-                            if (uiState.showsMomentCopy) {
-                                CopyMomentsRow(
-                                    checked = conversation.copiesMomentsToPhotos,
-                                    onCheckedChange = { onUiAction(ConversationSettingsUiAction.SetCopyMoments(it)) },
-                                    modifier = Modifier.padding(top = 16.dp),
-                                )
-                            }
+                            CopyMomentsRow(
+                                checked = conversation.copiesMomentsToPhotos,
+                                onCheckedChange = { onUiAction(ConversationSettingsUiAction.SetCopyMoments(it)) },
+                                modifier = Modifier.padding(top = 16.dp),
+                            )
 
                             if (uiState.groupsInCommon.isNotEmpty()) {
                                 GroupsInCommonSection(

@@ -32,7 +32,6 @@ class MomentPhotoCopierTest {
     private var known = true
     private var namesKnown = true
     private var conversation: ConversationUiModel = testConversation(chat, ChatMessageStreamTestFixture.testDomain, listOf(anna)).copy(name = "Anna")
-    private var flagOn = true
     private var now = 0L
 
     private val library = object : MomentPhotoLibrary {
@@ -120,7 +119,6 @@ class MomentPhotoCopierTest {
         val f = ChatMessageStreamTestFixture.build(this)
         val copier = MomentPhotoCopier(
             library = library,
-            enabled = { flagOn },
             ledger = ledger,
             messagesOf = { conversationId, ids -> f.stream.getMessages(ids, conversationId).records },
             onDevice = { ids ->
@@ -291,17 +289,6 @@ class MomentPhotoCopierTest {
 
         assertEquals(copiedBefore, library.copied, "a deleted moment is no copy, and the library has nothing to delete with")
         assertEquals(setOf(shared to "chat_web0"), ledger.handled)
-    }
-
-    @Test
-    fun withTheDeveloperFlagOffNothingIsCopied() = withCopier { copier, moments ->
-        flagOn = false
-        moment(2_000, MomentDescriptor.shared("", emptyMap()), media("chat_web0"))
-
-        copier.copy(moments())
-
-        assertTrue(library.copied.isEmpty())
-        assertNull(ledger.since)
     }
 
     @Test

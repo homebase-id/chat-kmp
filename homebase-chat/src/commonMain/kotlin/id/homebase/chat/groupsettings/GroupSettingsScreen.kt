@@ -461,7 +461,7 @@ fun GroupSettingsUi(
                             Spacer(modifier = Modifier.height(16.dp))
                         }
                     }
-                    if (uiState.showsMomentCopy && uiState.conversation != null) {
+                    if (uiState.conversation != null) {
                         item {
                             CopyMomentsRow(
                                 checked = uiState.conversation.copiesMomentsToPhotos,
