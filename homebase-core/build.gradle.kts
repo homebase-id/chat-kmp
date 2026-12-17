@@ -243,6 +243,36 @@ kotlin {
     }
 }
 
+// The web bundle has no build number: its version names the commit it was built from, and that commit's date.
+val generateWebVersion = tasks.register("generateWebVersion") {
+    val outputDir = layout.buildDirectory.dir("generated/webVersion")
+    val repoDir = rootDir
+    val majorMinor = rootProject.file("gradle/version.properties").readLines()
+        .first { it.startsWith("version.name=") }.substringAfter("=").split(".").take(2).joinToString(".")
+    outputs.dir(outputDir)
+    // HEAD isn't a declared input; an unchanged file keeps the compile up to date.
+    outputs.upToDateWhen { false }
+    doLast {
+        fun git(vararg args: String) = runCatching {
+            val process = ProcessBuilder("git", *args).directory(repoDir).redirectErrorStream(true).start()
+            process.inputStream.bufferedReader().readText().trim().takeIf { process.waitFor() == 0 }
+        }.getOrNull()
+        val commit = git("rev-parse", "--short=9", "HEAD")
+        val date = git("log", "-1", "--format=%cs", "HEAD")
+        val name = if (commit != null && date != null) "$majorMinor web $commit, $date" else "$majorMinor web"
+        val file = outputDir.get().file("id/homebase/core/di/WebVersion.kt").asFile
+        val text = "package id.homebase.core.di\n\ninternal const val WEB_VERSION_NAME = \"$name\"\n"
+        if (!file.exists() || file.readText() != text) {
+            file.parentFile.mkdirs()
+            file.writeText(text)
+        }
+    }
+}
+
+kotlin.sourceSets.named("wasmJsMain") {
+    kotlin.srcDir(generateWebVersion)
+}
+
 // `withHostTest {}` is enabled above so AGP 9.2 stops warning about commonTest
 // with no Android host-test runner. However, most commonTest files here use
 // `runComposeUiTest {}` (compose-ui-test), which resolves to a Skiko-backed

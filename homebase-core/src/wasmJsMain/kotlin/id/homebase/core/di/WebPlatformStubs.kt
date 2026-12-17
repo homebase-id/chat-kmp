@@ -28,7 +28,7 @@ internal class WebGalleryManager : PlatformGalleryManager {
 }
 
 internal class WebPlatformInfo : PlatformInfo {
-    override val versionName: String = "web"
+    override val versionName: String = WEB_VERSION_NAME
     override val versionCode: Int = 1
 
     // The browser tab has no OS background-wake — it only runs while open.
