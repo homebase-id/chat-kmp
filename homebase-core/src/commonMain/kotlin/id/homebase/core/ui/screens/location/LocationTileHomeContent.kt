@@ -85,7 +85,7 @@ fun LocationTileHomeContent(
         Column(modifier = Modifier.widthIn(max = 560.dp)) {
             privateDriveBanners()
             AnimatedVisibility(
-                visible = uiState.trackingAvailable && !(uiState.whileInUseGranted && uiState.alwaysGranted),
+                visible = tiles.permissionBanner,
                 enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
                 exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec()),
             ) {
