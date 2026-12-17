@@ -38,6 +38,9 @@ import id.homebase.photobase.gallery.PhotoGalleryStore
 import id.homebase.photobase.gallery.PhotoMoveServer
 import id.homebase.photobase.gallery.PhotoMover
 import id.homebase.photobase.gallery.galleryTestFile
+import id.homebase.photobase.gallery.galleryItem
+import id.homebase.photobase.ui.toAttachment
+import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.upload.PayloadBundleEncryptionService
 import id.homebase.upload.PayloadCacheSeeder
 import id.homebase.upload.UploadService
@@ -205,6 +208,28 @@ class MomentCopiesTest {
         assertTrue(uploads().isEmpty())
         assertTrue(downloads.isEmpty())
         assertEquals(setOf(mine to album), tags())
+    }
+
+    @Test
+    fun myOwnMomentSharedFromPhotosFindsEachItemByItsPhotosIdAndIsNeitherDownloadedNorCopied() = runTest {
+        val album = Uuid.random()
+        val shared = listOf(
+            galleryItem().copy(uniqueId = Uuid.random()),
+            galleryItem().copy(uniqueId = Uuid.random(), payload = PayloadDescriptor(key = PhotobaseProtocol.VideoPayloadKey, contentType = "video/mp4")),
+        )
+        photos += shared.mapNotNull { it.uniqueId }
+        val downloads = mutableListOf<Uuid>()
+        val copies = backgroundScope.copies()
+
+        val outcomes = shared.map { item ->
+            val sourceHash = item.toAttachment("/unused").sourceHash
+            copies.copy(item(jpeg(64, 48), album, sourceHash = sourceHash, downloads = downloads))
+        }
+
+        assertEquals(listOf(MomentCopyOutcome.Tagged, MomentCopyOutcome.Tagged), outcomes)
+        assertTrue(uploads().isEmpty(), "no second copy in my own library")
+        assertTrue(downloads.isEmpty())
+        assertEquals(shared.mapTo(mutableSetOf()) { it.uniqueId!! to album }, tags())
     }
 
     @Test

@@ -59,7 +59,7 @@ data class UploadSource(
     val inputBlobUrl: String? = null,
     /** Files only: what the app keeps on the payload for itself, such as a note's preview (`x`). */
     val appContent: String? = null,
-    /** The source hash [UserUploadBuilder.sourceHashes] already read for this file; the build doesn't read it again. */
+    /** Its source hash when known up front: the app's own id for the picture (UPLOADS.md section 3.8), or the one [UserUploadBuilder.sourceHashes] already read; the build doesn't read the file. */
     val sourceHash: Uuid? = null,
 )
 

@@ -255,6 +255,8 @@ import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.photobase.ui.MomentAlbumsScreen
 import id.homebase.photobase.ui.PhotoLibraryScreen
 import id.homebase.photobase.ui.OutlivedSaves
+import id.homebase.chat.moments.OutlivedMomentShares
+import id.homebase.chat.widget.message
 import id.homebase.photobase.ui.PhotoGalleryEvent
 import id.homebase.photobase.ui.PhotoGalleryScreen
 import id.homebase.photobase.ui.showSaveOutcome
@@ -829,6 +831,10 @@ fun AppNavHost(
                 }
             }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        OutlivedMomentShares.outcomes.collect { snackbarHostState.showSnackbar(it.message()) }
     }
 
     val openUrlFailedMessage = stringResource(MR.string.feed_open_link_failed)
@@ -2490,6 +2496,7 @@ fun AppNavHost(
                                             onOpenLibrary = { navController.navigate(Route.PhotoLibrary) },
                                             drops = koinInject(),
                                             backupPausedForPermissions = photoBackupPausedForPermissions(),
+                                            momentShare = koinViewModel(),
                                         )
                                     }
                                 }
@@ -2680,6 +2687,7 @@ fun AppNavHost(
                                         onOpenSettings = null,
                                         backupIndicator = {},
                                         onBack = { navController.popBackStack() },
+                                        momentShare = koinViewModel(),
                                     )
                                 }
                             }

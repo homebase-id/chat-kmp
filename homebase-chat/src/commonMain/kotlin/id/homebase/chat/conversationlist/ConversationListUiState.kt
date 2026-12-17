@@ -1,5 +1,6 @@
 package id.homebase.chat.conversationlist
 
+import id.homebase.chat.services.convo.ConversationService
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.api.image.SendQuality
 import id.homebase.core.settings.SendQualityApp
@@ -371,6 +372,17 @@ enum class RecipientType {
 sealed class RecipientModel(val name: String) {
     data class Conversation(val conversation: EnrichedConversationUiModel) : RecipientModel(conversation.getDisplayName())
     data class Contact(val contact: ContactUiModel) : RecipientModel(contact.name)
+}
+
+fun RecipientModel.label(youLabel: String): String = when (this) {
+    is RecipientModel.Contact -> name
+    is RecipientModel.Conversation -> conversation.getDisplayName(youLabel)
+}
+
+/** The chat [recipient] stands for; a contact's 1:1 chat is created when it has none. */
+suspend fun ConversationService.conversationIdFor(recipient: RecipientModel): Uuid = when (recipient) {
+    is RecipientModel.Contact -> oneOnOneConversationId(recipient.contact.odinId)
+    is RecipientModel.Conversation -> recipient.conversation.conversation.id
 }
 
 @Immutable
