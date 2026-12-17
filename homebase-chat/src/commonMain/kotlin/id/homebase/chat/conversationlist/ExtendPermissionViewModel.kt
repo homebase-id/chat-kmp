@@ -123,8 +123,6 @@ class ExtendPermissionViewModel(
         }
     }
 
-    fun callbackUrl(): String = config.callbackUrl()
-
     // The latest check wins: a slow one finishing last must not replace a newer verdict or bring a dismissed dialog back.
     private suspend fun checkPermissions() {
         if (_uiState.value is ExtendPermissionUiState.Dismissed) return
