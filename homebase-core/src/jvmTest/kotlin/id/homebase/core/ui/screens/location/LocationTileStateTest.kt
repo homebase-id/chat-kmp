@@ -117,28 +117,26 @@ class LocationTileStateTest {
 
     @Test
     fun staleCountMirrorsState() {
-        assertEquals(3, deriveLocationTiles(LocationUiState(staleLocatableCount = 3), now).staleCount)
+        assertEquals(3, deriveLocationTiles(LocationUiState(staleLocatableIds = setOf("a", "b", "c")), now).staleCount)
     }
 
     @Test
-    fun theFacesFlagWhatTheTileFlagsAndPutTheFlaggedFirst() {
+    fun theFacesFlagWhatTheTileCountsAndPutTheFlaggedFirst() {
         val carol = contact("carol.example")
         val dave = contact("dave.example")
-        val erin = contact("erin.example")
         val state = LocationUiState(
-            whoICanLocate = listOf(alice, bob, carol, dave, erin),
+            whoICanLocate = listOf(alice, bob, carol, dave),
             whoICanLocateStatus = mapOf(
-                alice.odinId.domainName to LocateVerifyStatus.Active(now - LOCATE_STALE_WARN_MS + 1, now),
                 bob.odinId.domainName to LocateVerifyStatus.Unreachable(now),
-                carol.odinId.domainName to LocateVerifyStatus.Active(now - LOCATE_STALE_WARN_MS - 1, now),
                 dave.odinId.domainName to LocateVerifyStatus.Broken(now),
-                erin.odinId.domainName to LocateVerifyStatus.Active(null, now),
             ),
+            staleLocatableIds = setOf(carol.odinId.domainName),
         )
 
         assertEquals(
-            listOf(dave to LocateFlag.Broken, carol to LocateFlag.Stale, bob to LocateFlag.Unreachable, alice to null, erin to null),
-            locatableFaces(state, now).map { it.contact to it.flag },
+            listOf(dave to LocateFlag.Broken, carol to LocateFlag.Stale, alice to null, bob to null),
+            locatableFaces(state).map { it.contact to it.flag },
         )
+        assertEquals(1, deriveLocationTiles(state, now).staleCount)
     }
 }

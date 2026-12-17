@@ -171,7 +171,7 @@ class LocationViewModel(
         }
         viewModelScope.launch {
             emergencyContacts.staleIds.collect { stale ->
-                _uiState.update { it.copy(staleLocatableCount = stale.size) }
+                _uiState.update { it.copy(staleLocatableIds = stale) }
             }
         }
 

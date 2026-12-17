@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -33,10 +34,8 @@ import id.homebase.resources.location_locatable_card_broken
 import id.homebase.resources.location_locatable_card_stale
 import id.homebase.resources.location_locatable_card_stale_cd
 import id.homebase.resources.location_locatable_section
-import id.homebase.resources.location_locatable_unreachable_cd
 import org.jetbrains.compose.resources.stringResource
 
-/** The people I can locate at a glance, each flagged when something is wrong. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LocatableFacesCard(faces: List<LocatableFace>, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -51,20 +50,24 @@ fun LocatableFacesCard(faces: List<LocatableFace>, onClick: () -> Unit, modifier
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                faces.forEach { LocatableFaceItem(it) }
+                faces.forEach { face -> key(face.contact.odinId) { LocatableFaceItem(face) } }
             }
-            faces.namesFlagged(LocateFlag.Broken)?.let {
-                Text(stringResource(MR.string.location_locatable_card_broken, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            val flagged = faces.filter { it.flag != null }.groupBy({ it.flag }, { it.contact.name })
+            flagged[LocateFlag.Broken]?.let {
+                Text(stringResource(MR.string.location_locatable_card_broken, it.joinToString(", ")), style = MaterialTheme.typography.bodyMedium, color = LocateFlag.Broken.color())
             }
-            faces.namesFlagged(LocateFlag.Stale)?.let {
-                Text(stringResource(MR.string.location_locatable_card_stale, it), style = MaterialTheme.typography.bodyMedium, color = HomebaseTheme.extendedColors.warning)
+            flagged[LocateFlag.Stale]?.let {
+                Text(stringResource(MR.string.location_locatable_card_stale, it.joinToString(", ")), style = MaterialTheme.typography.bodyMedium, color = LocateFlag.Stale.color())
             }
         }
     }
 }
 
-private fun List<LocatableFace>.namesFlagged(flag: LocateFlag): String? =
-    filter { it.flag == flag }.takeIf { it.isNotEmpty() }?.joinToString(", ") { it.contact.name }
+@Composable
+private fun LocateFlag.color() = when (this) {
+    LocateFlag.Broken -> MaterialTheme.colorScheme.error
+    LocateFlag.Stale -> HomebaseTheme.extendedColors.warning
+}
 
 @Composable
 private fun LocatableFaceItem(face: LocatableFace) {
@@ -76,17 +79,9 @@ private fun LocatableFaceItem(face: LocatableFace) {
                         when (flag) {
                             LocateFlag.Broken -> MR.string.location_locatable_broken_cd
                             LocateFlag.Stale -> MR.string.location_locatable_card_stale_cd
-                            LocateFlag.Unreachable -> MR.string.location_locatable_unreachable_cd
                         }
                     )
-                    Badge(
-                        containerColor = when (flag) {
-                            LocateFlag.Broken -> MaterialTheme.colorScheme.error
-                            LocateFlag.Stale -> HomebaseTheme.extendedColors.warning
-                            LocateFlag.Unreachable -> MaterialTheme.colorScheme.outline
-                        },
-                        modifier = Modifier.semantics { contentDescription = description },
-                    )
+                    Badge(containerColor = flag.color(), modifier = Modifier.semantics { contentDescription = description })
                 }
             },
         ) {

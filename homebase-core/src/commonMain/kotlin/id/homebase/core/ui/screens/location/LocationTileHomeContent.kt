@@ -69,9 +69,8 @@ fun LocationTileHomeContent(
     onOpenSettings: () -> Unit,
     privateDriveBanners: @Composable () -> Unit = {},
 ) {
-    val nowMs = Clock.System.now().toEpochMilliseconds()
-    val tiles = deriveLocationTiles(uiState, nowMs)
-    val faces = locatableFaces(uiState, nowMs)
+    val tiles = deriveLocationTiles(uiState, Clock.System.now().toEpochMilliseconds())
+    val faces = locatableFaces(uiState)
     val pressToSetUp = stringResource(MR.string.location_tile_press_to_set_up)
     Column(
         modifier = Modifier
