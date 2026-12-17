@@ -117,6 +117,7 @@ class BackupRequestBuilder(
                     PhotoContent.of(exif, exported.facts),
                     payloads.previewThumbs.firstOrNull(),
                     folder,
+                    exported.facts.fromApp,
                 ),
                 ContentHashes(PayloadHashAlgorithm.Blake3, expected.filterKeys { key -> payloads.payloads.any { it.key == key } }),
             )
@@ -193,7 +194,15 @@ internal fun photoSpec(
     contentHashes = hashes,
 )
 
-internal fun photoMetadata(uniqueId: Uuid, dataType: Int, userDateMs: Long, content: PhotoContent, tiny: EmbeddedThumb? = null, folder: Uuid? = null) = UploadFileMetadata(
+internal fun photoMetadata(
+    uniqueId: Uuid,
+    dataType: Int,
+    userDateMs: Long,
+    content: PhotoContent,
+    tiny: EmbeddedThumb? = null,
+    folder: Uuid? = null,
+    fromApp: Boolean = false,
+) = UploadFileMetadata(
     allowDistribution = false,
     isEncrypted = true,
     accessControlList = AccessControlList(requiredSecurityGroup = SecurityGroupType.Owner.value),
@@ -203,7 +212,11 @@ internal fun photoMetadata(uniqueId: Uuid, dataType: Int, userDateMs: Long, cont
         dataType = dataType,
         userDate = userDateMs,
         groupId = folder,
-        archivalStatus = folder?.let { PhotoShelf.Library.inPhoneFolder },
+        archivalStatus = when {
+            folder != null -> PhotoShelf.Library.inPhoneFolder
+            fromApp -> PhotoShelf.Library.fromApp
+            else -> null
+        },
         content = OdinSystemSerializer.serialize(content),
         previewThumbnail = tiny,
     ),

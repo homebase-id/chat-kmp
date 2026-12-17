@@ -92,6 +92,16 @@ class UserCircleTest {
     )
 
     @Test
+    fun theCirclesTabListsTheCardsCirclesAndDisabledOnes() {
+        val circles = all + listOf(
+            CircleWithMembers(def("Owner's", null, "owners", id = "ow")),
+            CircleWithMembers(def("Paused", chat, "c-bbbbbbbbbbbb", id = "pa").copy(disabled = true)),
+        )
+        assertEquals(listOf("Friends", "Climbing", "Paused"), circles.onCirclesTab("").map { it.circle.name })
+        assertEquals(listOf("Climbing"), circles.onCirclesTab("climb").map { it.circle.name })
+    }
+
+    @Test
     fun cardsAndAudiencesIncludeUserMadeCirclesAndKeepTheOrder() {
         assertEquals(listOf("Climbing", "Friends"), contactsCircles(all) { true }.map { it.name })
     }

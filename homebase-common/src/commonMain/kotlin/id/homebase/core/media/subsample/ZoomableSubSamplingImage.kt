@@ -114,6 +114,8 @@ fun ZoomableSubSamplingImage(
      */
     underPhoto: (@Composable (placed: Modifier) -> Unit)? = null,
     photoAlpha: () -> Float = { 1f },
+    /** Off for a photo inside a scrolling list, so the mouse wheel scrolls the list instead. */
+    zoomsOnWheel: Boolean = true,
 ) {
     val coilImageLoader: ImageLoader = koinInject()
     val homebaseImageLoader: HomebaseImageLoader = koinInject()
@@ -127,7 +129,8 @@ fun ZoomableSubSamplingImage(
     var pendingTap by remember { mutableStateOf<Job?>(null) }
     var lastDoubleTap by remember { mutableStateOf<TimeMark?>(null) }
     zoomState.zoomable.setDisabledGestureTypes(
-        if (onDoubleTap != null) GestureType.DOUBLE_TAP_SCALE else 0,
+        (if (onDoubleTap != null) GestureType.DOUBLE_TAP_SCALE else 0) or
+            (if (zoomsOnWheel) 0 else GestureType.MOUSE_WHEEL_SCALE),
     )
 
     // Preserve the user's pinch zoom when the base painter swaps size (cached

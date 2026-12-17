@@ -1973,6 +1973,7 @@ private fun MomentDetailContent(
                             // while the media is shrunk to the comments band —
                             // there the lightweight fit render is enough.
                             enableZoom = !commentsOpen,
+                            zoomsOnWheel = true,
                             // Only the centred page may gate the pager; ignore a
                             // composed neighbour's reports defensively.
                             onZoomedChanged = { zoomed ->

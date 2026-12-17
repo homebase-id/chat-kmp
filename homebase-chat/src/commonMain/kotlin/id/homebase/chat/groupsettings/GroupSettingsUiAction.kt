@@ -5,6 +5,7 @@ import id.homebase.core.contacts.ContactUiModel
 
 sealed interface GroupSettingsUiAction {
     data object BackClicked : GroupSettingsUiAction
+    data class SetCopyMoments(val on: Boolean) : GroupSettingsUiAction
     data class ShowContactInfo(val contact: ContactUiModel) : GroupSettingsUiAction
     data class ShowMemberSheet(val contact: ContactUiModel) : GroupSettingsUiAction
     data object AddMembersClicked : GroupSettingsUiAction

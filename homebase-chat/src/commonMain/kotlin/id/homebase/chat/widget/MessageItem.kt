@@ -53,7 +53,6 @@ fun MessageItem(
     ownLiveShareUntilMs: Long? = null,
     onCopyText: (String) -> Unit = {},
     savedStickerSourceIds: Set<Uuid> = emptySet(),
-    momentsInChat: Boolean = false,
     myMarks: List<MyMark>? = null,
     othersMarks: List<OtherMark> = emptyList(),
     momentBusy: Boolean = false,
@@ -194,23 +193,21 @@ fun MessageItem(
             )
         }
     } else null
-    val momentActions = if (momentsInChat) {
-        remember(message, myMarks, othersMarks, momentBusy, odinId) {
-            MomentMenuActions(
-                entryFor = { pressedKey -> momentMenuEntry(message, true, myMarks, momentBusy, pressedKey, othersMarks, odinId) },
-                onClick = { entry, pressedKey ->
-                    val keys = message.momentKeysFor(pressedKey)
-                    onUiAction(
-                        when (entry) {
-                            MomentMenuEntry.Mark -> ConversationListUiAction.MarkMoment(message, keys)
-                            MomentMenuEntry.Remove -> ConversationListUiAction.RemoveMoment(message, keys)
-                            MomentMenuEntry.Hide -> ConversationListUiAction.HideMoment(message, keys)
-                        }
-                    )
-                },
-            )
-        }
-    } else null
+    val momentActions = remember(message, myMarks, othersMarks, momentBusy, odinId) {
+        MomentMenuActions(
+            entryFor = { pressedKey -> momentMenuEntry(message, myMarks, momentBusy, pressedKey, othersMarks, odinId) },
+            onClick = { entry, pressedKey ->
+                val keys = message.momentKeysFor(pressedKey)
+                onUiAction(
+                    when (entry) {
+                        MomentMenuEntry.Mark -> ConversationListUiAction.MarkMoment(message, keys)
+                        MomentMenuEntry.Remove -> ConversationListUiAction.RemoveMoment(message, keys)
+                        MomentMenuEntry.Hide -> ConversationListUiAction.HideMoment(message, keys)
+                    }
+                )
+            },
+        )
+    }
     val onCopyImage: (String) -> Unit =
         remember(message.id) { { key -> onUiAction(ConversationListUiAction.CopyImage(message.id, key)) } }
     if (message.isAuthoredBy(odinId)) {

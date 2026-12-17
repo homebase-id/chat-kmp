@@ -3,8 +3,6 @@ package id.homebase.core.ui.screens.feed.settings
 import id.homebase.core.ui.screens.settings.NavigationBarSwitchRow
 import id.homebase.core.settings.SendQualityRows
 import id.homebase.core.ui.screens.settings.IncomingMediaSaveGroup
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -18,7 +16,6 @@ import id.homebase.resources.MR
 import id.homebase.resources.feed_settings_open
 import id.homebase.resources.feed_settings_show_icon
 import id.homebase.resources.nav_feed
-import id.homebase.resources.settings_native_feed
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.core.ui.screens.settings.AppSettingsPage
 import id.homebase.core.widget.SettingsGroup
@@ -62,15 +59,6 @@ fun FeedSettingsUi(
         },
     ) {
         SettingsGroup {
-            SettingsRow(
-                modifier = Modifier.testTag("nativeFeedToggle"),
-                icon = Icons.Outlined.DynamicFeed,
-                title = stringResource(MR.string.settings_native_feed),
-                action = SettingsRowAction.Toggle(
-                    checked = uiState.useNativeFeed,
-                    onCheckedChange = { onAction(FeedSettingsUiAction.SetUseNativeFeed(it)) },
-                ),
-            )
             SendQualityRows(quality = uiState.quality, onChange = { onAction(FeedSettingsUiAction.SetQuality(it)) })
         }
         if (uiState.savesInBackground) {

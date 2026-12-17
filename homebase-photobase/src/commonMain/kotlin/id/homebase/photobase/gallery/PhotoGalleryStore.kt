@@ -76,7 +76,7 @@ class PhotoGalleryStore internal constructor(
     /** For each of [albums] holding a photo it shows: how many, and the newest; for phone folders, every one with a photo. */
     suspend fun albumCovers(kind: AlbumKind, albums: Collection<Uuid>): Map<Uuid, AlbumCover> =
         when (kind) {
-            AlbumKind.Album -> db.photoDays.taggedCovers(identityId(), photosDriveId, albums, kind.shown.longs())
+            AlbumKind.Album, AlbumKind.Moments -> db.photoDays.taggedCovers(identityId(), photosDriveId, albums, kind.shown.longs())
             AlbumKind.PhoneFolder -> db.photoDays.groupCovers(identityId(), photosDriveId, kind.shown.longs())
         }.associate { it.tag to AlbumCover(it.photos, parsed(it.newestHeader)?.toGalleryItem()) }
 

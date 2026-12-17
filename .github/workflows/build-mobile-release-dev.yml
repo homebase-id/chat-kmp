@@ -100,9 +100,12 @@ jobs:
         run: |
           touch "$RUNNER_TEMP/job-start"
           security delete-keychain ios-build.keychain 2>/dev/null || true
+          security delete-keychain apple-wwdr.keychain 2>/dev/null || true
           rm -rf ~/Library/Developer/Xcode/DerivedData/iosApp-*
 
       - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/apple-wwdr
 
       - name: Set up Java 17
         uses: actions/setup-java@v5
@@ -111,8 +114,8 @@ jobs:
           java-version: "17"
 
       # setup-xcode needs sudo, which the Mac mini's runner account doesn't have without a password.
-      - name: Pick Xcode 26.3
-        run: echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Pick Xcode 27.2
+        run: echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
 
       - name: Set iOS version
         run: |
@@ -302,6 +305,7 @@ jobs:
         run: |
           [ -f "$RUNNER_TEMP/keychain-watcher.pid" ] && kill "$(cat "$RUNNER_TEMP/keychain-watcher.pid")" || true
           security delete-keychain ios-build.keychain || true
+          security delete-keychain apple-wwdr.keychain || true
           # The build action made its keychain the default one.
           security default-keychain -d user -s login.keychain || true
           rm -rf ios-build*.p12 ios-build*.cer ios-build-*.mobileprovision fastlane "$RUNNER_TEMP/private_keys"

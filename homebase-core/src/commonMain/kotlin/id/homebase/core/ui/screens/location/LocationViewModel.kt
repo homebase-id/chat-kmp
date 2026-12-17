@@ -7,7 +7,6 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.common.OdinId
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.livelocation.LiveLocationReceiveStore
 import id.homebase.chat.services.livelocation.LiveLocationShareService
@@ -61,7 +60,6 @@ private const val TAG = "LocationViewModel"
 
 class LocationViewModel(
     private val locationPreferences: LocationPreferences,
-    private val locationPermissionViewModel: ExtendPermissionViewModel,
     private val optionalDriveActivation: OptionalDriveActivation,
     private val trackingCoordinator: LocationTrackingCoordinator,
     private val pointStore: LocationPointStore,
@@ -114,11 +112,7 @@ class LocationViewModel(
     private val _events = MutableSharedFlow<LocationUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<LocationUiEvent> = _events.asSharedFlow()
 
-    // Synchronous one-shot guard for the auto-activate collector below — see MomentsViewModel.
-    private var activationKicked = false
-
     init {
-        addCloseable(locationPermissionViewModel)
         // "Who can locate you" = the members of our emergency-location-access circle. We host this
         // circle on our OWN identity, so its membership is the source of truth — no app-data flag.
         // Reactive: ConnectionService refreshes circle membership on the ConnectionChanged websocket
@@ -177,23 +171,8 @@ class LocationViewModel(
         }
         viewModelScope.launch {
             emergencyContacts.staleIds.collect { stale ->
-                _uiState.update { it.copy(staleLocatableCount = stale.size) }
+                _uiState.update { it.copy(staleLocatableIds = stale) }
             }
-        }
-
-        viewModelScope.launch {
-            locationPermissionViewModel.permissionsGranted
-                .filter { it }
-                .collect {
-                    if (!activationKicked && !isActivated.value) {
-                        activationKicked = true
-                        // Auto-activate as soon as the drive is authorized — including the
-                        // passive launch-time autoCheck grant. mountDrive registers the drive
-                        // (persist=true) and mounts it; the drive appearing in driveStatuses
-                        // flips isActivated true. It does not move the user.
-                        optionalDriveActivation.activate(locationLabeledDrive)
-                    }
-                }
         }
 
         viewModelScope.launch { privateDriveOptIn.signedInAgain.collect { refresh() } }
@@ -350,11 +329,12 @@ class LocationViewModel(
 
     private var staleReverifyJob: Job? = null
 
-    /** Tile home: reconfirm only the contacts already known to be stale, never the whole list. */
+    /** Tile home: reconfirm only the contacts it flags (stale or broken), never the whole list. */
     private fun reverifyStaleLocatable() {
-        val stale = emergencyContacts.staleIds.value
-        if (stale.isEmpty() || staleReverifyJob?.isActive == true) return
-        staleReverifyJob = viewModelScope.launch { emergencyContacts.refreshAll(only = stale) }
+        val flagged = emergencyContacts.staleIds.value +
+            emergencyContacts.status.value.filterValues { it is LocateVerifyStatus.Broken }.keys
+        if (flagged.isEmpty() || staleReverifyJob?.isActive == true) return
+        staleReverifyJob = viewModelScope.launch { emergencyContacts.refreshAll(only = flagged) }
     }
 
     // One sign-in at a time, however often the banner is pressed.
@@ -376,7 +356,7 @@ class LocationViewModel(
     fun onAction(action: LocationUiAction) {
         when (action) {
             LocationUiAction.MakePrivateClicked ->
-                privateDriveOptIn.makePrivateUrl(LocationPrivateDrive, locationPermissionViewModel.callbackUrl())
+                privateDriveOptIn.makePrivateUrl(LocationPrivateDrive, gate.grant.config.callbackUrl())
                     ?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
             LocationUiAction.SignInAgainClicked -> if (signingIn?.isActive != true) signingIn = viewModelScope.launch {
                 _uiState.update { it.copy(appSignInFailed = false) }

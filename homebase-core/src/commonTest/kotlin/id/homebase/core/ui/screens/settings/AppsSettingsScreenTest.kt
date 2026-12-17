@@ -83,7 +83,7 @@ class AppsSettingsScreenTest {
                 Box(Modifier.requiredWidth(1000.dp)) { FeedSettingsUi(uiState = FeedSettingsUiState(), onAction = {}, onBackClick = {}, onOpenFeed = {}) }
             }
         }
-        listOf("feedOpenButton", "nativeFeedToggle").forEach { tag ->
+        listOf("feedOpenButton", "feedIconToggle").forEach { tag ->
             val bounds = onNodeWithTag(tag).getUnclippedBoundsInRoot()
             assertTrue(bounds.right - bounds.left <= 640.dp, "$tag is ${bounds.right - bounds.left} wide")
         }
@@ -111,7 +111,7 @@ class AppsSettingsScreenTest {
     @Test
     fun hasNoFeatureToggles() = runComposeUiTest {
         apps()
-        listOf("nativeFeedToggle", "feedIconToggle", "filesyncIconToggle", "callsBetaToggle").forEach {
+        listOf("feedIconToggle", "filesyncIconToggle", "callsBetaToggle").forEach {
             onNodeWithTag(it).assertDoesNotExist()
         }
     }
@@ -123,18 +123,16 @@ class AppsSettingsScreenTest {
         setContent {
             MaterialTheme {
                 when (page) {
-                    0 -> FeedSettingsUi(FeedSettingsUiState(useNativeFeed = true), { seen += it }, {})
+                    0 -> FeedSettingsUi(FeedSettingsUiState(), { seen += it }, {})
                     else -> FilesyncSettingsUi(FilesyncSettingsUiState(iconVisible = true), { seen += it }, {})
                 }
             }
         }
-        tap("nativeFeedToggle")
         tap("feedIconToggle")
         page = 1
         tap("filesyncIconToggle")
         assertEquals(
             listOf(
-                FeedSettingsUiAction.SetUseNativeFeed(false),
                 FeedSettingsUiAction.SetIconVisible(false),
                 FilesyncSettingsUiAction.SetIconVisible(false),
             ),

@@ -21,7 +21,6 @@ class FeedSettingsViewModel(
 
     private val _uiState = MutableStateFlow(
         FeedSettingsUiState(
-            useNativeFeed = userPreferences.useNativeFeed,
             iconVisible = feedPreferences.iconVisible.value,
             quality = userPreferences.sendQuality(SendQualityApp.Feed),
             autoSaveIncomingMedia = userPreferences.feedAutoSaveIncomingMedia,
@@ -47,10 +46,6 @@ class FeedSettingsViewModel(
             is FeedSettingsUiAction.SetAutoSaveIncomingMedia -> {
                 userPreferences.feedAutoSaveIncomingMedia = action.enabled
                 _uiState.update { it.copy(autoSaveIncomingMedia = action.enabled) }
-            }
-            is FeedSettingsUiAction.SetUseNativeFeed -> {
-                userPreferences.useNativeFeed = action.enabled
-                _uiState.update { it.copy(useNativeFeed = action.enabled) }
             }
         }
     }

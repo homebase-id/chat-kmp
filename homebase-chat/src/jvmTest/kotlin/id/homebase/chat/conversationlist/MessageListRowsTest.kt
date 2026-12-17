@@ -62,8 +62,8 @@ class MessageListRowsTest {
 
     private fun moment(author: OdinId?) = message(author, MessageContent.Moment(MomentDescriptor.shared("", emptyMap())))
 
-    private fun rows(messages: List<MessageUiModel>, momentsInChat: Boolean = true) =
-        messageListRows(messages, momentsInChat, me, TimeZone.UTC).filterNot { it is MessageListContentModel.Section }
+    private fun rows(messages: List<MessageUiModel>) =
+        messageListRows(messages, me, TimeZone.UTC).filterNot { it is MessageListContentModel.Section }
 
     @Test
     fun momentsInARowBySameSharer_collapseIntoOneLineWithCount() {
@@ -121,13 +121,6 @@ class MessageListRowsTest {
     }
 
     @Test
-    fun flagOff_leavesMomentsAsBubbles() {
-        val result = rows(listOf(moment(anna), moment(anna)), momentsInChat = false)
-        assertTrue(result.all { it is MessageListContentModel.Message })
-        assertEquals(2, result.size)
-    }
-
-    @Test
     fun aMomentThatDoesNotParse_staysABubble() {
         val broken = message(anna, MessageContent.Moment(null))
         assertTrue(rows(listOf(broken)).single() is MessageListContentModel.Message)
@@ -135,7 +128,7 @@ class MessageListRowsTest {
 
     @Test
     fun eachDayStartsWithItsSection() {
-        val all = messageListRows(listOf(moment(anna), message(ben)), momentsInChat = true, me, TimeZone.UTC)
+        val all = messageListRows(listOf(moment(anna), message(ben)), me, TimeZone.UTC)
         assertTrue(all.first() is MessageListContentModel.Section)
         assertEquals(3, all.size)
     }
@@ -188,7 +181,6 @@ class MessageListRowsTest {
         val window = momentsInWindow(listOf(photo, gone, shared), me)
 
         assertEquals(setOf(gone.id), window.leftOut)
-        assertTrue(rows(listOf(photo, gone), momentsInChat = false).any { (it as? MessageListContentModel.Message)?.message?.id == gone.id })
     }
 
     private fun photoMessage(author: OdinId?) = message(author).copy(
@@ -203,10 +195,9 @@ class MessageListRowsTest {
     ).copy(payloads = kotlinx.collections.immutable.persistentListOf(PayloadDescriptor(key = "chat_web0", contentType = "image/jpeg")))
 
     @Test
-    fun aRetractedSharedMoment_isAMessageRow_withTheFlagOnOrOff() {
+    fun aRetractedSharedMoment_isAMessageRow() {
         val retracted = sharedPhoto(anna, retracted = true)
         assertEquals(listOf(MessageListContentModel.Message(retracted)), rows(listOf(retracted)))
-        assertEquals(listOf(MessageListContentModel.Message(retracted)), rows(listOf(retracted), momentsInChat = false))
     }
 
     @Test

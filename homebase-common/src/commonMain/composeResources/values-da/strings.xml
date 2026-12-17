@@ -1278,7 +1278,6 @@
     <string name="feed_open_article">Åbn artikel</string>
     <string name="feed_article_label">Artikel</string>
     <string name="feed_quoted_date">· %1$s</string>
-    <string name="feed_unavailable_web">Feedet er endnu ikke tilgængeligt i browseren. Åbn Homebase på din telefon eller computer for at se det.</string>
     <string name="pending_attachment_one">1 vedhæftning</string>
     <string name="pending_attachment_many">%1$d vedhæftninger</string>
     <string name="crop">Beskær</string>
@@ -1337,7 +1336,6 @@
     <string name="settings_moments_desc">Billeder, klip og noter</string>
     <string name="settings_vault_desc">Krypteret dokumentopbevaring</string>
     <string name="settings_feed_desc">Opslag fra dem, du følger</string>
-    <string name="settings_native_feed">Indbygget feed (eksperimentel)</string>
     <string name="settings_filesync_icon_desc">Vis Drive i navigationslinjen</string>
     <string name="contactbook_tab_calls">Opkald</string>
     <string name="calls_empty_find_contact">Find en at ringe til</string>
@@ -1515,6 +1513,9 @@
     <string name="location_locatable_broken_cd">Ikke længere forbundet</string>
     <string name="location_locate_no_data">ingen data</string>
     <string name="location_locatable_unreachable_cd">Kan ikke nå deres server</string>
+    <string name="location_locatable_card_stale">Intet signal i over 2 dage: %1$s</string>
+    <string name="location_locatable_card_stale_cd">Intet signal i over 2 dage</string>
+    <string name="location_locatable_card_broken">Du kan ikke længere lokalisere %1$s</string>
     <string name="location_locate_panel_title">Anmodning om nødlokation</string>
     <string name="location_locate_panel_explainer">Du er ved at aktivere en nødfunktion for %1$s, og du vil modtage deres placeringsdata. %1$s bliver gjort opmærksom på, at du har sendt denne anmodning — misbruger du den, må du forvente at blive fjernet som nødkontakt.</string>
     <string name="location_locate_reason_hint">Beskriv, hvorfor du har brug for at hente nødplaceringsdataene.</string>
@@ -3225,6 +3226,7 @@
     <string name="chat_error_download_file">Kunne ikke downloade filen</string>
     <string name="chat_error_downloading_file">Fejl ved download af filen</string>
     <string name="chat_error_downloading_file_detail">Fejl ved download af filen: %1$s</string>
+    <string name="chat_error_downloading_unreachable">Kunne ikke nå din Homebase for at hente filen. Tjek din forbindelse, og prøv igen.</string>
     <string name="chat_error_convert_video">Kunne ikke konvertere videoen</string>
     <string name="chat_error_media_click">Kunne ikke åbne mediet: %1$s</string>
     <string name="chat_error_unattach_file">Kunne ikke fjerne den vedhæftede fil: %1$s</string>
@@ -3887,6 +3889,10 @@
     <string name="photobase_album_delete_confirm_text">Albummet forsvinder fra alle dine enheder. Billederne i det bliver, hvor de er.</string>
     <string name="photobase_album_empty_state">Vælg billeder i dit bibliotek, og tryk på Føj til album for at lægge dem her.</string>
     <string name="photobase_albums_none">Ingen albummer endnu.</string>
+    <string name="chat_copy_moments_to_photos">Kopiér moments til Fotos</string>
+    <string name="chat_copy_moments_to_photos_desc">Moments, der deles i denne chat, gemmes i chattens album under Moments i dine Fotos.</string>
+    <string name="photobase_moments_title">Moments</string>
+    <string name="photobase_moments_album_empty_state">Moments, der deles i denne chat, kopieres hertil.</string>
     <string name="photobase_phone_folders_title">Telefon</string>
     <string name="photobase_phone_folder_empty_state">Billeder, der er sikkerhedskopieret fra denne mappe på dine telefoner, vises her.</string>
     <string name="photobase_phone_folder_to_timeline">Flyt til biblioteket</string>
@@ -3915,6 +3921,22 @@
     <string name="filesync_kept_rest">Du bliver spurgt om resten af dit valg bagefter.</string>
     <string name="filesync_delete_check_failed">Kunne ikke tjekke, hvad der er i mappen, så intet blev slettet.</string>
     <string name="filesync_kept_within">%1$s (i %2$s)</string>
+    <string name="photobase_share_as_moment">Del som moment</string>
+    <string name="chat_moment_shared_in">Delt som moment i %1$s.</string>
+    <string name="chat_moment_share_failed">Kunne ikke dele momentet: %1$s</string>
+    <string name="chat_moment_share_unreachable">Kunne ikke nå din Homebase for at dele momentet. Tjek din forbindelse, og prøv igen.</string>
+    <string name="chat_moment_share_busy">Din Homebase har travlt og kunne ikke dele momentet. Prøv igen om lidt.</string>
+    <string name="chat_moment_share_sign_in">Kunne ikke dele momentet: log ind igen for at nå din Homebase.</string>
+    <string name="chat_moment_source_gone">Kunne ikke dele momentet: et foto eller en video i det er ikke længere på din Homebase.</string>
+    <string name="chat_moment_share_to">Del som moment i</string>
+    <string name="chat_moment_share_in">Del som moment i %1$s</string>
+    <string name="chat_moment_description">Beskrivelse (valgfri)</string>
+    <string name="chat_moment_share_no_access">Kunne ikke dele momentet: appen har ikke længere adgang. Giv den adgang igen i dine Homebase-indstillinger.</string>
+    <string name="chat_moment_share_storage_full">Kunne ikke dele momentet: din Homebase-lagerplads er fuld. Frigør plads, og prøv igen.</string>
+    <string name="chat_moment_video_not_converted">Kunne ikke dele momentet: en video kunne ikke laves til en fil, der kan sendes.</string>
+    <string name="chat_moment_too_many">Et moment kan højst rumme %1$d fotos og færre med videoer. Vælg færre, og prøv igen.</string>
+    <string name="chat_moment_signed_out">Log ind igen for at dele et moment.</string>
+    <string name="chat_moment_no_chats">Ingen chats eller kontakter at dele med endnu.</string>
     <string name="profile_card_theme_shuffle">Bland</string>
     <string name="profile_card_background_palette_replaced_wallpaper">Paletten erstattede dit tapet. Fortryd for at få det tilbage.</string>
     <string name="profile_card_background_palette_replaced_photo">Paletten erstattede dit foto. Fortryd for at få det tilbage.</string>

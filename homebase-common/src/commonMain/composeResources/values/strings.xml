@@ -271,7 +271,6 @@
     <string name="settings_security_setup">Security setup</string>
     <string name="settings_help">Help</string>
     <string name="settings_storage">Storage</string>
-    <string name="settings_native_feed">Native feed (experimental)</string>
     <string name="settings_logout">Log out</string>
     <string name="settings_logout_in_progress">Clearing this device's encrypted cache</string>
     <string name="settings_delete_account">Delete my account</string>
@@ -1699,7 +1698,6 @@
     <string name="feed_error_title">Failed to load feed</string>
     <string name="feed_error_retry">Retry</string>
     <string name="feed_loading">Loading feed…</string>
-    <string name="feed_unavailable_web">The feed isn't available in the browser yet. Open Homebase on your phone or desktop to view it.</string>
     <string name="pending_attachment_one">1 attachment</string>
     <string name="pending_attachment_many">%1$d attachments</string>
     <string name="crop">Crop</string>
@@ -1852,8 +1850,6 @@
     <string name="dev_menu_profile_card_desc">Show your profile card in Settings and the profile editor.</string>
     <string name="dev_menu_frame_hitch_logging">Log UI hitches</string>
     <string name="dev_menu_frame_hitch_logging_desc">Write a line to the log every 10 seconds the screen stuttered. Uses a little battery.</string>
-    <string name="dev_menu_moments_in_chat">Moments in chat</string>
-    <string name="dev_menu_moments_in_chat_desc">Show moments shared in a chat as a status line. Not finished.</string>
     <string name="dev_menu_force_sync">Force Sync All</string>
     <string name="dev_menu_clear_data">Clear All Data</string>
     <string name="dev_menu_force_logout">Force Logout (local only)</string>
@@ -1985,6 +1981,9 @@
     <string name="location_locatable_broken_cd">No longer connected</string>
     <string name="location_locate_no_data">no data</string>
     <string name="location_locatable_unreachable_cd">Can't reach their server</string>
+    <string name="location_locatable_card_stale">No signal for over 2 days: %1$s</string>
+    <string name="location_locatable_card_stale_cd">No signal for over 2 days</string>
+    <string name="location_locatable_card_broken">You can no longer locate %1$s</string>
     <string name="location_locate_panel_title">Emergency location request</string>
     <string name="location_locate_panel_explainer">You're about to activate an emergency function for %1$s and you will receive their location data. %1$s will be made aware you made this request — if you abuse it, expect to be removed as an emergency contact.</string>
     <string name="location_locate_reason_hint">Describe why you need to retrieve the emergency location data.</string>
@@ -3028,6 +3027,7 @@
     <string name="chat_error_download_file">Could not download file</string>
     <string name="chat_error_downloading_file">Error downloading file</string>
     <string name="chat_error_downloading_file_detail">Error downloading file: %1$s</string>
+    <string name="chat_error_downloading_unreachable">Couldn't reach your Homebase to download the file. Check your connection and try again.</string>
     <string name="chat_error_file_too_large_here">This file is too big to open in the browser.</string>
     <string name="chat_error_convert_video">Could not convert video</string>
     <string name="chat_error_media_click">Failed to handle media click: %1$s</string>
@@ -3905,6 +3905,10 @@
     <string name="photobase_album_delete_confirm_text">The album goes on all your devices. Its photos stay where they are.</string>
     <string name="photobase_album_empty_state">Select photos in your library and tap Add to album to put them here.</string>
     <string name="photobase_albums_none">No albums yet.</string>
+    <string name="chat_copy_moments_to_photos">Copy moments to Photos</string>
+    <string name="chat_copy_moments_to_photos_desc">Moments shared in this chat are saved to its album under Moments in your Photos.</string>
+    <string name="photobase_moments_title">Moments</string>
+    <string name="photobase_moments_album_empty_state">Moments shared in this chat are copied here.</string>
     <string name="photobase_phone_folders_title">Phone</string>
     <string name="photobase_phone_folder_empty_state">Photos backed up from this folder on your phones show here.</string>
     <string name="photobase_phone_folder_to_timeline">Move to library</string>
@@ -4071,6 +4075,22 @@
     <string name="filesync_kept_rest">You'll be asked about the rest of your selection next.</string>
     <string name="filesync_delete_check_failed">Couldn't check what's in the folder, so nothing was deleted.</string>
     <string name="filesync_kept_within">%1$s (in %2$s)</string>
+    <string name="photobase_share_as_moment">Share as moment</string>
+    <string name="chat_moment_shared_in">Shared as a moment in %1$s.</string>
+    <string name="chat_moment_share_failed">Couldn't share the moment: %1$s</string>
+    <string name="chat_moment_share_unreachable">Couldn't reach your Homebase to share the moment. Check your connection and try again.</string>
+    <string name="chat_moment_share_busy">Your Homebase is busy and couldn't share the moment. Try again in a moment.</string>
+    <string name="chat_moment_share_sign_in">Couldn't share the moment: sign in again to reach your Homebase.</string>
+    <string name="chat_moment_source_gone">Couldn't share the moment: a photo or video in it isn't on your Homebase any more.</string>
+    <string name="chat_moment_share_to">Share as a moment in</string>
+    <string name="chat_moment_share_in">Share as a moment in %1$s</string>
+    <string name="chat_moment_description">Description (optional)</string>
+    <string name="chat_moment_share_no_access">Couldn't share the moment: this app no longer has access. Allow it again in your Homebase settings.</string>
+    <string name="chat_moment_share_storage_full">Couldn't share the moment: your Homebase storage is full. Free up space and try again.</string>
+    <string name="chat_moment_video_not_converted">Couldn't share the moment: a video couldn't be made into a file to send.</string>
+    <string name="chat_moment_too_many">A moment holds at most %1$d photos, and fewer with videos. Select fewer and try again.</string>
+    <string name="chat_moment_signed_out">Sign in again to share a moment.</string>
+    <string name="chat_moment_no_chats">No chats or contacts to share with yet.</string>
     <string name="profile_card_theme_shuffle">Shuffle</string>
     <string name="profile_card_background_palette_replaced_wallpaper">The palette replaced your wallpaper. Undo to bring it back.</string>
     <string name="profile_card_background_palette_replaced_photo">The palette replaced your photo. Undo to bring it back.</string>

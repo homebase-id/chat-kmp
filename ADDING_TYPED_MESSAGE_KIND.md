@@ -578,11 +578,10 @@ typed kind with three shapes, told apart by `target` and `retracts`:
 A shared moment its sender removed carries `"retracted":true`: its message is edited in place
 through the ordinary message update, keeping its photos, description and `sh`. It is no longer a
 moment anywhere, and in the chat it is an ordinary photo or video bubble (its description as the
-text), with the flag on or off, with a plain message's actions except edit (`Moment.actions`).
+text), with a plain message's actions except edit (`Moment.actions`).
 Forwarding a shared moment sends an ordinary media message (`dataType` 0, its description as the
 text, its `sh` kept), so a forward never makes a moment elsewhere and pushes and counts as unread
-like any message. An older app reading it ignores the field, which is the accepted
-cost of a dev-flag feature.
+like any message. An older app reading it ignores the field.
 
 No id, author or time: the envelope has them (the sharer is `originalAuthor`; the photo's owner is
 the target's author). `description` is capped at 280 code points and `keys`/`sh` at
@@ -591,7 +590,7 @@ the target's author). `description` is capped at 280 code points and `keys`/`sh`
 `isValid()` refuses a blank `keys` entry, `keys` without a `target` or `retracts`, both over their
 caps, `target` together with `retracts`, and `retracted` on anything but a shared moment.
 
-**Shown as a status line, never a bubble.** With the developer flag "Moments in chat" on, the
+**Shown as a status line, never a bubble.** The
 conversation shows a moment as one line in the status-message style: "Anna shared a moment".
 Moments in a row by the same sharer collapse into one line with a count ("Anna shared 3 moments")
 until any other message or status line comes between; tapping it hands the newest moment's id to
@@ -600,10 +599,8 @@ photos drops out of the line; one whose target isn't loaded still counts, so the
 moment the stream later drops (missing target, duplicate photo). A retraction never shows. A mark I
 hid, or that a loaded retraction from its photo's owner takes all of, drops out of the line; a
 shared moment that is retracted, hidden by me or wholly retracted by its owner is a photo bubble
-instead. Only loaded retractions are seen by the line, like loaded targets. With the flag off, or with a descriptor that doesn't parse,
-the message is a bubble showing the Unknown chip, which is also what an older app shows. The flag
-is `DeveloperPreferences.momentsInChatEnabled`, off by default, in the developer menu; it hides
-every chat moment feature until the Moments button and the viewer are in.
+instead. Only loaded retractions are seen by the line, like loaded targets. With a descriptor that doesn't parse,
+the message is a bubble showing the Unknown chip, which is also what an older app shows.
 
 **Quiet.** A moment never knocks on the conversation's door:
 
@@ -640,9 +637,11 @@ against a duplicate mark. There is no unhide yet. Between two different moments 
 winner goes by each viewer's server time, so it can differ per viewer.
 
 **Sending.** `ChatMessageSenderService.shareMoment` and `.markMoment` (`moments/MomentSend.kt`)
-send the two shapes. Its `ActionPolicy` is `StructuredOneShot`.
+send the two shapes. Photos' selection sends the shared shape ("Share as moment", `MomentShareService`): a chat
+picked from the recipient list, an optional description, the Moments send quality, and each item's Photos ID
+as its source hash. Its `ActionPolicy` is `StructuredOneShot`.
 
-**Marking afterwards.** With the flag on, the message long-press menu (own and received) starts
+**Marking afterwards.** The message long-press menu (own and received) starts
 with a moment entry, decided by `momentMenuEntry` (`moments/MomentMark.kt`) for the item
 long-pressed in a multi-item message, else for the whole set:
 
@@ -690,7 +689,7 @@ long-pressed in a multi-item message, else for the whole set:
   second start is ignored. Success says so in a snackbar, since the status line can be far from
   the message; a failure names the step and passes the server's reason on (UI_BEHAVIORS.md).
 
-**Sharing from the attachment editor.** With the flag on, the full-screen attachment editor of a
+**Sharing from the attachment editor.** The full-screen attachment editor of a
 conversation shows a "Share as moment" switch in its tool row, after the quality chip, off by default.
 While it's on, the destination label reads "Moment for <chat>" and the caption hint "Describe this
 moment". In a window under 600dp wide the quality chip drops its name, so the row fits on one line.
@@ -756,7 +755,7 @@ read from the database when the conversation opens, whenever the chat database c
 whenever a moment in its loaded window changes.
 
 
-**The viewer from a chat.** With the flag on, tapping a moment status line (`OpenMoment`) opens the
+**The viewer from a chat.** Tapping a moment status line (`OpenMoment`) opens the
 Moments app's viewer (Timeline, Album and Reels, the detail pager, reactions and comments) filtered
 to that chat, at the first moment of the tapped line's run still in the stream (none: the viewer
 opens at the top and says the moment is no longer available): `Route.ChatMoments`, whose detail is `Route.ChatMomentDetail`,
@@ -801,7 +800,7 @@ header names it), with no app bottom bar; `offers.create` is false, so there is 
   sending shows in the chat). Saving and sharing a photo or video work as in the Moments app, from the chat
   drive. Videos play inline with the Moments viewer's own player.
 
-**The Moments button and the other ways in.** With the flag on, a chat with moments in my stream
+**The Moments button and the other ways in.** A chat with moments in my stream
 (`momentsIn`) shows a Moments icon button in its top bar, beside ⋮, while any of them is unseen;
 otherwise ⋮ → Moments is the way in.
 

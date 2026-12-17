@@ -117,11 +117,14 @@ class PhotoGalleryViewModelTest {
             touchedDays = library.touched,
             reading = StandardTestDispatcher(testScheduler),
         )
-        // The screen collects the days while it's shown.
-        val screen = launch { viewModel.library.collect { } }
-        advanceUntilIdle()
-        return viewModel to screen
+        return viewModel to shown(viewModel)
     }
+
+    // What PhotoGalleryScreen collects while it's shown.
+    private fun TestScope.shown(viewModel: PhotoGalleryViewModel): Job = launch {
+        launch { viewModel.library.collect { } }
+        viewModel.albumName.collect { }
+    }.also { advanceUntilIdle() }
 
     @Test
     fun theDaysOnScreenAndAMarginAroundThemAreRead() = runTest {
@@ -618,9 +621,7 @@ class PhotoGalleryViewModelTest {
             reading = StandardTestDispatcher(testScheduler),
             albumSource = albums,
         )
-        val screen = launch { viewModel.library.collect { } }
-        advanceUntilIdle()
-        return viewModel to screen
+        return viewModel to shown(viewModel)
     }
 
     @Test
@@ -1232,6 +1233,31 @@ class PhotoGalleryViewModelTest {
         assertEquals(listOf<PhotoGalleryEvent>(PhotoGalleryEvent.AlbumDeleted), events)
         listening.cancel()
         screen.cancel()
+    }
+
+    @Test
+    fun aHiddenAlbumGalleryKeepsNoAlbumListReadAndLeavesOneDeletedMeanwhileOnceShown() = runTest {
+        val library = Library(1..3, perDay = 4)
+        val album = PhotoGallery.Album(Uuid.random())
+        val albums = Albums().apply { this.albums.value = listOf(PhotoAlbum(album.id, "Trip")) }
+        val (viewModel, screen) = moverViewModel(library, Server(), gallery = album, albums = albums)
+        val events = mutableListOf<PhotoGalleryEvent>()
+        val listening = launch { viewModel.events.collect { events += it } }
+
+        screen.cancel()
+        advanceTimeBy(5_001)
+        advanceUntilIdle()
+        // The real list is shared while subscribed: each subscriber keeps it reading on every sync round.
+        assertEquals(0, albums.albums.subscriptionCount.value, "a hidden gallery keeps the album list read")
+
+        albums.albums.value = emptyList()
+        advanceUntilIdle()
+        assertEquals(emptyList(), events, "nothing is read while hidden")
+        val shown = launch { viewModel.albumName.collect { } }
+        advanceUntilIdle()
+        assertEquals(listOf<PhotoGalleryEvent>(PhotoGalleryEvent.AlbumDeleted), events, "left once shown")
+        shown.cancel()
+        listening.cancel()
     }
 
     @Test

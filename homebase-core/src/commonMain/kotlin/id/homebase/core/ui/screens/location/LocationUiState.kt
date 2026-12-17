@@ -64,8 +64,8 @@ data class LocationUiState(
     /** Per-entry temporal-verify status for the "who I can locate" list, keyed by odinId.domainName
      *  (mirrors EmergencyContactService.status). Absent key = never verified. */
     val whoICanLocateStatus: Map<String, LocateVerifyStatus> = emptyMap(),
-    /** People I can locate whose newest data is older than LOCATE_STALE_WARN_MS. */
-    val staleLocatableCount: Int = 0,
+    /** People I can locate (odinId.domainName) whose newest data is older than LOCATE_STALE_WARN_MS. */
+    val staleLocatableIds: Set<String> = emptySet(),
     val mapProvider: LocationMapProvider = LocationMapProvider.DEFAULT,
     /** Show the "Live location sharing" dashboard section: I'm sharing, or a recent inbound point exists. */
     val liveSharingVisible: Boolean = false,

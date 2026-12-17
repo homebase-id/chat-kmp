@@ -2,7 +2,6 @@
 
 package id.homebase.core.di
 
-import id.homebase.api.client.auth.OwnElseChatCredentials
 import id.homebase.api.di.ContactsCredentials
 import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.drives.files.PayloadDownloadService
@@ -17,6 +16,11 @@ import id.homebase.core.startup.ForegroundSession
 import id.homebase.core.ui.screens.settings.PhotosSetUpViewModel
 import id.homebase.photobase.ui.PhotoDeviceSave
 import id.homebase.photobase.ui.PhotoShareExport
+import id.homebase.photobase.ui.PhotoMomentFiles
+import id.homebase.chat.moments.MomentShareViewModel
+import id.homebase.chat.conversationlist.ChatRecipients
+import id.homebase.chat.conversationlist.RecipientOrder
+import id.homebase.photobase.ui.exportOriginal
 import org.koin.core.scope.Scope
 import id.homebase.api.client.storage.StorageQuota
 import id.homebase.api.common.time.UnixTimeUtc
@@ -26,6 +30,7 @@ import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
@@ -116,6 +121,10 @@ import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.chat.services.XorIdUtil
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.ChatMediaAutoSaveService
+import id.homebase.chat.moments.MomentPhotoCopyService
+import id.homebase.chat.moments.MomentShareService
+import id.homebase.chat.moments.MomentPhotoLibrary
+import id.homebase.photobase.backup.MomentCopies
 import id.homebase.chat.services.ChatMessageStream
 import id.homebase.chat.services.SurfacedListener
 import id.homebase.chat.services.ChatNotificationMessageResolver
@@ -366,7 +375,6 @@ import id.homebase.core.updater.AppUpdates
 import id.homebase.core.ui.screens.contactbook.enrollment.EnrollmentCandidatesViewModel
 import id.homebase.core.ui.screens.devmenu.DeveloperMenuViewModel
 import id.homebase.core.ui.screens.devmenu.scheduledpush.DeveloperScheduledPushTestViewModel
-import id.homebase.core.ui.screens.feed.FeedViewModel
 import id.homebase.core.ui.screens.help.HelpViewModel
 import id.homebase.core.ui.screens.home.HomeViewModel
 import id.homebase.core.ui.screens.loading.AppLoadingViewModel
@@ -401,7 +409,6 @@ import org.koin.dsl.bind
 import org.koin.dsl.module
 import org.koin.dsl.onClose
 import id.homebase.core.config.getLocationPermissionExtensionConfig
-import id.homebase.core.config.getCirclePermissionExtensionConfig
 import id.homebase.core.config.getVaultPermissionExtensionConfig
 import id.homebase.core.ui.screens.contactbook.CreateCircleViewModel
 import id.homebase.core.ui.screens.contactbook.DefaultUserCircleBackend
@@ -420,8 +427,7 @@ import id.homebase.core.config.getFeedAppPermissionExtensionConfig
 import id.homebase.core.config.getContactsAppPermissionExtensionConfig
 import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.MINI_APPS
-import id.homebase.core.config.CONTACTS_APP
-import id.homebase.core.config.contactsDrivesOnChatUntilSignedIn
+import id.homebase.core.config.contactsDrivesChatStillHolds
 import id.homebase.core.config.VAULT_APP
 import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.location.LocationAppPermissions
@@ -460,7 +466,6 @@ import id.homebase.core.share.IncomingLinks
 import id.homebase.core.share.ShareRouter
 import id.homebase.core.session.IdentitySessionQualifier
 
-val CirclePermissionQualifier = named("circlePermission")
 // Each mini app's one sign-in and gate, shared by all its screens.
 val FilesyncAppQualifier = named("filesyncApp")
 val PhotosAppQualifier = named("photosApp")
@@ -471,11 +476,10 @@ val FeedAppQualifier = named("feedApp")
 val ContactsAppQualifier = named("contactsApp")
 val LocationAppQualifier = named("locationApp")
 val PhoneFoldersQualifier = named("phoneFolders")
+val MomentAlbumsQualifier = named("momentAlbums")
 
-val FeedAppPermissionQualifier = named("feedAppPermission")
 val MomentsPermissionQualifier = named("momentsPermission")
 val StickerPermissionQualifier = named("stickerPermission")
-val LocationPermissionQualifier = named("locationPermission")
 
 val appModule = module {
     single { UserPreferences(get()) }
@@ -537,7 +541,7 @@ val appModule = module {
     single { feed().let { feed -> FeedPermissionService(feed.grant, get(), get(), get(), loadFeedSignIn = { feed.session.ready() }, feedSignIn = feed.session.signIn) } }
     singleOf(::ReportingUrlProvider)
 
-    single { VaultPreferences(get(), migrationScope = get()) }
+    single { VaultPreferences(get()) }
     single { EmailPreferences(get(), migrationScope = get()) }
 
     // Contact Book add-on (contact manager). Reads from the mandatory Contacts
@@ -766,10 +770,13 @@ val appModule = module {
     // Stickers) — see OptionalDriveActivation.
     single { OptionalDriveActivation(get(), get(), get()) }
 
-    single { AppClients(get<YouAuthFlowManager>(), get(), get(), get(), sharedUntilSignedIn = contactsDrivesOnChatUntilSignedIn()) }
+    single { AppClients(get<YouAuthFlowManager>(), get(), get(), get()) }
     single { get<AppClients>().drives }
-    single<CredentialsManager>(ContactsCredentials) { OwnElseChatCredentials(get<AppClients>().of(CONTACTS_APP.slug).session, get()) }
-    single { ChatGrantTrim(get(), get(), keep = contactsDrivesOnChatUntilSignedIn()) }
+    single<CredentialsManager>(ContactsCredentials) {
+        // Reads a stored sign-in a locked start couldn't yet, as Feed's calls do.
+        contacts().session.let { session -> object : CredentialsManager() { override suspend fun getActiveCredentials() = session.readyCredentials() } }
+    }
+    single { ChatGrantTrim(get(), get(), keep = contactsDrivesChatStillHolds()) }
 
     // Bound here rather than in homebase-api's ApiModule because the logout hook
     // needs platform singletons (Coil ImageLoader, FileOperationsProvider) that
@@ -965,6 +972,7 @@ val appModule = module {
                 // An event collector with no UI referent, so nothing else constructs it. Resolved
                 // here and NOT createdAtStart: Koin starts before the database (AppStartup).
                 get<ChatMediaAutoSaveService>()
+                get<MomentPhotoCopyService>().start()
                 // Likewise: it takes the sealed key headers files arrive with, so it's in place before the first sync.
                 get<KeyHeaderTransformQueue>()
 
@@ -1166,6 +1174,16 @@ val appModule = module {
     single<MessageLookup> { get<ChatMessageStream>() }
     singleOf(::MomentStream)
     singleOf(::ChatMediaAutoSaveService)
+    single { MomentPhotoCopyService(getOrNull(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    singleOf(::MomentShareService)
+    singleOf(::ChatRecipients)
+    viewModel {
+        MomentShareViewModel(
+            recipients = get<ChatRecipients>().groups(RecipientOrder.RecentChats),
+            send = get<MomentShareService>()::share,
+            scope = get(),
+        )
+    }
     singleOf(::ShareSuggestionDonor)
     singleOf(::ChatMessageSenderService) bind StatusMessageSender::class
     singleOf(::HomebaseImageLoader)
@@ -1247,7 +1265,7 @@ val appModule = module {
             dataUpgradeReturnUrl = ::dataUpgradeReturnUrl,
         )
     }
-    singleOf(::ConnectionRequestService)
+    single { ConnectionRequestService(get(), get(), get(), get(), get(), get(), contacts().session.signIn) }
     single<NotificationActions> { ChatNotificationActions(get(), get(), get(), get()) }
     singleOf(::NotificationActionBridge)
     singleOf(::VaultStream)
@@ -1403,7 +1421,6 @@ val appModule = module {
         )
     }
     viewModelOf(::HomeViewModel)
-    viewModel { FeedViewModel(feed().session, get(), get(FeedAppPermissionQualifier)) }
     // Manual `viewModel { ... }` rather than viewModelOf because the constructor
     // exceeds Koin's reified-generic helper ceiling (22 params). Adding the 23rd
     // (PostCreateIntroductionPreflightBus) overflowed the helpers; spelling the
@@ -1448,7 +1465,6 @@ val appModule = module {
             optionalDriveActivation = get(),
             albumSaver = get(),
             vaultFileSaver = get(),
-            developerPreferences = get(),
             momentStream = get(),
         )
     }
@@ -1482,11 +1498,9 @@ val appModule = module {
     viewModelOf(::FeedSettingsViewModel)
     viewModelOf(::ChatSettingsViewModel)
     viewModelOf(::FilesyncSettingsViewModel)
-    viewModel(LocationPermissionQualifier) { ownPermissionCheck(LOCATION_APP, getLocationPermissionExtensionConfig()) }
     viewModel {
         LocationViewModel(
             locationPreferences = get(),
-            locationPermissionViewModel = get(LocationPermissionQualifier),
             optionalDriveActivation = get(),
             trackingCoordinator = get(),
             pointStore = get(),
@@ -1703,17 +1717,11 @@ val appModule = module {
             mounts = mountsOf(VAULT_APP, VaultInstall(get<OptionalDriveActivation>(), get(), get(), get(), get<CredentialsManager>(), get<AppClients>().of(VAULT_APP.slug).files)::invoke),
         )
     }
-    viewModel(CirclePermissionQualifier) {
-        // A new circle is Contacts': checked on its sign-in, or on this app's until an older identity's Contacts is signed in.
-        if (contacts().session.signedIn) {
-            ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
-        } else {
-            ExtendPermissionViewModel(get(), get(), get(), getCirclePermissionExtensionConfig(), autoCheck = false, recheckOnAuthorizationFailure = false)
-        }
-    }
     single<UserCircleBackend> { DefaultUserCircleBackend(get(), get()) }
     single { UserCircleService(get()) }
-    viewModel { CreateCircleViewModel(get(), ExtendPermissionCircleAccess(get(CirclePermissionQualifier))) }
+    viewModel {
+        CreateCircleViewModel(get(), ExtendPermissionCircleAccess(ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), recheckOnAuthorizationFailure = false)))
+    }
     single(WebDropAppQualifier) { AppSetUp(WEBDROP_MINI_APP, get<AppClients>().of(WEBDROP_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(WebDropAppQualifier) {
         MiniAppGate(
@@ -1776,6 +1784,7 @@ val appModule = module {
                 get<PhotoGalleries>().forget()
                 get<PhotoAlbumSource>().forget()
                 get<PhotoAlbumList>(PhoneFoldersQualifier).forget()
+                get<PhotoAlbums>(MomentAlbumsQualifier).forget()
                 get<PhotoBackupEntry>().forgetDrive()
                 // The next install asks for the qualities again, and turns backup on with them.
                 get<PhotoBackupController>().takeIf { it.isSupported && !it.settings.value.qualityUnconfirmed }
@@ -1822,6 +1831,22 @@ val appModule = module {
     }
     single<PhotoAlbumSource> { photoAlbums(AlbumKind.Album) }
     single<PhotoAlbumList>(PhoneFoldersQualifier) { photoAlbums(AlbumKind.PhoneFolder) }
+    single(MomentAlbumsQualifier) { photoAlbums(AlbumKind.Moments) }
+    single<MomentPhotoLibrary> {
+        val photos = photos()
+        MomentCopies(
+            fileOps = get(),
+            ready = combine(get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive), photos.driveKeys.lockedDrives) { mounted, locked ->
+                mounted && PhotobaseProtocol.DriveAlias !in locked
+            }.distinctUntilChanged(),
+            readyNow = { photosMounted() && PhotosDrive(photos).notReadyNow() == null },
+            dedupe = ServerBackupDedupe(photos.query),
+            albums = get(MomentAlbumsQualifier),
+            outboxSync = get(),
+            uploadService = get(),
+            scope = supervisedScope("moment-copies", ioDispatcher),
+        )
+    }
     single { PhotoCommentsService(get(), get(), get(), get(), get(), get(), photos().query, get()) }
     single { PhotoActionService(get(), get(), get(), get(), photos().reactions) }
     factory<PhotoInfoSource> {
@@ -1837,7 +1862,7 @@ val appModule = module {
     viewModel { params -> photoGalleryViewModel(params.getOrNull<PhotoGallery>() ?: PhotoGallery.Library) }
     viewModel {
         val galleries = get<PhotoGalleries>()
-        PhotoLibraryViewModel(PhotoGallery.away.map { it to galleries.of(it).days.days }, get(), get(PhoneFoldersQualifier), writeScope = get())
+        PhotoLibraryViewModel(PhotoGallery.away.map { it to galleries.of(it).days.days }, get(), get(PhoneFoldersQualifier), get<PhotoAlbums>(MomentAlbumsQualifier), writeScope = get())
     }
     single(FilesyncAppQualifier) { AppSetUp(FILESYNC_MINI_APP, filesync().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FilesyncAppQualifier) {
@@ -1859,7 +1884,6 @@ val appModule = module {
             mounts = mountsOf(EMAIL_APP),
         )
     }
-    viewModel(FeedAppPermissionQualifier) { ownPermissionCheck(FEED_APP, getFeedAppPermissionExtensionConfig(), autoCheck = false) }
     viewModelOf(::SettingsViewModel)
     viewModel {
         val cards = get<ProfileCardSource>()
@@ -2151,6 +2175,7 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
     val downloads = get<PayloadDownloadService>()
     val opened = get<PhotoGalleries>().of(gallery)
     val deviceSave = PhotoDeviceSave(get(), get(), get())
+    val fileOps = get<FileOperationsProvider>()
     val index = opened.days
     return PhotoGalleryViewModel(
         source = opened.store,
@@ -2165,12 +2190,14 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         moveScope = get(),
         albumSource = get(),
         phoneFolders = get(PhoneFoldersQualifier),
+        momentAlbums = get<PhotoAlbums>(MomentAlbumsQualifier),
         comments = get(),
         actions = get(),
         photoInfo = get(),
         exportForShare = PhotoShareExport(downloads, get())::export,
         saveToDevice = deviceSave::save,
         discardRefused = deviceSave::discard,
+        momentFiles = PhotoMomentFiles(download = { downloads.exportOriginal(it, "moment_src_") }, deleteFile = { fileOps.deleteTempFile(it) })::read,
     )
 }
 
@@ -2182,9 +2209,9 @@ private fun Scope.feed() = get<AppClients>().of(FEED_APP.slug)
 
 private fun Scope.contacts() = get<AppClients>().of(CONTACTS_APP.slug)
 
-/** A mini-app's own permission check: on its own sign-in, against [config], its own registration. */
-private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, autoCheck: Boolean = true, recheckOnAuthorizationFailure: Boolean = true) =
-    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck, recheckOnAuthorizationFailure) }
+/** A mini-app's own permission check, run when asked: on its own sign-in, against [config], its own registration. */
+private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, recheckOnAuthorizationFailure: Boolean = true) =
+    get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck = false, recheckOnAuthorizationFailure) }
 
 private fun Scope.mountsOf(app: HomebaseApp, mount: (suspend () -> Unit)? = null): List<MiniAppDrive> {
     val activation = get<OptionalDriveActivation>()
@@ -2202,4 +2229,4 @@ private fun Scope.onDevice(drive: TargetDrive): suspend () -> Boolean {
 }
 
 private fun Scope.grantOf(app: HomebaseApp, config: PermissionExtensionConfig) =
-    get<AppClients>().of(app.slug).let { MiniAppGrant(it.grant, it.session.credentials, get(), config) }
+    get<AppClients>().of(app.slug).let { MiniAppGrant(it.grant, it.session.credentials, get(), config, get<AuthConnectionCoordinator>().isOnline) }
