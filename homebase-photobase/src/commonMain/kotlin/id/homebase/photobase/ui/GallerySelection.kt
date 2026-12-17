@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.MoveUp
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.DeleteForever
@@ -33,6 +34,7 @@ import id.homebase.photobase.gallery.PhotoShelf
 import id.homebase.resources.MR
 import id.homebase.resources.action_undo
 import id.homebase.resources.error_unknown
+import id.homebase.resources.photobase_add_to_library
 import id.homebase.resources.photobase_album_add
 import id.homebase.resources.photobase_album_failed
 import id.homebase.resources.photobase_comments_delete_failed
@@ -57,6 +59,8 @@ import id.homebase.resources.photobase_bin_moved
 import id.homebase.resources.photobase_bin_refused
 import id.homebase.resources.photobase_bin_restore
 import id.homebase.resources.photobase_bin_restored
+import id.homebase.resources.photobase_library_added
+import id.homebase.resources.photobase_library_taken_out
 import id.homebase.resources.photobase_phone_folder_moved_back
 import id.homebase.resources.photobase_phone_folder_moved_to_timeline
 import id.homebase.resources.photobase_phone_folder_to_timeline
@@ -67,6 +71,7 @@ import id.homebase.resources.photobase_save_no_access
 import id.homebase.resources.photobase_save_not_converted
 import id.homebase.resources.photobase_save_sign_in
 import id.homebase.resources.photobase_share_busy
+import id.homebase.resources.photobase_share_as_moment
 import id.homebase.resources.photobase_share_failed
 import id.homebase.resources.photobase_share_keeps_metadata
 import id.homebase.resources.photobase_share_missing
@@ -84,50 +89,69 @@ import org.jetbrains.compose.resources.stringResource
 internal fun SelectionToolbar(
     gallery: PhotoGallery,
     enabled: Boolean,
-    allFavorite: Boolean,
+    picked: PickedPhotos,
     onAction: (PhotoGalleryUiAction) -> Unit,
     onConfirm: (PhotoGalleryUiAction) -> Unit,
     onAddToAlbum: () -> Unit,
     modifier: Modifier = Modifier,
+    onShareAsMoment: (() -> Unit)? = null,
 ) {
     HorizontalFloatingToolbar(expanded = true, modifier = modifier) {
         val moveTo = { to: PhotoShelf -> { onAction(PhotoGalleryUiAction.MoveSelected(to)) } }
-        val heart: @Composable () -> Unit = { FavoriteButton(allFavorite, enabled) { onAction(PhotoGalleryUiAction.SetFavorite(!allFavorite)) } }
+        val heart: @Composable () -> Unit = { FavoriteButton(picked.favorites, enabled) { onAction(PhotoGalleryUiAction.SetFavorite(!picked.favorites)) } }
         val toAlbum: @Composable () -> Unit = { AlbumButton(enabled, onAddToAlbum) }
+        val toLibrary: @Composable () -> Unit = { ToolbarAction(Icons.Outlined.MoveUp, MR.string.photobase_add_to_library, enabled) { onAction(PhotoGalleryUiAction.ToTimeline()) } }
         val toBin: @Composable () -> Unit = { ToolbarAction(Icons.Outlined.Delete, MR.string.photobase_bin_move, enabled) { onConfirm(PhotoGalleryUiAction.MoveSelected(PhotoShelf.Bin)) } }
+        val asMoment: @Composable (OverflowMenuItem) -> Unit = { item ->
+            if (onShareAsMoment != null) item(MR.string.photobase_share_as_moment, Icons.Outlined.AutoAwesome, enabled && picked.held, onShareAsMoment)
+        }
+        val momentMenu: @Composable () -> Unit = { if (onShareAsMoment != null) OverflowMenu(asMoment) }
         when (gallery.shelf) {
             PhotoShelf.Library -> {
                 heart()
                 toAlbum()
-                // Four fit: a phone folder's photos leave it for the timeline rather than for the archive.
+                // Four fit: a phone folder's photos and the apps' copies go to the timeline rather than to the archive.
                 if (gallery is PhotoGallery.PhoneFolder) {
-                    ToolbarAction(Icons.Outlined.MoveUp, MR.string.photobase_phone_folder_to_timeline, enabled) { onAction(PhotoGalleryUiAction.MoveSelectedToTimeline) }
+                    ToolbarAction(Icons.Outlined.MoveUp, MR.string.photobase_phone_folder_to_timeline, enabled) { onAction(PhotoGalleryUiAction.ToTimeline()) }
+                } else if (gallery == PhotoGallery.FromApps) {
+                    toLibrary()
                 } else {
                     ToolbarAction(Icons.Outlined.Archive, MR.string.photobase_archive_move, enabled, moveTo(PhotoShelf.Archive))
                 }
                 toBin()
+                momentMenu()
             }
             PhotoShelf.Archive -> {
                 heart()
                 toAlbum()
                 ToolbarAction(Icons.Outlined.Unarchive, MR.string.photobase_archive_unarchive, enabled, moveTo(PhotoShelf.Library))
                 toBin()
+                momentMenu()
             }
             PhotoShelf.Bin -> {
                 ToolbarAction(Icons.Outlined.RestoreFromTrash, MR.string.photobase_bin_restore, enabled, moveTo(PhotoShelf.Library))
                 ToolbarAction(Icons.Outlined.DeleteForever, MR.string.photobase_bin_delete_forever, enabled) { onConfirm(PhotoGalleryUiAction.DeleteForGood) }
             }
-            null -> when (gallery) {
-                PhotoGallery.Favorites -> {
+            null -> if (gallery is PhotoGallery.Tagged) {
+                if (gallery == PhotoGallery.Favorites) {
                     ToolbarAction(Icons.Outlined.HeartBroken, MR.string.photobase_favorites_remove, enabled) { onAction(PhotoGalleryUiAction.SetFavorite(false)) }
-                    toAlbum()
-                }
-                is PhotoGallery.Album -> {
+                } else {
                     heart()
-                    toAlbum()
-                    ToolbarAction(Icons.Outlined.RemoveCircleOutline, MR.string.photobase_album_remove, enabled) { onAction(PhotoGalleryUiAction.RemoveSelectedFromAlbum) }
                 }
-                is PhotoGallery.OnShelf, PhotoGallery.RecentlyAdded, is PhotoGallery.PhoneFolder -> Unit
+                toAlbum()
+                if (picked.addableToLibrary) toLibrary()
+                toBin()
+                OverflowMenu { item ->
+                    if (picked.archived) {
+                        item(MR.string.photobase_archive_unarchive, Icons.Outlined.Unarchive, enabled, moveTo(PhotoShelf.Library))
+                    } else {
+                        item(MR.string.photobase_archive_move, Icons.Outlined.Archive, enabled, moveTo(PhotoShelf.Archive))
+                    }
+                    if (gallery is PhotoGallery.Album) {
+                        item(MR.string.photobase_album_remove, Icons.Outlined.RemoveCircleOutline, enabled) { onAction(PhotoGalleryUiAction.RemoveSelectedFromAlbum) }
+                    }
+                    asMoment(item)
+                }
             }
         }
     }
@@ -216,6 +240,8 @@ internal suspend fun SnackbarHostState.show(event: PhotoGalleryEvent, onAction: 
                     MoveAction.DeleteForGood, MoveAction.Empty -> MR.plurals.photobase_bin_deleted
                     MoveAction.ToTimeline -> MR.plurals.photobase_phone_folder_moved_to_timeline
                     MoveAction.BackToPhoneFolder -> MR.plurals.photobase_phone_folder_moved_back
+                    MoveAction.AddToLibrary -> MR.plurals.photobase_library_added
+                    MoveAction.OutOfLibrary -> MR.plurals.photobase_library_taken_out
                 }
                 add(getPluralString(done, result.done, result.done))
             }

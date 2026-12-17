@@ -180,7 +180,7 @@ class MomentRemoveTest {
     // --- the menu ---
 
     private fun entry(message: MessageUiModel, others: List<OtherMark>, myMarks: List<MyMark> = emptyList(), pressed: String? = null) =
-        momentMenuEntry(message, true, myMarks, false, pressed, others, me)
+        momentMenuEntry(message, myMarks, false, pressed, others, me)
 
     @Test
     fun onMyPhotoOthersMarked_theOwnerGetsRemove() {
@@ -217,7 +217,7 @@ class MomentRemoveTest {
     @Test
     fun aTakenBackShare_actsLikeAPlainPhotoMessage_exceptEdit() {
         assertEquals(ActionPolicy.Standard.copy(allowEdit = false), shared(anna, retracted = true).actionPolicy)
-        assertEquals(ActionPolicy.StructuredOneShot, shared(anna).actionPolicy)
+        assertEquals(ActionPolicy.StructuredOneShot.copy(allowCopy = false, allowPin = false), shared(anna).actionPolicy)
     }
 
     @Test
@@ -257,7 +257,7 @@ class MomentRemoveTest {
         val bensMark = mark(ben, unknown)
         val other = OtherMark(bensMark.id, null, false)
         assertNull(unknown.postedBy(null))
-        assertEquals(MomentMenuEntry.Hide, momentMenuEntry(unknown, true, emptyList(), false, null, listOf(other), self = null))
+        assertEquals(MomentMenuEntry.Hide, momentMenuEntry(unknown, emptyList(), false, null, listOf(other), self = null))
         val byId = listOf(unknown, bensMark).associateBy { it.id }
         assertEquals(emptyMap(), honouredRetractions(listOf(bensMark, retraction(null, bensMark)), byId::get, null))
     }

@@ -24,6 +24,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
@@ -36,6 +38,8 @@ class ConnectionRequestService(
     private val eventBus: EventBus,
     private val scope: CoroutineScope,
     private val cache: ConnectionCacheRepository,
+    // Contacts' sign-in, the only one its requests go on.
+    private val contactsSignIn: StateFlow<String?>,
 ) {
     private val _incomingRequests =
         MutableStateFlow<List<IncomingConnectionRequestUiModel>>(emptyList())
@@ -81,6 +85,8 @@ class ConnectionRequestService(
     }
 
     init {
+        val atStart = contactsSignIn.value
+        scope.launch { contactsSignIn.dropWhile { it == atStart }.filterNotNull().collect { launchRefresh() } }
         scope.launch {
             eventBus.events.collect { event ->
                 // Never do blocking IO inside a SharedFlow collect body: on partial
@@ -99,6 +105,8 @@ class ConnectionRequestService(
                         scope.launch {
                             removeFromOutgoing(event.acceptedBy)
                             refresh()
+                            // Connected now: their profile is ours to read.
+                            contactInfo.resync(event.acceptedBy)
                         }
                     }
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized -> {
@@ -106,6 +114,8 @@ class ConnectionRequestService(
                         scope.launch {
                             removeFromIncoming(event.identity)
                             refresh()
+                            // Accepting here already resynced, photo too; this catches an accept made elsewhere.
+                            contactInfo.syncContactRecord(event.identity)
                         }
                     }
                     is BackendEvent.ConnectionOnline -> launchRefresh()
@@ -136,6 +146,7 @@ class ConnectionRequestService(
     }
 
     private suspend fun refresh() {
+        if (contactsSignIn.value == null) return
         val incoming = fetchIncomingRequests()
         val outgoing = fetchOutgoingRequests()
         val incomingOk = incoming != null

@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -213,13 +214,24 @@ class MomentsWideScreenshotTest {
         onDetail: (Uuid) -> Unit = {},
         width: State<Dp>? = null,
         onFeedPaneWidthChange: (Dp) -> Unit = {},
+    ) = showUi({ MomentsFeedUiState(moments = source.value) }, viewMode, dark, onDetail, width, onFeedPaneWidthChange)
+
+    private fun ComposeUiTest.showUi(
+        ui: () -> MomentsFeedUiState,
+        viewMode: MomentsViewMode,
+        dark: Boolean,
+        onDetail: (Uuid) -> Unit = {},
+        width: State<Dp>? = null,
+        onFeedPaneWidthChange: (Dp) -> Unit = {},
+        initialMomentIds: List<Uuid> = emptyList(),
     ) = setContent {
-        val items = source.value
+        val state = ui()
+        val items = state.moments
         HomebaseTheme(darkTheme = dark, followsSystemTheme = false) {
             Surface(modifier = if (width != null) Modifier.width(width.value) else Modifier) {
                 val mode = remember { mutableStateOf(viewMode) }
                 MomentsAdaptiveContent(
-                    uiState = MomentsFeedUiState(moments = items),
+                    uiState = state,
                     viewMode = mode.value,
                     onViewModeChange = { mode.value = it },
                     onAlbumZoomChange = {},
@@ -231,6 +243,7 @@ class MomentsWideScreenshotTest {
                     onDismissUpload = {},
                     momentsSource = FakeMomentsSource(items),
                     onFeedPaneWidthChange = onFeedPaneWidthChange,
+                    initialMomentIds = initialMomentIds,
                     detailPane = { id ->
                         onDetail(id)
                         Detail(items.first { it.id == id }, isActivePage = false, commentsDocked = true)
@@ -238,6 +251,27 @@ class MomentsWideScreenshotTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun aChatOpensTheWidePaneAtTheTappedMoment_loaded() = runDesktopComposeUiTest(1135, 800) {
+        var shown: Uuid? = null
+        showUi({ MomentsFeedUiState(moments = moments) }, MomentsViewMode.Timeline, dark = false, onDetail = { shown = it }, initialMomentIds = listOf(moments[5].id))
+        waitForIdle()
+        assertEquals(moments[5].id, shown)
+    }
+
+    @Test
+    fun aChatOpensTheWidePaneAtTheTappedMoment_afterLoading() = runDesktopComposeUiTest(1135, 800) {
+        var shown: Uuid? = null
+        val state = mutableStateOf(MomentsFeedUiState(moments = emptyList(), isLoading = true))
+        showUi({ state.value }, MomentsViewMode.Timeline, dark = false, onDetail = { shown = it }, initialMomentIds = listOf(moments[5].id))
+        waitForIdle()
+        state.value = MomentsFeedUiState(moments = moments, isLoading = false)
+        waitForIdle()
+        assertEquals(moments[5].id, shown, "shown ${moments.indexOfFirst { it.id == shown }}")
+        val list = onAllNodes(hasScrollAction()).fetchSemanticsNodes().minBy { it.boundsInRoot.left }
+        assertTrue(list.config[SemanticsProperties.VerticalScrollAxisRange].value() > 0f, "the list stayed at the top")
     }
 
     @Composable
@@ -253,6 +287,9 @@ class MomentsWideScreenshotTest {
                     animatedVisibilityScope = this@AnimatedContent,
                     isActivePage = isActivePage,
                     isShownPage = isShownPage,
+                    page = rememberMomentPageState(openComments = false),
+                    floatingController = rememberFloatingReactionController(),
+                    drawsChrome = true,
                     commentsDocked = commentsDocked,
                 )
             }

@@ -1,5 +1,6 @@
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
+import java.util.Properties
 import org.apache.tools.ant.filters.ReplaceTokens
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.targets.js.webpack.KotlinWebpack
@@ -232,6 +233,28 @@ val generateWebResourcesVersion = tasks.register("generateWebResourcesVersion") 
     }
 }
 
+// The web bundle has no build number, so its version names the commit it was built from.
+val webVersionDir = layout.buildDirectory.dir("generated/webVersion/kotlin")
+val generateWebVersion = tasks.register("generateWebVersion") {
+    val majorMinor = Properties().apply { rootProject.file("gradle/version.properties").reader().use(::load) }
+        .getProperty("version.name").split(".").take(2).joinToString(".")
+    val commit = providers.exec {
+        commandLine("git", "log", "-1", "--abbrev=9", "--format=%h, %cs")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.map { it.trim() }
+    val outFile = webVersionDir.map { it.file("id/homebase/app/WebVersion.kt") }
+    inputs.property("majorMinor", majorMinor)
+    inputs.property("commit", commit)
+    outputs.file(outFile)
+    doLast {
+        val name = commit.get().takeIf { it.isNotEmpty() }?.let { "$majorMinor web $it" } ?: "$majorMinor web"
+        outFile.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText("package id.homebase.app\n\ninternal const val WEB_VERSION_NAME = \"$name\"\n")
+        }
+    }
+}
+
 kotlin {
     compilerOptions {
         freeCompilerArgs.add("-Xexpect-actual-classes")
@@ -275,6 +298,7 @@ kotlin {
         }
         wasmJsMain {
             kotlin.srcDir(generateWebResourcesVersion.map { webResourcesVersionDir.get() })
+            kotlin.srcDir(generateWebVersion.map { webVersionDir.get() })
         }
         wasmJsMain.dependencies {
             // Used by webpack.config.d/html-plugin.js to inject the (content-hashed) bundle

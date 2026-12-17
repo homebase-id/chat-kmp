@@ -15,12 +15,12 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.outlined.MailOutline
 import id.homebase.core.ui.screens.email.EmailViewModel
 import id.homebase.core.ui.screens.email.EmailScreen
+import id.homebase.core.ui.screens.email.setup.EmailSetupViewModel
 import id.homebase.core.ui.screens.email.EmailUiAction
 import id.homebase.core.ui.screens.email.mode.EmailModeSwitchScreen
 import id.homebase.core.email.EmailPreferences
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -30,13 +30,12 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.navigation.NavGraphBuilder
 import id.homebase.chat.conversationlist.chatOwnsWindow
+import id.homebase.chat.conversationlist.chatShowsConversationPane
 import id.homebase.chat.conversationlist.showsViewOnceViewer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,13 +69,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
@@ -99,7 +98,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -115,6 +118,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import co.touchlab.kermit.Logger
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.DatabaseUpgradeState
+import id.homebase.api.youauth.AppClients
+import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
 import id.homebase.auth.login.LoginScreen
@@ -123,6 +128,8 @@ import id.homebase.chat.archivedconversations.ArchivedConversationsScreen
 import id.homebase.api.crypto.Md5
 import id.homebase.chat.contactcard.ContactCardDescriptor
 import id.homebase.chat.conversationlist.ConversationListScreen
+import id.homebase.chat.miniapp.MiniAppGateHost
+import id.homebase.chat.miniapp.MiniAppGateState
 import id.homebase.chat.conversationmedia.ConversationMediaScreen
 import id.homebase.chat.conversationlist.ConversationListViewModel
 import id.homebase.chat.conversationlist.ConversationLoadTrigger
@@ -156,7 +163,6 @@ import id.homebase.core.ui.screens.defragmenter.DefragmenterScreen
 import id.homebase.core.ui.screens.help.HelpScreen
 import id.homebase.core.ui.screens.devmenu.DeveloperMenuScreen
 import id.homebase.core.settings.DeveloperPreferences
-import id.homebase.core.settings.UserPreferences
 import id.homebase.core.ui.screens.devmenu.scheduledpush.DeveloperScheduledPushTestScreen
 import id.homebase.chat.calling.CallLabScreen
 import id.homebase.chat.calling.history.CallsTab
@@ -164,7 +170,6 @@ import id.homebase.chat.calling.rememberPeerCallStarter
 import id.homebase.chat.services.calling.CallService
 import androidx.compose.foundation.lazy.rememberLazyListState
 import org.koin.compose.getKoin
-import id.homebase.core.ui.screens.feed.FeedScreen
 import id.homebase.core.ui.screens.feed.FeedTimelineScreen
 import id.homebase.core.ui.screens.feed.PostComposeDialogWidth
 import id.homebase.core.ui.screens.feed.PostComposeScreen
@@ -220,7 +225,6 @@ import id.homebase.core.ui.screens.settings.SettingsCategory
 import id.homebase.core.ui.screens.settings.AppsPage
 import id.homebase.core.ui.screens.settings.AppsPageContent
 import id.homebase.core.ui.screens.settings.AppsPageLinks
-import id.homebase.core.ui.screens.settings.appRoute
 import id.homebase.core.ui.screens.settings.AppsSettingsActions
 import id.homebase.core.ui.screens.settings.appsPage
 import id.homebase.core.ui.screens.settings.route
@@ -248,8 +252,11 @@ import id.homebase.core.ui.assets.Photos
 import id.homebase.core.ui.assets.PhotosOutlined
 import id.homebase.core.photobase.PhotobasePreferences
 import id.homebase.photobase.gallery.PhotoGallery
+import id.homebase.photobase.ui.MomentAlbumsScreen
 import id.homebase.photobase.ui.PhotoLibraryScreen
 import id.homebase.photobase.ui.OutlivedSaves
+import id.homebase.chat.moments.OutlivedMomentShares
+import id.homebase.chat.widget.message
 import id.homebase.photobase.ui.PhotoGalleryEvent
 import id.homebase.photobase.ui.PhotoGalleryScreen
 import id.homebase.photobase.ui.showSaveOutcome
@@ -263,11 +270,9 @@ import id.homebase.photobase.backup.backupPhaseOf
 import id.homebase.photobase.ui.BackupIndicatorButton
 import id.homebase.photobase.ui.BackupStatusScreen
 import id.homebase.photobase.ui.KeepOpenBackupScreen
-import id.homebase.core.ui.screens.filesync.FilesyncCheckingScreen
 import id.homebase.core.ui.screens.filesync.FilesyncPlaces
 import id.homebase.core.ui.screens.filesync.FilesyncRecentScreen
 import id.homebase.core.ui.screens.filesync.FilesyncScreen
-import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
 import id.homebase.core.ui.screens.openedfile.OpenedFileInbox
 import id.homebase.core.ui.screens.openedfile.OpenedFileRequest
 import id.homebase.core.ui.screens.openedfile.OpenedFileScreen
@@ -286,6 +291,8 @@ import id.homebase.core.ui.screens.vault.note.VaultNoteEditorViewModel
 import id.homebase.core.ui.screens.vault.onboarding.VaultOnboardingScreen
 import id.homebase.core.ui.screens.banner.TopBannerHost
 import id.homebase.core.ui.screens.storage.StorageFullHost
+import id.homebase.core.ui.screens.nudge.DataUpgradeCard
+import id.homebase.core.ui.screens.nudge.PublicPageNudge
 import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptHost
 import id.homebase.core.ui.screens.storage.StorageSettingsScreen
 import id.homebase.core.ui.screens.widget.RichTextExample
@@ -316,25 +323,32 @@ import id.homebase.chat.services.calling.history.CallHistoryService
 import id.homebase.chat.services.calling.history.callsBadgeVisible
 import kotlinx.coroutines.flow.MutableStateFlow
 import id.homebase.resources.location_label
-import id.homebase.resources.location_emergency_action_failed
+import id.homebase.resources.location_emergency_remove_failed
+import id.homebase.resources.location_locate_not_shared_yet
+import id.homebase.resources.location_locate_partly_shared
+import id.homebase.resources.location_contacts_need_update
+import id.homebase.resources.location_names_join
 import id.homebase.resources.location_locate_fetch_failed
 import id.homebase.resources.vault_label
 import id.homebase.resources.filesync_label
 import id.homebase.resources.openedfile_open_failed
 import id.homebase.resources.feed_open_link_failed
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.core.share.SharePickerDialog
 import id.homebase.core.share.ShareRouter
 import id.homebase.core.share.ShareContentProcessor
 import id.homebase.core.share.isAppShare
 import org.koin.compose.koinInject
-import id.homebase.core.ui.screens.privatedrive.PhotosSignInAgainBanner
+import id.homebase.core.ui.screens.privatedrive.PhotosSetUpBanner
+import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.ui.ViewerPresence
 import id.homebase.core.ui.theme.NavigationIndicatorShape
 import id.homebase.core.feed.services.toEmbeddedPostJson
 import id.homebase.core.util.OpenUrlFailures
 import id.homebase.core.util.showSaveFailed
 import id.homebase.core.util.getUriHandler
+import id.homebase.core.util.keyboardAsState
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.core.util.isWeb
 import id.homebase.core.util.isExpandedLayout
@@ -346,12 +360,10 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.io.files.Path
-import id.homebase.core.widget.InAppNotificationBanner
+import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.core.widget.UpdateAvailableBanner
 import id.homebase.imageeditor.ui.CropScreen
 import id.homebase.imageeditor.ui.DrawScreen
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -359,7 +371,11 @@ import kotlinx.coroutines.flow.combine
 import androidx.navigation.toRoute
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
+import id.homebase.core.di.FilesyncAppQualifier
+import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.resources.MR
+import id.homebase.resources.filesync_share_waits_for_access
+import id.homebase.resources.webdrop_label
 import id.homebase.resources.nav_moments
 import org.jetbrains.compose.resources.StringResource
 import kotlin.uuid.Uuid
@@ -371,9 +387,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.TextButton
 import id.homebase.core.upgrade.PendingUpgradeState
 import androidx.compose.ui.window.DialogProperties
-import id.homebase.resources.pending_upgrade_snackbar_message
 import id.homebase.resources.profile_card_nfc_shared
-import id.homebase.resources.pending_upgrade_snackbar_action
 import id.homebase.resources.pending_upgrade_title
 import id.homebase.resources.database_upgrade_snackbar
 import id.homebase.resources.pending_upgrade_message
@@ -384,9 +398,11 @@ import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.session.identityViewModel
 import id.homebase.core.session.rememberIdentityViewModelStoreOwner
-
-// Set on the current destination when its already-selected bottom-nav / rail item is re-tapped.
-private const val SCROLL_TO_TOP_KEY = "scrollToTop"
+import id.homebase.core.ui.screens.privatedrive.AppSetUpScreen
+import id.homebase.core.config.LOCATION_MINI_APP
+import id.homebase.core.config.CONTACTS_MINI_APP
+import id.homebase.core.config.FEED_MINI_APP
+import id.homebase.core.ui.screens.feed.FeedTimelineViewModel
 
 // Set on the ChatList entry by the rail's Archive action; the list pane owns the archived
 // view as state, so it cannot be reached by navigating to a route.
@@ -455,7 +471,6 @@ fun AppNavHost(
     val locationAttention by koinInject<EmergencyContactService>().hasStale.collectAsStateWithLifecycle()
     val contactBookPreferences = koinInject<ContactBookPreferences>()
     val contactBookIconVisible by contactBookPreferences.iconVisible.collectAsStateWithLifecycle()
-    val contactBookOnboardingComplete by contactBookPreferences.onboardingComplete.collectAsStateWithLifecycle()
     val contactBookViewModel = identityViewModels.identityViewModel<ContactBookViewModel>()
     val emailPreferences = koinInject<EmailPreferences>()
     val emailIconVisible by emailPreferences.iconVisible.collectAsStateWithLifecycle()
@@ -464,7 +479,10 @@ fun AppNavHost(
     val serverSupportsMail by emailPreferences.serverSupportsMail.collectAsStateWithLifecycle()
     val emailViewModel = identityViewModels.identityViewModel<EmailViewModel>()
     val emailUiState = emailViewModel?.uiState?.collectAsStateWithLifecycle()?.value
-    val emailMailboxMode = emailUiState?.serverStatus?.takeIf { it.mailboxProvisioned }?.mode
+    // Its mode is set on Email's own sign-in.
+    val emailSignedIn = emailViewModel?.setUp?.signedIn?.collectAsStateWithLifecycle()?.value == true
+    val emailNeedsSetUp = emailViewModel?.setUp?.needsSetUp?.collectAsStateWithLifecycle()?.value == true
+    val emailMailboxMode = emailUiState?.serverStatus?.takeIf { it.mailboxProvisioned && emailSignedIn }?.mode
     val profileCardEnabled by koinInject<DeveloperPreferences>().profileCardEnabled.collectAsStateWithLifecycle()
     val emailUnreadCount = emailUiState?.mailboxStatus
         ?.takeIf { it.available }
@@ -478,7 +496,10 @@ fun AppNavHost(
     // Above the NavHost: the picker pops right after starting, and its permission prompt must outlive it.
     val peerCallStarter = rememberPeerCallStarter()
     val showNavigationRail = isExpandedLayout()
+    // Read in tabRoot: a State, so the keyboard's animation frames don't recompose this whole host.
+    val keyboardOpen = keyboardAsState()
     val topLevelRoutes = remember(
+        showNavigationRail,
         momentsIconVisible,
         vaultIconVisible,
         filesyncIconVisible,
@@ -498,55 +519,32 @@ fun AppNavHost(
             locationVisible = locationIconVisible,
             contactBookVisible = contactBookIconVisible,
             emailVisible = emailIconVisible,
-            // Fixed per platform, never per window size: tabs that came and went with the layout would leave a
-            // pushed app inside another tab's saved stack.
-            everyApp = isDesktopOrWeb(),
+            // A narrow desktop window's bar has room only for the apps whose switches are on.
+            everyApp = isDesktopOrWeb() && showNavigationRail,
             emailAvailable = serverSupportsMail == true,
         )
     }
-    // A narrow desktop window's bottom bar has room only for the apps whose switches are on.
-    val bottomBarRoutes = remember(topLevelRoutes, momentsIconVisible, vaultIconVisible,
-        filesyncIconVisible, feedIconVisible, photobaseIconVisible, locationIconVisible, contactBookIconVisible, emailIconVisible) {
-        if (!isDesktopOrWeb()) topLevelRoutes
-        else topLevelRoutes.filter { route ->
-            when (route) {
-                TopLevelRoute.Moments -> momentsIconVisible
-                TopLevelRoute.Vault -> vaultIconVisible
-                TopLevelRoute.Filesync -> filesyncIconVisible
-                TopLevelRoute.Feed -> feedIconVisible
-                TopLevelRoute.Photobase -> photobaseIconVisible
-                TopLevelRoute.Location -> locationIconVisible
-                TopLevelRoute.ContactBook -> contactBookIconVisible
-                TopLevelRoute.Email -> emailIconVisible
-                TopLevelRoute.Chat, TopLevelRoute.Apps -> true
-            }
-        }
-    }
-    // Read at call time: the event collectors below capture these lambdas once.
-    val tabRoutes by rememberUpdatedState(topLevelRoutes.map { it.route })
-    // The nearest tab root with a bar item: it stays lit under a pushed screen or a hidden add-on.
-    val selectedTab = backStack.currentTabRoot(tabRoutes)?.destination
+    // The app the user is in, also under a pushed screen; lit only where it has an item.
+    val selectedTab = backStack.currentTabRoot()?.destination
     // The rail's avatar opens Settings, so it takes the selection for as long as the pane floats over the tab.
     val settingsOpen = currentDestination?.hasRoute(Route.Settings::class) == true
-    val openEmail: () -> Unit = { navController.openApp(Route.Email, tabRoutes) }
-    val onContactsTab = selectedTab?.hasRoute(Route.ContactBook::class) == true
-    // The view model outlives the tab; Contacts always opens on its first tab.
-    LaunchedEffect(onContactsTab) {
-        if (!onContactsTab) contactBookViewModel?.onAction(ContactBookUiAction.TabSelected(ContactTab.KNOWN))
+    // Contacts keeps its tab, but asked for by name it doesn't open on Calls, which has its own card.
+    val openContactBook: () -> Unit = {
+        if (contactBookViewModel?.uiState?.value?.selectedTab == ContactTab.CALLS) {
+            contactBookViewModel.onAction(ContactBookUiAction.TabSelected(ContactTab.KNOWN))
+        }
+        navController.openApp(Route.ContactBook)
     }
-    val openContactBook: () -> Unit = { navController.openApp(Route.ContactBook, tabRoutes) }
     // Not a route argument: openApp restores the saved Contacts entry, which keeps its old arguments.
     val openCalls: () -> Unit = {
         contactBookViewModel?.onAction(ContactBookUiAction.TabSelected(ContactTab.CALLS))
-        openContactBook()
+        navController.openApp(Route.ContactBook)
     }
-    val openMoments: () -> Unit = { navController.openApp(Route.Moments, tabRoutes) }
-    val openLocation: () -> Unit = { navController.openApp(Route.Location, tabRoutes) }
-    val openChats: () -> Unit = { navController.switchTab(Route.ChatList, tabRoutes) }
+    val openMoments: () -> Unit = { navController.openApp(Route.Moments) }
+    val openLocation: () -> Unit = { navController.openApp(Route.Location) }
+    val openChats: () -> Unit = { navController.openApp(Route.ChatList) }
     val uriHandler = getUriHandler()
     val snackbarHostState = remember { SnackbarHostState() }
-    val snackbarMessage = stringResource(MR.string.pending_upgrade_snackbar_message)
-    val snackbarAction = stringResource(MR.string.pending_upgrade_snackbar_action)
 
     var hasNotificationPermission by remember { mutableStateOf(false) }
     val permissionManager = createPermissionsManager { type, status, _ ->
@@ -598,9 +596,6 @@ fun AppNavHost(
         }
     }
 
-    // Check if current destination is a top-level route. Uses the static route-type
-    // check (not topLevelRoutes) so the bottom nav still shows on the Vault screen even
-    // when the user has hidden the Vault icon from the nav bar.
     val isTopLevelRoute = chromeDestination.isTopLevelRoute()
 
     val vaultUiState = vaultViewModel?.uiState?.collectAsStateWithLifecycle()?.value
@@ -639,26 +634,45 @@ fun AppNavHost(
         val ownsWindow = entryOwnsWindow(entry, showNavigationRail, isVaultOverlayOpen, viewers)
         val barPadding = if (showNavigationRail || ownsWindow) 0.dp else bottomBarPadding
         // A viewer on a wide window keeps the rail, not the banners above it.
-        val showUpdate = uiState.updateAvailable && !ownsWindow && !viewers.open
-        val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && !ownsWindow && !viewers.open
+        val chromeVisible = !ownsWindow && !viewers.open
+        val showUpdate = uiState.updateAvailable && chromeVisible
+        val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && chromeVisible
+        // Not under a conversation or the keyboard, where it would push the screen up.
+        val nudgeRoom = chromeVisible && !keyboardOpen.value && !entryShowsConversationPane(entry, showNavigationRail)
         Column(
             modifier = Modifier
                 .consumeWindowInsets(PaddingValues(bottom = barPadding))
                 .padding(bottom = barPadding),
         ) {
-            TopBannerHost(
-                visible = showUpdate,
-                banner = { modifier ->
-                    UpdateAvailableBanner(
-                        modifier = modifier,
-                        versionName = uiState.updateAvailableVersion,
-                        onUpdateClick = { viewModel.triggerUpdate() },
-                    )
-                },
-            ) {
-                TopBannerHost(visible = showUpgradeRunning, banner = { modifier -> UpgradeRunningStrip(modifier = modifier) }) {
-                    CompositionLocalProvider(LocalScreenViewers provides viewers, content = content)
+            val showsNudge = entry.destination.hasRoute<Route.Feed>() || entry.destination.hasRoute<Route.Email>()
+            Box(modifier = Modifier.weight(1f)) {
+                TopBannerHost(
+                    visible = showUpdate,
+                    banner = { modifier ->
+                        UpdateAvailableBanner(
+                            modifier = modifier,
+                            versionName = uiState.updateAvailableVersion,
+                            onUpdateClick = { viewModel.triggerUpdate() },
+                        )
+                    },
+                ) {
+                    TopBannerHost(visible = showUpgradeRunning, banner = { modifier -> UpgradeRunningStrip(modifier = modifier) }) {
+                        CompositionLocalProvider(LocalScreenViewers provides viewers, content = content)
+                    }
                 }
+            }
+            DataUpgradeCard(
+                upgradeUrl = (pendingUpgradeState as? PendingUpgradeState.ShowCard)?.upgradeUrl,
+                enabled = nudgeRoom,
+                onLater = viewModel::putOffUpgrade,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+            if (showsNudge) {
+                PublicPageNudge(
+                    identityViewModels = identityViewModels,
+                    enabled = nudgeRoom && !uiState.updateAvailable && pendingUpgradeState is PendingUpgradeState.None,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
             }
         }
     }
@@ -666,16 +680,20 @@ fun AppNavHost(
     // Get the lifecycle owner of the current composable
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Lifecycle: foreground tracking, refresh, badge clear
-    LaunchedEffect(lifecycleOwner) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            try {
-                viewModel.onResumed()
-                awaitCancellation()
-            } finally {
-                viewModel.onPaused()
-            }
-        }
+    val filesyncGate = koinInject<MiniAppGate>(FilesyncAppQualifier)
+    val miniAppGateOf: (NavBackStackEntry) -> MiniAppGate? = { entry ->
+        // Drive's tab shows its gate only when signed in.
+        filesyncGate.takeIf { isAuthenticated && entry.destination.hasRoute(Route.Filesync::class) || entry.destination.hasRoute(Route.FilesyncSetup::class) }
+    }
+
+    // Lifecycle: foreground tracking, refresh, badge clear on focus; Photos backup on visibility
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onResumed()
+        onPauseOrDispose { viewModel.onPaused() }
+    }
+    LifecycleStartEffect(viewModel) {
+        viewModel.onVisible()
+        onStopOrDispose { viewModel.onHidden() }
     }
 
     // Keeps the Vault biometric session alive across every Vault sub-screen — owned by
@@ -683,12 +701,11 @@ fun AppNavHost(
     VaultSessionTracker(navController)
     EmailSessionTracker(navController)
 
-    // Track active conversation + auth guard + notification permission
-    LaunchedEffect(authState, currentDestination) {
-        // Update active conversation for notification suppression
-        val isChatRoute = currentDestination?.hasRoute(Route.ChatList::class) == true
-        ActiveConversation.setDisplayingChatList(isChatRoute)
+    val chatsInFront = selectedTab?.hasRoute(Route.ChatList::class) == true
+    LaunchedEffect(chatsInFront) { ActiveConversation.setChatsInFront(chatsInFront) }
 
+    // Auth guard + notification permission
+    LaunchedEffect(authState, currentDestination) {
         // Auth guard - navigate to login when unauthenticated
         if (authState is YouAuthState.Unauthenticated || authState is YouAuthState.Error) {
             if (currentDestination != null && !currentDestination.hasRoute(Route.Login::class) && !currentDestination.hasRoute(
@@ -714,13 +731,10 @@ fun AppNavHost(
         }
     }
 
-    // Route Vault events to navigation. Activation is handled declaratively
-    // by the composable<Route.Vault> block (recomposes when isActivated flips).
+    // Route Vault events to navigation; its gate switches the screens.
     LaunchedEffect(vaultViewModel) {
         vaultViewModel?.events?.collect { event ->
             when (event) {
-                VaultUiEvent.Activated -> { /* recomposition handles the switch */ }
-
                 VaultUiEvent.CloseOnboarding -> {
                     navController.popBackStack()
                 }
@@ -731,7 +745,6 @@ fun AppNavHost(
                 is VaultUiEvent.NavigateToCropper,
                 is VaultUiEvent.NavigateToDrawer,
                 is VaultUiEvent.OpenWebDrop,
-                is VaultUiEvent.OpenSignIn,
                 is VaultUiEvent.OpenOwnerConsole,
                 is VaultUiEvent.Error -> { /* handled by VaultScreen */ }
             }
@@ -739,8 +752,7 @@ fun AppNavHost(
     }
 
     // Contact Book events → navigation. OpenConversation lands the chat list on
-    // the (created-if-needed) 1:1 conversation; CloseOnboarding pops back out of
-    // the contacts tab after a skip.
+    // the (created-if-needed) 1:1 conversation.
     LaunchedEffect(contactBookViewModel) {
         contactBookViewModel?.events?.collect { event ->
             when (event) {
@@ -757,17 +769,15 @@ fun AppNavHost(
 
                 ContactBookUiEvent.OpenEnrollmentCandidates ->
                     navController.navigate(Route.EnrollmentCandidates)
-                ContactBookUiEvent.CloseOnboarding -> navController.popBackStack()
                 else -> { /* Error handled by ContactBookScreen */ }
             }
         }
     }
 
 
-    val openVault: () -> Unit = { navController.openApp(Route.Vault, tabRoutes) }
-    val openWebDrop: () -> Unit = { navController.openApp(Route.WebDrop, tabRoutes) }
-    val openFilesync: () -> Unit = { navController.openApp(Route.Filesync, tabRoutes) }
-    val openPhotobase: () -> Unit = { navController.openApp(Route.Photobase, tabRoutes) }
+    val openVault: () -> Unit = { navController.openApp(Route.Vault) }
+    val openWebDrop: () -> Unit = { navController.openApp(Route.WebDrop) }
+    val openFilesync: () -> Unit = { navController.openApp(Route.Filesync) }
     // Every user builds backup here, so a failure to build it mustn't take down the first screen.
     val photoBackupSupported = remember {
         try {
@@ -779,10 +789,16 @@ fun AppNavHost(
     }
     val photoBackupLinks = PhotoBackupLinks(
         onOpenStatus = { navController.navigate(Route.PhotoBackupStatus) },
-        onOpenKeepOpen = { navController.navigate(Route.PhotoBackupKeepOpen) },
+        onOpenKeepOpen = { navController.navigate(Route.PhotoBackupKeepOpen) { launchSingleTop = true } },
     ).takeIf { photoBackupSupported }
     val appsPageLinks = AppsPageLinks(
-        onOpenApp = { page -> if (page == AppsPage.Calls) openCalls() else navController.openApp(page.appRoute, tabRoutes) },
+        onOpenApp = { page ->
+            when (page) {
+                AppsPage.Calls -> openCalls()
+                AppsPage.Contacts -> openContactBook()
+                else -> navController.openApp(page.appRoute)
+            }
+        },
         onOpenEmailModeSwitch = { navController.navigate(Route.EmailModeSwitch) },
         callsAvailable = callsAvailable,
         photoBackup = photoBackupLinks,
@@ -815,6 +831,10 @@ fun AppNavHost(
                 }
             }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        OutlivedMomentShares.outcomes.collect { snackbarHostState.showSnackbar(it.message()) }
     }
 
     val openUrlFailedMessage = stringResource(MR.string.feed_open_link_failed)
@@ -961,7 +981,7 @@ fun AppNavHost(
 
                 is NotificationNavigationEvent.OpenPostCompose -> {
                     navController.awaitChatList()
-                    navController.openApp(Route.Feed, tabRoutes)
+                    navController.openApp(Route.Feed)
                     navController.navigate(Route.PostCompose(fromShare = true))
                 }
 
@@ -986,14 +1006,20 @@ fun AppNavHost(
                     Logger.i(tag = "AppNavHost") { "OpenFeedPost received: ${event.postId}" }
                     navController.awaitChatList()
                     // Feed first, so Back from the post lands on the timeline.
-                    navController.openApp(Route.Feed, tabRoutes)
+                    navController.openApp(Route.Feed)
                     navController.navigate(Route.PostDetail(event.postId))
                 }
 
                 is NotificationNavigationEvent.OpenApp -> {
                     Logger.i(tag = "AppNavHost") { "OpenApp received: ${event.route}" }
                     navController.awaitChatList()
-                    navController.openApp(event.route, tabRoutes)
+                    if (event.route == Route.Settings) {
+                        // Settings isn't an app: a web #settings link opens it over the one the user is in, in place of an open pane.
+                        while (navController.currentBackStackEntry?.destination is FloatingWindow && navController.popBackStack()) { }
+                        navController.navigate(Route.Settings) { launchSingleTop = true }
+                    } else {
+                        navController.openApp(event.route)
+                    }
                 }
             }
         }
@@ -1012,11 +1038,9 @@ fun AppNavHost(
 
     // Translate Location onboarding one-shot events into nav-stack changes.
     val locateFetchFailedMsg = stringResource(MR.string.location_locate_fetch_failed)
-    val emergencyContactActionFailedMsg = stringResource(MR.string.location_emergency_action_failed)
     LaunchedEffect(locationViewModel) {
         locationViewModel?.events?.collect { event ->
             when (event) {
-                LocationUiEvent.Activated -> Unit
                 LocationUiEvent.CloseOnboarding -> navController.popBackStack()
 
                 is LocationUiEvent.OpenPeerHistory -> navController.navigate(
@@ -1031,20 +1055,32 @@ fun AppNavHost(
                     duration = SnackbarDuration.Long,
                 )
 
-                LocationUiEvent.EmergencyContactActionFailed -> snackbarHostState.showSnackbar(
-                    message = emergencyContactActionFailedMsg,
+                is LocationUiEvent.EmergencyContactRemoveFailed -> snackbarHostState.showSnackbar(
+                    message = getString(MR.string.location_emergency_remove_failed, event.name),
                     duration = SnackbarDuration.Long,
                 )
-            }
-        }
-    }
 
-    // Auto-dismiss in-app banner after 4 seconds
-    val inAppNotification = uiState.inAppNotification
-    LaunchedEffect(inAppNotification) {
-        if (inAppNotification != null) {
-            delay(4000)
-            viewModel.dismissInAppBanner()
+                is LocationUiEvent.ContactsNeedUpdate -> snackbarHostState.showSnackbar(
+                    message = getString(
+                        MR.string.location_contacts_need_update,
+                        event.names.reduce { list, name -> getString(MR.string.location_names_join, list, name) },
+                    ),
+                    duration = SnackbarDuration.Long,
+                )
+
+                is LocationUiEvent.LocatePartlyShared -> snackbarHostState.showSnackbar(
+                    message = getString(MR.string.location_locate_partly_shared, event.name),
+                    duration = SnackbarDuration.Long,
+                )
+
+                is LocationUiEvent.LocateNotSharedYet -> snackbarHostState.showSnackbar(
+                    message = getString(MR.string.location_locate_not_shared_yet, event.name),
+                    duration = SnackbarDuration.Long,
+                )
+
+                // The Location screen opens these: its sign-in banner keeps a window the browser blocked.
+                is LocationUiEvent.OpenOwnerConsole, is LocationUiEvent.OpenSignIn -> Unit
+            }
         }
     }
 
@@ -1062,7 +1098,7 @@ fun AppNavHost(
                     fadeOut(chromeMotion.fastEffectsSpec()),
             ) {
                 ShortNavigationBar(modifier = Modifier.onSizeChanged { bottomBarHeightPx = it.height }) {
-                    bottomBarRoutes.forEach { topLevelRoute ->
+                    topLevelRoutes.forEach { topLevelRoute ->
                         val isSelected =
                             selectedTab?.hasRoute(topLevelRoute.route::class) == true
                         ShortNavigationBarItem(
@@ -1085,16 +1121,7 @@ fun AppNavHost(
                                 )
                             },
                             selected = isSelected,
-                            onClick = {
-                                // Re-tapping the tab on screen scrolls to the top; a lit tab under a
-                                // hidden add-on is switched back to.
-                                if (isSelected && chromeDestination?.hasRoute(topLevelRoute.route::class) == true) {
-                                    navController.currentBackStackEntry
-                                        ?.savedStateHandle?.set(SCROLL_TO_TOP_KEY, true)
-                                } else {
-                                    navController.switchTab(topLevelRoute.route, tabRoutes)
-                                }
-                            },
+                            onClick = { navController.openApp(topLevelRoute.route) },
                         )
                     }
                 }
@@ -1132,23 +1159,14 @@ fun AppNavHost(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                             topLevelRoutes.forEach { topLevelRoute ->
-                                val isSelected = !settingsOpen &&
-                                    selectedTab?.hasRoute(topLevelRoute.route::class) == true
                                 RailItem(
                                     topLevelRoute = topLevelRoute,
-                                    selected = isSelected,
+                                    selected = !settingsOpen && selectedTab?.hasRoute(topLevelRoute.route::class) == true,
                                     showMomentsBadge = momentsUnseenCount > 0,
                                     showCallsBadge = callsBadge,
                                     showEmailBadge = emailUnreadCount > 0,
                                     showLocationBadge = locationAttention,
-                                    onClick = {
-                                        if (isSelected && chromeDestination?.hasRoute(topLevelRoute.route::class) == true) {
-                                            navController.currentBackStackEntry
-                                                ?.savedStateHandle?.set(SCROLL_TO_TOP_KEY, true)
-                                        } else {
-                                            navController.switchTab(topLevelRoute.route, tabRoutes)
-                                        }
-                                    })
+                                    onClick = { navController.openApp(topLevelRoute.route) })
                             }
                             }
 
@@ -1167,8 +1185,7 @@ fun AppNavHost(
                                     icon = Icons.Outlined.Settings,
                                     contentDescription = stringResource(MR.string.settings),
                                     onClick = {
-                                        // The app shown, else its tab: Email on a host without mail opens over Apps.
-                                        val page = AppsPage.of(currentDestination) ?: AppsPage.of(selectedTab)
+                                        val page = AppsPage.of(selectedTab)
                                         if (page != null) SettingsPaneRequest.open(SettingsCategory.Apps, page, fromApp = true)
                                         navController.navigate(Route.Settings)
                                     },
@@ -1184,20 +1201,6 @@ fun AppNavHost(
                     modifier = Modifier.padding(top = if (railVisible || paintsUnderTitleBar) 0.dp else topInset),
                 ) {
                     if (isOnTopLevelScreen) {
-                        val pendingUpgrade = uiState.pendingUpgrade
-                        if (pendingUpgrade is PendingUpgradeState.ShowSnackbar && !isChatComposerOpen) {
-                            LaunchedEffect(pendingUpgrade) {
-                                val result = snackbarHostState.showSnackbar(
-                                    message = snackbarMessage,
-                                    actionLabel = snackbarAction,
-                                    duration = SnackbarDuration.Long,
-                                )
-                                if (result == SnackbarResult.ActionPerformed) {
-                                    uriHandler.openUrl(pendingUpgrade.upgradeUrl)
-                                }
-                            }
-                        }
-
                         // Shown once per process after DatabaseManager wipes the local DB on a
                         // schema-version bump. Tells the user why their conversations / vault /
                         // feed appear empty while DriveSync repopulates from the server.
@@ -1212,7 +1215,7 @@ fun AppNavHost(
                             }
                         }
 
-                        if (pendingUpgrade is PendingUpgradeState.ShowDialog) {
+                        if (pendingUpgradeState is PendingUpgradeState.ShowDialog) {
                             AlertDialog(
                                 onDismissRequest = {},
                                 properties = DialogProperties(
@@ -1222,7 +1225,7 @@ fun AppNavHost(
                                 title = { Text(stringResource(MR.string.pending_upgrade_title)) },
                                 text = { Text(stringResource(MR.string.pending_upgrade_message)) },
                                 confirmButton = {
-                                    TextButton(onClick = { uriHandler.openUrl(pendingUpgrade.upgradeUrl) }) {
+                                    TextButton(onClick = { uriHandler.openUrl(pendingUpgradeState.upgradeUrl) }) {
                                         Text(stringResource(MR.string.pending_upgrade_confirm))
                                     }
                                 },
@@ -1230,7 +1233,7 @@ fun AppNavHost(
                         }
                     }
 
-                    SharedTransitionHost(modifier = Modifier.weight(1f)) {
+                    SharedTransitionHost(navController, modifier = Modifier.weight(1f), gateOf = miniAppGateOf) {
                         NavHost(
                             navController = navController,
                             startDestination = Route.AppLoading,
@@ -1271,31 +1274,25 @@ fun AppNavHost(
                                 if (isAuthenticated) {
                                     HomeScreen(
                                         viewModel = koinViewModel(),
-                                        onNavigateToVault = openVault,
-                                        onNavigateToWebDrop = openWebDrop,
-                                        onNavigateToFilesync = openFilesync,
-                                        onNavigateToPhotobase = openPhotobase,
-                                        onNavigateToMoments = openMoments,
-                                        onNavigateToLocation = openLocation,
-                                        onNavigateToContacts = openContactBook,
-                                        onNavigateToCalls = if (callsAvailable) openCalls else null,
-                                        onNavigateToEmail = openEmail,
-                                        onNavigateToFeed = { navController.openApp(Route.Feed, tabRoutes) },
+                                        onOpenApp = appsPageLinks.onOpenApp,
+                                        callsAvailable = callsAvailable,
                                         onNavigateToExamples = { navController.navigate(Route.Examples) },
                                     )
                                 }
                             }
 
-                            tab<Route.Feed>(tabRoot) { entry ->
+                            tab<Route.Feed>(tabRoot) {
                                 if (isAuthenticated) {
-                                    // Read on each Feed entry so the Settings toggle takes effect on return.
-                                    val useNativeFeed = koinInject<UserPreferences>().useNativeFeed
-                                    if (useNativeFeed) {
-                                        val scrollFeedToTop by entry.savedStateHandle
-                                            .getStateFlow(SCROLL_TO_TOP_KEY, false)
-                                            .collectAsStateWithLifecycle()
+                                    val feedViewModel: FeedTimelineViewModel = koinViewModel()
+                                    val feedSignIn = rememberSignInAgainLauncher(feedViewModel.setUp)
+                                    MiniAppGateHost(
+                                        gate = feedViewModel.gate,
+                                        appLabel = FEED_MINI_APP.label,
+                                        browser = feedSignIn,
+                                        setUp = { AppSetUpScreen(FEED_MINI_APP, TopLevelRoute.Feed.outlinedIcon, feedViewModel.setUp, feedSignIn, feedViewModel.gate) },
+                                    ) {
                                         FeedTimelineScreen(
-                                            viewModel = koinViewModel(),
+                                            viewModel = feedViewModel,
                                             onNavigateToDetail = {
                                                 navController.navigate(Route.PostDetail(it.toString()))
                                             },
@@ -1313,14 +1310,7 @@ fun AppNavHost(
                                             onAuthorClick = {
                                                 navController.navigateToIdentity(it.domainName)
                                             },
-                                            scrollToTop = scrollFeedToTop,
-                                            onScrollToTopHandled = {
-                                                entry.savedStateHandle[SCROLL_TO_TOP_KEY] = false
-                                            },
                                         )
-                                    } else {
-                                        // Legacy WebView feed — user opted out of the native feed.
-                                        FeedScreen(viewModel = koinViewModel())
                                     }
                                 }
                             }
@@ -1375,10 +1365,20 @@ fun AppNavHost(
                             tab<Route.ContactBook>(tabRoot) {
                                 if (contactBookViewModel != null) {
                                     val callsListState = rememberLazyListState()
+                                    val contactsSignIn = rememberSignInAgainLauncher(contactBookViewModel.setUp)
                                     ContactBookScreen(
                                         viewModel = contactBookViewModel,
+                                        contactsGate = { tabContent ->
+                                            MiniAppGateHost(
+                                                gate = contactBookViewModel.gate,
+                                                appLabel = CONTACTS_MINI_APP.label,
+                                                browser = contactsSignIn,
+                                                setUp = {
+                                                    AppSetUpScreen(CONTACTS_MINI_APP, TopLevelRoute.ContactBook.outlinedIcon, contactBookViewModel.setUp, contactsSignIn, contactBookViewModel.gate, titled = false)
+                                                },
+                                            ) { tabContent() }
+                                        },
                                         connectRequestViewModel = koinViewModel(),
-                                        onboardingComplete = contactBookOnboardingComplete,
                                         calls = if (callsAvailable) {
                                             CallsTabSlot(
                                                 missedCount = callsMissedCount,
@@ -1949,11 +1949,11 @@ fun AppNavHost(
                                             onDismiss = { navController.popBackStack() },
                                             actions = SettingsPaneActions(
                                                 appsPageLinks = appsPageLinks,
-                                                onNavigateToCropper = { requestId ->
+                                                onNavigateToCropper = { requestId, square ->
                                                     navController.navigate(
                                                         Route.Crop(
                                                             requestId.toString(),
-                                                            lockedAspect = "square",
+                                                            lockedAspect = "square".takeIf { square },
                                                         )
                                                     )
                                                 },
@@ -2037,8 +2037,8 @@ fun AppNavHost(
                                         ),
                                         avatarViewModel = koinViewModel(),
                                         onBack = { navController.popBackStack() },
-                                        onNavigateToCropper = { requestId ->
-                                            navController.navigate(Route.Crop(requestId.toString(), lockedAspect = "square"))
+                                        onNavigateToCropper = { requestId, square ->
+                                            navController.navigate(Route.Crop(requestId.toString(), lockedAspect = "square".takeIf { square }))
                                         },
                                         cardsEnabled = profileCardEnabled,
                                         openDesign = route.design,
@@ -2113,6 +2113,13 @@ fun AppNavHost(
                             composable<Route.ChatMoments> { entry ->
                                 if (isAuthenticated) {
                                     val route = entry.toRoute<Route.ChatMoments>()
+                                    var openedForChat by rememberSaveable { mutableStateOf(false) }
+                                    // A back that popped only the moment (the browser's) passes on through; a deletion with a notice stays.
+                                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                                        if (!openedForChat) return@LifecycleEventEffect
+                                        if (entry.savedStateHandle.remove<Boolean>(MomentDeletedKey) == true) openedForChat = false
+                                        else navController.popBackStack()
+                                    }
                                     ChatMomentsHost(navController, route.conversationId, entry) { chatMoments ->
                                         ChatMomentsScreen(
                                             viewModel = chatMoments,
@@ -2122,6 +2129,10 @@ fun AppNavHost(
                                                 navController.navigate(
                                                     Route.ChatMomentDetail(route.conversationId, id, payloadKey)
                                                 )
+                                            },
+                                            onOpenInitialMoment = { id ->
+                                                openedForChat = true
+                                                navController.navigate(Route.ChatMomentDetail(route.conversationId, id, backToChat = true))
                                             },
                                         )
                                     }
@@ -2134,13 +2145,30 @@ fun AppNavHost(
                                     val feedEntry = remember(entry) {
                                         navController.currentBackStack.value.lastOrNull { it.destination.hasRoute(Route.ChatMoments::class) } ?: entry
                                     }
+                                    // The list stays below so its feed is shared.
+                                    // Only while on top: a second Back during the pop would fall through past the chat.
+                                    val back = back@{
+                                        if (navController.currentBackStackEntry != entry) return@back
+                                        if (!(route.backToChat && navController.popBackStack<Route.ChatMoments>(inclusive = true))) navController.popBackStack()
+                                    }
+                                    ScreenBackHandler(enabled = route.backToChat) { back() }
                                     ChatMomentsHost(navController, route.conversationId, feedEntry) { chatMoments ->
                                         MomentDetailPager(
                                             initialMomentId = Uuid.parse(route.momentId),
                                             initialPayloadKey = route.initialPayloadKey,
                                             openCommentsInitially = route.openComments,
                                             momentsSource = chatMoments.source,
-                                            onNavigateBack = { navController.popBackStack() },
+                                            onNavigateBack = { back() },
+                                            onMomentDeleted = deleted@{
+                                                if (navController.currentBackStackEntry != entry) return@deleted
+                                                if (route.backToChat && !chatMoments.source.hasNoticeWaiting) {
+                                                    back()
+                                                } else {
+                                                    // The list shows the notice; it stays rather than passing on through.
+                                                    if (route.backToChat) navController.previousBackStackEntry?.savedStateHandle?.set(MomentDeletedKey, true)
+                                                    navController.popBackStack()
+                                                }
+                                            },
                                         )
                                     }
                                 }
@@ -2197,13 +2225,19 @@ fun AppNavHost(
 
                             tab<Route.Location>(tabRoot) {
                                 if (locationViewModel != null) {
-                                    val locationActivated by locationViewModel.isActivated.collectAsStateWithLifecycle()
-                                    if (!locationActivated) {
-                                        LocationOnboardingScreen(
-                                            viewModel = locationViewModel,
-                                            onNavigateBack = { navController.popBackStack() },
-                                        )
-                                    } else {
+                                    val locationSignIn = rememberSignInAgainLauncher(locationViewModel.setUp)
+                                    MiniAppGateHost(
+                                        gate = locationViewModel.gate,
+                                        appLabel = LOCATION_MINI_APP.label,
+                                        browser = locationSignIn,
+                                        setUp = {
+                                            LocationOnboardingScreen(
+                                                viewModel = locationViewModel,
+                                                signIn = locationSignIn,
+                                                onNavigateBack = { navController.popBackStack() },
+                                            )
+                                        },
+                                    ) {
                                         LocationScreen(
                                             viewModel = locationViewModel,
                                             onOpenEmergency = { navController.navigate(Route.LocationEmergency) },
@@ -2398,92 +2432,56 @@ fun AppNavHost(
                                 }
                             }
 
-                            tab<Route.Vault>(tabRoot) { entry ->
+                            tab<Route.Vault>(tabRoot) {
                                 if (vaultViewModel != null) {
-                                    val isVaultActivated by vaultViewModel.isActivated.collectAsStateWithLifecycle()
-                                    val scrollVaultToTop by entry.savedStateHandle
-                                        .getStateFlow(SCROLL_TO_TOP_KEY, false)
-                                        .collectAsStateWithLifecycle()
-                                    when (isVaultActivated) {
-                                        null -> {
-                                            Box(
-                                                modifier = Modifier.fillMaxSize(),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                CircularProgressIndicator()
-                                            }
-                                        }
-                                        false -> {
-                                            VaultOnboardingScreen(
-                                                viewModel = vaultViewModel,
-                                            )
-                                        }
-                                        true -> {
-                                            VaultScreen(
-                                                vaultExtendPermissionViewModel = vaultViewModel.vaultExtendPermissionViewModel,
-                                                viewModel = vaultViewModel,
-                                                onNavigateToSettings = { navController.navigate(AppsPage.Vault.route) },
-                                                onNavigateToChats = openChats,
-                                                onNavigateToNoteEditor = { sectionId, entryId ->
-                                                    navController.navigate(Route.VaultNoteEditor(sectionId, entryId))
-                                                },
-                                                onNavigateToWebDrop = openWebDrop,
-                                                onNavigateToCropper = { requestId ->
-                                                    navController.navigate(Route.Crop(requestId.toString()))
-                                                },
-                                                onNavigateToDrawer = { requestId ->
-                                                    navController.navigate(Route.Draw(requestId.toString()))
-                                                },
-                                                scrollToTop = scrollVaultToTop,
-                                                onScrollToTopHandled = {
-                                                    entry.savedStateHandle[SCROLL_TO_TOP_KEY] = false
-                                                },
-                                            )
-                                        }
+                                    MiniAppGateHost(
+                                        gate = vaultViewModel.gate,
+                                        appLabel = MR.string.vault_label,
+                                        browser = rememberSignInAgainLauncher(vaultViewModel.setUp),
+                                        setUp = { VaultOnboardingScreen(viewModel = vaultViewModel) },
+                                    ) {
+                                        VaultScreen(
+                                            viewModel = vaultViewModel,
+                                            onNavigateToSettings = { navController.navigate(AppsPage.Vault.route) },
+                                            onNavigateToChats = openChats,
+                                            onNavigateToNoteEditor = { sectionId, entryId ->
+                                                navController.navigate(Route.VaultNoteEditor(sectionId, entryId))
+                                            },
+                                            onNavigateToWebDrop = openWebDrop,
+                                            onNavigateToCropper = { requestId ->
+                                                navController.navigate(Route.Crop(requestId.toString()))
+                                            },
+                                            onNavigateToDrawer = { requestId ->
+                                                navController.navigate(Route.Draw(requestId.toString()))
+                                            },
+                                        )
                                     }
                                 }
                             }
 
-                            composable<Route.WebDrop> {
+                            tab<Route.WebDrop>(tabRoot) {
                                 if (isAuthenticated) {
                                     val webDropViewModel: WebDropViewModel = koinViewModel()
-                                    val webDropUiState by webDropViewModel.uiState.collectAsStateWithLifecycle()
                                     val webDropLifecycle = LocalLifecycleOwner.current
                                     LaunchedEffect(webDropViewModel, webDropLifecycle) {
                                         webDropLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                                             webDropViewModel.receiveSharedFiles()
                                         }
                                     }
-                                    Crossfade(
-                                        targetState = webDropUiState.driveActivated,
-                                        animationSpec = chromeMotion.defaultEffectsSpec(),
-                                    ) { driveActivated ->
-                                        when (driveActivated) {
-                                            null -> {
-                                                Box(
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    CircularProgressIndicator()
+                                    MiniAppGateHost(
+                                        gate = webDropViewModel.gate,
+                                        appLabel = MR.string.webdrop_label,
+                                        browser = rememberSignInAgainLauncher(webDropViewModel.setUp),
+                                        setUp = {
+                                            WebDropOnboardingScreen(viewModel = webDropViewModel)
+                                            LaunchedEffect(Unit) {
+                                                webDropViewModel.events.collect { event ->
+                                                    if (event is WebDropUiEvent.CloseOnboarding) navController.popBackStack()
                                                 }
                                             }
-                                            false -> {
-                                                WebDropOnboardingScreen(viewModel = webDropViewModel)
-                                                LaunchedEffect(Unit) {
-                                                    webDropViewModel.events.collect { event ->
-                                                        if (event is WebDropUiEvent.CloseOnboarding) {
-                                                            navController.popBackStack()
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            true -> {
-                                                WebDropScreen(
-                                                    viewModel = webDropViewModel,
-                                                    onNavigateBack = { navController.popBackStack() },
-                                                )
-                                            }
-                                        }
+                                        },
+                                    ) {
+                                        WebDropScreen(viewModel = webDropViewModel)
                                     }
                                 }
                             }
@@ -2498,6 +2496,7 @@ fun AppNavHost(
                                             onOpenLibrary = { navController.navigate(Route.PhotoLibrary) },
                                             drops = koinInject(),
                                             backupPausedForPermissions = photoBackupPausedForPermissions(),
+                                            momentShare = koinViewModel(),
                                         )
                                     }
                                 }
@@ -2505,7 +2504,7 @@ fun AppNavHost(
 
                             tab<Route.Filesync>(tabRoot) {
                                 if (isAuthenticated) {
-                                    FilesyncSetupGate(onDismiss = { navController.popBackStack() }) { filesyncViewModel ->
+                                    FilesyncSetupGate(onDismiss = { navController.popBackStack() }) { filesyncViewModel, _ ->
                                         LaunchedEffect(filesyncToDo) {
                                             filesyncToDo?.let(filesyncViewModel::onAction)
                                             filesyncToDo = null
@@ -2525,8 +2524,13 @@ fun AppNavHost(
                             }
 
                             scoped<Route.FilesyncSetup> {
-                                FilesyncSetupGate(onDismiss = { navController.popBackStack() }) {
-                                    LaunchedEffect(Unit) { navController.popBackStack<Route.FilesyncSetup>(inclusive = true) }
+                                FilesyncSetupGate(onDismiss = { navController.popBackStack() }, onBack = { navController.popBackStack() }) { filesyncViewModel, gate ->
+                                    // Asked from a file: its Set up stays until the grant it needs is there.
+                                    if (gate.granted) {
+                                        LaunchedEffect(Unit) { navController.popBackStack<Route.FilesyncSetup>(inclusive = true) }
+                                    } else {
+                                        FilesyncOnboardingScreen(filesyncViewModel, onDismiss = { navController.popBackStack() })
+                                    }
                                 }
                             }
 
@@ -2548,7 +2552,7 @@ fun AppNavHost(
                             }
 
                             scoped<Route.FilesyncTrash> {
-                                if (isAuthenticated) {
+                                if (isAuthenticated) DriveSignedIn(onNeedsSetUp = { navController.popBackStack() }) {
                                     ProvidePeopleNames {
                                         FilesyncTrashScreen(viewModel = koinViewModel(), places = filesyncPlaces, onBack = { navController.popBackStack() })
                                     }
@@ -2556,7 +2560,7 @@ fun AppNavHost(
                             }
 
                             scoped<Route.FilesyncRecent> {
-                                if (isAuthenticated) {
+                                if (isAuthenticated) DriveSignedIn(onNeedsSetUp = { navController.popBackStack() }) {
                                     ProvidePeopleNames {
                                         FilesyncRecentScreen(
                                             viewModel = koinViewModel(),
@@ -2571,18 +2575,31 @@ fun AppNavHost(
 
                             tab<Route.Email>(tabRoot) {
                                 if (emailViewModel != null) {
-                                    EmailScreen(
-                                        viewModel = emailViewModel,
-                                        setupViewModel = koinViewModel(),
-                                        onNavigateBack = { navController.popBackStack() },
-                                        onNavigateToSecrets = { navController.navigate(Route.EmailSecrets) },
-                                        onNavigateToThunderbirdSetup = { navController.navigate(Route.EmailThunderbirdSetup) },
-                                    )
+                                    val emailSetupViewModel: EmailSetupViewModel = koinViewModel()
+                                    val email: @Composable (Boolean) -> Unit = { installed ->
+                                        EmailScreen(
+                                            viewModel = emailViewModel,
+                                            setupViewModel = emailSetupViewModel,
+                                            installed = installed,
+                                            onNavigateBack = { navController.popBackStack() },
+                                            onNavigateToSecrets = { navController.navigate(Route.EmailSecrets) },
+                                            onNavigateToThunderbirdSetup = { navController.navigate(Route.EmailThunderbirdSetup) },
+                                        )
+                                    }
+                                    MiniAppGateHost(
+                                        gate = emailViewModel.gate,
+                                        appLabel = MR.string.email_label,
+                                        browser = rememberSignInAgainLauncher(emailViewModel.setUp),
+                                        setUp = { email(false) },
+                                    ) { email(true) }
                                 }
                             }
 
                             composable<Route.EmailThunderbirdSetup> {
-                                if (isAuthenticated) {
+                                // Its calls go out on Email's own sign-in: with none, back to Email's screen and its Set up; one
+                                // still being read shows nothing yet.
+                                if (isAuthenticated && emailNeedsSetUp) LaunchedEffect(Unit) { navController.popBackStack() }
+                                if (isAuthenticated && emailSignedIn) {
                                     EmailBiometricGate {
                                         EmailThunderbirdSetupScreen(
                                             viewModel = koinViewModel(),
@@ -2593,7 +2610,10 @@ fun AppNavHost(
                             }
 
                             composable<Route.EmailSecrets> {
-                                if (isAuthenticated) {
+                                // Its calls go out on Email's own sign-in: with none, back to Email's screen and its Set up; one
+                                // still being read shows nothing yet.
+                                if (isAuthenticated && emailNeedsSetUp) LaunchedEffect(Unit) { navController.popBackStack() }
+                                if (isAuthenticated && emailSignedIn) {
                                     EmailBiometricGate {
                                         EmailSecretsScreen(
                                             viewModel = koinViewModel(),
@@ -2604,7 +2624,9 @@ fun AppNavHost(
                             }
 
                             composable<Route.EmailModeSwitch> {
-                                if (emailViewModel != null) {
+                                // As the secrets screen: the mode is set on Email's own sign-in.
+                                if (emailNeedsSetUp) LaunchedEffect(Unit) { navController.popBackStack() }
+                                if (emailViewModel != null && emailSignedIn) {
                                     EmailModeSwitchScreen(
                                         viewModel = koinViewModel(),
                                         status = emailUiState?.serverStatus,
@@ -2625,13 +2647,29 @@ fun AppNavHost(
 
                             composable<Route.PhotoBackupStatus> {
                                 if (isAuthenticated) {
-                                    BackupStatusScreen(viewModel = koinViewModel(), onBack = { navController.popBackStack() }, banner = { PhotosSignInAgainBanner() })
+                                    BackupStatusScreen(
+                                        viewModel = koinViewModel(),
+                                        onBack = { navController.popBackStack() },
+                                        onOpenKeepOpen = { navController.navigate(Route.PhotoBackupKeepOpen) { launchSingleTop = true } },
+                                        banner = { PhotosSetUpBanner() },
+                                    )
                                 }
                             }
 
                             composable<Route.PhotoLibrary> {
                                 if (isAuthenticated) {
                                     PhotoLibraryScreen(
+                                        viewModel = koinViewModel(),
+                                        onOpen = { navController.navigate(Route.PhotoGalleryView(it.key)) },
+                                        onOpenMoments = { navController.navigate(Route.PhotoMomentAlbums) },
+                                        onBack = { navController.popBackStack() },
+                                    )
+                                }
+                            }
+
+                            composable<Route.PhotoMomentAlbums> {
+                                if (isAuthenticated) {
+                                    MomentAlbumsScreen(
                                         viewModel = koinViewModel(),
                                         onOpen = { navController.navigate(Route.PhotoGalleryView(it.key)) },
                                         onBack = { navController.popBackStack() },
@@ -2649,6 +2687,7 @@ fun AppNavHost(
                                         onOpenSettings = null,
                                         backupIndicator = {},
                                         onBack = { navController.popBackStack() },
+                                        momentShare = koinViewModel(),
                                     )
                                 }
                             }
@@ -2798,16 +2837,6 @@ fun AppNavHost(
                     }
                 }
             }
-
-            // In-app notification banner overlay
-            InAppNotificationBanner(
-                event = uiState.inAppNotification,
-                visible = uiState.inAppNotification != null,
-                onTap = { data ->
-                    viewModel.onInAppBannerTapped(data.payloadData)
-                },
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
         }
     }
 }
@@ -2870,7 +2899,11 @@ private fun ChatMomentsHost(
     content: @Composable (ChatMomentsViewModel) -> Unit,
 ) {
     val id = Uuid.parse(conversationId)
-    val chatMoments: ChatMomentsViewModel = koinViewModel(viewModelStoreOwner = owner) { parametersOf(id) }
+    // A moment opened from a chat pops the list's entry with its own, and keeps drawing while it slides out.
+    var held by remember(owner) { mutableStateOf<ChatMomentsViewModel?>(null) }
+    val ownerGone = (owner as? LifecycleOwner)?.lifecycle?.currentState == Lifecycle.State.DESTROYED
+    val chatMoments: ChatMomentsViewModel = held?.takeIf { ownerGone }
+        ?: koinViewModel<ChatMomentsViewModel>(viewModelStoreOwner = owner) { parametersOf(id) }.also { held = it }
     LaunchedEffect(chatMoments) {
         chatMoments.source.shownInChat.collect { messageId ->
             if (navController.selectConversationOnChatList(id, messageId = messageId)) {
@@ -2935,6 +2968,15 @@ private fun entryOwnsWindow(
 }
 
 @Composable
+private fun entryShowsConversationPane(entry: NavBackStackEntry, isExpanded: Boolean): Boolean {
+    if (!entry.destination.hasRoute(Route.ChatList::class)) return false
+    val chat: ConversationListViewModel = koinViewModel(viewModelStoreOwner = entry)
+    val ui = chat.uiState.collectAsStateWithLifecycle()
+    val shows by remember(chat, isExpanded) { derivedStateOf { chatShowsConversationPane(ui.value, isExpanded) } }
+    return shows
+}
+
+@Composable
 private fun entryShowsViewOnceViewer(entry: NavBackStackEntry): Boolean {
     if (!entry.destination.hasRoute(Route.ChatList::class)) return false
     val chat: ConversationListViewModel = koinViewModel(viewModelStoreOwner = entry)
@@ -2943,32 +2985,31 @@ private fun entryShowsViewOnceViewer(entry: NavBackStackEntry): Boolean {
     return shows
 }
 
+// Its calls go out on Drive's own sign-in: with none, back to Drive's screen and its Set up; one still being read shows nothing yet.
 @Composable
-private fun FilesyncSetupGate(onDismiss: () -> Unit, installed: @Composable (FilesyncViewModel) -> Unit) {
-    val filesyncViewModel: FilesyncViewModel = koinViewModel()
-    val filesyncUiState by filesyncViewModel.uiState.collectAsStateWithLifecycle()
-    val filesyncShare = koinInject<FilesyncShareFlowState>()
-    val installed by rememberUpdatedState(filesyncUiState.installed)
-    // A share left at setup mustn't open the picker once setup is done another day.
-    DisposableEffect(Unit) { onDispose { if (installed != true) filesyncShare.clear() } }
-    Crossfade(
-        targetState = filesyncUiState.installed,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-    ) { state ->
-        when (state) {
-            null -> FilesyncCheckingScreen(
-                failed = filesyncUiState.checkFailed,
-                onRetry = { filesyncViewModel.onAction(FilesyncUiAction.RetryCheck) },
-            )
-            false -> FilesyncOnboardingScreen(
-                viewModel = filesyncViewModel,
-                setupInitiated = filesyncUiState.setupInitiated,
-                checkFailed = filesyncUiState.checkFailed,
-                onDismiss = onDismiss,
-            )
-            true -> installed(filesyncViewModel)
-        }
+private fun DriveSignedIn(onNeedsSetUp: () -> Unit, content: @Composable () -> Unit) {
+    val session = koinInject<AppClients>().of(FilesyncProtocol.App.slug).session
+    val signIn by session.signIn.collectAsStateWithLifecycle()
+    // Once only: a stored one that still won't read (keychain locked) is Drive's screen's to set up too, as AppSetUp does.
+    LaunchedEffect(session) {
+        if (session.ready()) session.needsSetUp.first { it }
+        onNeedsSetUp()
     }
+    if (signIn != null) content()
+}
+
+@Composable
+private fun FilesyncSetupGate(onDismiss: () -> Unit, onBack: (() -> Unit)? = null, installed: @Composable (FilesyncViewModel, MiniAppGateState) -> Unit) {
+    val filesyncViewModel: FilesyncViewModel = koinViewModel()
+    val shareWaits by filesyncViewModel.shareWaits.collectAsStateWithLifecycle()
+    MiniAppGateHost(
+        gate = filesyncViewModel.gate,
+        appLabel = MR.string.filesync_label,
+        browser = rememberSignInAgainLauncher(filesyncViewModel.setUp),
+        setUp = { FilesyncOnboardingScreen(filesyncViewModel, onDismiss) },
+        onBack = onBack,
+        declinedBody = MR.string.filesync_share_waits_for_access.takeIf { shareWaits },
+    ) { installed(filesyncViewModel, it) }
 }
 
 // One Boolean, not the status: the status changes every second of a run, and this sits above the whole gallery.
@@ -3041,9 +3082,9 @@ internal fun topLevelRoutesFor(
     locationVisible: Boolean,
     contactBookVisible: Boolean,
     emailVisible: Boolean,
-    filesyncVisible: Boolean = false,
-    photobaseVisible: Boolean = false,
-    feedVisible: Boolean = true,
+    filesyncVisible: Boolean,
+    photobaseVisible: Boolean,
+    feedVisible: Boolean,
     // Desktop and web show every available app; a phone's switches choose.
     everyApp: Boolean,
     emailAvailable: Boolean,
@@ -3189,3 +3230,5 @@ internal fun TopLevelNavIcon(
         icon()
     }
 }
+
+private const val MomentDeletedKey = "moment-deleted"

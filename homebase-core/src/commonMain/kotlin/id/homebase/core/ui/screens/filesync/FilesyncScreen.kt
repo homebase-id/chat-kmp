@@ -52,7 +52,6 @@ import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -115,11 +114,8 @@ import id.homebase.resources.filesync_get_title
 import id.homebase.resources.filesync_install_computer
 import id.homebase.resources.filesync_install_app
 import id.homebase.resources.delete
-import id.homebase.resources.cancel
 import id.homebase.resources.close
 import id.homebase.resources.create
-import id.homebase.resources.filesync_check_failed
-import id.homebase.resources.filesync_desktop_title
 import id.homebase.resources.filesync_dismiss
 import id.homebase.resources.filesync_files
 import id.homebase.resources.filesync_folder_deleted
@@ -213,7 +209,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
     val uploads by viewModel.uploads.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val signIn = rememberSignInAgainLauncher()
+    val signIn = rememberSignInAgainLauncher(viewModel.setUp)
     val openSharingPage = rememberSharingPageOpener(signIn) { viewModel.onAction(FilesyncUiAction.SharingPageBlocked(it)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onAction(FilesyncUiAction.Resumed) }
     val lifecycle = LocalLifecycleOwner.current
@@ -226,7 +222,6 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
         onOpenWebDrop,
         onSendToChat,
         onUndoRemove = { viewModel.onAction(FilesyncUiAction.Restore(it)) },
-        onOpenSignIn = signIn::open,
         onOpenSharingPage = openSharingPage,
     ) { viewModel.onAction(FilesyncUiAction.PreviewGone(it)) }
 
@@ -809,9 +804,4 @@ internal fun Breadcrumbs(
             }
         }
     }
-}
-
-@Composable
-fun FilesyncCheckingScreen(failed: Boolean, onRetry: () -> Unit) {
-    if (failed) RetryMessage(MR.string.filesync_check_failed, onRetry) else CenteredBox { CircularProgressIndicator() }
 }

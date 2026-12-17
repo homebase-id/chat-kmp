@@ -6,7 +6,6 @@ import id.homebase.api.video.playableFileName
 import id.homebase.api.video.playableContentType
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
-import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.ExportDestination
 import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.client.drives.upload.PayloadDeleteKey
@@ -45,7 +44,6 @@ private const val TAG = "VaultUploaderService"
 class VaultUploaderService(
     private val uploadService: UploadService,
     private val fileOperationsProvider: FileOperationsProvider,
-    private val driveFileProvider: DriveFileProvider,
     private val payloadDownloadService: PayloadDownloadService,
     private val localAttachmentStore: LocalAttachmentContextStore,
     private val vaultService: VaultService,

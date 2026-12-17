@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed
 
+import androidx.compose.runtime.key
 import id.homebase.core.ui.navigation.Route
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -43,25 +45,20 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import id.homebase.core.feed.services.authorOdinId
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.FullScreenOverlay
-import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.feed.services.ChannelDefinition
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
@@ -110,8 +107,6 @@ fun FeedTimelineScreen(
     onRepost: (FeedPostItem) -> Unit,
     onAuthorClick: (OdinId) -> Unit,
     onOpenQuoted: (Route.PostDetail) -> Unit,
-    scrollToTop: Boolean = false,
-    onScrollToTopHandled: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
@@ -139,16 +134,8 @@ fun FeedTimelineScreen(
     // Pure view state, so it lives here rather than in the VM; null == closed.
     var overlay by remember { mutableStateOf<FullScreenOverlay?>(null) }
     var overlayPost by remember { mutableStateOf<FeedPostItem?>(null) }
-    // Above [FeedMediaFullScreenHost]: the scroll-to-top effect, outside it, drives the list.
     val listState = rememberLazyListState()
     WarmArticlePage(uiState.posts, listState)
-
-    LaunchedEffect(scrollToTop) {
-        if (scrollToTop) {
-            listState.animateScrollToItem(0)
-            onScrollToTopHandled()
-        }
-    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -169,20 +156,8 @@ fun FeedTimelineScreen(
         }
     }
 
-    // Permission-drift check on every screen entry: the feed-qualified VM checks once on construction and caches
-    // that verdict, so a grant added or revoked later would never resurface the dialog.
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.extendPermissionViewModel.recheckPermissions()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    ExtendPermissionDialog(viewModel = viewModel.extendPermissionViewModel)
+    // Media that failed on Feed's missing sign-in loads again once it has one.
+    val feedSignedIn by viewModel.setUp.signedIn.collectAsStateWithLifecycle()
 
     // Above the media host, which drops its content while a photo is open: the collector and the dialog's state
     // must outlive that, and a rejection can land after the sheet is gone.
@@ -210,22 +185,24 @@ fun FeedTimelineScreen(
         Scaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             topBar = {
-                TopAppBar(
-                    title = { Text(stringResource(MR.string.feed_timeline_title)) },
-                    actions = {
-                        // Labelled: the Group icon alone reads as groups or contacts, not who you follow
-                        TextButton(onClick = onNavigateToFollowing) {
-                            Icon(
-                                imageVector = Icons.Outlined.Group,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(MR.string.feed_timeline_following_action))
-                        }
-                    },
-                    scrollBehavior = scrollBehavior,
-                )
+                Column {
+                    TopAppBar(
+                        title = { Text(stringResource(MR.string.feed_timeline_title)) },
+                        actions = {
+                            // Labelled: the Group icon alone reads as groups or contacts, not who you follow
+                            TextButton(onClick = onNavigateToFollowing) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Group,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(MR.string.feed_timeline_following_action))
+                            }
+                        },
+                        scrollBehavior = scrollBehavior,
+                    )
+                }
             },
             floatingActionButton = {
                 ExtendedFloatingActionButton(
@@ -293,44 +270,46 @@ fun FeedTimelineScreen(
                         onAction = onNavigateToFollowing,
                     )
 
-                    FeedBody.Posts -> FeedTimelineList(
-                        uiState = uiState,
-                        wide = wide,
-                        listState = listState,
-                        onRefresh = viewModel::refresh,
-                        onLoadMore = viewModel::loadMore,
-                        onPostClick = { ArticleOpenTrace.tap(); viewModel.onPostClick(it) },
-                        onOpenComments = { id, atThread ->
-                            commentsPostId = id
-                            lastCommentsPostId = id
-                            commentsAtThread = atThread
-                        },
-                        onOpenMedia = { post, index, title ->
-                            feedMediaOverlay(post, index, title)?.let { overlay = it; overlayPost = post }
-                        },
-                        onShowReactors = viewModel::showReactors,
-                        onToggleReaction = viewModel::onToggleReaction,
-                        onRepost = onRepost,
-                        shareLink = shareLink,
-                        onAuthorClick = onAuthorClick,
-                        onOpenQuoted = onOpenQuoted,
-                        onDeletePost = viewModel::deletePost,
-                        onReportPost = { post ->
-                            preparedUrl = uriHandler.prepareOpenUrl()
-                            viewModel.reportPost(post)
-                        },
-                        onBlockAuthor = { author ->
-                            uiState.selfOdinId?.let { uriHandler.openUrl(it.buildBlockUrl(author)) }
-                        },
-                        selfOdinId = uiState.selfOdinId,
-                        channels = channels,
-                        channelNameFor = viewModel::channelNameFor,
-                        isPublicChannel = viewModel::isPublicChannel,
-                        sharedTransitionScope = sharedScope,
-                        animatedVisibilityScope = visibilityScope,
-                        displayNames = displayNames,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    FeedBody.Posts -> key(feedSignedIn) {
+                        FeedTimelineList(
+                            uiState = uiState,
+                            wide = wide,
+                            listState = listState,
+                            onRefresh = viewModel::refresh,
+                            onLoadMore = viewModel::loadMore,
+                            onPostClick = { ArticleOpenTrace.tap(); viewModel.onPostClick(it) },
+                            onOpenComments = { id, atThread ->
+                                commentsPostId = id
+                                lastCommentsPostId = id
+                                commentsAtThread = atThread
+                            },
+                            onOpenMedia = { post, index, title ->
+                                feedMediaOverlay(post, index, title)?.let { overlay = it; overlayPost = post }
+                            },
+                            onShowReactors = viewModel::showReactors,
+                            onToggleReaction = viewModel::onToggleReaction,
+                            onRepost = onRepost,
+                            shareLink = shareLink,
+                            onAuthorClick = onAuthorClick,
+                            onOpenQuoted = onOpenQuoted,
+                            onDeletePost = viewModel::deletePost,
+                            onReportPost = { post ->
+                                preparedUrl = uriHandler.prepareOpenUrl()
+                                viewModel.reportPost(post)
+                            },
+                            onBlockAuthor = { author ->
+                                uiState.selfOdinId?.let { uriHandler.openUrl(it.buildBlockUrl(author)) }
+                            },
+                            selfOdinId = uiState.selfOdinId,
+                            channels = channels,
+                            channelNameFor = viewModel::channelNameFor,
+                            isPublicChannel = viewModel::isPublicChannel,
+                            sharedTransitionScope = sharedScope,
+                            animatedVisibilityScope = visibilityScope,
+                            displayNames = displayNames,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
             }

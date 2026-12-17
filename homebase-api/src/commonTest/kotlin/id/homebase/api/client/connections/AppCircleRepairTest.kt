@@ -51,7 +51,7 @@ class AppCircleRepairTest {
     @Test
     fun nothingIsNarrowedAndOtherDrivesStay() {
         val update = assertNotNull(circle(drive to "read,write", other to "read").widenedTo(declared))
-        assertEquals(DrivePermission.entries, update.permissionsOn(drive))
+        assertEquals(DrivePermission.ReadWrite, update.permissionsOn(drive))
         assertEquals(listOf(DrivePermission.Read), update.permissionsOn(other))
     }
 
@@ -65,7 +65,7 @@ class AppCircleRepairTest {
     fun onePermissionIsGivenAndTakenLeavingTheRest() {
         val target = TargetDrive(Uuid.parse(drive), Uuid.parse(type))
         val given = assertNotNull(circle(drive to "read,react,comment", other to "read").withDrivePermission(target, DrivePermission.Write, granted = true))
-        assertEquals(DrivePermission.entries, given.permissionsOn(drive))
+        assertEquals(DrivePermission.ReadWrite, given.permissionsOn(drive))
         assertEquals(listOf(DrivePermission.Read), given.permissionsOn(other))
 
         val taken = assertNotNull(circle(drive to "read,write,react,comment", other to "read").withDrivePermission(target, DrivePermission.Write, granted = false))
@@ -75,6 +75,18 @@ class AppCircleRepairTest {
         assertNull(circle(drive to "read,write").withDrivePermission(target, DrivePermission.Write, granted = true), "already so")
         assertNull(circle(drive to "read").withDrivePermission(target, DrivePermission.Write, granted = false), "already so")
         assertNull(circle(drive to "read", other to "read,someFutureFlag").withDrivePermission(target, DrivePermission.Write, granted = true), "unreadable")
+    }
+
+    @Test
+    fun aDriveIsSetToExactlyTheGrantAskedLeavingTheRest() {
+        val target = TargetDrive(Uuid.parse(drive), Uuid.parse(type))
+        val timeBoxed = listOf(DrivePermission.ConditionalTemporalRead)
+        val update = assertNotNull(circle(drive to "read", other to "read").withDriveGrant(target, timeBoxed))
+        assertEquals(timeBoxed, update.permissionsOn(drive))
+        assertEquals(listOf(DrivePermission.Read), update.permissionsOn(other))
+
+        assertNull(circle(drive to "conditionalTemporalRead").withDriveGrant(target, timeBoxed), "already so")
+        assertNull(circle(drive to "read", other to "read,someFutureFlag").withDriveGrant(target, timeBoxed), "unreadable")
     }
 
     // The update rewrites every grant, so one it can't read in full would be dropped or cut.
@@ -93,7 +105,7 @@ class AppCircleRepairTest {
     @Test
     fun twoGrantsOnOneDriveAreMergedNotDropped() {
         val update = assertNotNull(circle(drive to "read,write", drive to "read").widenedTo(declared))
-        assertEquals(DrivePermission.entries, update.permissionsOn(drive))
+        assertEquals(DrivePermission.ReadWrite, update.permissionsOn(drive))
     }
 
     // The server sends no permission set for a circle without one: that's no keys, not an unreadable circle.

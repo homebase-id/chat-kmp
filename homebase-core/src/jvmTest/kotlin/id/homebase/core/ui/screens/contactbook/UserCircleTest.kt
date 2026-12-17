@@ -48,7 +48,7 @@ import kotlinx.serialization.json.JsonPrimitive
 @OptIn(ExperimentalCoroutinesApi::class)
 class UserCircleTest {
     private val dispatcher = UnconfinedTestDispatcher()
-    private val chat = Uuid.parseHex(AppConfig.APP_ID)
+    private val chat = AppConfig.APP.id
     private val otherApp = Uuid.parse("11111111-2222-4333-8444-555555555555")
 
     @BeforeTest fun setUp() = Dispatchers.setMain(dispatcher)
@@ -73,12 +73,13 @@ class UserCircleTest {
     }
 
     @Test
-    fun onlyChatCirclesWithACSlugAndNoAutoGrantAreUserMade() {
+    fun onlyChatAndContactsCirclesWithACSlugAndNoAutoGrantAreUserMade() {
         assertTrue(def("Climbing", chat, "c-0123456789ab").isUserMadeCircle())
         assertFalse(def("Chat", chat, "chat").isUserMadeCircle())
         assertFalse(def("Chat", chat, null).isUserMadeCircle())
         assertFalse(def("Theirs", otherApp, "c-0123456789ab").isUserMadeCircle())
-        assertFalse(def("Contacts", Uuid.parse(CONTACTS_APP_ID), "c-0123456789ab").isUserMadeCircle())
+        assertTrue(def("Book club", Uuid.parse(CONTACTS_APP_ID), "c-0123456789ab").isUserMadeCircle())
+        assertFalse(def("Friends", Uuid.parse(CONTACTS_APP_ID), "friends").isUserMadeCircle())
         assertFalse(def("Auto", chat, "c-0123456789ab", grantOn = CircleGrantOn.Connect).isUserMadeCircle())
     }
 
@@ -91,8 +92,18 @@ class UserCircleTest {
     )
 
     @Test
+    fun theCirclesTabListsTheCardsCirclesAndDisabledOnes() {
+        val circles = all + listOf(
+            CircleWithMembers(def("Owner's", null, "owners", id = "ow")),
+            CircleWithMembers(def("Paused", chat, "c-bbbbbbbbbbbb", id = "pa").copy(disabled = true)),
+        )
+        assertEquals(listOf("Friends", "Climbing", "Paused"), circles.onCirclesTab("").map { it.circle.name })
+        assertEquals(listOf("Climbing"), circles.onCirclesTab("climb").map { it.circle.name })
+    }
+
+    @Test
     fun cardsAndAudiencesIncludeUserMadeCirclesAndKeepTheOrder() {
-        assertEquals(listOf("Climbing", "Friends"), contactsCircles(all).map { it.name })
+        assertEquals(listOf("Climbing", "Friends"), contactsCircles(all) { true }.map { it.name })
     }
 
     @Test

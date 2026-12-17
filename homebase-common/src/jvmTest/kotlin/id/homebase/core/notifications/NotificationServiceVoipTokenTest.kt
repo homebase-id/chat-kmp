@@ -1,11 +1,5 @@
 package id.homebase.core.notifications
 
-import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.eventbus.EventBus
-import id.homebase.api.client.notifications.PushNotificationApi
-import id.homebase.api.youauth.YouAuthState
-import id.homebase.core.settings.InMemorySettings
-import id.homebase.core.settings.UserPreferences
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondOk
@@ -13,8 +7,6 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -24,16 +16,12 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class NotificationServiceVoipTokenTest {
 
-    private class ThrowingBackend : NotificationBackend {
+    private class ThrowingBackend : NoopNotificationBackend() {
         var pushTokenCalls = 0
-        override fun addListener(listener: NotificationListener) = Unit
-        override fun setLogger(log: (String) -> Unit) = Unit
-        override fun showLocalNotification(id: Int, title: String, body: String, payloadData: Map<String, String>) = Unit
         override suspend fun getPushToken(): String? {
             pushTokenCalls++
             error("no FCM token")
         }
-        override suspend fun deletePushToken() = Unit
     }
 
     @Test
@@ -45,19 +33,7 @@ class NotificationServiceVoipTokenTest {
         var requests = 0
         val httpClient = HttpClient(MockEngine { requests++; respondOk() })
         val backend = ThrowingBackend()
-        val service = NotificationService(
-            api = PushNotificationApi(httpClient, CredentialsManager()),
-            scope = scope,
-            contactInfo = unusedContactInfo(),
-            userPreferences = UserPreferences(InMemorySettings()),
-            credentialsManager = CredentialsManager(),
-            pendingNotificationTap = PendingNotificationTap(scope = scope),
-            notificationBackend = backend,
-            eventBus = EventBus(),
-            authState = MutableStateFlow(YouAuthState.Unauthenticated),
-            replacedSignIns = emptyFlow(),
-            httpClient = httpClient,
-        )
+        val service = notificationService(scope, httpClient, backend = backend)
 
         val callsAfterInit = backend.pushTokenCalls
 

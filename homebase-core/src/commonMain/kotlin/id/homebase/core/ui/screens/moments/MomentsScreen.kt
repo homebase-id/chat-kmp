@@ -280,6 +280,7 @@ internal fun MomentsAdaptiveContent(
     header: (@Composable (Modifier) -> Unit)? = null,
     initialMomentIds: List<Uuid> = emptyList(),
     onInitialMomentMissing: () -> Unit = {},
+    onOpenInitialMoment: (momentId: String) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     var initialMomentOpened by rememberSaveable { mutableStateOf(false) }
@@ -297,22 +298,27 @@ internal fun MomentsAdaptiveContent(
             momentIds.isNotEmpty() &&
             MomentsLayoutSpec.showsDetailPane(availableWidth)
         val wide = availableWidth >= MomentsLayoutSpec.FeedMaxWidth
+        // One effect, so the default pin can't run on a selection read before the initial moment was picked.
         LaunchedEffect(showPane, momentIds, uiState.isLoading, uiState.loadFailed) {
-            if (initialMomentOpened) return@LaunchedEffect
-            when (val initial = initialMoment(initialMomentIds, momentIds, uiState.isLoading, uiState.loadFailed)) {
-                InitialMoment.None, InitialMoment.Wait -> return@LaunchedEffect
-                InitialMoment.Missing -> onInitialMomentMissing()
-                is InitialMoment.Open ->
-                    if (showPane) selectedMomentId = initial.id else onOpenMoment(initial.id.toString(), null)
+            if (!initialMomentOpened) {
+                when (val initial = initialMoment(initialMomentIds, momentIds, uiState.isLoading, uiState.loadFailed)) {
+                    InitialMoment.None -> Unit
+                    InitialMoment.Wait -> return@LaunchedEffect
+                    InitialMoment.Missing -> onInitialMomentMissing().also { initialMomentOpened = true }
+                    is InitialMoment.Open -> {
+                        initialMomentOpened = true
+                        if (showPane) {
+                            selectedMomentId = initial.id
+                            // A request, not scrollToItem: a forced remeasure can land inside a pending composition on iOS.
+                            if (viewMode == MomentsViewMode.Timeline) listState.requestScrollToItem(momentIds.indexOf(initial.id))
+                        } else {
+                            onOpenInitialMoment(initial.id.toString())
+                        }
+                    }
+                }
             }
-            initialMomentOpened = true
-        }
-        // Pins the default so a newly synced moment cannot swap the pane mid-draft; the initial moment goes first.
-        LaunchedEffect(showPane, effectiveSelectedId, initialMomentOpened) {
-            if (initialMomentIds.isNotEmpty() && !initialMomentOpened) return@LaunchedEffect
-            if (showPane && effectiveSelectedId != null && selectedMomentId != effectiveSelectedId) {
-                selectedMomentId = effectiveSelectedId
-            }
+            // Pins the default so a newly synced moment cannot swap the pane mid-draft.
+            if (showPane) MomentsLayoutSpec.resolveSelection(selectedMomentId, momentIds)?.let { selectedMomentId = it }
         }
         val feed: @Composable (Modifier) -> Unit = { feedModifier ->
             CompactMomentsLayout(
@@ -1701,6 +1707,7 @@ fun ChatMomentsScreen(
     initialMomentIds: List<Uuid>,
     onNavigateBack: () -> Unit,
     onOpenMoment: (momentId: String, payloadKey: String?) -> Unit,
+    onOpenInitialMoment: (momentId: String) -> Unit,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(viewModel.source) {
@@ -1731,6 +1738,7 @@ fun ChatMomentsScreen(
             header = { modifier -> ChatMomentsTopAppBar(title, onNavigateBack, viewMode, feedViewModel::setViewMode, modifier) },
             initialMomentIds = initialMomentIds,
             onInitialMomentMissing = { scope.launch { snackbarHostState.showSnackbar(unavailable) } },
+            onOpenInitialMoment = onOpenInitialMoment,
         )
         SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }

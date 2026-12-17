@@ -1,18 +1,14 @@
 package id.homebase.core.ui.screens.location
 
+import id.homebase.core.config.LOCATION_MINI_APP
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.common.OdinId
 import id.homebase.api.client.contacts.ContactRepository
-import id.homebase.chat.conversationlist.ExtendPermissionUiState
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.core.contacts.ContactUiModel
-import id.homebase.core.contacts.toContactUiModel
+import id.homebase.api.common.OdinId
 import id.homebase.chat.services.convo.ConversationService
-import id.homebase.core.contacts.ConnectionService
-import id.homebase.core.contacts.ContactService
+import id.homebase.chat.services.livelocation.LiveLocationReceiveStore
 import id.homebase.chat.services.livelocation.LiveLocationShareService
 import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.config.EMERGENCY_LOCATION_CIRCLE_ID
@@ -20,16 +16,26 @@ import id.homebase.core.config.locationLabeledDrive
 import id.homebase.core.contactbook.EmergencyContactService
 import id.homebase.core.contactbook.LOCATE_VERIFY_TTL_MS
 import id.homebase.core.contactbook.LocateVerifyStatus
+import id.homebase.core.contacts.ConnectionService
+import id.homebase.core.contacts.ContactService
+import id.homebase.core.contacts.ContactUiModel
+import id.homebase.core.contacts.toContactUiModel
+import id.homebase.core.location.LocationAppNeeds
+import id.homebase.core.location.LocationAppPermissions
+import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.location.emergency.EmergencyLocateService
 import id.homebase.core.location.tracking.LocationPointStore
 import id.homebase.core.location.tracking.LocationTracker
 import id.homebase.core.location.tracking.LocationTrackingCoordinator
+import id.homebase.core.privatedrive.LocationPrivateDrive
+import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.location.devices.LocationDeviceDirectory
 import id.homebase.core.ui.screens.location.history.localDayStart
 import id.homebase.core.ui.screens.location.history.shiftDay
-import id.homebase.chat.services.livelocation.LiveLocationReceiveStore
+import kotlin.time.Clock
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -47,14 +53,13 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.time.Clock
-import kotlin.uuid.Uuid
+import id.homebase.chat.miniapp.MiniAppGate
+import id.homebase.core.ui.screens.privatedrive.AppSetUp
 
 private const val TAG = "LocationViewModel"
 
 class LocationViewModel(
     private val locationPreferences: LocationPreferences,
-    private val locationPermissionViewModel: ExtendPermissionViewModel,
     private val optionalDriveActivation: OptionalDriveActivation,
     private val trackingCoordinator: LocationTrackingCoordinator,
     private val pointStore: LocationPointStore,
@@ -71,6 +76,11 @@ class LocationViewModel(
     private val emergencyLocateService: EmergencyLocateService,
     private val authConnectionCoordinator: AuthConnectionCoordinator,
     tracker: LocationTracker,
+    private val privateDriveOptIn: PrivateDriveOptIn,
+    private val appPermissions: LocationAppPermissions,
+    private val emergencyShares: LocationEmergencyShares,
+    val setUp: AppSetUp,
+    val gate: MiniAppGate,
 ) : ViewModel() {
 
     /**
@@ -102,14 +112,7 @@ class LocationViewModel(
     private val _events = MutableSharedFlow<LocationUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<LocationUiEvent> = _events.asSharedFlow()
 
-    val locationExtendPermissionViewModel: ExtendPermissionViewModel
-        get() = locationPermissionViewModel
-
-    // Synchronous one-shot guard for the auto-activate collector below — see MomentsViewModel.
-    private var activationKicked = false
-
     init {
-        addCloseable(locationPermissionViewModel)
         // "Who can locate you" = the members of our emergency-location-access circle. We host this
         // circle on our OWN identity, so its membership is the source of truth — no app-data flag.
         // Reactive: ConnectionService refreshes circle membership on the ConnectionChanged websocket
@@ -168,44 +171,18 @@ class LocationViewModel(
         }
         viewModelScope.launch {
             emergencyContacts.staleIds.collect { stale ->
-                _uiState.update { it.copy(staleLocatableCount = stale.size) }
+                _uiState.update { it.copy(staleLocatableIds = stale) }
             }
         }
 
+        viewModelScope.launch { privateDriveOptIn.signedInAgain.collect { refresh() } }
+        // Location signed out or in while the screen is open: its prompt follows.
+        viewModelScope.launch { appPermissions.needsSetUp.drop(1).collect { refreshAppStatus() } }
         viewModelScope.launch {
-            locationPermissionViewModel.permissionsGranted
-                .filter { it }
-                .collect {
-                    if (!activationKicked && !isActivated.value) {
-                        activationKicked = true
-                        // Auto-activate as soon as the drive is authorized — including the
-                        // passive launch-time autoCheck grant. mountDrive registers the drive
-                        // (persist=true) and mounts it; the drive appearing in driveStatuses
-                        // flips isActivated true. It does not move the user.
-                        val initiatedByUser = _uiState.value.setupInitiated
-                        optionalDriveActivation.activate(locationLabeledDrive)
-                        _uiState.update {
-                            it.copy(isCheckingPermissions = false, setupInitiated = false)
-                        }
-                        if (initiatedByUser) {
-                            _events.tryEmit(LocationUiEvent.Activated)
-                        }
-                    }
-                }
+            privateDriveOptIn.state(LocationPrivateDrive).collect { state ->
+                _uiState.update { it.copy(privateDrive = state) }
+            }
         }
-
-        // Resetting setupInitiated on every Dismissed transition (Cancel button, outside-tap,
-        // or owner-console cancellation) ensures the next visit to onboarding starts clean.
-        viewModelScope.launch {
-            locationPermissionViewModel.uiState
-                .filter { it is ExtendPermissionUiState.Dismissed }
-                .collect {
-                    _uiState.update {
-                        it.copy(isCheckingPermissions = false, setupInitiated = false)
-                    }
-                }
-        }
-
         viewModelScope.launch {
             locationPreferences.allowLocationHistory.collect { enabled ->
                 _uiState.update { it.copy(allowLocationHistory = enabled) }
@@ -352,42 +329,45 @@ class LocationViewModel(
 
     private var staleReverifyJob: Job? = null
 
-    /** Tile home: reconfirm only the contacts already known to be stale, never the whole list. */
+    /** Tile home: reconfirm only the contacts it flags (stale or broken), never the whole list. */
     private fun reverifyStaleLocatable() {
-        val stale = emergencyContacts.staleIds.value
-        if (stale.isEmpty() || staleReverifyJob?.isActive == true) return
-        staleReverifyJob = viewModelScope.launch { emergencyContacts.refreshAll(only = stale) }
+        val flagged = emergencyContacts.staleIds.value +
+            emergencyContacts.status.value.filterValues { it is LocateVerifyStatus.Broken }.keys
+        if (flagged.isEmpty() || staleReverifyJob?.isActive == true) return
+        staleReverifyJob = viewModelScope.launch { emergencyContacts.refreshAll(only = flagged) }
+    }
+
+    // One sign-in at a time, however often the banner is pressed.
+    private var signingIn: Job? = null
+
+    private var namedWaiting: List<OdinId> = emptyList()
+
+    // Once per change of the list, and only those still in the circle.
+    private suspend fun nameWaitingContacts() {
+        val members = uiState.value.whoCanLocateMe.mapTo(HashSet()) { it.odinId }
+        val waiting = emergencyShares.waitingContacts.value.filter { it in members }
+        if (waiting.isEmpty() || waiting == namedWaiting) return
+        namedWaiting = waiting
+        val names = waiting.map { contactService.resolveByOdinId(it).name }
+        // Nobody to show it to (a replay-less flow drops it): the next opening tries again.
+        if (_events.subscriptionCount.value == 0 || !_events.tryEmit(LocationUiEvent.ContactsNeedUpdate(names))) namedWaiting = emptyList()
     }
 
     fun onAction(action: LocationUiAction) {
         when (action) {
-            LocationUiAction.SetupClicked -> viewModelScope.launch {
-                // Already-granted paths must complete synchronously: the
-                // permissionsGranted StateFlow is already `true` on a re-login
-                // whose drive grant survived, so the auto-activate collector in
-                // init (filter { it }) will never fire again — waiting for it
-                // leaves Setup visibly doing nothing (observed on emulator:
-                // four taps, dialog stuck at Idle, no navigation).
-                when {
-                    isActivated.value -> {
-                        _events.tryEmit(LocationUiEvent.Activated)
-                    }
-
-                    locationPermissionViewModel.permissionsGranted.value -> {
-                        optionalDriveActivation.activate(locationLabeledDrive)
-                        _events.tryEmit(LocationUiEvent.Activated)
-                    }
-
-                    else -> {
-                        _uiState.update {
-                            it.copy(isCheckingPermissions = true, setupInitiated = true)
-                        }
-                        locationPermissionViewModel.recheckPermissions()
-                    }
-                }
+            LocationUiAction.MakePrivateClicked ->
+                privateDriveOptIn.makePrivateUrl(LocationPrivateDrive, gate.grant.config.callbackUrl())
+                    ?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
+            LocationUiAction.SignInAgainClicked -> if (signingIn?.isActive != true) signingIn = viewModelScope.launch {
+                _uiState.update { it.copy(appSignInFailed = false) }
+                privateDriveOptIn.signInAgain(
+                    open = { _events.tryEmit(LocationUiEvent.OpenSignIn(it)) },
+                    failed = { _uiState.update { it.copy(appSignInFailed = true) } },
+                    setUp = LOCATION_MINI_APP.takeIf { _uiState.value.appNeeds == LocationAppNeeds.SetUp },
+                )
             }
-
             LocationUiAction.DismissOnboardingClicked -> {
+                gate.dismissed()
                 viewModelScope.launch {
                     locationPreferences.setIconVisible(false)
                     _events.tryEmit(LocationUiEvent.CloseOnboarding)
@@ -458,8 +438,12 @@ class LocationViewModel(
                     windowMs = action.windowHours * 3_600_000L,
                 )
                 when (result) {
-                    is EmergencyLocateService.FetchResult.Success ->
+                    is EmergencyLocateService.FetchResult.Success -> {
                         _events.tryEmit(LocationUiEvent.OpenPeerHistory(action.odinId, action.name))
+                        // Some newer hours may be among them: what's shown isn't necessarily their latest.
+                        if (result.unopened > 0) _events.tryEmit(LocationUiEvent.LocatePartlyShared(action.name))
+                    }
+                    EmergencyLocateService.FetchResult.NotSharedYet -> _events.tryEmit(LocationUiEvent.LocateNotSharedYet(action.name))
                     else -> _events.tryEmit(LocationUiEvent.LocateFetchFailed)
                 }
             } finally {
@@ -480,7 +464,7 @@ class LocationViewModel(
                 throw e
             } catch (e: Exception) {
                 Logger.w(e, TAG) { "removeFromCircle failed for $odinId" }
-                _events.tryEmit(LocationUiEvent.EmergencyContactActionFailed)
+                _events.tryEmit(LocationUiEvent.EmergencyContactRemoveFailed(contactService.resolveByOdinId(OdinId(odinId)).name))
             } finally {
                 _uiState.update { it.copy(removingEmergencyContacts = it.removingEmergencyContacts - odinId) }
             }
@@ -547,7 +531,34 @@ class LocationViewModel(
             pointStore.refresh()
             refreshCounts()
         }
+        refreshAppStatus()
         loadDashboard()
+    }
+
+    // One at a time, the latest winning: a sign-in change and the sign-in again after it ask together.
+    private var appStatus: Job? = null
+
+    // Also on the way back from the owner page.
+    private fun refreshAppStatus() {
+        appStatus?.cancel()
+        appStatus = viewModelScope.launch {
+            credentialsManager.getActiveCredentials() ?: return@launch
+            val needs = appPermissions.needs()
+            _uiState.update {
+                it.copy(
+                    appNeeds = needs,
+                    // A failure to start belonged to the prompt shown then.
+                    appSignInFailed = it.appSignInFailed && needs == it.appNeeds,
+                    appReady = needs == null,
+                )
+            }
+            // A process that started on a background wake runs its upkeep once Location is open in the foreground.
+            // Also not before its sign-in is read: the upkeep runs on Location's token.
+            if (needs != null || !appPermissions.signedIn) return@launch
+            // The list the upkeep finds, not the one before it.
+            emergencyShares.upkeepIn(viewModelScope).join()
+            nameWaitingContacts()
+        }
     }
 
     /** Dashboard data: today's traces (map preview), the device list, and the

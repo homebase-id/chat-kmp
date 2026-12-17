@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.card
 
+import id.homebase.core.config.FAMILY_CIRCLE_ID
+import id.homebase.core.config.FRIENDS_CIRCLE_ID
+import id.homebase.core.config.WORK_CIRCLE_ID
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.performTouchInput
@@ -49,7 +52,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -77,6 +84,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
+import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.SystemDriveConstants
+import id.homebase.core.image.HomebaseImageData
 
 /**
  * Renders the card editor's chrome in every state, light and dark, to PNGs for design review.
@@ -114,7 +124,12 @@ class ProfileCardEditorShotsTest {
     private val public = card(CardAudience.Public)
     private val friends = CardAudience.Circle("c1", "Friends")
     private val longCircle = CardAudience.Circle("c2", "Climbing partners from the Tuesday bouldering gym night")
-    private val base = ProfileCardUiState(isCardReady = true, cards = listOf(public))
+    // A shown link makes Links a second block, so the Order tool has something to reorder.
+    private val base = ProfileCardUiState(
+        isCardReady = true,
+        cards = listOf(public),
+        attributes = listOf(attribute(ProfileAttributeTypes.LINK, ProfileAttributeTypes.KEY_LINK_TARGET, "https://shire.example", ProfileVisibility.ANONYMOUS)),
+    )
     private val edited = base.copy(
         previewOverrides = CardOverrides(palette = CardPalette(accent = "#F26B5B"), socials = "bar", type = CardTypeface(display = "newsreader")),
     )
@@ -132,6 +147,17 @@ class ProfileCardEditorShotsTest {
         previewDesign = CardDesign.DOSSIER,
         previewOverrides = CardOverrides().with(CardOption.COLOURS, "#F4F1EA"),
     )
+
+    private val ownColours = base.copy(
+        previewDesign = CardDesign.BOARD,
+        previewOverrides = CardOverrides(palette = CardPalette(ground = "#F5E6C8", ink = "#B8A07A", surface = "#3A2E1F", surfaceInk = "#F5E6C8")),
+    )
+
+    private val pickingColours: ComposeUiTest.() -> Unit = {
+        tool("Ready-made styles")(this)
+        onNodeWithText("Custom").performSemanticsAction(SemanticsActions.OnClick)
+        mainClock.advanceTimeBy(SETTLE_MS)
+    }
 
     private fun tool(description: String): ComposeUiTest.() -> Unit = {
         // The semantic click reaches a tool scrolled out of view and leaves no hover highlight behind.
@@ -165,6 +191,8 @@ class ProfileCardEditorShotsTest {
         Shot("18b-rtl-design", base, rtl = true),
         Shot("19-wide-design", base, widthDp = 900, heightDp = 820),
         Shot("19b-wide-customise", edited, widthDp = 900, heightDp = 820, act = tool("Section order")),
+        Shot("19c-wide-socials", edited, widthDp = 900, heightDp = 820, act = tool("Social links style")),
+        Shot("19d-wide-background", edited, widthDp = 900, heightDp = 820, act = tool("Background pattern")),
         Shot("20-small-phone-customise", edited, widthDp = 360, heightDp = 640, act = tool("Section order")),
         Shot("21-small-phone-design", base.copy(previewDesign = CardDesign.DOSSIER), widthDp = 360, heightDp = 640),
         Shot("22-small-phone-fonts", edited, widthDp = 360, heightDp = 640, act = tool("Body font")),
@@ -179,6 +207,10 @@ class ProfileCardEditorShotsTest {
         Shot("40-redmi-collage-colours", collageSchemed, widthDp = REDMI_W, heightDp = REDMI_H),
         Shot("41-redmi-dossier-colours", dossierSchemed, widthDp = REDMI_W, heightDp = REDMI_H),
         Shot("42-redmi-poster-colours", base.copy(previewDesign = CardDesign.POSTER), widthDp = REDMI_W, heightDp = REDMI_H),
+        Shot("43-desktop-own-colours", ownColours, widthDp = 1280, heightDp = 820, act = pickingColours),
+        Shot("44-tablet-own-colours", ownColours, widthDp = 820, heightDp = 1180, act = pickingColours),
+        Shot("45-desktop-own-colours-closed", ownColours, widthDp = 1280, heightDp = 820, act = tool("Ready-made styles")),
+        Shot("46-redmi-own-colours", ownColours, widthDp = REDMI_W, heightDp = REDMI_H, act = pickingColours),
     )
 
     private class ViewerShot(
@@ -462,7 +494,7 @@ class ProfileCardEditorShotsTest {
         polishCustomise("p13-colours-row", schemed),
         polishCustomise("p31-styles-bare-default", base.copy(previewDesign = CardDesign.COLLAGE)),
         polishCustomise("p32-styles-friends-template-sage", base.copy(previewDesign = CardDesign.COLLAGE, previewOverrides = cardTemplateFor(friendsCard)!!.overrides)),
-        polishCustomise("p34-styles-public-template-mint", base.copy(previewDesign = CardDesign.LINKS, previewOverrides = PUBLIC_CARD_TEMPLATE.overrides)),
+        polishCustomise("p34-styles-public-template-mint", base.copy(previewDesign = CardDesign.LINKS, previewOverrides = NEW_CARD_TEMPLATE.overrides)),
         polishCustomise(
             "p35-styles-default-keeps-fonts",
             base.copy(previewDesign = CardDesign.BOARD, previewOverrides = CardOverrides().with(CardOption.DISPLAY_FONT, "caveat").with(CardOption.PORTRAIT_SHAPE, "ellipse").prunedFor(CardDesign.BOARD)),
@@ -473,6 +505,22 @@ class ProfileCardEditorShotsTest {
         }
     } + listOf(
         polishCustomise("p14-colours-saved-off-design", base.copy(previewOverrides = CardOverrides().with(CardOption.COLOURS, "#1E5B45"))),
+        polishCustomise("p36-background-row", base.copy(previewDesign = CardDesign.BOARD), tool("Background pattern")),
+        polishCustomise(
+            "p37-background-gradient",
+            base.copy(previewDesign = CardDesign.LINKS, previewOverrides = CardOverrides().withBackdrop(CardBackgrounds.GRADIENT, CardBackdrop(from = "#FBD3C4", to = "#F6B6CF", direction = "down"))),
+            tool("Background pattern"),
+        ),
+        polishCustomise(
+            "p38-background-strength",
+            base.copy(previewDesign = CardDesign.BOARD, previewOverrides = CardOverrides(background = "dots", backdrop = CardBackdrop(strength = 1.0))),
+            tool("Background pattern"),
+        ),
+        polishCustomise(
+            "p39-background-wallpaper",
+            base.copy(previewDesign = CardDesign.LINKS, previewOverrides = CardOverrides().withBackdrop(CardBackgrounds.WALLPAPER, CardBackdrop(dim = "medium", id = "pool"))),
+            tool("Background pattern"),
+        ),
     )
 
     @Test
@@ -517,6 +565,38 @@ class ProfileCardEditorShotsTest {
     fun k18PhotoSizeRendersEveryState() {
         for (dark in listOf(false, true)) {
             for (shot in k18Shots) render(shot, dark)
+        }
+    }
+
+    private val cover = HomebaseImageData(
+        driveId = SystemDriveConstants.homePageConfigDrive.alias,
+        fileId = Uuid.random(),
+        payloadKey = "hdr",
+        isEncrypted = false,
+        lastModified = null,
+        keyHeader = KeyHeader.empty(),
+    )
+    private fun header(layout: String, source: String = CardHeaders.PHOTO) =
+        CardOverrides().with(CardOption.HEADER_LAYOUT, layout).with(CardOption.HEADER_SOURCE, source)
+    private val withCover = base.copy(headerImage = cover)
+
+    private val k20Shots = listOf(
+        photoShot("k20-01-header-board-classic", withCover),
+        photoShot("k20-02-header-board-hero", withCover.copy(previewOverrides = header("hero"))),
+        photoShot("k20-03-header-board-banner-cover", withCover.copy(previewOverrides = header("banner", CardHeaders.COVER))),
+        photoShot("k20-04-header-links-banner-no-cover", links.copy(previewOverrides = header("banner"))),
+        photoShot("k20-05-header-circle-banner", withCover.copy(cards = listOf(public, card(friends)), selectedAudience = friends, previewOverrides = header("banner"))),
+        photoShot("k20-06-header-font-scale", withCover.copy(previewOverrides = header("banner")), fontScale = 1.6f),
+        photoShot("k20-07-header-rtl", withCover.copy(previewOverrides = header("hero")), rtl = true),
+        photoShot("k20-08-header-narrow", withCover.copy(previewOverrides = header("banner")), widthDp = 360),
+        photoShot("k20-09-header-wide", withCover.copy(previewOverrides = header("banner")), widthDp = 900),
+        photoShot("k20-10-header-collage", withCover.copy(previewDesign = CardDesign.COLLAGE)),
+    )
+
+    @Test
+    fun k20HeaderLayoutRendersEveryState() {
+        for (dark in listOf(false, true)) {
+            for (shot in k20Shots) render(shot, dark)
         }
     }
 
@@ -643,8 +723,8 @@ class ProfileCardEditorShotsTest {
         }
     }
 
-    private fun editorPanel(state: ProfileCardUiState, mode: EditorMode, onStyle: (ResolvedCardStyle) -> Unit = {}, check: ComposeUiTest.() -> Unit) {
-        runDesktopComposeUiTest(width = (PHONE_W * SCALE).toInt(), height = (PHONE_H * SCALE).toInt()) {
+    private fun editorPanel(state: ProfileCardUiState, mode: EditorMode, onStyle: (ResolvedCardStyle) -> Unit = {}, widthDp: Int = PHONE_W, heightDp: Int = PHONE_H, check: ComposeUiTest.() -> Unit) {
+        runDesktopComposeUiTest(width = (widthDp * SCALE).toInt(), height = (heightDp * SCALE).toInt()) {
             setContent {
                 CompositionLocalProvider(LocalDensity provides Density(SCALE, 1f)) {
                     HomebaseTheme(darkTheme = false, updatesSystemChrome = false) {
@@ -675,8 +755,17 @@ class ProfileCardEditorShotsTest {
         editorPanel(base.copy(previewDesign = CardDesign.POSTER), EditorMode.Design, onStyle = { applied += it }) {
             onNodeWithContentDescription("Ready-made styles").performClick()
             waitForIdle()
-            for (name in listOf("Espresso", "Midnight", "Wine", "Pine", "Cobalt", "Rust", "Slate", "Plum")) onNodeWithText(name).assertExists()
-            for (name in listOf("Forest", "Sage", "Paper", "Purple")) onAllNodesWithText(name).assertCountEquals(0)
+            // The strip is lazy: a tile past the edge is only there once scrolled to.
+            val stripId = onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText("Espresso"))).fetchSemanticsNode().id
+            val strip = onNode(SemanticsMatcher("the palette strip") { it.id == stripId })
+            for (name in listOf("Espresso", "Midnight", "Wine", "Pine", "Cobalt", "Rust", "Slate", "Plum")) strip.performScrollToNode(hasText(name))
+            // Poster's own sets, then only the other designs' sets that read on it.
+            val styles = cardStylesFor(CardDesign.POSTER)
+            val unreadable = CardDesign.all.filter { it != CardDesign.POSTER }.flatMap { CardDesignSpecs.of(it)!!.schemes }.filter { !it.readsOn(CardDesign.POSTER) }
+            assertTrue(unreadable.isNotEmpty())
+            assertTrue(styles.none { style -> unreadable.any { it.ground == style.ground && it.ink == style.ink } })
+            assertEquals(1 + styles.size, strip.fetchSemanticsNode().config[SemanticsProperties.CollectionInfo].columnCount)
+            strip.performScrollToNode(hasText("Wine"))
             onNodeWithText("Wine").performClick()
             assertEquals(listOf(cardStylesFor(CardDesign.POSTER).first { it.id == "wine" }), applied)
         }
@@ -687,7 +776,7 @@ class ProfileCardEditorShotsTest {
         editorPanel(base.copy(previewDesign = CardDesign.BOARD), EditorMode.Design) {
             onNodeWithContentDescription("Ready-made styles").performClick()
             waitForIdle()
-            onAllNodesWithContentDescription("Choose a design").assertCountEquals(1)
+            onAllNodesWithContentDescription("Choose a layout").assertCountEquals(1)
             onAllNodesWithContentDescription("Colours").assertCountEquals(0)
             onNodeWithText("Ocean").assertExists()
             onAllNodesWithText("Default").assertCountEquals(0)
@@ -700,6 +789,32 @@ class ProfileCardEditorShotsTest {
             onNodeWithContentDescription("Ready-made styles").performClick()
             waitForIdle()
             onAllNodesWithText("Board").assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun onAWideWindowYourColoursOpenInThePanelBesideTheCard() {
+        editorPanel(ownColours, EditorMode.Design, widthDp = 1280, heightDp = 820) {
+            onNodeWithContentDescription("Ready-made styles").performClick()
+            onNodeWithText("Custom").performScrollTo().performClick()
+            waitForIdle()
+            onNodeWithText("Your colours").assertExists()
+            onNodeWithText("Ocean").assertDoesNotExist()
+            onNodeWithContentDescription("Close").performClick()
+            waitForIdle()
+            onNodeWithText("Your colours").assertDoesNotExist()
+            onNodeWithText("Ocean").assertExists()
+        }
+    }
+
+    @Test
+    fun theAccentsCustomTileOpensThePickerOnTheAccent() {
+        editorPanel(base.copy(previewDesign = CardDesign.BOARD), EditorMode.Design, widthDp = 1280, heightDp = 820) {
+            onNodeWithContentDescription("Accent colour").performClick()
+            onNodeWithContentDescription("Custom").performClick()
+            waitForIdle()
+            onNodeWithContentDescription("Saturation and brightness").assertExists()
+            onNodeWithText("Button text").assertDoesNotExist()
         }
     }
 

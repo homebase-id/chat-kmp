@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.email
 import id.homebase.api.client.mail.MailAppStatus
 import id.homebase.api.client.mail.MailboxMode
 import id.homebase.core.ui.screens.email.setup.EmailSetupStep
+import id.homebase.api.youauth.PermissionCheckResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
@@ -29,7 +30,7 @@ class SetupStepSourceTest {
     fun currentStepSeesAStatusWrittenByACoroutineResumedOnTheSameDispatcher() = runTest {
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
         val uiState = MutableStateFlow(EmailUiState(driveActivated = true, serverStatus = status(mailbox = false)))
-        val source = SetupStepSource(scope, uiState, MutableStateFlow(true))
+        val source = SetupStepSource(scope, uiState, MutableStateFlow<PermissionCheckResult>(PermissionCheckResult.AllGranted))
         scope.launch { source.step.collect { } }
         assertEquals(EmailSetupStep.NeedsMailbox, source.step.value)
 

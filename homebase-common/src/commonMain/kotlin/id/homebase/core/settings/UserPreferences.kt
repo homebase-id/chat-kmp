@@ -75,14 +75,6 @@ class UserPreferences(private val settings: Settings) {
         _frameHitchLogging.value = value
     }
 
-    /**
-     * Feed tab mode: the native KMP feed (default) vs the legacy WebView feed. Lets users opt back
-     * to the WebView while the native feed is being polished. Read by AppNavHost's Feed route.
-     */
-    var useNativeFeed: Boolean
-        get() = settings.getBoolean("use_native_feed", true)
-        set(value) = settings.putBoolean("use_native_feed", value)
-
     /** The one-time sheet shown the first time a sender turns view once on. */
     var viewOnceIntroSeen: Boolean
         get() = settings.getBoolean("view_once_intro_seen", false)

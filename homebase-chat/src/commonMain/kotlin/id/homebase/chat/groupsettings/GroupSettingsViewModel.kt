@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import id.homebase.chat.moments.setCopyMoments
 import kotlin.uuid.Uuid
 
 class GroupSettingsViewModel(
@@ -141,6 +142,10 @@ class GroupSettingsViewModel(
         when (action) {
             is GroupSettingsUiAction.BackClicked -> {
                 _uiState.update { it.copy(uiEvent = Back) }
+            }
+
+            is GroupSettingsUiAction.SetCopyMoments -> setCopyMoments(conversationService, _uiState.value.conversation, action.on) { shown ->
+                _uiState.update { it.copy(conversation = it.conversation?.copy(copiesMomentsToPhotos = shown)) }
             }
 
             is GroupSettingsUiAction.AddMembersClicked -> {

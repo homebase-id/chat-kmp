@@ -270,9 +270,8 @@ sealed interface MessageContent {
         override val displayLabel: String get() = descriptor?.summaryLine() ?: MomentDescriptor.LABEL
         override val notificationLabel: String get() = MomentDescriptor.LABEL
 
-        // Taken back, it is drawn as a plain photo message; editing as text would overwrite the descriptor.
         override val actions: ActionPolicy
-            get() = if (descriptor?.isRetractedShare == true) ActionPolicy.Standard.copy(allowEdit = false) else ActionPolicy.StructuredOneShot
+            get() = if (descriptor?.isRetractedShare == true) TakenBackMomentActions else MomentActions
 
         // Shared, not sent: no push.
         override val pushesToRecipient: Boolean get() = false
@@ -335,6 +334,7 @@ data class ActionPolicy(
     /** "Show all reactions" / per-emoji reactor breakdown sheet. */
     val allowReactionDetails: Boolean,
     val allowCopy: Boolean = true,
+    val allowPin: Boolean = true,
 ) {
     companion object {
         val Standard = ActionPolicy(
@@ -358,3 +358,9 @@ data class ActionPolicy(
         )
     }
 }
+
+// Taken back, a moment is drawn as a plain photo message; editing as text would overwrite the descriptor.
+private val TakenBackMomentActions = ActionPolicy.Standard.copy(allowEdit = false)
+
+// Sent, a moment is drawn as a line with no menu: nothing to copy, and no way to unpin.
+private val MomentActions = ActionPolicy.StructuredOneShot.copy(allowCopy = false, allowPin = false)

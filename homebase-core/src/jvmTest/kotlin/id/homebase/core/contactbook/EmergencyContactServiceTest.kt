@@ -223,6 +223,12 @@ class EmergencyContactServiceTest {
         assertEquals(setOf("quiet.example"), h.service.staleIds.value)
         assertTrue(h.service.hasStale.value)
 
+        // A verify that can't reach them keeps the last data time: still stale, not healthy.
+        h.replies["quiet.example"] = { throw IllegalStateException("timeout") }
+        h.service.refresh(OdinId("quiet.example"))
+        runCurrent()
+        assertEquals(setOf("quiet.example"), h.service.staleIds.value)
+
         // Access lost is a broken link, not a stale signal.
         h.service.recordAccessLost(OdinId("quiet.example"), now)
         runCurrent()

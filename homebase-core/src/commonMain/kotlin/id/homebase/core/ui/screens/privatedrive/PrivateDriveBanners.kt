@@ -7,25 +7,40 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import id.homebase.chat.miniapp.MiniAppBrowser
 import id.homebase.core.auth.BrowserLauncher
+import id.homebase.core.config.MiniApp
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.privatedrive.PrivateDriveState
 import id.homebase.core.ui.auth.rememberAuthBrowserLauncher
 import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.resources.MR
+import id.homebase.resources.app_set_up_button
+import id.homebase.resources.drive_sync_app_off_body
+import id.homebase.resources.drive_sync_apps_key_body
+import id.homebase.resources.drive_sync_app_key_body
+import id.homebase.resources.drive_sync_apps_key_title
+import id.homebase.resources.drive_sync_app_key_title
+import id.homebase.resources.drive_sync_apps_off_body
+import id.homebase.resources.drive_sync_app_off_title
+import id.homebase.resources.drive_sync_apps_off_title
 import id.homebase.resources.sign_in_again_button
 import id.homebase.resources.sign_in_again_continue
 import id.homebase.resources.sign_in_again_failed
@@ -38,16 +53,19 @@ import org.koin.compose.koinInject
 class SignInAgainLauncher internal constructor(
     private val launch: (String) -> Boolean,
     private val onCallback: (String) -> Unit,
-) {
-    var blockedUrl by mutableStateOf<String?>(null)
+    blocked: MutableState<String?> = mutableStateOf(null),
+) : MiniAppBrowser {
+    override var blockedUrl by blocked
         private set
 
-    fun open(url: String) {
+    override fun open(url: String) {
         blockedUrl = url.takeIf { !tryOpen(url) }
     }
 
     /** Whether the window opened; a blocked one isn't kept for the banner's next press. */
-    fun tryOpen(url: String): Boolean = launch(url).also { opened -> if (opened) BrowserLauncher.onAuthBrowserOpened(url, onCallback) }
+    fun tryOpen(url: String): Boolean = launch(url).also { opened ->
+        if (opened) BrowserLauncher.onAuthBrowserOpened(url, onCallback)
+    }
 }
 
 @Composable
@@ -111,13 +129,14 @@ fun SignInAgainPrompt(
     signIn: SignInAgainLauncher,
     onSignInAgain: () -> Unit,
     modifier: Modifier = Modifier,
+    button: StringResource = MR.string.sign_in_again_button,
 ) {
     Column(modifier) {
         PromptBanner(
             icon = Icons.Outlined.Lock,
             title = title,
             body = body,
-            action = stringResource(if (signIn.blockedUrl != null) MR.string.sign_in_again_continue else MR.string.sign_in_again_button),
+            action = stringResource(if (signIn.blockedUrl != null) MR.string.sign_in_again_continue else button),
             onAction = { signIn.blockedUrl?.let(signIn::open) ?: onSignInAgain() },
         )
         if (failed) {
@@ -128,5 +147,63 @@ fun SignInAgainPrompt(
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
+    }
+}
+
+/** An app off on this device, by its name: Set up installs it if it's missing, then signs in. */
+@Composable
+fun AppSetUpPrompt(apps: List<MiniApp>, failed: Boolean, signIn: SignInAgainLauncher, onSetUp: () -> Unit, modifier: Modifier = Modifier) =
+    SignInAgainPrompt(
+        title = apps.singleOrNull()?.let { stringResource(MR.string.drive_sync_app_off_title, stringResource(it.label)) }
+            ?: stringResource(MR.string.drive_sync_apps_off_title, apps.size),
+        body = stringResource(if (apps.size == 1) MR.string.drive_sync_app_off_body else MR.string.drive_sync_apps_off_body),
+        failed = failed,
+        signIn = signIn,
+        onSignInAgain = onSetUp,
+        modifier = modifier,
+        button = MR.string.app_set_up_button,
+    )
+
+/** [apps]' sign-ins lack their private drives' keys: Chat's sign-in again brings every app's. */
+@Composable
+fun AppKeyPrompt(apps: List<MiniApp>, failed: Boolean, signIn: SignInAgainLauncher, onSignInAgain: () -> Unit, modifier: Modifier = Modifier) =
+    SignInAgainPrompt(
+        title = apps.singleOrNull()?.let { stringResource(MR.string.drive_sync_app_key_title, stringResource(it.label)) }
+            ?: stringResource(MR.string.drive_sync_apps_key_title, apps.size),
+        body = stringResource(if (apps.size == 1) MR.string.drive_sync_app_key_body else MR.string.drive_sync_apps_key_body),
+        failed = failed,
+        signIn = signIn,
+        onSignInAgain = onSignInAgain,
+        modifier = modifier,
+    )
+
+/** A mini-app screen's launcher, opening the sign-ins its [setUp] asks for. */
+@Composable
+fun rememberSignInAgainLauncher(setUp: AppSetUp, optIn: PrivateDriveOptIn = koinInject()): SignInAgainLauncher {
+    val launch = rememberAuthBrowserLauncher()
+    // One blocked window per app, whichever of its screens the sign-in reached.
+    val signIn = remember(launch, optIn, setUp) { SignInAgainLauncher(launch, optIn::completeSignIn, setUp.blockedUrl) }
+    LaunchedEffect(setUp, signIn) { setUp.openSignIn.collect(signIn::open) }
+    return signIn
+}
+
+/** Onboarding's "Set it up", and its Set up's failure under it. */
+@Composable
+fun AppSetUpButton(label: StringResource, failed: Boolean, signIn: SignInAgainLauncher, onSetUp: () -> Unit) {
+    FilledTonalButton(
+        // A window the browser blocked opens on this fresh press, as the banners' Continue does.
+        onClick = { signIn.blockedUrl?.let(signIn::open) ?: onSetUp() },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(stringResource(if (signIn.blockedUrl != null) MR.string.sign_in_again_continue else label))
+    }
+    if (failed) {
+        Text(
+            text = stringResource(MR.string.sign_in_again_failed),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 8.dp),
+        )
     }
 }

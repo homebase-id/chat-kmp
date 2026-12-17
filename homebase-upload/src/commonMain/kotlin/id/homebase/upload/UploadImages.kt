@@ -39,8 +39,7 @@ object UploadImages {
      * [mediaQuality] defaults to ORIGINAL so the non-photo callers (audio waveform, PDF page) get
      * thumbnails only. A source that can't be decoded still sends, with no thumbnails.
      *
-     * [forceSticker] sources keep their file as the final image: a lossy re-encode would chew on a
-     * sticker's alpha.
+     * A [forceSticker] source over 512 px gets a 512 px final image, PNG when transparent; a smaller one keeps its file.
      */
     suspend fun generate(
         filePath: String,
@@ -50,7 +49,7 @@ object UploadImages {
         forceSticker: Boolean = false,
     ): ThumbnailResult {
         val media = try {
-            createMediaImages(filePath, fileOperationsProvider, payloadKey, mediaQuality, allowFinalImage = !forceSticker, hdr = true)
+            createMediaImages(filePath, fileOperationsProvider, payloadKey, mediaQuality, sticker = forceSticker, hdr = true)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

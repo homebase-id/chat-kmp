@@ -89,18 +89,10 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
     viewModel: HomeViewModel,
-    onNavigateToVault: () -> Unit,
-    onNavigateToWebDrop: () -> Unit,
-    onNavigateToFilesync: () -> Unit,
-    onNavigateToPhotobase: () -> Unit,
-    onNavigateToMoments: () -> Unit,
-    onNavigateToLocation: () -> Unit,
-    onNavigateToContacts: () -> Unit,
-    onNavigateToCalls: (() -> Unit)?,
-    onNavigateToEmail: () -> Unit,
-    onNavigateToFeed: () -> Unit,
+    onOpenApp: (AppsPage) -> Unit,
+    callsAvailable: Boolean,
     onNavigateToExamples: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -152,35 +144,19 @@ fun HomeScreen(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
         onAction = viewModel::onAction,
-        onNavigateToVault = onNavigateToVault,
-        onNavigateToWebDrop = onNavigateToWebDrop,
-        onNavigateToFilesync = onNavigateToFilesync,
-        onNavigateToPhotobase = onNavigateToPhotobase,
-        onNavigateToMoments = onNavigateToMoments,
-        onNavigateToLocation = onNavigateToLocation,
-        onNavigateToContacts = onNavigateToContacts,
-        onNavigateToCalls = onNavigateToCalls,
-        onNavigateToEmail = onNavigateToEmail,
-        onNavigateToFeed = onNavigateToFeed,
+        onOpenApp = onOpenApp,
+        callsAvailable = callsAvailable,
         locationAttention = locationAttention,
     )
 }
 
 @Composable
-fun HomeUi(
+internal fun HomeUi(
     uiState: HomeUiState,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onAction: (HomeUiAction) -> Unit,
-    onNavigateToVault: () -> Unit = {},
-    onNavigateToWebDrop: () -> Unit = {},
-    onNavigateToFilesync: () -> Unit = {},
-    onNavigateToPhotobase: () -> Unit = {},
-    onNavigateToMoments: () -> Unit = {},
-    onNavigateToLocation: () -> Unit = {},
-    onNavigateToContacts: () -> Unit = {},
-    onNavigateToCalls: (() -> Unit)? = null,
-    onNavigateToEmail: () -> Unit = {},
-    onNavigateToFeed: () -> Unit = {},
+    onOpenApp: (AppsPage) -> Unit = {},
+    callsAvailable: Boolean = false,
     locationAttention: Boolean = false,
 ) {
     val scrollState = rememberScrollState()
@@ -209,22 +185,10 @@ fun HomeUi(
             // AppsPage's order, as Settings → Apps and the navigation bar.
             var first = true
             for (page in AppsPage.entries) {
-                val open = when (page) {
-                    AppsPage.Chat -> null
-                    AppsPage.Photobase -> onNavigateToPhotobase
-                    AppsPage.Feed -> onNavigateToFeed
-                    AppsPage.Vault -> onNavigateToVault
-                    AppsPage.Filesync -> onNavigateToFilesync
-                    AppsPage.Location -> onNavigateToLocation
-                    AppsPage.Email -> onNavigateToEmail
-                    AppsPage.Moments -> onNavigateToMoments
-                    AppsPage.Calls -> onNavigateToCalls
-                    AppsPage.Contacts -> onNavigateToContacts
-                    AppsPage.WebDrop -> onNavigateToWebDrop
-                } ?: continue
+                if (page == AppsPage.Chat || page == AppsPage.Calls && !callsAvailable) continue
                 if (!first) Spacer(modifier = Modifier.height(12.dp))
                 first = false
-                AppCard(page, open, locationAttention)
+                AppCard(page, { onOpenApp(page) }, locationAttention)
             }
 
             Spacer(modifier = Modifier.height(48.dp))
@@ -236,7 +200,7 @@ fun HomeUi(
 
 @Composable
 private fun AppCard(page: AppsPage, onClick: () -> Unit, locationAttention: Boolean) = when (page) {
-    // Chat is a tab of its own: the loop gives it no click, so it never gets here.
+    // Chat is a tab of its own: the loop skips it.
     AppsPage.Chat -> Unit
     AppsPage.Photobase -> FeatureCard(
         icon = HomebaseIcons.PhotosOutlined,
@@ -390,7 +354,7 @@ private fun NavigationButton(text: String, onClick: () -> Unit) {
 
 @Preview
 @Composable
-fun HomeUiPreview() {
+internal fun HomeUiPreview() {
     HomebaseTheme {
         HomeUi(
             uiState = HomeUiState(appVersion = "1.0.0"),

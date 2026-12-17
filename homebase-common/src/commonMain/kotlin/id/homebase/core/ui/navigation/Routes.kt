@@ -174,6 +174,10 @@ sealed class Route {
     data object PhotoLibrary : Route() { @JvmField internal val Companion = this }
 
     @Serializable
+    @SerialName("photo-moment-albums")
+    data object PhotoMomentAlbums : Route() { @JvmField internal val Companion = this }
+
+    @Serializable
     @SerialName("photo-gallery")
     data class PhotoGalleryView(val key: String) : Route()
 
@@ -291,6 +295,8 @@ sealed class Route {
         val momentId: String,
         val initialPayloadKey: String? = null,
         val openComments: Boolean = false,
+        /** Opened from the chat: Back skips the moments list it came through. */
+        val backToChat: Boolean = false,
     ) : Route()
 
     @Serializable

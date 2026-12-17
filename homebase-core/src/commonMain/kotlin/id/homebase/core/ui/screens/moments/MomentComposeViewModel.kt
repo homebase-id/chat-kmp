@@ -18,7 +18,9 @@ import io.github.vinceglb.filekit.readBytes
 import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.settings.UserPreferences
 import id.homebase.api.file.contentType
+import id.homebase.api.file.detectContentTypeFromExtensionOrHint
 import id.homebase.api.file.resolveContentType
+import id.homebase.api.file.fileSuffixFromBytes
 import id.homebase.api.util.isBlobUrl
 import id.homebase.imageeditor.ui.CropResultBus
 import id.homebase.imageeditor.ui.DrawResultBus
@@ -179,22 +181,6 @@ class MomentComposeViewModel(
                 }
             }
 
-            is MomentComposeUiAction.SaveFile -> viewModelScope.launch {
-                val (filePath, fileName) = when (val f = action.file) {
-                    is AttachmentPendingFile.FileImage ->
-                        f.file.toUploadPath(fileOperationsProvider) to f.file.name
-                    is AttachmentPendingFile.FileVideo ->
-                        f.file.toUploadPath(fileOperationsProvider) to f.file.name
-                    is AttachmentPendingFile.File ->
-                        f.file.toUploadPath(fileOperationsProvider) to f.file.name
-                    is AttachmentPendingFile.Gallery ->
-                        f.image.file.toUploadPath(fileOperationsProvider) to f.image.fileName
-                    is AttachmentPendingFile.Audio ->
-                        f.audioFile.toUploadPath(fileOperationsProvider) to f.audioFile.name
-                }
-                _events.tryEmit(MomentComposeUiEvent.SaveFileToDevice(filePath, fileName))
-            }
-
             is MomentComposeUiAction.VideoMetadataResolved -> {
                 _uiState.update { state ->
                     val updated = state.attachments.map { a ->
@@ -326,7 +312,7 @@ class MomentComposeViewModel(
     private fun handleApplyImageBytes(attachmentId: Uuid, bytes: ByteArray, prefix: String) {
         viewModelScope.launch {
             try {
-                val tempPath = fileOperationsProvider.writeBytesToTempFile(bytes, prefix, ".jpg")
+                val tempPath = fileOperationsProvider.writeBytesToTempFile(bytes, prefix, fileSuffixFromBytes(bytes))
                 val newFile = AttachmentPendingFile.FileImage(
                     id = attachmentId,
                     file = platformFileFromPath(tempPath),
@@ -452,7 +438,7 @@ internal suspend fun AttachmentPendingFile.toAttachmentInput(fileOps: FileOperat
 
     is AttachmentPendingFile.Audio -> AttachmentInput(
         filePath = audioFile.toUploadPath(fileOps),
-        contentType = audioFile.contentType(),
+        contentType = detectContentTypeFromExtensionOrHint(audioFile.name),
         displayName = audioFile.name,
         waveformFile = waveformFile?.toUploadPath(fileOps),
         audioLengthSeconds = lengthSeconds,

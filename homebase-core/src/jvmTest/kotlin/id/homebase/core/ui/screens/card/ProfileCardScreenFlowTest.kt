@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.card
 
+import id.homebase.core.config.FRIENDS_CIRCLE_ID
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.foundation.layout.fillMaxSize
@@ -83,7 +84,7 @@ class ProfileCardScreenFlowTest {
             }
             waitUntil(timeoutMillis = 10_000) { viewModel.uiState.value.cards.any { it.audience == friends } }
             viewModel.onCardOpened(friends)
-            waitUntil(timeoutMillis = 10_000) { onAllNodesWithContentDescription("Choose a design").fetchSemanticsNodes().isNotEmpty() }
+            waitUntil(timeoutMillis = 10_000) { onAllNodesWithContentDescription("Choose a layout").fetchSemanticsNodes().isNotEmpty() }
 
             onNodeWithContentDescription("Poster").performClick()
             waitForIdle()

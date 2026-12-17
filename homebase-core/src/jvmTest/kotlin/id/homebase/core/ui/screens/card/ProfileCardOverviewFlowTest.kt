@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.card
 
+import id.homebase.core.config.FRIENDS_CIRCLE_ID
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEventDispatcher

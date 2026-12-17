@@ -4,7 +4,9 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.youauth.SecurityContextProvider
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.miniapp.MiniAppGrant
+import id.homebase.chat.miniapp.MiniAppGate
+import id.homebase.chat.miniapp.MiniAppSignIn
 import id.homebase.core.config.getPhotobasePermissionExtensionConfig
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.photobase.backup.PhotoBackupController
@@ -16,6 +18,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -29,35 +32,30 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PhotobaseSetupViewModelTest {
     private val db = testDatabase()
     private val triggers = RecordingTriggers()
     private val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
-    private val permissions by lazy { permissions() }
+    private val grant = CredentialsManager().let { MiniAppGrant(SecurityContextProvider(http, it), it, EventBus(), getPhotobasePermissionExtensionConfig()) }
+    private val signedIn = object : MiniAppSignIn {
+        override val needsSetUp = MutableStateFlow(false)
+        override val token = MutableStateFlow<String?>("photos-token")
+        override fun press(action: suspend () -> Unit) = Unit
+        override fun withdraw() = Unit
+        override val failed = MutableStateFlow(false)
+        override fun signInAgain() = Unit
+    }
 
     @BeforeTest
     fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
 
     @AfterTest
     fun tearDown() {
-        permissions.close()
         http.close()
         Dispatchers.resetMain()
         db.close()
-    }
-
-    private fun permissions(): ExtendPermissionViewModel {
-        val credentials = CredentialsManager()
-        return ExtendPermissionViewModel(
-            securityContextProvider = SecurityContextProvider(http, credentials),
-            credentialsManager = credentials,
-            eventBus = EventBus(),
-            config = getPhotobasePermissionExtensionConfig { false },
-            autoCheck = false,
-        )
     }
 
     private fun TestScope.newInstall(): Pair<PhotobaseSetupViewModel, PhotoBackupController> {
@@ -65,7 +63,7 @@ class PhotobaseSetupViewModelTest {
         controller.update { it.copy(qualityUnconfirmed = true) }
         runCurrent()
         triggers.armed.clear()
-        val viewModel = PhotobaseSetupViewModel(permissions, backup = controller)
+        val viewModel = PhotobaseSetupViewModel(MiniAppGate(grant, signedIn, backgroundScope), backup = controller)
         runCurrent()
         return viewModel to controller
     }
@@ -133,7 +131,7 @@ class PhotobaseSetupViewModelTest {
         val controller = backupController(db, triggers, backgroundScope)
         controller.update { it.copy(qualityUnconfirmed = true, enabled = false) }
         runCurrent()
-        val viewModel = PhotobaseSetupViewModel(permissions, backup = controller)
+        val viewModel = PhotobaseSetupViewModel(MiniAppGate(grant, signedIn, backgroundScope), backup = controller)
         val requests = mutableListOf<Unit>()
         backgroundScope.launch { viewModel.libraryAccessRequests.collect { requests += it } }
         runCurrent()

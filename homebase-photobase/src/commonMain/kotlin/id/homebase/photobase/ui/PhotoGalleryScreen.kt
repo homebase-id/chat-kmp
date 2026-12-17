@@ -1,5 +1,7 @@
 package id.homebase.photobase.ui
 
+import id.homebase.chat.moments.MomentShareViewModel
+import id.homebase.chat.widget.MomentShareHost
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.drawscope.scale
@@ -45,6 +47,7 @@ import id.homebase.resources.error_unknown
 import id.homebase.resources.media_carousel_next
 import id.homebase.resources.media_carousel_previous
 import id.homebase.resources.photobase_action_add_to
+import id.homebase.resources.photobase_add_to_library
 import id.homebase.resources.photobase_bin_title
 import id.homebase.resources.photobase_gallery_backup_paused_permissions
 import id.homebase.resources.photobase_share_menu_failed
@@ -88,6 +91,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MotionPhotosOn
+import androidx.compose.material.icons.outlined.MoveUp
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
@@ -255,10 +259,12 @@ fun PhotoGalleryScreen(
     haptics: Haptics = rememberHaptics(),
     drops: PhotoDrops? = null,
     backupPausedForPermissions: Boolean = false,
+    momentShare: MomentShareViewModel? = null,
 ) {
     val state = viewModel.uiState.collectAsStateWithLifecycle()
     val uiState by state
     val library by viewModel.library.collectAsStateWithLifecycle()
+    val shareAsMoment: (() -> Unit)? = momentShare?.let { share -> { viewModel.selectionForMoment()?.let(share::open) } }
     val loaded = remember(state) { derivedStateOf { state.value.loaded } }
     val selected = remember(state) { derivedStateOf { state.value.selected } }
     // Only the read days that show another number than counted move the grid; other reads fill tiles in place.
@@ -337,6 +343,7 @@ fun PhotoGalleryScreen(
     uiState.shareOffer?.let { item ->
         PhotoShareSheet(item, onShare = { onAction(PhotoGalleryUiAction.ShareAs(it)) }, onDismiss = { onAction(PhotoGalleryUiAction.DismissShare) })
     }
+    momentShare?.let { MomentShareHost(it, snackbar, onShared = { onAction(PhotoGalleryUiAction.ClearSelection) }) }
     when (val name = naming) {
         is AlbumNaming.New -> NewAlbumDialog(
             onCreate = { naming = null; onAction(PhotoGalleryUiAction.AddSelectedToNewAlbum(it, name.fileId)) },
@@ -433,7 +440,7 @@ fun PhotoGalleryScreen(
             onClose = { onAction(PhotoGalleryUiAction.CloseViewer) },
             modifier = Modifier.fillMaxSize(),
             viewer = { shownLayout, sharedTransitionScope, animatedVisibilityScope ->
-                val moveToBin = { fileId: Uuid -> asking = PhotoGalleryUiAction.MovePhotoToBin(fileId) }.takeIf { gallery.shelf == PhotoShelf.Library || gallery.shelf == PhotoShelf.Archive }
+                val moveToBin = { fileId: Uuid -> asking = PhotoGalleryUiAction.MovePhotoToBin(fileId) }.takeIf { gallery.shelf != PhotoShelf.Bin }
                 GalleryViewer(
                     // The live id: null while closing.
                     uiState.openedFileId, shownLayout, loaded.value, onAction, moveToBin,
@@ -463,6 +470,7 @@ fun PhotoGalleryScreen(
             GalleryGrid(
                 uiState, gallery, title, layout, loaded, selected, onAction, onOpenSettings, backupIndicator, onOpenLibrary, onBack,
                 { asking = it }, { picking = AlbumPick(null) }, { naming = AlbumNaming.Rename }.takeIf { gallery is PhotoGallery.Album && albumName != null }, memory, haptics, sharedTransitionScope, animatedVisibilityScope,
+                onShareAsMoment = shareAsMoment,
             )
         }
         // Above the selection's toolbar when a failed action gives the selection back.
@@ -722,7 +730,7 @@ internal fun GalleryViewer(
                                 onDismiss = close,
                                 extraActions = { FavoriteAction(item, photoActions, onAction) },
                                 menuItems = photoMenu(item, toggleInfo, onReplay = null),
-                                actions = photoActions(item, photoActions, sharing, onShare, saving, onSave, onAddToAlbum, onMoveToBin),
+                                actions = photoActions(item, photoActions, sharing, onShare, saving, onSave, onAddToAlbum, onMoveToBin) { onAction(PhotoGalleryUiAction.ToTimeline(it)) },
                                 showUIState = chrome,
                                 poster = { VideoStillImage(item) },
                                 titledByDay = true,
@@ -747,7 +755,7 @@ internal fun GalleryViewer(
                         onDismiss = close,
                         extraActions = { FavoriteAction(item, photoActions, onAction) },
                         menuItems = photoMenu(item, toggleInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
-                        actions = photoActions(item, photoActions, sharing, onShare, saving, onSave, onAddToAlbum, onMoveToBin),
+                        actions = photoActions(item, photoActions, sharing, onShare, saving, onSave, onAddToAlbum, onMoveToBin) { onAction(PhotoGalleryUiAction.ToTimeline(it)) },
                         titledByDay = true,
                     )
                 }
@@ -822,7 +830,7 @@ private fun photoMenu(item: PhotoGalleryItem, onInfo: ((PhotoGalleryItem) -> Uni
 
 /** [enabled] null leaves out what changes the library; a photo being shared or saved holds every Share or Save back. */
 @Composable
-private fun photoActions(
+internal fun photoActions(
     item: PhotoGalleryItem,
     enabled: Boolean?,
     sharing: Uuid?,
@@ -831,6 +839,7 @@ private fun photoActions(
     onSave: ((PhotoGalleryItem) -> Unit)?,
     onAddToAlbum: (Uuid) -> Unit,
     onMoveToBin: ((Uuid) -> Unit)?,
+    onAddToLibrary: (Uuid) -> Unit,
 ): List<ViewerAction> {
     val busy = stringResource(MR.string.photobase_share_preparing).takeIf { sharing == item.fileId }
     val share = onShare?.let { ViewerAction(stringResource(MR.string.share), Icons.Outlined.Share, sharing == null, busy) { it(item) } }
@@ -841,6 +850,7 @@ private fun photoActions(
         share,
         save,
         ViewerAction(stringResource(MR.string.photobase_action_add_to), Icons.Outlined.Add, enabled) { onAddToAlbum(item.fileId) },
+        if (item.addableToLibrary) ViewerAction(stringResource(MR.string.photobase_add_to_library), Icons.Outlined.MoveUp, enabled) { onAddToLibrary(item.fileId) } else null,
         onMoveToBin?.let { ViewerAction(stringResource(MR.string.photobase_bin_title), Icons.Outlined.Delete, enabled) { it(item.fileId) } },
     )
 }
@@ -902,6 +912,7 @@ private fun GalleryGrid(
     haptics: Haptics,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
+    onShareAsMoment: (() -> Unit)?,
 ) {
     val hasPhotos = (layout?.photoCount ?: 0) > 0
     ScreenBackHandler(enabled = uiState.selecting) { onAction(PhotoGalleryUiAction.ClearSelection) }
@@ -997,11 +1008,12 @@ private fun GalleryGrid(
                 SelectionToolbar(
                     gallery = gallery,
                     enabled = !uiState.busy,
-                    allFavorite = uiState.selectedAreFavorites(),
+                    picked = uiState.picked(),
                     onAction = onAction,
                     onConfirm = onConfirm,
                     onAddToAlbum = onAddToAlbum,
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+                    onShareAsMoment = onShareAsMoment,
                 )
             }
         }

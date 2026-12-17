@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddReaction
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Block
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MarkChatRead
 import androidx.compose.material.icons.filled.PushPin
@@ -69,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
@@ -79,6 +82,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import id.homebase.chat.data.MessageUiModel
@@ -103,10 +107,12 @@ import id.homebase.resources.chat_mark_all_as_read
 import id.homebase.resources.chat_message_block
 import id.homebase.resources.chat_message_copy
 import id.homebase.resources.chat_message_copy_image
+import id.homebase.resources.chat_message_copy_link
 import id.homebase.resources.chat_message_edit
 import id.homebase.resources.chat_message_forward
 import id.homebase.resources.chat_message_info
 import id.homebase.resources.chat_dice_battle_action
+import id.homebase.resources.chat_message_react
 import id.homebase.resources.chat_message_reply
 import id.homebase.resources.chat_moment_hide
 import id.homebase.resources.chat_moment_mark
@@ -151,7 +157,7 @@ fun ConversationMenu(
     onIntroduceEveryone: () -> Unit,
     onMarkAsRead: (() -> Unit)? = null,
     onBlock: (() -> Unit)? = null,
-    onMoments: (() -> Unit)? = null,
+    onMoments: () -> Unit,
 ) {
     DropdownMenu(
         shape = RoundedCornerShape(Dimens.Message.cornerRadius),
@@ -181,13 +187,11 @@ fun ConversationMenu(
             text = { Text(text = stringResource(MR.string.search)) },
             leadingIcon = { Icon(imageVector = Icons.Filled.Search, contentDescription = null) })
 
-        if (onMoments != null) {
-            DropdownMenuItem(
-                onClick = onMoments,
-                text = { Text(text = stringResource(MR.string.moments_label)) },
-                leadingIcon = { Icon(imageVector = Icons.Outlined.AutoAwesome, contentDescription = null) },
-            )
-        }
+        DropdownMenuItem(
+            onClick = onMoments,
+            text = { Text(text = stringResource(MR.string.moments_label)) },
+            leadingIcon = { Icon(imageVector = Icons.Outlined.AutoAwesome, contentDescription = null) },
+        )
 
         if (onMarkAsRead != null) {
             DropdownMenuItem(
@@ -308,6 +312,16 @@ private fun StickerMenuItems(actions: StickerMenuActions) {
 }
 
 @Composable
+private fun PinMenuItem(isPinned: Boolean, onTogglePin: () -> Unit) {
+    ListItemActionNormalIcon(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onTogglePin,
+        text = stringResource(if (isPinned) MR.string.chat_unpin_message else MR.string.chat_pin_message),
+        imageVector = Icons.Filled.PushPin,
+    )
+}
+
+@Composable
 internal fun ReceivedMessagePopup(
     transition: Transition<MessagePopupMode>,
     handback: BubbleHandback,
@@ -321,6 +335,9 @@ internal fun ReceivedMessagePopup(
     onBattle: (() -> Unit)? = null,
     onForward: (() -> Unit)?,
     onCopy: () -> Unit,
+    onCopyLink: (() -> Unit)? = null,
+    onReact: (() -> Unit)? = null,
+    at: Offset? = null,
     onCopyImage: (() -> Unit)? = null,
     stickerActions: StickerMenuActions? = null,
     momentEntry: MomentMenuEntry? = null,
@@ -333,6 +350,8 @@ internal fun ReceivedMessagePopup(
     val policy = message.actionPolicy
     // The menu body is remembered, so the targeted gallery image must be read through this.
     val currentCopyImage by rememberUpdatedState(onCopyImage)
+    val currentCopyLink by rememberUpdatedState(onCopyLink)
+    val currentReact by rememberUpdatedState(onReact)
     val currentMomentEntry by rememberUpdatedState(momentEntry)
     val currentOnMoment by rememberUpdatedState(onMoment)
     val actionMenu = remember(policy, onBattle, message.isPinned, stickerActions?.isSaved) {
@@ -363,6 +382,14 @@ internal fun ReceivedMessagePopup(
                             imageVector = Icons.AutoMirrored.Filled.Reply,
                         )
                     }
+                    if (currentReact != null) {
+                        ListItemActionNormalIcon(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { currentReact?.invoke() },
+                            text = stringResource(MR.string.chat_message_react),
+                            imageVector = Icons.Filled.AddReaction,
+                        )
+                    }
                     if (onBattle != null) {
                         ListItemActionNormalIcon(
                             modifier = Modifier.fillMaxWidth(),
@@ -388,6 +415,14 @@ internal fun ReceivedMessagePopup(
                             imageVector = Icons.Default.ContentCopy,
                         )
                     }
+                    if (currentCopyLink != null) {
+                        ListItemActionNormalIcon(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { currentCopyLink?.invoke() },
+                            text = stringResource(MR.string.chat_message_copy_link),
+                            imageVector = Icons.Filled.Link,
+                        )
+                    }
                     if (currentCopyImage != null) {
                         ListItemActionNormalIcon(
                             modifier = Modifier.fillMaxWidth(),
@@ -396,15 +431,7 @@ internal fun ReceivedMessagePopup(
                             imageVector = Icons.Filled.Image,
                         )
                     }
-                    ListItemActionNormalIcon(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = onTogglePin,
-                        text = stringResource(
-                            if (message.isPinned) MR.string.chat_unpin_message
-                            else MR.string.chat_pin_message
-                        ),
-                        imageVector = Icons.Filled.PushPin,
-                    )
+                    if (policy.allowPin) PinMenuItem(message.isPinned, onTogglePin)
                     ListItemActionNormalIcon(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onDelete,
@@ -454,9 +481,7 @@ internal fun ReceivedMessagePopup(
             }
         }
         MessagePopupMode.Menu -> {
-            Popup(
-                onDismissRequest = dismissMenu
-            ) {
+            MenuPopup(at = at, onDismissRequest = dismissMenu) {
                 transition.PopupContent { actionMenu(Unit) }
             }
         }
@@ -497,6 +522,9 @@ internal fun SentMessagePopup(
     onBattle: (() -> Unit)? = null,
     onForward: (() -> Unit)?,
     onCopy: () -> Unit,
+    onCopyLink: (() -> Unit)? = null,
+    onReact: (() -> Unit)? = null,
+    at: Offset? = null,
     onCopyImage: (() -> Unit)? = null,
     stickerActions: StickerMenuActions? = null,
     momentEntry: MomentMenuEntry? = null,
@@ -509,6 +537,8 @@ internal fun SentMessagePopup(
     val policy = message.actionPolicy
     // The menu body is remembered, so the targeted gallery image must be read through this.
     val currentCopyImage by rememberUpdatedState(onCopyImage)
+    val currentCopyLink by rememberUpdatedState(onCopyLink)
+    val currentReact by rememberUpdatedState(onReact)
     val currentMomentEntry by rememberUpdatedState(momentEntry)
     val currentOnMoment by rememberUpdatedState(onMoment)
     val actionMenu = remember(policy, onBattle, message.isPinned, stickerActions?.isSaved) {
@@ -539,6 +569,14 @@ internal fun SentMessagePopup(
                             imageVector = Icons.AutoMirrored.Filled.Reply,
                         )
                     }
+                    if (currentReact != null) {
+                        ListItemActionNormalIcon(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { currentReact?.invoke() },
+                            text = stringResource(MR.string.chat_message_react),
+                            imageVector = Icons.Filled.AddReaction,
+                        )
+                    }
                     if (onBattle != null) {
                         ListItemActionNormalIcon(
                             modifier = Modifier.fillMaxWidth(),
@@ -564,6 +602,14 @@ internal fun SentMessagePopup(
                             imageVector = Icons.Default.ContentCopy,
                         )
                     }
+                    if (currentCopyLink != null) {
+                        ListItemActionNormalIcon(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { currentCopyLink?.invoke() },
+                            text = stringResource(MR.string.chat_message_copy_link),
+                            imageVector = Icons.Filled.Link,
+                        )
+                    }
                     if (currentCopyImage != null) {
                         ListItemActionNormalIcon(
                             modifier = Modifier.fillMaxWidth(),
@@ -580,15 +626,7 @@ internal fun SentMessagePopup(
                             imageVector = Icons.Filled.Edit,
                         )
                     }
-                    ListItemActionNormalIcon(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = onTogglePin,
-                        text = stringResource(
-                            if (message.isPinned) MR.string.chat_unpin_message
-                            else MR.string.chat_pin_message
-                        ),
-                        imageVector = Icons.Filled.PushPin,
-                    )
+                    if (policy.allowPin) PinMenuItem(message.isPinned, onTogglePin)
                     ListItemActionNormalIcon(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onDelete,
@@ -630,9 +668,7 @@ internal fun SentMessagePopup(
             }
         }
         MessagePopupMode.Menu -> {
-            Popup(
-                onDismissRequest = dismissMenu
-            ) {
+            MenuPopup(at = at, onDismissRequest = dismissMenu) {
                 transition.PopupContent { actionMenu(Unit) }
             }
         }
@@ -656,6 +692,31 @@ internal fun SentMessagePopup(
             }
         }
         else -> {}
+    }
+}
+
+@Composable
+private fun MenuPopup(at: Offset?, onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
+    if (at == null) {
+        Popup(onDismissRequest = onDismissRequest, content = content)
+    } else {
+        val provider = remember(at) { AtPointerPositionProvider(at.round()) }
+        Popup(popupPositionProvider = provider, onDismissRequest = onDismissRequest, content = content)
+    }
+}
+
+private class AtPointerPositionProvider(private val point: IntOffset) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val x = if (layoutDirection == LayoutDirection.Rtl) point.x - popupContentSize.width else point.x
+        return IntOffset(
+            x.coerceAtMost(windowSize.width - popupContentSize.width).coerceAtLeast(0),
+            point.y.coerceAtMost(windowSize.height - popupContentSize.height).coerceAtLeast(0),
+        )
     }
 }
 

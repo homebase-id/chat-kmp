@@ -4,13 +4,11 @@ package id.homebase.core.ui.screens.webdrop
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import co.touchlab.kermit.Logger
-import id.homebase.chat.conversationlist.ExtendPermissionUiState
-import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.core.config.webDropLabeledDrive
+import id.homebase.chat.miniapp.MiniAppGate
+import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.share.ShareContentProcessor
 import id.homebase.core.share.SharedContentDescriptor
-import id.homebase.core.sync.OptionalDriveActivation
+import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.core.ui.screens.webdrop.model.WebDropTtlChoice
 import id.homebase.core.webdrop.WebDropProtocol
 import kotlin.uuid.ExperimentalUuidApi
@@ -21,20 +19,18 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-private const val TAG = "WebDropViewModel"
 
 class WebDropViewModel(
     private val webDropService: WebDropService,
     private val webDropStream: WebDropStream,
-    private val webDropPermissionViewModel: ExtendPermissionViewModel,
-    private val optionalDriveActivation: OptionalDriveActivation,
     private val webDropShareFlowState: WebDropShareFlowState,
     private val shareContentProcessor: ShareContentProcessor,
+    val setUp: AppSetUp,
+    val gate: MiniAppGate,
 ) : ViewModel() {
 
     private var share: SharedContentDescriptor? = null
@@ -51,10 +47,6 @@ class WebDropViewModel(
     private val _events = MutableSharedFlow<WebDropUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<WebDropUiEvent> = _events.asSharedFlow()
 
-    /** The dialog host; the onboarding screen renders this VM's dialog. */
-    val extendPermissionViewModel: ExtendPermissionViewModel
-        get() = webDropPermissionViewModel
-
     // Collected only while the screen is started: a WebDrop entry kept alive below the top would take the files first.
     suspend fun receiveSharedFiles() {
         webDropShareFlowState.pending.filterNotNull().collect {
@@ -66,31 +58,6 @@ class WebDropViewModel(
     }
 
     init {
-        addCloseable(webDropPermissionViewModel)
-        viewModelScope.launch {
-            optionalDriveActivation.isActivatedFlow(webDropLabeledDrive).collect { activated ->
-                _uiState.update { it.copy(driveActivated = activated) }
-            }
-        }
-
-        // The owner approves the drive in a browser; mount when the grant lands rather than
-        // making the user tap again.
-        viewModelScope.launch {
-            webDropPermissionViewModel.permissionsGranted.filter { it }.collect {
-                if (_uiState.value.driveActivated != true) {
-                    optionalDriveActivation.activate(webDropLabeledDrive)
-                }
-                _uiState.update { it.copy(setupInitiated = false) }
-            }
-        }
-
-        // Covers all three cancel paths of the dialog so navigating back does not re-prompt.
-        viewModelScope.launch {
-            webDropPermissionViewModel.uiState
-                .filter { it is ExtendPermissionUiState.Dismissed }
-                .collect { _uiState.update { s -> s.copy(setupInitiated = false) } }
-        }
-
         viewModelScope.launch {
             webDropStream.drops.collect { drops ->
                 _uiState.update { it.copy(drops = drops) }
@@ -110,18 +77,14 @@ class WebDropViewModel(
             WebDropUiAction.OpenCompose ->
                 _uiState.update { it.copy(composeOpen = true, createdUrl = null, error = null) }
 
-            WebDropUiAction.SetupClicked -> {
-                if (webDropPermissionViewModel.permissionsGranted.value) {
-                    // No false->true edge will reach the init collector; mount directly.
-                    viewModelScope.launch { optionalDriveActivation.activate(webDropLabeledDrive) }
-                } else {
-                    _uiState.update { it.copy(setupInitiated = true) }
-                    webDropPermissionViewModel.recheckPermissions()
-                }
-            }
+            WebDropUiAction.SetupClicked -> gate.setUp()
 
-            WebDropUiAction.DismissOnboardingClicked ->
+            WebDropUiAction.SignInAgain -> setUp.signInAgain()
+
+            WebDropUiAction.DismissOnboardingClicked -> {
+                gate.dismissed()
                 _events.tryEmit(WebDropUiEvent.CloseOnboarding)
+            }
 
             is WebDropUiAction.FilesPicked -> _uiState.update { state ->
                 val merged = (state.pickedFiles + action.files).distinctBy { it.path }
@@ -208,7 +171,8 @@ class WebDropViewModel(
                             )
                         }
                     } else {
-                        _uiState.update { it.copy(isCreating = false, error = WebDropError.CreateFailed) }
+                        val error = if (e is WebDropNotSignedIn) WebDropError.NeedsSetUp else WebDropError.CreateFailed
+                        _uiState.update { it.copy(isCreating = false, error = error) }
                     }
                 }
         }
@@ -222,11 +186,7 @@ class WebDropViewModel(
         val row = _uiState.value.drops.firstOrNull { it.dropId == dropId } ?: return
         val dropFileId = row.dropFileId ?: return
         viewModelScope.launch {
-            if (webDropService.revoke(dropFileId)) {
-                webDropStream.removeOptimistic(dropId)
-            } else {
-                Logger.e(tag = TAG) { "revoke failed for drop ${row.dropId}" }
-            }
+            if (webDropService.revoke(dropFileId)) webDropStream.removeOptimistic(dropId)
         }
     }
 
@@ -237,5 +197,4 @@ class WebDropViewModel(
             }
         }
     }
-
 }

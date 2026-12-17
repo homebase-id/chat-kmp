@@ -64,10 +64,15 @@
                 "presentation": "button"
             },
             {
-                "kind": "chat",
+                "kind": "moments",
                 "presentation": "boxed"
             }
         ],
-        "socials": "handles"
+        "socials": "handles",
+        "buttons": {
+            "fill": "glass",
+            "corners": "pill",
+            "shadow": "hard"
+        }
     }
 }

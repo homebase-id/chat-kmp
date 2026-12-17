@@ -11,10 +11,10 @@ uses its control and stores the canonical form.
 
 - **Homebase IDs** (an identity's domain: sign-in, adding a contact, connecting, sharing with
   someone) are captured with `HomebaseIdField` (`homebase-common/.../widget/HomebaseIdField.kt`).
-  It holds the text space-encoded and shows the spaces as dots, so mobile keyboards don't
-  auto-insert periods. Keep a local `TextFieldValue` for the field and hand the view model the
-  dotted form from `cleanDomain()` (`homebase-api/.../util/StringExtensions.kt`), as
-  `AddContactScreen` and `ConnectRequestBottomSheet` do. Label it "Homebase ID", with the
+  It shows spaces as dots, so mobile keyboards don't auto-insert periods. Use its
+  `homebaseId`/`onHomebaseIdChange` form, which takes and reports the dotted id and keeps clean
+  text as typed (rewriting it makes the keyboard drop the next key), as `AddContactScreen` and
+  `ConnectRequestBottomSheet` do. Label it "Homebase ID", with the
   `add_contact_odinid_hint` placeholder (`name.homebase.id`).
 - **Phone numbers** are stored as **E.164** (`+14155550123`). Capture them with
   `PhoneNumberField` (`…/contactbook/components/PhoneNumberField.kt`) — a country-code
@@ -36,6 +36,8 @@ uses its control and stores the canonical form.
   a full-screen searchable list.
 - **Emoji** are picked with `EmojiSelectorDialog` or `EmojiSelectorSheet` (homebase-common
   `core/widget/EmojiSelection.kt`).
+- **Card colours** are picked with `HsvColourPicker` (homebase-core `core/ui/screens/card/HsvColourPicker.kt`),
+  a saturation and brightness square over a hue slider, with a hex field only as a secondary input.
 - **Search** boxes are `StyledSearchTextField` or `MinimalSearchTextField` (homebase-common
   `core/widget/StyledSearchTextField.kt`).
 

@@ -43,8 +43,7 @@ data class PreviewThumbnail(
  * Read + write source of truth for the owner's standard-profile attributes.
  *
  * READ goes straight to the ProfileDrive via [DriveQueryProvider.queryBatch] (`fileType = 77`) — a
- * one-shot, on-demand query (the ProfileDrive is intentionally NOT in `mandatorySyncDrives`, so
- * there's no local index to read). The query response already decrypts each file's content, so
+ * one-shot, on-demand query. The query response already decrypts each file's content, so
  * parsing is plain JSON. WRITE goes through [ProfileProvider]; on a 409 (stale versionTag) this
  * re-reads the attribute and resends, bounded by `maxAttempts`.
  *

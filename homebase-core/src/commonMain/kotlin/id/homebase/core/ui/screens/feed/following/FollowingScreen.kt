@@ -1,5 +1,9 @@
 package id.homebase.core.ui.screens.feed.following
 
+import id.homebase.resources.feed_following_needs_set_up
+import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
+import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
+import id.homebase.core.config.FEED_MINI_APP
 import androidx.compose.foundation.clickable
 import id.homebase.api.client.follow.FollowerSuggestion
 import androidx.compose.foundation.layout.size
@@ -104,6 +108,10 @@ fun FollowingScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val displayNames by viewModel.displayNames.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val signIn = rememberSignInAgainLauncher(viewModel.setUp)
+    val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
+    val setUpFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
+    val needsSetUpMessage = stringResource(MR.string.feed_following_needs_set_up)
     val invalidAddress = stringResource(MR.string.feed_following_invalid_address)
     // Read inside the collector, which outlives any one composition of the name map
     val currentNames by rememberUpdatedState(displayNames)
@@ -126,6 +134,7 @@ fun FollowingScreen(
                     snackbarHostState.showSnackbar(getString(MR.string.feed_following_followed_many, event.count))
                 FollowingEvent.InvalidAddress -> snackbarHostState.showSnackbar(invalidAddress)
                 is FollowingEvent.NavigateToIdentity -> onIdentityClick(event.odinId)
+                FollowingEvent.NeedsSetUp -> snackbarHostState.showSnackbar(needsSetUpMessage)
             }
         }
     }
@@ -148,25 +157,28 @@ fun FollowingScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(MR.string.feed_following_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(MR.string.feed_following_back),
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = viewModel::openFollowByAddress) {
-                        Icon(
-                            imageVector = Icons.Filled.PersonAdd,
-                            contentDescription = stringResource(MR.string.feed_following_add),
-                        )
-                    }
-                },
-            )
+            Column {
+                TopAppBar(
+                    title = { Text(stringResource(MR.string.feed_following_title)) },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(MR.string.feed_following_back),
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = viewModel::openFollowByAddress) {
+                            Icon(
+                                imageVector = Icons.Filled.PersonAdd,
+                                contentDescription = stringResource(MR.string.feed_following_add),
+                            )
+                        }
+                    },
+                )
+                if (needsSetUp) AppSetUpPrompt(listOf(FEED_MINI_APP), setUpFailed, signIn, onSetUp = viewModel.setUp::signInAgain)
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->

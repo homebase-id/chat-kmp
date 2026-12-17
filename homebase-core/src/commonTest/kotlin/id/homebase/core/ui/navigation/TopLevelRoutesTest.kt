@@ -9,7 +9,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import id.homebase.core.ui.assets.Apps
 import id.homebase.core.ui.screens.settings.AppsPage
-import id.homebase.core.ui.screens.settings.appRoute
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.resources.MR
 import id.homebase.resources.nav_apps
@@ -25,6 +24,9 @@ class TopLevelRoutesTest {
         locationVisible = false,
         contactBookVisible = false,
         emailVisible = false,
+        filesyncVisible = false,
+        photobaseVisible = false,
+        feedVisible = true,
         everyApp = false,
         emailAvailable = true,
     )
@@ -68,6 +70,8 @@ class TopLevelRoutesTest {
             contactBookVisible = false,
             emailVisible = false,
             feedVisible = false,
+            filesyncVisible = false,
+            photobaseVisible = false,
             everyApp = false,
             emailAvailable = true,
         )
@@ -102,6 +106,7 @@ class TopLevelRoutesTest {
             emailVisible = true,
             filesyncVisible = true,
             photobaseVisible = true,
+            feedVisible = true,
             everyApp = false,
             emailAvailable = true,
         )
@@ -125,7 +130,10 @@ class TopLevelRoutesTest {
     fun everyTabHasAnUnselectedIconOfItsOwn() {
         val every = topLevelRoutesFor(
             momentsVisible = true, vaultVisible = true, locationVisible = true, contactBookVisible = true,
-            emailVisible = true, everyApp = true, emailAvailable = true,
+            emailVisible = true, filesyncVisible = false,
+        photobaseVisible = false,
+        feedVisible = true,
+        everyApp = true, emailAvailable = true,
         )
         every.forEach {
             assertTrue(it.outlinedIcon !== it.icon, "${it.route} shows the same icon selected and not")

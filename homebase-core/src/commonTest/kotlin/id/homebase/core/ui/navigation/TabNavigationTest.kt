@@ -14,16 +14,10 @@ import id.homebase.core.ui.screens.settings.AppsPage
 import id.homebase.core.ui.screens.settings.route
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 
 @OptIn(ExperimentalTestApi::class)
 class TabNavigationTest {
-
-    private val allTabs = listOf<Route>(
-        Route.ChatList, Route.Feed, Route.Moments, Route.Vault,
-        Route.Location, Route.ContactBook, Route.Home,
-    )
-
-    private val vaultHidden = allTabs - Route.Vault
 
     private fun ComposeUiTest.host(settingsAsDialog: Boolean = false): NavHostController {
         lateinit var nav: NavHostController
@@ -64,12 +58,12 @@ class TabNavigationTest {
     @Test
     fun settings_is_not_restored_when_its_tab_is_reselected() = runComposeUiTest {
         val nav = host()
-        act { nav.switchTab(Route.Moments, allTabs) }
+        act { nav.openApp(Route.Moments) }
         act { nav.navigate(Route.Settings) }
-        act { nav.openApp(Route.Location, allTabs) }
+        act { nav.openApp(Route.Location) }
         assertEquals(listOf("conversation", "location"), nav.stack())
 
-        act { nav.switchTab(Route.Moments, allTabs) }
+        act { nav.openApp(Route.Moments) }
         assertEquals(listOf("conversation", "moments"), nav.stack())
     }
 
@@ -77,77 +71,63 @@ class TabNavigationTest {
     @Test
     fun settings_pane_is_not_restored_when_its_tab_is_reselected() = runComposeUiTest {
         val nav = host(settingsAsDialog = true)
-        act { nav.switchTab(Route.Moments, allTabs) }
+        act { nav.openApp(Route.Moments) }
         act { nav.navigate(Route.Settings) }
-        act { nav.openApp(Route.Vault, allTabs) }
+        act { nav.openApp(Route.Vault) }
         assertEquals(listOf("conversation", "vault"), nav.stack())
 
-        act { nav.switchTab(Route.Moments, allTabs) }
+        act { nav.openApp(Route.Moments) }
         assertEquals(listOf("conversation", "moments"), nav.stack())
     }
 
-    // C2: a hidden add-on opens over Home instead of replacing it, so Back returns to Home.
+    // An app without a bar item is a tab too: Back from it goes to Chats.
     @Test
-    fun hidden_add_on_opens_on_top_of_the_current_tab() = runComposeUiTest {
+    fun every_app_opens_as_a_tab() = runComposeUiTest {
         val nav = host()
-        act { nav.switchTab(Route.Home, vaultHidden) }
-        act { nav.openApp(Route.Vault, vaultHidden) }
-        assertEquals(listOf("conversation", "home", "vault"), nav.stack())
-        assertEquals("home", nav.currentBackStack.value.currentTabRoot(vaultHidden)?.destination?.route)
+        act { nav.openApp(Route.Home) }
+        act { nav.openApp(Route.Vault) }
+        assertEquals(listOf("conversation", "vault"), nav.stack())
+        assertEquals("vault", nav.currentBackStack.value.currentTabRoot()?.destination?.route)
 
         act { nav.popBackStack() }
-        assertEquals(listOf("conversation", "home"), nav.stack())
+        assertEquals(listOf("conversation"), nav.stack())
     }
 
-    // C2: WebDrop, never a tab, behaves like any other hidden add-on.
     @Test
-    fun webdrop_opens_on_top_of_the_current_tab() = runComposeUiTest {
+    fun webdrop_opens_as_a_tab() = runComposeUiTest {
         val nav = host()
-        act { nav.switchTab(Route.Home, allTabs) }
-        act { nav.openApp(Route.WebDrop, allTabs) }
-        assertEquals(listOf("conversation", "home", "webdrop"), nav.stack())
-    }
-
-    // C2: leaving the Home tab drops the hidden add-on rather than saving it under Home.
-    @Test
-    fun hidden_add_on_does_not_resurface_when_home_is_reselected() = runComposeUiTest {
-        val nav = host()
-        act { nav.switchTab(Route.Home, vaultHidden) }
-        act { nav.openApp(Route.Vault, vaultHidden) }
-        act { nav.switchTab(Route.Moments, vaultHidden) }
-        assertEquals(listOf("conversation", "moments"), nav.stack())
-
-        act { nav.switchTab(Route.Home, vaultHidden) }
-        assertEquals(listOf("conversation", "home"), nav.stack())
-    }
-
-    // Tapping the lit Home item while a hidden add-on sits on it returns to Home.
-    @Test
-    fun reselecting_the_tab_under_a_hidden_add_on_returns_to_it() = runComposeUiTest {
-        val nav = host()
-        act { nav.switchTab(Route.Home, vaultHidden) }
-        act { nav.openApp(Route.Vault, vaultHidden) }
-        act { nav.switchTab(Route.Home, vaultHidden) }
-        assertEquals(listOf("conversation", "home"), nav.stack())
+        act { nav.openApp(Route.Home) }
+        act { nav.openApp(Route.WebDrop) }
+        assertEquals(listOf("conversation", "webdrop"), nav.stack())
     }
 
     // C6: a double tap on a launcher tile must not stack two copies.
     @Test
-    fun opening_a_hidden_add_on_twice_keeps_one_copy() = runComposeUiTest {
+    fun opening_an_app_twice_keeps_one_copy() = runComposeUiTest {
         val nav = host()
-        act { nav.switchTab(Route.Home, vaultHidden) }
-        act { nav.openApp(Route.Vault, vaultHidden) }
-        act { nav.openApp(Route.Vault, vaultHidden) }
-        assertEquals(listOf("conversation", "home", "vault"), nav.stack())
+        act { nav.openApp(Route.Home) }
+        act { nav.openApp(Route.Vault) }
+        act { nav.openApp(Route.Vault) }
+        assertEquals(listOf("conversation", "vault"), nav.stack())
     }
 
-    // A visible tab keeps its own screens across a switch away and back.
+    // Tapping the app on screen leaves it as it is: its entry, and so its scroll position, isn't rebuilt.
+    @Test
+    fun opening_the_app_on_screen_keeps_its_entry() = runComposeUiTest {
+        val nav = host()
+        act { nav.openApp(Route.Vault) }
+        val shown = nav.currentBackStackEntry
+        act { nav.openApp(Route.Vault) }
+        assertSame(shown, nav.currentBackStackEntry)
+    }
+
+    // An app keeps its root across a switch away and back.
     @Test
     fun a_tab_keeps_its_root_across_switches() = runComposeUiTest {
         val nav = host()
-        act { nav.switchTab(Route.Vault, allTabs) }
-        act { nav.switchTab(Route.Moments, allTabs) }
-        act { nav.switchTab(Route.Vault, allTabs) }
+        act { nav.openApp(Route.Vault) }
+        act { nav.openApp(Route.Moments) }
+        act { nav.openApp(Route.Vault) }
         assertEquals(listOf("conversation", "vault"), nav.stack())
     }
 
@@ -155,12 +135,12 @@ class TabNavigationTest {
     @Test
     fun switching_to_chats_from_an_add_on_keeps_chats_at_the_root() = runComposeUiTest {
         val nav = host()
-        act { nav.switchTab(Route.Vault, allTabs) }
+        act { nav.openApp(Route.Vault) }
         act { nav.navigate(AppsPage.Vault.route) }
-        act { nav.switchTab(Route.ChatList, allTabs) }
+        act { nav.openApp(Route.ChatList) }
         assertEquals(listOf("conversation"), nav.stack())
 
-        act { nav.switchTab(Route.Vault, allTabs) }
+        act { nav.openApp(Route.Vault) }
         assertEquals(listOf("conversation", "vault"), nav.stack())
     }
 
@@ -168,15 +148,15 @@ class TabNavigationTest {
     @Test
     fun moment_notification_lands_on_moments_under_the_detail() = runComposeUiTest {
         val nav = host()
-        act { nav.switchTab(Route.Home, allTabs) }
-        act { nav.openApp(Route.WebDrop, allTabs) }
+        act { nav.openApp(Route.Home) }
+        act { nav.openApp(Route.WebDrop) }
         act {
-            nav.openApp(Route.Moments, allTabs)
+            nav.openApp(Route.Moments)
             nav.navigate(Route.MomentDetail(momentId = "m"))
         }
         assertEquals(listOf("conversation", "moments", "moment-detail"), nav.stack())
 
-        act { nav.switchTab(Route.Home, allTabs) }
+        act { nav.openApp(Route.Home) }
         assertEquals(listOf("conversation", "home"), nav.stack())
     }
 }

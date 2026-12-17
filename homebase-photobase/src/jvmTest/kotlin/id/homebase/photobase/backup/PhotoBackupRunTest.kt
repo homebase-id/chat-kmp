@@ -1,5 +1,7 @@
 package id.homebase.photobase.backup
 
+import id.homebase.api.youauth.AppNotSignedIn
+import id.homebase.api.client.UnauthorizedException
 import id.homebase.api.client.NetworkException
 import id.homebase.api.client.ServerException
 import id.homebase.api.client.drives.FileDecryptionException
@@ -58,6 +60,9 @@ class PhotoBackupRunTest {
     private var rearms = 0
     private var signedIn = CompletableDeferred(true)
     private val ranWithWorkLeft = mutableListOf<Boolean>()
+    private var driveSignedIn = true
+    private var refusesToken = false
+    private val hashFailures = mutableSetOf<String>()
     private var stuckAlerts = 0
     private var continuations = 0
     private val continuationDelays = mutableListOf<Duration>()
@@ -70,6 +75,7 @@ class PhotoBackupRunTest {
         override fun readFileAsFlow(path: String, chunkSize: Int): Flow<ByteArray> = flow {
             delay(hashTime)
             hashGates[path]?.await()
+            if (path in hashFailures) throw IllegalStateException("unreadable")
             emit(path.encodeToByteArray())
         }
     }
@@ -109,6 +115,8 @@ class PhotoBackupRunTest {
             drive = object : BackupDrive {
                 override val notReady get() = BackupPauseReason.NeedsSignIn.takeIf { keyMissing }
                 override suspend fun notReadyNow() = BackupPauseReason.NeedsSignIn.takeIf { keyMissingNow }
+                override val signedIn get() = driveSignedIn
+                override suspend fun signOutIfRefused() = refusesToken.also { if (it) driveSignedIn = false }
             },
         )
         return run to results
@@ -120,6 +128,66 @@ class PhotoBackupRunTest {
     private fun TestScope.uploader(sendTime: Duration = 1.seconds) = FakeUploader(eventBus, backgroundScope, sendTime)
 
     private suspend fun state(id: String) = ledger.row(id)?.state
+
+    @Test
+    fun aSignInLostDuringARunPausesItWithoutChargingThePhotosLeft() = runTest {
+        source.next = fullListing(asset("a"), asset("b"))
+        // Signed out mid-run: the server reads fail for want of credentials, not because of the photos.
+        driveSignedIn = false
+        dedupeFailure = IllegalStateException("Required value was null.")
+        val (run, _) = newRun(uploader())
+
+        val outcome = run.run(request())
+        advanceUntilIdle()
+
+        assertEquals(BackupRunOutcome.Paused, outcome)
+        assertEquals(BackupPauseReason.NeedsSignIn, run.status.value.pauseReason)
+        assertEquals(0L, ledger.counts().failed)
+        assertEquals(0, ledger.row("a")?.attempts)
+    }
+
+    @Test
+    fun aRefusedTokenSignsPhotosOutAndPausesWithoutChargingThePhotos() = runTest {
+        source.next = fullListing(asset("a"), asset("b"))
+        refusesToken = true
+        dedupeFailure = UnauthorizedException()
+        val (run, _) = newRun(uploader())
+
+        val outcome = run.run(request())
+        advanceUntilIdle()
+
+        assertEquals(BackupRunOutcome.Paused, outcome)
+        assertEquals(BackupPauseReason.NeedsSignIn, run.status.value.pauseReason)
+        assertFalse(driveSignedIn, "signed out, so the Set up shows")
+        assertEquals(0, ledger.row("a")?.attempts)
+    }
+
+    @Test
+    fun aSignInSwappedMidReadPausesWithoutChargingThePhotos() = runTest {
+        source.next = fullListing(asset("a"), asset("b"))
+        dedupeFailure = IllegalStateException("read failed", AppNotSignedIn("photobase"))
+        val (run, _) = newRun(uploader())
+
+        val outcome = run.run(request())
+        advanceUntilIdle()
+
+        assertEquals(BackupRunOutcome.Paused, outcome)
+        assertEquals(BackupPauseReason.NeedsSignIn, run.status.value.pauseReason)
+        assertEquals(0, ledger.row("a")?.attempts)
+    }
+
+    @Test
+    fun aPhotoThatFailsToHashWhileSignedOutIsItsOwnFailureNotTheSignIns() = runTest {
+        source.next = fullListing(asset("a"))
+        hashFailures += "a"
+        driveSignedIn = false
+        val (run, _) = newRun(uploader())
+
+        run.run(request())
+        advanceUntilIdle()
+
+        assertEquals(1, ledger.row("a")?.attempts)
+    }
 
     @Test
     fun withoutTheDriveKeyNothingIsHashedSentOrCounted() = runTest {

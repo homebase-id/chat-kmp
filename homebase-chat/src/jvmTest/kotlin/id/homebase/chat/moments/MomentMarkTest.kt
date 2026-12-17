@@ -77,10 +77,9 @@ class MomentMarkTest {
     private fun entry(
         message: MessageUiModel,
         myMarks: List<MyMark>? = emptyList(),
-        flag: Boolean = true,
         busy: Boolean = false,
         pressed: String? = null,
-    ) = momentMenuEntry(message, flag, myMarks, busy, pressed)
+    ) = momentMenuEntry(message, myMarks, busy, pressed)
 
     @Test
     fun mySharedMomentStillSending_isHeldAsMine_andWithSharedAddsHashes() {
@@ -112,12 +111,6 @@ class MomentMarkTest {
         assertEquals(MomentMenuEntry.Mark, entry(photos(null)))
     }
 
-    @Test
-    fun flagOff_offersNothing() {
-        val target = photos()
-        assertNull(entry(target, flag = false))
-        assertNull(entry(target, listOf(all), flag = false))
-    }
 
     @Test
     fun noMomentMedia_offersNothing() {

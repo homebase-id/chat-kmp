@@ -26,7 +26,7 @@ class PhotobasePreferences(private val databaseManager: DatabaseManager) {
     // Bootstrap-only sync read, as in VaultPreferences: commonMain has no runBlocking on wasmJs.
     private fun readIconVisible(): Boolean {
         val bytes = runCatching { keyValue.selectByKeyBootstrapSync(ICON_VISIBLE_KEY) { _, data -> data } }.getOrNull()
-        return if (bytes == null || bytes.isEmpty()) false else bytes[0].toInt() != 0
+        return if (bytes == null || bytes.isEmpty()) true else bytes[0].toInt() != 0
     }
 
     companion object {

@@ -1,6 +1,7 @@
 package id.homebase.photobase.backup
 
 import kotlin.coroutines.CoroutineContext
+import kotlin.uuid.Uuid
 
 enum class BackupMediaType(val code: Long) {
     Image(0),
@@ -19,7 +20,7 @@ data class DeviceAsset(
     val modifiedAtMs: Long,
     /** Null where the platform can't say before export; hashing fills it in. */
     val sizeBytes: Long?,
-    /** Android: its folder, always. iOS: the chosen albums it's in, only when albums are chosen by id. */
+    /** Android: its folder, always. iOS: the chosen albums it's in when albums are chosen by id, else its messenger albums. */
     val albumIds: List<String> = emptyList(),
 )
 
@@ -63,7 +64,15 @@ data class ExportedAsset(
 )
 
 /** What the phone's library knows of an asset and its file doesn't; see [DeviceChangeSource.export]. */
-data class LibraryFacts(val folder: String? = null, val kinds: Set<String> = emptySet(), val favorite: Boolean? = null)
+data class LibraryFacts(
+    val folder: String? = null,
+    val kinds: Set<String> = emptySet(),
+    val favorite: Boolean? = null,
+    /** A copy an app made, such as a moment from chat: it goes in at status 20, out of the timeline. */
+    val fromApp: Boolean = false,
+    /** The id the app it came from gave the picture (UPLOADS.md section 3.8). */
+    val sourceHash: Uuid? = null,
+)
 
 /** In a run's context when its window is too short to download from cloud storage. */
 object NoCloudDownloads : CoroutineContext.Element, CoroutineContext.Key<NoCloudDownloads> {
@@ -104,8 +113,8 @@ class AssetPermanentlyUnavailableException(val reason: String) : Exception(reaso
  *   iOS: the user's albums, leaving out iCloud shared albums (reduced copies, often of other people's photos).
  *   Each carries `itemCount`, the photos and videos in it that the scan would list. Android's folders never share an
  *   item; iOS albums can. A backed-up photo goes into the phone folder of the first album it comes with, and the camera
- *   roll's own photos come with none, so they stay on the timeline. iOS, where the camera roll holds every album,
- *   gives a photo its albums only while the camera roll isn't backed up.
+ *   roll's own photos come with none, so they stay on the timeline. On iOS a camera-roll photo comes only with its
+ *   messenger albums ([isMessengerAlbum]), so one in the owner's own "Family" album stays on the timeline.
  * - An asset another app is still writing is left out where the platform marks it (Android 10+'s pending rows).
  *   Android 9 has no such mark, so it lists the asset as soon as MediaStore does.
  * - [export] returns the original bytes, downloading from cloud storage if needed, with no

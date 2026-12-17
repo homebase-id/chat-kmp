@@ -15,6 +15,7 @@ import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.livelocation.LiveLocationReceiveStore
 import id.homebase.chat.services.livelocation.LiveLocationShareService
 import id.homebase.chat.services.livelocation.conversationLiveSharePinUntilMs
+import id.homebase.chat.moments.setCopyMoments
 import id.homebase.core.ui.navigation.Route
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -56,6 +57,9 @@ class ConversationSettingsViewModel(
     fun onUiAction(action: ConversationSettingsUiAction) {
         when (action) {
             is ConversationSettingsUiAction.BackClicked -> _uiState.update { it.copy(uiEvent = ConversationSettingsUiEvent.Back)}
+            is ConversationSettingsUiAction.SetCopyMoments -> setCopyMoments(conversationService, _uiState.value.conversation, action.on) { shown ->
+                _uiState.update { it.copy(conversation = it.conversation?.copy(copiesMomentsToPhotos = shown)) }
+            }
         }
     }
 

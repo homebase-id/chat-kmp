@@ -42,6 +42,10 @@ fun chatOwnsWindow(
     chatDetail(uiState.selectedConversationId, uiState.activeConversations) is ChatDetail.Open
 }
 
+/** A conversation, open or still loading, has its pane beside the list; a phone shows only an open one, which [chatOwnsWindow] covers. */
+fun chatShowsConversationPane(uiState: ConversationListUiState, isExpanded: Boolean): Boolean =
+    isExpanded && uiState.selectedConversationId != null
+
 private fun isChatListCaptureOpen(messagesUiState: MessageListUiState): Boolean =
     (messagesUiState.fullScreenOverlay as? FullScreenOverlay.AttachmentData)?.isChatListCapture == true
 

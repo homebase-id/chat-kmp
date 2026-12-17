@@ -1,7 +1,10 @@
 package id.homebase.chat.widget.preview
 
 import id.homebase.core.pdf.pdfPageViewerAvailable
+import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.file.audioContentTypeOfFile
 import id.homebase.api.file.extensionForContentType
+import id.homebase.api.file.isUntyped
 import id.homebase.core.util.isWeb
 import kotlin.uuid.Uuid
 
@@ -18,3 +21,11 @@ internal fun chatChipPreviewKind(
 /** A name for the decrypted copy that is unique to the payload and safe in a URI; the extension is the bytes' own. */
 internal fun decryptedCopyName(fileId: Uuid, payloadKey: String, contentType: String?): String =
     "preview_${fileId}_${payloadKey.map { if (it.isLetterOrDigit() || it == '_' || it == '-') it else '_' }.joinToString("")}.${extensionForContentType(contentType)}"
+
+// iOS decodes audio by its extension, and Android types its AAC .m4a as audio/mpeg.
+internal suspend fun audioCopyNamedByItsBytes(path: String, fileOps: FileOperationsProvider): String {
+    val bytesType = audioContentTypeOfFile(path, fileOps)
+    if (isUntyped(bytesType)) return path
+    val named = path.substringBeforeLast('.') + "." + extensionForContentType(bytesType)
+    return if (named == path || fileOps.moveFile(path, named)) named else path
+}
