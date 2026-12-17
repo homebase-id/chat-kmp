@@ -46,7 +46,7 @@ class ConnectionLoopTest {
             onError = { errors += it },
             maxDelayMs = { 5_000L },
             withJitter = { it },
-            timeSource = testScheduler.timeSource,
+            nowMs = { testScheduler.currentTime },
         )
         return loop
     }
