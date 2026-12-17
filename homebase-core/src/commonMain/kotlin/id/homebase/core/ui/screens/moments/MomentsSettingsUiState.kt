@@ -4,7 +4,7 @@ import id.homebase.api.image.SendQuality
 import id.homebase.core.settings.SendQualityApp
 
 data class MomentsSettingsUiState(
-    val iconVisible: Boolean = true,
+    val iconVisible: Boolean = false,
     val quality: SendQuality = SendQualityApp.Moments.default,
     val autoSaveIncomingMedia: Boolean = false,
     /** False on the web, whose album only takes what a person saves. */
