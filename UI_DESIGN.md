@@ -25,6 +25,8 @@ came from the same app. How a screen behaves while the user works with it is
 - **The CLAUDE.md checklist applies to every screen** (auto-mirrored icons, `start`/`end`, colour roles,
   typography, `stringResource()`, content descriptions).
 - **Motion on every new flow:** a screen that appears without a transition isn't finished.
+- **Opening anything with an image** is one transition from what was tapped, with the image already
+  shown: [`THUMBNAILS.md`](THUMBNAILS.md), "Opening something with an image".
 
 ## 2. Phone, tablet and desktop
 
