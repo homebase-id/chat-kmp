@@ -243,12 +243,17 @@ internal fun MessageListUiState.startingOwnSend(placeholder: PendingOutgoingMess
 internal suspend fun <T> MutableStateFlow<MessageListUiState>.underMomentPlaceholder(
     shareId: Uuid,
     onScreen: () -> Boolean,
-    share: suspend (sendShare: ShareSender) -> T,
-): T = try {
-    share { sendUnderPlaceholder(shareId, awaitHandoff = onScreen, send = it) }
-} finally {
-    update { state ->
-        if (state.pendingOutgoing.none { it.id == shareId }) state else state.withoutPendingSend(shareId, clearProgress = true)
+    share: suspend (sendShare: ShareSender, nothingToShare: () -> Unit) -> T,
+): T {
+    val drop = {
+        update { state ->
+            if (state.pendingOutgoing.none { it.id == shareId }) state else state.withoutPendingSend(shareId, clearProgress = true)
+        }
+    }
+    return try {
+        share({ sendUnderPlaceholder(shareId, awaitHandoff = onScreen, send = it) }, drop)
+    } finally {
+        drop()
     }
 }
 
@@ -698,14 +703,14 @@ internal class MessageActionsHandler(
             isMoment = true,
         )
         messagesUiState.update { it.startingOwnSend(placeholder) }
+        val onScreen = { ActiveConversation.conversation.value == action.conversationId }
         clearComposerDraft(action.conversationId)
         scope.launch {
             val outcome = momentConfirmations.track(
                 MR.string.chat_moment_shared,
                 wentWell = { it is MomentShareOutcome.Shared },
             ) { onSending ->
-                val onScreen = { ActiveConversation.conversation.value == action.conversationId }
-                messagesUiState.underMomentPlaceholder(shareId, onScreen) { sendShare ->
+                messagesUiState.underMomentPlaceholder(shareId, onScreen) { sendShare, nothingToShare ->
                     try {
                         val files = action.attachments.map { if (it is AttachmentPendingFile.FileVideo) ensureThumbnail(it) else it }
                         fileOperationsProvider.withReadableImages(toAttachmentInputs(files)) { readable ->
@@ -730,6 +735,7 @@ internal class MessageActionsHandler(
                                 onSending = onSending,
                                 shareId = shareId,
                                 sendShare = sendShare,
+                                onNothingToShare = nothingToShare,
                                 sentAt = sentAt,
                             )
                         }
@@ -741,7 +747,8 @@ internal class MessageActionsHandler(
                     }
                 }
             }
-            if (outcome is MomentShareOutcome.Shared || outcome is MomentShareOutcome.Partial) jumpToLatestAfterOwnSend(action.conversationId)
+            val anyWent = outcome is MomentShareOutcome.Shared || outcome is MomentShareOutcome.Partial
+            if (anyWent && onScreen()) jumpToLatestAfterOwnSend(action.conversationId)
             outcome.event()?.let(sendEvent)
         }
     }

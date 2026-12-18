@@ -320,6 +320,7 @@ class MomentShareTest {
         shareId: Uuid = Uuid.random(),
         sendShare: ShareSender = { it() },
         onSending: suspend (Uuid) -> Unit = {},
+        onNothingToShare: () -> Unit = {},
         mark: suspend (MomentPointer, String?) -> MomentMarkResult,
     ) = shareOrMarkMoment(
         conversationId = conversation,
@@ -336,6 +337,7 @@ class MomentShareTest {
         shareId = shareId,
         sendShare = sendShare,
         onSending = onSending,
+        onNothingToShare = onNothingToShare,
     )
 
     @Test
@@ -411,13 +413,16 @@ class MomentShareTest {
             val service = fixture.build(scope = this)
             val one = byteArrayOf(1, 2, 3)
             var wrapped = 0
+            val order = mutableListOf<String>()
             val outcome = service.shareOrMark(
                 listOf(picked(one)),
                 listOf(message(anna, mapOf("chat_web0" to hashOf(one)))),
                 sendShare = { send -> wrapped++; send() },
-            ) { _, _ -> MomentMarkResult.AlreadyMoment }
+                onNothingToShare = { order += "nothing to share" },
+            ) { _, _ -> order += "mark"; MomentMarkResult.AlreadyMoment }
             assertEquals(MomentShareOutcome.AlreadyMoment, outcome)
             assertEquals(0, wrapped)
+            assertEquals(listOf("nothing to share", "mark"), order)
         }
     }
 

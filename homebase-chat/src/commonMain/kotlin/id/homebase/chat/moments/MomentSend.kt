@@ -95,6 +95,7 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
     onShared: (sourceHashes: Set<Uuid>) -> Unit = {},
     shareId: Uuid,
     sendShare: ShareSender,
+    onNothingToShare: () -> Unit = {},
     onSending: suspend (messageId: Uuid) -> Unit = {},
     sentAt: UnixTimeUtc = UnixTimeUtc.now(),
 ): MomentShareOutcome {
@@ -120,6 +121,8 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
             captioned = true
             onShared(plan.share.mapNotNullTo(HashSet()) { hashes[it] })
         }
+    } else {
+        onNothingToShare()
     }
     val unsent = if (shareError != null) plan.share.toMutableList() else mutableListOf()
     val anyShared = captioned
