@@ -95,6 +95,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.MoveUp
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.DriveFolderUpload
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwapVert
@@ -106,6 +107,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import id.homebase.common.widget.FileDropZone
+import id.homebase.photobase.backup.FolderImport
 import id.homebase.photobase.backup.PhotoDrops
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -213,6 +215,7 @@ import id.homebase.resources.photobase_favorite_state
 import id.homebase.resources.photobase_gallery_load_failed
 import id.homebase.resources.photobase_gallery_photo
 import id.homebase.resources.photobase_gallery_refresh
+import id.homebase.resources.photobase_import_folder
 import id.homebase.resources.photobase_gallery_retry
 import id.homebase.resources.photobase_gallery_sort_newest
 import id.homebase.resources.photobase_gallery_sort_oldest
@@ -260,6 +263,7 @@ fun PhotoGalleryScreen(
     onBack: (() -> Unit)? = null,
     haptics: Haptics = rememberHaptics(),
     drops: PhotoDrops? = null,
+    folderImport: FolderImport? = null,
     backupPausedForPermissions: Boolean = false,
     momentShare: MomentShareViewModel? = null,
 ) {
@@ -329,6 +333,7 @@ fun PhotoGalleryScreen(
         }
     }
     val dropProgress = drops?.progress?.collectAsStateWithLifecycle()
+    val importFolder = rememberFolderImport(folderImport, snackbar)
     // Read in derivedStateOf and the card alone, so each upload's verdict doesn't recompose the gallery.
     val dropGoing by remember(dropProgress) { derivedStateOf { dropProgress?.value != null } }
     var picking by remember { mutableStateOf<AlbumPick?>(null) }
@@ -476,6 +481,7 @@ fun PhotoGalleryScreen(
                 uiState, gallery, title, layout, loaded, selected, onAction, onOpenSettings, backupIndicator, onOpenLibrary, onBack,
                 { asking = it }, { picking = AlbumPick(null) }, { naming = AlbumNaming.Rename }.takeIf { gallery is PhotoGallery.Album && albumName != null }, memory, haptics, sharedTransitionScope, animatedVisibilityScope,
                 onShareAsMoment = shareAsMoment,
+                onImportFolder = importFolder,
             )
         }
         // Above the selection's toolbar when a failed action gives the selection back.
@@ -485,6 +491,7 @@ fun PhotoGalleryScreen(
         ) {
             SnackbarHost(snackbar)
             if (dropGoing && dropProgress != null) PhotoDropProgressCard({ dropProgress.value }, Modifier.padding(16.dp))
+            FolderImportProgressCard(folderImport, Modifier.padding(16.dp))
         }
     }
 }
@@ -922,6 +929,7 @@ private fun GalleryGrid(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     onShareAsMoment: (() -> Unit)?,
+    onImportFolder: (() -> Unit)?,
 ) {
     val hasPhotos = (layout?.photoCount ?: 0) > 0
     ScreenBackHandler(enabled = uiState.selecting) { onAction(PhotoGalleryUiAction.ClearSelection) }
@@ -929,7 +937,7 @@ private fun GalleryGrid(
         topBar = {
             when {
                 uiState.selecting -> SelectionTopBar(uiState.selected.size, onClear = { onAction(PhotoGalleryUiAction.ClearSelection) })
-                gallery == PhotoGallery.Library -> LibraryTopBar(uiState, onAction, onOpenSettings, backupIndicator, onOpenLibrary)
+                gallery == PhotoGallery.Library -> LibraryTopBar(uiState, onAction, onOpenSettings, backupIndicator, onOpenLibrary, onImportFolder)
                 else -> TopAppBar(
                     navigationIcon = {
                         if (onBack != null) {
@@ -1053,6 +1061,7 @@ private fun LibraryTopBar(
     onOpenSettings: (() -> Unit)?,
     backupIndicator: @Composable () -> Unit,
     onOpenLibrary: (() -> Unit)?,
+    onImportFolder: (() -> Unit)?,
 ) {
     TopAppBar(
         title = { Text(stringResource(MR.string.photobase_label)) },
@@ -1073,6 +1082,7 @@ private fun LibraryTopBar(
             }
             OverflowMenu { item ->
                 item(MR.string.photobase_gallery_refresh, Icons.Outlined.Refresh, !uiState.isSyncing) { onAction(PhotoGalleryUiAction.Refresh) }
+                if (onImportFolder != null) item(MR.string.photobase_import_folder, Icons.Outlined.DriveFolderUpload, true, onImportFolder)
                 if (onOpenSettings != null) item(MR.string.settings, Icons.Outlined.Settings, true, onOpenSettings)
             }
         },

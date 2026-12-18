@@ -274,7 +274,10 @@ import id.homebase.photobase.backup.BackupSettingsStore
 import id.homebase.photobase.backup.HashedExports
 import id.homebase.photobase.backup.OutboxBackupUploader
 import id.homebase.photobase.backup.PhotoBackupController
+import id.homebase.photobase.backup.FolderImport
+import id.homebase.photobase.backup.KeyValueFolderImportStore
 import id.homebase.photobase.backup.PhotoDrops
+import id.homebase.photobase.backup.importFolders
 import id.homebase.photobase.backup.droppedFileReader
 import id.homebase.photobase.backup.PhotoBackupEntry
 import id.homebase.photobase.backup.PhotoBackupRun
@@ -1286,6 +1289,7 @@ val appModule = module {
     single { photoBackupController() }
     single { PhotoBackupEntry { get<PhotoBackupController>() } }
     single { photoDrops() }
+    single { folderImport() }
     single<PhotoBackupTrigger> { PhotoBackupTrigger { remaining, isBackupPush -> get<PhotoBackupEntry>().onWake(remaining, isBackupPush) } }
     single { PhotobasePreferences(get()) }
     // Far bigger than chat's 300 MB because it holds a library: at Small's measured 14-20 KB
@@ -2104,6 +2108,24 @@ private fun Scope.photoBackupController(): PhotoBackupController {
         }
     }
     return controller
+}
+
+private fun Scope.folderImport(): FolderImport {
+    val storageQuota = get<StorageQuota>()
+    val photos = photos()
+    return FolderImport(
+        folders = importFolders(),
+        store = KeyValueFolderImportStore(get()),
+        fileOps = get(),
+        settings = { get<PhotoBackupController>().settings.value },
+        dedupe = ServerBackupDedupe(photos.query),
+        drive = PhotosDrive(photos),
+        isStorageFull = { storageQuota.refresh(); storageQuota.state.value.isFull },
+        outboxSync = get(),
+        uploadService = get(),
+        eventBus = get(),
+        scope = supervisedScope("folder-import", ioDispatcher),
+    )
 }
 
 private fun Scope.photoDrops(): PhotoDrops {

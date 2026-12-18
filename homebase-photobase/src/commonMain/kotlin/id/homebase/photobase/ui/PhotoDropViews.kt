@@ -39,6 +39,7 @@ import id.homebase.resources.photobase_drop_sending
 import id.homebase.resources.photobase_drop_stopped
 import id.homebase.resources.photobase_drop_title
 import id.homebase.resources.photobase_drop_unreadable
+import id.homebase.resources.photobase_import_not_moved
 import id.homebase.resources.storage_full_upload_failed
 import org.jetbrains.compose.resources.PluralStringResource
 import org.jetbrains.compose.resources.getPluralString
@@ -101,6 +102,7 @@ internal suspend fun SnackbarHostState.show(outcome: PhotoDropOutcome) {
             if (outcome.failed > 0) {
                 val reason = when (val failure = outcome.failure) {
                     is PhotoDropFailure.ChangedWhileAdding -> getString(MR.string.photobase_drop_changed, failure.name)
+                    is PhotoDropFailure.NotMoved -> getString(MR.string.photobase_import_not_moved, failure.name)
                     is PhotoDropFailure.Said -> failure.reason ?: getString(MR.string.photobase_drop_no_reason)
                     null -> getString(MR.string.photobase_drop_unreadable)
                 }

@@ -2495,6 +2495,7 @@ fun AppNavHost(
                                             backupIndicator = { PhotobaseBackupIndicator { navController.navigate(Route.PhotoBackupStatus) } },
                                             onOpenLibrary = { navController.navigate(Route.PhotoLibrary) },
                                             drops = koinInject(),
+                                            folderImport = koinInject(),
                                             backupPausedForPermissions = photoBackupPausedForPermissions(),
                                             momentShare = koinViewModel(),
                                         )

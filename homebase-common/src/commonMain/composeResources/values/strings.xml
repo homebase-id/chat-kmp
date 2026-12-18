@@ -4124,4 +4124,10 @@
     <string name="profile_card_theme_pastel">Pastel</string>
     <string name="profile_card_theme_ridge">Ridge</string>
     <string name="profile_card_theme_pitch">Pitch</string>
+    <string name="photobase_import_folder">Import folder…</string>
+    <string name="photobase_import_title">Import and move this folder?</string>
+    <string name="photobase_import_notice">Every photo and video in %1$s is added to Photos and then moved out of it, into %2$s. Files that aren't photos or videos, and any that fail, stay where they are. Nothing is deleted. If the app closes, the import carries on when you next open Photos.</string>
+    <string name="photobase_import_confirm">Import and move</string>
+    <string name="photobase_import_stopped">Couldn't import the folder: %1$s</string>
+    <string name="photobase_import_not_moved">%1$s is in Photos, but a file of that name is already where it would move to</string>
 </resources>

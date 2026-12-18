@@ -73,6 +73,9 @@ sealed interface PhotoDropOutcome {
 sealed interface PhotoDropFailure {
     data class ChangedWhileAdding(val name: String) : PhotoDropFailure
 
+    /** In Photos, but couldn't be moved out of an imported folder: a file of that name is already where it goes. */
+    data class NotMoved(val name: String) : PhotoDropFailure
+
     /** In the words of the step that failed, the server's included; null when it gave none. */
     data class Said(val reason: String?) : PhotoDropFailure
 }
@@ -289,7 +292,7 @@ internal suspend fun dropOne(
     return if (uploader.handOff(item.row(), id, Unguarded) == HandOffResult.Queued) OneDrop.Queued(id) else OneDrop.ChangedWhileAdding
 }
 
-private class DroppedItem(val file: DroppedFile, val media: DroppedMedia, val hashed: HashedAsset, val uniqueId: Uuid = hashed.uniqueId) {
+internal class DroppedItem(val file: DroppedFile, val media: DroppedMedia, val hashed: HashedAsset, val uniqueId: Uuid = hashed.uniqueId) {
     // A drop is its one attempt: a clip that won't transcode costs the motion now, never the photo.
     fun row() = DeviceBackupAsset(
         deviceAssetId = file.path,
@@ -309,7 +312,7 @@ private class DroppedItem(val file: DroppedFile, val media: DroppedMedia, val ha
 }
 
 /** The drop as a library: an asset's id is its path, and its export the file, read in place. */
-private class DroppedSource(private val facts: (DroppedFile) -> LibraryFacts = { LibraryFacts(folder = it.folder) }) : DeviceChangeSource {
+internal class DroppedSource(private val facts: (DroppedFile) -> LibraryFacts = { LibraryFacts(folder = it.folder) }) : DeviceChangeSource {
     var files: Map<String, DroppedItem> = emptyMap()
 
     override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantListing: Boolean) =
