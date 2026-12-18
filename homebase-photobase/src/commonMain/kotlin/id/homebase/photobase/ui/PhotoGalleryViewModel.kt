@@ -229,6 +229,7 @@ class PhotoGalleryViewModel(
 ) : ViewModel() {
     val canShare: Boolean get() = exportForShare != null
     val canSave: Boolean get() = saveToDevice != null
+    val canShareAsMoment: Boolean get() = momentFiles != null
 
     private val shelf = gallery.shelf
     private val album = gallery as? PhotoGallery.Album

@@ -50,8 +50,8 @@ import id.homebase.resources.media_carousel_previous
 import id.homebase.resources.photobase_action_add_to
 import id.homebase.resources.photobase_add_to_library
 import id.homebase.resources.photobase_bin_title
-import id.homebase.resources.photobase_moment_action
 import id.homebase.resources.photobase_gallery_backup_paused_permissions
+import id.homebase.resources.photobase_moment_action
 import id.homebase.resources.photobase_share_menu_failed
 import id.homebase.resources.photobase_share_preparing
 import id.homebase.resources.photobase_save_saving
@@ -266,8 +266,9 @@ fun PhotoGalleryScreen(
     val state = viewModel.uiState.collectAsStateWithLifecycle()
     val uiState by state
     val library by viewModel.library.collectAsStateWithLifecycle()
-    val shareAsMoment: (() -> Unit)? = momentShare?.let { share -> { viewModel.selectionForMoment()?.let(share::open) } }
-    val shareOneAsMoment: ((PhotoGalleryItem) -> Unit)? = momentShare?.let { share -> { item -> viewModel.itemForMoment(item)?.let(share::open) } }
+    val moments = momentShare?.takeIf { viewModel.canShareAsMoment }
+    val shareAsMoment: (() -> Unit)? = moments?.let { share -> { viewModel.selectionForMoment()?.let(share::open) } }
+    val shareOneAsMoment: ((PhotoGalleryItem) -> Unit)? = moments?.let { share -> { item -> viewModel.itemForMoment(item)?.let(share::open) } }
     val loaded = remember(state) { derivedStateOf { state.value.loaded } }
     val selected = remember(state) { derivedStateOf { state.value.selected } }
     // Only the read days that show another number than counted move the grid; other reads fill tiles in place.
