@@ -19,7 +19,6 @@ import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.chat.services.ChatMessageSenderServiceTestFixture
 import id.homebase.chat.services.builder.AttachmentInput
 import kotlinx.coroutines.runBlocking
-import id.homebase.chat.conversationlist.ConversationListUiAction
 import kotlinx.coroutines.test.runTest
 import kotlin.test.assertNull
 import id.homebase.api.client.drives.files.ThumbnailDescriptor
@@ -319,7 +318,7 @@ class MomentShareTest {
         attachments: List<AttachmentInput>,
         loaded: List<MessageUiModel>,
         shareId: Uuid = Uuid.random(),
-        sendShare: suspend (send: suspend () -> Unit) -> Unit = { it() },
+        sendShare: ShareSender = { it() },
         onSending: suspend (Uuid) -> Unit = {},
         mark: suspend (MomentPointer, String?) -> MomentMarkResult,
     ) = shareOrMarkMoment(

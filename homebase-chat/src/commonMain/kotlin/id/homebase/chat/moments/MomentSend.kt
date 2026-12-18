@@ -51,6 +51,8 @@ suspend fun ChatMessageSenderService.shareMoment(
     )
 }
 
+typealias ShareSender = suspend (send: suspend () -> Unit) -> Unit
+
 sealed interface MomentShareOutcome {
     data object Shared : MomentShareOutcome
     /** Nothing was sent: every item already was a moment here. */
@@ -76,7 +78,7 @@ class MomentMarkNotSent(val result: MomentMarkResult) : IllegalStateException("T
  * Shares [attachments] as one moment, except those already in the chat from someone else, which [mark] points at
  * instead ([planMomentShare]). The shared part goes first; [description] goes with it, else with the first mark
  * sent. Each part stands alone; a mark that is busy or can't be checked fails. Hashes that can't be read leave every
- * item shared. The share goes as [shareId], inside [sendShare].
+ * item shared.
  */
 suspend fun ChatMessageSenderService.shareOrMarkMoment(
     conversationId: Uuid,
@@ -92,7 +94,7 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
     samePicture: suspend (pickIndex: Int, payload: PayloadDescriptor) -> Boolean,
     onShared: (sourceHashes: Set<Uuid>) -> Unit = {},
     shareId: Uuid,
-    sendShare: suspend (send: suspend () -> Unit) -> Unit,
+    sendShare: ShareSender,
     onSending: suspend (messageId: Uuid) -> Unit = {},
     sentAt: UnixTimeUtc = UnixTimeUtc.now(),
 ): MomentShareOutcome {

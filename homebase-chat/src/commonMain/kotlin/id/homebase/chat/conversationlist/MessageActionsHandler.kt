@@ -65,6 +65,7 @@ import id.homebase.chat.moments.looksLike
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.chat.moments.MomentShareOutcome
 import id.homebase.chat.moments.MomentSharePart
+import id.homebase.chat.moments.ShareSender
 import id.homebase.api.image.ImageSize
 import id.homebase.resources.chat_error_moment_marks_partial
 import id.homebase.resources.chat_error_moment_share_partial
@@ -228,32 +229,24 @@ internal suspend fun sendToEveryTarget(
     failure?.let { throw it }
 }
 
-// Closes the sharing editor and shows the moment's placeholder in one step, before any of the share's work.
-internal fun MessageListUiState.startingMomentShare(
-    action: ConversationListUiAction.ShareMoment,
-    placeholder: PendingOutgoingMessage,
-): MessageListUiState = withPendingSend(placeholder).copy(
-    fullScreenOverlay = if (isEditorOf(action)) null else fullScreenOverlay,
-    // The overlay's close remounts the list with the placeholder in it, so only this token makes it follow.
-    scrollToLatestRequest = placeholder.id,
-)
+// Before any of the send's work, so the editor is gone and the placeholder shows the moment Send lands.
+internal fun MessageListUiState.startingOwnSend(placeholder: PendingOutgoingMessage): MessageListUiState =
+    withPendingSend(placeholder).copy(
+        fullScreenOverlay = null,
+        // The overlay's close remounts the list with the placeholder in it, so only this token makes it follow.
+        scrollToLatestRequest = placeholder.id,
+    )
 
-// The placeholder hands over to the share's row; it goes at the end when nothing was shared (all marks, or a failure).
+// Run before the share's row exists (all marks, or a failure), the placeholder goes; after, the row keeps its progress.
 internal suspend fun <T> MutableStateFlow<MessageListUiState>.underMomentPlaceholder(
     shareId: Uuid,
-    share: suspend (sendShare: suspend (send: suspend () -> Unit) -> Unit) -> T,
+    share: suspend (sendShare: ShareSender) -> T,
 ): T = try {
-    share { send -> sendUnderPlaceholder(shareId) { send() } }
+    share { sendUnderPlaceholder(shareId, send = it) }
 } finally {
     update { state ->
         if (state.pendingOutgoing.none { it.id == shareId }) state else state.withoutPendingSend(shareId, clearProgress = true)
     }
-}
-
-internal fun MessageListUiState.isEditorOf(action: ConversationListUiAction.ShareMoment): Boolean {
-    val editor = fullScreenOverlay as? FullScreenOverlay.AttachmentData ?: return false
-    return editor.conversationId == action.conversationId &&
-        editor.attachments.map { it.attachmentId } == action.attachments.map { it.attachmentId }
 }
 
 // A share that went is said once the server has it (MomentSendConfirmations).
@@ -685,7 +678,6 @@ internal class MessageActionsHandler(
         // the send is successfully queued.
     }
 
-    // Like a chat send, the editor closes at once and a placeholder stands in while the moment is prepared.
     fun handleShareMoment(action: ConversationListUiAction.ShareMoment) {
         val state = messagesUiState.value
         val loaded = state.messages.mapNotNull { (it as? MessageListContentModel.Message)?.message }
@@ -702,12 +694,8 @@ internal class MessageActionsHandler(
             sentAt = Instant.fromEpochMilliseconds(sentAt.milliseconds),
             isMoment = true,
         )
-        var closed = false
-        messagesUiState.update { current ->
-            closed = current.isEditorOf(action)
-            current.startingMomentShare(action, placeholder)
-        }
-        if (closed && messageInputTextState.toMessageMarkdown() == action.description) clearComposerDraft(action.conversationId)
+        messagesUiState.update { it.startingOwnSend(placeholder) }
+        clearComposerDraft(action.conversationId)
         scope.launch {
             val outcome = momentConfirmations.track(
                 MR.string.chat_moment_shared,
@@ -749,7 +737,7 @@ internal class MessageActionsHandler(
                     }
                 }
             }
-            if (outcome !is MomentShareOutcome.Failed) jumpToLatestAfterOwnSend(action.conversationId)
+            if (outcome is MomentShareOutcome.Shared || outcome is MomentShareOutcome.Partial) jumpToLatestAfterOwnSend(action.conversationId)
             outcome.event()?.let(sendEvent)
         }
     }
@@ -1096,16 +1084,10 @@ internal class MessageActionsHandler(
             // composer, and close the overlay BEFORE the heavy work so the
             // user sees a "Preparing…" bubble in the chat immediately.
             messagesUiState.update { state ->
-                state.withPendingSend(placeholder).copy(
-                    fullScreenOverlay = null,
+                state.startingOwnSend(placeholder).copy(
                     isSendingMessage = false,
                     replyToMessage = if (replyTo != null) null else state.replyToMessage,
                     replyToPayloadKey = if (replyTo != null) null else state.replyToPayloadKey,
-                    // Closing fullScreenOverlay remounts ConversationContent with the
-                    // placeholder already present, so its layout-growth auto-follow can't
-                    // see growth. This token tells the freshly-mounted list to follow our
-                    // own send down to the bottom. See MessageListUiState.scrollToLatestRequest.
-                    scrollToLatestRequest = newMessageId,
                 )
             }
             // NOTE: do NOT revoke the videos' blob: URLs here — they're now the ffmpeg compress

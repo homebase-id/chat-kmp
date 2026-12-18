@@ -31,6 +31,7 @@ import id.homebase.api.client.drives.files.ThumbnailDescriptor
 import id.homebase.api.common.SecureByteArray
 import id.homebase.chat.conversationlist.PendingOutgoingMessage
 import id.homebase.chat.conversationlist.UploadStatus
+import id.homebase.chat.services.ChatDeliveryStatus
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.services.LocalAttachmentContextStore
@@ -62,10 +63,6 @@ fun PendingMessageBubble(
     uploadStatus: UploadStatus? = null,
     modifier: Modifier = Modifier,
 ) {
-    val store = koinInject<LocalAttachmentContextStore>()
-    val contexts by store.observeAll(message.id)
-        .collectAsStateWithLifecycle(initialValue = store.getAll(message.id))
-
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -79,17 +76,27 @@ fun PendingMessageBubble(
                 clusterPosition = message.clusterPosition,
                 sentAt = message.sentAt,
                 isPendingSend = true,
-                deliveryStatus = 0,
-            )
-        } else if (contexts.isNotEmpty()) {
-            MediaPlaceholderBubble(
-                message = message,
-                uploadStatus = uploadStatus,
-                contexts = contexts,
+                deliveryStatus = ChatDeliveryStatus.Sending.value,
             )
         } else {
-            GenericPendingBubble(message = message)
+            AttachmentPendingBubble(message, uploadStatus)
         }
+    }
+}
+
+@Composable
+private fun AttachmentPendingBubble(message: PendingOutgoingMessage, uploadStatus: UploadStatus?) {
+    val store = koinInject<LocalAttachmentContextStore>()
+    val contexts by store.observeAll(message.id)
+        .collectAsStateWithLifecycle(initialValue = store.getAll(message.id))
+    if (contexts.isNotEmpty()) {
+        MediaPlaceholderBubble(
+            message = message,
+            uploadStatus = uploadStatus,
+            contexts = contexts,
+        )
+    } else {
+        GenericPendingBubble(message = message)
     }
 }
 

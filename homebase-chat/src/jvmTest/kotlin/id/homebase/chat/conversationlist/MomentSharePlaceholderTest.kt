@@ -27,7 +27,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -49,7 +48,7 @@ class MomentSharePlaceholderTest {
     )
 
     private fun started() = MutableStateFlow(MessageListUiState(fullScreenOverlay = editor)).apply {
-        update { it.startingMomentShare(action, placeholder) }
+        update { it.startingOwnSend(placeholder) }
     }
 
     private fun MessageListUiState.showsPlaceholder() = pendingOutgoing.any { it.id == shareId && it.isMoment }
@@ -76,14 +75,6 @@ class MomentSharePlaceholderTest {
         assertTrue(state.showsPlaceholder())
         assertEquals(UploadStatus.Preparing, state.uploadProgress[shareId])
         assertEquals(shareId, state.scrollToLatestRequest)
-    }
-
-    @Test
-    fun anotherEditor_staysOpen() {
-        val other = editor.copy(conversationId = Uuid.random())
-        val state = MessageListUiState(fullScreenOverlay = other).startingMomentShare(action, placeholder)
-        assertSame(other, state.fullScreenOverlay)
-        assertTrue(state.showsPlaceholder())
     }
 
     @Test
