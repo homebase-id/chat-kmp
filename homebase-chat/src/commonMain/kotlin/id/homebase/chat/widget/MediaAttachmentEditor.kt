@@ -216,8 +216,6 @@ fun MediaAttachmentEditor(
      */
     sendQuality: SendQuality = SendQuality.Standard,
     onSetSendQuality: ((SendQuality) -> Unit)? = null,
-    // False while a send runs: the set, its quality and its options can't change under it.
-    editingEnabled: Boolean = true,
     onDismiss: (() -> Unit)? = null,
     collapseSecondaryChrome: Boolean = false,
     centerImageInPage: Boolean = false,
@@ -549,7 +547,6 @@ fun MediaAttachmentEditor(
                         playheadByAtt[attId] = ms
                         seekRequestByAtt[attId] = ms
                     },
-                    enabled = editingEnabled,
                 )
             }
         }
@@ -681,7 +678,6 @@ fun MediaAttachmentEditor(
                                     .align(Alignment.TopEnd)
                                     .size(48.dp)
                                     .clickable(
-                                        enabled = editingEnabled,
                                         onClickLabel = stringResource(MR.string.chat_message_remove_gallery_image),
                                         role = Role.Button,
                                     ) { onRemoveFile(attachment.attachmentId) },
@@ -797,7 +793,7 @@ fun MediaAttachmentEditor(
                     // Same height and connected shapes as the send options, so the row reads as one toolbar.
                     Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
                         toolButtons.forEachIndexed { index, tool ->
-                            ConnectedToolButton(tool, connectedButtonShapes(index, toolButtons.size), editingEnabled)
+                            ConnectedToolButton(tool, connectedButtonShapes(index, toolButtons.size))
                         }
                     }
                 }
@@ -822,7 +818,6 @@ fun MediaAttachmentEditor(
                             onSetSendQuality!!(if (isVideo) sendQuality.copy(video = quality) else sendQuality.copy(photo = quality))
                         },
                         shapes = connectedButtonShapes(groupSize - 1, groupSize),
-                        enabled = editingEnabled,
                         labelShown = qualityLabelShown,
                     )
                 }
@@ -847,10 +842,9 @@ private class EditorTool(val icon: ImageVector, val label: StringResource, val o
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ConnectedToolButton(tool: EditorTool, shapes: ToggleButtonShapes, enabled: Boolean = true) {
+private fun ConnectedToolButton(tool: EditorTool, shapes: ToggleButtonShapes) {
     FilledTonalIconButton(
         onClick = tool.onClick,
-        enabled = enabled,
         shapes = IconButtonShapes(shape = shapes.shape, pressedShape = shapes.pressedShape),
         colors = IconButtonDefaults.filledTonalIconButtonColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -869,7 +863,6 @@ private fun MediaQualityChoice(
     choices: List<MediaQuality>,
     onSelected: (MediaQuality) -> Unit,
     shapes: ToggleButtonShapes,
-    enabled: Boolean,
     labelShown: Boolean,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -877,7 +870,6 @@ private fun MediaQualityChoice(
     Box {
         Button(
             onClick = { expanded = true },
-            enabled = enabled,
             shapes = ButtonShapes(shape = shapes.shape, pressedShape = shapes.pressedShape),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer,

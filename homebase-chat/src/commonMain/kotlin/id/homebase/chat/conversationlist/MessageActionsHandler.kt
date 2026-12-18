@@ -228,6 +228,50 @@ internal suspend fun sendToEveryTarget(
     failure?.let { throw it }
 }
 
+// Closes the sharing editor and shows the moment's placeholder in one step, before any of the share's work.
+internal fun MessageListUiState.startingMomentShare(
+    action: ConversationListUiAction.ShareMoment,
+    placeholder: PendingOutgoingMessage,
+): MessageListUiState = withPendingSend(placeholder).copy(
+    fullScreenOverlay = if (isEditorOf(action)) null else fullScreenOverlay,
+    // The overlay's close remounts the list with the placeholder in it, so only this token makes it follow.
+    scrollToLatestRequest = placeholder.id,
+)
+
+// The placeholder hands over to the share's row; it goes at the end when nothing was shared (all marks, or a failure).
+internal suspend fun <T> MutableStateFlow<MessageListUiState>.underMomentPlaceholder(
+    shareId: Uuid,
+    share: suspend (sendShare: suspend (send: suspend () -> Unit) -> Unit) -> T,
+): T = try {
+    share { send -> sendUnderPlaceholder(shareId) { send() } }
+} finally {
+    update { state ->
+        if (state.pendingOutgoing.none { it.id == shareId }) state else state.withoutPendingSend(shareId, clearProgress = true)
+    }
+}
+
+internal fun MessageListUiState.isEditorOf(action: ConversationListUiAction.ShareMoment): Boolean {
+    val editor = fullScreenOverlay as? FullScreenOverlay.AttachmentData ?: return false
+    return editor.conversationId == action.conversationId &&
+        editor.attachments.map { it.attachmentId } == action.attachments.map { it.attachmentId }
+}
+
+// A share that went is said once the server has it (MomentSendConfirmations).
+internal fun MomentShareOutcome.event(): ConversationListUiEvent? = when (this) {
+    MomentShareOutcome.Shared -> null
+    MomentShareOutcome.AlreadyMoment -> ShowInfoMessage(MR.string.chat_moment_already)
+    is MomentShareOutcome.Partial -> ShowErrorMessage(
+        when (failed) {
+            MomentSharePart.Share -> MR.string.chat_error_moment_share_partial
+            MomentSharePart.Marks -> MR.string.chat_error_moment_marks_partial
+        },
+        error.message ?: "",
+    )
+    is MomentShareOutcome.Failed ->
+        if (error is SourceUnavailableException) ShowErrorMessage(MR.string.chat_error_attachment_unavailable)
+        else ShowErrorMessage(MR.string.chat_error_moment_share, error.message ?: "")
+}
+
 /**
  * Handles message-action arms (send / edit / delete / react / scroll-to /
  * mark-as-read / forward / reply / battle-dice / reaction-details) extracted
@@ -641,29 +685,41 @@ internal class MessageActionsHandler(
         // the send is successfully queued.
     }
 
+    // Like a chat send, the editor closes at once and a placeholder stands in while the moment is prepared.
     fun handleShareMoment(action: ConversationListUiAction.ShareMoment) {
-        var started = false
-        messagesUiState.update { state ->
-            started = action.conversationId !in state.sharingMomentIn
-            if (started) state.copy(sharingMomentIn = state.sharingMomentIn + action.conversationId) else state
-        }
-        if (!started) return
         val state = messagesUiState.value
         val loaded = state.messages.mapNotNull { (it as? MessageListContentModel.Message)?.message }
         val moments = state.moments?.takeIf { it.conversationId == action.conversationId }
         val self = uiState.value.ownerSession?.odinId
+        val shareId = Uuid.random()
+        val sentAt = UnixTimeUtc.now()
+        val description = action.description.trimEnd()
+        val placeholder = PendingOutgoingMessage(
+            id = shareId,
+            conversationId = action.conversationId,
+            text = description,
+            attachmentCount = action.attachments.size,
+            sentAt = Instant.fromEpochMilliseconds(sentAt.milliseconds),
+            isMoment = true,
+        )
+        var closed = false
+        messagesUiState.update { current ->
+            closed = current.isEditorOf(action)
+            current.startingMomentShare(action, placeholder)
+        }
+        if (closed && messageInputTextState.toMessageMarkdown() == action.description) clearComposerDraft(action.conversationId)
         scope.launch {
-            try {
-                val outcome = momentConfirmations.track(
-                    MR.string.chat_moment_shared,
-                    wentWell = { it is MomentShareOutcome.Shared },
-                ) { onSending ->
+            val outcome = momentConfirmations.track(
+                MR.string.chat_moment_shared,
+                wentWell = { it is MomentShareOutcome.Shared },
+            ) { onSending ->
+                messagesUiState.underMomentPlaceholder(shareId) { sendShare ->
                     try {
                         val files = action.attachments.map { if (it is AttachmentPendingFile.FileVideo) ensureThumbnail(it) else it }
                         fileOperationsProvider.withReadableImages(toAttachmentInputs(files)) { readable ->
                             chatMessageSenderService.shareOrMarkMoment(
                                 conversationId = action.conversationId,
-                                description = action.description.trimEnd(),
+                                description = description,
                                 attachments = readable,
                                 picks = momentPicks(files, readable),
                                 loaded = loaded,
@@ -671,15 +727,18 @@ internal class MessageActionsHandler(
                                 self = self,
                                 fileOperationsProvider = fileOperationsProvider,
                                 quality = action.quality,
-                                mark = { pointer, description -> markMomentForShare(pointer, description, moments, onSending) },
+                                mark = { pointer, caption -> markMomentForShare(pointer, caption, moments, onSending) },
                                 samePicture = { index, payload -> looksLikePick(files[index], readable[index], payload) },
                                 onShared = { hashes ->
-                                    messagesUiState.update { state ->
-                                        val held = state.moments?.takeIf { it.conversationId == action.conversationId }
-                                        if (held == null) state else state.copy(moments = held.withShared(hashes))
+                                    messagesUiState.update { current ->
+                                        val held = current.moments?.takeIf { it.conversationId == action.conversationId }
+                                        if (held == null) current else current.copy(moments = held.withShared(hashes))
                                     }
                                 },
                                 onSending = onSending,
+                                shareId = shareId,
+                                sendShare = sendShare,
+                                sentAt = sentAt,
                             )
                         }
                     } catch (e: CancellationException) {
@@ -689,44 +748,10 @@ internal class MessageActionsHandler(
                         MomentShareOutcome.Failed(e)
                     }
                 }
-                when {
-                    outcome is MomentShareOutcome.Partial && outcome.failed == MomentSharePart.Share ->
-                        keepUnsentInEditor(action, outcome.unsent.map { action.attachments[it].attachmentId }.toSet(), outcome.captionSent)
-                    outcome is MomentShareOutcome.Shared || outcome is MomentShareOutcome.Partial -> closeSharedEditor(action)
-                }
-                outcome.event()?.let(sendEvent)
-            } finally {
-                messagesUiState.update { it.copy(sharingMomentIn = it.sharingMomentIn - action.conversationId) }
             }
+            if (outcome !is MomentShareOutcome.Failed) jumpToLatestAfterOwnSend(action.conversationId)
+            outcome.event()?.let(sendEvent)
         }
-    }
-
-    // Only the editor that shared closes, and only the caption it sent clears.
-    private fun closeSharedEditor(action: ConversationListUiAction.ShareMoment) {
-        var closed = false
-        messagesUiState.update { state ->
-            closed = state.isEditorOf(action)
-            if (closed) state.copy(fullScreenOverlay = null) else state
-        }
-        if (closed && messageInputTextState.toMessageMarkdown() == action.description) clearComposerDraft(action.conversationId)
-    }
-
-    // The new photos failed while some marks went: the editor keeps what went nowhere, and the caption unless a mark took it.
-    private fun keepUnsentInEditor(action: ConversationListUiAction.ShareMoment, unsentIds: Set<Uuid>, captionSent: Boolean) {
-        var kept = false
-        messagesUiState.update { state ->
-            val editor = state.fullScreenOverlay as? FullScreenOverlay.AttachmentData
-            kept = editor != null && state.isEditorOf(action)
-            if (!kept || editor == null) state
-            else state.copy(fullScreenOverlay = editor.copy(attachments = editor.attachments.filter { it.attachmentId in unsentIds }))
-        }
-        if (kept && captionSent && messageInputTextState.toMessageMarkdown() == action.description) clearComposerDraft(action.conversationId)
-    }
-
-    private fun MessageListUiState.isEditorOf(action: ConversationListUiAction.ShareMoment): Boolean {
-        val editor = fullScreenOverlay as? FullScreenOverlay.AttachmentData ?: return false
-        return editor.conversationId == action.conversationId &&
-            editor.attachments.map { it.attachmentId } == action.attachments.map { it.attachmentId }
     }
 
     private suspend fun looksLikePick(file: AttachmentPendingFile, input: AttachmentInput, payload: PayloadDescriptor): Boolean {
@@ -741,22 +766,6 @@ internal class MessageActionsHandler(
             Logger.w(tag = TAG, throwable = e) { "Couldn't compare a pick with ${payload.key}; sharing it" }
             false
         }
-    }
-
-    // A share that went is said once the server has it (MomentSendConfirmations).
-    private fun MomentShareOutcome.event(): ConversationListUiEvent? = when (this) {
-        MomentShareOutcome.Shared -> null
-        MomentShareOutcome.AlreadyMoment -> ShowInfoMessage(MR.string.chat_moment_already)
-        is MomentShareOutcome.Partial -> ShowErrorMessage(
-            when (failed) {
-                MomentSharePart.Share -> MR.string.chat_error_moment_share_partial
-                MomentSharePart.Marks -> MR.string.chat_error_moment_marks_partial
-            },
-            error.message ?: "",
-        )
-        is MomentShareOutcome.Failed ->
-            if (error is SourceUnavailableException) ShowErrorMessage(MR.string.chat_error_attachment_unavailable)
-            else ShowErrorMessage(MR.string.chat_error_moment_share, error.message ?: "")
     }
 
     // A video's shape comes from its poster: reading the file for it would cost more than the share saves.

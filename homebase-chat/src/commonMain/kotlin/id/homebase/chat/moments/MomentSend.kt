@@ -76,7 +76,7 @@ class MomentMarkNotSent(val result: MomentMarkResult) : IllegalStateException("T
  * Shares [attachments] as one moment, except those already in the chat from someone else, which [mark] points at
  * instead ([planMomentShare]). The shared part goes first; [description] goes with it, else with the first mark
  * sent. Each part stands alone; a mark that is busy or can't be checked fails. Hashes that can't be read leave every
- * item shared.
+ * item shared. The share goes as [shareId], inside [sendShare].
  */
 suspend fun ChatMessageSenderService.shareOrMarkMoment(
     conversationId: Uuid,
@@ -91,6 +91,8 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
     mark: suspend (pointer: MomentPointer, description: String?) -> MomentMarkResult,
     samePicture: suspend (pickIndex: Int, payload: PayloadDescriptor) -> Boolean,
     onShared: (sourceHashes: Set<Uuid>) -> Unit = {},
+    shareId: Uuid,
+    sendShare: suspend (send: suspend () -> Unit) -> Unit,
     onSending: suspend (messageId: Uuid) -> Unit = {},
     sentAt: UnixTimeUtc = UnixTimeUtc.now(),
 ): MomentShareOutcome {
@@ -101,17 +103,18 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
     var shareError: Throwable? = null
     if (plan.share.isNotEmpty()) {
         shareError = attempt("share") {
-            val messageId = Uuid.random()
-            onSending(messageId)
-            shareMoment(
-                messageId = messageId,
-                conversationId = conversationId,
-                description = description,
-                attachments = plan.share.map { attachments[it].copy(sourceHash = hashes[it]) },
-                sentAt = sentAt,
-                fileOperationsProvider = fileOperationsProvider,
-                quality = quality,
-            )
+            onSending(shareId)
+            sendShare {
+                shareMoment(
+                    messageId = shareId,
+                    conversationId = conversationId,
+                    description = description,
+                    attachments = plan.share.map { attachments[it].copy(sourceHash = hashes[it]) },
+                    sentAt = sentAt,
+                    fileOperationsProvider = fileOperationsProvider,
+                    quality = quality,
+                )
+            }
             captioned = true
             onShared(plan.share.mapNotNullTo(HashSet()) { hashes[it] })
         }

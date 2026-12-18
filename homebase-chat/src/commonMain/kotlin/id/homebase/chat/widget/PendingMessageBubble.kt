@@ -40,6 +40,7 @@ import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.ui.theme.withEmojiFont
 
 import id.homebase.resources.MR
+import id.homebase.resources.chat_moment_sharing
 import id.homebase.resources.pending_attachment_many
 import id.homebase.resources.pending_attachment_one
 import id.homebase.resources.upload_preparing
@@ -72,7 +73,15 @@ fun PendingMessageBubble(
             .padding(top = message.clusterPosition.topSpacing(), bottom = message.clusterPosition.bottomSpacing()),
         horizontalArrangement = Arrangement.End,
     ) {
-        if (contexts.isNotEmpty()) {
+        if (message.isMoment) {
+            MomentSendingBubble(
+                title = stringResource(MR.string.chat_moment_sharing),
+                clusterPosition = message.clusterPosition,
+                sentAt = message.sentAt,
+                isPendingSend = true,
+                deliveryStatus = 0,
+            )
+        } else if (contexts.isNotEmpty()) {
             MediaPlaceholderBubble(
                 message = message,
                 uploadStatus = uploadStatus,
