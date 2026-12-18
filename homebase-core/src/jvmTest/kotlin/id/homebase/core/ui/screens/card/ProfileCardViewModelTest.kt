@@ -54,8 +54,6 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,9 +63,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
-import kotlin.test.fail
-import kotlinx.coroutines.test.TestCoroutineScheduler
-import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -566,7 +562,10 @@ class ProfileCardViewModelTest {
         override suspend fun delete(photo: CardOwnPhoto) = deleted.update { it + photo }
     }
 
-    // Reading the picked file hops to IO, so the rest of the upload runs off the test scheduler: wait on the state, not on idle.
+    // The picked file is read on IO. An unconfined Main would carry the ViewModel on there, rendering from two threads at once.
+    private fun confinedMain() = StandardTestDispatcher().also { Dispatchers.setMain(it) }
+
+    // Reading the picked file hops to IO, so the upload waits on the state, not on idle.
     private suspend fun ProfileCardViewModel.uploadOwnPhoto(bus: CropResultBus, file: PlatformFile, fileId: String, use: OwnPhotoUse = OwnPhotoUse.BACKGROUND) {
         val cropper = CoroutineScope(Dispatchers.Unconfined).async { events.first { it is ProfileCardEvent.NavigateToCropper } }
         onOwnPhotoPicked(file, use)
@@ -576,7 +575,7 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun undoingBackToAnEarlierUploadSavesThatPhotoAndDeletesTheLaterOne() = runTest(dispatcher) {
+    fun undoingBackToAnEarlierUploadSavesThatPhotoAndDeletesTheLaterOne() = runTest(confinedMain()) {
         val photos = FakePhotoStore()
         val bus = CropResultBus()
         val vm = ProfileCardViewModel(FakeSource(profile), photos, bus) { FakeHost() }.also { it.startHost() }
@@ -595,7 +594,7 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun aBannerUploadOnABannerDesignWithNoStoredBannerPutsThePhotoInTheBanner() = runTest(dispatcher) {
+    fun aBannerUploadOnABannerDesignWithNoStoredBannerPutsThePhotoInTheBanner() = runTest(confinedMain()) {
         val cover = HomebaseImageData(driveId = Uuid.random(), fileId = Uuid.random(), payloadKey = "hdr", keyHeader = KeyHeader.empty())
         val bus = CropResultBus()
         val vm = ProfileCardViewModel(FakeSource(profile, defaults = { CardSiteDefaults(header = cover) }), FakePhotoStore(), bus) { FakeHost() }.also { it.startHost() }
@@ -611,7 +610,7 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun aReplacedPublicPhotoIsDeletedThoughACircleCardBorrowsThePublicCard() = runTest(dispatcher) {
+    fun aReplacedPublicPhotoIsDeletedThoughACircleCardBorrowsThePublicCard() = runTest(confinedMain()) {
         val photos = FakePhotoStore()
         val bus = CropResultBus()
         val store = FakeCardStore(keepWrites = true)
@@ -639,7 +638,7 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun leavingTheEditorWhileASaveIsUnderWayKeepsThePhotoBeingSaved() = runTest(dispatcher) {
+    fun leavingTheEditorWhileASaveIsUnderWayKeepsThePhotoBeingSaved() = runTest(confinedMain()) {
         val photos = FakePhotoStore()
         val bus = CropResultBus()
         val gate = CompletableDeferred<Unit>()
@@ -660,19 +659,13 @@ class ProfileCardViewModelTest {
         assertEquals(emptyList(), photos.deleted.value)
     }
 
-    // Part of the upload runs off the test scheduler: drive the scheduler and give the rest real time.
-    private suspend fun FakeHost.awaitOwnSrc(src: String) {
-        val scheduler = currentCoroutineContext()[TestCoroutineScheduler]!!
-        repeat(500) {
-            scheduler.advanceUntilIdle()
-            if (rendered.lastOrNull()?.data?.own?.src == src) return
-            withContext(Dispatchers.Default) { delay(10) }
-        }
-        fail("never rendered $src; rendered ${rendered.map { it.data.own?.src }}")
+    private fun TestScope.assertOwnSrc(host: FakeHost, src: String) {
+        advanceUntilIdle()
+        assertEquals(src, host.rendered.last().data.own?.src, "rendered ${host.rendered.map { it.data.own?.src }}")
     }
 
     @Test
-    fun undoingAReplacedOwnPhotoDrawsTheEarlierPhotoAgain() = runTest(dispatcher) {
+    fun undoingAReplacedOwnPhotoDrawsTheEarlierPhotoAgain() = runTest(confinedMain()) {
         val host = FakeHost()
         val bus = CropResultBus()
         val vm = ProfileCardViewModel(FakeSource(profile), FakePhotoStore(), bus) { host }.also { it.startHost() }
@@ -680,15 +673,15 @@ class ProfileCardViewModelTest {
         val file = PlatformFile(kotlin.io.path.createTempFile().toFile().apply { writeBytes(byteArrayOf(1)) })
         vm.uploadOwnPhoto(bus, file, "photo-1")
         vm.uploadOwnPhoto(bus, file, "photo-2")
-        host.awaitOwnSrc("data:image/jpeg;base64,photo-2")
+        assertOwnSrc(host, "data:image/jpeg;base64,photo-2")
 
         vm.onUndo()
 
-        host.awaitOwnSrc("data:image/jpeg;base64,photo-1")
+        assertOwnSrc(host, "data:image/jpeg;base64,photo-1")
     }
 
     @Test
-    fun aSaveThatFailsAfterTheEditorWasLeftDeletesTheEditsPhotos() = runTest(dispatcher) {
+    fun aSaveThatFailsAfterTheEditorWasLeftDeletesTheEditsPhotos() = runTest(confinedMain()) {
         val photos = FakePhotoStore()
         val bus = CropResultBus()
         val gate = CompletableDeferred<Unit>()
