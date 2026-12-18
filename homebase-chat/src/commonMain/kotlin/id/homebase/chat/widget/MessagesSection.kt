@@ -5,10 +5,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -97,12 +100,7 @@ fun UnreadMessagesSeparator() {
 }
 
 @Composable
-fun MessagesSystemMessage(
-    text: String,
-    onClick: (() -> Unit)? = null,
-    leading: (@Composable () -> Unit)? = null,
-    trailing: (@Composable () -> Unit)? = null,
-) {
+fun MessagesSystemMessage(text: String) {
     Box(
         modifier =
             Modifier.fillMaxWidth().padding(top = 16.dp, start = 32.dp, end = 32.dp),
@@ -112,30 +110,14 @@ fun MessagesSystemMessage(
             shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 0.dp,
-            modifier = if (onClick != null) Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick) else Modifier,
         ) {
-            Row(
-                modifier = Modifier.padding(
-                    start = if (leading != null) 10.dp else 12.dp,
-                    end = if (trailing != null) 4.dp else 12.dp,
-                    top = if (trailing != null) 4.dp else 6.dp,
-                    bottom = if (trailing != null) 4.dp else 6.dp,
-                ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                leading?.invoke()
-                Text(
-                    text = text,
-                    modifier = Modifier.weight(1f, fill = false).padding(
-                        start = if (leading != null) 6.dp else 0.dp,
-                        end = if (trailing != null) 8.dp else 0.dp,
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                trailing?.invoke()
-            }
+            Text(
+                text = text,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -143,39 +125,50 @@ fun MessagesSystemMessage(
 @Composable
 fun MomentStatusLine(line: MessageListContentModel.Moment, onClick: () -> Unit) {
     val count = line.messageIds.size
-    MessagesSystemMessage(
-        text = if (line.sharedByYou) pluralStringResource(MR.plurals.chat_moment_shared_you, count, count)
-        else pluralStringResource(MR.plurals.chat_moment_shared, count, line.sharerName, count),
-        onClick = onClick,
-        leading = {
+    val shape = RoundedCornerShape(24.dp)
+    Box(Modifier.fillMaxWidth().padding(top = 16.dp, start = 32.dp, end = 32.dp), contentAlignment = Alignment.Center) {
+        Row(
+            modifier = Modifier
+                .clip(shape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (line.thumbnails.isNotEmpty()) {
+                Box(Modifier.navSharedBounds(momentHeroKey(line.messageIds.first()))) {
+                    OverlappingStack(line.thumbnails, step = 28.dp) { MomentLineThumbnail(it) }
+                }
+                Spacer(Modifier.width(10.dp))
+            }
             Icon(
                 imageVector = Icons.Outlined.AutoAwesome,
                 contentDescription = stringResource(MR.string.moments_label),
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(18.dp),
             )
-        },
-        trailing = if (line.thumbnails.isEmpty()) null else {
-            {
-                Box(Modifier.navSharedBounds(momentHeroKey(line.messageIds.first()))) {
-                    OverlappingStack(line.thumbnails, step = 14.dp) { MomentLineThumbnail(it) }
-                }
-            }
-        },
-    )
+            Text(
+                text = if (line.sharedByYou) pluralStringResource(MR.plurals.chat_moment_shared_you, count, count)
+                else pluralStringResource(MR.plurals.chat_moment_shared, count, line.sharerName, count),
+                modifier = Modifier.weight(1f, fill = false).padding(start = 6.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @Composable
 private fun MomentLineThumbnail(thumbnail: MomentThumbnail) {
-    val shape = MaterialTheme.shapes.small
     val imageData = remember(thumbnail.source.fileId, thumbnail.payload.key, thumbnail.payload.lastModified) {
         messagePayloadImage(thumbnail.source, thumbnail.payload)?.forGridTile()
     }
+    // The ring, in the chat's own colour, keeps overlapping circles apart.
     Box(
         Modifier
-            .size(28.dp)
-            .border(1.dp, MaterialTheme.colorScheme.surfaceContainerHigh, shape)
-            .clip(shape)
+            .size(44.dp)
+            .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+            .padding(2.dp)
+            .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
     ) {
         if (imageData != null) {
