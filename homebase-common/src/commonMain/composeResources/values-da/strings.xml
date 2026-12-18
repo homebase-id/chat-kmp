@@ -3977,4 +3977,7 @@
     <string name="photobase_import_stopped">Mappen kunne ikke importeres: %1$s</string>
     <string name="photobase_import_folder_missing">%1$s kan ikke findes. Importen fortsætter, når den er tilbage.</string>
     <string name="photobase_import_not_moved">%1$s er i Photos, men der ligger allerede en fil med det navn, hvor den skulle flyttes hen</string>
+    <string name="photobase_import_cant_title">Mappen kan ikke importeres</string>
+    <string name="photobase_import_sync_folder">Det er din %1$s-mappe. Hvis billederne flyttes ud af den, slettes de fra %1$s. Vælg en mappe inde i den i stedet.</string>
+    <string name="photobase_import_another_unfinished">Der kan kun køre én import ad gangen, og %1$s er ikke færdig endnu. Den fortsætter af sig selv, næste gang du åbner Photos, eller vælg den mappe igen for at fortsætte nu.</string>
 </resources>

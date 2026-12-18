@@ -46,6 +46,9 @@ interface ImportFolders {
 
     fun doneFolderOf(root: String): String
 
+    /** The service's name when [root] is the top folder a sync service keeps in the cloud, such as OneDrive's. */
+    fun syncServiceOf(root: String): String?
+
     /** Null when [root] isn't there now: a drive that's unplugged, or a cloud folder not yet mounted. */
     suspend fun list(root: String): ImportListing?
 }
@@ -79,6 +82,16 @@ class KeyValueFolderImportStore(private val databaseManager: DatabaseManager) : 
     private companion object {
         val KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000b0a03")
     }
+}
+
+sealed interface ImportCheck {
+    data class Ready(val done: String) : ImportCheck
+
+    /** Moving files out of a sync service's top folder deletes them from its cloud. */
+    data class SyncServiceFolder(val service: String) : ImportCheck
+
+    /** One import at a time: [root]'s isn't finished. */
+    data class AnotherUnfinished(val root: String) : ImportCheck
 }
 
 sealed interface FolderImportOutcome {
@@ -169,7 +182,22 @@ class FolderImport(
         }
     }
 
-    fun doneFolderOf(folder: PlatformFile): String? = folders?.let { it.doneFolderOf(it.pathOf(folder)) }
+    /** Whether [folder] can be imported now; picking the unfinished import's own folder carries it on. */
+    suspend fun check(folder: PlatformFile): ImportCheck? {
+        val folders = folders ?: return null
+        val root = folders.pathOf(folder)
+        folders.syncServiceOf(root)?.let { return ImportCheck.SyncServiceFolder(it) }
+        val unfinished = try {
+            store.read()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(tag = TAG, throwable = e) { "couldn't read the unfinished import" }
+            null
+        }
+        unfinished?.root?.takeIf { it != root }?.let { return ImportCheck.AnotherUnfinished(it) }
+        return ImportCheck.Ready(folders.doneFolderOf(root))
+    }
 
     /** Remembered before it runs, so a stop carries on with [resume]. Does nothing while an import is going. */
     fun start(folder: PlatformFile) {

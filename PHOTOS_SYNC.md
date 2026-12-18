@@ -374,6 +374,11 @@ moves them.
   it runs again over what's left; a folder not there then (a drive unplugged) is kept for next time. A file
   still with the Outbox from an earlier run moves when its `ItemCompleted` arrives; one the app closed
   before that is found on the drive next time and moves then.
+- **One at a time.** While an import is unfinished, picking another folder is refused and says so;
+  picking its own folder again carries it on.
+- **Never a sync service's top folder.** The OneDrive, Dropbox or Sync.com folder itself is refused, saying
+  why: the done folder would be outside it, so the service would delete the moved files from its cloud. A
+  folder inside one is fine: its done folder stays inside too.
 - **Ends** when nothing is left uploading: finished, with what failed listed. It's desktop only, where
   a folder on disk can be picked.
 

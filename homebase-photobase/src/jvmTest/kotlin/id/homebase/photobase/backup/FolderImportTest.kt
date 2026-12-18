@@ -260,4 +260,31 @@ class FolderImportTest {
         assertTrue(outcome.finished)
         assertTrue(File(done, "a/IMG.jpg").isFile && File(done, "c/copy.jpg").isFile)
     }
+
+    @Test
+    fun aSyncServicesTopFolderIsRefusedButAFolderInsideItIsNot() {
+        val home = System.getProperty("user.home")
+        assertEquals("OneDrive", DiskImportFolders.syncServiceOf("$home/OneDrive"))
+        assertEquals("OneDrive", DiskImportFolders.syncServiceOf("$home/Library/CloudStorage/OneDrive-Personal"))
+        assertEquals("OneDrive", DiskImportFolders.syncServiceOf("$home/OneDrive - Contoso"))
+        assertEquals("Dropbox", DiskImportFolders.syncServiceOf("$home/Dropbox"))
+        assertEquals("Dropbox", DiskImportFolders.syncServiceOf("$home/Library/CloudStorage/Dropbox"))
+        assertEquals("Sync.com", DiskImportFolders.syncServiceOf("$home/Sync"))
+        assertNull(DiskImportFolders.syncServiceOf("$home/OneDrive/Pictures"))
+        assertNull(DiskImportFolders.syncServiceOf("$home/Pictures/Sync"))
+        assertNull(DiskImportFolders.syncServiceOf(root.path))
+    }
+
+    @Test
+    fun anotherFolderWaitsWhileAnImportIsUnfinishedButItsOwnFolderCarriesOn() = runTest {
+        root.mkdirs()
+        val other = File(workDir, "Scans").apply { mkdirs() }
+        remembered.import = started
+        val import = backgroundScope.import()
+
+        assertEquals(ImportCheck.AnotherUnfinished(root.path), import.check(PlatformFile(other)))
+        assertEquals(ImportCheck.Ready(done.path), import.check(PlatformFile(root)))
+        remembered.import = null
+        assertEquals(ImportCheck.Ready(File(workDir, "Scans (in Homebase)").path), import.check(PlatformFile(other)))
+    }
 }

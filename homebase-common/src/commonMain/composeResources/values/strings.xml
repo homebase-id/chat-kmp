@@ -4131,4 +4131,7 @@
     <string name="photobase_import_stopped">Couldn't import the folder: %1$s</string>
     <string name="photobase_import_folder_missing">%1$s can't be found. The import carries on when it's back.</string>
     <string name="photobase_import_not_moved">%1$s is in Photos, but a file of that name is already where it would move to</string>
+    <string name="photobase_import_cant_title">Can't import this folder</string>
+    <string name="photobase_import_sync_folder">This is your %1$s folder. Moving its photos out would delete them from %1$s. Pick a folder inside it instead.</string>
+    <string name="photobase_import_another_unfinished">Only one import can run at a time, and %1$s isn't finished yet. It carries on by itself when you next open Photos, or pick that folder again to carry it on now.</string>
 </resources>
