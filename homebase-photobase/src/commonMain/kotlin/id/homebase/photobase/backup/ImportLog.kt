@@ -50,7 +50,7 @@ internal class ImportLog(private val root: String, files: List<ImportFile>, priv
         val counted = synchronized(this) {
             val end = started.elapsedNow()
             val new = end - maxOf(end - took, pausedUntil)
-            if (new <= Duration.ZERO) return
+            if (new < 1.milliseconds) return
             if (end - took >= pausedUntil) pauses++
             pausedUntil = end
             pausedForUser += new
