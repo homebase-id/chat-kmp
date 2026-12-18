@@ -2114,7 +2114,8 @@ fun AppNavHost(
                                         ChatMomentsScreen(
                                             viewModel = chatMoments,
                                             initialMomentIds = route.momentIds.mapNotNull(Uuid::parseOrNull),
-                                            onNavigateBack = { navController.popBackStack() },
+                                            // Only while on top: a second Back during the fade would pop past the chat.
+                                            onNavigateBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
                                             onOpenMoment = { id, payloadKey ->
                                                 navController.navigate(
                                                     Route.ChatMomentDetail(route.conversationId, id, payloadKey)

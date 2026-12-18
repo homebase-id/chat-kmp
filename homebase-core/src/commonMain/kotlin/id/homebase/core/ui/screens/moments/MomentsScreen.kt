@@ -285,6 +285,7 @@ internal fun MomentsAdaptiveContent(
     header: (@Composable (Modifier) -> Unit)? = null,
     initialMomentIds: List<Uuid> = emptyList(),
     onInitialMomentMissing: () -> Unit = {},
+    onOpenInitialMoment: (Uuid) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     var initialMomentOpened by rememberSaveable { mutableStateOf(false) }
@@ -315,6 +316,8 @@ internal fun MomentsAdaptiveContent(
                             selectedMomentId = initial.id
                             // A request, not scrollToItem: a forced remeasure can land inside a pending composition on iOS.
                             if (viewMode == MomentsViewMode.Timeline) listState.requestScrollToItem(momentIds.indexOf(initial.id))
+                        } else {
+                            onOpenInitialMoment(initial.id)
                         }
                     }
                 }
@@ -1711,9 +1714,6 @@ fun ChatMomentsScreen(
     onOpenMoment: (momentId: String, payloadKey: String?) -> Unit,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(viewModel.source) {
-        viewModel.source.notices.collect { notice -> launch { snackbarHostState.showSnackbar(getString(notice)) } }
-    }
     val preferredMode by koinInject<MomentsPreferences>().viewMode.collectAsStateWithLifecycle()
     val viewMode = if (isDesktopOrWeb() && preferredMode == MomentsViewMode.Reels) MomentsViewMode.Timeline else preferredMode
     // Where no pane would show it, the moment opens in the list's place, grown from the chat's thumbnail: one screen in, Back to the chat.
@@ -1721,7 +1721,14 @@ fun ChatMomentsScreen(
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val paneShows = viewMode != MomentsViewMode.Reels && MomentsLayoutSpec.showsDetailPane(maxWidth)
-        if (inPlace && !paneShows) {
+        val showsInPlace = inPlace && !paneShows
+        // Held while the moment shows: a removal's notice sends it back to the list, which says it.
+        if (!showsInPlace) {
+            LaunchedEffect(viewModel.source) {
+                viewModel.source.notices.collect { notice -> launch { snackbarHostState.showSnackbar(getString(notice)) } }
+            }
+        }
+        if (showsInPlace) {
             ChatMomentInPlace(
                 source = viewModel.source,
                 requested = initialMomentIds,
@@ -1731,11 +1738,15 @@ fun ChatMomentsScreen(
                 onNavigateBack = onNavigateBack,
             )
         } else {
-            if (inPlace) LaunchedEffect(Unit) { inPlace = false }
             ChatMomentsList(
                 viewModel = viewModel,
                 viewMode = viewMode,
-                initialMomentIds = if (opened == null) initialMomentIds else emptyList(),
+                // Widened while a moment shows: the pane shows that moment.
+                initialMomentIds = opened?.let { if (inPlace) listOf(Uuid.parse(it)) else emptyList() } ?: initialMomentIds,
+                onOpenInitialMoment = { id ->
+                    opened = id.toString()
+                    inPlace = true
+                },
                 snackbarHostState = snackbarHostState,
                 onNavigateBack = onNavigateBack,
                 onOpenMoment = onOpenMoment,
@@ -1759,8 +1770,10 @@ private fun ChatMomentInPlace(
         if (opened == null) {
             val load by source.load.collectAsStateWithLifecycle()
             LaunchedEffect(load) {
-                val ids = load.moments.map { it.id }
-                when (val initial = initialMoment(requested, ids, load.state == MomentsLoad.State.Loading, load.state == MomentsLoad.State.Failed)) {
+                if (load.state == MomentsLoad.State.Loading) return@LaunchedEffect
+                // A failed or empty read can't open anything; the list has a way back and reads again.
+                if (load.state == MomentsLoad.State.Failed || load.moments.isEmpty()) return@LaunchedEffect onBackToList()
+                when (val initial = initialMoment(requested, load.moments.map { it.id }, isLoading = false, loadFailed = false)) {
                     is InitialMoment.Open -> onOpened(initial.id)
                     InitialMoment.Missing -> onBackToList()
                     InitialMoment.None, InitialMoment.Wait -> Unit
@@ -1787,6 +1800,7 @@ private fun ChatMomentsList(
     snackbarHostState: SnackbarHostState,
     onNavigateBack: () -> Unit,
     onOpenMoment: (momentId: String, payloadKey: String?) -> Unit,
+    onOpenInitialMoment: (Uuid) -> Unit,
 ) {
     val unavailable = stringResource(MR.string.moments_chat_moment_unavailable)
     val scope = rememberCoroutineScope()
@@ -1811,6 +1825,7 @@ private fun ChatMomentsList(
         header = { modifier -> ChatMomentsTopAppBar(title, onNavigateBack, viewMode, feedViewModel::setViewMode, modifier) },
         initialMomentIds = initialMomentIds,
         onInitialMomentMissing = { scope.launch { snackbarHostState.showSnackbar(unavailable) } },
+        onOpenInitialMoment = onOpenInitialMoment,
     )
 }
 
