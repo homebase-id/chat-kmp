@@ -79,6 +79,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -1720,7 +1721,36 @@ fun ChatMomentsScreen(
     val chat by viewModel.chat.collectAsStateWithLifecycle()
     val title = chat?.getDisplayName(stringResource(MR.string.you)) ?: stringResource(MR.string.moments_label)
     val viewMode = if (isDesktopOrWeb() && uiState.viewMode == MomentsViewMode.Reels) MomentsViewMode.Timeline else uiState.viewMode
-    Box(Modifier.fillMaxSize()) {
+    // Where no pane shows it, the moment opens here, in the list's place: one screen in, and Back straight to the chat.
+    var openingInPlace by rememberSaveable { mutableStateOf(initialMomentIds.isNotEmpty()) }
+    var openedInPlace by rememberSaveable { mutableStateOf<String?>(null) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (openingInPlace && !MomentsLayoutSpec.showsDetailPane(maxWidth)) {
+            val initial = initialMoment(initialMomentIds, uiState.moments.map { it.id }, uiState.isLoading, uiState.loadFailed)
+            val opened = openedInPlace?.let(Uuid::parse) ?: (initial as? InitialMoment.Open)?.id
+            SideEffect {
+                if (openedInPlace == null) {
+                    if (opened != null) openedInPlace = opened.toString()
+                    // The list says it's gone.
+                    if (initial == InitialMoment.Missing) openingInPlace = false
+                }
+            }
+            if (opened == null) {
+                MomentDetailLoading()
+            } else {
+                MomentDetailPager(
+                    initialMomentId = opened,
+                    initialPayloadKey = null,
+                    momentsSource = viewModel.source,
+                    onNavigateBack = onNavigateBack,
+                    onMomentDeleted = {
+                        // The list shows the notice.
+                        if (viewModel.source.hasNoticeWaiting) openingInPlace = false else onNavigateBack()
+                    },
+                )
+            }
+            return@BoxWithConstraints
+        }
         MomentsAdaptiveContent(
             uiState = uiState,
             viewMode = viewMode,
@@ -1736,7 +1766,7 @@ fun ChatMomentsScreen(
             momentsSource = viewModel.source,
             detailPane = { momentId -> MomentDetailPaneHost(momentId, viewModel.source) },
             header = { modifier -> ChatMomentsTopAppBar(title, onNavigateBack, viewMode, feedViewModel::setViewMode, modifier) },
-            initialMomentIds = initialMomentIds,
+            initialMomentIds = if (openedInPlace == null) initialMomentIds else emptyList(),
             onInitialMomentMissing = { scope.launch { snackbarHostState.showSnackbar(unavailable) } },
             onOpenInitialMoment = onOpenInitialMoment,
         )

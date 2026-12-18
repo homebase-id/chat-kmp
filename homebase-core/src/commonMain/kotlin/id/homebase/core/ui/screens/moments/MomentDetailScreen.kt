@@ -348,15 +348,7 @@ fun MomentDetailPager(
 
     val ready = targetPresent || (syncWaitElapsed && orderedFeed.isNotEmpty())
     if (!ready) {
-        // Cold-load / sync still in flight. Black background to match the detail
-        // screen's container colour so the transition into a loaded page doesn't
-        // flash a different surface colour underneath.
-        Box(
-            modifier = Modifier.fillMaxSize().background(Color.Black),
-            contentAlignment = Alignment.Center,
-        ) {
-            CircularProgressIndicator(color = Color.White)
-        }
+        MomentDetailLoading()
         return
     }
 
@@ -369,6 +361,14 @@ fun MomentDetailPager(
         onNavigateBack = onNavigateBack,
         onMomentDeleted = onMomentDeleted,
     )
+}
+
+/** Black, as the detail is, so the page that loads into it doesn't flash another colour. */
+@Composable
+internal fun MomentDetailLoading() {
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(color = Color.White)
+    }
 }
 
 /**
