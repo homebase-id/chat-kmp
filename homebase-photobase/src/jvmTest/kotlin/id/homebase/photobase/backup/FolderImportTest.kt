@@ -222,12 +222,26 @@ class FolderImportTest {
     }
 
     @Test
-    fun aFolderGoneSinceTheImportBeganEndsIt() = runTest {
+    fun aFolderNotThereNowKeepsTheImportForWhenItsBack() = runTest {
         remembered.import = started
 
         val outcome = backgroundScope.import().run(started)
 
-        assertEquals(FolderImportOutcome.Ran(done.path, 0, 0, 0, 0, null), outcome)
-        assertNull(remembered.import)
+        assertEquals(FolderImportOutcome.FolderMissing(root.path), outcome)
+        assertEquals(started, remembered.import)
+    }
+
+    @Test
+    fun copiesOfOnePhotoInDifferentBatchesAllMoveWithTheOneUpload() = runTest {
+        val bytes = jpeg(64, 48)
+        file("a/IMG.jpg", bytes)
+        (1..DEDUPE_BATCH).forEach { file("b/IMG_$it.jpg", jpeg(64 + it, 48)) }
+        file("c/copy.jpg", bytes)
+
+        val outcome = backgroundScope.import().run(started) as FolderImportOutcome.Ran
+
+        assertEquals(DEDUPE_BATCH + 2, outcome.moved)
+        assertTrue(outcome.finished)
+        assertTrue(File(done, "a/IMG.jpg").isFile && File(done, "c/copy.jpg").isFile)
     }
 }

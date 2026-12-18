@@ -4,6 +4,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,6 +19,7 @@ import id.homebase.resources.photobase_import_confirm
 import id.homebase.resources.photobase_import_failed
 import id.homebase.resources.photobase_import_kept
 import id.homebase.resources.photobase_import_finished
+import id.homebase.resources.photobase_import_folder_missing
 import id.homebase.resources.photobase_import_notice
 import id.homebase.resources.photobase_import_stopped
 import id.homebase.resources.photobase_import_title
@@ -29,16 +31,20 @@ import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
+internal class ImportFolderAction(val enabled: Boolean, val start: () -> Unit)
+
 /**
  * The gallery's "Import folder…": picks a folder, says its files will be moved and where, and starts once confirmed.
  * Carries on an unfinished import when the gallery opens. Null where folders can't be imported.
  */
 @Composable
-internal fun rememberFolderImport(import: FolderImport?, snackbar: SnackbarHostState): (() -> Unit)? {
+internal fun rememberFolderImport(import: FolderImport?, snackbar: SnackbarHostState): ImportFolderAction? {
     if (import == null || !import.isSupported) return null
     var asking by remember { mutableStateOf<PlatformFile?>(null) }
     val picker = rememberDirectoryPickerLauncher { picked -> asking = picked }
     LaunchedEffect(import) { import.resume() }
+    val progress = import.progress.collectAsStateWithLifecycle()
+    val going by remember(progress) { derivedStateOf { progress.value != null } }
     val outcome = import.outcome.collectAsStateWithLifecycle().value
     LaunchedEffect(outcome) {
         if (outcome != null) {
@@ -59,7 +65,7 @@ internal fun rememberFolderImport(import: FolderImport?, snackbar: SnackbarHostS
             onDismiss = { asking = null },
         )
     }
-    return { picker.launch() }
+    return ImportFolderAction(enabled = !going) { picker.launch() }
 }
 
 @Composable
@@ -71,6 +77,7 @@ internal fun FolderImportProgressCard(import: FolderImport?, modifier: Modifier 
 private suspend fun SnackbarHostState.show(outcome: FolderImportOutcome) {
     val message = when (outcome) {
         is FolderImportOutcome.Blocked -> blockedMessage(outcome.reason)
+        is FolderImportOutcome.FolderMissing -> getString(MR.string.photobase_import_folder_missing, outcome.root)
         is FolderImportOutcome.Failed -> getString(MR.string.photobase_import_stopped, outcome.reason)
         is FolderImportOutcome.Ran -> buildList {
             add(getPluralString(MR.plurals.photobase_import_finished, outcome.moved, outcome.moved, outcome.done))

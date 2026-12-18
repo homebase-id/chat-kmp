@@ -810,6 +810,7 @@ val appModule = module {
             readOldSignIns = FilesyncSession::readOld,
             removeOldSignIns = FilesyncSession::removeOld,
             beforeLogout = { hasSession ->
+                get<FolderImport>().reset()
                 get<PhotoBackupEntry>().onBeforeLogout(hasSession)
                 // Not on sign-in: a cold start from the share sheet routes the share before sign-in finishes.
                 get<WebDropShareFlowState>().clear()

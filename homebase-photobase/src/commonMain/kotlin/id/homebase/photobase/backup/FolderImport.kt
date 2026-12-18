@@ -16,6 +16,7 @@ import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -44,7 +45,8 @@ interface ImportFolders {
 
     fun doneFolderOf(root: String): String
 
-    suspend fun list(root: String): ImportListing
+    /** Null when [root] isn't there now: a drive that's unplugged, or a cloud folder not yet mounted. */
+    suspend fun list(root: String): ImportListing?
 }
 
 /** Null where no folder on disk can be picked to import: Android, iOS and the web. */
@@ -74,12 +76,15 @@ class KeyValueFolderImportStore(private val databaseManager: DatabaseManager) : 
     }
 
     private companion object {
-        val KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000b0a02")
+        val KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000b0a03")
     }
 }
 
 sealed interface FolderImportOutcome {
     data class Blocked(val reason: BackupPauseReason) : FolderImportOutcome
+
+    /** Kept, to carry on once the folder is back. */
+    data class FolderMissing(val root: String) : FolderImportOutcome
 
     /** The folder couldn't be listed, in [reason]'s words. */
     data class Failed(val reason: String) : FolderImportOutcome
@@ -129,6 +134,7 @@ class FolderImport(
     // Outlives a run: a file the Outbox is still retrying moves whenever it's sent.
     private val waitingToMove = MutableStateFlow<Map<Uuid, List<ImportFile>>>(emptyMap())
     private val verdicts = MutableSharedFlow<Verdict>(extraBufferCapacity = Channel.UNLIMITED)
+    private var running: Job? = null
 
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -167,13 +173,21 @@ class FolderImport(
         val folders = folders ?: return
         if (!_progress.compareAndSet(null, PhotoDropProgress())) return
         val import = UnfinishedImport(folders.pathOf(folder), settings().videoQuality)
-        scope.launch { _outcome.value = runReporting(import) { store.write(import) } }
+        running = scope.launch { _outcome.value = runReporting(import) { store.write(import) } }
+    }
+
+    /** Before sign-out: what's running and waiting belongs to the identity leaving; its stored import goes with KeyValue. */
+    fun reset() {
+        running?.cancel()
+        waitingToMove.value = emptyMap()
+        _progress.value = null
+        _outcome.value = null
     }
 
     /** Carries on the unfinished import, if there is one; quiet when it can't run yet, so it tries again next time. */
     fun resume() {
         if (folders == null || !_progress.compareAndSet(null, PhotoDropProgress())) return
-        scope.launch {
+        running = scope.launch {
             val import = try {
                 store.read()
             } catch (e: CancellationException) {
@@ -187,7 +201,7 @@ class FolderImport(
                 return@launch
             }
             val outcome = runReporting(import)
-            if (outcome !is FolderImportOutcome.Blocked) _outcome.value = outcome
+            if (outcome !is FolderImportOutcome.Blocked && outcome !is FolderImportOutcome.FolderMissing) _outcome.value = outcome
         }
     }
 
@@ -209,7 +223,7 @@ class FolderImport(
         if (isStorageFull()) return FolderImportOutcome.Blocked(BackupPauseReason.StorageFull)
         if (!outboxSync.isCurrentlyOnline()) return FolderImportOutcome.Blocked(BackupPauseReason.NoNetwork)
 
-        val listing = folders.list(import.root)
+        val listing = folders.list(import.root) ?: return FolderImportOutcome.FolderMissing(import.root)
         val tally = Tally(listing.files.size)
         val exports = DroppedSource()
         val hasher = AssetHasher(HashedExports(exports, fileOps), fileOps)
@@ -304,6 +318,11 @@ class FolderImport(
                 waiting.first { it.size < MAX_OUTBOX_HANDED_OFF }
                 val id = item.hashed.uniqueId
                 waitingToMove.update { it + (id to (it[id].orEmpty() + files).distinct()) }
+                // A copy from an earlier batch is still being sent: these move with it.
+                if (id in waiting.value) {
+                    waiting.update { it + (id to it.getValue(id) + files.size) }
+                    continue
+                }
                 // Already queued by an earlier run, it has no verdict coming until its next retry.
                 if (outboxSync.pendingUploadType(PhotobaseProtocol.DriveAlias, id) != null) {
                     tally.count { uploading += files.size }
@@ -321,6 +340,7 @@ class FolderImport(
                     tally.count { failures += PhotoDropFailure.Said(e.message) }
                     null
                 }
+                exports.files -= item.file.path
                 if (handedOff != HandOffResult.Queued) {
                     if (handedOff == HandOffResult.ChangedUnderUs) tally.count { failures += PhotoDropFailure.ChangedWhileAdding(item.file.name) }
                     take(id)

@@ -929,7 +929,7 @@ private fun GalleryGrid(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     onShareAsMoment: (() -> Unit)?,
-    onImportFolder: (() -> Unit)?,
+    onImportFolder: ImportFolderAction?,
 ) {
     val hasPhotos = (layout?.photoCount ?: 0) > 0
     ScreenBackHandler(enabled = uiState.selecting) { onAction(PhotoGalleryUiAction.ClearSelection) }
@@ -1061,7 +1061,7 @@ private fun LibraryTopBar(
     onOpenSettings: (() -> Unit)?,
     backupIndicator: @Composable () -> Unit,
     onOpenLibrary: (() -> Unit)?,
-    onImportFolder: (() -> Unit)?,
+    onImportFolder: ImportFolderAction?,
 ) {
     TopAppBar(
         title = { Text(stringResource(MR.string.photobase_label)) },
@@ -1082,7 +1082,7 @@ private fun LibraryTopBar(
             }
             OverflowMenu { item ->
                 item(MR.string.photobase_gallery_refresh, Icons.Outlined.Refresh, !uiState.isSyncing) { onAction(PhotoGalleryUiAction.Refresh) }
-                if (onImportFolder != null) item(MR.string.photobase_import_folder, Icons.Outlined.DriveFolderUpload, true, onImportFolder)
+                if (onImportFolder != null) item(MR.string.photobase_import_folder, Icons.Outlined.DriveFolderUpload, onImportFolder.enabled, onImportFolder.start)
                 if (onOpenSettings != null) item(MR.string.settings, Icons.Outlined.Settings, true, onOpenSettings)
             }
         },
