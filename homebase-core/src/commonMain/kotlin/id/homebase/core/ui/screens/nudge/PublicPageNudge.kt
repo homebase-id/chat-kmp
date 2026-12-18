@@ -93,7 +93,7 @@ fun PublicPageNudge(identityViewModels: ViewModelStoreOwner?, enabled: Boolean, 
                 later = stringResource(MR.string.public_page_nudge_later),
                 never = stringResource(MR.string.public_page_nudge_never),
                 onAction = {
-                    hosting.upgradeUrl?.let(uriHandler::openUrl)
+                    hosting.verifyUrl?.let(uriHandler::openUrl)
                     viewModel.opened()
                 },
                 onLater = viewModel::remindLater,

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.ui.focus.focusProperties
@@ -50,6 +51,7 @@ import id.homebase.resources.photobase_action_add_to
 import id.homebase.resources.photobase_add_to_library
 import id.homebase.resources.photobase_bin_title
 import id.homebase.resources.photobase_gallery_backup_paused_permissions
+import id.homebase.resources.photobase_moment_action
 import id.homebase.resources.photobase_share_menu_failed
 import id.homebase.resources.photobase_share_preparing
 import id.homebase.resources.photobase_save_saving
@@ -93,6 +95,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.MoveUp
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.DriveFolderUpload
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwapVert
@@ -104,6 +107,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import id.homebase.common.widget.FileDropZone
+import id.homebase.photobase.backup.FolderImport
 import id.homebase.photobase.backup.PhotoDrops
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -211,6 +215,7 @@ import id.homebase.resources.photobase_favorite_state
 import id.homebase.resources.photobase_gallery_load_failed
 import id.homebase.resources.photobase_gallery_photo
 import id.homebase.resources.photobase_gallery_refresh
+import id.homebase.resources.photobase_import_folder
 import id.homebase.resources.photobase_gallery_retry
 import id.homebase.resources.photobase_gallery_sort_newest
 import id.homebase.resources.photobase_gallery_sort_oldest
@@ -258,13 +263,16 @@ fun PhotoGalleryScreen(
     onBack: (() -> Unit)? = null,
     haptics: Haptics = rememberHaptics(),
     drops: PhotoDrops? = null,
+    folderImport: FolderImport? = null,
     backupPausedForPermissions: Boolean = false,
     momentShare: MomentShareViewModel? = null,
 ) {
     val state = viewModel.uiState.collectAsStateWithLifecycle()
     val uiState by state
     val library by viewModel.library.collectAsStateWithLifecycle()
-    val shareAsMoment: (() -> Unit)? = momentShare?.let { share -> { viewModel.selectionForMoment()?.let(share::open) } }
+    val moments = momentShare?.takeIf { viewModel.canShareAsMoment }
+    val shareAsMoment: (() -> Unit)? = moments?.let { share -> { viewModel.selectionForMoment()?.let(share::open) } }
+    val shareOneAsMoment: ((PhotoGalleryItem) -> Unit)? = moments?.let { share -> { item -> viewModel.itemForMoment(item)?.let(share::open) } }
     val loaded = remember(state) { derivedStateOf { state.value.loaded } }
     val selected = remember(state) { derivedStateOf { state.value.selected } }
     // Only the read days that show another number than counted move the grid; other reads fill tiles in place.
@@ -325,6 +333,7 @@ fun PhotoGalleryScreen(
         }
     }
     val dropProgress = drops?.progress?.collectAsStateWithLifecycle()
+    val importFolder = rememberFolderImport(folderImport, snackbar)
     // Read in derivedStateOf and the card alone, so each upload's verdict doesn't recompose the gallery.
     val dropGoing by remember(dropProgress) { derivedStateOf { dropProgress?.value != null } }
     var picking by remember { mutableStateOf<AlbumPick?>(null) }
@@ -464,6 +473,7 @@ fun PhotoGalleryScreen(
                     onShare = { item: PhotoGalleryItem -> onAction(PhotoGalleryUiAction.Share(item)) }.takeIf { viewModel.canShare && files.sharesFiles },
                     saving = uiState.saving,
                     onSave = { item: PhotoGalleryItem -> onAction(PhotoGalleryUiAction.Save(item)) }.takeIf { viewModel.canSave },
+                    onShareAsMoment = shareOneAsMoment,
                 )
             },
         ) { sharedTransitionScope, animatedVisibilityScope ->
@@ -471,6 +481,7 @@ fun PhotoGalleryScreen(
                 uiState, gallery, title, layout, loaded, selected, onAction, onOpenSettings, backupIndicator, onOpenLibrary, onBack,
                 { asking = it }, { picking = AlbumPick(null) }, { naming = AlbumNaming.Rename }.takeIf { gallery is PhotoGallery.Album && albumName != null }, memory, haptics, sharedTransitionScope, animatedVisibilityScope,
                 onShareAsMoment = shareAsMoment,
+                onImportFolder = importFolder,
             )
         }
         // Above the selection's toolbar when a failed action gives the selection back.
@@ -480,6 +491,7 @@ fun PhotoGalleryScreen(
         ) {
             SnackbarHost(snackbar)
             if (dropGoing && dropProgress != null) PhotoDropProgressCard({ dropProgress.value }, Modifier.padding(16.dp))
+            FolderImportProgressCard(folderImport, Modifier.padding(16.dp))
         }
     }
 }
@@ -568,6 +580,7 @@ internal fun GalleryViewer(
     onShare: ((PhotoGalleryItem) -> Unit)? = null,
     saving: Uuid? = null,
     onSave: ((PhotoGalleryItem) -> Unit)? = null,
+    onShareAsMoment: ((PhotoGalleryItem) -> Unit)? = null,
 ) {
     val opened by rememberUpdatedState(openedFileId)
     val initialPage = remember { openedFileId?.let { layout.photoOf(it, loaded) } ?: 0 }
@@ -730,7 +743,7 @@ internal fun GalleryViewer(
                                 onDismiss = close,
                                 extraActions = { FavoriteAction(item, photoActions, onAction) },
                                 menuItems = photoMenu(item, toggleInfo, onReplay = null),
-                                actions = photoActions(item, photoActions, sharing, onShare, saving, onSave, onAddToAlbum, onMoveToBin) { onAction(PhotoGalleryUiAction.ToTimeline(it)) },
+                                actions = photoActions(item, photoActions, sharing, onShare, onShareAsMoment, saving, onSave, onAddToAlbum, onMoveToBin) { onAction(PhotoGalleryUiAction.ToTimeline(it)) },
                                 showUIState = chrome,
                                 poster = { VideoStillImage(item) },
                                 titledByDay = true,
@@ -755,7 +768,7 @@ internal fun GalleryViewer(
                         onDismiss = close,
                         extraActions = { FavoriteAction(item, photoActions, onAction) },
                         menuItems = photoMenu(item, toggleInfo, onReplay.takeIf { item.motion != null && playsMotionClips }),
-                        actions = photoActions(item, photoActions, sharing, onShare, saving, onSave, onAddToAlbum, onMoveToBin) { onAction(PhotoGalleryUiAction.ToTimeline(it)) },
+                        actions = photoActions(item, photoActions, sharing, onShare, onShareAsMoment, saving, onSave, onAddToAlbum, onMoveToBin) { onAction(PhotoGalleryUiAction.ToTimeline(it)) },
                         titledByDay = true,
                     )
                 }
@@ -835,6 +848,7 @@ internal fun photoActions(
     enabled: Boolean?,
     sharing: Uuid?,
     onShare: ((PhotoGalleryItem) -> Unit)?,
+    onShareAsMoment: ((PhotoGalleryItem) -> Unit)?,
     saving: Uuid?,
     onSave: ((PhotoGalleryItem) -> Unit)?,
     onAddToAlbum: (Uuid) -> Unit,
@@ -845,9 +859,11 @@ internal fun photoActions(
     val share = onShare?.let { ViewerAction(stringResource(MR.string.share), Icons.Outlined.Share, sharing == null, busy) { it(item) } }
     val savingLabel = stringResource(MR.string.photobase_save_saving).takeIf { saving == item.fileId }
     val save = onSave?.let { ViewerAction(stringResource(MR.string.save), Icons.Outlined.Download, saving == null, savingLabel) { it(item) } }
-    if (enabled == null) return listOfNotNull(share, save)
+    val moment = onShareAsMoment?.let { ViewerAction(stringResource(MR.string.photobase_moment_action), Icons.Outlined.AutoAwesome) { it(item) } }
+    if (enabled == null) return listOfNotNull(share, moment, save)
     return listOfNotNull(
         share,
+        moment,
         save,
         ViewerAction(stringResource(MR.string.photobase_action_add_to), Icons.Outlined.Add, enabled) { onAddToAlbum(item.fileId) },
         if (item.addableToLibrary) ViewerAction(stringResource(MR.string.photobase_add_to_library), Icons.Outlined.MoveUp, enabled) { onAddToLibrary(item.fileId) } else null,
@@ -913,6 +929,7 @@ private fun GalleryGrid(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     onShareAsMoment: (() -> Unit)?,
+    onImportFolder: ImportFolderAction?,
 ) {
     val hasPhotos = (layout?.photoCount ?: 0) > 0
     ScreenBackHandler(enabled = uiState.selecting) { onAction(PhotoGalleryUiAction.ClearSelection) }
@@ -920,7 +937,7 @@ private fun GalleryGrid(
         topBar = {
             when {
                 uiState.selecting -> SelectionTopBar(uiState.selected.size, onClear = { onAction(PhotoGalleryUiAction.ClearSelection) })
-                gallery == PhotoGallery.Library -> LibraryTopBar(uiState, onAction, onOpenSettings, backupIndicator, onOpenLibrary)
+                gallery == PhotoGallery.Library -> LibraryTopBar(uiState, onAction, onOpenSettings, backupIndicator, onOpenLibrary, onImportFolder)
                 else -> TopAppBar(
                     navigationIcon = {
                         if (onBack != null) {
@@ -1044,6 +1061,7 @@ private fun LibraryTopBar(
     onOpenSettings: (() -> Unit)?,
     backupIndicator: @Composable () -> Unit,
     onOpenLibrary: (() -> Unit)?,
+    onImportFolder: ImportFolderAction?,
 ) {
     TopAppBar(
         title = { Text(stringResource(MR.string.photobase_label)) },
@@ -1064,6 +1082,7 @@ private fun LibraryTopBar(
             }
             OverflowMenu { item ->
                 item(MR.string.photobase_gallery_refresh, Icons.Outlined.Refresh, !uiState.isSyncing) { onAction(PhotoGalleryUiAction.Refresh) }
+                if (onImportFolder != null) item(MR.string.photobase_import_folder, Icons.Outlined.DriveFolderUpload, onImportFolder.enabled, onImportFolder.start)
                 if (onOpenSettings != null) item(MR.string.settings, Icons.Outlined.Settings, true, onOpenSettings)
             }
         },

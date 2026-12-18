@@ -168,6 +168,8 @@ open class OkioFileOperationsProvider(
 
     override suspend fun moveFile(from: String, to: String): Boolean = withContext(io) {
         try {
+            // atomicMove replaces an existing target on every platform
+            if (fileSystem.exists(to.toPath())) return@withContext false
             to.toPath().parent?.let { fileSystem.createDirectories(it) }
             fileSystem.atomicMove(from.toPath(), to.toPath())
             true

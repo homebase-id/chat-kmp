@@ -27,5 +27,8 @@ internal suspend fun audioCopyNamedByItsBytes(path: String, fileOps: FileOperati
     val bytesType = audioContentTypeOfFile(path, fileOps)
     if (isUntyped(bytesType)) return path
     val named = path.substringBeforeLast('.') + "." + extensionForContentType(bytesType)
-    return if (named == path || fileOps.moveFile(path, named)) named else path
+    if (named == path) return named
+    // An earlier decrypt of the same payload left this name: a move never replaces it.
+    fileOps.deleteTempFile(named)
+    return if (fileOps.moveFile(path, named)) named else path
 }

@@ -274,7 +274,10 @@ import id.homebase.photobase.backup.BackupSettingsStore
 import id.homebase.photobase.backup.HashedExports
 import id.homebase.photobase.backup.OutboxBackupUploader
 import id.homebase.photobase.backup.PhotoBackupController
+import id.homebase.photobase.backup.FolderImport
+import id.homebase.photobase.backup.KeyValueFolderImportStore
 import id.homebase.photobase.backup.PhotoDrops
+import id.homebase.photobase.backup.importFolders
 import id.homebase.photobase.backup.droppedFileReader
 import id.homebase.photobase.backup.PhotoBackupEntry
 import id.homebase.photobase.backup.PhotoBackupRun
@@ -310,6 +313,7 @@ import id.homebase.core.moments.services.MomentCommentsService
 import id.homebase.core.moments.services.MomentGroupService
 import id.homebase.core.moments.services.MomentsDriveSource
 import id.homebase.core.moments.services.MomentsFeedService
+import id.homebase.core.moments.services.OldMomentsToPhotos
 import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.ui.screens.moments.CreateMomentGroupViewModel
 import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
@@ -807,6 +811,7 @@ val appModule = module {
             readOldSignIns = FilesyncSession::readOld,
             removeOldSignIns = FilesyncSession::removeOld,
             beforeLogout = { hasSession ->
+                get<FolderImport>().reset()
                 get<PhotoBackupEntry>().onBeforeLogout(hasSession)
                 // Not on sign-in: a cold start from the share sheet routes the share before sign-in finishes.
                 get<WebDropShareFlowState>().clear()
@@ -973,6 +978,7 @@ val appModule = module {
                 // here and NOT createdAtStart: Koin starts before the database (AppStartup).
                 get<ChatMediaAutoSaveService>()
                 get<MomentPhotoCopyService>().start()
+                get<OldMomentsToPhotos>().start()
                 // Likewise: it takes the sealed key headers files arrive with, so it's in place before the first sync.
                 get<KeyHeaderTransformQueue>()
 
@@ -1286,6 +1292,7 @@ val appModule = module {
     single { photoBackupController() }
     single { PhotoBackupEntry { get<PhotoBackupController>() } }
     single { photoDrops() }
+    single { folderImport() }
     single<PhotoBackupTrigger> { PhotoBackupTrigger { remaining, isBackupPush -> get<PhotoBackupEntry>().onWake(remaining, isBackupPush) } }
     single { PhotobasePreferences(get()) }
     // Far bigger than chat's 300 MB because it holds a library: at Small's measured 14-20 KB
@@ -1832,8 +1839,9 @@ val appModule = module {
     single<PhotoAlbumSource> { photoAlbums(AlbumKind.Album) }
     single<PhotoAlbumList>(PhoneFoldersQualifier) { photoAlbums(AlbumKind.PhoneFolder) }
     single(MomentAlbumsQualifier) { photoAlbums(AlbumKind.Moments) }
-    single<MomentPhotoLibrary> {
+    single {
         val photos = photos()
+        val chat = get<CredentialsManager>()
         MomentCopies(
             fileOps = get(),
             ready = combine(get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive), photos.driveKeys.lockedDrives) { mounted, locked ->
@@ -1845,6 +1853,16 @@ val appModule = module {
             outboxSync = get(),
             uploadService = get(),
             scope = supervisedScope("moment-copies", ioDispatcher),
+            copyFile = photos.uploads::copyFile,
+            // The Chat app holds the Moments drive; Photos doesn't.
+            sourceToken = { chat.getActiveCredentials()?.clientAccessToken },
+        )
+    } bind MomentPhotoLibrary::class
+    single {
+        val copies = get<MomentCopies>()
+        OldMomentsToPhotos(
+            get(), get(), get(), get<OptionalDriveActivation>().isActivatedFlow(momentsLabeledDrive), get(), copies.ready, copies::isReady, copies::copyOldMoment, copies::send,
+            supervisedScope("old-moments", ioDispatcher),
         )
     }
     single { PhotoCommentsService(get(), get(), get(), get(), get(), get(), photos().query, get()) }
@@ -2104,6 +2122,24 @@ private fun Scope.photoBackupController(): PhotoBackupController {
         }
     }
     return controller
+}
+
+private fun Scope.folderImport(): FolderImport {
+    val storageQuota = get<StorageQuota>()
+    val photos = photos()
+    return FolderImport(
+        folders = importFolders(),
+        store = KeyValueFolderImportStore(get()),
+        fileOps = get(),
+        settings = { get<PhotoBackupController>().settings.value },
+        dedupe = ServerBackupDedupe(photos.query),
+        drive = PhotosDrive(photos),
+        isStorageFull = { storageQuota.refresh(); storageQuota.state.value.isFull },
+        outboxSync = get(),
+        uploadService = get(),
+        eventBus = get(),
+        scope = supervisedScope("folder-import", ioDispatcher),
+    )
 }
 
 private fun Scope.photoDrops(): PhotoDrops {

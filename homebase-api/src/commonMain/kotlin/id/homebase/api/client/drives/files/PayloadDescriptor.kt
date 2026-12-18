@@ -40,6 +40,14 @@ data class PayloadDescriptor(
     /** The payload to play for this one: its playable copy when it is an untouched original (UPLOADS.md section 3.6). */
     fun playableCopyKey(): String? = current?.video?.playableCopyKey
 
+    /** The other payloads of its file this one names, which travel with it: a video's playlist and playable copy, or an older video's overflow. */
+    fun namedPayloadKeys(): List<String> {
+        val content = descriptorContent ?: return emptyList()
+        if (DescriptorContentV1.isCurrentFormat(content)) return listOfNotNull(current?.video?.playlistKey, current?.video?.playableCopyKey)
+        val stub = runCatching { OdinSystemSerializer.deserialize<VideoMetadata>(content) }.getOrNull() ?: return emptyList()
+        return listOfNotNull(stub.key.takeIf { !stub.isDescriptorContentComplete && it.isNotEmpty() && it != key })
+    }
+
     fun playableCopyIn(payloads: List<PayloadDescriptor>): PayloadDescriptor? =
         playableCopyKey()?.let { copy -> payloads.firstOrNull { it.key == copy } }
 

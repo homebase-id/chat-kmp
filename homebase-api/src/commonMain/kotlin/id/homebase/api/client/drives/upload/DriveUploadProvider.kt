@@ -14,6 +14,10 @@ import id.homebase.api.serialization.Base64Bytes
 import id.homebase.api.serialization.LenientBase64BytesSerializer
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.ApiResponse
+import id.homebase.api.client.isExistingFileWithUniqueId
+import id.homebase.api.client.ServerException
+import id.homebase.api.client.ForbiddenException
+import id.homebase.api.client.ClientException
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.OdinClientErrorCode
@@ -179,6 +183,9 @@ class DriveUploadProvider(
 
     companion object {
         const val TAG = "DriveUploadProvider"
+
+        // The server copies a large video part by part while the request waits.
+        private const val COPY_TIMEOUT_MS = 10 * 60 * 1000L
     }
 
     // ==================== HIGH-LEVEL UPLOAD METHODS ====================
@@ -617,6 +624,48 @@ class DriveUploadProvider(
         return handleErrorResponse(response, onVersionConflict) { it() }
     }
 
+
+    /** UPLOADS.md section 3.9. Throws what a retry may get past: the network, the server's own failure, a full drive. */
+    suspend fun copyFile(request: CopyFileRequest): CopyFileOutcome {
+        val creds = requireCreds()
+        val keyHeader = request.keyHeader
+        val encrypted = request.metadata.isEncrypted
+        val payloads = request.payloads?.map { copy ->
+            if (encrypted && request.sealDescriptorContent) copy.copy(descriptorContent = DescriptorContentSeal.sealIfPlain(copy.descriptorContent, keyHeader.aesKey))
+            else copy
+        }
+        val body = CopyFileBody(
+            source = CopyFileSourceBody(request.sourceDriveId, request.sourceFileId),
+            payloads = payloads,
+            file = UploadFileDescriptor(
+                encryptedKeyHeader = lockKeyHeader(keyHeader, request.driveId, creds.secret.unsafeBytes, ByteArrayUtil.getRndByteArray(16), keys = driveKeys),
+                fileMetadata = if (encrypted) request.metadata.encryptContent(keyHeader) else request.metadata,
+            ),
+            sourceToken = request.sourceToken,
+        )
+        val response = encryptedPostJson(
+            url = apiUrl(creds.domain, "/drives/${request.driveId}/files/copy"),
+            token = creds.accessToken,
+            jsonBody = OdinSystemSerializer.json.encodeToString(CopyFileBody.serializer(), body),
+            secret = creds.secret,
+            requestTimeoutMs = COPY_TIMEOUT_MS,
+        )
+        if (response.status in 200..299) return CopyFileOutcome.Created(OdinSystemSerializer.deserialize(response.body))
+        if (response.status == 405) return CopyFileOutcome.Unsupported
+        return try {
+            throwForFailure(response)
+            error("unreachable")
+        } catch (e: NotFoundException) {
+            // A server that predates the copy has no such route; odin-core's own 404 names something it lacks.
+            if (e.fromIdentity) CopyFileOutcome.Refused(e) else CopyFileOutcome.Unsupported
+        } catch (e: ClientException) {
+            if (e.isExistingFileWithUniqueId()) CopyFileOutcome.Exists else CopyFileOutcome.Refused(e)
+        } catch (e: ForbiddenException) {
+            CopyFileOutcome.Refused(e)
+        } catch (e: ServerException) {
+            if (e.status == 410) CopyFileOutcome.Refused(e) else throw e
+        }
+    }
 
     private fun uploadUrl(domain: id.homebase.api.common.OdinId, driveId: Uuid, fileSystemType: FileSystemType?): String {
         return apiUrl(domain, "/drives/$driveId/files" + fileSystemType.xfstQuery)

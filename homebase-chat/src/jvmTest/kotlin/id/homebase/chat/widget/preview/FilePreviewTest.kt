@@ -174,6 +174,18 @@ class FilePreviewTest {
     }
 
     @Test
+    fun aDecryptedAudioCopyReplacesTheCopyAnEarlierDecryptNamed() = runTest {
+        val bytes = byteArrayOf(0, 0, 0, 24) + "ftypM4A ".encodeToByteArray() + ByteArray(32)
+        val declared = audioCopy(bytes)
+        File(declared.path.substringBeforeLast('.') + ".m4a").writeBytes(byteArrayOf(1))
+
+        val path = audioCopyNamedByItsBytes(declared.path, JvmFileOperationsProvider())
+
+        assertTrue(path.endsWith(".m4a"), path)
+        assertTrue(File(path).readBytes().contentEquals(bytes) && !declared.exists(), path)
+    }
+
+    @Test
     fun aDecryptedAudioCopyTheBytesDontNameKeepsItsDeclaredExtension() = runTest {
         val declared = audioCopy("ID3".encodeToByteArray() + ByteArray(32))
 

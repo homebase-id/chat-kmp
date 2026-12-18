@@ -15,7 +15,7 @@ actual fun droppedFileReader(): DroppedFileReader? = DroppedFileReader { dropped
     withContext(Dispatchers.IO) { readDropped(dropped.map(PlatformFile::file)) }
 }
 
-internal fun readDropped(roots: List<File>): DroppedFiles {
+internal fun readDropped(roots: List<File>, leaveOut: Path? = null): DroppedFiles {
     val files = mutableListOf<DroppedFile>()
     var unreadable = 0
     for (root in roots) {
@@ -29,7 +29,7 @@ internal fun readDropped(roots: List<File>): DroppedFiles {
             start,
             object : SimpleFileVisitor<Path>() {
                 override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult =
-                    if (dir.isPackage() || dir != start && dir.isHidden()) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
+                    if (dir.isPackage() || dir != start && (dir.isHidden() || dir == leaveOut)) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
 
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                     if (attrs.isRegularFile && (file == start || !file.isHidden())) {

@@ -316,4 +316,20 @@
         <item quantity="one">%1$d new moment</item>
         <item quantity="other">%1$d new moments</item>
     </plurals>
+    <plurals name="photobase_import_finished">
+        <item quantity="one">Moved %1$d into %2$s.</item>
+        <item quantity="other">Moved %1$d into %2$s.</item>
+    </plurals>
+    <plurals name="photobase_import_kept">
+        <item quantity="one">%1$d file isn't a photo or video, so it stays in the folder.</item>
+        <item quantity="other">%1$d files aren't photos or videos, so they stay in the folder.</item>
+    </plurals>
+    <plurals name="photobase_import_uploading">
+        <item quantity="one">%1$d is still uploading and moves once it's in Photos.</item>
+        <item quantity="other">%1$d are still uploading and move once they're in Photos.</item>
+    </plurals>
+    <plurals name="photobase_import_failed">
+        <item quantity="one">%1$d stays in the folder: %2$s</item>
+        <item quantity="other">%1$d stay in the folder: %2$s</item>
+    </plurals>
 </resources>
