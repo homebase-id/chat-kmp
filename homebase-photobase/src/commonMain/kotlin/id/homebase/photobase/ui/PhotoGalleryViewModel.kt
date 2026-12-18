@@ -394,11 +394,17 @@ class PhotoGalleryViewModel(
 
     /** The selection for Share as moment, in the order the gallery shows it; null unless every picked photo is read. */
     fun selectionForMoment(): MomentPicks? {
-        val read = momentFiles ?: return null
         val state = _uiState.value
         if (!state.picked().held) return null
         val newestFirst = state.loaded.entries.sortedByDescending { it.key }.flatMap { (_, day) -> day.filter { it.fileId in state.selected } }
         val items = if (state.newestFirst) newestFirst else newestFirst.asReversed()
+        return momentPicks(items)
+    }
+
+    fun itemForMoment(item: PhotoGalleryItem): MomentPicks? = momentPicks(listOf(item))
+
+    private fun momentPicks(items: List<PhotoGalleryItem>): MomentPicks? {
+        val read = momentFiles ?: return null
         return MomentPicks(items.map { it.payload.playableContentType.orEmpty() }) { read(items) }
     }
 

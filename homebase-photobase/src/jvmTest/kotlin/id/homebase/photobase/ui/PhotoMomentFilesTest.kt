@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.chat.moments.MomentSourceGone
+import id.homebase.chat.widget.ViewerAction
 import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.photobase.gallery.galleryItem
 import java.io.File
@@ -96,6 +97,8 @@ class PhotoMomentFilesTest {
             viewModel.onAction(PhotoGalleryUiAction.ToggleSort)
             viewModel.selectionForMoment()!!.read()
             assertEquals(shown.reversed(), read, "oldest first")
+            viewModel.itemForMoment(shown[1])!!.read()
+            assertEquals(listOf(shown[1]), read, "the viewer's one photo")
         } finally {
             Dispatchers.resetMain()
         }
@@ -117,5 +120,27 @@ class PhotoMomentFilesTest {
         onNodeWithContentDescription("More options").performClick()
         onNodeWithText("Share as moment").performClick()
         assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun theViewerOffersAMomentButtonOnlyWhenAsked() = runComposeUiTest {
+        val item = galleryItem()
+        val asked = mutableListOf<PhotoGalleryItem>()
+        var offered by mutableStateOf(false)
+        var actions: List<ViewerAction> = emptyList()
+        setContent {
+            actions = photoActions(
+                item, enabled = true, sharing = null, onShare = null,
+                onShareAsMoment = { shared: PhotoGalleryItem -> asked += shared }.takeIf { offered },
+                saving = null, onSave = null, onAddToAlbum = {}, onMoveToBin = null, onAddToLibrary = {},
+            )
+        }
+        waitForIdle()
+        assertTrue(actions.none { it.label == "Moment" })
+
+        offered = true
+        waitForIdle()
+        actions.single { it.label == "Moment" }.onClick()
+        assertEquals(listOf(item), asked)
     }
 }
