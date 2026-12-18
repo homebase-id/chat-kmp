@@ -10,7 +10,10 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.foundation.layout.fillMaxSize
 import com.sun.net.httpserver.HttpServer
+import id.homebase.api.video.hls.HlsSegments
 import java.io.File
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -60,6 +63,12 @@ class DesktopVideoBackendJvmTest {
         val port = startHlsServer(File(fixtures, "hls"))
         playsThroughChooser("http://localhost:$port/index.m3u8")
         assertTrue(rangeRequests.isNotEmpty(), "AVPlayer never issued a segment range request")
+    }
+
+    @Test
+    fun hlsWhoseStoredRangesIncludePaddingPlaysOnNative() {
+        val port = startHlsServer(File(fixtures, "hls"), padded = true)
+        playsThroughChooser("http://localhost:$port/$HLS_PLAYLIST_NAME")
     }
 
     @Test
@@ -230,6 +239,49 @@ class DesktopVideoBackendJvmTest {
         }
     }
 
+    @Test
+    fun segmentsShorterThanTheirByteRangesFallBackFromAStuckNativePlayer() {
+        val dir = File(fixtures, "hls")
+        val stream = File(dir, "stream.ts").readBytes()
+        val fixture = File(dir, "index.m3u8").readText()
+        val pieces = HlsSegments(fixture).all
+        val playlist = Regex("""#EXT-X-BYTERANGE:(\d+)@""").replace(fixture) { "#EXT-X-BYTERANGE:${it.groupValues[1].toLong() + 16}@" }
+            .encodeToByteArray()
+        // The server before the fix: each piece answered 16 bytes short of the range the playlist promised.
+        val s = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
+            createContext("/") { exchange ->
+                if (exchange.requestURI.path.endsWith(".m3u8")) {
+                    exchange.sendResponseHeaders(200, playlist.size.toLong())
+                    exchange.responseBody.use { it.write(playlist) }
+                    return@createContext
+                }
+                val start = exchange.requestHeaders.getFirst("Range").removePrefix("bytes=").substringBefore('-').toLong()
+                val piece = pieces.first { it.offset == start }
+                exchange.responseHeaders.add("Content-Range", "bytes $start-${piece.end - 1}/${stream.size + 16}")
+                exchange.sendResponseHeaders(206, piece.length)
+                exchange.responseBody.use { it.write(stream, start.toInt(), piece.length.toInt()) }
+            }
+            start()
+        }
+        server = s
+        val unplayable = AtomicBoolean(false)
+        val first = AtomicBoolean(false)
+        scene({
+            NativeAvPlayer(
+                videoPath = "http://localhost:${s.address.port}/index.m3u8",
+                aspectRatio = null,
+                modifier = Modifier.fillMaxSize(),
+                muted = true,
+                onFirstFrameRendered = { first.set(true) },
+                onUnplayable = { unplayable.set(true) },
+                watchdogMs = 2_000,
+            )
+        }) { scene ->
+            awaitTrue(scene, 15_000) { unplayable.get() }
+            assertFalse(first.get(), "a player stuck at 0 must not report a first frame")
+        }
+    }
+
     private fun playsThroughChooser(uri: String) {
         val firstFrame = AtomicBoolean(false)
         val backends = Collections.synchronizedList(mutableListOf<DesktopVideoBackend>())
@@ -300,12 +352,21 @@ class DesktopVideoBackendJvmTest {
         error("condition not met within $timeoutMs ms")
     }
 
-    private fun startHlsServer(dir: File, segmentDelayMs: Long = 0): Int {
-        val segment = File(dir, "stream.ts").readBytes()
-        val s = startLocalHlsServer(dir, segment.size.toLong()) { start, length ->
-            rangeRequests += "$start+$length"
+    // [padded] promises each stored range a whole block longer than the piece served, as the encrypted payload does.
+    private fun startHlsServer(dir: File, segmentDelayMs: Long = 0, padded: Boolean = false): Int {
+        val stream = File(dir, "stream.ts").readBytes()
+        val fixture = File(dir, "index.m3u8").readText()
+        val pieces = HlsSegments(fixture).all.map { stream.copyOfRange(it.offset.toInt(), it.end.toInt()) }
+        var offset = 0L
+        val playlist = if (!padded) fixture else Regex("""#EXT-X-BYTERANGE:(\d+)@\d+""").replace(fixture) {
+            val stored = (it.groupValues[1].toLong() / 16 + 1) * 16
+            "#EXT-X-BYTERANGE:$stored@$offset".also { offset += stored }
+        }
+        val segments = HlsSegments(playlist)
+        val s = startLocalHlsServer(segments) { segment ->
+            rangeRequests += "${segment.offset}+${segment.length}"
             Thread.sleep(segmentDelayMs)
-            segment.copyOfRange(start.toInt(), (start + length).toInt())
+            pieces[segments.all.indexOf(segment)]
         }
         server = s
         return s.address.port

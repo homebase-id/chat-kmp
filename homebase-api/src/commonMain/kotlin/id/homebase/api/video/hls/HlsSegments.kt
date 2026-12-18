@@ -21,12 +21,19 @@ class HlsSegments(playlist: String) {
         val end: Long get() = offset + length
     }
 
+    private val lines = playlist.lineSequence().map(String::trim).toList()
+    private val segmentAtLine = mutableMapOf<Int, Int>()
+
     val all: List<Segment> = buildList {
-        val lines = playlist.lineSequence().map(String::trim).toList()
         var sequence = lines.firstOrNull { it.startsWith(MEDIA_SEQUENCE) }?.removePrefix(MEDIA_SEQUENCE)?.toLongOrNull() ?: 0L
         var keyIv: ByteArray? = null
         var next = 0L
-        for (line in lines) {
+        var pending: Int? = null
+        for ((at, line) in lines.withIndex()) {
+            if (pending != null && line.isNotEmpty() && !line.startsWith("#")) {
+                segmentAtLine[at] = pending
+                pending = null
+            }
             if (line.startsWith(KEY)) keyIv = IV.find(line)?.groupValues?.get(1)?.padStart(32, '0')?.hexToByteArray()
             if (!line.startsWith(BYTERANGE)) continue
             val spec = line.removePrefix(BYTERANGE).trim()
@@ -35,12 +42,24 @@ class HlsSegments(playlist: String) {
             if (length == null || length <= 0 || offset == null || offset < 0) {
                 Logger.w(tag = TAG) { "skipping a malformed byte range: $line" }
             } else {
+                pending = size
                 add(Segment(offset, length, keyIv ?: sequenceIv(sequence)))
                 next = offset + length
             }
             sequence++
         }
     }
+
+    /**
+     * The playlist for a player served each segment whole and decrypted, segment n at [uri] of n: no key and no byte
+     * ranges, which promise the stored lengths, padding included.
+     */
+    fun decryptedPiecesPlaylist(uri: (Int) -> String): String = lines.mapIndexedNotNull { at, line ->
+        when {
+            line.startsWith(KEY) || line.startsWith(BYTERANGE) -> null
+            else -> segmentAtLine[at]?.let(uri) ?: line
+        }
+    }.joinToString("\n")
 
     /** A playlist whose ranges don't decrypt the payload they were read with. */
     class Mismatch(message: String, cause: Throwable? = null) : Exception(message, cause)
