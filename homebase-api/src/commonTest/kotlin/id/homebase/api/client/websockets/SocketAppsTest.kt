@@ -102,4 +102,31 @@ class SocketAppsTest {
         assertNull(answer.apps[1].appId)
         assertEquals("bad proof", answer.apps[1].error)
     }
+
+    // odin-core sends each app's grants on these frames; a client that doesn't read them yet must still read the frame.
+    private fun grants(appId: Uuid) =
+        """{"appId":"$appId","grantsVersion":"v1","permissionContext":{"permissionGroups":[{"permissionSet":{"keys":[10,50]},""" +
+            """"driveGrants":[{"permissionedDrive":{"drive":{"alias":"${Uuid.random()}","type":"${Uuid.random()}"},"permission":3}}]}]},""" +
+            """"ownedDrives":[{"alias":"${Uuid.random()}","type":"${Uuid.random()}"}],"ownedCircles":["${Uuid.random()}"]}"""
+
+    @Test
+    fun aHandshakeCarryingItsAppsGrantsStillReads() {
+        val handshake = OdinSystemSerializer.deserialize<ClientNotificationPayload>(
+            """{"notificationType":"deviceHandshakeSuccess","stunUrls":[],"addsAppTokens":true,"grants":${grants(Uuid.random())}}""",
+        )
+
+        assertEquals(ClientNotificationType.deviceHandshakeSuccess, handshake.notificationType)
+        assertTrue(handshake.addsAppTokens)
+    }
+
+    @Test
+    fun anAddAnswerCarryingEachAppsGrantsStillReadsInOrder() {
+        val added = Uuid.random()
+        val answer = OdinSystemSerializer.deserialize<ClientNotificationPayload>(
+            """{"notificationType":"appTokensAdded","apps":[{"appId":"$added","error":null,"grants":${grants(added)}},""" +
+                """{"appId":null,"error":"bad proof"}]}""",
+        )
+
+        assertEquals(listOf(AddedAppResult(added, null), AddedAppResult(null, "bad proof")), answer.apps)
+    }
 }
