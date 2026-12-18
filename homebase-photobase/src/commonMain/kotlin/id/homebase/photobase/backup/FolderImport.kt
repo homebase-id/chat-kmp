@@ -411,14 +411,14 @@ class FolderImport(
             val wentTo = mutableMapOf<Uuid, Verdict?>()
             val copies = mutableListOf<Pair<Uuid, List<ImportFile>>>()
             val turns = TranscodeTurns()
-            // Handed to the Outbox, before their verdict: what the Outbox has but hasn't sent stays few.
-            val queued = MutableStateFlow<Set<Uuid>>(emptySet())
-            // Taken before a hand-off and given back with its verdict, so workers starting together can't pass the cap.
+            // Handed to the Outbox, before their verdict; each holds a place until it comes.
+            val queued = mutableSetOf<Uuid>()
+            // Taken before a file's preparation and given back with its verdict: preparing and queued together stay few.
             val places = Semaphore(MAX_OUTBOX_HANDED_OFF)
             val preparing = MutableStateFlow(0)
 
             // On each hand-off and verdict rather than on a timer, which a test's clock would run without end.
-            suspend fun report() = log.reportIfDue(preparing.value, queued.value.size, uploadService.usersSendsUnderway.first())
+            suspend fun report() = log.reportIfDue(preparing.value, tally.count { queued.size }, uploadService.usersSendsUnderway.first())
 
             suspend fun handOff(item: DroppedItem, id: Uuid, files: List<ImportFile>) {
                 // Settled while in its line: the backup sent the same file meanwhile.
@@ -427,11 +427,9 @@ class FolderImport(
                 tally.count { exports.files += (item.file.path to item) }
                 var handedOff: Any? = null
                 var gaveWay = false
-                var placeHeld = false
                 while (handedOff == null) {
+                    places.acquire()
                     handedOff = try {
-                        places.acquire()
-                        placeHeld = true
                         val waited = TimeSource.Monotonic.markNow()
                         // Bounded: a send whose upload never reports its end mustn't hold the import for good.
                         withTimeoutOrNull(USERS_SEND_WAIT) { uploadService.usersSendsUnderway.first { !it } }
@@ -456,7 +454,6 @@ class FolderImport(
                         // Someone's own video took the transcoder, or a clip met one of ours: start over after it.
                         log.gaveWay(item.file.name, isVideo)
                         places.release()
-                        placeHeld = false
                         gaveWay = true
                         if (!isVideo) turns.awaitVideo()
                         VideoCompressionService.foregroundWork.first { it == 0 }
@@ -474,11 +471,7 @@ class FolderImport(
                 tally.count {
                     exports.files -= item.file.path
                     // Its verdict may have come already.
-                    if (handedOff == HandOffResult.Queued && wentTo[id] == null) {
-                        queued.update { it + id }
-                    } else if (placeHeld) {
-                        places.release()
-                    }
+                    if (handedOff == HandOffResult.Queued && wentTo[id] == null) queued += id else places.release()
                 }
                 if (handedOff != HandOffResult.Queued) {
                     val failure = when (handedOff) {
@@ -513,10 +506,7 @@ class FolderImport(
                             is Verdict.Retrying -> uploading += files
                         }
                         wentTo[verdict.uniqueId] = verdict
-                        if (verdict.uniqueId in queued.value) {
-                            queued.update { it - verdict.uniqueId }
-                            places.release()
-                        }
+                        if (queued.remove(verdict.uniqueId)) places.release()
                     }
                     waiting.update { it - verdict.uniqueId }
                     settled(tally, files)

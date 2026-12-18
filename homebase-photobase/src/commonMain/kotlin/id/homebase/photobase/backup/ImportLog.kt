@@ -49,9 +49,11 @@ internal class ImportLog(private val root: String, files: List<ImportFile>, priv
     fun pausedForUser(took: Duration, name: String) {
         val counted = synchronized(this) {
             val end = started.elapsedNow()
-            val new = end - maxOf(end - took, pausedUntil)
+            val start = end - took
+            val from = maxOf(start, pausedUntil)
+            val new = end - from
             if (new < 1.milliseconds) return
-            if (end - took >= pausedUntil) pauses++
+            if (from == start) pauses++
             pausedUntil = end
             pausedForUser += new
             new
