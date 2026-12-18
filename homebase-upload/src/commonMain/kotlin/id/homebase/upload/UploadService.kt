@@ -68,9 +68,9 @@ class UploadService(
      */
     suspend fun upload(spec: MediaUploadSpec, scope: CoroutineScope): UploadOutcome {
         if (spec.priority >= OUTBOX_BULK_PRIORITY) return prepareAndQueue(spec, scope) { queue(it) }
-        usersSends.update { it + 1 }
         // An unkicked row has no upload coming: the outbox's own window covers its drain.
         if (!spec.sendNow) {
+            usersSends.update { it + 1 }
             try {
                 return prepareAndQueue(spec, scope) { queue(it) }
             } finally {
@@ -79,6 +79,7 @@ class UploadService(
         }
         val videos = spec.bundle?.payloads.orEmpty().count { !it.isPreEncrypted && it.transcodes }
         val opened = beginSendWindow(if (videos > 0) SENDING_VIDEO else null)
+        usersSends.update { it + 1 }
         // Counted for the window's life, not the prepare's: the Outbox checks the row out a moment after it's queued.
         val ended = MutableStateFlow(false)
         val window = object : BackgroundExecutionAssertion {

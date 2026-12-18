@@ -17,6 +17,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /** Marks heavy video work nobody is waiting on: it stops for any that someone is. */
 object BackgroundVideoWork : AbstractCoroutineContextElement(Key) {
@@ -64,19 +68,22 @@ object VideoCompressionService : VideoCompressor, VideoProber {
     /** Serializes the heavy ops so two never run on the shared backend at once. */
     private val heavyOpLock = Mutex()
 
-    private val waitingForeground = atomic(0)
+    private val waitingForeground = MutableStateFlow(0)
+
+    /** Foreground transcodes running or waiting their turn: background work given way to waits for zero before it starts over. */
+    val foregroundWork: StateFlow<Int> = waitingForeground.asStateFlow()
     private val runningBackground = atomic<Job?>(null)
 
     private suspend fun <T> heavy(op: suspend () -> T): T =
         if (currentCoroutineContext()[BackgroundVideoWork.Key] == null) foreground(op) else background(op)
 
     private suspend fun <T> foreground(op: suspend () -> T): T {
-        waitingForeground.incrementAndGet()
+        waitingForeground.update { it + 1 }
         try {
             runningBackground.value?.cancel()
             return heavyOpLock.withLock { op() }
         } finally {
-            waitingForeground.decrementAndGet()
+            waitingForeground.update { it - 1 }
         }
     }
 

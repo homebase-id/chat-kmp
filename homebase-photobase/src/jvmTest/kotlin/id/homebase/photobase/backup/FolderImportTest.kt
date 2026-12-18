@@ -317,7 +317,8 @@ class FolderImportTest {
         outbox.tryEnqueue(TagUntouchedFileOutboxRequest(Uuid.random(), Uuid.random(), listOf(Uuid.random())), priority = 0, sendNow = true)
         outbox.nonBulkInFlight.first { it == 1 }
 
-        val running = async { import.run(started) }
+        // Real time: the test clock would skip the wait's five-minute bound while this waits a real second.
+        val running = async(Dispatchers.Default) { import.run(started) }
         withContext(Dispatchers.Default) { delay(1_000) }
 
         assertTrue(sent.isEmpty(), "nothing of the import's goes while the user's send is uploading")

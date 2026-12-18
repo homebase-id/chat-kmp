@@ -9,6 +9,7 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.video.BackgroundVideoWork
+import id.homebase.api.video.VideoCompressionService
 import id.homebase.api.video.VideoWorkYieldedException
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.upload.UploadService
@@ -31,10 +32,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlin.concurrent.Volatile
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 
@@ -136,6 +139,9 @@ internal class TranscodeTurns {
         if (video.isLocked) throw VideoWorkYieldedException()
         clips.withLock { transcode() }
     }
+
+    // Given way once, it takes its turn: the video line would otherwise hold the next video every time it came back.
+    val clipAfterGivingWay: TranscodeGuard = { transcode -> video.withLock { clips.withLock { transcode() } } }
 
     suspend fun awaitVideo() = video.withLock { }
 }
@@ -377,21 +383,26 @@ class FolderImport(
                 val isVideo = item.media.type == BackupMediaType.Video
                 tally.count { exports.files += (item.file.path to item) }
                 var handedOff: Any? = null
+                var gaveWay = false
                 while (handedOff == null) {
                     handedOff = try {
                         queued.first { it.size < MAX_OUTBOX_HANDED_OFF }
-                        uploadService.usersSendsUnderway.first { !it }
+                        // Bounded: a send whose upload never reports its end mustn't hold the import for good.
+                        withTimeoutOrNull(USERS_SEND_WAIT) { uploadService.usersSendsUnderway.first { !it } }
+                            ?: Logger.w(tag = TAG) { "a send of the user's is still underway; carrying on" }
                         val started = TimeSource.Monotonic.markNow()
                         val result = if (isVideo) {
                             turns.video { uploader.handOff(item.row(), id, Unguarded) }
                         } else {
-                            uploader.handOff(item.row(), id, turns.clip)
+                            uploader.handOff(item.row(), id, if (gaveWay) turns.clipAfterGivingWay else turns.clip)
                         }
                         Logger.d(tag = TAG) { "handed off ${item.file.name} in ${started.elapsedNow()}" }
                         result
                     } catch (e: VideoWorkYieldedException) {
                         // Someone's own video took the transcoder, or a clip met one of ours: start over after it.
+                        gaveWay = true
                         if (!isVideo) turns.awaitVideo()
+                        VideoCompressionService.foregroundWork.first { it == 0 }
                         null
                     } catch (e: CancellationException) {
                         // Only the import's own end: any other would leave this file waiting and the import never done.
@@ -447,7 +458,8 @@ class FolderImport(
             }
             // Each kind its own line, so videos in a row never hold up the photos behind them.
             val photos = Channel<Pair<DroppedItem, List<ImportFile>>>(DEDUPE_BATCH)
-            val videos = Channel<Pair<DroppedItem, List<ImportFile>>>(DEDUPE_BATCH)
+            // Unbounded, so a long run of videos never stops the photos behind it reaching their line.
+            val videos = Channel<Pair<DroppedItem, List<ImportFile>>>(Channel.UNLIMITED)
             // Background video work: someone's own video sent meanwhile stops this transcode rather than wait it out.
             val workers = List(PHOTOS_AT_ONCE) { photos }.plus(videos).map { line ->
                 launch(BackgroundVideoWork) { for ((item, files) in line) handOff(item, item.hashed.uniqueId, files) }
@@ -552,5 +564,6 @@ class FolderImport(
     private companion object {
         const val TAG = "FolderImport"
         const val PHOTOS_AT_ONCE = 3
+        val USERS_SEND_WAIT = 5.minutes
     }
 }
