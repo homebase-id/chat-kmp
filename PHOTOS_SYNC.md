@@ -370,7 +370,8 @@ moves them.
 - **Sent as a drop is:** the same `uniqueId`, dedupe, `BackupRequestBuilder` and `OutboxBackupUploader`
   (§3.2), but read in batches, so uploads start while the rest is still being hashed.
 - **Carries on by itself.** The app remembers one unfinished import: its folder, and the video quality read
-  when it started, which every run of it uses. When Photos opens it runs again over what's left. A file
+  when it started, which every run of it uses. The first time Photos opens after the app starts or a sign-in,
+  it runs again over what's left; a folder not there then (a drive unplugged) is kept for next time. A file
   still with the Outbox from an earlier run moves when its `ItemCompleted` arrives; one the app closed
   before that is found on the drive next time and moves then.
 - **Ends** when nothing is left uploading: finished, with what failed listed. It's desktop only, where
