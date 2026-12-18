@@ -52,6 +52,9 @@ internal fun momentThumbnails(
     moment.payloads.firstOrNull()?.let { message.id to MomentThumbnail(moment.source, it) }
 }.toMap()
 
+/** The chat's moment line and the moment it opens grow one from the other under this key. */
+fun momentHeroKey(momentMessageId: Uuid): String = "moment-hero-$momentMessageId"
+
 /** A status line's images for its [messageIds] (oldest first), newest first. */
 fun momentLineThumbnails(messageIds: List<Uuid>, thumbnails: Map<Uuid, MomentThumbnail>): List<MomentThumbnail> =
     messageIds.asReversed().mapNotNull(thumbnails::get).take(MaxMomentLineThumbnails)

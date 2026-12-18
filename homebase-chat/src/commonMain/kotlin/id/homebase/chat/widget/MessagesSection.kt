@@ -31,9 +31,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import id.homebase.chat.conversationlist.MessageListContentModel
 import id.homebase.chat.moments.MomentThumbnail
+import id.homebase.chat.moments.momentHeroKey
 import id.homebase.chat.services.messagePayloadImage
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.forGridTile
+import id.homebase.core.ui.navigation.navSharedBounds
 import id.homebase.resources.MR
 import id.homebase.resources.chat_moment_shared
 import id.homebase.resources.chat_moment_shared_you
@@ -154,7 +156,11 @@ fun MomentStatusLine(line: MessageListContentModel.Moment, onClick: () -> Unit) 
             )
         },
         trailing = if (line.thumbnails.isEmpty()) null else {
-            { OverlappingStack(line.thumbnails, step = 14.dp) { MomentLineThumbnail(it) } }
+            {
+                Box(Modifier.navSharedBounds(momentHeroKey(line.messageIds.first()))) {
+                    OverlappingStack(line.thumbnails, step = 14.dp) { MomentLineThumbnail(it) }
+                }
+            }
         },
     )
 }
