@@ -1719,8 +1719,11 @@ fun ChatMomentsScreen(
     // Where no pane would show it, the moment opens in the list's place, grown from the chat's thumbnail: one screen in, Back to the chat.
     var inPlace by rememberSaveable { mutableStateOf(initialMomentIds.isNotEmpty()) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
+    var listStartsAtRequested by rememberSaveable { mutableStateOf(true) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val paneShows = viewMode != MomentsViewMode.Reels && MomentsLayoutSpec.showsDetailPane(maxWidth)
+        // Once the list and its pane have the moments, a later narrowing or Reels keeps the list.
+        LaunchedEffect(paneShows) { if (paneShows) inPlace = false }
         val showsInPlace = inPlace && !paneShows
         // Held while the moment shows: a removal's notice sends it back to the list, which says it.
         if (!showsInPlace) {
@@ -1735,14 +1738,18 @@ fun ChatMomentsScreen(
                 opened = opened?.let(Uuid::parse),
                 onOpened = { opened = it.toString() },
                 onBackToList = { inPlace = false },
+                onRemovedWithNotice = {
+                    inPlace = false
+                    opened = null
+                    listStartsAtRequested = false
+                },
                 onNavigateBack = onNavigateBack,
             )
         } else {
             ChatMomentsList(
                 viewModel = viewModel,
                 viewMode = viewMode,
-                // Widened while a moment shows: the pane shows that moment.
-                initialMomentIds = opened?.let { if (inPlace) listOf(Uuid.parse(it)) else emptyList() } ?: initialMomentIds,
+                initialMomentIds = opened?.let { listOf(Uuid.parse(it)) } ?: initialMomentIds.takeIf { listStartsAtRequested }.orEmpty(),
                 onOpenInitialMoment = { id ->
                     opened = id.toString()
                     inPlace = true
@@ -1756,7 +1763,7 @@ fun ChatMomentsScreen(
     }
 }
 
-/** Waits for the chat's moments, then shows the first of [requested] they have; with none of them, the list says so. */
+/** Waits for the chat's moments, then shows the first of [requested] they have; with none of them, or no read, the list takes over. */
 @Composable
 private fun ChatMomentInPlace(
     source: ChatMomentsSource,
@@ -1764,19 +1771,27 @@ private fun ChatMomentInPlace(
     opened: Uuid?,
     onOpened: (Uuid) -> Unit,
     onBackToList: () -> Unit,
+    onRemovedWithNotice: () -> Unit,
     onNavigateBack: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().navSharedBounds(momentHeroKey(requested.first()))) {
         if (opened == null) {
             val load by source.load.collectAsStateWithLifecycle()
             LaunchedEffect(load) {
-                if (load.state == MomentsLoad.State.Loading) return@LaunchedEffect
-                // A failed or empty read can't open anything; the list has a way back and reads again.
-                if (load.state == MomentsLoad.State.Failed || load.moments.isEmpty()) return@LaunchedEffect onBackToList()
-                when (val initial = initialMoment(requested, load.moments.map { it.id }, isLoading = false, loadFailed = false)) {
-                    is InitialMoment.Open -> onOpened(initial.id)
-                    InitialMoment.Missing -> onBackToList()
-                    InitialMoment.None, InitialMoment.Wait -> Unit
+                when {
+                    load.state == MomentsLoad.State.Loading -> Unit
+                    // The list has a way back, and reads again.
+                    load.state == MomentsLoad.State.Failed -> onBackToList()
+                    // An empty read may be the first of two; one that stays empty can't open anything.
+                    load.moments.isEmpty() -> {
+                        delay(EmptyReadGraceMs)
+                        onBackToList()
+                    }
+                    else -> when (val initial = initialMoment(requested, load.moments.map { it.id }, isLoading = false, loadFailed = false)) {
+                        is InitialMoment.Open -> onOpened(initial.id)
+                        InitialMoment.Missing -> onBackToList()
+                        InitialMoment.None, InitialMoment.Wait -> Unit
+                    }
                 }
             }
             MomentDetailLoading()
@@ -1786,11 +1801,13 @@ private fun ChatMomentInPlace(
                 initialPayloadKey = null,
                 momentsSource = source,
                 onNavigateBack = onNavigateBack,
-                onMomentDeleted = { if (source.hasNoticeWaiting) onBackToList() else onNavigateBack() },
+                onMomentDeleted = { if (source.hasNoticeWaiting) onRemovedWithNotice() else onNavigateBack() },
             )
         }
     }
 }
+
+private const val EmptyReadGraceMs = 2_000L
 
 @Composable
 private fun ChatMomentsList(

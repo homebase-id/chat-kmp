@@ -98,6 +98,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -2872,7 +2873,11 @@ private fun ChatMomentsHost(
     content: @Composable (ChatMomentsViewModel) -> Unit,
 ) {
     val id = Uuid.parse(conversationId)
-    val chatMoments: ChatMomentsViewModel = koinViewModel(viewModelStoreOwner = owner) { parametersOf(id) }
+    // "Show in chat" from a moment opened off the list pops the list's entry with its own, and keeps drawing while it fades out.
+    var held by remember(owner) { mutableStateOf<ChatMomentsViewModel?>(null) }
+    val ownerGone = (owner as? LifecycleOwner)?.lifecycle?.currentState == Lifecycle.State.DESTROYED
+    val chatMoments: ChatMomentsViewModel = held?.takeIf { ownerGone }
+        ?: koinViewModel<ChatMomentsViewModel>(viewModelStoreOwner = owner) { parametersOf(id) }.also { held = it }
     LaunchedEffect(chatMoments) {
         chatMoments.source.shownInChat.collect { messageId ->
             if (navController.selectConversationOnChatList(id, messageId = messageId)) {
