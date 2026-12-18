@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlin.concurrent.Volatile
 import kotlin.uuid.Uuid
 
 /** A file of an imported folder, and where it goes once it's in Photos. */
@@ -135,6 +136,8 @@ class FolderImport(
     private val waitingToMove = MutableStateFlow<Map<Uuid, List<ImportFile>>>(emptyMap())
     private val verdicts = MutableSharedFlow<Verdict>(extraBufferCapacity = Channel.UNLIMITED)
     private var running: Job? = null
+    @Volatile
+    private var resumed = false
 
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -179,14 +182,18 @@ class FolderImport(
     /** Before sign-out: what's running and waiting belongs to the identity leaving; its stored import goes with KeyValue. */
     fun reset() {
         running?.cancel()
+        resumed = false
         waitingToMove.value = emptyMap()
         _progress.value = null
         _outcome.value = null
     }
 
-    /** Carries on the unfinished import, if there is one; quiet when it can't run yet, so it tries again next time. */
+    /**
+     * Carries on the unfinished import once per sign-in; quiet when it can't run yet, so it tries again next time,
+     * and when it moved and failed nothing. What the Outbox sends later still moves.
+     */
     fun resume() {
-        if (folders == null || !_progress.compareAndSet(null, PhotoDropProgress())) return
+        if (resumed || folders == null || !_progress.compareAndSet(null, PhotoDropProgress())) return
         running = scope.launch {
             val import = try {
                 store.read()
@@ -200,8 +207,17 @@ class FolderImport(
                 _progress.value = null
                 return@launch
             }
-            val outcome = runReporting(import)
-            if (outcome !is FolderImportOutcome.Blocked && outcome !is FolderImportOutcome.FolderMissing) _outcome.value = outcome
+            when (val outcome = runReporting(import)) {
+                is FolderImportOutcome.Blocked, is FolderImportOutcome.FolderMissing -> Unit
+                is FolderImportOutcome.Ran -> {
+                    resumed = true
+                    if (outcome.moved > 0 || outcome.failed > 0) _outcome.value = outcome
+                }
+                is FolderImportOutcome.Failed -> {
+                    resumed = true
+                    _outcome.value = outcome
+                }
+            }
         }
     }
 
@@ -292,40 +308,49 @@ class FolderImport(
         }
     }
 
-    /** As a drop hands off: a few at a time, each waited on for its first verdict. */
+    /**
+     * As a drop hands off: a few at a time, each waited on for its first verdict. Copies of a photo already sent in
+     * this run wait for the end, and go the way its first copy went.
+     */
     private suspend fun send(toSend: Channel<Pair<DroppedItem, List<ImportFile>>>, exports: DroppedSource, uploader: OutboxBackupUploader, tally: Tally) =
         coroutineScope {
             val waiting = MutableStateFlow<Map<Uuid, Int>>(emptyMap())
+            val wentTo = mutableMapOf<Uuid, Verdict?>()
+            val copies = mutableListOf<Pair<Uuid, List<ImportFile>>>()
             // Listening before the first hand-off: a small photo's verdict can beat its hand-off's return.
             val listening = launch(start = CoroutineStart.UNDISPATCHED) {
                 verdicts.collect { verdict ->
                     val files = waiting.value[verdict.uniqueId] ?: return@collect
-                    when (verdict) {
-                        is Verdict.Sent -> {
-                            tally.count {
+                    tally.count {
+                        when (verdict) {
+                            is Verdict.Sent -> {
                                 moved += verdict.moved
                                 failures += verdict.failures
                             }
+                            is Verdict.Dropped -> repeat(files) { failures += verdict.failure }
+                            is Verdict.Retrying -> uploading += files
                         }
-                        is Verdict.Dropped -> tally.count { repeat(verdict.files) { failures += verdict.failure } }
-                        is Verdict.Retrying -> tally.count { uploading += files }
+                        wentTo[verdict.uniqueId] = verdict
                     }
                     waiting.update { it - verdict.uniqueId }
                     settled(tally, files)
                 }
             }
             for ((item, files) in toSend) {
-                waiting.first { it.size < MAX_OUTBOX_HANDED_OFF }
                 val id = item.hashed.uniqueId
-                waitingToMove.update { it + (id to (it[id].orEmpty() + files).distinct()) }
-                // A copy from an earlier batch is still being sent: these move with it.
-                if (id in waiting.value) {
-                    waiting.update { it + (id to it.getValue(id) + files.size) }
+                if (tally.count { id in wentTo }) {
+                    copies += id to files
                     continue
                 }
+                tally.count { wentTo[id] = null }
+                waiting.first { it.size < MAX_OUTBOX_HANDED_OFF }
+                waitingToMove.update { it + (id to (it[id].orEmpty() + files).distinct()) }
                 // Already queued by an earlier run, it has no verdict coming until its next retry.
                 if (outboxSync.pendingUploadType(PhotobaseProtocol.DriveAlias, id) != null) {
-                    tally.count { uploading += files.size }
+                    tally.count {
+                        uploading += files.size
+                        wentTo[id] = Verdict.Retrying(id)
+                    }
                     settled(tally, files.size)
                     continue
                 }
@@ -337,13 +362,20 @@ class FolderImport(
                     throw e
                 } catch (e: Exception) {
                     Logger.w(tag = TAG, throwable = e) { "couldn't hand off ${item.file.path}" }
-                    tally.count { failures += PhotoDropFailure.Said(e.message) }
-                    null
+                    PhotoDropFailure.Said(e.message)
                 }
                 exports.files -= item.file.path
                 if (handedOff != HandOffResult.Queued) {
-                    if (handedOff == HandOffResult.ChangedUnderUs) tally.count { failures += PhotoDropFailure.ChangedWhileAdding(item.file.name) }
+                    val failure = when (handedOff) {
+                        is PhotoDropFailure -> handedOff
+                        HandOffResult.ChangedUnderUs -> PhotoDropFailure.ChangedWhileAdding(item.file.name)
+                        else -> null
+                    }
                     take(id)
+                    tally.count {
+                        if (failure != null) repeat(files.size) { failures += failure }
+                        wentTo[id] = failure?.let { Verdict.Dropped(id, files.size, it) }
+                    }
                     waiting.update { it - id }
                     settled(tally, files.size)
                 }
@@ -351,6 +383,21 @@ class FolderImport(
             }
             waiting.first { it.isEmpty() }
             listening.cancel()
+            for ((id, files) in copies) {
+                when (val first = tally.count { wentTo[id] }) {
+                    is Verdict.Sent -> moveAll(files, tally)
+                    is Verdict.Retrying -> {
+                        waitingToMove.update { it + (id to (it[id].orEmpty() + files).distinct()) }
+                        tally.count { uploading += files.size }
+                        settled(tally, files.size)
+                    }
+                    is Verdict.Dropped -> {
+                        tally.count { repeat(files.size) { failures += first.failure } }
+                        settled(tally, files.size)
+                    }
+                    null -> settled(tally, files.size)
+                }
+            }
         }
 
     // Every Photos upload's verdict passes here, backups' too: most aren't an import's.

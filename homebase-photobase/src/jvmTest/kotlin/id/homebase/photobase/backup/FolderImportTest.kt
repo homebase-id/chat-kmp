@@ -69,8 +69,9 @@ class FolderImportTest {
 
     private val remembered = object : FolderImportStore {
         var import: UnfinishedImport? = null
+        var reads = 0
 
-        override suspend fun read() = import
+        override suspend fun read() = import.also { reads++ }
 
         override suspend fun write(import: UnfinishedImport?) {
             this.import = import
@@ -213,6 +214,21 @@ class FolderImportTest {
         import.outcome.filterNotNull().first()
 
         assertEquals(UnfinishedImport(root.absolutePath, MediaQuality.ORIGINAL), remembered.import)
+    }
+
+    @Test
+    fun anImportCarriesOnOncePerSignInNotEachTimeTheGalleryOpens() = runTest {
+        file("IMG_1.jpg", jpeg(64, 48))
+        serverDown = true
+        remembered.import = started
+        val import = backgroundScope.import()
+
+        import.resume()
+        import.progress.first { it == null }
+        import.resume()
+
+        assertEquals(1, remembered.reads)
+        assertEquals(started, remembered.import, "still uploading, so it's kept for the next sign-in or launch")
     }
 
     @Test
