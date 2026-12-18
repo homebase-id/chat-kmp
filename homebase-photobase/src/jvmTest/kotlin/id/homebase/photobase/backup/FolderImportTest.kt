@@ -24,6 +24,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import java.io.File
+import java.util.Properties
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -55,7 +56,13 @@ class FolderImportTest {
             return super.readFileHeaderBytes(path, maxBytes)
         }
     }
-    private val db = DatabaseManager({ JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY) })
+    // A file, as the app's is: in memory, the import's reads and the Outbox's writes share one connection and lock each other out.
+    private val db = DatabaseManager({
+        JdbcSqliteDriver("jdbc:sqlite:${File(workDir, "test.db").path}", Properties().apply {
+            put("journal_mode", "WAL")
+            put("busy_timeout", "5000")
+        })
+    })
 
     private val sent = mutableListOf<UploadFileRequest>()
     private var serverDown = false
