@@ -488,7 +488,7 @@ abstract class OdinApiProviderBase(
         return request(
             {
                 httpClient.post(url) {
-                    requestTimeoutMs?.let { timeout { requestTimeoutMillis = it } }
+                    requestTimeoutMs?.let { timeout { requestTimeoutMillis = it; socketTimeoutMillis = it } }
                     bearerAuth(token)
                     contentType(ContentType.Application.Json)
                     accept(ContentType.Application.Json)

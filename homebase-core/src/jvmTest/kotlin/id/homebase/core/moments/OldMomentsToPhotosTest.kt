@@ -44,6 +44,7 @@ class OldMomentsToPhotosTest {
     private val db = DatabaseManager({ newInMemoryJdbcDriver() })
     private val copied = mutableListOf<Pair<StoredMomentCopy, MomentCopyItem>>()
     private var failOn: String? = null
+    private var sends = 0
 
     @AfterTest
     fun close() = db.close()
@@ -60,11 +61,13 @@ class OldMomentsToPhotosTest {
             momentsMounted = flowOf(true),
             eventBus = EventBus(),
             photosReady = flowOf(true),
+            photosReadyNow = { true },
             copy = { stored, item ->
                 if (stored.payload.key == failOn) error("offline")
                 copied += stored to item
                 MomentCopyOutcome.Copied
             },
+            send = { sends++ },
             scope = kotlinx.coroutines.MainScope(),
         )
     }
@@ -102,6 +105,7 @@ class OldMomentsToPhotosTest {
         migration().copyAll(listOf(moment(id, info = info)))
 
         assertEquals(listOf(photo.key, video.key), copied.map { it.first.payload.key }, "not the playlist on its own, nor a file")
+        assertEquals(1, sends, "the outbox goes out once the run has queued")
         val (stored, item) = copied[0]
         assertEquals(id, stored.momentId)
         assertEquals(1_530_524_035_000L, stored.userDateMs, "11:33:55 at UTC+2")
@@ -127,8 +131,10 @@ class OldMomentsToPhotosTest {
 
         assertEquals(listOf(video.key, video.key), copied.map { it.first.payload.key })
         copied.clear()
+        sends = 0
         migration().copyAll(moments)
         assertEquals(emptyList(), copied)
+        assertEquals(0, sends, "nothing new to send")
     }
 
     @Test

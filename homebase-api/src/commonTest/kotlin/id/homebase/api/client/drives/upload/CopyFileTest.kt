@@ -112,6 +112,7 @@ class CopyFileTest {
     @Test
     fun aServerWithoutTheRouteIsUnsupportedNotARefusal() = runTest {
         assertEquals(CopyFileOutcome.Unsupported, send(HttpStatusCode.NotFound, "").first)
+        assertIs<CopyFileOutcome.Refused>(send(HttpStatusCode.NotFound, problem(404)).first, "the identity's own 404")
         assertEquals(CopyFileOutcome.Unsupported, send(HttpStatusCode.MethodNotAllowed, "").first)
     }
 

@@ -499,16 +499,17 @@ class MomentCopiesTest {
     }
 
     @Test
-    fun oneAnotherDeviceCopiedIsTaggedAndOneDeletedForGoodStaysGone() = runTest {
-        val album = Uuid.random()
+    fun oneAlreadyInPhotosIsLeftAsItIsWithoutAnotherTag() = runTest {
         val id = oldMomentUniqueId(momentId, photo.key)
         val copies = backgroundScope.copies { CopyFileOutcome.Exists }
 
-        assertEquals(MomentCopyOutcome.Tagged, copies.copyOldMoment(stored(photo), fallback(jpeg(8, 8), album)))
-        assertEquals(setOf(id to album), tags())
-
+        assertEquals(MomentCopyOutcome.Skipped, copies.copyOldMoment(stored(photo), fallback(jpeg(8, 8), Uuid.random())), "another device's, copied just now")
+        photos += id
+        assertEquals(MomentCopyOutcome.Skipped, copies.copyOldMoment(stored(photo), fallback(jpeg(8, 8), Uuid.random())))
         deletedForGood += id
         assertEquals(MomentCopyOutcome.Skipped, copies.copyOldMoment(stored(photo), fallback(jpeg(8, 8), Uuid.random())))
+        assertTrue(tags().isEmpty(), "album edits made elsewhere stay")
+        assertTrue(uploads().isEmpty())
     }
 
     private fun created() = CreateFileResult(fileId = Uuid.random(), driveId = PhotobaseProtocol.DriveAlias, globalTransitId = Uuid.random(), newVersionTag = Uuid.random())

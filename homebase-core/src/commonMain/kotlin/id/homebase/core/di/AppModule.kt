@@ -1856,7 +1856,7 @@ val appModule = module {
     single {
         val copies = get<MomentCopies>()
         OldMomentsToPhotos(
-            get(), get(), get(), get<OptionalDriveActivation>().isActivatedFlow(momentsLabeledDrive), get(), copies.ready, copies::copyOldMoment,
+            get(), get(), get(), get<OptionalDriveActivation>().isActivatedFlow(momentsLabeledDrive), get(), copies.ready, copies::isReady, copies::copyOldMoment, copies::send,
             supervisedScope("old-moments", ioDispatcher),
         )
     }

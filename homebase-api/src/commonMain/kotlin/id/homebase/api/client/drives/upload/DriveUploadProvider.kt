@@ -651,11 +651,13 @@ class DriveUploadProvider(
             requestTimeoutMs = COPY_TIMEOUT_MS,
         )
         if (response.status in 200..299) return CopyFileOutcome.Created(OdinSystemSerializer.deserialize(response.body))
-        // A server that predates the copy has no such route; the copy's own refusals are 400s.
-        if (response.status == 404 || response.status == 405) return CopyFileOutcome.Unsupported
+        if (response.status == 405) return CopyFileOutcome.Unsupported
         return try {
             throwForFailure(response)
             error("unreachable")
+        } catch (e: NotFoundException) {
+            // A server that predates the copy has no such route; odin-core's own 404 names something it lacks.
+            if (e.fromIdentity) CopyFileOutcome.Refused(e) else CopyFileOutcome.Unsupported
         } catch (e: ClientException) {
             if (e.isExistingFileWithUniqueId()) CopyFileOutcome.Exists else CopyFileOutcome.Refused(e)
         } catch (e: ForbiddenException) {

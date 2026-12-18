@@ -31,9 +31,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -51,7 +50,9 @@ class OldMomentsToPhotos(
     private val momentsMounted: Flow<Boolean>,
     private val eventBus: EventBus,
     private val photosReady: Flow<Boolean>,
+    private val photosReadyNow: suspend () -> Boolean,
     private val copy: suspend (StoredMomentCopy, MomentCopyItem) -> MomentCopyOutcome,
+    private val send: suspend () -> Unit,
     private val scope: CoroutineScope,
 ) {
     private val momentsDrive = momentsLabeledDrive.drive.alias
@@ -64,17 +65,19 @@ class OldMomentsToPhotos(
             .filter { it is BackendEvent.DriveEvent.Stopped && it.driveId == momentsDrive && it.totalCount > 0 }
             .map { }
         scope.launch {
+            // collectLatest: a run stops when Photos or the Moments drive goes away.
             combine(momentsMounted, photosReady) { mounted, ready -> mounted && ready }
                 .distinctUntilChanged()
-                .flatMapLatest { runs -> if (runs) merge(flowOf(Unit), momentsSynced) else emptyFlow() }
-                .conflate()
-                .collect {
-                    try {
-                        run()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Logger.w(tag = TAG, throwable = e) { "old moments into Photos failed" }
+                .collectLatest { runs ->
+                    if (!runs) return@collectLatest
+                    merge(flowOf(Unit), momentsSynced).conflate().collect {
+                        try {
+                            if (photosReadyNow()) run()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Logger.w(tag = TAG, throwable = e) { "old moments into Photos failed" }
+                        }
                     }
                 }
         }
@@ -85,6 +88,7 @@ class OldMomentsToPhotos(
     /** Copies what isn't yet; one that fails is tried again on the next run. */
     internal suspend fun copyAll(moments: List<HomebaseFile>) {
         val done = lines().toMutableSet()
+        val before = done.size
         for (file in moments) {
             for ((stored, fallback) in oldMomentCopies(file)) {
                 val key = "${stored.momentId}/${stored.payload.key}"
@@ -102,6 +106,8 @@ class OldMomentsToPhotos(
                 databaseManager.keyValue.upsertValue(DONE_KEY, done.joinToString("\n").encodeToByteArray())
             }
         }
+        // Tags and downloaded copies wait in the outbox.
+        if (done.size > before) send()
     }
 
     internal fun oldMomentCopies(file: HomebaseFile): List<Pair<StoredMomentCopy, MomentCopyItem>> {

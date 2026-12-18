@@ -108,7 +108,8 @@ class MomentCopies(
         val id = oldMomentUniqueId(item.momentId, payload.key)
         val found = dedupe.existing(listOf(id))
         if (id in found.deletedForGood) return MomentCopyOutcome.Skipped
-        if (id in found.has) return tagged(id, fallback, MomentCopyOutcome.Tagged)
+        // Another device copied and tagged it; tagging again would undo album edits made since.
+        if (id in found.has) return MomentCopyOutcome.Skipped
         val copy = copyFile?.takeIf { item.isEncrypted && serverCopies }
         if (copy != null) {
             val named = payload.namedPayloadKeys().filter { name -> item.others.any { it.key == name } }
@@ -124,7 +125,7 @@ class MomentCopies(
             )
             when (val outcome = copy(request)) {
                 is CopyFileOutcome.Created -> return tagged(id, fallback, MomentCopyOutcome.Copied)
-                CopyFileOutcome.Exists -> return tagged(id, fallback, MomentCopyOutcome.Tagged)
+                CopyFileOutcome.Exists -> return MomentCopyOutcome.Skipped
                 CopyFileOutcome.Unsupported -> {
                     serverCopies = false
                     Logger.i(tag = TAG) { "no server copy here: old moments download" }
