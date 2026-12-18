@@ -33,6 +33,16 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
+import id.homebase.api.sync.database.OUTBOX_BULK_PRIORITY
+import id.homebase.api.client.drives.upload.TagUntouchedFileOutboxRequest
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterNotNull
@@ -66,8 +76,11 @@ class FolderImportTest {
 
     private val sent = mutableListOf<UploadFileRequest>()
     private var serverDown = false
+    private val usersSend = CompletableDeferred<Unit>()
+    private lateinit var outbox: OutboxSync
     private val server = object : OutboxUploader {
         override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {
+            if (outboxRecord.priority < OUTBOX_BULK_PRIORITY) return usersSend.await()
             check(!serverDown) { "server down" }
             sent += OutboxSerializer.decode<UploadFileRequest>(outboxRecord)
             sentCount.update { it + 1 }
@@ -101,6 +114,7 @@ class FolderImportTest {
     private fun CoroutineScope.import(onServer: OnServer = OnServer(emptySet()), settings: BackupSettings = BackupSettings()): FolderImport {
         val bus = EventBus()
         val outbox = OutboxSync(db, server, bus, this).also { it.setOnline(true) }
+        this@FolderImportTest.outbox = outbox
         val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
         val creds = CredentialsManager()
         val seeder = PayloadCacheSeeder(DriveFileProvider(http, creds, DriveFileProviderCached(http, creds, fileOps)), fileOps)
@@ -293,5 +307,38 @@ class FolderImportTest {
         assertEquals(ImportCheck.Ready(done.path), import.check(PlatformFile(root)))
         remembered.import = null
         assertEquals(ImportCheck.Ready(File(workDir, "Scans (in Homebase)").path), import.check(PlatformFile(other)))
+    }
+
+    @Test
+    fun theImportWaitsWhileSomeonesOwnSendUploads() = runTest {
+        file("IMG_1.jpg", jpeg(64, 48))
+        val import = backgroundScope.import()
+        outbox.tryEnqueue(TagUntouchedFileOutboxRequest(Uuid.random(), Uuid.random(), listOf(Uuid.random())), priority = 0, sendNow = true)
+        outbox.nonBulkInFlight.first { it == 1 }
+
+        val running = async { import.run(started) }
+        withContext(Dispatchers.Default) { delay(1_000) }
+
+        assertTrue(sent.isEmpty(), "nothing of the import's goes while the user's send is uploading")
+        usersSend.complete(Unit)
+        assertEquals(1, (running.await() as FolderImportOutcome.Ran).moved)
+    }
+
+    @Test
+    fun upToThreeFilesArePreparedAtOnceButVideosOneAtATime() = runTest {
+        val lanes = HandOffLanes(3)
+        val release = CompletableDeferred<Unit>()
+        val photos = MutableStateFlow(0)
+        val videos = MutableStateFlow(0)
+        val running = List(2) { launch { lanes.run(isVideo = true) { videos.update { it + 1 }; release.await() } } } +
+            List(4) { launch { lanes.run(isVideo = false) { photos.update { it + 1 }; release.await() } } }
+        advanceUntilIdle()
+
+        assertEquals(3, photos.value + videos.value)
+        assertEquals(1, videos.value, "a second video waits for the first")
+        release.complete(Unit)
+        running.joinAll()
+        assertEquals(4, photos.value)
+        assertEquals(2, videos.value)
     }
 }

@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlin.concurrent.Volatile
 import kotlin.uuid.Uuid
 
 /** A file dropped onto the gallery, or found in a dropped folder. [folder] is its directory's own name, as Android's library names one. */
@@ -313,6 +314,7 @@ internal class DroppedItem(val file: DroppedFile, val media: DroppedMedia, val h
 
 /** The drop as a library: an asset's id is its path, and its export the file, read in place. */
 internal class DroppedSource(private val facts: (DroppedFile) -> LibraryFacts = { LibraryFacts(folder = it.folder) }) : DeviceChangeSource {
+    @Volatile
     var files: Map<String, DroppedItem> = emptyMap()
 
     override suspend fun changes(checkpoint: Map<String, String>, albumIds: Set<String>, wantListing: Boolean) =
