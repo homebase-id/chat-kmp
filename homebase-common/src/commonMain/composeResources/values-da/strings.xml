@@ -3970,4 +3970,14 @@
     <string name="profile_card_theme_pastel">Pastel</string>
     <string name="profile_card_theme_ridge">Fjeld</string>
     <string name="profile_card_theme_pitch">Stadion</string>
+    <string name="photobase_import_folder">Importér mappe…</string>
+    <string name="photobase_import_title">Importér og flyt denne mappe?</string>
+    <string name="photobase_import_notice">Alle billeder og videoer i %1$s føjes til Photos og flyttes derefter ud af den, til %2$s. Filer, der ikke er billeder eller videoer, og filer, der fejler, bliver, hvor de er. Intet slettes. Hvis appen lukker, fortsætter importen, næste gang du åbner Photos.</string>
+    <string name="photobase_import_confirm">Importér og flyt</string>
+    <string name="photobase_import_stopped">Mappen kunne ikke importeres: %1$s</string>
+    <string name="photobase_import_folder_missing">%1$s kan ikke findes. Importen fortsætter, når den er tilbage.</string>
+    <string name="photobase_import_not_moved">%1$s er i Photos, men der ligger allerede en fil med det navn, hvor den skulle flyttes hen</string>
+    <string name="photobase_import_cant_title">Mappen kan ikke importeres</string>
+    <string name="photobase_import_sync_folder">Det er din %1$s-mappe. Hvis billederne flyttes ud af den, slettes de fra %1$s. Vælg en mappe inde i den i stedet.</string>
+    <string name="photobase_import_another_unfinished">Der kan kun køre én import ad gangen, og %1$s er ikke færdig endnu. Den fortsætter af sig selv, næste gang du åbner Photos, eller vælg den mappe igen for at fortsætte nu.</string>
 </resources>

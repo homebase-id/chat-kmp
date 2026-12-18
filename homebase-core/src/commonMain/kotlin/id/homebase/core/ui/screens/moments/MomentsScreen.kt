@@ -116,16 +116,21 @@ import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.client.auth.initials
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.moments.momentHeroKey
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.avatars.AppConnectionStatus
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.OwnerAvatar
 import id.homebase.core.moments.MomentsAlbumZoom
+import id.homebase.core.moments.MomentsPreferences
 import id.homebase.core.moments.MomentsViewMode
 import id.homebase.core.moments.services.MomentFeedItem
+import id.homebase.core.moments.services.ChatMomentsSource
 import id.homebase.core.moments.services.MomentSource
+import id.homebase.core.moments.services.MomentsLoad
 import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.moments.services.MomentsVideoSession
+import id.homebase.core.ui.navigation.navSharedBounds
 import id.homebase.core.ui.screens.moments.widget.MomentDatePill
 import id.homebase.core.ui.screens.moments.widget.MomentInlineVideoTile
 import id.homebase.core.ui.screens.moments.widget.MomentMediaGallery
@@ -280,7 +285,7 @@ internal fun MomentsAdaptiveContent(
     header: (@Composable (Modifier) -> Unit)? = null,
     initialMomentIds: List<Uuid> = emptyList(),
     onInitialMomentMissing: () -> Unit = {},
-    onOpenInitialMoment: (momentId: String) -> Unit = {},
+    onOpenInitialMoment: (Uuid) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     var initialMomentOpened by rememberSaveable { mutableStateOf(false) }
@@ -312,7 +317,7 @@ internal fun MomentsAdaptiveContent(
                             // A request, not scrollToItem: a forced remeasure can land inside a pending composition on iOS.
                             if (viewMode == MomentsViewMode.Timeline) listState.requestScrollToItem(momentIds.indexOf(initial.id))
                         } else {
-                            onOpenInitialMoment(initial.id.toString())
+                            onOpenInitialMoment(initial.id)
                         }
                     }
                 }
@@ -1707,41 +1712,138 @@ fun ChatMomentsScreen(
     initialMomentIds: List<Uuid>,
     onNavigateBack: () -> Unit,
     onOpenMoment: (momentId: String, payloadKey: String?) -> Unit,
-    onOpenInitialMoment: (momentId: String) -> Unit,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(viewModel.source) {
-        viewModel.source.notices.collect { notice -> launch { snackbarHostState.showSnackbar(getString(notice)) } }
+    val preferredMode by koinInject<MomentsPreferences>().viewMode.collectAsStateWithLifecycle()
+    val viewMode = if (isDesktopOrWeb() && preferredMode == MomentsViewMode.Reels) MomentsViewMode.Timeline else preferredMode
+    // Where no pane would show it, the moment opens in the list's place, grown from the chat's thumbnail: one screen in, Back to the chat.
+    var inPlace by rememberSaveable { mutableStateOf(initialMomentIds.isNotEmpty()) }
+    var opened by rememberSaveable { mutableStateOf<String?>(null) }
+    var listStartsAtRequested by rememberSaveable { mutableStateOf(true) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val paneShows = viewMode != MomentsViewMode.Reels && MomentsLayoutSpec.showsDetailPane(maxWidth)
+        // Once the list and its pane have the moments, a later narrowing or Reels keeps the list.
+        LaunchedEffect(paneShows) { if (paneShows) inPlace = false }
+        val showsInPlace = inPlace && !paneShows
+        // Held while the moment shows: a removal's notice sends it back to the list, which says it.
+        if (!showsInPlace) {
+            LaunchedEffect(viewModel.source) {
+                viewModel.source.notices.collect { notice -> launch { snackbarHostState.showSnackbar(getString(notice)) } }
+            }
+        }
+        if (showsInPlace) {
+            ChatMomentInPlace(
+                source = viewModel.source,
+                requested = initialMomentIds,
+                opened = opened?.let(Uuid::parse),
+                onOpened = { opened = it.toString() },
+                onBackToList = { inPlace = false },
+                onRemovedWithNotice = {
+                    inPlace = false
+                    opened = null
+                    listStartsAtRequested = false
+                },
+                onNavigateBack = onNavigateBack,
+            )
+        } else {
+            ChatMomentsList(
+                viewModel = viewModel,
+                viewMode = viewMode,
+                initialMomentIds = opened?.let { listOf(Uuid.parse(it)) } ?: initialMomentIds.takeIf { listStartsAtRequested }.orEmpty(),
+                onOpenInitialMoment = { id ->
+                    opened = id.toString()
+                    inPlace = true
+                },
+                snackbarHostState = snackbarHostState,
+                onNavigateBack = onNavigateBack,
+                onOpenMoment = onOpenMoment,
+            )
+        }
+        SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
+}
+
+/** Waits for the chat's moments, then shows the first of [requested] they have; with none of them, or no read, the list takes over. */
+@Composable
+private fun ChatMomentInPlace(
+    source: ChatMomentsSource,
+    requested: List<Uuid>,
+    opened: Uuid?,
+    onOpened: (Uuid) -> Unit,
+    onBackToList: () -> Unit,
+    onRemovedWithNotice: () -> Unit,
+    onNavigateBack: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize().navSharedBounds(momentHeroKey(requested.first()))) {
+        if (opened == null) {
+            val load by source.load.collectAsStateWithLifecycle()
+            LaunchedEffect(load) {
+                when {
+                    load.state == MomentsLoad.State.Loading -> Unit
+                    // The list has a way back, and reads again.
+                    load.state == MomentsLoad.State.Failed -> onBackToList()
+                    // An empty read may be the first of two; one that stays empty can't open anything.
+                    load.moments.isEmpty() -> {
+                        delay(EmptyReadGraceMs)
+                        onBackToList()
+                    }
+                    else -> when (val initial = initialMoment(requested, load.moments.map { it.id }, isLoading = false, loadFailed = false)) {
+                        is InitialMoment.Open -> onOpened(initial.id)
+                        InitialMoment.Missing -> onBackToList()
+                        InitialMoment.None, InitialMoment.Wait -> Unit
+                    }
+                }
+            }
+            MomentDetailLoading(onNavigateBack)
+        } else {
+            MomentDetailPager(
+                initialMomentId = opened,
+                initialPayloadKey = null,
+                momentsSource = source,
+                onNavigateBack = onNavigateBack,
+                onMomentDeleted = { if (source.hasNoticeWaiting) onRemovedWithNotice() else onNavigateBack() },
+            )
+        }
+    }
+}
+
+private const val EmptyReadGraceMs = 2_000L
+
+@Composable
+private fun ChatMomentsList(
+    viewModel: ChatMomentsViewModel,
+    viewMode: MomentsViewMode,
+    initialMomentIds: List<Uuid>,
+    snackbarHostState: SnackbarHostState,
+    onNavigateBack: () -> Unit,
+    onOpenMoment: (momentId: String, payloadKey: String?) -> Unit,
+    onOpenInitialMoment: (Uuid) -> Unit,
+) {
     val unavailable = stringResource(MR.string.moments_chat_moment_unavailable)
     val scope = rememberCoroutineScope()
     val feedViewModel: MomentsFeedViewModel = koinViewModel { parametersOf(viewModel.source) }
     val uiState by feedViewModel.uiState.collectAsStateWithLifecycle()
     val chat by viewModel.chat.collectAsStateWithLifecycle()
     val title = chat?.getDisplayName(stringResource(MR.string.you)) ?: stringResource(MR.string.moments_label)
-    val viewMode = if (isDesktopOrWeb() && uiState.viewMode == MomentsViewMode.Reels) MomentsViewMode.Timeline else uiState.viewMode
-    Box(Modifier.fillMaxSize()) {
-        MomentsAdaptiveContent(
-            uiState = uiState,
-            viewMode = viewMode,
-            onViewModeChange = feedViewModel::setViewMode,
-            onAlbumZoomChange = feedViewModel::setAlbumZoom,
-            onFeedPaneWidthChange = feedViewModel::setFeedPaneWidth,
-            onCreateMoment = {},
-            onProfileClick = {},
-            onOpenMoment = onOpenMoment,
-            onAddReaction = feedViewModel::addReaction,
-            onDeleteFailedMoment = {},
-            onDismissUpload = {},
-            momentsSource = viewModel.source,
-            detailPane = { momentId -> MomentDetailPaneHost(momentId, viewModel.source) },
-            header = { modifier -> ChatMomentsTopAppBar(title, onNavigateBack, viewMode, feedViewModel::setViewMode, modifier) },
-            initialMomentIds = initialMomentIds,
-            onInitialMomentMissing = { scope.launch { snackbarHostState.showSnackbar(unavailable) } },
-            onOpenInitialMoment = onOpenInitialMoment,
-        )
-        SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
-    }
+    MomentsAdaptiveContent(
+        uiState = uiState,
+        viewMode = viewMode,
+        onViewModeChange = feedViewModel::setViewMode,
+        onAlbumZoomChange = feedViewModel::setAlbumZoom,
+        onFeedPaneWidthChange = feedViewModel::setFeedPaneWidth,
+        onCreateMoment = {},
+        onProfileClick = {},
+        onOpenMoment = onOpenMoment,
+        onAddReaction = feedViewModel::addReaction,
+        onDeleteFailedMoment = {},
+        onDismissUpload = {},
+        momentsSource = viewModel.source,
+        detailPane = { momentId -> MomentDetailPaneHost(momentId, viewModel.source) },
+        header = { modifier -> ChatMomentsTopAppBar(title, onNavigateBack, viewMode, feedViewModel::setViewMode, modifier) },
+        initialMomentIds = initialMomentIds,
+        onInitialMomentMissing = { scope.launch { snackbarHostState.showSnackbar(unavailable) } },
+        onOpenInitialMoment = onOpenInitialMoment,
+    )
 }
 
 @Composable

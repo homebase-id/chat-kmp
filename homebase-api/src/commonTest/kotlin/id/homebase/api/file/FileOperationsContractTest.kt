@@ -32,6 +32,23 @@ abstract class FileOperationsContractTest {
     private fun bytes(s: String) = s.encodeToByteArray()
 
     @Test
+    fun moveFileNeverReplacesAFileAlreadyThere() = runTest {
+        val p = provider()
+        val from = path("move-from.bin")
+        val to = path("moved/move-to.bin")
+        p.writeStream(from, flowOf(bytes("new")))
+        p.writeStream(to, flowOf(bytes("already there")))
+
+        assertFalse(p.moveFile(from, to))
+        assertEquals("already there", p.readFileBytes(to).decodeToString())
+        assertEquals("new", p.readFileBytes(from).decodeToString(), "the file stays where it was")
+
+        val free = path("moved/free.bin")
+        assertTrue(p.moveFile(from, free))
+        assertEquals("new", p.readFileBytes(free).decodeToString())
+    }
+
+    @Test
     fun overwriteReplacesBytesInPlaceAndKeepsTheRest() = runTest {
         val p = provider()
         val path = path("overwrite.bin")
