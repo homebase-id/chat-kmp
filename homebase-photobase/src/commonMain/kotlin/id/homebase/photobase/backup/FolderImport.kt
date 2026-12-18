@@ -8,6 +8,8 @@ import id.homebase.api.image.MediaQuality
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.OutboxSync
+import id.homebase.api.video.BackgroundVideoWork
+import id.homebase.api.video.VideoWorkYieldedException
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.upload.UploadService
 import io.github.vinceglb.filekit.PlatformFile
@@ -23,7 +25,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -122,13 +123,15 @@ sealed interface FolderImportOutcome {
     }
 }
 
-/** Up to [atOnce] files prepared together; a transcode takes every core it can get, so videos go one at a time. */
+/** Up to [atOnce] photos prepared together, beside one video: a photo's clip takes its turn with the videos. */
 internal class HandOffLanes(atOnce: Int) {
     private val all = Semaphore(atOnce)
     private val videos = Mutex()
 
+    val clipTranscodes: TranscodeGuard = { transcode -> videos.withLock { transcode() } }
+
     suspend fun <T> run(isVideo: Boolean, handOff: suspend () -> T): T =
-        if (isVideo) videos.withLock { all.withPermit { handOff() } } else all.withPermit { handOff() }
+        if (isVideo) videos.withLock { handOff() } else all.withPermit { handOff() }
 }
 
 /**
@@ -164,9 +167,6 @@ class FolderImport(
     private val waitingToMove = MutableStateFlow<Map<Uuid, List<ImportFile>>>(emptyMap())
     private val verdicts = MutableSharedFlow<Verdict>(extraBufferCapacity = Channel.UNLIMITED)
     private var running: Job? = null
-    private val usersSendsIdle = combine(outboxSync.nonBulkInFlight, uploadService.nonBulkPreparing) { uploading, preparing ->
-        uploading == 0 && preparing == 0
-    }
     @Volatile
     private var resumed = false
 
@@ -364,6 +364,48 @@ class FolderImport(
             val wentTo = mutableMapOf<Uuid, Verdict?>()
             val copies = mutableListOf<Pair<Uuid, List<ImportFile>>>()
             val lanes = HandOffLanes(PREPARING_AT_ONCE)
+
+            suspend fun handOff(item: DroppedItem, id: Uuid, files: List<ImportFile>) {
+                val isVideo = item.media.type == BackupMediaType.Video
+                tally.count { exports.files += (item.file.path to item) }
+                var handedOff: Any? = null
+                while (handedOff == null) {
+                    handedOff = try {
+                        lanes.run(isVideo) {
+                            uploadService.usersSendsUnderway.first { !it }
+                            val started = TimeSource.Monotonic.markNow()
+                            uploader.handOff(item.row(), id, if (isVideo) Unguarded else lanes.clipTranscodes).also {
+                                Logger.d(tag = TAG) { "handed off ${item.file.name} in ${started.elapsedNow()}" }
+                            }
+                        }
+                    } catch (e: VideoWorkYieldedException) {
+                        // Someone's own video took the transcoder: this one starts over once their send has gone.
+                        null
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Logger.w(tag = TAG, throwable = e) { "couldn't hand off ${item.file.path}" }
+                        PhotoDropFailure.Said(e.message)
+                    }
+                }
+                tally.count { exports.files -= item.file.path }
+                if (handedOff != HandOffResult.Queued) {
+                    val failure = when (handedOff) {
+                        is PhotoDropFailure -> handedOff
+                        HandOffResult.ChangedUnderUs -> PhotoDropFailure.ChangedWhileAdding(item.file.name)
+                        else -> null
+                    }
+                    take(id)
+                    tally.count {
+                        if (failure != null) repeat(files.size) { failures += failure }
+                        wentTo[id] = failure?.let { Verdict.Dropped(id, files.size, it) }
+                    }
+                    waiting.update { it - id }
+                    settled(tally, files.size)
+                }
+                outboxSync.send()
+            }
+
             // Listening before the first hand-off: a small photo's verdict can beat its hand-off's return.
             val listening = launch(start = CoroutineStart.UNDISPATCHED) {
                 verdicts.collect { verdict ->
@@ -402,7 +444,8 @@ class FolderImport(
                     continue
                 }
                 waiting.update { it + (id to files.size) }
-                launch { handOff(item, id, files, exports, uploader, lanes, tally, waiting, wentTo) }
+                // Background video work: someone's own video sent meanwhile stops this transcode rather than wait it out.
+                launch(BackgroundVideoWork) { handOff(item, id, files) }
             }
             waiting.first { it.isEmpty() }
             listening.cancel()
@@ -422,51 +465,6 @@ class FolderImport(
                 }
             }
         }
-
-    private suspend fun handOff(
-        item: DroppedItem,
-        id: Uuid,
-        files: List<ImportFile>,
-        exports: DroppedSource,
-        uploader: OutboxBackupUploader,
-        lanes: HandOffLanes,
-        tally: Tally,
-        waiting: MutableStateFlow<Map<Uuid, Int>>,
-        wentTo: MutableMap<Uuid, Verdict?>,
-    ) {
-        val handedOff = try {
-            lanes.run(isVideo = item.media.type == BackupMediaType.Video) {
-                // Someone's own send goes first: it's being prepared now, or the Outbox is uploading it.
-                usersSendsIdle.first { it }
-                tally.count { exports.files += (item.file.path to item) }
-                val started = TimeSource.Monotonic.markNow()
-                uploader.handOff(item.row(), id, Unguarded).also {
-                    Logger.d(tag = TAG) { "handed off ${item.file.name} in ${started.elapsedNow()}" }
-                }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w(tag = TAG, throwable = e) { "couldn't hand off ${item.file.path}" }
-            PhotoDropFailure.Said(e.message)
-        }
-        tally.count { exports.files -= item.file.path }
-        if (handedOff != HandOffResult.Queued) {
-            val failure = when (handedOff) {
-                is PhotoDropFailure -> handedOff
-                HandOffResult.ChangedUnderUs -> PhotoDropFailure.ChangedWhileAdding(item.file.name)
-                else -> null
-            }
-            take(id)
-            tally.count {
-                if (failure != null) repeat(files.size) { failures += failure }
-                wentTo[id] = failure?.let { Verdict.Dropped(id, files.size, it) }
-            }
-            waiting.update { it - id }
-            settled(tally, files.size)
-        }
-        outboxSync.send()
-    }
 
     // Every Photos upload's verdict passes here, backups' too: most aren't an import's.
     private fun take(id: Uuid): List<ImportFile>? {

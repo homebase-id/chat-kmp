@@ -22,9 +22,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import id.homebase.api.common.SecureByteArray
@@ -54,6 +54,12 @@ class UploadService(
     private val beginSendWindow: (continuedProcessingTitle: String?) -> BackgroundExecutionAssertion =
         { beginBackgroundExecutionAssertion(if (it == null) "send" else "video-bundle", it) },
 ) {
+    private val nonBulkPreparing = MutableStateFlow(0)
+
+    /** A send below [OUTBOX_BULK_PRIORITY] is being encrypted or transcoded, or the Outbox is uploading one. */
+    val usersSendsUnderway: Flow<Boolean> =
+        combine(nonBulkPreparing, outboxSync.nonBulkInFlight) { preparing, uploading -> preparing > 0 || uploading > 0 }
+
     /**
      * Encrypt (or stage) + enqueue [spec] and (best-effort) seed the cache and write the optimistic row: [prepare]
      * then [queue]. Returns a typed [UploadOutcome]; never throws for an expected failure (a missing source
@@ -62,18 +68,13 @@ class UploadService(
      */
     suspend fun upload(spec: MediaUploadSpec, scope: CoroutineScope): UploadOutcome {
         if (spec.priority >= OUTBOX_BULK_PRIORITY) return prepareAndQueue(spec, scope) { queue(it) }
-        _nonBulkPreparing.update { it + 1 }
+        nonBulkPreparing.update { it + 1 }
         try {
             return sendOrQueue(spec, scope)
         } finally {
-            _nonBulkPreparing.update { it - 1 }
+            nonBulkPreparing.update { it - 1 }
         }
     }
-
-    private val _nonBulkPreparing = MutableStateFlow(0)
-
-    /** Sends below [OUTBOX_BULK_PRIORITY] being encrypted or transcoded now, before the Outbox has them. */
-    val nonBulkPreparing: StateFlow<Int> = _nonBulkPreparing.asStateFlow()
 
     private suspend fun sendOrQueue(spec: MediaUploadSpec, scope: CoroutineScope): UploadOutcome {
         // An unkicked row has no upload coming: the outbox's own window covers its drain.

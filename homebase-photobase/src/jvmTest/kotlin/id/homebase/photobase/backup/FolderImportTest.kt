@@ -113,8 +113,7 @@ class FolderImportTest {
 
     private fun CoroutineScope.import(onServer: OnServer = OnServer(emptySet()), settings: BackupSettings = BackupSettings()): FolderImport {
         val bus = EventBus()
-        val outbox = OutboxSync(db, server, bus, this).also { it.setOnline(true) }
-        this@FolderImportTest.outbox = outbox
+        outbox = OutboxSync(db, server, bus, this).also { it.setOnline(true) }
         val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
         val creds = CredentialsManager()
         val seeder = PayloadCacheSeeder(DriveFileProvider(http, creds, DriveFileProviderCached(http, creds, fileOps)), fileOps)
@@ -325,7 +324,7 @@ class FolderImportTest {
     }
 
     @Test
-    fun upToThreeFilesArePreparedAtOnceButVideosOneAtATime() = runTest {
+    fun upToThreePhotosArePreparedAtOnceBesideOneVideo() = runTest {
         val lanes = HandOffLanes(3)
         val release = CompletableDeferred<Unit>()
         val photos = MutableStateFlow(0)
@@ -334,7 +333,7 @@ class FolderImportTest {
             List(4) { launch { lanes.run(isVideo = false) { photos.update { it + 1 }; release.await() } } }
         advanceUntilIdle()
 
-        assertEquals(3, photos.value + videos.value)
+        assertEquals(3, photos.value)
         assertEquals(1, videos.value, "a second video waits for the first")
         release.complete(Unit)
         running.joinAll()
