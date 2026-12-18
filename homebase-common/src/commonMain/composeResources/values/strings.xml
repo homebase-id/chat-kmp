@@ -3877,6 +3877,7 @@
     <string name="photobase_album_name">Album name</string>
     <string name="photobase_album_add">Add to album</string>
     <string name="photobase_action_add_to">Add to</string>
+    <string name="photobase_moment_action">Moment</string>
     <string name="photobase_share_preparing">Sharing…</string>
     <string name="photobase_share_title">Share</string>
     <string name="photobase_share_size_about">About %1$s</string>
