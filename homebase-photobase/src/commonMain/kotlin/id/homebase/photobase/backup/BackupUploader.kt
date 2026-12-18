@@ -19,9 +19,14 @@ sealed interface HandOffResult {
  * Runs the send of a photo with a clip to transcode as the run guards a video's, the whole send counted, not the
  * transcode alone; null when it stopped the app before, so the clip isn't tried.
  */
-typealias TranscodeGuard = suspend (transcode: suspend () -> HandOffResult) -> HandOffResult?
+fun interface TranscodeGuard {
+    suspend operator fun invoke(transcode: suspend () -> HandOffResult): HandOffResult?
 
-val Unguarded: TranscodeGuard = { it() }
+    /** Called once a photo is known to have a clip, before its upload is built: throws [id.homebase.api.video.VideoWorkYieldedException] to give way now. */
+    fun giveWayIfBusy() {}
+}
+
+val Unguarded = TranscodeGuard { it() }
 
 /** Rows with the Outbox at once: those it sends and two ready behind them, so it always has the next one. */
 const val MAX_OUTBOX_HANDED_OFF = OUTBOX_BULK_SENDING + 2
