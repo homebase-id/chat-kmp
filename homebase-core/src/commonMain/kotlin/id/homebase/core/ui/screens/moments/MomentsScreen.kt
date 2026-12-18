@@ -284,6 +284,7 @@ internal fun MomentsAdaptiveContent(
     onFeedPaneWidthChange: (Dp) -> Unit = {},
     header: (@Composable (Modifier) -> Unit)? = null,
     initialMomentIds: List<Uuid> = emptyList(),
+    initialMomentOpensAlone: Boolean = false,
     onInitialMomentMissing: () -> Unit = {},
     onOpenInitialMoment: (Uuid) -> Unit = {},
 ) {
@@ -312,7 +313,7 @@ internal fun MomentsAdaptiveContent(
                     InitialMoment.Missing -> onInitialMomentMissing().also { initialMomentOpened = true }
                     is InitialMoment.Open -> {
                         initialMomentOpened = true
-                        if (showPane) {
+                        if (showPane && !initialMomentOpensAlone) {
                             selectedMomentId = initial.id
                             // A request, not scrollToItem: a forced remeasure can land inside a pending composition on iOS.
                             if (viewMode == MomentsViewMode.Timeline) listState.requestScrollToItem(momentIds.indexOf(initial.id))
@@ -1751,6 +1752,7 @@ fun ChatMomentsScreen(
                 viewModel = viewModel,
                 viewMode = viewMode,
                 initialMomentIds = opened?.let { listOf(Uuid.parse(it)) } ?: initialMomentIds.takeIf { listStartsAtRequested }.orEmpty(),
+                opensAlone = opensAlone,
                 onOpenInitialMoment = { id ->
                     opened = id.toString()
                     inPlace = true
@@ -1815,6 +1817,7 @@ private fun ChatMomentsList(
     viewModel: ChatMomentsViewModel,
     viewMode: MomentsViewMode,
     initialMomentIds: List<Uuid>,
+    opensAlone: Boolean,
     snackbarHostState: SnackbarHostState,
     onNavigateBack: () -> Unit,
     onOpenMoment: (momentId: String, payloadKey: String?) -> Unit,
@@ -1842,6 +1845,7 @@ private fun ChatMomentsList(
         detailPane = { momentId -> MomentDetailPaneHost(momentId, viewModel.source) },
         header = { modifier -> ChatMomentsTopAppBar(title, onNavigateBack, viewMode, feedViewModel::setViewMode, modifier) },
         initialMomentIds = initialMomentIds,
+        initialMomentOpensAlone = opensAlone,
         onInitialMomentMissing = { scope.launch { snackbarHostState.showSnackbar(unavailable) } },
         onOpenInitialMoment = onOpenInitialMoment,
     )
