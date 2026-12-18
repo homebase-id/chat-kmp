@@ -82,7 +82,7 @@ class MomentSharePlaceholderTest {
         val state = started()
         val prepared = CompletableDeferred<Unit>()
         val share = async {
-            state.underMomentPlaceholder(shareId) { sendShare ->
+            state.underMomentPlaceholder(shareId, onScreen = { true }) { sendShare ->
                 sendShare { prepared.await() }
                 MomentShareOutcome.Shared
             }
@@ -101,9 +101,23 @@ class MomentSharePlaceholderTest {
     }
 
     @Test
+    fun inAnotherChat_theShareDoesntWaitForItsRow() = runTest {
+        val state = started()
+        var shared = false
+        state.underMomentPlaceholder(shareId, onScreen = { false }) { sendShare ->
+            sendShare { }
+            shared = true
+        }
+        assertTrue(shared)
+        assertEquals(0L, testScheduler.currentTime, "no handoff wait")
+        assertFalse(state.value.showsPlaceholder())
+        assertEquals(UploadStatus.Preparing, state.value.uploadProgress[shareId])
+    }
+
+    @Test
     fun aShareThatFailsWhilePrepared_leavesTheChat_andSaysWhy() = runTest {
         val state = started()
-        val outcome = state.underMomentPlaceholder(shareId) { sendShare ->
+        val outcome = state.underMomentPlaceholder(shareId, onScreen = { true }) { sendShare ->
             try {
                 sendShare { error("The video couldn't be compressed") }
                 MomentShareOutcome.Shared
@@ -119,7 +133,7 @@ class MomentSharePlaceholderTest {
     @Test
     fun aFailureBeforeTheShare_removesThePlaceholderToo() = runTest {
         val state = started()
-        runCatching { state.underMomentPlaceholder<MomentShareOutcome>(shareId) { error("no thumbnail") } }
+        runCatching { state.underMomentPlaceholder<MomentShareOutcome>(shareId, onScreen = { true }) { error("no thumbnail") } }
         assertFalse(state.value.showsPlaceholder())
         assertNull(state.value.uploadProgress[shareId])
     }
@@ -127,7 +141,7 @@ class MomentSharePlaceholderTest {
     @Test
     fun onlyMarks_removeThePlaceholder_andAlreadyAMomentIsStillSaid() = runTest {
         val state = started()
-        val outcome = state.underMomentPlaceholder(shareId) { MomentShareOutcome.AlreadyMoment }
+        val outcome = state.underMomentPlaceholder(shareId, onScreen = { true }) { MomentShareOutcome.AlreadyMoment }
         assertFalse(state.value.showsPlaceholder())
         assertEquals(ShowInfoMessage(MR.string.chat_moment_already), outcome.event())
     }

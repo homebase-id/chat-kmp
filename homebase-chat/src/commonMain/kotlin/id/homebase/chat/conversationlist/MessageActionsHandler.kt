@@ -66,6 +66,7 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.chat.moments.MomentShareOutcome
 import id.homebase.chat.moments.MomentSharePart
 import id.homebase.chat.moments.ShareSender
+import id.homebase.core.navigation.ActiveConversation
 import id.homebase.api.image.ImageSize
 import id.homebase.resources.chat_error_moment_marks_partial
 import id.homebase.resources.chat_error_moment_share_partial
@@ -151,7 +152,8 @@ private val PLACEHOLDER_HANDOFF_TIMEOUT = 5.seconds
 // Dropping the placeholder on send() return left its key missing for a few frames, stranding a ghost row.
 internal suspend fun MutableStateFlow<MessageListUiState>.sendUnderPlaceholder(
     messageId: Uuid,
-    awaitHandoff: Boolean = true,
+    // Asked once the send returns: the user may have left the chat meanwhile.
+    awaitHandoff: () -> Boolean = { true },
     send: suspend () -> Unit,
 ) {
     try {
@@ -160,7 +162,7 @@ internal suspend fun MutableStateFlow<MessageListUiState>.sendUnderPlaceholder(
         update { it.withoutPendingSend(messageId, clearProgress = true) }
         throw e
     }
-    if (awaitHandoff) {
+    if (awaitHandoff()) {
         withTimeoutOrNull(PLACEHOLDER_HANDOFF_TIMEOUT) {
             first { state ->
                 state.hasNewerMessages ||
@@ -197,7 +199,7 @@ internal suspend fun MutableStateFlow<MessageListUiState>.sendSharedFilesToTarge
     var failure: Throwable? = null
     for ((conversationId, messageId) in ids) {
         try {
-            sendUnderPlaceholder(messageId, awaitHandoff = conversationId == visibleConversationId) {
+            sendUnderPlaceholder(messageId, awaitHandoff = { conversationId == visibleConversationId }) {
                 send(messageId, conversationId)
             }
         } catch (e: CancellationException) {
@@ -240,9 +242,10 @@ internal fun MessageListUiState.startingOwnSend(placeholder: PendingOutgoingMess
 // Run before the share's row exists (all marks, or a failure), the placeholder goes; after, the row keeps its progress.
 internal suspend fun <T> MutableStateFlow<MessageListUiState>.underMomentPlaceholder(
     shareId: Uuid,
+    onScreen: () -> Boolean,
     share: suspend (sendShare: ShareSender) -> T,
 ): T = try {
-    share { sendUnderPlaceholder(shareId, send = it) }
+    share { sendUnderPlaceholder(shareId, awaitHandoff = onScreen, send = it) }
 } finally {
     update { state ->
         if (state.pendingOutgoing.none { it.id == shareId }) state else state.withoutPendingSend(shareId, clearProgress = true)
@@ -701,7 +704,8 @@ internal class MessageActionsHandler(
                 MR.string.chat_moment_shared,
                 wentWell = { it is MomentShareOutcome.Shared },
             ) { onSending ->
-                messagesUiState.underMomentPlaceholder(shareId) { sendShare ->
+                val onScreen = { ActiveConversation.conversation.value == action.conversationId }
+                messagesUiState.underMomentPlaceholder(shareId, onScreen) { sendShare ->
                     try {
                         val files = action.attachments.map { if (it is AttachmentPendingFile.FileVideo) ensureThumbnail(it) else it }
                         fileOperationsProvider.withReadableImages(toAttachmentInputs(files)) { readable ->
