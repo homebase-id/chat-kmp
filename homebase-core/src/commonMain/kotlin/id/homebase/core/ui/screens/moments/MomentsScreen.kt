@@ -1705,26 +1705,27 @@ internal fun initialMoment(requested: List<Uuid>, momentIds: List<Uuid>, isLoadi
         else -> requested.firstOrNull { it in momentIds }?.let(InitialMoment::Open) ?: InitialMoment.Missing
     }
 
-/** One chat's moments in the Moments viewer, from [ChatMomentsViewModel.source], opened at the first of [initialMomentIds] it has. */
+/** One chat's moments in the Moments viewer, from [ChatMomentsViewModel.source], opened at the first of [initialMomentIds] it has; [opensAlone] shows just that moment on every width. */
 @Composable
 fun ChatMomentsScreen(
     viewModel: ChatMomentsViewModel,
     initialMomentIds: List<Uuid>,
+    opensAlone: Boolean,
     onNavigateBack: () -> Unit,
     onOpenMoment: (momentId: String, payloadKey: String?) -> Unit,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val preferredMode by koinInject<MomentsPreferences>().viewMode.collectAsStateWithLifecycle()
     val viewMode = if (isDesktopOrWeb() && preferredMode == MomentsViewMode.Reels) MomentsViewMode.Timeline else preferredMode
-    // Where no pane would show it, the moment opens in the list's place, grown from the chat's thumbnail: one screen in, Back to the chat.
+    // Alone, or where no pane would show it, the moment opens in the list's place, grown from the chat's thumbnail: one screen in, Back to the chat.
     var inPlace by rememberSaveable { mutableStateOf(initialMomentIds.isNotEmpty()) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     var listStartsAtRequested by rememberSaveable { mutableStateOf(true) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val paneShows = viewMode != MomentsViewMode.Reels && MomentsLayoutSpec.showsDetailPane(maxWidth)
         // Once the list and its pane have the moments, a later narrowing or Reels keeps the list.
-        LaunchedEffect(paneShows) { if (paneShows) inPlace = false }
-        val showsInPlace = inPlace && !paneShows
+        LaunchedEffect(paneShows) { if (paneShows && !opensAlone) inPlace = false }
+        val showsInPlace = inPlace && (opensAlone || !paneShows)
         // Held while the moment shows: a removal's notice sends it back to the list, which says it.
         if (!showsInPlace) {
             LaunchedEffect(viewModel.source) {
