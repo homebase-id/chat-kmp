@@ -44,10 +44,12 @@ internal fun NavDestination.routeMotion(wide: Boolean): RouteMotion = when {
     hasRoute(Route.VaultNoteEditor::class) ||
             hasRoute(Route.Crop::class) ||
             hasRoute(Route.Draw::class) -> RouteMotion.Modal
-    // Splash and login are not a step in the hierarchy; the card editor redraws the card it opens from.
+    // Splash and login are not a step in the hierarchy; the card editor redraws the card it opens from, and a
+    // chat's moments grow out of the chat's thumbnail.
     hasRoute(Route.AppLoading::class) ||
             hasRoute(Route.Login::class) ||
-            hasRoute(Route.ProfileCardEditor::class) -> RouteMotion.Fade
+            hasRoute(Route.ProfileCardEditor::class) ||
+            hasRoute(Route.ChatMoments::class) -> RouteMotion.Fade
     hasRoute(Route.VaultEntryDetail::class) -> RouteMotion.Redirect
     else -> RouteMotion.Push
 }

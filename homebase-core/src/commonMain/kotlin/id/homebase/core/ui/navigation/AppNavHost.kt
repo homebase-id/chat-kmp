@@ -98,8 +98,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -360,7 +358,6 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.io.files.Path
-import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.core.widget.UpdateAvailableBanner
 import id.homebase.imageeditor.ui.CropScreen
 import id.homebase.imageeditor.ui.DrawScreen
@@ -2110,16 +2107,9 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.ChatMoments> { entry ->
+                            scoped<Route.ChatMoments> { entry ->
                                 if (isAuthenticated) {
                                     val route = entry.toRoute<Route.ChatMoments>()
-                                    var openedForChat by rememberSaveable { mutableStateOf(false) }
-                                    // A back that popped only the moment (the browser's) passes on through; a deletion with a notice stays.
-                                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-                                        if (!openedForChat) return@LifecycleEventEffect
-                                        if (entry.savedStateHandle.remove<Boolean>(MomentDeletedKey) == true) openedForChat = false
-                                        else navController.popBackStack()
-                                    }
                                     ChatMomentsHost(navController, route.conversationId, entry) { chatMoments ->
                                         ChatMomentsScreen(
                                             viewModel = chatMoments,
@@ -2130,10 +2120,6 @@ fun AppNavHost(
                                                     Route.ChatMomentDetail(route.conversationId, id, payloadKey)
                                                 )
                                             },
-                                            onOpenInitialMoment = { id ->
-                                                openedForChat = true
-                                                navController.navigate(Route.ChatMomentDetail(route.conversationId, id, backToChat = true))
-                                            },
                                         )
                                     }
                                 }
@@ -2142,16 +2128,12 @@ fun AppNavHost(
                             composable<Route.ChatMomentDetail> { entry ->
                                 if (isAuthenticated) {
                                     val route = entry.toRoute<Route.ChatMomentDetail>()
+                                    // The list below shares its feed.
                                     val feedEntry = remember(entry) {
                                         navController.currentBackStack.value.lastOrNull { it.destination.hasRoute(Route.ChatMoments::class) } ?: entry
                                     }
-                                    // The list stays below so its feed is shared.
-                                    // Only while on top: a second Back during the pop would fall through past the chat.
-                                    val back = back@{
-                                        if (navController.currentBackStackEntry != entry) return@back
-                                        if (!(route.backToChat && navController.popBackStack<Route.ChatMoments>(inclusive = true))) navController.popBackStack()
-                                    }
-                                    ScreenBackHandler(enabled = route.backToChat) { back() }
+                                    // Only while on top: a second Back during the pop would fall through past the list.
+                                    val back = { if (navController.currentBackStackEntry == entry) navController.popBackStack() }
                                     ChatMomentsHost(navController, route.conversationId, feedEntry) { chatMoments ->
                                         MomentDetailPager(
                                             initialMomentId = Uuid.parse(route.momentId),
@@ -2159,16 +2141,6 @@ fun AppNavHost(
                                             openCommentsInitially = route.openComments,
                                             momentsSource = chatMoments.source,
                                             onNavigateBack = { back() },
-                                            onMomentDeleted = deleted@{
-                                                if (navController.currentBackStackEntry != entry) return@deleted
-                                                if (route.backToChat && !chatMoments.source.hasNoticeWaiting) {
-                                                    back()
-                                                } else {
-                                                    // The list shows the notice; it stays rather than passing on through.
-                                                    if (route.backToChat) navController.previousBackStackEntry?.savedStateHandle?.set(MomentDeletedKey, true)
-                                                    navController.popBackStack()
-                                                }
-                                            },
                                         )
                                     }
                                 }
@@ -2899,11 +2871,7 @@ private fun ChatMomentsHost(
     content: @Composable (ChatMomentsViewModel) -> Unit,
 ) {
     val id = Uuid.parse(conversationId)
-    // A moment opened from a chat pops the list's entry with its own, and keeps drawing while it slides out.
-    var held by remember(owner) { mutableStateOf<ChatMomentsViewModel?>(null) }
-    val ownerGone = (owner as? LifecycleOwner)?.lifecycle?.currentState == Lifecycle.State.DESTROYED
-    val chatMoments: ChatMomentsViewModel = held?.takeIf { ownerGone }
-        ?: koinViewModel<ChatMomentsViewModel>(viewModelStoreOwner = owner) { parametersOf(id) }.also { held = it }
+    val chatMoments: ChatMomentsViewModel = koinViewModel(viewModelStoreOwner = owner) { parametersOf(id) }
     LaunchedEffect(chatMoments) {
         chatMoments.source.shownInChat.collect { messageId ->
             if (navController.selectConversationOnChatList(id, messageId = messageId)) {
@@ -3231,4 +3199,3 @@ internal fun TopLevelNavIcon(
     }
 }
 
-private const val MomentDeletedKey = "moment-deleted"

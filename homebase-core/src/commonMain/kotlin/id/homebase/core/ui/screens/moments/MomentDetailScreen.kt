@@ -363,13 +363,20 @@ fun MomentDetailPager(
     )
 }
 
-/** Black, as the detail is, so the page that loads into it doesn't flash another colour. */
+/** Black, as the detail is, so the page that loads into it doesn't flash another colour; a spinner only if it's slow. */
 @Composable
 internal fun MomentDetailLoading() {
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(MomentDetailSpinnerDelayMs)
+        slow = true
+    }
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(color = Color.White)
+        if (slow) CircularProgressIndicator(color = Color.White)
     }
 }
+
+private const val MomentDetailSpinnerDelayMs = 500L
 
 /**
  * Body of [MomentDetailPager], extracted so [rememberPagerState]'s
