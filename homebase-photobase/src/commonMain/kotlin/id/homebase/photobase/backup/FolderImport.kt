@@ -21,6 +21,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -128,7 +130,13 @@ internal class HandOffLanes(atOnce: Int) {
     private val all = Semaphore(atOnce)
     private val videos = Mutex()
 
-    val clipTranscodes: TranscodeGuard = { transcode -> videos.withLock { transcode() } }
+    // A clip doesn't wait out a video's whole hand-off holding a photo's place: the photo starts over after it.
+    val clipTranscodes: TranscodeGuard = { transcode ->
+        if (videos.isLocked) throw VideoWorkYieldedException()
+        videos.withLock { transcode() }
+    }
+
+    suspend fun awaitVideos() = videos.withLock { }
 
     suspend fun <T> run(isVideo: Boolean, handOff: suspend () -> T): T =
         if (isVideo) videos.withLock { handOff() } else all.withPermit { handOff() }
@@ -379,10 +387,14 @@ class FolderImport(
                             }
                         }
                     } catch (e: VideoWorkYieldedException) {
-                        // Someone's own video took the transcoder: this one starts over once their send has gone.
+                        // Someone's own video took the transcoder, or a clip met one of ours: start over after it.
+                        if (!isVideo) lanes.awaitVideos()
                         null
                     } catch (e: CancellationException) {
-                        throw e
+                        // Only the import's own end: any other would leave this file waiting and the import never done.
+                        currentCoroutineContext().ensureActive()
+                        Logger.w(tag = TAG, throwable = e) { "hand-off of ${item.file.path} cancelled" }
+                        PhotoDropFailure.Said(e.message)
                     } catch (e: Exception) {
                         Logger.w(tag = TAG, throwable = e) { "couldn't hand off ${item.file.path}" }
                         PhotoDropFailure.Said(e.message)

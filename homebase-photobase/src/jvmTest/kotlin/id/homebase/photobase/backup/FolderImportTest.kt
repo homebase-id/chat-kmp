@@ -29,6 +29,8 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import id.homebase.api.video.VideoWorkYieldedException
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
@@ -339,5 +341,18 @@ class FolderImportTest {
         running.joinAll()
         assertEquals(4, photos.value)
         assertEquals(2, videos.value)
+    }
+
+    @Test
+    fun aPhotosClipGivesWayToAVideoRatherThanWaitHoldingAPlace() = runTest {
+        val lanes = HandOffLanes(3)
+        val release = CompletableDeferred<Unit>()
+        val video = launch { lanes.run(isVideo = true) { release.await() } }
+        advanceUntilIdle()
+
+        assertFailsWith<VideoWorkYieldedException> { lanes.run(isVideo = false) { lanes.clipTranscodes { HandOffResult.Queued } } }
+        release.complete(Unit)
+        video.join()
+        assertEquals(HandOffResult.Queued, lanes.run(isVideo = false) { lanes.clipTranscodes { HandOffResult.Queued } })
     }
 }

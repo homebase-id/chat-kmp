@@ -54,11 +54,11 @@ class UploadService(
     private val beginSendWindow: (continuedProcessingTitle: String?) -> BackgroundExecutionAssertion =
         { beginBackgroundExecutionAssertion(if (it == null) "send" else "video-bundle", it) },
 ) {
-    private val nonBulkPreparing = MutableStateFlow(0)
+    private val usersSends = MutableStateFlow(0)
 
-    /** A send below [OUTBOX_BULK_PRIORITY] is being encrypted or transcoded, or the Outbox is uploading one. */
+    /** A send below [OUTBOX_BULK_PRIORITY] is being prepared, or is on its way up. */
     val usersSendsUnderway: Flow<Boolean> =
-        combine(nonBulkPreparing, outboxSync.nonBulkInFlight) { preparing, uploading -> preparing > 0 || uploading > 0 }
+        combine(usersSends, outboxSync.nonBulkInFlight) { sending, uploading -> sending > 0 || uploading > 0 }
 
     /**
      * Encrypt (or stage) + enqueue [spec] and (best-effort) seed the cache and write the optimistic row: [prepare]
@@ -68,19 +68,28 @@ class UploadService(
      */
     suspend fun upload(spec: MediaUploadSpec, scope: CoroutineScope): UploadOutcome {
         if (spec.priority >= OUTBOX_BULK_PRIORITY) return prepareAndQueue(spec, scope) { queue(it) }
-        nonBulkPreparing.update { it + 1 }
-        try {
-            return sendOrQueue(spec, scope)
-        } finally {
-            nonBulkPreparing.update { it - 1 }
-        }
-    }
-
-    private suspend fun sendOrQueue(spec: MediaUploadSpec, scope: CoroutineScope): UploadOutcome {
+        usersSends.update { it + 1 }
         // An unkicked row has no upload coming: the outbox's own window covers its drain.
-        if (!spec.sendNow) return prepareAndQueue(spec, scope) { queue(it) }
+        if (!spec.sendNow) {
+            try {
+                return prepareAndQueue(spec, scope) { queue(it) }
+            } finally {
+                usersSends.update { it - 1 }
+            }
+        }
         val videos = spec.bundle?.payloads.orEmpty().count { !it.isPreEncrypted && it.transcodes }
-        val window = beginSendWindow(if (videos > 0) SENDING_VIDEO else null)
+        val opened = beginSendWindow(if (videos > 0) SENDING_VIDEO else null)
+        // Counted for the window's life, not the prepare's: the Outbox checks the row out a moment after it's queued.
+        val ended = MutableStateFlow(false)
+        val window = object : BackgroundExecutionAssertion {
+            override fun end() {
+                if (!ended.compareAndSet(false, true)) return
+                usersSends.update { it - 1 }
+                opened.end()
+            }
+
+            override fun reportProgress(fraction: Float) = opened.reportProgress(fraction)
+        }
         val preparing = object : BackgroundExecutionAssertion {
             // Each video reports its own 0..1, one after the other; a restarted encode mustn't move the bar back.
             private var done = 0
