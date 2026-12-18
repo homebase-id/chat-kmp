@@ -1794,7 +1794,7 @@ private fun ChatMomentInPlace(
                     }
                 }
             }
-            MomentDetailLoading()
+            MomentDetailLoading(onNavigateBack)
         } else {
             MomentDetailPager(
                 initialMomentId = opened,

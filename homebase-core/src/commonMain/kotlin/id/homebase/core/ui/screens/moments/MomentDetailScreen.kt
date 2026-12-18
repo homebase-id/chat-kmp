@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -348,7 +349,7 @@ fun MomentDetailPager(
 
     val ready = targetPresent || (syncWaitElapsed && orderedFeed.isNotEmpty())
     if (!ready) {
-        MomentDetailLoading()
+        MomentDetailLoading(onNavigateBack)
         return
     }
 
@@ -365,7 +366,7 @@ fun MomentDetailPager(
 
 /** Black, as the detail is, so the page that loads into it doesn't flash another colour; a spinner only if it's slow. */
 @Composable
-internal fun MomentDetailLoading() {
+internal fun MomentDetailLoading(onNavigateBack: () -> Unit) {
     var slow by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(MomentDetailSpinnerDelayMs)
@@ -373,6 +374,10 @@ internal fun MomentDetailLoading() {
     }
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         if (slow) CircularProgressIndicator(color = Color.White)
+        // Desktop and web have no system Back: the wait keeps the detail's own way out.
+        IconButton(onClick = onNavigateBack, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding()) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(MR.string.menu_back), tint = Color.White)
+        }
     }
 }
 
