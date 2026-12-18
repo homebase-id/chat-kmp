@@ -326,33 +326,23 @@ class FolderImportTest {
     }
 
     @Test
-    fun upToThreePhotosArePreparedAtOnceBesideOneVideo() = runTest {
-        val lanes = HandOffLanes(3)
+    fun aPhotosClipGivesWayToAVideoButWaitsItsTurnBehindAnotherClip() = runTest {
+        val turns = TranscodeTurns()
         val release = CompletableDeferred<Unit>()
-        val photos = MutableStateFlow(0)
-        val videos = MutableStateFlow(0)
-        val running = List(2) { launch { lanes.run(isVideo = true) { videos.update { it + 1 }; release.await() } } } +
-            List(4) { launch { lanes.run(isVideo = false) { photos.update { it + 1 }; release.await() } } }
+        val video = launch { turns.video { release.await() } }
         advanceUntilIdle()
-
-        assertEquals(3, photos.value)
-        assertEquals(1, videos.value, "a second video waits for the first")
-        release.complete(Unit)
-        running.joinAll()
-        assertEquals(4, photos.value)
-        assertEquals(2, videos.value)
-    }
-
-    @Test
-    fun aPhotosClipGivesWayToAVideoRatherThanWaitHoldingAPlace() = runTest {
-        val lanes = HandOffLanes(3)
-        val release = CompletableDeferred<Unit>()
-        val video = launch { lanes.run(isVideo = true) { release.await() } }
-        advanceUntilIdle()
-
-        assertFailsWith<VideoWorkYieldedException> { lanes.run(isVideo = false) { lanes.clipTranscodes { HandOffResult.Queued } } }
+        assertFailsWith<VideoWorkYieldedException> { turns.clip { HandOffResult.Queued } }
         release.complete(Unit)
         video.join()
-        assertEquals(HandOffResult.Queued, lanes.run(isVideo = false) { lanes.clipTranscodes { HandOffResult.Queued } })
+
+        val clipDone = CompletableDeferred<Unit>()
+        val first = launch { turns.clip { clipDone.await(); HandOffResult.Queued } }
+        advanceUntilIdle()
+        val second = async { turns.clip { HandOffResult.Queued } }
+        advanceUntilIdle()
+        assertFalse(second.isCompleted, "the second clip waits for the first")
+        clipDone.complete(Unit)
+        first.join()
+        assertEquals(HandOffResult.Queued, second.await())
     }
 }
