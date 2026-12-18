@@ -31,6 +31,8 @@ internal class ImportLog(private val root: String, files: List<ImportFile>, priv
     private var gaveWay = 0
     private var pausedForUser = Duration.ZERO
     private var pauses = 0
+    // Every worker waits out the same send: a pause counts once, from where the last one ended.
+    private var pausedUntil = Duration.ZERO
     private var lastSentBytes = 0L
     private var lastReport = started
 
@@ -45,11 +47,16 @@ internal class ImportLog(private val root: String, files: List<ImportFile>, priv
     fun alreadyThere(files: Int) = synchronized(this) { alreadyThere += files }
 
     fun pausedForUser(took: Duration, name: String) {
-        synchronized(this) {
-            pauses++
-            pausedForUser += took
+        val counted = synchronized(this) {
+            val end = started.elapsedNow()
+            val new = end - maxOf(end - took, pausedUntil)
+            if (new <= Duration.ZERO) return
+            if (end - took >= pausedUntil) pauses++
+            pausedUntil = end
+            pausedForUser += new
+            new
         }
-        Logger.i(tag = TAG) { "waited ${ms(took)} for the user's send before $name" }
+        Logger.i(tag = TAG) { "paused ${ms(counted)} for the user's send before $name" }
     }
 
     fun gaveWay(name: String, isVideo: Boolean) {

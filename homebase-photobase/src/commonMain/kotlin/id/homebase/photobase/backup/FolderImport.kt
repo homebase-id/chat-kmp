@@ -34,6 +34,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlin.concurrent.Volatile
@@ -412,6 +413,8 @@ class FolderImport(
             val turns = TranscodeTurns()
             // Handed to the Outbox, before their verdict: what the Outbox has but hasn't sent stays few.
             val queued = MutableStateFlow<Set<Uuid>>(emptySet())
+            // Taken before a hand-off and given back with its verdict, so workers starting together can't pass the cap.
+            val places = Semaphore(MAX_OUTBOX_HANDED_OFF)
             val preparing = MutableStateFlow(0)
 
             // On each hand-off and verdict rather than on a timer, which a test's clock would run without end.
@@ -424,9 +427,11 @@ class FolderImport(
                 tally.count { exports.files += (item.file.path to item) }
                 var handedOff: Any? = null
                 var gaveWay = false
+                var placeHeld = false
                 while (handedOff == null) {
                     handedOff = try {
-                        queued.first { it.size < MAX_OUTBOX_HANDED_OFF }
+                        places.acquire()
+                        placeHeld = true
                         val waited = TimeSource.Monotonic.markNow()
                         // Bounded: a send whose upload never reports its end mustn't hold the import for good.
                         withTimeoutOrNull(USERS_SEND_WAIT) { uploadService.usersSendsUnderway.first { !it } }
@@ -450,6 +455,8 @@ class FolderImport(
                     } catch (e: VideoWorkYieldedException) {
                         // Someone's own video took the transcoder, or a clip met one of ours: start over after it.
                         log.gaveWay(item.file.name, isVideo)
+                        places.release()
+                        placeHeld = false
                         gaveWay = true
                         if (!isVideo) turns.awaitVideo()
                         VideoCompressionService.foregroundWork.first { it == 0 }
@@ -467,7 +474,11 @@ class FolderImport(
                 tally.count {
                     exports.files -= item.file.path
                     // Its verdict may have come already.
-                    if (handedOff == HandOffResult.Queued && wentTo[id] == null) queued.update { it + id }
+                    if (handedOff == HandOffResult.Queued && wentTo[id] == null) {
+                        queued.update { it + id }
+                    } else if (placeHeld) {
+                        places.release()
+                    }
                 }
                 if (handedOff != HandOffResult.Queued) {
                     val failure = when (handedOff) {
@@ -502,7 +513,10 @@ class FolderImport(
                             is Verdict.Retrying -> uploading += files
                         }
                         wentTo[verdict.uniqueId] = verdict
-                        queued.update { it - verdict.uniqueId }
+                        if (verdict.uniqueId in queued.value) {
+                            queued.update { it - verdict.uniqueId }
+                            places.release()
+                        }
                     }
                     waiting.update { it - verdict.uniqueId }
                     settled(tally, files)
