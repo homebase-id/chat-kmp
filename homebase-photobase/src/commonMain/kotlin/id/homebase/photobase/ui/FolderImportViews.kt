@@ -11,26 +11,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.widget.ConfirmDialog
-import id.homebase.photobase.backup.BackupPauseReason
 import id.homebase.photobase.backup.FolderImport
 import id.homebase.photobase.backup.FolderImportOutcome
-import id.homebase.photobase.backup.PhotoDropFailure
 import id.homebase.resources.MR
-import id.homebase.resources.photobase_bin_failed
-import id.homebase.resources.photobase_drop_changed
-import id.homebase.resources.photobase_drop_needs_sign_in
-import id.homebase.resources.photobase_drop_no_reason
-import id.homebase.resources.photobase_drop_unreadable
 import id.homebase.resources.photobase_import_confirm
 import id.homebase.resources.photobase_import_failed
 import id.homebase.resources.photobase_import_kept
 import id.homebase.resources.photobase_import_finished
-import id.homebase.resources.photobase_import_not_moved
 import id.homebase.resources.photobase_import_notice
 import id.homebase.resources.photobase_import_stopped
 import id.homebase.resources.photobase_import_title
 import id.homebase.resources.photobase_import_uploading
-import id.homebase.resources.storage_full_upload_failed
 import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.dialogs.compose.rememberDirectoryPickerLauncher
 import io.github.vinceglb.filekit.name
@@ -56,7 +47,7 @@ internal fun rememberFolderImport(import: FolderImport?, snackbar: SnackbarHostS
         }
     }
     asking?.let { folder ->
-        val (_, done) = import.doneFolderOf(folder) ?: return@let
+        val done = import.doneFolderOf(folder) ?: return@let
         ConfirmDialog(
             title = stringResource(MR.string.photobase_import_title),
             text = stringResource(MR.string.photobase_import_notice, folder.name, done),
@@ -79,25 +70,13 @@ internal fun FolderImportProgressCard(import: FolderImport?, modifier: Modifier 
 
 private suspend fun SnackbarHostState.show(outcome: FolderImportOutcome) {
     val message = when (outcome) {
-        is FolderImportOutcome.Blocked -> when (outcome.reason) {
-            BackupPauseReason.NeedsSignIn -> getString(MR.string.photobase_drop_needs_sign_in)
-            BackupPauseReason.StorageFull -> getString(MR.string.storage_full_upload_failed)
-            else -> getString(MR.string.photobase_bin_failed)
-        }
+        is FolderImportOutcome.Blocked -> blockedMessage(outcome.reason)
         is FolderImportOutcome.Failed -> getString(MR.string.photobase_import_stopped, outcome.reason)
         is FolderImportOutcome.Ran -> buildList {
             add(getPluralString(MR.plurals.photobase_import_finished, outcome.moved, outcome.moved, outcome.done))
             if (outcome.notMedia > 0) add(getPluralString(MR.plurals.photobase_import_kept, outcome.notMedia, outcome.notMedia))
             if (outcome.uploading > 0) add(getPluralString(MR.plurals.photobase_import_uploading, outcome.uploading, outcome.uploading))
-            if (outcome.failed > 0) {
-                val reason = when (val failure = outcome.failure) {
-                    is PhotoDropFailure.ChangedWhileAdding -> getString(MR.string.photobase_drop_changed, failure.name)
-                    is PhotoDropFailure.NotMoved -> getString(MR.string.photobase_import_not_moved, failure.name)
-                    is PhotoDropFailure.Said -> failure.reason ?: getString(MR.string.photobase_drop_no_reason)
-                    null -> getString(MR.string.photobase_drop_unreadable)
-                }
-                add(getPluralString(MR.plurals.photobase_import_failed, outcome.failed, outcome.failed, reason))
-            }
+            if (outcome.failed > 0) add(getPluralString(MR.plurals.photobase_import_failed, outcome.failed, outcome.failed, reasonOf(outcome.failure)))
         }.joinToString(" ")
     }
     showSnackbar(message, withDismissAction = true, duration = SnackbarDuration.Indefinite)

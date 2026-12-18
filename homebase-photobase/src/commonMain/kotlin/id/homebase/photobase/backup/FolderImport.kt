@@ -160,11 +160,7 @@ class FolderImport(
         }
     }
 
-    fun doneFolderOf(folder: PlatformFile): Pair<String, String>? {
-        val folders = folders ?: return null
-        val root = folders.pathOf(folder)
-        return root to folders.doneFolderOf(root)
-    }
+    fun doneFolderOf(folder: PlatformFile): String? = folders?.let { it.doneFolderOf(it.pathOf(folder)) }
 
     /** Remembered before it runs, so a stop carries on with [resume]. Does nothing while an import is going. */
     fun start(folder: PlatformFile) {
@@ -337,7 +333,9 @@ class FolderImport(
             listening.cancel()
         }
 
+    // Every Photos upload's verdict passes here, backups' too: most aren't an import's.
     private fun take(id: Uuid): List<ImportFile>? {
+        if (id !in waitingToMove.value) return null
         var taken: List<ImportFile>? = null
         waitingToMove.update { waiting ->
             taken = waiting[id]
