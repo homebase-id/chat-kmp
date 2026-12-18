@@ -37,7 +37,7 @@ class MomentsLayoutSpecTest {
             val available = w - railAndDivider
             if (!MomentsLayoutSpec.showsDetailPane(available)) continue
             val pane = MomentsLayoutSpec.feedPaneWidth(available)
-            assertTrue(pane >= 380.dp && pane <= 480.dp, "pane $pane at $w")
+            assertEquals(280.dp, pane, "pane at $w")
             val media = available - pane - MomentsLayoutSpec.DockedCommentsRailWidth
             assertTrue(media >= MomentsLayoutSpec.MinDetailMediaWidth, "media $media at $w")
         }
@@ -155,8 +155,14 @@ class MomentsLayoutSpecTest {
     }
 
     @Test
-    fun withoutAStoredWidthThePaneFollowsTheWindow() {
-        assertEquals(MomentsLayoutSpec.feedPaneWidth(1855.dp), MomentsLayoutSpec.feedPaneWidth(1855.dp, null))
-        assertEquals(480.dp, MomentsLayoutSpec.feedPaneWidth(1855.dp))
+    fun withoutAStoredWidthThePaneStartsAtItsDragMinimum() {
+        for (w in listOf(1080.dp, 1440.dp, 1855.dp, 2560.dp)) {
+            assertEquals(MomentsLayoutSpec.feedPaneWidthRange(w).start, MomentsLayoutSpec.feedPaneWidth(w))
+        }
+    }
+
+    @Test
+    fun aStoredWidthIsKept() {
+        assertEquals(430.dp, MomentsLayoutSpec.feedPaneWidth(1440.dp, 430.dp))
     }
 }
