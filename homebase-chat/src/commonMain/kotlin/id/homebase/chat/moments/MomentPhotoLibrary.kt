@@ -47,6 +47,8 @@ data class MomentCopyItem(
     val fileName: String,
     /** Writes the payload as received to [path], as a save does; false when it couldn't. */
     val write: suspend (path: String) -> Boolean,
+    /** The copy's Photos ID when its source decides it rather than its bytes (UPLOADS.md section 5, old moments). */
+    val uniqueId: Uuid? = null,
 )
 
 enum class MomentCopyOutcome {

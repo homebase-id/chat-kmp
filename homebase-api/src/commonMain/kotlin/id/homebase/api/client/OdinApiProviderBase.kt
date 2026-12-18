@@ -481,12 +481,14 @@ abstract class OdinApiProviderBase(
         // Extra request headers (e.g. X-ODIN-FILE-SYSTEM-TYPE for a Comment-filesystem query).
         // Empty by default so existing callers are unaffected.
         extraHeaders: Map<String, String> = emptyMap(),
+        requestTimeoutMs: Long? = null,
     ): ApiResponse {
         requireHostInUrl(url)
 
         return request(
             {
                 httpClient.post(url) {
+                    requestTimeoutMs?.let { timeout { requestTimeoutMillis = it } }
                     bearerAuth(token)
                     contentType(ContentType.Application.Json)
                     accept(ContentType.Application.Json)

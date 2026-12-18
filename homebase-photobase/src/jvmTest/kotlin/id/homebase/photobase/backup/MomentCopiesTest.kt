@@ -2,6 +2,13 @@ package id.homebase.photobase.backup
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.homebase.api.client.KeyHeader
+import kotlin.test.assertNotEquals
+import id.homebase.api.serialization.Base64Bytes
+import id.homebase.api.client.drives.upload.PayloadCopy
+import id.homebase.api.client.drives.upload.CreateFileResult
+import id.homebase.api.client.drives.upload.CopyFileRequest
+import id.homebase.api.client.drives.upload.CopyFileOutcome
+import id.homebase.api.client.ForbiddenException
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.ProblemDetails
@@ -115,7 +122,7 @@ class MomentCopiesTest {
         )
     }
 
-    private fun CoroutineScope.copies(): MomentCopies {
+    private fun CoroutineScope.copies(copyFile: (suspend (CopyFileRequest) -> CopyFileOutcome)? = null): MomentCopies {
         val outbox = OutboxSync(db, NothingSent, EventBus(), this)
         val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
         val creds = CredentialsManager()
@@ -139,6 +146,8 @@ class MomentCopiesTest {
             outboxSync = outbox,
             uploadService = service,
             scope = this,
+            copyFile = copyFile,
+            sourceToken = { "chat-token" },
         )
     }
 
@@ -389,4 +398,118 @@ class MomentCopiesTest {
     private object NothingSent : OutboxUploader {
         override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) = error("the queue is read, not sent")
     }
+
+    private val momentId = Uuid.parse("6f1c0000-0000-4000-8000-0000000000aa")
+
+    private fun stored(payload: PayloadDescriptor, encrypted: Boolean = true, others: List<PayloadDescriptor> = listOf(payload)) = StoredMomentCopy(
+        momentId = momentId,
+        sourceDriveId = Uuid.random(),
+        sourceFileId = Uuid.random(),
+        fileKey = KeyHeader.newRandom16(),
+        isEncrypted = encrypted,
+        payload = payload,
+        others = others,
+        userDateMs = 1_530_000_000_000,
+        content = PhotoContent.copied(52.1, 4.3, null, 7200, "Apple", "iPhone 8"),
+        tiny = null,
+    )
+
+    private val photo = PayloadDescriptor(key = "mmt_0", contentType = "image/jpeg", iv = Base64Bytes(ByteArray(16) { 1 }), descriptorContent = "IMG_1.jpg")
+
+    private fun fallback(bytes: ByteArray, album: Uuid) = item(bytes, album).copy(payloadKey = photo.key, sourceMessageId = momentId, sourceHash = null)
+
+    @Test
+    fun anOldMomentsIdIsItsMomentAndPayloadNeverItsBytes() {
+        assertEquals(oldMomentUniqueId(momentId, "mmt_0"), oldMomentUniqueId(momentId, "mmt_0"))
+        assertNotEquals(oldMomentUniqueId(momentId, "mmt_0"), oldMomentUniqueId(momentId, "mmt_1"))
+        assertNotEquals(oldMomentUniqueId(momentId, "mmt_0"), oldMomentUniqueId(Uuid.random(), "mmt_0"))
+    }
+
+    @Test
+    fun anEncryptedOldMomentIsCopiedOnTheServerAndNeverDownloaded() = runTest {
+        val album = Uuid.random()
+        val sent = mutableListOf<CopyFileRequest>()
+        val downloads = mutableListOf<Uuid>()
+        val copies = backgroundScope.copies { request -> sent += request; CopyFileOutcome.Created(created()) }
+
+        val outcome = copies.copyOldMoment(stored(photo), item(jpeg(64, 48), album, downloads = downloads))
+
+        assertEquals(MomentCopyOutcome.Copied, outcome)
+        assertTrue(downloads.isEmpty())
+        assertTrue(uploads().isEmpty())
+        val request = sent.single()
+        val id = oldMomentUniqueId(momentId, photo.key)
+        assertEquals(PhotobaseProtocol.DriveAlias, request.driveId)
+        assertEquals(id, request.metadata.appData.uniqueId)
+        assertEquals(ArchivalStatus(PhotobaseProtocol.FromAppStatus), request.metadata.appData.archivalStatus)
+        assertEquals(PhotobaseProtocol.ImageDataType, request.metadata.appData.dataType)
+        assertEquals(1_530_000_000_000, request.metadata.appData.userDate)
+        assertEquals(listOf(PayloadCopy(photo.key, PhotobaseProtocol.ImagePayloadKey, "IMG_1.jpg")), request.payloads)
+        assertEquals("chat-token", request.sourceToken)
+        assertTrue(request.sealDescriptorContent)
+        assertEquals(setOf(id to album), tags())
+    }
+
+    @Test
+    fun aVideoBecomesVideoMainAndBringsThePlaylistItNames() = runTest {
+        val sent = mutableListOf<CopyFileRequest>()
+        val video = PayloadDescriptor(
+            key = "mmt_1",
+            contentType = "video/mp4",
+            iv = Base64Bytes(ByteArray(16) { 2 }),
+            descriptorContent = """{"v":1,"k":"v","vd":{"seg":1,"p":"pls_mmt_1"}}""",
+        )
+        val playlist = PayloadDescriptor(key = "pls_mmt_1", contentType = "application/vnd.apple.mpegurl")
+        val copies = backgroundScope.copies { request -> sent += request; CopyFileOutcome.Created(created()) }
+
+        copies.copyOldMoment(stored(video, others = listOf(video, playlist)), item(jpeg(8, 8), Uuid.random()))
+
+        val request = sent.single()
+        assertEquals(PhotobaseProtocol.VideoDataType, request.metadata.appData.dataType)
+        assertEquals(listOf(video.key to PhotobaseProtocol.VideoPayloadKey, playlist.key to playlist.key), request.payloads!!.map { it.sourcePayloadKey to it.targetPayloadKey })
+    }
+
+    @Test
+    fun aServerWithoutTheCopyDownloadsUnderTheSameId() = downloadsAfter(CopyFileOutcome.Unsupported)
+
+    @Test
+    fun aSourceTheServerRefusesDownloadsUnderTheSameId() = downloadsAfter(CopyFileOutcome.Refused(ForbiddenException(null)))
+
+    private fun downloadsAfter(answer: CopyFileOutcome) = runTest {
+        val album = Uuid.random()
+        val copies = backgroundScope.copies { answer }
+
+        val outcome = copies.copyOldMoment(stored(photo), fallback(jpeg(64, 48), album))
+
+        assertEquals(MomentCopyOutcome.Copied, outcome)
+        val id = oldMomentUniqueId(momentId, photo.key)
+        assertEquals(id, uploads().single().metadata.appData.uniqueId, "the server copy's id, not the bytes'")
+        assertEquals(setOf(id to album), tags())
+    }
+
+    @Test
+    fun anUnencryptedOldMomentIsNeverOfferedToTheServerCopy() = runTest {
+        var asked = false
+        val copies = backgroundScope.copies { asked = true; CopyFileOutcome.Unsupported }
+
+        copies.copyOldMoment(stored(photo, encrypted = false), fallback(jpeg(64, 48), Uuid.random()))
+
+        assertFalse(asked, "the server copies encrypted to encrypted only")
+        assertEquals(oldMomentUniqueId(momentId, photo.key), uploads().single().metadata.appData.uniqueId)
+    }
+
+    @Test
+    fun oneAnotherDeviceCopiedIsTaggedAndOneDeletedForGoodStaysGone() = runTest {
+        val album = Uuid.random()
+        val id = oldMomentUniqueId(momentId, photo.key)
+        val copies = backgroundScope.copies { CopyFileOutcome.Exists }
+
+        assertEquals(MomentCopyOutcome.Tagged, copies.copyOldMoment(stored(photo), fallback(jpeg(8, 8), album)))
+        assertEquals(setOf(id to album), tags())
+
+        deletedForGood += id
+        assertEquals(MomentCopyOutcome.Skipped, copies.copyOldMoment(stored(photo), fallback(jpeg(8, 8), Uuid.random())))
+    }
+
+    private fun created() = CreateFileResult(fileId = Uuid.random(), driveId = PhotobaseProtocol.DriveAlias, globalTransitId = Uuid.random(), newVersionTag = Uuid.random())
 }
