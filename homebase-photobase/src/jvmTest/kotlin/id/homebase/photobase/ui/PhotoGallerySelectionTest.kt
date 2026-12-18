@@ -193,7 +193,7 @@ class PhotoGallerySelectionTest {
         setContent {
             for (fromApp in listOf(true, false)) {
                 val item = galleryItem().copy(archival = if (fromApp) PhotoShelf.Library.fromApp else ArchivalStatus.None)
-                labels[fromApp] = photoActions(item, enabled = true, sharing = null, onShare = null, saving = null, onSave = null, onAddToAlbum = {}, onMoveToBin = {}) {}.map { it.label }
+                labels[fromApp] = photoActions(item, enabled = true, sharing = null, onShare = null, onShareAsMoment = null, saving = null, onSave = null, onAddToAlbum = {}, onMoveToBin = {}) {}.map { it.label }
             }
         }
         waitForIdle()
