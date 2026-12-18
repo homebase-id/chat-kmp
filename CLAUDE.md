@@ -51,6 +51,8 @@ database (gallery days, shelves, albums) has its own: [`PHOTOS_OPTIMIZE.md`](PHO
 **Images and thumbnails.** Before changing how images are sized, scaled, encoded, picked for
 display or stripped of metadata, read [`THUMBNAILS.md`](THUMBNAILS.md): the settings, the size
 table, the rules and why, and the tests that pin them. Keep it true when the behaviour changes.
+Anything with an image opens in one smooth transition, or you ask first: "Opening something with an
+image" in THUMBNAILS.md.
 
 **User uploads.** Before changing how anything a user uploads is built or sent (payloads,
 thumbnails, descriptor content, content type, file name, metadata, sealing), read

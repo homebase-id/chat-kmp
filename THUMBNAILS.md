@@ -566,6 +566,16 @@ HEIC keeps its metadata in HEIF items rather than JPEG segments. Read it from th
 - **Never the untouched file in a view.** An original can be 5–12 MB, HEIC or RAW, and 4,000+ px. Pulling it to draw a 1,000 px bubble wastes most of it. Full screen is where its pixels are seen. A view can't tell an original from a final image unless the descriptor says so, which is why it steps up only to one whose size was recorded.
 - **Straight to the chosen size, not up every step.** Walking up through every thumbnail downloads more and gives no earlier sharp frame. The one step in between is the thumbnail while the final image waits for scrolling to stop, so a fling never downloads final images.
 
+### Opening something with an image
+
+**Anything with an image opens smoothly, or you ask first.** Tapping a photo, a moment, an avatar or anything else that shows a picture opens it the way a photo in a chat opens:
+
+- **One transition.** Never two screen changes in a row, such as a list sliding in and the item sliding over it.
+- **From what was tapped.** When the user tapped an image, the new screen grows out of it as a shared element: `ViewerHost` (homebase-common) for a viewer that replaces the screen, `SharedTransitionHost` and `Modifier.navSharedElement` (homebase-core, `NavTransitionLocals.kt`) across navigation routes.
+- **With the image already on hand.** The first frame shows the copy already in memory or the tiny, as above, never a blank, a spinner or a half-loaded screen.
+
+If it isn't clear how to make a case smooth, stop and ask the owner before writing it. Never ship a jumpy version to fix later.
+
 ## Wire format and older clients
 
 - `MediaQuality` has three values, and the codes are what's stored and sent:
