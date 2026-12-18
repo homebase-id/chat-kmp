@@ -37,6 +37,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlin.concurrent.Volatile
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
@@ -325,17 +326,18 @@ class FolderImport(
         val importSettings = settings().copy(videoQuality = import.videoQuality)
         val uploader = OutboxBackupUploader(fileOps, exports, hasher, BackupRequestBuilder(fileOps, hasher, { importSettings }), outboxSync, uploadService, scope)
         _progress.value = PhotoDropProgress(0, listing.files.size)
+        val log = ImportLog(import.root, listing.files).also { it.listed() }
 
         coroutineScope {
             val toSend = Channel<Pair<DroppedItem, List<ImportFile>>>(DEDUPE_BATCH)
             launch {
                 try {
-                    for (batch in listing.files.chunked(DEDUPE_BATCH)) readBatch(batch, hasher, tally, toSend)
+                    for (batch in listing.files.chunked(DEDUPE_BATCH)) readBatch(batch, hasher, tally, log, toSend)
                 } finally {
                     toSend.close()
                 }
             }
-            send(toSend, exports, uploader, tally)
+            send(toSend, exports, uploader, tally, log)
         }
 
         val outcome = FolderImportOutcome.Ran(
@@ -347,6 +349,7 @@ class FolderImport(
             failure = tally.failures.firstOrNull(),
         )
         if (outcome.finished) store.write(null)
+        log.finished(outcome)
         Logger.i(tag = TAG) {
             "import ${import.root}: listed ${listing.files.size}, read ${tally.read}, moved ${outcome.moved}, kept ${outcome.notMedia}, " +
                 "failed ${outcome.failed}, uploading ${outcome.uploading}"
@@ -354,7 +357,7 @@ class FolderImport(
         return outcome
     }
 
-    private suspend fun readBatch(batch: List<ImportFile>, hasher: AssetHasher, tally: Tally, toSend: Channel<Pair<DroppedItem, List<ImportFile>>>) {
+    private suspend fun readBatch(batch: List<ImportFile>, hasher: AssetHasher, tally: Tally, log: ImportLog, toSend: Channel<Pair<DroppedItem, List<ImportFile>>>) {
         val hashed = mutableListOf<Pair<ImportFile, DroppedItem>>()
         for (file in batch) {
             try {
@@ -364,7 +367,10 @@ class FolderImport(
                     settled(tally, 1)
                 } else {
                     tally.count { read++ }
-                    hashed += file to DroppedItem(file.file, media, HashedAsset(listOf(hasher.digest(file.file.path))))
+                    val reading = TimeSource.Monotonic.markNow()
+                    val digest = hasher.digest(file.file.path)
+                    log.read(file.file.sizeBytes, reading.elapsedNow())
+                    hashed += file to DroppedItem(file.file, media, HashedAsset(listOf(digest)))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -380,6 +386,7 @@ class FolderImport(
         for ((id, copies) in byId) {
             val files = copies.map { it.first }
             if (id in onServer.has || id in onServer.deletedForGood) {
+                log.alreadyThere(files.size)
                 moveAll(files, tally)
             } else {
                 toSend.send(copies.first().second to files)
@@ -391,7 +398,13 @@ class FolderImport(
      * As a drop hands off: a few at a time, each waited on for its first verdict. Copies of a photo already sent in
      * this run wait for the end, and go the way its first copy went.
      */
-    private suspend fun send(toSend: Channel<Pair<DroppedItem, List<ImportFile>>>, exports: DroppedSource, uploader: OutboxBackupUploader, tally: Tally) =
+    private suspend fun send(
+        toSend: Channel<Pair<DroppedItem, List<ImportFile>>>,
+        exports: DroppedSource,
+        uploader: OutboxBackupUploader,
+        tally: Tally,
+        log: ImportLog,
+    ) =
         coroutineScope {
             val waiting = MutableStateFlow<Map<Uuid, Int>>(emptyMap())
             val wentTo = mutableMapOf<Uuid, Verdict?>()
@@ -399,6 +412,10 @@ class FolderImport(
             val turns = TranscodeTurns()
             // Handed to the Outbox, before their verdict: what the Outbox has but hasn't sent stays few.
             val queued = MutableStateFlow<Set<Uuid>>(emptySet())
+            val preparing = MutableStateFlow(0)
+
+            // On each hand-off and verdict rather than on a timer, which a test's clock would run without end.
+            suspend fun report() = log.reportIfDue(preparing.value, queued.value.size, uploadService.usersSendsUnderway.first())
 
             suspend fun handOff(item: DroppedItem, id: Uuid, files: List<ImportFile>) {
                 // Settled while in its line: the backup sent the same file meanwhile.
@@ -410,19 +427,29 @@ class FolderImport(
                 while (handedOff == null) {
                     handedOff = try {
                         queued.first { it.size < MAX_OUTBOX_HANDED_OFF }
+                        val waited = TimeSource.Monotonic.markNow()
                         // Bounded: a send whose upload never reports its end mustn't hold the import for good.
                         withTimeoutOrNull(USERS_SEND_WAIT) { uploadService.usersSendsUnderway.first { !it } }
                             ?: Logger.w(tag = TAG) { "a send of the user's is still underway; carrying on" }
+                        waited.elapsedNow().takeIf { it >= NOTICEABLE_WAIT }?.let { log.pausedForUser(it, item.file.name) }
+                        log.preparing(id, item.file)
+                        preparing.update { it + 1 }
                         val started = TimeSource.Monotonic.markNow()
-                        val result = if (isVideo) {
-                            turns.video { uploader.handOff(item.row(), id, Unguarded) }
-                        } else {
-                            uploader.handOff(item.row(), id, turns.clip(gaveWay))
+                        try {
+                            val result = if (isVideo) {
+                                turns.video { uploader.handOff(item.row(), id, Unguarded) }
+                            } else {
+                                uploader.handOff(item.row(), id, turns.clip(gaveWay))
+                            }
+                            log.handedOff(id, item.file, isVideo, started.elapsedNow(), result)
+                            report()
+                            result
+                        } finally {
+                            preparing.update { it - 1 }
                         }
-                        Logger.d(tag = TAG) { "handed off ${item.file.name} in ${started.elapsedNow()}" }
-                        result
                     } catch (e: VideoWorkYieldedException) {
                         // Someone's own video took the transcoder, or a clip met one of ours: start over after it.
+                        log.gaveWay(item.file.name, isVideo)
                         gaveWay = true
                         if (!isVideo) turns.awaitVideo()
                         VideoCompressionService.foregroundWork.first { it == 0 }
@@ -463,6 +490,8 @@ class FolderImport(
             val listening = launch(start = CoroutineStart.UNDISPATCHED) {
                 verdicts.collect { verdict ->
                     val files = waiting.value[verdict.uniqueId] ?: return@collect
+                    if (verdict !is Verdict.Retrying) log.verdict(verdict.uniqueId, sent = verdict is Verdict.Sent)
+                    report()
                     tally.count {
                         when (verdict) {
                             is Verdict.Sent -> {
@@ -588,5 +617,6 @@ class FolderImport(
         const val TAG = "FolderImport"
         const val PHOTOS_AT_ONCE = 3
         val USERS_SEND_WAIT = 5.minutes
+        val NOTICEABLE_WAIT = 50.milliseconds
     }
 }

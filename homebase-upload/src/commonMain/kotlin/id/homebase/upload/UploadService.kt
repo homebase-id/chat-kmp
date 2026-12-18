@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlin.time.TimeSource
 import id.homebase.api.common.SecureByteArray
 import kotlin.uuid.Uuid
 
@@ -80,12 +81,15 @@ class UploadService(
         val videos = spec.bundle?.payloads.orEmpty().count { !it.isPreEncrypted && it.transcodes }
         val opened = beginSendWindow(if (videos > 0) SENDING_VIDEO else null)
         usersSends.update { it + 1 }
+        val sendStarted = TimeSource.Monotonic.markNow()
+        val payloads = spec.bundle?.payloads.orEmpty().size
         // Counted for the window's life, not the prepare's: the Outbox checks the row out a moment after it's queued.
         val ended = MutableStateFlow(false)
         val window = object : BackgroundExecutionAssertion {
             override fun end() {
                 if (!ended.compareAndSet(false, true)) return
                 usersSends.update { it - 1 }
+                Logger.i(tag = SEND_TAG) { "send ${spec.uniqueId} ended ${sendStarted.elapsedNow().inWholeMilliseconds} ms after it started" }
                 opened.end()
             }
 
@@ -109,6 +113,9 @@ class UploadService(
         try {
             return withContext(HeldBackgroundExecution(preparing)) {
                 prepareAndQueue(spec, scope) { prepared ->
+                    Logger.i(tag = SEND_TAG) {
+                        "send ${spec.uniqueId} prepared in ${sendStarted.elapsedNow().inWholeMilliseconds} ms ($payloads payloads, $videos videos)"
+                    }
                     watch = outboxSync.watchAttempt(
                         spec.driveId,
                         spec.uniqueId,
@@ -395,6 +402,7 @@ class UploadService(
 
     internal companion object {
         private const val TAG = "UploadService"
+        private const val SEND_TAG = "UserSend"
         const val SENDING_VIDEO = "Sending video"
 
         // Of the window's progress bar: the transcode, then the upload.
