@@ -22,6 +22,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import id.homebase.api.common.SecureByteArray
 import kotlin.uuid.Uuid
@@ -57,8 +61,23 @@ class UploadService(
      * window from prepare to the end of its upload attempt when its row uploads now.
      */
     suspend fun upload(spec: MediaUploadSpec, scope: CoroutineScope): UploadOutcome {
-        // Bulk work isn't anyone's send, and an unkicked row has no upload coming: the outbox's own window covers their drain.
-        if (!spec.sendNow || spec.priority >= OUTBOX_BULK_PRIORITY) return prepareAndQueue(spec, scope) { queue(it) }
+        if (spec.priority >= OUTBOX_BULK_PRIORITY) return prepareAndQueue(spec, scope) { queue(it) }
+        _nonBulkPreparing.update { it + 1 }
+        try {
+            return sendOrQueue(spec, scope)
+        } finally {
+            _nonBulkPreparing.update { it - 1 }
+        }
+    }
+
+    private val _nonBulkPreparing = MutableStateFlow(0)
+
+    /** Sends below [OUTBOX_BULK_PRIORITY] being encrypted or transcoded now, before the Outbox has them. */
+    val nonBulkPreparing: StateFlow<Int> = _nonBulkPreparing.asStateFlow()
+
+    private suspend fun sendOrQueue(spec: MediaUploadSpec, scope: CoroutineScope): UploadOutcome {
+        // An unkicked row has no upload coming: the outbox's own window covers its drain.
+        if (!spec.sendNow) return prepareAndQueue(spec, scope) { queue(it) }
         val videos = spec.bundle?.payloads.orEmpty().count { !it.isPreEncrypted && it.transcodes }
         val window = beginSendWindow(if (videos > 0) SENDING_VIDEO else null)
         val preparing = object : BackgroundExecutionAssertion {
