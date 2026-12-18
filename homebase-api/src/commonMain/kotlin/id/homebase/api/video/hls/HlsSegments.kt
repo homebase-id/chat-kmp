@@ -22,16 +22,19 @@ class HlsSegments(playlist: String) {
     }
 
     private val lines = playlist.lineSequence().map(String::trim).toList()
-    private val segmentAtLine = mutableMapOf<Int, Int>()
+    private val segmentAtLine: Map<Int, Int>
+    val all: List<Segment>
 
-    val all: List<Segment> = buildList {
+    init {
+        val segments = mutableListOf<Segment>()
+        val uriLines = mutableMapOf<Int, Int>()
         var sequence = lines.firstOrNull { it.startsWith(MEDIA_SEQUENCE) }?.removePrefix(MEDIA_SEQUENCE)?.toLongOrNull() ?: 0L
         var keyIv: ByteArray? = null
         var next = 0L
         var pending: Int? = null
         for ((at, line) in lines.withIndex()) {
             if (pending != null && line.isNotEmpty() && !line.startsWith("#")) {
-                segmentAtLine[at] = pending
+                uriLines[at] = pending
                 pending = null
             }
             if (line.startsWith(KEY)) keyIv = IV.find(line)?.groupValues?.get(1)?.padStart(32, '0')?.hexToByteArray()
@@ -42,18 +45,17 @@ class HlsSegments(playlist: String) {
             if (length == null || length <= 0 || offset == null || offset < 0) {
                 Logger.w(tag = TAG) { "skipping a malformed byte range: $line" }
             } else {
-                pending = size
-                add(Segment(offset, length, keyIv ?: sequenceIv(sequence)))
+                pending = segments.size
+                segments += Segment(offset, length, keyIv ?: sequenceIv(sequence))
                 next = offset + length
             }
             sequence++
         }
+        all = segments
+        segmentAtLine = uriLines
     }
 
-    /**
-     * The playlist for a player served each segment whole and decrypted, segment n at [uri] of n: no key and no byte
-     * ranges, which promise the stored lengths, padding included.
-     */
+    /** The playlist for a player served each segment whole and decrypted at [uri] of its index: no key, no byte ranges. */
     fun decryptedPiecesPlaylist(uri: (Int) -> String): String = lines.mapIndexedNotNull { at, line ->
         when {
             line.startsWith(KEY) || line.startsWith(BYTERANGE) -> null

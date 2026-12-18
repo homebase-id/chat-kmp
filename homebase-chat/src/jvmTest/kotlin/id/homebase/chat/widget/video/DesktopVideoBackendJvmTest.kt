@@ -35,7 +35,7 @@ class DesktopVideoBackendJvmTest {
 
     private val fixtures = File(javaClass.classLoader.getResource("spike-video/h264.mp4")!!.toURI()).parentFile
     private var server: HttpServer? = null
-    private val rangeRequests = Collections.synchronizedList(mutableListOf<String>())
+    private val segmentRequests = Collections.synchronizedList(mutableListOf<String>())
 
     @BeforeTest
     fun onlyOnMac() {
@@ -62,7 +62,7 @@ class DesktopVideoBackendJvmTest {
     fun h264HlsOverLocalhost() {
         val port = startHlsServer(File(fixtures, "hls"))
         playsThroughChooser("http://localhost:$port/index.m3u8")
-        assertTrue(rangeRequests.isNotEmpty(), "AVPlayer never issued a segment range request")
+        assertTrue(segmentRequests.isNotEmpty(), "AVPlayer never requested a segment")
     }
 
     @Test
@@ -241,25 +241,22 @@ class DesktopVideoBackendJvmTest {
 
     @Test
     fun segmentsShorterThanTheirByteRangesFallBackFromAStuckNativePlayer() {
-        val dir = File(fixtures, "hls")
-        val stream = File(dir, "stream.ts").readBytes()
-        val fixture = File(dir, "index.m3u8").readText()
-        val pieces = HlsSegments(fixture).all
-        val playlist = Regex("""#EXT-X-BYTERANGE:(\d+)@""").replace(fixture) { "#EXT-X-BYTERANGE:${it.groupValues[1].toLong() + 16}@" }
-            .encodeToByteArray()
-        // The server before the fix: each piece answered 16 bytes short of the range the playlist promised.
+        val (playlist, pieces) = paddedFixture(File(fixtures, "hls"))
+        val stored = HlsSegments(playlist).all
+        val body = playlist.encodeToByteArray()
+        // The server before the fix: each piece answered short of the range the playlist promised.
         val s = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
             createContext("/") { exchange ->
                 if (exchange.requestURI.path.endsWith(".m3u8")) {
-                    exchange.sendResponseHeaders(200, playlist.size.toLong())
-                    exchange.responseBody.use { it.write(playlist) }
+                    exchange.sendResponseHeaders(200, body.size.toLong())
+                    exchange.responseBody.use { it.write(body) }
                     return@createContext
                 }
                 val start = exchange.requestHeaders.getFirst("Range").removePrefix("bytes=").substringBefore('-').toLong()
-                val piece = pieces.first { it.offset == start }
-                exchange.responseHeaders.add("Content-Range", "bytes $start-${piece.end - 1}/${stream.size + 16}")
-                exchange.sendResponseHeaders(206, piece.length)
-                exchange.responseBody.use { it.write(stream, start.toInt(), piece.length.toInt()) }
+                val piece = pieces[stored.indexOfFirst { it.offset == start }]
+                exchange.responseHeaders.add("Content-Range", "bytes $start-${start + piece.size - 1}/${stored.last().end}")
+                exchange.sendResponseHeaders(206, piece.size.toLong())
+                exchange.responseBody.use { it.write(piece) }
             }
             start()
         }
@@ -352,19 +349,28 @@ class DesktopVideoBackendJvmTest {
         error("condition not met within $timeoutMs ms")
     }
 
-    // [padded] promises each stored range a whole block longer than the piece served, as the encrypted payload does.
-    private fun startHlsServer(dir: File, segmentDelayMs: Long = 0, padded: Boolean = false): Int {
-        val stream = File(dir, "stream.ts").readBytes()
-        val fixture = File(dir, "index.m3u8").readText()
-        val pieces = HlsSegments(fixture).all.map { stream.copyOfRange(it.offset.toInt(), it.end.toInt()) }
+    // Each stored range a whole block longer than the piece served, as the encrypted payload's padding leaves it.
+    private fun paddedFixture(dir: File): Pair<String, List<ByteArray>> {
+        val (fixture, pieces) = fixture(dir)
         var offset = 0L
-        val playlist = if (!padded) fixture else Regex("""#EXT-X-BYTERANGE:(\d+)@\d+""").replace(fixture) {
+        val padded = Regex("""#EXT-X-BYTERANGE:(\d+)@\d+""").replace(fixture) {
             val stored = (it.groupValues[1].toLong() / 16 + 1) * 16
             "#EXT-X-BYTERANGE:$stored@$offset".also { offset += stored }
         }
+        return padded to pieces
+    }
+
+    private fun fixture(dir: File): Pair<String, List<ByteArray>> {
+        val stream = File(dir, "stream.ts").readBytes()
+        val playlist = File(dir, "index.m3u8").readText()
+        return playlist to HlsSegments(playlist).all.map { stream.copyOfRange(it.offset.toInt(), it.end.toInt()) }
+    }
+
+    private fun startHlsServer(dir: File, segmentDelayMs: Long = 0, padded: Boolean = false): Int {
+        val (playlist, pieces) = if (padded) paddedFixture(dir) else fixture(dir)
         val segments = HlsSegments(playlist)
         val s = startLocalHlsServer(segments) { segment ->
-            rangeRequests += "${segment.offset}+${segment.length}"
+            segmentRequests += "${segment.offset}+${segment.length}"
             Thread.sleep(segmentDelayMs)
             pieces[segments.all.indexOf(segment)]
         }

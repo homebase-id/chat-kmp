@@ -42,8 +42,8 @@ class LocalHlsServerJvmTest {
         server.stop(0)
     }
 
-    private fun <T> get(name: String, range: String? = null, block: (HttpURLConnection) -> T): T {
-        val connection = URI(server.playlistUrl(name)).toURL().openConnection() as HttpURLConnection
+    private fun <T> get(name: String, range: String? = null, from: HttpServer = server, block: (HttpURLConnection) -> T): T {
+        val connection = URI(from.playlistUrl(name)).toURL().openConnection() as HttpURLConnection
         try {
             range?.let { connection.setRequestProperty("Range", it) }
             return block(connection)
@@ -103,9 +103,7 @@ class LocalHlsServerJvmTest {
     fun aFailedReadIsAServerError() {
         val failing = startLocalHlsServer(segments) { null }
         try {
-            val connection = URI(failing.playlistUrl("seg0.ts")).toURL().openConnection() as HttpURLConnection
-            assertEquals(500, connection.responseCode)
-            connection.disconnect()
+            get("seg0.ts", from = failing) { assertEquals(500, it.responseCode) }
         } finally {
             failing.stop(0)
         }

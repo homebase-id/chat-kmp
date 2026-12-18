@@ -242,15 +242,14 @@ internal const val HLS_PLAYLIST_NAME = "index.m3u8"
 
 private val SEGMENT_NAME = Regex("""seg(\d+)\.ts""")
 
-/**
- * Serves [segments]' playlist as [HLS_PLAYLIST_NAME], each segment at a URI of its own, whole and decrypted by
- * [readSegment]: AVPlayer refuses a segment that is shorter than the byte range its playlist promised.
- */
+private fun segmentName(index: Int) = "seg$index.ts"
+
+// AVPlayer refuses a segment shorter than the byte range its playlist promised, so each is served whole at its own URI.
 internal fun startLocalHlsServer(
     segments: HlsSegments,
     readSegment: (HlsSegments.Segment) -> ByteArray?,
 ): HttpServer = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
-    val playlist = segments.decryptedPiecesPlaylist { "seg$it.ts" }.encodeToByteArray()
+    val playlist = segments.decryptedPiecesPlaylist(::segmentName).encodeToByteArray()
     createContext("/") { exchange ->
         val name = exchange.requestURI.path.trimStart('/')
         if (name == HLS_PLAYLIST_NAME) {
@@ -285,9 +284,10 @@ internal fun startLocalHlsServer(
                 exchange.responseBody.close()
             }
             else -> {
+                val count = (range.last - range.first + 1).toInt()
                 exchange.responseHeaders.add("Content-Range", "bytes ${range.first}-${range.last}/${bytes.size}")
-                exchange.sendResponseHeaders(206, range.last - range.first + 1)
-                exchange.responseBody.use { it.write(bytes, range.first.toInt(), (range.last - range.first + 1).toInt()) }
+                exchange.sendResponseHeaders(206, count.toLong())
+                exchange.responseBody.use { it.write(bytes, range.first.toInt(), count) }
             }
         }
     }
