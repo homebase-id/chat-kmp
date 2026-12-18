@@ -144,8 +144,10 @@ internal class TranscodeTurns {
             giveWayIfBusy()
             if (gaveWay) video.lock()
             try {
-                // Bounded, as the backup's: a clip that hangs mustn't hold the photo workers behind it.
-                withTimeoutOrNull(CLIP_WAIT) { clips.lock() } ?: throw VideoWorkYieldedException()
+                // Bounded, as the backup's: behind a clip that hangs, the photo goes without its clip, which the original keeps.
+                withTimeoutOrNull(CLIP_WAIT) { clips.lock() } ?: return null.also {
+                    Logger.w(tag = TAG) { "a clip waited a minute behind another; sending the photo without it" }
+                }
                 try {
                     return transcode()
                 } finally {
@@ -160,6 +162,7 @@ internal class TranscodeTurns {
     suspend fun awaitVideo() = video.withLock { }
 
     private companion object {
+        const val TAG = "FolderImport"
         val CLIP_WAIT = 1.minutes
     }
 }
@@ -398,6 +401,8 @@ class FolderImport(
             val queued = MutableStateFlow<Set<Uuid>>(emptySet())
 
             suspend fun handOff(item: DroppedItem, id: Uuid, files: List<ImportFile>) {
+                // Settled while in its line: the backup sent the same file meanwhile.
+                if (tally.count { wentTo[id] != null }) return
                 val isVideo = item.media.type == BackupMediaType.Video
                 tally.count { exports.files += (item.file.path to item) }
                 var handedOff: Any? = null

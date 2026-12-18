@@ -331,7 +331,7 @@ class FolderImportTest {
     }
 
     @Test
-    fun aPhotosClipGivesWayToAVideoButWaitsItsTurnBehindAnotherClip() = runTest {
+    fun aPhotosClipGivesWayToAVideoWaitsBehindAnotherClipAndGoesWithoutItBehindAHungOne() = runTest {
         val turns = TranscodeTurns()
         val release = CompletableDeferred<Unit>()
         val video = launch { turns.video { release.await() } }
@@ -352,9 +352,9 @@ class FolderImportTest {
 
         val hung = launch { turns.clip(gaveWay = false).invoke { awaitCancellation() } }
         runCurrent()
-        val behindAHungClip = async { runCatching { turns.clip(gaveWay = false).invoke { HandOffResult.Queued } } }
+        val behindAHungClip = async { turns.clip(gaveWay = false).invoke { HandOffResult.Queued } }
         advanceTimeBy(61.seconds)
-        assertTrue(behindAHungClip.await().exceptionOrNull() is VideoWorkYieldedException, "gives way after a minute")
+        assertNull(behindAHungClip.await(), "after a minute it goes without its clip")
         hung.cancel()
     }
 }
