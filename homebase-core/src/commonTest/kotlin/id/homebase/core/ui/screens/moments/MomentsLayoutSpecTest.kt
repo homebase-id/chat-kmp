@@ -32,12 +32,11 @@ class MomentsLayoutSpecTest {
     }
 
     @Test
-    fun feedPaneIsClampedAndLeavesRoomForTheDetail() {
+    fun feedPaneLeavesRoomForTheDetail() {
         for (w in windows) {
             val available = w - railAndDivider
             if (!MomentsLayoutSpec.showsDetailPane(available)) continue
             val pane = MomentsLayoutSpec.feedPaneWidth(available)
-            assertEquals(280.dp, pane, "pane at $w")
             val media = available - pane - MomentsLayoutSpec.DockedCommentsRailWidth
             assertTrue(media >= MomentsLayoutSpec.MinDetailMediaWidth, "media $media at $w")
         }

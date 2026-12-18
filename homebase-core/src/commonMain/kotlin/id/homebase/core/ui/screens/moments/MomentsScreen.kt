@@ -1705,7 +1705,7 @@ internal fun initialMoment(requested: List<Uuid>, momentIds: List<Uuid>, isLoadi
         else -> requested.firstOrNull { it in momentIds }?.let(InitialMoment::Open) ?: InitialMoment.Missing
     }
 
-/** One chat's moments in the Moments viewer, from [ChatMomentsViewModel.source], opened at the first of [initialMomentIds] it has; [opensAlone] shows just that moment on every width. */
+/** One chat's moments in the Moments viewer, from [ChatMomentsViewModel.source], opened at the first of [initialMomentIds] it has. */
 @Composable
 fun ChatMomentsScreen(
     viewModel: ChatMomentsViewModel,
