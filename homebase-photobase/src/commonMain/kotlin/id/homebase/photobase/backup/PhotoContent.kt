@@ -5,6 +5,7 @@ import id.homebase.api.media.MediaLocation
 import id.homebase.api.media.VideoCaptureMetadata
 import id.homebase.api.util.truncateToCodePoints
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.UtcOffset
 import kotlinx.datetime.toInstant
 import kotlinx.serialization.Serializable
 import kotlin.uuid.Uuid
@@ -47,27 +48,23 @@ data class PhotoContent(
         private const val MAX_TEXT = 100
 
         fun of(photo: ImageMetadata?, facts: LibraryFacts) = of(
-            photo?.latitude, photo?.longitude, photo?.altitudeMeters, photo?.captureUtcOffset?.totalSeconds,
+            photo?.latitude, photo?.longitude, photo?.altitudeMeters, photo?.captureUtcOffset,
             photo?.cameraMake, photo?.cameraModel, photo?.lensModel, facts,
         )
 
         fun of(video: VideoCaptureMetadata?, facts: LibraryFacts) = of(
-            video?.location?.latitude, video?.location?.longitude, video?.location?.altitude, video?.captureUtcOffset?.totalSeconds,
+            video?.location?.latitude, video?.location?.longitude, video?.location?.altitude, video?.captureUtcOffset,
             video?.cameraMake, video?.cameraModel, video?.lensModel, facts,
         )
 
-        /** A server copy's, from what its source's header says (UPLOADS.md section 3.9). */
-        fun copied(latitude: Double?, longitude: Double?, altitude: Double?, utcOffsetSeconds: Int?, make: String?, model: String?) =
-            of(latitude, longitude, altitude, utcOffsetSeconds, make, model, null, LibraryFacts(fromApp = true))
-
         private fun of(
-            latitude: Double?, longitude: Double?, altitude: Double?, utcOffsetSeconds: Int?,
+            latitude: Double?, longitude: Double?, altitude: Double?, offset: UtcOffset?,
             make: String?, model: String?, lens: String?, facts: LibraryFacts,
         ) = PhotoContent(
             latitude = latitude,
             longitude = longitude,
             altitude = altitude,
-            utcOffsetSeconds = utcOffsetSeconds,
+            utcOffsetSeconds = offset?.totalSeconds,
             cameraMake = make?.truncateToCodePoints(MAX_TEXT),
             cameraModel = model?.truncateToCodePoints(MAX_TEXT),
             lensModel = lens?.truncateToCodePoints(MAX_TEXT),

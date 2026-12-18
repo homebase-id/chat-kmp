@@ -410,7 +410,7 @@ class MomentCopiesTest {
         payload = payload,
         others = others,
         userDateMs = 1_530_000_000_000,
-        content = PhotoContent.copied(52.1, 4.3, null, 7200, "Apple", "iPhone 8"),
+        content = PhotoContent(latitude = 52.1, longitude = 4.3),
         tiny = null,
     )
 

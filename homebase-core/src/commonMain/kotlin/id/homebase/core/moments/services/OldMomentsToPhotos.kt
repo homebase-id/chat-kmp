@@ -6,7 +6,7 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
-import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.api.client.drives.files.withoutInternalDescriptors
 import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
@@ -19,7 +19,10 @@ import id.homebase.chat.moments.MomentCopyItem
 import id.homebase.chat.moments.MomentCopyOutcome
 import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.util.receivedSaveName
+import id.homebase.api.image.ImageMetadata
+import id.homebase.photobase.backup.LibraryFacts
 import id.homebase.photobase.backup.PhotoContent
+import id.homebase.photobase.backup.captureTimeMs
 import id.homebase.photobase.backup.StoredMomentCopy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -36,9 +39,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.TimeZone
 import kotlinx.datetime.UtcOffset
-import kotlinx.datetime.toInstant
 import kotlin.uuid.Uuid
 
 /** The Moments app's moments into Photos' album "Old Moments", one Photos file per photo or video (UPLOADS.md section 5). */
@@ -86,7 +87,7 @@ class OldMomentsToPhotos(
         val done = lines().toMutableSet()
         for (file in moments) {
             for ((stored, fallback) in oldMomentCopies(file)) {
-                val key = ledgerKey(stored.momentId, stored.payload.key)
+                val key = "${stored.momentId}/${stored.payload.key}"
                 if (key in done) continue
                 val outcome = try {
                     copy(stored, fallback)
@@ -108,9 +109,9 @@ class OldMomentsToPhotos(
         val all = file.fileMetadata.payloads.orEmpty()
         val content = file.fileMetadata.appData.content?.let { runCatching { OdinSystemSerializer.deserialize<MomentPostContent>(it) }.getOrNull() }
         val encrypted = file.serverFileIsEncrypted
-        return all.withoutInternal().filter { it.isImage() || it.isVideo() }.map { payload ->
-            val info = content?.mediaInfo?.get(payload.key)
-            val dateMs = info?.capturedAtMs() ?: file.sqlUserDateMs()
+        return all.withoutInternalDescriptors().filter { it.isImage() || it.isVideo() }.map { payload ->
+            val metadata = content?.mediaInfo?.get(payload.key)?.toImageMetadata()
+            val dateMs = captureTimeMs(metadata, file.sqlUserDateMs())
             val stored = StoredMomentCopy(
                 momentId = momentId,
                 sourceDriveId = momentsDrive,
@@ -120,7 +121,7 @@ class OldMomentsToPhotos(
                 payload = payload,
                 others = all,
                 userDateMs = dateMs,
-                content = PhotoContent.copied(info?.latitude, info?.longitude, info?.altitudeMeters, info?.captureUtcOffsetSeconds, info?.cameraMake, info?.cameraModel),
+                content = PhotoContent.of(metadata, LibraryFacts(fromApp = true)),
                 tiny = payload.previewThumbnail?.toEmbeddedThumb() ?: file.fileMetadata.appData.previewThumbnail,
             )
             val keyHeader = if (encrypted) payload.keyHeaderIn(file.keyHeader) else KeyHeader.empty()
@@ -137,13 +138,15 @@ class OldMomentsToPhotos(
         }
     }
 
-    private fun List<PayloadDescriptor>.withoutInternal() = filterNot { it.isInternalDescriptor() }
-
-    private fun MediaInfo.capturedAtMs(): Long? {
-        val local = capturedAtLocal?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() } ?: return null
-        val offset = captureUtcOffsetSeconds?.let { runCatching { UtcOffset(seconds = it) }.getOrNull() }
-        return (if (offset != null) local.toInstant(offset) else local.toInstant(TimeZone.currentSystemDefault())).toEpochMilliseconds()
-    }
+    private fun MediaInfo.toImageMetadata() = ImageMetadata(
+        capturedAt = capturedAtLocal?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() },
+        captureUtcOffset = captureUtcOffsetSeconds?.let { runCatching { UtcOffset(seconds = it) }.getOrNull() },
+        latitude = latitude,
+        longitude = longitude,
+        altitudeMeters = altitudeMeters,
+        cameraMake = cameraMake,
+        cameraModel = cameraModel,
+    )
 
     private suspend fun moments(): List<HomebaseFile> {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return emptyList()
@@ -178,7 +181,5 @@ class OldMomentsToPhotos(
         val OLD_MOMENTS_ALBUM: Uuid = Uuid.parse("6f1d0a3e-5b7c-4e2a-9d41-0c8b2f7e3a15")
         // In the Moments namespace (MomentsPreferences): "<moment id>/<payload key>" in Photos, on this device.
         private val DONE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0205")
-
-        internal fun ledgerKey(momentId: Uuid, payloadKey: String) = "$momentId/$payloadKey"
     }
 }
