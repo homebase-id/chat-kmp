@@ -308,6 +308,18 @@ A chat photo or video carries a **source hash**: an id for the picture the user 
 - **The same resource as backup.** An iOS library photo or video is read from the resource backup reads (`PhotoLibraryResources.photo` and `.video`: the full-size edit, else the original), for the send and its hash alike.
 - **Never the `uniqueId`.** People send the same picture again, and the server refuses a second file with the same `uniqueId`; each message keeps its own.
 
+### 3.9 Server copy
+
+**A server copy is a forward the server does** (`POST /drives/{driveId}/files/copy`, odin-core #2310). The app names a stored file and which of its payloads to copy, under which names; the server copies them and their thumbnails as stored, into a new HomebaseFile, without the bytes passing through the phone. As in a forward (section 3.3), the new file keeps the source's file key with a new IV, and each payload keeps its own IV. Where a builder upload would differ:
+
+- **Thumbnails** are the source's sizes, not the target app's (THUMBNAILS.md): nothing is re-cut.
+- **Descriptor content** is the source's unless the copy gives its own. An app that seals its own uploads' descriptor content gives the source's, sealed with the file key, so the copy reads as its own uploads do.
+- **Nothing is read from the bytes:** no hash, no EXIF, no probe. A `uniqueId` an app would take from the bytes is made from what it knows of the source instead, and the header's content from the source's header.
+- **Payloads a copied one names come with it,** under their own names: a video's playlist (`vd.p`) or playable copy (`vd.pc`), so it still plays.
+- **The source must fit the copy:** both files encrypted, or neither; not one that expires. A source that doesn't fit is a builder upload instead.
+
+The app sends it with its own token; when another of the user's apps holds the source's drive, its token goes as `sourceToken`, for reading the source only. Its one use today: old moments into Photos (section 5).
+
 ## 4. The builder
 
 `UserUploadBuilder.build(sources, options, fileOps, pdfPageRenderer, payloadKey)` in `homebase-upload` (`UserUploadBuilder.kt`). An `UploadSource` is one file as the app has it (path, the platform's type, the picked name, whether the user made it a sticker, audio length and waveform, video trim, and for a photo library what the library says it is: `libraryKind`, and `untouched` for a video nothing will transcode); `UploadOptions` holds the app's quality, metadata policy and the format switch. It returns a `PayloadBundle`: payloads with descriptor content filled in, thumbnails and tinies, and, when the app asks, each photo's and video's source hash (section 3.8).
@@ -341,6 +353,8 @@ A chat photo or video carries a **source hash**: an id for the picture the user 
 Each app that sends media people pick has its own photo setting and video setting, on its page in Settings → Apps. A photo setting is STANDARD, HD or ORIGINAL; a video setting outside Photos is STANDARD or HD, because ORIGINAL there is HD's 1080p (`THUMBNAILS.md`, "The three settings"). The share sheet and view-once send with Chat's settings. Each app starts at its default; the single setting every app shared before (`media_quality`) isn't read.
 
 **A moment copied into Photos** (PHOTOS_SYNC.md section 3.6) is a Photos upload like a dropped file: the payload as received, written to a file as a save writes it, then Photos' own path, at Original with metadata kept. A photo's `uniqueId` is from the BLAKE3 of the received bytes. A video's received bytes may be remuxed differently on each device, so its `uniqueId` is `PhotoUniqueId.fromContentDigests(listOf(blake3("homebase-moment-video-v1:<message uniqueId>/<payload key>")))`: a copy's Photos ID, not a hash of its bytes, and never a backup's. The source hash (section 3.8) goes in its `PhotoContent`, never in its `uniqueId`.
+
+**An old moment moved into Photos** (the Moments app's own moments, on its drive) is a server copy (section 3.9) into the album "Old Moments", one Photos file per photo or video, at status 20. Its payload becomes `photo_main` or `video_main`, with whatever it names; its descriptor content is the source's, sealed. Its `uniqueId` is `PhotoUniqueId.fromContentDigests(listOf(blake3("homebase-old-moment-v1:<moment uniqueId>/<payload key>")))`, the same on every device and whichever way it went. Its date and `PhotoContent` come from the moment's `mediaInfo` for that payload, else the moment's date. A moment the server can't copy (an unencrypted one, or a server without the endpoint) goes the way a moment from chat does, with the same `uniqueId`.
 
 **A card's own photo** (a card's background and banner, #3154) is its own file on the standard profile drive, `fileType` 7711, never a profile attribute, so it can't become a profile photo, and never on the home page drive, which anyone can read. It carries its card's access rules: the Public card's photo is readable by anyone and not encrypted; a circle card's is readable by that circle only (`connected` plus the circle) and encrypted. It builds through the builder and `UploadService.prepare`, but is sent at once, not queued: the card stores the file's id (`overrides.ownPhoto`: `fileId` and `key`), which only the server's answer gives. A replaced or removed photo's file is deleted once the card no longer points at it, and an unsaved one when the edit is discarded.
 
