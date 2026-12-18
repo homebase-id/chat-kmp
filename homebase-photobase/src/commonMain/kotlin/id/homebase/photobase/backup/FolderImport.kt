@@ -127,23 +127,41 @@ sealed interface FolderImportOutcome {
     }
 }
 
-/** One video prepared at a time, and photos' clips one at a time beside it. */
+/** One video prepared at a time, and photos' clips one at a time beside it, as the backup's are. */
 internal class TranscodeTurns {
     private val video = Mutex()
     private val clips = Mutex()
 
     suspend fun <T> video(handOff: suspend () -> T): T = video.withLock { handOff() }
 
-    // A clip doesn't wait out a video's whole hand-off holding a photo's place: the photo starts over after it.
-    val clip: TranscodeGuard = { transcode ->
-        if (video.isLocked) throw VideoWorkYieldedException()
-        clips.withLock { transcode() }
+    /** Gives way to a video before the photo's upload is built; once it has, [gaveWay] waits its turn instead. */
+    fun clip(gaveWay: Boolean) = object : TranscodeGuard {
+        override fun giveWayIfBusy() {
+            if (!gaveWay && video.isLocked) throw VideoWorkYieldedException()
+        }
+
+        override suspend fun invoke(transcode: suspend () -> HandOffResult): HandOffResult? {
+            giveWayIfBusy()
+            if (gaveWay) video.lock()
+            try {
+                // Bounded, as the backup's: a clip that hangs mustn't hold the photo workers behind it.
+                withTimeoutOrNull(CLIP_WAIT) { clips.lock() } ?: throw VideoWorkYieldedException()
+                try {
+                    return transcode()
+                } finally {
+                    clips.unlock()
+                }
+            } finally {
+                if (gaveWay) video.unlock()
+            }
+        }
     }
 
-    // Given way once, it takes its turn: the video line would otherwise hold the next video every time it came back.
-    val clipAfterGivingWay: TranscodeGuard = { transcode -> video.withLock { clips.withLock { transcode() } } }
-
     suspend fun awaitVideo() = video.withLock { }
+
+    private companion object {
+        val CLIP_WAIT = 1.minutes
+    }
 }
 
 /**
@@ -394,7 +412,7 @@ class FolderImport(
                         val result = if (isVideo) {
                             turns.video { uploader.handOff(item.row(), id, Unguarded) }
                         } else {
-                            uploader.handOff(item.row(), id, if (gaveWay) turns.clipAfterGivingWay else turns.clip)
+                            uploader.handOff(item.row(), id, turns.clip(gaveWay))
                         }
                         Logger.d(tag = TAG) { "handed off ${item.file.name} in ${started.elapsedNow()}" }
                         result

@@ -35,6 +35,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import id.homebase.api.sync.database.OUTBOX_BULK_PRIORITY
 import id.homebase.api.client.drives.upload.TagUntouchedFileOutboxRequest
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -332,18 +336,25 @@ class FolderImportTest {
         val release = CompletableDeferred<Unit>()
         val video = launch { turns.video { release.await() } }
         advanceUntilIdle()
-        assertFailsWith<VideoWorkYieldedException> { turns.clip { HandOffResult.Queued } }
+        assertFailsWith<VideoWorkYieldedException> { turns.clip(gaveWay = false).giveWayIfBusy() }
         release.complete(Unit)
         video.join()
 
         val clipDone = CompletableDeferred<Unit>()
-        val first = launch { turns.clip { clipDone.await(); HandOffResult.Queued } }
-        advanceUntilIdle()
-        val second = async { turns.clip { HandOffResult.Queued } }
-        advanceUntilIdle()
+        val first = launch { turns.clip(gaveWay = false).invoke { clipDone.await(); HandOffResult.Queued } }
+        runCurrent()
+        val second = async { turns.clip(gaveWay = false).invoke { HandOffResult.Queued } }
+        advanceTimeBy(59.seconds)
         assertFalse(second.isCompleted, "the second clip waits for the first")
         clipDone.complete(Unit)
         first.join()
         assertEquals(HandOffResult.Queued, second.await())
+
+        val hung = launch { turns.clip(gaveWay = false).invoke { awaitCancellation() } }
+        runCurrent()
+        val behindAHungClip = async { runCatching { turns.clip(gaveWay = false).invoke { HandOffResult.Queued } } }
+        advanceTimeBy(61.seconds)
+        assertTrue(behindAHungClip.await().exceptionOrNull() is VideoWorkYieldedException, "gives way after a minute")
+        hung.cancel()
     }
 }
