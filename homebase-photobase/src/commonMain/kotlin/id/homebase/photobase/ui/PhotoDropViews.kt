@@ -39,6 +39,7 @@ import id.homebase.resources.photobase_drop_sending
 import id.homebase.resources.photobase_drop_stopped
 import id.homebase.resources.photobase_drop_title
 import id.homebase.resources.photobase_drop_unreadable
+import id.homebase.resources.photobase_import_not_moved
 import id.homebase.resources.storage_full_upload_failed
 import org.jetbrains.compose.resources.PluralStringResource
 import org.jetbrains.compose.resources.getPluralString
@@ -83,11 +84,7 @@ internal fun PhotoDropProgressCard(progressNow: () -> PhotoDropProgress?, modifi
 
 internal suspend fun SnackbarHostState.show(outcome: PhotoDropOutcome) {
     val message = when (outcome) {
-        is PhotoDropOutcome.Blocked -> when (outcome.reason) {
-            BackupPauseReason.NeedsSignIn -> getString(MR.string.photobase_drop_needs_sign_in)
-            BackupPauseReason.StorageFull -> getString(MR.string.storage_full_upload_failed)
-            else -> getString(MR.string.photobase_bin_failed)
-        }
+        is PhotoDropOutcome.Blocked -> blockedMessage(outcome.reason)
         is PhotoDropOutcome.Failed -> getString(MR.string.photobase_drop_stopped, outcome.reason)
         is PhotoDropOutcome.Done -> buildList {
             suspend fun count(resource: PluralStringResource, n: Int) {
@@ -98,15 +95,21 @@ internal suspend fun SnackbarHostState.show(outcome: PhotoDropOutcome) {
             count(MR.plurals.photobase_drop_deleted_before, outcome.deletedBefore)
             count(MR.plurals.photobase_drop_retrying, outcome.retrying)
             count(MR.plurals.photobase_drop_not_media, outcome.notMedia)
-            if (outcome.failed > 0) {
-                val reason = when (val failure = outcome.failure) {
-                    is PhotoDropFailure.ChangedWhileAdding -> getString(MR.string.photobase_drop_changed, failure.name)
-                    is PhotoDropFailure.Said -> failure.reason ?: getString(MR.string.photobase_drop_no_reason)
-                    null -> getString(MR.string.photobase_drop_unreadable)
-                }
-                add(getPluralString(MR.plurals.photobase_drop_failed, outcome.failed, outcome.failed, reason))
-            }
+            if (outcome.failed > 0) add(getPluralString(MR.plurals.photobase_drop_failed, outcome.failed, outcome.failed, reasonOf(outcome.failure)))
         }.joinToString(" ").ifEmpty { getString(MR.string.photobase_drop_nothing) }
     }
     showSnackbar(message, withDismissAction = true, duration = SnackbarDuration.Long)
+}
+
+internal suspend fun blockedMessage(reason: BackupPauseReason): String = when (reason) {
+    BackupPauseReason.NeedsSignIn -> getString(MR.string.photobase_drop_needs_sign_in)
+    BackupPauseReason.StorageFull -> getString(MR.string.storage_full_upload_failed)
+    else -> getString(MR.string.photobase_bin_failed)
+}
+
+internal suspend fun reasonOf(failure: PhotoDropFailure?): String = when (failure) {
+    is PhotoDropFailure.ChangedWhileAdding -> getString(MR.string.photobase_drop_changed, failure.name)
+    is PhotoDropFailure.NotMoved -> getString(MR.string.photobase_import_not_moved, failure.name)
+    is PhotoDropFailure.Said -> failure.reason ?: getString(MR.string.photobase_drop_no_reason)
+    null -> getString(MR.string.photobase_drop_unreadable)
 }

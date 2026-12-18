@@ -351,6 +351,37 @@ binning the copy never touches the moment. Nothing in either direction is listen
 **Release gate.** Nothing writes 20 until a release whose `ArchivalStatus` keeps an unknown status, and
 that knows the band (#3151), has shipped; until then this stays unmerged.
 
+### 3.7 Folder import on desktop
+
+For moving one large folder into Photos, such as years of a camera roll kept on a computer or in OneDrive.
+It's its own action, "Import folder…", and not a drop: a drop leaves the files where they are, an import
+moves them.
+
+- **The folder is the record.** Each file moves out of the folder once it's in Photos, into a folder beside
+  it named `<folder> (in Homebase)`; for a drive's root, which has no name to build on, into `Completed
+  import` inside it. These names aren't translated, so a folder imported on one computer reads the same
+  on another. What's left in the folder is what's left to do: no ledger rows, no hash cache.
+- **When a file moves:** once the Outbox reports it sent (`ItemCompleted`), or as soon as it's checked when
+  the drive already has it or it was deleted from Photos for good. Under the folder beside it, it keeps the
+  path it had under the imported one. Files that aren't photos or videos, and files that failed, stay.
+- **Never replace, never delete.** A move is a rename on the same volume and never replaces a file already
+  there (`FileOperationsProvider.moveFile`); one that can't move stays and counts as failed. Nothing in the
+  folder is deleted: deleting what was imported is a separate, later step.
+- **Sent as a drop is:** the same `uniqueId`, dedupe, `BackupRequestBuilder` and `OutboxBackupUploader`
+  (§3.2), but read in batches, so uploads start while the rest is still being hashed.
+- **Carries on by itself.** The app remembers one unfinished import: its folder, and the video quality read
+  when it started, which every run of it uses. The first time Photos opens after the app starts or a sign-in,
+  it runs again over what's left; a folder not there then (a drive unplugged) is kept for next time. A file
+  still with the Outbox from an earlier run moves when its `ItemCompleted` arrives; one the app closed
+  before that is found on the drive next time and moves then.
+- **One at a time.** While an import is unfinished, picking another folder is refused and says so;
+  picking its own folder again carries it on.
+- **Never a sync service's top folder.** The OneDrive, Dropbox or Sync.com folder itself is refused, saying
+  why: the done folder would be outside it, so the service would delete the moved files from its cloud. A
+  folder inside one is fine: its done folder stays inside too.
+- **Ends** when nothing is left uploading: finished, with what failed listed. It's desktop only, where
+  a folder on disk can be picked.
+
 ---
 
 ## 4. Change detection per platform

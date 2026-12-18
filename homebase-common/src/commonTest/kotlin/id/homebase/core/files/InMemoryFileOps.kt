@@ -41,7 +41,7 @@ internal class InMemoryFileOps(private val canMove: Boolean = true) : FileOperat
     override suspend fun createShareOutboundPath(suffix: String): String = "/tmp/share_outbound/share_${counter++}$suffix"
 
     override suspend fun moveFile(from: String, to: String): Boolean {
-        if (!canMove) return false
+        if (!canMove || to.key in store) return false
         store[to.key] = store.remove(from.key) ?: return false
         return true
     }

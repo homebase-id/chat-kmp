@@ -108,4 +108,20 @@
         <item quantity="one">%1$d nyt øjeblik</item>
         <item quantity="other">%1$d nye øjeblikke</item>
     </plurals>
+    <plurals name="photobase_import_finished">
+        <item quantity="one">Flyttede %1$d til %2$s.</item>
+        <item quantity="other">Flyttede %1$d til %2$s.</item>
+    </plurals>
+    <plurals name="photobase_import_kept">
+        <item quantity="one">%1$d fil er ikke et billede eller en video, så den bliver i mappen.</item>
+        <item quantity="other">%1$d filer er ikke billeder eller videoer, så de bliver i mappen.</item>
+    </plurals>
+    <plurals name="photobase_import_uploading">
+        <item quantity="one">%1$d uploades stadig og flyttes, når den er i Photos.</item>
+        <item quantity="other">%1$d uploades stadig og flyttes, når de er i Photos.</item>
+    </plurals>
+    <plurals name="photobase_import_failed">
+        <item quantity="one">%1$d bliver i mappen: %2$s</item>
+        <item quantity="other">%1$d bliver i mappen: %2$s</item>
+    </plurals>
 </resources>
