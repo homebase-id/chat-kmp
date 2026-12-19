@@ -473,14 +473,6 @@ actual fun VideoPlayerSurface(
                                 // when we own the gesture stack ourselves.
                                 isClickable = nativeControls
                                 isFocusable = nativeControls
-                                // Resize is driven solely by [useZoomFill]:
-                                // ZOOM (crop-to-fill, Reels-style) when set, FIT
-                                // (whole frame visible, letterbox bars on
-                                // mismatched aspects) when not. Inline tiles
-                                // request crop-to-fill explicitly (to match the
-                                // crop-to-fill thumbnail underneath); the
-                                // comments-open shrink passes useZoomFill = false
-                                // so the whole frame is revealed above the sheet.
                                 resizeMode = if (useZoomFill) {
                                     AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                                 } else {

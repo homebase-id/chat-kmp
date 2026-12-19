@@ -134,7 +134,7 @@ fun MomentInlineVideoTile(
     animatedVisibilityScope: AnimatedVisibilityScope?,
     modifier: Modifier = Modifier,
     tapMode: MomentVideoTapMode = MomentVideoTapMode.FullTile,
-    /** Shows the whole frame, letterboxed, instead of cropping it to fill the tile; the poster and the video both. */
+    /** Letterboxes the poster as well as the video. */
     fitToContent: Boolean = false,
 ) {
     val payloadIv = remember(payload.iv) { payload.iv?.bytes }
@@ -184,7 +184,6 @@ fun MomentInlineVideoTile(
 
     val isButtonOnly = tapMode == MomentVideoTapMode.ButtonOnly
 
-    val cropToFill = !fitToContent
 
     // Feed↔detail playback handoff. The session holds at most one entry — the
     // most recently-playing inline video — keyed by (fileId, payloadKey).
@@ -378,7 +377,7 @@ fun MomentInlineVideoTile(
                             "tile first frame painted: fileId=$fileId key=${payload.key}"
                         }
                     },
-                    useZoomFill = cropToFill,
+                    useZoomFill = !fitToContent,
                     onEnded = {
                         ended = true
                         Logger.d(tag = "MomentVideo") {
@@ -410,34 +409,28 @@ fun MomentInlineVideoTile(
         // on some Android GPUs that produces visible horizontal slices of
         // the thumbnail bleeding through the first decoded frame.
         val thumbnailAlpha = if (isPlaying && firstFramePainted) 0f else 1f
-        // Match the player's resize mode (driven by [cropToFill]) so the
-        // thumbnail → first-frame hand-off doesn't visibly re-crop the image.
-        val thumbnailContentScale = if (cropToFill) {
-            ContentScale.Crop
-        } else {
-            ContentScale.Fit
-        }
+        // Match the player's resize mode so the poster → first-frame hand-off doesn't re-crop.
+        val thumbnailContentScale = if (fitToContent) ContentScale.Fit else ContentScale.Crop
         // Fitted, the poster is a box of the video's shape: a flight into the viewer starts from what's on screen.
-        val posterAspect = remember(payload) { payload.uprightAspect() }
-        val posterModifier = if (!cropToFill && posterAspect != null) Modifier.photoAspectBox(posterAspect) else Modifier.fillMaxSize()
-        Box(thumbnailModifier.alpha(thumbnailAlpha)) {
-            if (uploadBitmap != null) {
-                Image(
-                    bitmap = uploadBitmap,
-                    contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
-                    modifier = posterModifier,
-                    contentScale = thumbnailContentScale,
-                )
-            } else {
-                HomebaseImage(
-                    imageData = imageData,
-                    modifier = posterModifier,
-                    contentScale = thumbnailContentScale,
-                    contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                )
-            }
+        val posterAspect = if (fitToContent) remember(payload.thumbnails, payload.previewThumbnail) { payload.uprightAspect() } else null
+        val posterModifier = thumbnailModifier.alpha(thumbnailAlpha)
+            .then(if (posterAspect != null) Modifier.photoAspectBox(posterAspect) else Modifier)
+        if (uploadBitmap != null) {
+            Image(
+                bitmap = uploadBitmap,
+                contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
+                modifier = posterModifier,
+                contentScale = thumbnailContentScale,
+            )
+        } else {
+            HomebaseImage(
+                imageData = imageData,
+                modifier = posterModifier,
+                contentScale = thumbnailContentScale,
+                contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+            )
         }
 
         // Layer 3: state-specific overlays.

@@ -405,11 +405,6 @@ actual fun VideoPlayerSurface(
                         // its own play/pause affordance (moments-feed
                         // carousel).
                         showsPlaybackControls = nativeControls
-                        // Fit-with-letterbox vs crop-to-fill, driven solely by
-                        // [useZoomFill]. Inline tiles request crop-to-fill
-                        // explicitly to match their crop-to-fill thumbnail; the
-                        // comments-open shrink passes useZoomFill = false so the
-                        // whole frame shows above the sheet.
                         videoGravity = if (useZoomFill) {
                             AVLayerVideoGravityResizeAspectFill
                         } else {
