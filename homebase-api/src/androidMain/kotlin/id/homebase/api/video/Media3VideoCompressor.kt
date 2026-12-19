@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Metadata
 import androidx.media3.common.MimeTypes
@@ -99,9 +100,9 @@ internal object Media3VideoCompressor {
             emptyList()
         }
         val composition = Composition.Builder(
-            EditedMediaItemSequence.Builder(
-                EditedMediaItem.Builder(mediaItem).setEffects(Effects(emptyList(), scale)).build(),
-            ).build(),
+            EditedMediaItemSequence.Builder(source.trackTypes)
+                .addItem(EditedMediaItem.Builder(mediaItem).setEffects(Effects(emptyList(), scale)).build())
+                .build(),
         ).setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build()
 
         val started = System.currentTimeMillis()
@@ -208,7 +209,7 @@ internal object Media3VideoCompressor {
         }
     }
 
-    private class Source(val width: Int, val height: Int, val copyableAudio: Boolean, val location: MediaLocation?)
+    private class Source(val width: Int, val height: Int, val trackTypes: Set<Int>, val copyableAudio: Boolean, val location: MediaLocation?)
 
     // Headers only: Transformer's export is the one pass over the media.
     private suspend fun probeSource(path: String, uri: Uri, keepMetadata: Boolean): Source {
@@ -226,6 +227,12 @@ internal object Media3VideoCompressor {
         return Source(
             width = video?.int(MediaFormat.KEY_WIDTH) ?: 0,
             height = video?.int(MediaFormat.KEY_HEIGHT) ?: 0,
+            // Transformer generates a declared track the media lacks (silent audio, blank video), so only what's there
+            // is declared; unreadable headers declare both.
+            trackTypes = buildSet {
+                if (video != null || formats.isEmpty()) add(C.TRACK_TYPE_VIDEO)
+                if (audio.isNotEmpty() || formats.isEmpty()) add(C.TRACK_TYPE_AUDIO)
+            },
             // Plain stereo AAC-LC plays everywhere; HE-AAC, xHE-AAC and surround are re-encoded.
             copyableAudio = audio.size == 1 && audio[0].let {
                 it.getString(MediaFormat.KEY_MIME) == MimeTypes.AUDIO_AAC &&

@@ -145,6 +145,7 @@ class Media3VideoCompressorTest {
             source.delete()
             val media3Bytes = File(media3).length()
             val targetBytes = quality.targets().videoBitrateBps.toLong() * AndroidVideoProber.getDurationMs(media3) / 8000
+            assertNull(audioFormat(media3), "$setting: a clip without audio must not gain an audio track")
             val media3Size = probe(media3).displaySize
             Log.i("Media3Quality", "$setting -> $quality: media3 $media3Size ${media3Bytes / 1000} kB, target ${targetBytes / 1000} kB")
             assertEquals(size, media3Size, "$setting media3")
