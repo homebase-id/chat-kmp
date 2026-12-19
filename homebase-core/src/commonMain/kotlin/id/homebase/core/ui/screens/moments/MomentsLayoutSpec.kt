@@ -19,10 +19,7 @@ internal object MomentsLayoutSpec {
     val DetailStageInset = 12.dp
     val DockedCommentsRailWidth = CommentsRailWidth
     val MinDetailMediaWidth = 300.dp
-    const val FeedPaneWidthFraction = 0.28f
-    val FeedPaneMinWidth = 380.dp
-    val FeedPaneMaxWidth = 480.dp
-    val DetailPaneMinWidth = FeedPaneMinWidth + DockedCommentsRailWidth + MinDetailMediaWidth
+    val DetailPaneMinWidth = 380.dp + DockedCommentsRailWidth + MinDetailMediaWidth
 
     // How far the divider may squeeze either pane once the split is showing.
     val FeedPaneDragMinWidth = 280.dp
@@ -41,10 +38,8 @@ internal object MomentsLayoutSpec {
     fun feedPaneWidthRange(availableWidth: Dp): ClosedRange<Dp> =
         FeedPaneDragMinWidth..maxOf(FeedPaneDragMinWidth, availableWidth - DetailPaneDragMinWidth)
 
-    /** [preferred] is the user's dragged width; without one the pane follows the window. */
     fun feedPaneWidth(availableWidth: Dp, preferred: Dp? = null): Dp =
-        (preferred ?: (availableWidth * FeedPaneWidthFraction).coerceIn(FeedPaneMinWidth, FeedPaneMaxWidth))
-            .coerceIn(feedPaneWidthRange(availableWidth))
+        (preferred ?: FeedPaneDragMinWidth).coerceIn(feedPaneWidthRange(availableWidth))
 
     fun resolveSelection(current: Uuid?, newestFirstIds: List<Uuid>): Uuid? =
         if (current != null && current in newestFirstIds) current else newestFirstIds.firstOrNull()
