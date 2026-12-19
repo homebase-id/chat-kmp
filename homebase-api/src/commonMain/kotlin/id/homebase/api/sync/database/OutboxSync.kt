@@ -54,8 +54,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.*
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
@@ -189,6 +193,10 @@ class OutboxSync(
     private val semaphore = Semaphore(MAX_SENDING_THREADS)
     private val activeThreads = atomic(0)
     private val bulkInFlight = atomic(0)
+    private val _nonBulkInFlight = MutableStateFlow(0)
+
+    /** Rows below [OUTBOX_BULK_PRIORITY] uploading now: someone's message, photo or video on its way. */
+    val nonBulkInFlight: StateFlow<Int> = _nonBulkInFlight.asStateFlow()
 
     private val totalSent = atomic(0)
     private val counterMutex = Mutex()
@@ -321,6 +329,7 @@ class OutboxSync(
             // Releases so far: one more of what it waits for by its check-in means that sign-in landed meanwhile.
             val releasesBefore = lastErrorMutex.withLock { signInReleases.toMap() }
             try {
+                if (outboxRecord.priority < OUTBOX_BULK_PRIORITY) _nonBulkInFlight.update { it + 1 }
                 // This row is now genuinely in flight on this worker — record its
                 // checkout stamp as live so Message Info can tell "uploading" from
                 // a dead zombie without guessing at elapsed time.
@@ -514,7 +523,7 @@ class OutboxSync(
                 // stays checked out in the DB but is no longer in flight, so it
                 // correctly reads as a zombie until clearCheckout revives it.)
                 markCheckoutDone(outboxRecord.checkOutStamp)
-                if (outboxRecord.priority >= OUTBOX_BULK_PRIORITY) bulkInFlight.decrementAndGet()
+                if (outboxRecord.priority >= OUTBOX_BULK_PRIORITY) bulkInFlight.decrementAndGet() else _nonBulkInFlight.update { it - 1 }
             }
         }
     }

@@ -22,7 +22,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlin.time.TimeSource
 import id.homebase.api.common.SecureByteArray
 import kotlin.uuid.Uuid
 
@@ -50,6 +55,12 @@ class UploadService(
     private val beginSendWindow: (continuedProcessingTitle: String?) -> BackgroundExecutionAssertion =
         { beginBackgroundExecutionAssertion(if (it == null) "send" else "video-bundle", it) },
 ) {
+    private val usersSends = MutableStateFlow(0)
+
+    /** A send below [OUTBOX_BULK_PRIORITY] is being prepared, or is on its way up. */
+    val usersSendsUnderway: Flow<Boolean> =
+        combine(usersSends, outboxSync.nonBulkInFlight) { sending, uploading -> sending > 0 || uploading > 0 }
+
     /**
      * Encrypt (or stage) + enqueue [spec] and (best-effort) seed the cache and write the optimistic row: [prepare]
      * then [queue]. Returns a typed [UploadOutcome]; never throws for an expected failure (a missing source
@@ -57,10 +68,33 @@ class UploadService(
      * window from prepare to the end of its upload attempt when its row uploads now.
      */
     suspend fun upload(spec: MediaUploadSpec, scope: CoroutineScope): UploadOutcome {
-        // Bulk work isn't anyone's send, and an unkicked row has no upload coming: the outbox's own window covers their drain.
-        if (!spec.sendNow || spec.priority >= OUTBOX_BULK_PRIORITY) return prepareAndQueue(spec, scope) { queue(it) }
+        if (spec.priority >= OUTBOX_BULK_PRIORITY) return prepareAndQueue(spec, scope) { queue(it) }
+        // An unkicked row has no upload coming: the outbox's own window covers its drain.
+        if (!spec.sendNow) {
+            usersSends.update { it + 1 }
+            try {
+                return prepareAndQueue(spec, scope) { queue(it) }
+            } finally {
+                usersSends.update { it - 1 }
+            }
+        }
         val videos = spec.bundle?.payloads.orEmpty().count { !it.isPreEncrypted && it.transcodes }
-        val window = beginSendWindow(if (videos > 0) SENDING_VIDEO else null)
+        val opened = beginSendWindow(if (videos > 0) SENDING_VIDEO else null)
+        usersSends.update { it + 1 }
+        val sendStarted = TimeSource.Monotonic.markNow()
+        val payloads = spec.bundle?.payloads.orEmpty().size
+        // Counted for the window's life, not the prepare's: the Outbox checks the row out a moment after it's queued.
+        val ended = MutableStateFlow(false)
+        val window = object : BackgroundExecutionAssertion {
+            override fun end() {
+                if (!ended.compareAndSet(false, true)) return
+                usersSends.update { it - 1 }
+                Logger.i(tag = SEND_TAG) { "send ${spec.uniqueId} ended ${sendStarted.elapsedNow().inWholeMilliseconds} ms after it started" }
+                opened.end()
+            }
+
+            override fun reportProgress(fraction: Float) = opened.reportProgress(fraction)
+        }
         val preparing = object : BackgroundExecutionAssertion {
             // Each video reports its own 0..1, one after the other; a restarted encode mustn't move the bar back.
             private var done = 0
@@ -79,6 +113,9 @@ class UploadService(
         try {
             return withContext(HeldBackgroundExecution(preparing)) {
                 prepareAndQueue(spec, scope) { prepared ->
+                    Logger.i(tag = SEND_TAG) {
+                        "send ${spec.uniqueId} prepared in ${sendStarted.elapsedNow().inWholeMilliseconds} ms ($payloads payloads, $videos videos)"
+                    }
                     watch = outboxSync.watchAttempt(
                         spec.driveId,
                         spec.uniqueId,
@@ -365,6 +402,7 @@ class UploadService(
 
     internal companion object {
         private const val TAG = "UploadService"
+        private const val SEND_TAG = "UserSend"
         const val SENDING_VIDEO = "Sending video"
 
         // Of the window's progress bar: the transcode, then the upload.
