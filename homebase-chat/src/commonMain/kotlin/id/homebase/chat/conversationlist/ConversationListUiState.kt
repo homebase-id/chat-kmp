@@ -188,8 +188,6 @@ data class MessageListUiState(
     val moments: ConversationMoments? = null,
     /** Messages whose mark or remove is running. */
     val momentsBusy: Set<Uuid> = emptySet(),
-    /** The conversations whose editor is sharing a moment; a second share in one is ignored until it ends. */
-    val sharingMomentIn: Set<Uuid> = emptySet(),
     /** What the open conversation's Moments button shows; null when it has no moments. */
     val unseenMoments: UnseenMoments? = null,
 )
@@ -243,6 +241,7 @@ data class PendingOutgoingMessage(
     val sentAt: Instant,
     val replyPreview: ReplyPreview? = null,
     val clusterPosition: MessageClusterPosition = MessageClusterPosition.ALONE,
+    val isMoment: Boolean = false,
 )
 
 internal fun MessageListUiState.withPendingSend(placeholder: PendingOutgoingMessage): MessageListUiState = copy(

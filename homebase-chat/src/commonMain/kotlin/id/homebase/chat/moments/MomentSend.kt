@@ -51,6 +51,8 @@ suspend fun ChatMessageSenderService.shareMoment(
     )
 }
 
+typealias ShareSender = suspend (send: suspend () -> Unit) -> Unit
+
 sealed interface MomentShareOutcome {
     data object Shared : MomentShareOutcome
     /** Nothing was sent: every item already was a moment here. */
@@ -91,6 +93,9 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
     mark: suspend (pointer: MomentPointer, description: String?) -> MomentMarkResult,
     samePicture: suspend (pickIndex: Int, payload: PayloadDescriptor) -> Boolean,
     onShared: (sourceHashes: Set<Uuid>) -> Unit = {},
+    shareId: Uuid,
+    sendShare: ShareSender,
+    onNothingToShare: () -> Unit = {},
     onSending: suspend (messageId: Uuid) -> Unit = {},
     sentAt: UnixTimeUtc = UnixTimeUtc.now(),
 ): MomentShareOutcome {
@@ -101,20 +106,23 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
     var shareError: Throwable? = null
     if (plan.share.isNotEmpty()) {
         shareError = attempt("share") {
-            val messageId = Uuid.random()
-            onSending(messageId)
-            shareMoment(
-                messageId = messageId,
-                conversationId = conversationId,
-                description = description,
-                attachments = plan.share.map { attachments[it].copy(sourceHash = hashes[it]) },
-                sentAt = sentAt,
-                fileOperationsProvider = fileOperationsProvider,
-                quality = quality,
-            )
+            onSending(shareId)
+            sendShare {
+                shareMoment(
+                    messageId = shareId,
+                    conversationId = conversationId,
+                    description = description,
+                    attachments = plan.share.map { attachments[it].copy(sourceHash = hashes[it]) },
+                    sentAt = sentAt,
+                    fileOperationsProvider = fileOperationsProvider,
+                    quality = quality,
+                )
+            }
             captioned = true
             onShared(plan.share.mapNotNullTo(HashSet()) { hashes[it] })
         }
+    } else {
+        onNothingToShare()
     }
     val unsent = if (shareError != null) plan.share.toMutableList() else mutableListOf()
     val anyShared = captioned

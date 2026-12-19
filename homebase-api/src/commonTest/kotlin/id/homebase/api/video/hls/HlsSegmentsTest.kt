@@ -172,6 +172,29 @@ class HlsSegmentsTest {
     }
 
     @Test
+    fun thePlaylistOfDecryptedPiecesNamesEachSegmentAndPromisesNoKeyOrLength() {
+        val expected = """
+            #EXTM3U
+            #EXTINF:6.0,
+            seg0.ts
+            #EXTINF:6.0,
+            seg1.ts
+            #EXTINF:2.0,
+            seg2.ts
+            #EXT-X-ENDLIST
+        """.trimIndent()
+        assertEquals(expected, segments.decryptedPiecesPlaylist { "seg$it.ts" })
+    }
+
+    @Test
+    fun aMalformedRangeLeavesItsUriAloneAndTheNextSegmentKeepsItsNumber() {
+        val skipped = HlsSegments(playlist.replace("#EXT-X-BYTERANGE:32@48", "#EXT-X-BYTERANGE:x@48"))
+        val uris = skipped.decryptedPiecesPlaylist { "seg$it.ts" }.lines().filter { !it.startsWith("#") }
+        assertEquals(listOf("seg0.ts", "index.ts", "seg1.ts"), uris)
+        assertEquals(2, skipped.all.size)
+    }
+
+    @Test
     fun aPlaylistWithoutByteRangesHasNoSegmentToRead() = runTest {
         assertNull(HlsSegments("#EXTM3U\nindex.ts\n").read(0, 48) { error("no segment to read") })
     }

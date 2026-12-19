@@ -1264,7 +1264,6 @@ class ConversationListViewModel(
     }
 
     fun onAction(action: ConversationListUiAction) {
-        if (action.changesEditorSetOf()?.let { it in _messagesUiState.value.sharingMomentIn } == true) return
         when (action) {
             is ConversationListUiAction.RetryInitialSync -> retryInitialSync()
 

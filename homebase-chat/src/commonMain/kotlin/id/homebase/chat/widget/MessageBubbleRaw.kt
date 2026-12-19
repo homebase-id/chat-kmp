@@ -417,29 +417,13 @@ fun MessageBubbleRaw(
                     descriptor.isShared -> if (failed) MR.string.chat_moment_sharing_failed else MR.string.chat_moment_sharing
                     else -> if (failed) MR.string.chat_moment_mark_failed else MR.string.chat_moment_marking
                 }
-                val contentColor = HomebaseTheme.extendedColors.bubbleSentOnSurface
-                EventBubbleLayout(
-                    modifier = modifier,
-                    shape = remember(clusterPosition) { messageBubbleShape(true, clusterPosition) },
-                    containerColor = HomebaseTheme.extendedColors.bubbleSentSurface,
-                    contentColor = contentColor,
-                    icon = Icons.Outlined.AutoAwesome,
-                    iconTint = contentColor.copy(alpha = 0.72f),
+                MomentSendingBubble(
                     title = stringResource(title),
-                    titleStyle = MaterialTheme.typography.bodyMedium,
-                    titleColor = contentColor,
-                    subtitle = null,
-                    trailing = null,
-                    footer = { footerColor ->
-                        MessageTimestampFooter(
-                            infoText = formatMessageTimestamp(message.userDate),
-                            contentColor = footerColor,
-                            showDeliveryStatus = true,
-                            isPendingSend = isPendingSend,
-                            deliveryStatus = message.messageAppData.deliveryStatus,
-                            pendingSince = message.userDate,
-                        )
-                    },
+                    clusterPosition = clusterPosition,
+                    sentAt = message.userDate,
+                    isPendingSend = isPendingSend,
+                    deliveryStatus = message.messageAppData.deliveryStatus,
+                    modifier = modifier,
                 )
             } else {
                 // A moment this build won't show as its status line: its descriptor is unreadable.
@@ -1572,4 +1556,39 @@ internal fun messageBubbleShape(
             MessageClusterPosition.END -> RoundedCornerShape(small, big, big, big)
         }
     }
+}
+
+@Composable
+internal fun MomentSendingBubble(
+    title: String,
+    clusterPosition: MessageClusterPosition,
+    sentAt: Instant,
+    isPendingSend: Boolean,
+    deliveryStatus: Int,
+    modifier: Modifier = Modifier,
+) {
+    val contentColor = HomebaseTheme.extendedColors.bubbleSentOnSurface
+    EventBubbleLayout(
+        modifier = modifier,
+        shape = remember(clusterPosition) { messageBubbleShape(true, clusterPosition) },
+        containerColor = HomebaseTheme.extendedColors.bubbleSentSurface,
+        contentColor = contentColor,
+        icon = Icons.Outlined.AutoAwesome,
+        iconTint = contentColor.copy(alpha = 0.72f),
+        title = title,
+        titleStyle = MaterialTheme.typography.bodyMedium,
+        titleColor = contentColor,
+        subtitle = null,
+        trailing = null,
+        footer = { footerColor ->
+            MessageTimestampFooter(
+                infoText = formatMessageTimestamp(sentAt),
+                contentColor = footerColor,
+                showDeliveryStatus = true,
+                isPendingSend = isPendingSend,
+                deliveryStatus = deliveryStatus,
+                pendingSince = sentAt,
+            )
+        },
+    )
 }

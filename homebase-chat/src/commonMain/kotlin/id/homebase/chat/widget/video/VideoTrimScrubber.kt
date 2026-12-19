@@ -68,7 +68,6 @@ fun VideoTrimScrubber(
     onPlayheadChange: (Long) -> Unit,
     modifier: Modifier = Modifier,
     minRangeMs: Long = MIN_RANGE_MS_DEFAULT,
-    enabled: Boolean = true,
 ) {
     val density = LocalDensity.current
     var trackWidthPx by remember { mutableStateOf(0) }
@@ -103,8 +102,7 @@ fun VideoTrimScrubber(
             .fillMaxWidth()
             .height(SCRUBBER_HEIGHT)
             .onSizeChanged { trackWidthPx = it.width }
-            .pointerInput(durationMs, enabled) {
-                if (!enabled) return@pointerInput
+            .pointerInput(durationMs) {
                 // Gesture lives on the *stationary* parent. The handle Boxes move
                 // (via .offset) when state updates, so attaching the gesture there
                 // makes dragAmount collapse to zero in the moving local frame —

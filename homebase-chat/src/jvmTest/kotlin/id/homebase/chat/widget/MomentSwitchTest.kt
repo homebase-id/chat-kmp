@@ -1,15 +1,11 @@
 package id.homebase.chat.widget
 
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -46,7 +42,6 @@ class MomentSwitchTest {
     }
 
     private val sent = mutableListOf<String>()
-    private var sharing by mutableStateOf(false)
 
     private fun ComposeUiTest.editor(offersMoments: Boolean = true, fontScale: Float = 1f) = setContent {
         CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) { KoinIsolatedContext(koin) {
@@ -65,7 +60,6 @@ class MomentSwitchTest {
                     onUiAction = {},
                     onSend = { _, viewOnce -> sent += if (viewOnce) "view once" else "message" },
                     onShareMoment = if (offersMoments) { _, _ -> sent += "moment" } else null,
-                    momentSharing = sharing,
                 )
             }
         } }
@@ -99,11 +93,12 @@ class MomentSwitchTest {
     }
 
     @Test
-    fun theSwitchIsLockedWhileTheMomentIsShared() = runDesktopComposeUiTest(width = 412, height = 900) {
+    fun aSecondTapOnSend_sharesOnce() = runDesktopComposeUiTest(width = 412, height = 900) {
         editor()
-        onNodeWithTag(MOMENT_SWITCH_TAG).performClick().assertIsEnabled()
-        sharing = true
-        onNodeWithTag(MOMENT_SWITCH_TAG).assertIsOn().assertIsNotEnabled()
+        onNodeWithTag(MOMENT_SWITCH_TAG).performClick()
+        onNodeWithContentDescription("Send message").performClick()
+        onNodeWithContentDescription("Send message").assertIsNotEnabled()
+        assertEquals(listOf("moment"), sent)
     }
 
     @Test

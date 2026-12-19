@@ -116,6 +116,21 @@ class LocationTileStateTest {
     }
 
     @Test
+    fun thePermissionBannerShowsOnlyWhenThisDeviceRecordsWithoutFullGrants() {
+        val outgoing = OutgoingShareRow("bob.example", "Bob", untilMs = 1L)
+        val missing = LocationUiState(trackingAvailable = true, whileInUseGranted = true, alwaysGranted = false)
+        assertFalse(deriveLocationTiles(missing, now).permissionBanner)
+        assertFalse(deriveLocationTiles(missing.copy(whoICanLocate = listOf(alice)), now).permissionBanner)
+        assertFalse(deriveLocationTiles(missing.copy(incomingShares = listOf(IncomingShareRow("bob.example", "Bob", ageMs = 0L))), now).permissionBanner)
+        assertTrue(deriveLocationTiles(missing.copy(allowLocationHistory = true), now).permissionBanner)
+        assertFalse(deriveLocationTiles(missing.copy(whoCanLocateMe = listOf(alice)), now).permissionBanner)
+        assertTrue(deriveLocationTiles(missing.copy(outgoingShares = listOf(outgoing)), now).permissionBanner)
+
+        assertFalse(deriveLocationTiles(missing.copy(allowLocationHistory = true, alwaysGranted = true), now).permissionBanner)
+        assertFalse(deriveLocationTiles(missing.copy(allowLocationHistory = true, trackingAvailable = false), now).permissionBanner)
+    }
+
+    @Test
     fun staleCountMirrorsState() {
         assertEquals(3, deriveLocationTiles(LocationUiState(staleLocatableIds = setOf("a", "b", "c")), now).staleCount)
     }

@@ -46,7 +46,6 @@ import co.touchlab.kermit.Logger
 import com.sun.net.httpserver.HttpServer
 import id.homebase.api.client.drives.files.HLS_PLAYLIST_CONTENT_TYPE
 import id.homebase.api.client.payload.PayloadReader
-import id.homebase.api.file.safeDeleteRecursively
 import id.homebase.api.video.hls.HlsSegments
 import id.homebase.api.video.hls.readHls
 import id.homebase.api.video.VideoContent
@@ -80,7 +79,6 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
-import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -126,7 +124,6 @@ actual fun VideoPlayerSurface(
     val videoPreloader = koinInject<VideoPreloader>()
     val scope = rememberCoroutineScope()
     var state by remember(data) { mutableStateOf<VpsState>(VpsState.Loading) }
-    var tempDir by remember(data) { mutableStateOf<File?>(null) }
     // Streamed-to-file MP4 temp (hbvid_res_*, #845) — deleted on dispose; the
     // startup sweep is the backstop.
     var tempFile by remember(data) { mutableStateOf<File?>(null) }
@@ -140,9 +137,6 @@ actual fun VideoPlayerSurface(
     DisposableEffect(data) {
         onDispose {
             httpServer?.stop(0)
-            tempDir?.let { dir ->
-                dir.parent?.let { parent -> safeDeleteRecursively(parent, dir.name) }
-            }
             tempFile?.delete()
         }
     }
@@ -157,10 +151,6 @@ actual fun VideoPlayerSurface(
         }
         withContext(Dispatchers.IO) {
             try {
-                val dir = File(System.getProperty("java.io.tmpdir"), "hbvid_${UUID.randomUUID()}")
-                    .also { it.mkdirs() }
-                tempDir = dir
-
                 val videoData = data.toVideoData()
                 val videoAccess =
                     payloadReader.videoAccess(videoData.location)
@@ -181,19 +171,13 @@ actual fun VideoPlayerSurface(
                         // this is the only path that drives real progress — the player's own segment
                         // fetches bypass onDownloadProgress entirely.
                         videoPreloader.preload(videoData)
-                        File(dir, "index.m3u8").writeText(
-                            content.originalPlaylist.lines()
-                                .filter { !it.startsWith("#EXT-X-KEY") }
-                                .joinToString("\n")
-                        )
-
                         val segments = HlsSegments(content.originalPlaylist)
-                        val server = startLocalHlsServer(dir, content.metadata.fileSize) { start, length ->
-                            Logger.d(tag = "VideoHLS") { "hls chunk request: fileId=${data.fileId} key=${data.payloadKey} chunkStart=$start chunkLength=$length" }
+                        val server = startLocalHlsServer(segments) { segment ->
+                            Logger.d(tag = "VideoHLS") { "hls segment request: fileId=${data.fileId} key=${data.payloadKey} offset=${segment.offset} length=${segment.length}" }
                             try {
-                                runBlocking { videoAccess.readHls(segments, data.driveId, data.fileId, data.payloadKey, data.keyHeader, start, length) }
+                                runBlocking { videoAccess.readHls(segments, data.driveId, data.fileId, data.payloadKey, data.keyHeader, segment.offset, null) }
                             } catch (e: CancellationException) {
-                                Logger.w(tag = "VideoHLS") { "segment read cancelled: fileId=${data.fileId} start=$start length=$length" }
+                                Logger.w(tag = "VideoHLS") { "segment read cancelled: fileId=${data.fileId} offset=${segment.offset}" }
                                 null
                             }
                         }
@@ -201,7 +185,7 @@ actual fun VideoPlayerSurface(
                         progressJob.cancel()
                         val m = content.metadata
                         state = VpsState.Playing(
-                            server.playlistUrl("index.m3u8"),
+                            server.playlistUrl(HLS_PLAYLIST_NAME),
                             if (m.widthPx > 0 && m.heightPx > 0) m.widthPx.toFloat() / m.heightPx else null,
                         )
                     }
@@ -254,50 +238,74 @@ actual fun VideoPlayerSurface(
     }
 }
 
-// Serves the playlist from [dir] and every segment as a byte range of the single payload.
+internal const val HLS_PLAYLIST_NAME = "index.m3u8"
+
+private val SEGMENT_NAME = Regex("""seg(\d+)\.ts""")
+
+private fun segmentName(index: Int) = "seg$index.ts"
+
+// AVPlayer refuses a segment shorter than the byte range its playlist promised, so each is served whole at its own URI.
 internal fun startLocalHlsServer(
-    dir: File,
-    totalSize: Long,
-    fetchRange: (start: Long, length: Long) -> ByteArray?,
+    segments: HlsSegments,
+    readSegment: (HlsSegments.Segment) -> ByteArray?,
 ): HttpServer = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
+    val playlist = segments.decryptedPiecesPlaylist(::segmentName).encodeToByteArray()
     createContext("/") { exchange ->
         val name = exchange.requestURI.path.trimStart('/')
-        if (name.endsWith(".m3u8")) {
-            val fileBytes = File(dir, name).readBytes()
+        if (name == HLS_PLAYLIST_NAME) {
             exchange.responseHeaders.add("Content-Type", HLS_PLAYLIST_CONTENT_TYPE)
-            exchange.sendResponseHeaders(200, fileBytes.size.toLong())
-            exchange.responseBody.use { it.write(fileBytes) }
+            exchange.sendResponseHeaders(200, playlist.size.toLong())
+            exchange.responseBody.use { it.write(playlist) }
             return@createContext
         }
-
-        exchange.responseHeaders.add("Content-Type", "video/mp2t")
-        exchange.responseHeaders.add("Accept-Ranges", "bytes")
-        val rangeHeader = exchange.requestHeaders.getFirst("Range")
-        val start: Long
-        val end: Long
-        if (rangeHeader != null) {
-            val parts = rangeHeader.removePrefix("bytes=").split("-")
-            start = parts[0].toLong()
-            end = if (parts[1].isNotEmpty()) parts[1].toLong() else totalSize - 1
-        } else {
-            start = 0
-            end = totalSize - 1
-        }
-        val bytes = NativeLoadActivity.track { fetchRange(start, end - start + 1) }
-        if (bytes == null || bytes.isEmpty()) {
-            // Empty: past the end, or inside a segment's padding, which decrypts to nothing.
-            if (bytes != null) exchange.responseHeaders.add("Content-Range", "bytes */$totalSize")
-            exchange.sendResponseHeaders(if (bytes == null) 500 else 416, -1)
+        val segment = SEGMENT_NAME.matchEntire(name)?.groupValues?.get(1)?.toIntOrNull()?.let(segments.all::getOrNull)
+        if (segment == null) {
+            exchange.sendResponseHeaders(404, -1)
             exchange.responseBody.close()
             return@createContext
         }
-        // A decrypted segment is its byte range less its padding, and a read never runs past one segment.
-        exchange.responseHeaders.add("Content-Range", "bytes $start-${start + bytes.size - 1}/$totalSize")
-        exchange.sendResponseHeaders(206, bytes.size.toLong())
-        exchange.responseBody.use { it.write(bytes) }
+        val bytes = NativeLoadActivity.track { readSegment(segment) }
+        if (bytes == null) {
+            exchange.sendResponseHeaders(500, -1)
+            exchange.responseBody.close()
+            return@createContext
+        }
+        exchange.responseHeaders.add("Content-Type", "video/mp2t")
+        exchange.responseHeaders.add("Accept-Ranges", "bytes")
+        val range = exchange.requestHeaders.getFirst("Range")?.let { parseByteRange(it, bytes.size.toLong()) }
+        when {
+            range == null -> {
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+            range.isEmpty() -> {
+                exchange.responseHeaders.add("Content-Range", "bytes */${bytes.size}")
+                exchange.sendResponseHeaders(416, -1)
+                exchange.responseBody.close()
+            }
+            else -> {
+                val count = (range.last - range.first + 1).toInt()
+                exchange.responseHeaders.add("Content-Range", "bytes ${range.first}-${range.last}/${bytes.size}")
+                exchange.sendResponseHeaders(206, count.toLong())
+                exchange.responseBody.use { it.write(bytes, range.first.toInt(), count) }
+            }
+        }
     }
     executor = Executors.newFixedThreadPool(4)
     start()
+}
+
+// `bytes=a-b` or `bytes=a-` of a [size]-byte body: empty when it starts past the end, null when it isn't one of those.
+private fun parseByteRange(header: String, size: Long): LongRange? {
+    val spec = header.trim().removePrefix("bytes=").substringBefore(',')
+    val start = spec.substringBefore('-').trim().toLongOrNull() ?: return null
+    val last = spec.substringAfter('-', "").trim()
+    val end = if (last.isEmpty()) size - 1 else last.toLongOrNull()?.coerceAtMost(size - 1) ?: return null
+    return when {
+        start >= size -> LongRange.EMPTY
+        end < start -> null
+        else -> start..end
+    }
 }
 
 internal fun HttpServer.playlistUrl(name: String): String {
