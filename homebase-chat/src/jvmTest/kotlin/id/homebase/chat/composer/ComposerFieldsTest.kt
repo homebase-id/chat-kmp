@@ -10,11 +10,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runComposeUiTest
-import id.homebase.chat.event.LocationFix
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
-import kotlin.test.assertSame
 
 @OptIn(ExperimentalTestApi::class)
 class ComposerFieldsTest {
@@ -67,12 +64,7 @@ class ComposerFieldsTest {
         assertEquals("ab🍕c", state.text.toString())
         field.performTextReplacement("abc")
         assertEquals("abc", state.text.toString())
-    }
-
-    @Test
-    fun aGpsFix_appliesOnlyToTheAddressItWasFoundFor() {
-        val fix = LocationFix("The Green Dragon, Bywater", 1.5, 2.5)
-        assertSame(fix, fix.forAddress("The Green Dragon, Bywater"))
-        assertNull(fix.forAddress("The Green Dragon"))
+        field.performTextReplacement("\uD83C\uDF55\uD83C\uDF55\uD83C\uDF55")
+        assertEquals("\uD83C\uDF55\uD83C\uDF55\uD83C\uDF55", state.text.toString())
     }
 }

@@ -213,7 +213,7 @@ private fun EventComposerContent(
     var endDateTime by remember { mutableStateOf(defaultEnd) }
     val location = remember { TextFieldState() }
     // The coordinates belong to the address they were found for; once the user edits it, they no longer apply.
-    var gpsFix by remember { mutableStateOf<LocationFix?>(null) }
+    var gpsFix by remember { mutableStateOf<GpsAddress?>(null) }
     val meetingUrl = remember { TextFieldState() }
     var fetchingLocation by remember { mutableStateOf(false) }
 
@@ -230,7 +230,7 @@ private fun EventComposerContent(
                     val address = preview?.address?.takeIf { it.isNotBlank() }
                         ?: "${result.point.lat}, ${result.point.lon}"
                     location.setTextAndPlaceCursorAtEnd(address)
-                    gpsFix = LocationFix(address, result.point.lat, result.point.lon)
+                    gpsFix = GpsAddress(address, result.point.lat, result.point.lon)
                     fetchingLocation = false
                 }
             }
@@ -282,7 +282,7 @@ private fun EventComposerContent(
                 val startUtcMs = effectiveStart.toInstant(tz).toEpochMilliseconds()
                 val endUtcMs = effectiveEnd.toInstant(tz).toEpochMilliseconds()
                 val locationText = location.text.toString()
-                val fix = gpsFix?.forAddress(locationText)
+                val fix = gpsFix?.takeIf { it.address == locationText }
                 val descriptor = EventDescriptor(
                     title = title.text.toString().truncateToCodePoints(MAX_TITLE_CODEPOINTS),
                     description = description.text.toString().truncateToCodePoints(MAX_DESCRIPTION_CODEPOINTS),
@@ -932,6 +932,4 @@ private fun TimePickerSheet(
     )
 }
 
-internal class LocationFix(val address: String, val lat: Double, val lon: Double) {
-    fun forAddress(shown: String): LocationFix? = takeIf { shown == address }
-}
+private class GpsAddress(val address: String, val lat: Double, val lon: Double)

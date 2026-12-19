@@ -42,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.composer.ComposerEditableField
 import id.homebase.chat.composer.ComposerTitleField
 import id.homebase.chat.composer.maxCodePoints
@@ -144,9 +143,8 @@ private fun PollComposerContent(
                 // disabled for the rest of the sheet's life.
                 try {
                     val descriptor = PollDescriptor(
-                        question = question.text.toString().trim().truncateToCodePoints(PollDescriptor.MAX_QUESTION_CP),
-                        options = options.map { it.state.text.toString().trim() }.filter { it.isNotBlank() }
-                            .map { it.truncateToCodePoints(PollDescriptor.MAX_OPTION_CP) },
+                        question = question.text.toString().trim(),
+                        options = options.map { it.state.text.toString().trim() }.filter { it.isNotBlank() },
                         allowMultiple = allowMultiple,
                     )
                     runCatching {

@@ -161,7 +161,7 @@ internal fun RowScope.ComposerEditableField(
 
 /** Keeps at most [max] code points, cutting the end, so an emoji is never split. */
 internal fun maxCodePoints(max: Int) = InputTransformation {
-    val typed = asCharSequence().toString()
-    val capped = typed.truncateToCodePoints(max)
-    if (capped.length != typed.length) replace(0, length, capped)
+    if (length <= max) return@InputTransformation
+    val capped = asCharSequence().toString().truncateToCodePoints(max)
+    if (capped.length != length) replace(0, length, capped)
 }
