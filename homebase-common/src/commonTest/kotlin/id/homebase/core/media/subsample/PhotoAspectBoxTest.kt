@@ -1,7 +1,6 @@
-package id.homebase.core.ui.screens.moments.widget
+package id.homebase.core.media.subsample
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -17,14 +16,14 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
-class MomentMediaShapeTest {
+class PhotoAspectBoxTest {
 
     private fun shapedIn(width: Dp, height: Dp, photoAspect: Float): DpRect {
         var bounds: DpRect? = null
         runComposeUiTest {
             setContent {
                 Box(Modifier.size(width, height)) {
-                    Box(Modifier.fillMaxSize().mediaShape(photoAspect).testTag(TAG))
+                    Box(Modifier.photoAspectBox(photoAspect).testTag(TAG))
                 }
             }
             bounds = onNodeWithTag(TAG).getBoundsInRoot()

@@ -85,7 +85,7 @@ fun MomentMediaItem(
     keyHeader: KeyHeader,
     isEncrypted: Boolean,
     preserveAspectRatio: Boolean = false,
-    // Fills the host's box instead of a box of the photo's shape centred in it.
+    // Fit to the host's whole box: never cropped, and no photo-shaped box inside it.
     fitBounds: Boolean = false,
     onClick: (() -> Unit)? = null,
     onDoubleTap: (() -> Unit)? = null,
@@ -133,7 +133,8 @@ fun MomentMediaItem(
 
     val baseModifier = modifier.clip(shape)
 
-    val finalModifier = baseModifier.mediaShape(aspectRatio.takeIf { preserveAspectRatio && !fitBounds })
+    val finalModifier =
+        aspectRatio?.takeIf { preserveAspectRatio && !fitBounds }?.let { baseModifier.photoAspectBox(it) } ?: baseModifier
 
     when {
         payload.key == ChatProtocol.PAYLOAD_KEY_LINKS -> {
@@ -481,6 +482,3 @@ private fun MediaPlaceholder(
         )
     }
 }
-
-internal fun Modifier.mediaShape(photoAspect: Float?): Modifier =
-    if (photoAspect != null) photoAspectBox(photoAspect) else this
