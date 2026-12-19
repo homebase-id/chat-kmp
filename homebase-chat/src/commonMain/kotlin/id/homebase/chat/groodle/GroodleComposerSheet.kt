@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.Add
@@ -168,8 +169,8 @@ private fun GroodleComposerContent(
     val systemTz = remember { TimeZone.currentSystemDefault() }
     val today = remember { Clock.System.now().toLocalDateTime(systemTz).date }
 
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
+    val title = remember { TextFieldState() }
+    val description = remember { TextFieldState() }
     var timezone by remember { mutableStateOf(systemTz.id) }
     var allowMaybe by remember { mutableStateOf(true) }
     var deadlinePreset by remember { mutableStateOf(DeadlinePreset.H48) }
@@ -192,13 +193,13 @@ private fun GroodleComposerContent(
     }
     val isValid by remember {
         derivedStateOf {
-            title.isNotBlank() && slots.isNotEmpty() && allTimesSet && !hasDuplicate && !sending
+            title.text.isNotBlank() && slots.isNotEmpty() && allTimesSet && !hasDuplicate && !sending
         }
     }
 
     // Report unsaved content up so the sheet guards swipe/scrim/back/close
     // against accidental discard (#891).
-    val hasUnsavedContent = title.isNotBlank() || description.isNotBlank() || slots.isNotEmpty()
+    val hasUnsavedContent = title.text.isNotBlank() || description.text.isNotBlank() || slots.isNotEmpty()
     LaunchedEffect(hasUnsavedContent) { onUnsavedContentChange(hasUnsavedContent) }
 
     val doSend: () -> Unit = {
@@ -216,8 +217,8 @@ private fun GroodleComposerContent(
                 val deadlineUtcMs = computeDeadline(deadlinePreset, wireSlots.firstOrNull()?.startUtcMs)
 
                 val descriptor = GroodleDescriptor(
-                    title = title.truncateToCodePoints(MAX_TITLE_CODEPOINTS),
-                    description = description.truncateToCodePoints(MAX_DESCRIPTION_CODEPOINTS),
+                    title = title.text.toString().truncateToCodePoints(MAX_TITLE_CODEPOINTS),
+                    description = description.text.toString().truncateToCodePoints(MAX_DESCRIPTION_CODEPOINTS),
                     timezone = tz.id,
                     allowMaybe = allowMaybe,
                     deadlineUtcMs = deadlineUtcMs,
@@ -278,8 +279,7 @@ private fun GroodleComposerContent(
         ) {
             // Title — borderless headline with a brand-blue underline indicator.
             ComposerTitleField(
-                value = title,
-                onValueChange = { title = it },
+                state = title,
                 placeholder = stringResource(MR.string.chat_groodle_field_title),
                 brand = brand,
             )
@@ -427,12 +427,11 @@ private fun GroodleComposerContent(
             // Description.
             ComposerRow(
                 icon = Icons.AutoMirrored.Filled.Notes,
-                filled = description.isNotEmpty(),
+                filled = description.text.isNotEmpty(),
                 verticalAlignment = Alignment.Top,
             ) {
                 ComposerEditableField(
-                    value = description,
-                    onValueChange = { description = it },
+                    state = description,
                     placeholder = stringResource(MR.string.chat_groodle_field_description),
                     singleLine = false,
                     cursorColor = brand,
