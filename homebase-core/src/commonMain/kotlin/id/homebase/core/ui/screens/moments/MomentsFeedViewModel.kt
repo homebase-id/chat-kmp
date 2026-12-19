@@ -18,6 +18,7 @@ import id.homebase.core.moments.services.MomentsLoad
 import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.moments.services.viewMode
 import kotlinx.collections.immutable.toPersistentMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -139,6 +140,17 @@ class MomentsFeedViewModel(
                 Logger.e(throwable = t, tag = TAG) {
                     "markFeedViewed failed for watermark=${upTo.createdMs}: ${t.message}"
                 }
+            }
+        }
+    }
+
+    fun markShown(moment: MomentFeedItem) {
+        viewModelScope.launch {
+            try {
+                momentsSource.markShown(moment)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Logger.e(throwable = e, tag = TAG) { "markShown failed for moment=${moment.id}" }
             }
         }
     }
