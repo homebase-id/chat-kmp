@@ -184,7 +184,7 @@ class MomentDetailViewModel(
         contactService.contacts,
         _selfOdinId,
     ) { feed, groups, conversationsData, contacts, self ->
-        val match = feed.firstOrNull { it.id == momentId }
+        val match = momentIn(feed)
         val sharedWith = match?.let {
             resolveSharedWith(it, groups, conversationsData.items, contacts, self)
         }
@@ -205,14 +205,9 @@ class MomentDetailViewModel(
         // identity catches the edge case where the file was sent to self.
         val isMine = match != null &&
             (match.senderOdinId == null || (self != null && match.senderOdinId == self))
-        MomentDetailUiState(
-            moment = match,
-            offers = momentsSource.offers,
-            removal = match?.let(momentsSource::removal),
-            isLoading = match == null,
+        stateOf(match).copy(
             pendingLocalPreviewModel = local.pendingLocalPreviewModel,
             fullScreenOverlay = overlay,
-            initialPayloadKey = initialPayloadKey,
             comments = comments,
             selfOdinId = self,
             commentDraft = local.commentDraft,
@@ -249,15 +244,17 @@ class MomentDetailViewModel(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
         // The moment the feed already holds, so the screen's first frame shows its media rather than a spinner.
-        momentsSource.feed.value.firstOrNull { it.id == momentId }.let { known ->
-            MomentDetailUiState(
-                moment = known,
-                offers = momentsSource.offers,
-                removal = known?.let(momentsSource::removal),
-                isLoading = known == null,
-                initialPayloadKey = initialPayloadKey,
-            )
-        },
+        stateOf(momentIn(momentsSource.feed.value)),
+    )
+
+    private fun momentIn(feed: List<MomentFeedItem>): MomentFeedItem? = feed.firstOrNull { it.id == momentId }
+
+    private fun stateOf(moment: MomentFeedItem?) = MomentDetailUiState(
+        moment = moment,
+        offers = momentsSource.offers,
+        removal = moment?.let(momentsSource::removal),
+        isLoading = moment == null,
+        initialPayloadKey = initialPayloadKey,
     )
 
     /**

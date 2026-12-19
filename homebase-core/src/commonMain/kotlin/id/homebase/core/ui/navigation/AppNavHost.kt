@@ -2099,15 +2099,14 @@ fun AppNavHost(
                                     // pane (no vertical paging there).
                                     val route = backStackEntry.toRoute<Route.MomentDetail>()
                                     val momentId = Uuid.parse(route.momentId)
-                                    Box(Modifier.fillMaxSize().navSharedBounds(momentCardKey(momentId))) {
-                                        MomentDetailPager(
-                                            initialMomentId = momentId,
-                                            initialPayloadKey = route.initialPayloadKey,
-                                            openCommentsInitially = route.openComments,
-                                            momentsSource = koinInject<MomentsDriveSource>(),
-                                            onNavigateBack = { navController.popBackStack() },
-                                        )
-                                    }
+                                    MomentDetailPager(
+                                        initialMomentId = momentId,
+                                        initialPayloadKey = route.initialPayloadKey,
+                                        openCommentsInitially = route.openComments,
+                                        momentsSource = koinInject<MomentsDriveSource>(),
+                                        onNavigateBack = { navController.popBackStack() },
+                                        modifier = Modifier.navSharedBounds(momentCardKey(momentId)),
+                                    )
                                 }
                             }
 
@@ -2142,15 +2141,14 @@ fun AppNavHost(
                                     val back = { if (navController.currentBackStackEntry == entry) navController.popBackStack() }
                                     val momentId = Uuid.parse(route.momentId)
                                     ChatMomentsHost(navController, route.conversationId, feedEntry) { chatMoments ->
-                                        Box(Modifier.fillMaxSize().navSharedBounds(momentCardKey(momentId))) {
-                                            MomentDetailPager(
-                                                initialMomentId = momentId,
-                                                initialPayloadKey = route.initialPayloadKey,
-                                                openCommentsInitially = route.openComments,
-                                                momentsSource = chatMoments.source,
-                                                onNavigateBack = { back() },
-                                            )
-                                        }
+                                        MomentDetailPager(
+                                            initialMomentId = momentId,
+                                            initialPayloadKey = route.initialPayloadKey,
+                                            openCommentsInitially = route.openComments,
+                                            momentsSource = chatMoments.source,
+                                            onNavigateBack = { back() },
+                                            modifier = Modifier.navSharedBounds(momentCardKey(momentId)),
+                                        )
                                     }
                                 }
                             }

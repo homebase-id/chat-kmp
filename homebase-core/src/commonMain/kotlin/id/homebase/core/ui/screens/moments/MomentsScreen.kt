@@ -8,7 +8,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -595,7 +594,7 @@ private fun MomentsFeedList(
     openLabel: String,
     selectedMomentId: Uuid?,
     // False beside the docked pane, which is then the only player: no second surface, no doubled audio.
-    feedPlays: Boolean = false,
+    feedPlays: Boolean,
     capMediaHeight: Boolean = false,
     onDeleteFailedMoment: (Uuid) -> Unit = {},
     onDismissUpload: (Uuid) -> Unit = {},
@@ -668,7 +667,7 @@ private fun MomentsFeedList(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         items(moments, key = { it.id.toString() }) { moment ->
-            val isActive = playingMomentId == moment.id
+            val plays = feedPlays && playingMomentId == moment.id
             MomentPostCard(
                 moment = moment,
                 uploadStatus = uploadProgress[moment.id],
@@ -684,12 +683,12 @@ private fun MomentsFeedList(
                 onDismissUpload = { onDismissUpload(moment.id) },
                 // playingMomentId is visibility-driven (see snapshotFlow above), so a
                 // single-video card autoplays once it is the most-centred video moment.
-                isVideoPlaying = feedPlays && isActive,
+                isVideoPlaying = plays,
                 // autoplayActive feeds the carousel branch: when the card is
                 // the active one, the carousel auto-plays whichever video
                 // page is currently visible (and pauses when the user swipes
                 // to a non-video page or away from this card).
-                autoplayActive = feedPlays && isActive,
+                autoplayActive = plays,
                 isMuted = isMuted,
                 onToggleMute = videoSession::toggleMuted,
                 modifier = Modifier.animateItem(),
@@ -1025,8 +1024,8 @@ private fun MomentPostCard(
                         // exactly like the card detector's single-tap does;
                         // pinch + double-tap-zoom still work, and on the image
                         // they replace double/triple-tap-react (taps elsewhere on
-                        // the card still react). Video tiles keep their own play
-                        // tap and double-tap-heart via the onDoubleTap callback.
+                        // the card still react). Video tiles keep double-tap-heart
+                        // via the onDoubleTap callback.
                         onMediaClick = onMediaTap,
                         isUploading = uploadStatus != null,
                         isMuted = isMuted,

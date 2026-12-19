@@ -310,6 +310,21 @@ fun MomentDetailPager(
     momentsSource: MomentsSource,
     onNavigateBack: () -> Unit,
     onMomentDeleted: () -> Unit = onNavigateBack,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.fillMaxSize()) {
+        MomentDetailPagerContent(initialMomentId, initialPayloadKey, openCommentsInitially, momentsSource, onNavigateBack, onMomentDeleted)
+    }
+}
+
+@Composable
+private fun MomentDetailPagerContent(
+    initialMomentId: Uuid,
+    initialPayloadKey: String?,
+    openCommentsInitially: Boolean,
+    momentsSource: MomentsSource,
+    onNavigateBack: () -> Unit,
+    onMomentDeleted: () -> Unit,
 ) {
     val momentsPreferences = koinInject<MomentsPreferences>()
     val feed by momentsSource.feed.collectAsStateWithLifecycle()
@@ -873,14 +888,6 @@ internal fun DetailContent(
             onAction = onAction,
             onDismiss = { page.showComments = false },
             snackbarHostState = snackbarHostState,
-            // Media shrinks to the top 1/3 (MOMENT_MEDIA_FRACTION_WITH_COMMENTS);
-            // keep the sheet a little under the remaining 2/3 so the gap absorbs
-            // the sheet's drag handle / rounded top and the whole media — even a
-            // portrait clip that fills the band — stays visible above it.
-            heightFraction = MOMENT_COMMENTS_SHEET_FRACTION,
-            // Transparent scrim so the shrunk media above the sheet stays
-            // bright instead of being dimmed by the default modal scrim.
-            scrimColor = Color.Transparent,
             sheetState = page.commentsSheetState,
         )
     }
@@ -2233,20 +2240,10 @@ private fun CommentsSheet(
     commentsEnabled: Boolean,
     onAction: (MomentDetailUiAction) -> Unit,
     onDismiss: () -> Unit,
-    // When set, the sheet content is pinned to this fraction of the available
-    // height so the shrunk media above it stays visible. Null sizes to content
-    // and grows up to full height.
-    heightFraction: Float? = null,
-    // Overrides the modal scrim. The detail screen passes Color.Transparent so
-    // the media it shrinks to the top third above the sheet stays bright;
-    // other callers keep the default dimming scrim.
-    scrimColor: Color? = null,
-    // Lifted in by the detail screen so it can observe the sheet's target state
-    // and re-expand the shrunk media in parallel with the slide-down. Defaults
-    // to a locally-remembered state for callers that don't need that coupling.
-    sheetState: SheetState = rememberExpandedSheetState(),
+    // Lifted so the media grows back in parallel with the slide-down.
+    sheetState: SheetState,
     // Inside the sheet: a modal sheet covers the screen's own host.
-    snackbarHostState: SnackbarHostState? = null,
+    snackbarHostState: SnackbarHostState,
 ) {
     // Swiping the (now fully-scrollable) body should only ever scroll it — never
     // dismiss the sheet. ModalBottomSheet otherwise hands the leftover downward
@@ -2274,12 +2271,12 @@ private fun CommentsSheet(
     val imeOffset = rememberImeOffsetState()
     val topInsets = BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top)
     val imeVisible by remember(imeOffset) { derivedStateOf { imeOffset.isImeVisible } }
-    val targetFraction = heightFraction?.let { commentsSheetHeightFraction(it, imeVisible) }
-    val animatedFraction by animateFloatAsState(targetFraction ?: 0f)
+    val animatedFraction by animateFloatAsState(commentsSheetHeightFraction(MOMENT_COMMENTS_SHEET_FRACTION, imeVisible))
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        scrimColor = scrimColor ?: BottomSheetDefaults.ScrimColor,
+        // Transparent so the shrunk media above the sheet stays bright.
+        scrimColor = Color.Transparent,
         // Bottom insets are zeroed so they don't pad the draggable surface; the composer owns them. The sheet does not lift itself above the keyboard on Android.
         contentWindowInsets = { topInsets },
     ) {
@@ -2287,23 +2284,17 @@ private fun CommentsSheet(
             uiState = uiState,
             commentsEnabled = commentsEnabled,
             onAction = onAction,
-            // Fill the middle on a fixed-height sheet (composer pinned at the
-            // bottom); on a content-sized sheet, wrap so the sheet only grows
-            // as tall as the content needs.
-            fillHeight = heightFraction != null,
+            fillHeight = true,
             modifier = Modifier
                 .fillMaxWidth()
                 .nestedScroll(swallowDownwardDrag)
-                .then(
-                    if (heightFraction != null) Modifier.fillMaxHeight(animatedFraction)
-                    else Modifier,
-                ),
+                .fillMaxHeight(animatedFraction),
         )
-        snackbarHostState?.let { SnackbarHost(it) }
+        SnackbarHost(snackbarHostState)
     }
 }
 
-internal suspend fun SnackbarHostState.showRemovalFailed(failure: StringResource, detail: String?) {
+private suspend fun SnackbarHostState.showRemovalFailed(failure: StringResource, detail: String?) {
     showSnackbar(getString(failure, detail ?: getString(MR.string.error_unknown)))
 }
 
@@ -2568,8 +2559,6 @@ private fun RailReactionPill(
 /**
  * A single [CommentRow] wired from [MomentDetailUiState] — derives the
  * "is mine" / editing / deleting flags and forwards the per-comment actions.
- * Extracted so the detail [CommentsSheet] and the docked rail render identical
- * rows from one place.
  */
 @Composable
 private fun CommentRowFromState(
