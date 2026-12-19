@@ -1401,7 +1401,7 @@ private fun PatternStrength(current: Double?, default: Double, enabled: Boolean,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val slider = remember { SliderState(value.toFloat(), trackRange = CardBackgrounds.MIN_STRENGTH.toFloat()..1f) }
+        val slider = remember { SliderState(trackRange = CardBackgrounds.MIN_STRENGTH.toFloat()..1f) }
         slider.value = value.toFloat()
         Slider(
             state = slider,
