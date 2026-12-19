@@ -249,8 +249,10 @@ tasks.withType<Test>().matching { it.name == "testAndroidHostTest" }.configureEa
 val architectureTest = "id.homebase.core.architecture.ArchitectureTest"
 val jvmTest = tasks.named<Test>("jvmTest")
 val jvmArchitectureTest = tasks.register<Test>("jvmArchitectureTest") {
-    testClassesDirs = files(jvmTest.map { it.testClassesDirs })
-    classpath = files(jvmTest.map { it.classpath })
+    // From the compilation, not jvmTest: mapping jvmTest would make this task depend on it and skip when it fails.
+    val compilation = kotlin.jvm().compilations.getByName("test")
+    testClassesDirs = compilation.output.classesDirs
+    classpath = files(compilation.output.allOutputs, compilation.runtimeDependencyFiles)
     filter { includeTestsMatching(architectureTest) }
     maxHeapSize = "1g"
 }
