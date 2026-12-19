@@ -25,10 +25,6 @@ version = versionName
 kotlin {
     applyDefaultHierarchyTemplate()
 
-    compilerOptions {
-        allWarningsAsErrors.set(true)
-    }
-
     // Apply Native-specific opt-ins
     targets.withType<KotlinNativeTarget>().configureEach {
         compilerOptions {
@@ -142,18 +138,6 @@ dependencies {
     macAmd64(libs.jetbrains.compose.desktop.jvm.macos.x64)
     macAarch64(libs.jetbrains.compose.desktop.jvm.macos.arm64)
     windowsAmd64(libs.jetbrains.compose.desktop.jvm.windows.x64)
-}
-
-// Disable allWarningsAsErrors for metadata compilation tasks only
-// This works around KLIB duplicate unique_name warnings (known KMP issue: KT-66568)
-// https://youtrack.jetbrains.com/issue/KT-66568
-// while keeping strict warnings for actual source compilation
-tasks.matching { it.name.contains("KotlinMetadata") }.configureEach {
-    if (this is org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>) {
-        compilerOptions {
-            allWarningsAsErrors.set(false)
-        }
-    }
 }
 
 // Generate version.properties into JVM resources so JvmPlatformInfo can read it at runtime

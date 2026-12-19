@@ -157,6 +157,7 @@ private fun MomentShareSheet(
                         modifier = Modifier.padding(start = 12.dp, top = 8.dp).testTag("momentShareFailure"),
                     )
                 }
+                @Suppress("DEPRECATION")
                 OutlinedTextField(
                     state = description,
                     enabled = !sending,

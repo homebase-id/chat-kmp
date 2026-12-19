@@ -98,11 +98,13 @@ internal object Media3VideoCompressor {
         } else {
             emptyList()
         }
-        val composition = Composition.Builder(
-            EditedMediaItemSequence.Builder(
-                EditedMediaItem.Builder(mediaItem).setEffects(Effects(emptyList(), scale)).build(),
-            ).build(),
-        ).setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build()
+        // The replacement builder takes explicit track types, which changes what gets compressed: needs device testing.
+        @Suppress("DEPRECATION")
+        val sequence = EditedMediaItemSequence.Builder(
+            EditedMediaItem.Builder(mediaItem).setEffects(Effects(emptyList(), scale)).build(),
+        ).build()
+        val composition = Composition.Builder(sequence)
+            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build()
 
         val started = System.currentTimeMillis()
         try {
