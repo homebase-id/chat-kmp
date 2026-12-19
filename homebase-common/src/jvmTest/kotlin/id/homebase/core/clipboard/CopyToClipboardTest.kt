@@ -26,8 +26,6 @@ class CopyToClipboardTest {
 
     private class RecordingClipboard : Clipboard {
         var entry: ClipEntry? = null
-        @Suppress("OVERRIDE_DEPRECATION")
-        override val nativeClipboard = java.awt.datatransfer.Clipboard("test")
         override suspend fun getClipEntry(): ClipEntry? = entry
         override suspend fun setClipEntry(clipEntry: ClipEntry?) {
             entry = clipEntry

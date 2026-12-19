@@ -30,6 +30,14 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
+internal class FakeClipboard : Clipboard {
+    val entries = mutableListOf<ClipEntry?>()
+    override suspend fun getClipEntry(): ClipEntry? = entries.lastOrNull()
+    override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+        entries += clipEntry
+    }
+}
+
 class AgentUiRendererTest {
     private fun androidx.compose.ui.test.ComposeUiTest.show(
         tree: AgentUiTree,
@@ -58,16 +66,6 @@ class AgentUiRendererTest {
             val locals = listOfNotNull(clipboard?.let { LocalClipboard provides it }, uriHandler?.let { LocalUriHandler provides it })
             CompositionLocalProvider(*locals.toTypedArray()) { view() }
         }
-    }
-
-    private class FakeClipboard : Clipboard {
-        val entries = mutableListOf<ClipEntry?>()
-        override suspend fun getClipEntry(): ClipEntry? = entries.lastOrNull()
-        override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-            entries += clipEntry
-        }
-        @Suppress("OVERRIDE_DEPRECATION")
-        override val nativeClipboard: Nothing get() = error("no native clipboard in tests")
     }
 
     @Test fun reference_card_shows_caption_chips_and_buttons() = runComposeUiTest {
