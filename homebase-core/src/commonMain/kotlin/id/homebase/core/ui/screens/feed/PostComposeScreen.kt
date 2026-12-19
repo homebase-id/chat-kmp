@@ -25,7 +25,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -69,7 +69,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -172,7 +171,7 @@ fun PostComposeScreen(
         snackbarHostState = snackbarHostState,
         onClose = onClose,
         onPost = viewModel::submit,
-        onCaptionChange = viewModel::onCaptionChange,
+        caption = viewModel.caption,
         onAddMedia = { galleryLauncher.launch() },
         onAddPdf = { pdfLauncher.launch() },
         onCamera = if (cameraLauncher.supported) cameraLauncher::launch else null,
@@ -188,7 +187,7 @@ internal fun PostComposeContent(
     snackbarHostState: SnackbarHostState,
     onClose: () -> Unit,
     onPost: () -> Unit,
-    onCaptionChange: (String) -> Unit,
+    caption: TextFieldState,
     onAddMedia: () -> Unit,
     onAddPdf: () -> Unit,
     onCamera: (() -> Unit)?,
@@ -240,7 +239,7 @@ internal fun PostComposeContent(
         }
         ComposerBody(
             state = state,
-            onCaptionChange = onCaptionChange,
+            caption = caption,
             onRemoveAttachment = onRemoveAttachment,
             emptyCaptionMinHeight = 360.dp,
             modifier = Modifier.weight(1f, fill = false),
@@ -312,7 +311,7 @@ internal fun PostComposeContent(
         ) {
             ComposerBody(
                 state = state,
-                onCaptionChange = onCaptionChange,
+                caption = caption,
                 onRemoveAttachment = onRemoveAttachment,
                 emptyCaptionMinHeight = 160.dp,
                 modifier = Modifier.widthIn(max = ComposerMaxWidth).fillMaxSize(),
@@ -324,7 +323,7 @@ internal fun PostComposeContent(
 @Composable
 private fun ComposerBody(
     state: PostComposeUiState,
-    onCaptionChange: (String) -> Unit,
+    caption: TextFieldState,
     onRemoveAttachment: (Uuid) -> Unit,
     emptyCaptionMinHeight: Dp,
     modifier: Modifier = Modifier,
@@ -369,8 +368,7 @@ private fun ComposerBody(
         }
 
         CaptionField(
-            initial = state.caption,
-            onValueChange = onCaptionChange,
+            state = caption,
             enabled = !state.isPosting,
             isRepost = state.isRepost,
             modifier = Modifier.heightIn(
@@ -399,8 +397,7 @@ private fun ComposerBody(
 
 @Composable
 private fun CaptionField(
-    initial: String,
-    onValueChange: (String) -> Unit,
+    state: TextFieldState,
     enabled: Boolean,
     isRepost: Boolean = false,
     modifier: Modifier = Modifier,
@@ -410,11 +407,8 @@ private fun CaptionField(
         if (isRepost) MR.string.feed_compose_caption_placeholder_repost
         else MR.string.feed_compose_caption_placeholder,
     )
-    val field = rememberTextFieldState(initial)
-    val latestOnValueChange by rememberUpdatedState(onValueChange)
-    LaunchedEffect(field) { snapshotFlow { field.text.toString() }.collect { latestOnValueChange(it) } }
     BasicTextField(
-        state = field,
+        state = state,
         enabled = enabled,
         textStyle = textStyle,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -423,7 +417,7 @@ private fun CaptionField(
             .padding(horizontal = 16.dp),
         decorator = { inner ->
             Box {
-                if (field.text.isEmpty()) {
+                if (state.text.isEmpty()) {
                     Text(
                         text = placeholder,
                         style = textStyle,

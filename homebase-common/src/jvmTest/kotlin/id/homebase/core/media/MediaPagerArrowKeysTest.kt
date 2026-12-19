@@ -47,7 +47,7 @@ class MediaPagerArrowKeysTest {
             Box(Modifier.fillMaxSize().testTag("viewer").pagerArrowKeys(state, orientation, reverseLayout).focusRequester(requester).focusable()) {
                 MediaPager(pageCount = 3, state = state, orientation = orientation, reverseLayout = reverseLayout) {
                     if (withTextField && it == 0) {
-                        // The kind the Moment detail screen pages over; a state-based field lets an unused arrow through.
+                        // A String field, as on the Moment detail screen: a TextFieldState field passes arrows it can't move on to the pager.
                         var text by remember { mutableStateOf("") }
                         OutlinedTextField(text, { text = it }, Modifier.testTag("field"))
                     } else Box(Modifier.fillMaxSize())

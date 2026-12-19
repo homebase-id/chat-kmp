@@ -153,7 +153,6 @@ fun TimezonePickerSheet(
     val now = remember { Clock.System.now() }
 
     val queryState = rememberTextFieldState()
-    val query = queryState.text.toString()
 
     // All "main" zones sorted by city name within each continent. UTC is
     // surfaced separately in Suggested, not in the main grouped list.
@@ -163,15 +162,11 @@ fun TimezonePickerSheet(
             .sortedWith(compareBy({ continentDisplayName(it) }, { cityName(it) }))
     }
 
-    val filtered by remember(query) {
+    val grouped by remember {
         derivedStateOf {
-            if (query.isBlank()) allMainZones
-            else allMainZones.filter { matchesQuery(it, query, now) }
+            val query = queryState.text.toString()
+            allMainZones.filter { matchesQuery(it, query, now) }.groupBy(::continentDisplayName)
         }
-    }
-
-    val grouped by remember(filtered) {
-        derivedStateOf { filtered.groupBy(::continentDisplayName) }
     }
 
     Dialog(
@@ -192,7 +187,7 @@ fun TimezonePickerSheet(
                     modifier = Modifier.fillMaxWidth().imePadding(),
                     state = lazyState,
                 ) {
-                    if (query.isBlank()) {
+                    if (queryState.text.isBlank()) {
                         stickyHeader {
                             SectionHeader(stringResource(MR.string.chat_event_tz_suggested))
                         }

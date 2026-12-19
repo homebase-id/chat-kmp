@@ -237,10 +237,7 @@ fun VaultGalleryDetailSheet(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             onKeyboardAction = {
                 keyboardController?.hide()
-                val labelText = labelState.text.toString()
-                if (labelText != originalLabel) {
-                    onUpdateLabel(labelText.ifBlank { null })
-                }
+                labelState.saveIfChanged(originalLabel, onUpdateLabel)
             },
             modifier = Modifier
                 .fillMaxWidth()
@@ -249,8 +246,8 @@ fun VaultGalleryDetailSheet(
                 .onFocusChanged { focusState ->
                     if (focusState.isFocused) {
                         labelHasFocused = true
-                    } else if (labelHasFocused && labelState.text.toString() != originalLabel) {
-                        onUpdateLabel(labelState.text.toString().ifBlank { null })
+                    } else if (labelHasFocused) {
+                        labelState.saveIfChanged(originalLabel, onUpdateLabel)
                     }
                 },
             decorator = { innerTextField ->
@@ -292,8 +289,8 @@ fun VaultGalleryDetailSheet(
                 .onFocusChanged { focusState ->
                     if (focusState.isFocused) {
                         notesHasFocused = true
-                    } else if (notesHasFocused && notesState.text.toString() != originalNotes) {
-                        onUpdateNotes(notesState.text.toString().ifBlank { null })
+                    } else if (notesHasFocused) {
+                        notesState.saveIfChanged(originalNotes, onUpdateNotes)
                     }
                 },
             decorator = { innerTextField ->
@@ -354,4 +351,9 @@ fun VaultGalleryDetailSheet(
 
         Spacer(modifier = Modifier.height(24.dp))
     }
+}
+
+private fun TextFieldState.saveIfChanged(original: String, save: (String?) -> Unit) {
+    val current = text.toString()
+    if (current != original) save(current.ifBlank { null })
 }
