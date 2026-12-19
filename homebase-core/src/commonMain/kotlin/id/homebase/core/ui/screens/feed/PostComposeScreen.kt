@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -68,6 +69,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -367,7 +369,7 @@ private fun ComposerBody(
         }
 
         CaptionField(
-            value = state.caption,
+            initial = state.caption,
             onValueChange = onCaptionChange,
             enabled = !state.isPosting,
             isRepost = state.isRepost,
@@ -397,7 +399,7 @@ private fun ComposerBody(
 
 @Composable
 private fun CaptionField(
-    value: String,
+    initial: String,
     onValueChange: (String) -> Unit,
     enabled: Boolean,
     isRepost: Boolean = false,
@@ -408,18 +410,20 @@ private fun CaptionField(
         if (isRepost) MR.string.feed_compose_caption_placeholder_repost
         else MR.string.feed_compose_caption_placeholder,
     )
+    val field = rememberTextFieldState(initial)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    LaunchedEffect(field) { snapshotFlow { field.text.toString() }.collect { latestOnValueChange(it) } }
     BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
+        state = field,
         enabled = enabled,
         textStyle = textStyle,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
-        decorationBox = { inner ->
+        decorator = { inner ->
             Box {
-                if (value.isEmpty()) {
+                if (field.text.isEmpty()) {
                     Text(
                         text = placeholder,
                         style = textStyle,
