@@ -596,6 +596,7 @@ private fun InfoRow(
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    @Suppress("DEPRECATION")
     ListItem(
         leadingContent = { Icon(icon, contentDescription = null) },
         headlineContent = { Text(headline) },
