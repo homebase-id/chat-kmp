@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,8 +47,9 @@ class MediaPagerArrowKeysTest {
             Box(Modifier.fillMaxSize().testTag("viewer").pagerArrowKeys(state, orientation, reverseLayout).focusRequester(requester).focusable()) {
                 MediaPager(pageCount = 3, state = state, orientation = orientation, reverseLayout = reverseLayout) {
                     if (withTextField && it == 0) {
+                        // A String field, as on the Moment detail screen: a TextFieldState field passes arrows it can't move on to the pager.
                         var text by remember { mutableStateOf("") }
-                        BasicTextField(text, { text = it }, Modifier.testTag("field"))
+                        OutlinedTextField(text, { text = it }, Modifier.testTag("field"))
                     } else Box(Modifier.fillMaxSize())
                 }
             }

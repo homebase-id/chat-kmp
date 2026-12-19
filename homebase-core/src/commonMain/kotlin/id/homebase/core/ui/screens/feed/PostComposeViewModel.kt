@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.feed
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -70,11 +73,16 @@ class PostComposeViewModel(
     private val _events = MutableSharedFlow<PostComposeEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PostComposeEvent> = _events.asSharedFlow()
 
+    val caption = TextFieldState()
+
     init {
         if (route.fromShare) identitySession.getOrNull<PostComposeShareFlowState>()?.consume()?.let { shared ->
             share = shared.share
-            onCaptionChange(shared.text)
+            caption.setTextAndPlaceCursorAtEnd(shared.text)
             addAttachments(shared.attachments)
+        }
+        viewModelScope.launch {
+            snapshotFlow { caption.text.toString() }.collect { text -> _uiState.update { it.copy(caption = text) } }
         }
         resolveAuthor()
     }
@@ -94,8 +102,6 @@ class PostComposeViewModel(
             }
         }
     }
-
-    fun onCaptionChange(text: String) = _uiState.update { it.copy(caption = text) }
 
     fun addAttachments(attachments: List<AttachmentPendingFile>) {
         if (attachments.isEmpty()) return

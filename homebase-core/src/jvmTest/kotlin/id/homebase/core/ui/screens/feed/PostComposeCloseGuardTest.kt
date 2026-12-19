@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -12,11 +13,13 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -37,6 +40,7 @@ class PostComposeCloseGuardTest {
     private fun ComposeUiTest.show(
         state: PostComposeUiState,
         inPane: Boolean = false,
+        caption: TextFieldState = TextFieldState(state.caption),
         onClose: () -> Unit,
     ) = setContent {
         @Suppress("DEPRECATION")
@@ -52,7 +56,7 @@ class PostComposeCloseGuardTest {
                 snackbarHostState = remember { SnackbarHostState() },
                 onClose = onClose,
                 onPost = {},
-                onCaptionChange = {},
+                caption = caption,
                 onAddMedia = {},
                 onAddPdf = {},
                 onCamera = {},
@@ -166,5 +170,21 @@ class PostComposeCloseGuardTest {
         onNodeWithText("Discard").performClick()
         waitForIdle()
         assertEquals(1, closes)
+    }
+
+    @Test
+    fun aSharedCaptionShowsInsteadOfThePlaceholder() = runDesktopComposeUiTest(411, 820) {
+        show(PostComposeUiState(caption = "Second breakfast")) {}
+        onNodeWithText("Second breakfast").assertExists()
+        onNodeWithText("What's up?").assertDoesNotExist()
+    }
+
+    @Test
+    fun typingFillsTheCaptionThePostReads() = runDesktopComposeUiTest(411, 820) {
+        val caption = TextFieldState()
+        show(PostComposeUiState(), caption = caption) {}
+        onNode(hasSetTextAction()).performTextInput("Second breakfast")
+        waitForIdle()
+        assertEquals("Second breakfast", caption.text.toString())
     }
 }

@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -113,7 +114,7 @@ class PostComposeScreenshotTest {
                     snackbarHostState = remember { SnackbarHostState() },
                     onClose = {},
                     onPost = {},
-                    onCaptionChange = {},
+                    caption = remember { TextFieldState(state.caption) },
                     onAddMedia = {},
                     onAddPdf = {},
                     // The dialog only opens on desktop and web, which have no camera.

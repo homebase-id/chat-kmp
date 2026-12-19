@@ -17,6 +17,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Public
@@ -30,9 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -151,7 +152,7 @@ fun TimezonePickerSheet(
     val deviceZoneId = remember { TimeZone.currentSystemDefault().id }
     val now = remember { Clock.System.now() }
 
-    var query by remember { mutableStateOf("") }
+    val queryState = rememberTextFieldState()
 
     // All "main" zones sorted by city name within each continent. UTC is
     // surfaced separately in Suggested, not in the main grouped list.
@@ -161,15 +162,11 @@ fun TimezonePickerSheet(
             .sortedWith(compareBy({ continentDisplayName(it) }, { cityName(it) }))
     }
 
-    val filtered by remember(query) {
+    val grouped by remember {
         derivedStateOf {
-            if (query.isBlank()) allMainZones
-            else allMainZones.filter { matchesQuery(it, query, now) }
+            val query = queryState.text.toString()
+            allMainZones.filter { matchesQuery(it, query, now) }.groupBy(::continentDisplayName)
         }
-    }
-
-    val grouped by remember(filtered) {
-        derivedStateOf { filtered.groupBy(::continentDisplayName) }
     }
 
     Dialog(
@@ -183,18 +180,14 @@ fun TimezonePickerSheet(
                     .statusBarsPadding()
                     .navigationBarsPadding(),
             ) {
-                SearchBar(
-                    query = query,
-                    onQueryChange = { query = it },
-                    onBack = onDismiss,
-                )
+                SearchBar(state = queryState, onBack = onDismiss)
 
                 val lazyState = rememberLazyListState()
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().imePadding(),
                     state = lazyState,
                 ) {
-                    if (query.isBlank()) {
+                    if (queryState.text.isBlank()) {
                         stickyHeader {
                             SectionHeader(stringResource(MR.string.chat_event_tz_suggested))
                         }
@@ -238,8 +231,7 @@ fun TimezonePickerSheet(
 /** Top search bar: back arrow + a borderless inline search field with a leading search icon. */
 @Composable
 private fun SearchBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
+    state: TextFieldState,
     onBack: () -> Unit,
 ) {
     Row(
@@ -261,16 +253,15 @@ private fun SearchBar(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         BasicTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            singleLine = true,
+            state = state,
+            lineLimits = TextFieldLineLimits.SingleLine,
             textStyle = MaterialTheme.typography.bodyLarge.copy(
                 color = MaterialTheme.colorScheme.onSurface,
             ),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             modifier = Modifier.fillMaxWidth(),
-            decorationBox = { inner ->
-                if (query.isEmpty()) {
+            decorator = { inner ->
+                if (state.text.isEmpty()) {
                     Text(
                         text = stringResource(MR.string.chat_event_tz_picker_search),
                         style = MaterialTheme.typography.bodyLarge,

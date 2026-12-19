@@ -26,8 +26,9 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -86,8 +87,7 @@ fun VaultGalleryDetailSheet(
     file: VaultEntry,
     pages: List<PayloadDescriptor>,
     pagerState: PagerState,
-    labelText: String,
-    onLabelTextChange: (String) -> Unit,
+    labelState: TextFieldState,
     onAppendPages: () -> Unit,
     onUpdateLabel: (String?) -> Unit,
     onUpdateNotes: (String?) -> Unit,
@@ -97,7 +97,7 @@ fun VaultGalleryDetailSheet(
     val scope = rememberCoroutineScope()
     val thumbnailListState = rememberLazyListState()
     val keyboardController = LocalSoftwareKeyboardController.current
-    var notesText by remember(file.notes) { mutableStateOf(file.notes ?: "") }
+    val notesState = remember(file.notes) { TextFieldState(file.notes ?: "") }
 
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.currentPage }.collect { page ->
@@ -227,23 +227,18 @@ fun VaultGalleryDetailSheet(
         val originalLabel = remember(file.uniqueId) { file.label ?: "" }
         var labelHasFocused by remember { mutableStateOf(false) }
         BasicTextField(
-            value = labelText,
-            onValueChange = onLabelTextChange,
+            state = labelState,
             textStyle = MaterialTheme.typography.titleMedium.copy(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
             ),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(
-                onDone = {
-                    keyboardController?.hide()
-                    if (labelText != originalLabel) {
-                        onUpdateLabel(labelText.ifBlank { null })
-                    }
-                },
-            ),
+            onKeyboardAction = {
+                keyboardController?.hide()
+                labelState.saveIfChanged(originalLabel, onUpdateLabel)
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 44.dp)
@@ -251,16 +246,16 @@ fun VaultGalleryDetailSheet(
                 .onFocusChanged { focusState ->
                     if (focusState.isFocused) {
                         labelHasFocused = true
-                    } else if (labelHasFocused && labelText != originalLabel) {
-                        onUpdateLabel(labelText.ifBlank { null })
+                    } else if (labelHasFocused) {
+                        labelState.saveIfChanged(originalLabel, onUpdateLabel)
                     }
                 },
-            decorationBox = { innerTextField ->
+            decorator = { innerTextField ->
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    if (labelText.isEmpty()) {
+                    if (labelState.text.isEmpty()) {
                         Text(
                             text = labelPlaceholder,
                             style = MaterialTheme.typography.titleMedium.copy(
@@ -281,13 +276,12 @@ fun VaultGalleryDetailSheet(
         val originalNotes = remember(file.uniqueId) { file.notes ?: "" }
         var notesHasFocused by remember { mutableStateOf(false) }
         BasicTextField(
-            value = notesText,
-            onValueChange = { notesText = it },
+            state = notesState,
             textStyle = MaterialTheme.typography.bodyMedium.copy(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            maxLines = 4,
+            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 44.dp)
@@ -295,16 +289,16 @@ fun VaultGalleryDetailSheet(
                 .onFocusChanged { focusState ->
                     if (focusState.isFocused) {
                         notesHasFocused = true
-                    } else if (notesHasFocused && notesText != originalNotes) {
-                        onUpdateNotes(notesText.ifBlank { null })
+                    } else if (notesHasFocused) {
+                        notesState.saveIfChanged(originalNotes, onUpdateNotes)
                     }
                 },
-            decorationBox = { innerTextField ->
+            decorator = { innerTextField ->
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    if (notesText.isEmpty()) {
+                    if (notesState.text.isEmpty()) {
                         Text(
                             text = notesPlaceholder,
                             style = MaterialTheme.typography.bodyMedium,
@@ -357,4 +351,9 @@ fun VaultGalleryDetailSheet(
 
         Spacer(modifier = Modifier.height(24.dp))
     }
+}
+
+private fun TextFieldState.saveIfChanged(original: String, save: (String?) -> Unit) {
+    val current = text.toString()
+    if (current != original) save(current.ifBlank { null })
 }

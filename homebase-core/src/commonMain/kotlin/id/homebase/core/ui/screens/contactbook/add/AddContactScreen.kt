@@ -315,7 +315,7 @@ private fun ByIdentitySection(
 ) {
     val resolution = uiState.resolution
     HomebaseIdField(
-        homebaseId = uiState.draft.odinId,
+        initialHomebaseId = uiState.draft.odinId,
         onHomebaseIdChange = { onAction(AddContactAction.OdinIdChanged(it)) },
         label = { Text(stringResource(MR.string.add_contact_odinid_label)) },
         placeholder = { Text(stringResource(MR.string.add_contact_odinid_hint)) },

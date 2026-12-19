@@ -32,6 +32,7 @@ internal actual fun CameraWindowEffect() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
             // A no-op from API 35, where edge-to-edge never scrims the status bar; still needed on 29-34.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                @Suppress("DEPRECATION")
                 window.isStatusBarContrastEnforced = false
             }
             WindowCompat.getInsetsController(window, view).apply {

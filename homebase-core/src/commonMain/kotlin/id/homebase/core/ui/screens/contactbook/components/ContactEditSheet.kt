@@ -319,7 +319,7 @@ private fun AdaptiveSheetScope.ContactEditForm(
                 val odinIdErrorText = stringResource(MR.string.contactbook_error_odinid)
                 val odinIdShowError = !draft.odinIdValid && draft.odinId.isNotBlank()
                 HomebaseIdField(
-                    homebaseId = draft.odinId,
+                    initialHomebaseId = draft.odinId,
                     onHomebaseIdChange = { draft = draft.copy(odinId = it) },
                     label = { Text(stringResource(MR.string.contactbook_edit_odinid)) },
                     supportingText = when {

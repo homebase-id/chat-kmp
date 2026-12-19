@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Share
@@ -134,7 +135,7 @@ fun VaultGalleryScreen(
     )
 
     // Hoisted so the top bar title reflects live edits
-    var labelText by remember(file.label) { mutableStateOf(file.label ?: "") }
+    val labelState = remember(file.label) { TextFieldState(file.label ?: "") }
 
     var showUI by remember { mutableStateOf(true) }
     var pageToDelete by remember { mutableStateOf<String?>(null) }
@@ -188,8 +189,7 @@ fun VaultGalleryScreen(
                         file = file,
                         pages = pages,
                         pagerState = pagerState,
-                        labelText = labelText,
-                        onLabelTextChange = { labelText = it },
+                        labelState = labelState,
                         onAppendPages = onAppendPages,
                         onUpdateLabel = onUpdateLabel,
                         onUpdateNotes = onUpdateNotes,
@@ -301,7 +301,7 @@ fun VaultGalleryScreen(
                         title = {
                             Column {
                                 Text(
-                                    text = labelText.ifBlank { null }
+                                    text = labelState.text.toString().ifBlank { null }
                                         ?: file.noteDisplayTitle
                                         ?: file.fileName,
                                     style = MaterialTheme.typography.titleMedium,
