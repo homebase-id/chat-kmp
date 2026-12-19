@@ -65,6 +65,7 @@ internal fun VaultShareSectionDialog(
                 modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
             ) {
                 sections.forEachIndexed { index, section ->
+                    @Suppress("DEPRECATION")
                     ListItem(
                         headlineContent = { Text(section.title) },
                         colors = ListItemDefaults.colors(containerColor = HomebaseTheme.extendedColors.neutralSurface),
