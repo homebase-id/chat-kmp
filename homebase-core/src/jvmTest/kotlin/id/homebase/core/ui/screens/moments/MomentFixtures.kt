@@ -7,6 +7,7 @@ import id.homebase.core.moments.services.MomentCommentItem
 import id.homebase.core.moments.services.MomentFeedItem
 import id.homebase.core.moments.services.MomentsLoad
 import id.homebase.core.moments.services.MomentsSource
+import id.homebase.core.moments.services.MomentsSourceOffers
 import id.homebase.core.moments.services.view
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
@@ -39,7 +40,10 @@ internal fun testMoment(
     ownReactions = emptyList(),
 )
 
-internal class FakeMomentsSource(moments: List<MomentFeedItem> = emptyList()) : MomentsSource {
+internal class FakeMomentsSource(
+    moments: List<MomentFeedItem> = emptyList(),
+    override val offers: MomentsSourceOffers = MomentsSourceOffers(),
+) : MomentsSource {
     override val load = MutableStateFlow(MomentsLoad(moments, MomentsLoad.State.Loaded))
     override val feed = load.view { it.moments }
     override val pendingLocalPreviews: StateFlow<ImmutableMap<Uuid, Any>> = MutableStateFlow(persistentMapOf())

@@ -1694,9 +1694,9 @@ fun AppNavHost(
                                                     filesyncToDo = FilesyncUiAction.OpenFromChat(sharer, circleId)
                                                     openFilesync()
                                                 },
-                                                onOpenMoments = { conversationId, momentIds, alone ->
+                                                onOpenMoments = { conversationId, momentIds ->
                                                     navController.navigate(
-                                                        Route.ChatMoments(conversationId.toString(), momentIds.map(Uuid::toString), alone)
+                                                        Route.ChatMoments(conversationId.toString(), momentIds.map(Uuid::toString))
                                                     )
                                                 },
                                                 newConversationPane = { onDismiss, onConversationOpened ->
@@ -2117,7 +2117,6 @@ fun AppNavHost(
                                         ChatMomentsScreen(
                                             viewModel = chatMoments,
                                             initialMomentIds = route.momentIds.mapNotNull(Uuid::parseOrNull),
-                                            opensAlone = route.alone,
                                             // Only while on top: a second Back during the fade would pop past the chat.
                                             onNavigateBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
                                             onOpenMoment = { id, payloadKey ->
