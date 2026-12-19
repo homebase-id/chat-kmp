@@ -95,14 +95,7 @@ fun HomebaseIdField(
         interactionSource = interactionSource,
         shape = HomebaseFieldShape,
         colors = homebaseFieldColors(enabled, isError, focused),
-        visualTransformation = remember {
-            VisualTransformation { text ->
-                TransformedText(
-                    text = AnnotatedString(text.text.replace(' ', '.')),
-                    offsetMapping = OffsetMapping.Identity,
-                )
-            }
-        },
+        visualTransformation = SpacesAsDots,
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Uri,
             capitalization = KeyboardCapitalization.None,
@@ -195,4 +188,10 @@ internal fun homebaseIdFieldValue(incoming: TextFieldValue): TextFieldValue {
     val cleaned = incoming.text.cleanDomain()
     return if (cleaned == incoming.text.replace(' ', '.')) incoming
     else incoming.copy(text = cleaned.replace('.', ' '))
+}
+
+// OutputTransformation needs the TextFieldState field, which changes typing and the cursor: needs device testing.
+@Suppress("DEPRECATION")
+private val SpacesAsDots = VisualTransformation { text ->
+    TransformedText(text = AnnotatedString(text.text.replace(' ', '.')), offsetMapping = OffsetMapping.Identity)
 }

@@ -1400,6 +1400,8 @@ private fun PatternStrength(current: Double?, default: Double, enabled: Boolean,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // The new Slider changes how it looks and drags: needs device testing.
+        @Suppress("DEPRECATION")
         Slider(
             value = value.toFloat(),
             onValueChange = { moved ->

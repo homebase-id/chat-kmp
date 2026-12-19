@@ -596,6 +596,8 @@ private fun InfoRow(
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    // The new ListItem changes the layout: needs checking on phone and desktop.
+    @Suppress("DEPRECATION")
     ListItem(
         leadingContent = { Icon(icon, contentDescription = null) },
         headlineContent = { Text(headline) },

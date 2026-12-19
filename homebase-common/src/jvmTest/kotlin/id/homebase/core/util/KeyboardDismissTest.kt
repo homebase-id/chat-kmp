@@ -43,6 +43,7 @@ class KeyboardDismissTest {
         var text by remember { mutableStateOf("") }
         var swiped by remember { mutableStateOf(0f) }
         Column(Modifier.fillMaxSize()) {
+            @Suppress("DEPRECATION")
             BasicTextField(
                 value = text,
                 onValueChange = { text = it },

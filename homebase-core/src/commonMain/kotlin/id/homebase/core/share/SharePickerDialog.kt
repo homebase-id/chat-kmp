@@ -100,6 +100,8 @@ fun SharePickerDialog(
             Spacer(Modifier.height(16.dp))
             Column(verticalArrangement = Arrangement.spacedBy(SegmentGap)) {
                 rows.forEachIndexed { index, row ->
+                    // The new ListItem changes the layout: needs checking on phone and desktop.
+                    @Suppress("DEPRECATION")
                     ListItem(
                         headlineContent = { Text(stringResource(row.title)) },
                         supportingContent = { Text(stringResource(row.subtitle)) },
