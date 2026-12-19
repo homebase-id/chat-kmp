@@ -102,4 +102,17 @@ class LoginFormIdFieldTest {
         assertEquals(listOf("sam.dotyou.cloud"), signIns)
         field.assert(hasText("sam.dotyou.cloud"))
     }
+
+    @Test
+    fun aTrailingPeriodOrSpace_isDroppedFromTheIdSignedInWith() = runComposeUiTest {
+        showForm { "" }
+        val field = onNode(hasSetTextAction())
+        field.performTextInput("frodo.dotyou.")
+        waitForIdle()
+        assertEquals("frodo.dotyou", inputs.last())
+        onNodeWithTag("login_button").performClick()
+        field.performTextReplacement("frodo dotyou ")
+        field.performImeAction()
+        assertEquals(listOf("frodo.dotyou", "frodo.dotyou"), signIns)
+    }
 }

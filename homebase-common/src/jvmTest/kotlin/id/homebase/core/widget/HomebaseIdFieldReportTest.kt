@@ -61,4 +61,20 @@ class HomebaseIdFieldReportTest {
         field.performTextInput("frodo dotyou")
         onNodeWithText("frodo.dotyou").assertExists()
     }
+
+    @Test
+    fun aTrailingPeriodOrSpace_isNotPartOfTheReportedId() = runComposeUiTest {
+        val reports = mutableListOf<String>()
+        setContent {
+            MaterialTheme {
+                HomebaseIdField(initialHomebaseId = "", onHomebaseIdChange = { reports += it })
+            }
+        }
+        val field = onNode(hasSetTextAction())
+        field.performTextReplacement("frodo.dotyou.")
+        waitForIdle()
+        field.performTextReplacement("sam dotyou ")
+        waitForIdle()
+        assertEquals(listOf("frodo.dotyou", "sam.dotyou"), reports)
+    }
 }
