@@ -150,6 +150,7 @@ import id.homebase.core.moments.services.MomentCommentItem
 import id.homebase.core.moments.services.MomentFeedItem
 import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.moments.services.MomentsVideoSession
+import id.homebase.core.moments.services.viewMode
 import id.homebase.core.settings.rememberEnterSendsMessage
 import id.homebase.common.widget.ImageInfoOverlay
 import id.homebase.common.widget.VideoInfoOverlay
@@ -313,7 +314,7 @@ fun MomentDetailPager(
 ) {
     val momentsPreferences = koinInject<MomentsPreferences>()
     val feed by momentsSource.feed.collectAsStateWithLifecycle()
-    val viewMode by momentsPreferences.viewMode.collectAsStateWithLifecycle()
+    val viewMode by momentsSource.viewMode(momentsPreferences).collectAsStateWithLifecycle()
 
     // The service emits its own canonical (userDate) order, but the feed
     // screens re-sort by view mode in [MomentsFeedViewModel] — Timeline by
@@ -368,18 +369,24 @@ fun MomentDetailPager(
 /** Black, as the detail is, so the page that loads into it doesn't flash another colour; a spinner only if it's slow. */
 @Composable
 internal fun MomentDetailLoading(onNavigateBack: () -> Unit) {
-    var slow by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(MomentDetailSpinnerDelayMs)
-        slow = true
-    }
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        if (slow) CircularProgressIndicator(color = Color.White)
+        if (rememberIsSlow()) CircularProgressIndicator(color = Color.White)
         // Desktop and web have no system Back: the wait keeps the detail's own way out.
         IconButton(onClick = onNavigateBack, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding()) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(MR.string.menu_back), tint = Color.White)
         }
     }
+}
+
+/** Whether a wait has gone on long enough to show a spinner for. */
+@Composable
+internal fun rememberIsSlow(): Boolean {
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(MomentDetailSpinnerDelayMs)
+        slow = true
+    }
+    return slow
 }
 
 private const val MomentDetailSpinnerDelayMs = 500L

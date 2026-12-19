@@ -16,7 +16,9 @@ import id.homebase.core.moments.MomentsViewMode
 import id.homebase.core.moments.services.MomentFeedItem
 import id.homebase.core.moments.services.MomentsLoad
 import id.homebase.core.moments.services.MomentsSource
+import id.homebase.core.moments.services.viewMode
 import kotlinx.collections.immutable.toPersistentMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,11 +45,13 @@ class MomentsFeedViewModel(
     private val momentsPreferences: MomentsPreferences,
 ) : ViewModel() {
 
+    private val viewMode = momentsSource.viewMode(momentsPreferences)
+
     // Seeded from the service's snapshot so a re-entry never shows a first frame with no moments.
     private val _uiState = MutableStateFlow(
         MomentsFeedUiState(
-            moments = sortedFor(momentsSource.load.value.moments, momentsPreferences.viewMode.value),
-            viewMode = momentsPreferences.viewMode.value,
+            moments = sortedFor(momentsSource.load.value.moments, viewMode.value),
+            viewMode = viewMode.value,
             feedPaneWidth = momentsPreferences.feedPaneWidthDp.value?.dp,
             isLoading = momentsSource.load.value.state == MomentsLoad.State.Loading,
             loadFailed = momentsSource.load.value.state == MomentsLoad.State.Failed,
@@ -140,6 +144,18 @@ class MomentsFeedViewModel(
         }
     }
 
+    /** Newest first: the source skips what can't be unseen, and an older one can't move the seen-up-to back. */
+    fun markShown(moments: List<MomentFeedItem>) {
+        viewModelScope.launch {
+            try {
+                moments.forEach { momentsSource.markShown(it) }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Logger.e(throwable = e, tag = TAG) { "markShown failed for ${moments.size} moments" }
+            }
+        }
+    }
+
     fun setFeedPaneWidth(width: Dp) {
         viewModelScope.launch { momentsPreferences.setFeedPaneWidthDp(width.value) }
     }
@@ -171,7 +187,7 @@ class MomentsFeedViewModel(
         viewModelScope.launch {
             var lastSize = -1
             var lastNewestId: String? = null
-            combine(momentsSource.load, momentsPreferences.viewMode, ::Pair).collect { (load, mode) ->
+            combine(momentsSource.load, viewMode, ::Pair).collect { (load, mode) ->
                 val sorted = sortedFor(load.moments, mode)
                 _uiState.update {
                     it.copy(

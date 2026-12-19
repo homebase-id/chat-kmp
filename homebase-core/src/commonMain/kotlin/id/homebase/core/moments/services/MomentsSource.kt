@@ -3,6 +3,8 @@ package id.homebase.core.moments.services
 import id.homebase.api.client.drives.files.reactions.ToggleReactionResult
 import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.core.config.momentsLabeledDrive
+import id.homebase.core.moments.MomentsPreferences
+import id.homebase.core.moments.MomentsViewMode
 import id.homebase.core.widget.EmojiReaction
 import id.homebase.resources.MR
 import id.homebase.resources.moments_detail_menu_delete
@@ -11,6 +13,7 @@ import org.jetbrains.compose.resources.StringResource
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
@@ -106,13 +109,20 @@ data class MomentRemoval(val label: StringResource, val confirms: Boolean, val f
  * [newComments]: a comment composer; without it comments are read-only.
  * [create]: posting a new moment from the feed.
  * [uploads]: its own moments upload from here, so the feed tracks their progress.
+ * [viewModes]: the Album and Reels views; without it the feed and its detail are the Timeline.
  */
 data class MomentsSourceOffers(
     val audienceTools: Boolean = true,
     val newComments: Boolean = true,
     val create: Boolean = true,
     val uploads: Boolean = true,
+    val viewModes: Boolean = true,
 )
+
+fun MomentsSource.viewMode(preferences: MomentsPreferences): StateFlow<MomentsViewMode> =
+    if (offers.viewModes) preferences.viewMode else TimelineOnly
+
+private val TimelineOnly: StateFlow<MomentsViewMode> = MutableStateFlow(MomentsViewMode.Timeline)
 
 /** The Moments tab: every moment on the moments drive. */
 class MomentsDriveSource(

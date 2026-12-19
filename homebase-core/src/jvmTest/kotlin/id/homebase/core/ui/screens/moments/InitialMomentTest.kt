@@ -11,8 +11,9 @@ class InitialMomentTest {
     private val c = Uuid.random()
 
     @Test
-    fun opensTheFirstOfTheRunThatIsInTheStream() {
-        assertEquals(InitialMoment.Open(b), initialMoment(listOf(a, b, c), listOf(c, b), isLoading = false, loadFailed = false))
+    fun opensTheTopmostOfTheRunThatIsInTheStream() {
+        assertEquals(InitialMoment.Open(c), initialMoment(listOf(a, b, c), listOf(c, b), isLoading = false, loadFailed = false))
+        assertEquals(InitialMoment.Open(b), initialMoment(listOf(a, b), listOf(c, b, a), isLoading = false, loadFailed = false))
     }
 
     @Test
