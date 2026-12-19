@@ -18,8 +18,11 @@ import androidx.compose.material.icons.outlined.PhotoAlbum
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalAbsoluteTonalElevation
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -88,10 +91,15 @@ internal fun AlbumCard(name: String, cover: PhotoGalleryItem?, counted: String, 
 internal fun AlbumPickerSheet(albums: StateFlow<List<PhotoAlbum>?>, leaveOut: Uuid?, onPick: (Uuid) -> Unit, onNew: () -> Unit, onDismiss: () -> Unit) {
     val shown by albums.collectAsStateWithLifecycle()
     AdaptiveSheet(onDismiss = onDismiss) {
+        // A wide window's dialog is tonally elevated; ListItem paints flat, so the rows take the tint themselves.
+        val rowColors = ListItemDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surfaceColorAtElevation(LocalAbsoluteTonalElevation.current),
+        )
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             Text(stringResource(MR.string.photobase_album_add), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
             ListItem(
                 leadingContent = { Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(48.dp).padding(12.dp)) },
+                colors = rowColors,
                 modifier = Modifier.clickable { dismiss(onNew) },
             ) {
                 Text(stringResource(MR.string.photobase_album_new))
@@ -101,6 +109,7 @@ internal fun AlbumPickerSheet(albums: StateFlow<List<PhotoAlbum>?>, leaveOut: Uu
                 ListItem(
                     supportingContent = { Text(photosCounted(album.photos)) },
                     leadingContent = { AlbumCover(album.cover, Modifier.size(48.dp)) },
+                    colors = rowColors,
                     modifier = Modifier.clickable { dismiss { onPick(album.id) } },
                 ) {
                     Text(album.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
