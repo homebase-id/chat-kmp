@@ -14,6 +14,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeDialog
 import androidx.compose.ui.awt.LocalAwtWindow
+import androidx.compose.ui.awt.SwingDialog
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
@@ -24,7 +25,6 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogWindow
 import id.homebase.core.ui.navigation.LocalPaneEntered
 import id.homebase.core.widget.LocalOpenOverlays
 import id.homebase.core.widget.OpenOverlays
@@ -114,7 +114,7 @@ actual fun AboveCard(modifier: Modifier, content: @Composable () -> Unit) {
     val tooltipRoom = tooltipShown || pointerInside
     val offsetX = if (menuShown) left else if (tooltipRoom) TOOLTIP_ROOM_X else 0
     val offsetY = if (menuShown) top else if (tooltipRoom) TOOLTIP_ROOM_Y else 0
-    DialogWindow(
+    SwingDialog(
         visible = entered && !covered,
         create = {
             ComposeDialog(owner, Dialog.ModalityType.MODELESS).apply {

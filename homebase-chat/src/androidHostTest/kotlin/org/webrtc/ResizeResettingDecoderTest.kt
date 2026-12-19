@@ -94,6 +94,8 @@ class ResizeResettingDecoderTest {
 
     private companion object {
         const val HELD_FRAMES = 5
+        // What hardware decoders still report, deprecated or not.
+        @Suppress("DEPRECATION")
         const val COLOR_FORMAT = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
         val DECODE_INFO = VideoDecoder.DecodeInfo(false, 0)
     }

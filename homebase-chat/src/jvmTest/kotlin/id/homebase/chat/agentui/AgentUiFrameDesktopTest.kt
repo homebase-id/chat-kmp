@@ -6,10 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.NativeClipboard
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
@@ -66,14 +63,7 @@ class AgentUiFrameDesktopTest {
 
     // A copy button puts its exact text on the clipboard, and works on your own card where actions are off.
     @Test fun copy_button_copies_its_text_on_your_own_card() = runComposeUiTest {
-        val copied = mutableListOf<ClipEntry?>()
-        val clipboard = object : Clipboard {
-            override suspend fun getClipEntry(): ClipEntry? = copied.lastOrNull()
-            override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-                copied += clipEntry
-            }
-            override val nativeClipboard: NativeClipboard get() = error("no native clipboard in tests")
-        }
+        val clipboard = FakeClipboard()
         val tree = AgentUiFixtures.valid(AgentUiFixtures.tree("""{"id":"root","type":"button","label":"Copy code","copy":"ABC-123"}"""))
         setContent {
             CompositionLocalProvider(LocalClipboard provides clipboard) {
@@ -90,6 +80,6 @@ class AgentUiFrameDesktopTest {
         }
         onNodeWithText("Copy code").performClick()
         waitForIdle()
-        assertEquals(listOf("ABC-123"), copied.map { it?.nativeClipEntry?.let { t -> (t as java.awt.datatransfer.Transferable).getTransferData(DataFlavor.stringFlavor) } })
+        assertEquals(listOf("ABC-123"), clipboard.entries.map { it?.nativeClipEntry?.let { t -> (t as java.awt.datatransfer.Transferable).getTransferData(DataFlavor.stringFlavor) } })
     }
 }

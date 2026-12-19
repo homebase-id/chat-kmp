@@ -6,7 +6,6 @@ import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.flavours.commonmark.CommonMarkFlavourDescriptor
-import org.intellij.markdown.parser.MarkdownParser
 
 /**
  * Convert a markdown body to a single-line plain-text preview.
@@ -32,7 +31,7 @@ fun markdownToPlainPreview(markdown: String, maxCodePoints: Int): String {
     if (markdown.isEmpty()) return ""
 
     val tree = try {
-        MarkdownParser(CommonMarkFlavourDescriptor()).buildMarkdownTreeFromString(markdown)
+        markdownTree(markdown, CommonMarkFlavourDescriptor())
     } catch (_: Throwable) {
         // The CommonMark parser is robust, but never let a preview crash the
         // caller — fall back to a whitespace-collapsed copy of the raw source.

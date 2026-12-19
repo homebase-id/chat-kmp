@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -31,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.unit.dp
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.resources.MR
@@ -59,7 +59,7 @@ fun PhoneNumberField(
     supportingText: String? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
 ) {
-    val region = Locale.current.region
+    val region = LocalLocale.current.region
     // Seed country/national from the incoming value once; the field owns them after.
     val seeded = remember { splitE164(e164Value, region) }
     var country by remember { mutableStateOf(seeded.first ?: defaultCountryFor(region)) }

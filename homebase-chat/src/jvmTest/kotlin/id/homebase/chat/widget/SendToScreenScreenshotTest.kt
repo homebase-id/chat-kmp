@@ -53,7 +53,7 @@ class SendToScreenScreenshotTest {
             RecipientGroupModel(RecipientType.Recents, listOf(frodo, sam)),
             RecipientGroupModel(RecipientType.Contacts, listOf(merry, pippin)),
         ),
-        selected = persistentListOf<RecipientModel>().addAll(selected),
+        selected = persistentListOf<RecipientModel>().addingAll(selected),
     )
 
     private val attachments = List(2) {

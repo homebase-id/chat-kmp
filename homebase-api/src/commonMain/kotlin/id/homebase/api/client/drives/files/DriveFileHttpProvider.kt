@@ -35,7 +35,7 @@ import kotlinx.coroutines.flow.flow
 import io.ktor.utils.io.ByteReadChannel
 import kotlin.time.Duration.Companion.seconds
 import io.ktor.client.statement.HttpResponse
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import kotlinx.io.readByteArray
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.contentLength
@@ -76,7 +76,7 @@ private fun ByteReadChannel.asFlow(chunkSize: Int = 64 * 1024, stallMillis: Long
 
 // The refusal's ProblemDetails, for its reason and Details; without it the status still says what happened.
 private suspend fun HttpResponse.errorBody(): ByteArray = try {
-    withContext(Dispatchers.Default) { withTimeoutOrNull(ERROR_BODY_WAIT) { bodyAsChannel().readRemaining(MAX_ERROR_BODY).readByteArray() } }
+    withContext(Dispatchers.Default) { withTimeoutOrNull(ERROR_BODY_WAIT) { bodyAsChannel().readBuffer(MAX_ERROR_BODY).readByteArray() } }
 } catch (e: IOException) {
     null
 } ?: ByteArray(0)

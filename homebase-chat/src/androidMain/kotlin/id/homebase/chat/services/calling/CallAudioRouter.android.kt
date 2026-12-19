@@ -89,7 +89,7 @@ actual class CallAudioRouter actual constructor() {
             @Suppress("DEPRECATION")
             audio.isSpeakerphoneOn = route == AudioRoute.Speaker
             @Suppress("DEPRECATION")
-            Logger.i(TAG) { "route set $route speakerphoneOn=${audio.isSpeakerphoneOn} mode=${audio.mode}" }
+            Logger.i(tag = TAG) { "route set $route speakerphoneOn=${audio.isSpeakerphoneOn} mode=${audio.mode}" }
         }
     }
 

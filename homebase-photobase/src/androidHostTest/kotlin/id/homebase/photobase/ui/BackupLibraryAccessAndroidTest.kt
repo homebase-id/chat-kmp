@@ -79,6 +79,8 @@ class BackupLibraryAccessAndroidTest {
         assertTrue(denied in request.requestedPermissions)
         val packageManager = shadowOf(rule.activity.packageManager)
         request.requestedPermissions.forEach { packageManager.setShouldShowRequestPermissionRationale(it, false) }
+        // The system still answers a permission request through this; the Activity Result API listens to it.
+        @Suppress("DEPRECATION")
         rule.activity.onRequestPermissionsResult(
             request.requestCode,
             request.requestedPermissions,

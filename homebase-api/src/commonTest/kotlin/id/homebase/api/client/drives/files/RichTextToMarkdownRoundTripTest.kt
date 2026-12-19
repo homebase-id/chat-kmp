@@ -1,12 +1,11 @@
 package id.homebase.api.client.drives.files
 
-import id.homebase.api.util.ChatMarkdownFlavour
+import id.homebase.api.util.markdownTree
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
-import org.intellij.markdown.parser.MarkdownParser
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -41,7 +40,7 @@ class RichTextToMarkdownRoundTripTest {
                 }
             }
         }
-        walk(MarkdownParser(ChatMarkdownFlavour).buildMarkdownTreeFromString(markdown), M())
+        walk(markdownTree(markdown), M())
         return out
     }
 

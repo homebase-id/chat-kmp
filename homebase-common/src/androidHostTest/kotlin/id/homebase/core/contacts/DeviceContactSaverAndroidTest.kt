@@ -34,16 +34,17 @@ class DeviceContactSaverAndroidTest {
 
     private fun allowInsert() {
         shadowOf(context as android.app.Application).checkActivities(true)
-        val probe = Intent(ContactsContract.Intents.Insert.ACTION).setType(ContactsContract.RawContacts.CONTENT_TYPE)
-        shadowOf(context.packageManager).addResolveInfoForIntent(
-            probe,
-            android.content.pm.ResolveInfo().apply {
-                activityInfo = android.content.pm.ActivityInfo().apply {
-                    packageName = "com.example.contacts"
-                    name = "Editor"
-                }
-            },
-        )
+        val editor = android.content.ComponentName("com.example.contacts", "com.example.contacts.Editor")
+        shadowOf(context.packageManager).run {
+            addActivityIfNotPresent(editor)
+            addIntentFilterForActivity(
+                editor,
+                android.content.IntentFilter(ContactsContract.Intents.Insert.ACTION).apply {
+                    addCategory(Intent.CATEGORY_DEFAULT)
+                    addDataType(ContactsContract.RawContacts.CONTENT_TYPE)
+                },
+            )
+        }
     }
 
     @Test

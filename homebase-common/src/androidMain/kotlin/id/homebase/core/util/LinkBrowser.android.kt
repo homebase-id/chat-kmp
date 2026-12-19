@@ -4,13 +4,13 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.browser.customtabs.CustomTabsService
 import androidx.browser.customtabs.CustomTabsServiceConnection
 import androidx.browser.customtabs.CustomTabsSession
 import androidx.core.net.toUri
-import androidx.core.os.bundleOf
 import co.touchlab.kermit.Logger
 import id.homebase.api.ActivityProvider
 import java.util.concurrent.Executors
@@ -92,7 +92,7 @@ actual object LinkBrowser {
     // Low confidence only (no leading URL): the browser may preconnect but not prerender a page with the
     // user's cookies just because the card scrolled past.
     private fun mayLaunch(session: CustomTabsSession) {
-        val likely = wanted.map { bundleOf(CustomTabsService.KEY_URL to it.toUri()) }
+        val likely = wanted.map { Bundle().apply { putParcelable(CustomTabsService.KEY_URL, it.toUri()) } }
         binderCalls.execute {
             runCatching { session.mayLaunchUrl(null, null, likely) }
                 .onSuccess { if (!it) Logger.i(tag = TAG) { "The browser declined mayLaunchUrl" } }
