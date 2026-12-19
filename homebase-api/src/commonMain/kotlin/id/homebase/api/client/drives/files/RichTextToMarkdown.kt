@@ -1,11 +1,10 @@
 package id.homebase.api.client.drives.files
 
-import id.homebase.api.util.ChatMarkdownFlavour
 import id.homebase.api.util.longestBacktickRun
+import id.homebase.api.util.markdownParser
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
-import org.intellij.markdown.parser.MarkdownParser
 
 private val headingLevels = mapOf("h1" to 1, "h2" to 2, "h3" to 3, "h4" to 4, "h5" to 5, "h6" to 6)
 private val blockTypes = setOf("p", "paragraph", "blockquote", "code_block", "ul", "ol", "li") + headingLevels.keys
@@ -233,7 +232,7 @@ private fun RenderedInline.misparsedSegment(): Segment? {
         for (i in node.startOffset until node.endOffset) marksAt[i] = inner
         node.children.forEach { walk(it, inner) }
     }
-    walk(MarkdownParser(ChatMarkdownFlavour).parseInline(MarkdownElementTypes.PARAGRAPH, markdown, 0, markdown.length), 0)
+    walk(markdownParser().parseInline(MarkdownElementTypes.PARAGRAPH, markdown, 0, markdown.length), 0)
     val leaked = delimiters.firstOrNull { d -> (d.start until d.end).any { !consumed[it] } }
     fun afterLeak(s: Segment) = leaked != null && if (leaked.opens) s.firstUnit >= leaked.unit else s.firstUnit > leaked.unit
     return segments.firstOrNull { marksAt[it.start] != it.marks || afterLeak(it) }

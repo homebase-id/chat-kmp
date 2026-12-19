@@ -41,6 +41,7 @@ class PhotoBackupController(
     @Volatile private var foregroundJob: Job? = null
     // Every in-app job is its child, so leaving the app or a stop also reaches one Back up now replaced.
     private val inAppRuns = SupervisorJob(scope.coroutineContext[Job])
+    private val inAppScope = CoroutineScope(scope.coroutineContext + inAppRuns)
     // Set when the app first opens: every foreground run, whoever starts it, waits out what is left.
     private var runNotBefore: TimeMark? = null
     @Volatile private var runStarted = false
@@ -85,7 +86,7 @@ class PhotoBackupController(
             return
         }
         runStarted = false
-        val job = scope.launch(inAppRuns, start = CoroutineStart.LAZY) {
+        val job = inAppScope.launch(start = CoroutineStart.LAZY) {
             awaitReplacedJobs()
             runNotBefore?.let { delay(-it.elapsedNow()) }
             runStarted = true
@@ -339,7 +340,7 @@ class PhotoBackupController(
             // The user's run would supersede its run anyway.
             foregroundJob?.cancel()
             runStarted = false
-            val job = scope.launch(inAppRuns, start = CoroutineStart.LAZY) {
+            val job = inAppScope.launch(start = CoroutineStart.LAZY) {
                 awaitReplacedJobs()
                 // Only now: until then any video in progress is the replaced job's, and is being cut off.
                 runStarted = true

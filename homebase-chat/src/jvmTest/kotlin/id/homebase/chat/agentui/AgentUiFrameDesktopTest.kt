@@ -9,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.NativeClipboard
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
@@ -72,7 +71,8 @@ class AgentUiFrameDesktopTest {
             override suspend fun setClipEntry(clipEntry: ClipEntry?) {
                 copied += clipEntry
             }
-            override val nativeClipboard: NativeClipboard get() = error("no native clipboard in tests")
+            @Suppress("OVERRIDE_DEPRECATION")
+            override val nativeClipboard: Nothing get() = error("no native clipboard in tests")
         }
         val tree = AgentUiFixtures.valid(AgentUiFixtures.tree("""{"id":"root","type":"button","label":"Copy code","copy":"ABC-123"}"""))
         setContent {

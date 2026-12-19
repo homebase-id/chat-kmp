@@ -14,7 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import co.touchlab.kermit.Logger
@@ -80,7 +80,7 @@ internal fun MotionClipFrames(
             .drawBehind {
                 val image = clip.image ?: return@drawBehind
                 val source = Rect.makeWH(image.width.toFloat(), image.height.toFloat())
-                drawIntoCanvas { it.nativeCanvas.drawImageRect(image, source, Rect.makeWH(size.width, size.height), LINEAR, null, true) }
+                drawIntoCanvas { it.skiaCanvas.drawImageRect(image, source, Rect.makeWH(size.width, size.height), LINEAR, null, true) }
             },
     )
 }

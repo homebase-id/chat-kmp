@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.ui.platform.LocalLocale
 import id.homebase.resources.profile_card_content_cant_go
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Public
@@ -105,7 +106,6 @@ import id.homebase.resources.profile_card_content_delete
 import id.homebase.resources.profile_card_audience_public
 import id.homebase.resources.profile_card_sheet_available_on
 import id.homebase.resources.profile_card_sheet_not_on_card
-import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.platform.testTag
 import id.homebase.resources.profile_card_content_more
 import id.homebase.core.ui.screens.profile.PROFILE_TYPE_FIELDS
@@ -351,7 +351,7 @@ internal fun ContentSheet(
     // Opens expanded: from the half-height anchor the keyboard covers the field and Save.
     AdaptiveSheet(onDismiss = onDismiss, expandFully = true) {
         var shownType by remember { mutableStateOf(type) }
-        val region = Locale.current.region
+        val region = LocalLocale.current.region
         val original = remember(editing?.id) { editing?.asEdited(region) }
         val data = remember(shownType) { mutableStateMapOf<String, String>().apply { original?.let { putAll(it.data) } } }
         var audience by remember(editing?.id) { mutableStateOf(editing?.audience ?: card.newItemAudience()) }

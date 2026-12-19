@@ -56,6 +56,7 @@ class BubbleTextSelectionTest {
         override suspend fun setClipEntry(clipEntry: ClipEntry?) {
             entry = clipEntry
         }
+        @Suppress("OVERRIDE_DEPRECATION")
         override val nativeClipboard = java.awt.datatransfer.Clipboard("test")
 
         fun text(): String? = (entry?.nativeClipEntry as? Transferable)

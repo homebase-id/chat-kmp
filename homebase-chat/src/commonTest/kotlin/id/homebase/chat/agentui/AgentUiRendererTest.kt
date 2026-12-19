@@ -9,7 +9,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.NativeClipboard
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -67,7 +66,8 @@ class AgentUiRendererTest {
         override suspend fun setClipEntry(clipEntry: ClipEntry?) {
             entries += clipEntry
         }
-        override val nativeClipboard: NativeClipboard get() = error("no native clipboard in tests")
+        @Suppress("OVERRIDE_DEPRECATION")
+        override val nativeClipboard: Nothing get() = error("no native clipboard in tests")
     }
 
     @Test fun reference_card_shows_caption_chips_and_buttons() = runComposeUiTest {

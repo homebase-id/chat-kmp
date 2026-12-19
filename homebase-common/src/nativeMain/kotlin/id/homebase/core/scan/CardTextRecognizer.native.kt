@@ -34,7 +34,7 @@ actual suspend fun recognizeCardText(jpeg: ByteArray): String? = withContext(Dis
     val performed = memScoped {
         val error = alloc<kotlinx.cinterop.ObjCObjectVar<NSError?>>()
         handler.performRequests(listOf(request), error.ptr).also {
-            if (!it) Logger.w(TAG) { "text recognition failed: code ${error.value?.code}" }
+            if (!it) Logger.w(tag = TAG) { "text recognition failed: code ${error.value?.code}" }
         }
     }
     if (!performed) return@withContext null

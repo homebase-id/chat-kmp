@@ -180,7 +180,7 @@ class HdrDisplayDeviceTest {
         val tile = decoder.decodeRegion(Rect(1000, 1000, 2024, 2024), BitmapFactory.Options().apply { inSampleSize = 2 })
         Log.i("HdrDisplay", "tile: ${tile.width}x${tile.height} ${tile.config} gainmap=${tile.hasGainmap()}")
         val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
-        Log.i("HdrDisplay", "display: hdr types ${display?.hdrCapabilities?.supportedHdrTypes?.toList()} hdr/sdr ratio available ${display?.isHdrSdrRatioAvailable} ratio ${display?.hdrSdrRatio}")
+        Log.i("HdrDisplay", "display: hdr types ${display?.mode?.supportedHdrTypes?.toList()} hdr/sdr ratio available ${display?.isHdrSdrRatioAvailable} ratio ${display?.hdrSdrRatio}")
         assertTrue(tile.hasGainmap(), "the tile has the gain map")
     }
 }
