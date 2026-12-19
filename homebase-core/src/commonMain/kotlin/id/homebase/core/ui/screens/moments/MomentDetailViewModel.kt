@@ -248,7 +248,16 @@ class MomentDetailViewModel(
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
-        MomentDetailUiState(initialPayloadKey = initialPayloadKey),
+        // The moment the feed already holds, so the screen's first frame shows its media rather than a spinner.
+        momentsSource.feed.value.firstOrNull { it.id == momentId }.let { known ->
+            MomentDetailUiState(
+                moment = known,
+                offers = momentsSource.offers,
+                removal = known?.let(momentsSource::removal),
+                isLoading = known == null,
+                initialPayloadKey = initialPayloadKey,
+            )
+        },
     )
 
     /**

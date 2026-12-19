@@ -2234,9 +2234,8 @@ private fun CommentsSheet(
     onAction: (MomentDetailUiAction) -> Unit,
     onDismiss: () -> Unit,
     // When set, the sheet content is pinned to this fraction of the available
-    // height so the surface behind it stays partly visible (timeline use — the
-    // tapped moment peeks above the sheet). Null sizes to content and grows up
-    // to full height (detail use, over the black immersive viewer).
+    // height so the shrunk media above it stays visible. Null sizes to content
+    // and grows up to full height.
     heightFraction: Float? = null,
     // Overrides the modal scrim. The detail screen passes Color.Transparent so
     // the media it shrinks to the top third above the sheet stays bright;
@@ -2569,8 +2568,8 @@ private fun RailReactionPill(
 /**
  * A single [CommentRow] wired from [MomentDetailUiState] — derives the
  * "is mine" / editing / deleting flags and forwards the per-comment actions.
- * Extracted so the detail [CommentsSheet] (also reused by the timeline's
- * [MomentCommentsSheet]) renders identical rows from one place.
+ * Extracted so the detail [CommentsSheet] and the docked rail render identical
+ * rows from one place.
  */
 @Composable
 private fun CommentRowFromState(
@@ -2599,87 +2598,6 @@ private fun CommentRowFromState(
         },
         modifier = modifier,
     )
-}
-
-/**
- * Modal comments + description sheet for a moment on the compact timeline (see
- * [MomentsScreen]). Wraps the same [CommentsSheet] the full-screen detail view
- * uses — so both surfaces show an identical thread — and adds the
- * comment-delete confirmation dialog (the detail screen wires that itself in
- * `DetailContent`, which this entry point doesn't go through).
- *
- * As a `ModalBottomSheet`, [CommentsSheet] brings its own scrim and blocks the
- * feed behind it until the user swipes it down or taps the scrim, so the thread
- * stays locked to the moment it was opened from.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun MomentCommentsSheet(
-    uiState: MomentDetailUiState,
-    onAction: (MomentDetailUiAction) -> Unit,
-    onDismiss: () -> Unit,
-    // Lifted in by the timeline feed list so it can observe the sheet's target
-    // state and drop the shrunk media band in parallel with the slide-down.
-    // Defaults to a locally-remembered state for any other caller.
-    sheetState: SheetState = rememberExpandedSheetState(),
-    snackbarHostState: SnackbarHostState? = null,
-) {
-    CommentsSheet(
-        uiState = uiState,
-        // Until the moment resolves from the feed, assume comments are allowed
-        // so the composer doesn't flash hidden then in on first frame.
-        commentsEnabled = uiState.moment?.commentsEnabled ?: true,
-        onAction = onAction,
-        onDismiss = onDismiss,
-        // Leave the top third showing the tapped moment (MomentsScreen shrinks
-        // it to a band above the sheet).
-        heightFraction = 0.65f,
-        // Transparent scrim so the shrunk media band above the sheet stays
-        // bright instead of being dimmed by the default modal scrim.
-        scrimColor = Color.Transparent,
-        sheetState = sheetState,
-        snackbarHostState = snackbarHostState,
-    )
-
-    // The description menu's Delete lands here. Wired in this entry point (the
-    // timeline feed sheet) the same way DetailContent wires it for reels — this
-    // path doesn't go through DetailContent, so without this the RequestDelete
-    // action would toggle showDeleteDialog with no dialog ever rendered.
-    if (uiState.showDeleteDialog) {
-        DeleteMomentDialog(
-            allowDeleteForEveryone = uiState.isMine,
-            onDeleteForMe = {
-                onAction(MomentDetailUiAction.ConfirmDeleteMoment(forEveryone = false))
-            },
-            onDeleteForEveryone = {
-                onAction(MomentDetailUiAction.ConfirmDeleteMoment(forEveryone = true))
-            },
-            onDismiss = { onAction(MomentDetailUiAction.DismissDeleteDialog) },
-        )
-    }
-
-    val deleteCommentTarget = uiState.deleteCommentDialogTarget
-    if (deleteCommentTarget != null) {
-        DeleteCommentDialog(
-            onDeleteForMe = {
-                onAction(
-                    MomentDetailUiAction.ConfirmDeleteComment(
-                        commentId = deleteCommentTarget,
-                        forEveryone = false,
-                    ),
-                )
-            },
-            onDeleteForEveryone = {
-                onAction(
-                    MomentDetailUiAction.ConfirmDeleteComment(
-                        commentId = deleteCommentTarget,
-                        forEveryone = true,
-                    ),
-                )
-            },
-            onDismiss = { onAction(MomentDetailUiAction.DismissDeleteCommentDialog) },
-        )
-    }
 }
 
 // Width budget for the detail-pane media block. Below MediaWideBreakpoint the
@@ -3414,10 +3332,7 @@ private fun MomentDescriptionSection(
 /**
  * Author-only overflow next to a moment's description. Replaces the standalone
  * edit pencil with a [MoreVert] menu so the same surface offers both **Edit
- * description** and **Delete** — and because this description section is shown
- * from both the reels detail pane and the timeline's [MomentCommentsSheet],
- * surfacing delete here is what gives the feed a delete path (the reels-only
- * immersive top-bar [MomentOverflowMenu] never appears over the feed).
+ * description** and **Delete**.
  */
 @Composable
 private fun MomentDescriptionMenu(
