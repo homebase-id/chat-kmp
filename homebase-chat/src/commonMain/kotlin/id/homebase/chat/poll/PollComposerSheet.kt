@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -41,9 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.composer.ComposerEditableField
 import id.homebase.chat.composer.ComposerTitleField
+import id.homebase.chat.composer.maxCodePoints
 import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.widget.GuardedComposerSheet
@@ -92,7 +93,10 @@ fun PollComposerSheet(
 }
 
 /** One editable poll option. [id] is a stable local key for reorder/list rendering. */
-private data class OptionDraft(val id: Long, val text: String)
+private class OptionDraft(val id: Long, val state: TextFieldState = TextFieldState())
+
+private val QuestionLimit = maxCodePoints(PollDescriptor.MAX_QUESTION_CP)
+private val OptionLimit = maxCodePoints(PollDescriptor.MAX_OPTION_CP)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalUuidApi::class)
 @Composable
@@ -106,28 +110,28 @@ private fun PollComposerContent(
     val scope = rememberCoroutineScope()
     val brand = HomebaseTheme.extendedColors.bubbleSentSurface
 
-    var question by remember { mutableStateOf("") }
+    val question = remember { TextFieldState() }
     // ReorderableColumn keys its fixed-size internal offset arrays on the LIST
     // INSTANCE (remember(list, spacing)), so the list must be an immutable List
     // reassigned wholesale on every change — a mutated-in-place SnapshotStateList
     // keeps the same instance, the arrays never resize, and a newly added row
     // indexes past their end (IndexOutOfBoundsException during placement).
-    var options by remember { mutableStateOf(listOf(OptionDraft(0, ""), OptionDraft(1, ""))) }
+    var options by remember { mutableStateOf(listOf(OptionDraft(0), OptionDraft(1))) }
     var nextId by remember { mutableStateOf(2L) }
     var allowMultiple by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
 
     val isValid by remember {
         derivedStateOf {
-            question.isNotBlank() &&
-                options.count { it.text.isNotBlank() } >= PollDescriptor.MIN_OPTIONS &&
+            question.text.isNotBlank() &&
+                options.count { it.state.text.isNotBlank() } >= PollDescriptor.MIN_OPTIONS &&
                 !sending
         }
     }
 
     // Report unsaved content up so the sheet guards swipe/scrim/back/close
     // against accidental discard (#891).
-    val hasUnsavedContent = question.isNotBlank() || options.any { it.text.isNotBlank() }
+    val hasUnsavedContent = question.text.isNotBlank() || options.any { it.state.text.isNotBlank() }
     LaunchedEffect(hasUnsavedContent) { onUnsavedContentChange(hasUnsavedContent) }
 
     val doSend: () -> Unit = {
@@ -139,9 +143,8 @@ private fun PollComposerContent(
                 // disabled for the rest of the sheet's life.
                 try {
                     val descriptor = PollDescriptor(
-                        question = question.trim().truncateToCodePoints(PollDescriptor.MAX_QUESTION_CP),
-                        options = options.map { it.text.trim() }.filter { it.isNotBlank() }
-                            .map { it.truncateToCodePoints(PollDescriptor.MAX_OPTION_CP) },
+                        question = question.text.toString().trim(),
+                        options = options.map { it.state.text.toString().trim() }.filter { it.isNotBlank() },
                         allowMultiple = allowMultiple,
                     )
                     runCatching {
@@ -202,8 +205,8 @@ private fun PollComposerContent(
         ) {
             // Question — borderless headline with a brand-blue underline indicator.
             ComposerTitleField(
-                value = question,
-                onValueChange = { question = it.truncateToCodePoints(PollDescriptor.MAX_QUESTION_CP) },
+                state = question,
+                inputTransformation = QuestionLimit,
                 placeholder = stringResource(MR.string.chat_poll_question_hint),
                 brand = brand,
             )
@@ -235,13 +238,8 @@ private fun PollComposerContent(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             ComposerEditableField(
-                                value = item.text,
-                                onValueChange = { new ->
-                                    val capped = new.truncateToCodePoints(PollDescriptor.MAX_OPTION_CP)
-                                    options = options.map {
-                                        if (it.id == item.id) it.copy(text = capped) else it
-                                    }
-                                },
+                                state = item.state,
+                                inputTransformation = OptionLimit,
                                 placeholder = optionHint,
                                 singleLine = true,
                                 cursorColor = brand,
@@ -279,7 +277,7 @@ private fun PollComposerContent(
             TextButton(
                 onClick = {
                     if (options.size < PollDescriptor.MAX_OPTIONS) {
-                        options = options + OptionDraft(nextId, "")
+                        options = options + OptionDraft(nextId)
                         nextId += 1
                     }
                 },
