@@ -22,15 +22,18 @@ import platform.posix.setsockopt
 import platform.posix.sockaddr_in
 import platform.posix.socket
 import platform.posix.socklen_tVar
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.concurrent.AtomicInt
-import kotlin.native.concurrent.TransferMode
-import kotlin.native.concurrent.Worker
 
 @OptIn(ExperimentalForeignApi::class)
 actual class StallingServer actual constructor() : AutoCloseable {
     private val listenFd = socket(AF_INET, SOCK_STREAM, 0).also { check(it >= 0) { "socket() failed" } }
     private val acceptedFd = AtomicInt(-1)
-    private val worker = Worker.start()
+    private val acceptor: Job
     actual val port: Int
 
     init {
@@ -52,14 +55,12 @@ actual class StallingServer actual constructor() : AutoCloseable {
             val p = addr.sin_port.toInt()
             ((p and 0xff) shl 8) or ((p shr 8) and 0xff)
         }
-        val fd = listenFd
-        val out = acceptedFd
-        worker.execute(TransferMode.SAFE, { fd to out }) { (l, o) -> o.value = accept(l, null, null) }
+        acceptor = CoroutineScope(Dispatchers.IO).launch { acceptedFd.value = accept(listenFd, null, null) }
     }
 
     actual override fun close() {
         acceptedFd.value.takeIf { it >= 0 }?.let { platform.posix.close(it) }
         platform.posix.close(listenFd)
-        worker.requestTermination(processScheduledJobs = false)
+        acceptor.cancel()
     }
 }
