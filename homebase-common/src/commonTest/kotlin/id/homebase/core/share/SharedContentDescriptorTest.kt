@@ -117,11 +117,10 @@ class SharedContentDescriptorTest {
 
     @Test
     fun multi_target_descriptor_round_trips_in_order() {
-        val json = Json { ignoreUnknownKeys = true }
         val original = descriptor(text = null, url = null, fileNames = listOf("v.mp4"))
             .copy(targetConversationId = "b", targetConversationIds = listOf("b", "a", "c"))
-        val parsed = json.decodeFromString<SharedContentDescriptor>(
-            json.encodeToString(SharedContentDescriptor.serializer(), original),
+        val parsed = lenient.decodeFromString<SharedContentDescriptor>(
+            lenient.encodeToString(SharedContentDescriptor.serializer(), original),
         )
         assertEquals(listOf("b", "a", "c"), parsed.allTargetConversationIds())
     }
@@ -135,11 +134,10 @@ class SharedContentDescriptorTest {
 
     @Test
     fun destination_round_trips() {
-        val json = Json { ignoreUnknownKeys = true }
         ShareDestination.entries.forEach { destination ->
             val original = descriptor(text = "x", url = null).copy(destination = destination)
-            val parsed = json.decodeFromString<SharedContentDescriptor>(
-                json.encodeToString(SharedContentDescriptor.serializer(), original),
+            val parsed = lenient.decodeFromString<SharedContentDescriptor>(
+                lenient.encodeToString(SharedContentDescriptor.serializer(), original),
             )
             assertEquals(destination, parsed.destination)
         }
@@ -161,14 +159,13 @@ class SharedContentDescriptorTest {
 
     @Test
     fun cache_round_trips_activated_destinations() {
-        val json = Json { ignoreUnknownKeys = true }
         val original = ShareConversationCacheData(
             conversations = emptyList(),
             updatedAt = 1,
             userDomain = "a.b",
             activatedDestinations = listOf(ShareDestination.Vault, ShareDestination.WebDrop),
         )
-        val parsed = json.decodeFromString<ShareConversationCacheData>(json.encodeToString(original))
+        val parsed = lenient.decodeFromString<ShareConversationCacheData>(lenient.encodeToString(original))
         assertEquals(listOf(ShareDestination.Vault, ShareDestination.WebDrop), parsed.activatedDestinations)
     }
 

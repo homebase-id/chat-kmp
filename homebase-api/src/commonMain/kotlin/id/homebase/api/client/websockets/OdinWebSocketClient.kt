@@ -261,14 +261,9 @@ class OdinWebSocketClient(
             val text = frame.readText()
 
             val envelope = OdinSystemSerializer.deserialize<WebSocketClientNotificationPayload>(text)
-            val notification: ClientNotificationPayload? = OdinSystemSerializer
+            val notification = OdinSystemSerializer
                 .deserialize<ClientNotificationPayload>(connection.decrypt(envelope))
                 .copy(appIds = envelope.appIds)
-
-            if (notification == null) {
-                Logger.e { "Received null WebSocket notification payload, ignoring" }
-                return
-            }
 
             connection.receive(notification)
             // Read, not yet dispatched, counts: the batch delay mustn't decide how long the connection stayed up.

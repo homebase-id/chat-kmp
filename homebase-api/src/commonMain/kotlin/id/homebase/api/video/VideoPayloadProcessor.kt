@@ -361,12 +361,7 @@ class VideoPayloadProcessor(
         // have already been re-encoded into the HLS segment or encrypted payload, and
         // its metadata has been read above.)
 
-        val playlistContent =
-            if (playlistPath != null) {
-                fileOperationsProvider.readFileBytes(playlistPath).decodeToString()
-            } else {
-                null
-            }
+        val playlistContent = playlistPath?.let { fileOperationsProvider.readFileBytes(it).decodeToString() }
 
         val metadata =
             VideoMetadata(
