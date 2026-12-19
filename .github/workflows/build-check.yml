@@ -61,6 +61,13 @@ jobs:
           JDK_21: ${{ env.JAVA_HOME }}
           CI: true
 
+      - name: Compile what no test run builds
+        # Every module's web tests, and homebase-api's common code as the IDE compiles it: both broke unseen.
+        run: ./gradlew compileTestKotlinWasmJs :homebase-api:compileCommonMainKotlinMetadata --no-configuration-cache --no-parallel
+        env:
+          JDK_21: ${{ env.JAVA_HOME }}
+          CI: true
+
       - name: Publish Test Results
         uses: EnricoMi/publish-unit-test-result-action@v2
         if: always()  # Run even if tests fail
@@ -159,6 +166,13 @@ jobs:
           JDK_21: ${{ env.JAVA_HOME }}
           SIM_RUNTIME: ${{ runner.environment == 'self-hosted' && 'com.apple.CoreSimulator.SimRuntime.iOS-27-2' || '' }}
           SIM_DEVICE: iPhone 18 Pro
+
+      # Only homebase-api's and homebase-notifshared's iOS tests run in the step above; the rest must at least compile.
+      - name: Compile every module's iOS tests
+        if: ${{ matrix.name == 'iOS' }}
+        run: ./gradlew compileTestKotlinIosSimulatorArm64
+        env:
+          JDK_21: ${{ env.JAVA_HOME }}
 
       # Kept so the numbers measurement tests print (memory, quality) can be read after the run.
       - name: Upload iOS test reports
