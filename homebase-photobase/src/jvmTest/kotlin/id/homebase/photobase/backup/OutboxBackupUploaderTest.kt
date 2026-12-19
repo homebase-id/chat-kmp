@@ -1,5 +1,6 @@
 package id.homebase.photobase.backup
 
+import id.homebase.api.video.VideoWorkYieldedException
 import id.homebase.upload.ContentHashes
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.homebase.api.client.KeyHeader
@@ -271,6 +272,31 @@ class OutboxBackupUploaderTest {
             request.opened(request.payloads[1]),
         )
         request.payloads.forEach { File(it.filePath).delete() }
+    }
+
+    @Test
+    fun aLivePhotoGivesWayToVideoWorkBeforeItsUploadIsBuilt() = runTest {
+        val still = "still".encodeToByteArray()
+        val motion = "motion".encodeToByteArray()
+        val (row, uniqueId) = rowFor("a", BackupMediaType.LivePhoto, still, motion)
+        val uploader = backgroundScope.uploader(
+            listOf(
+                ExportedPart(ExportedPartRole.Primary, file("s.heic", still), "image/heic", false),
+                ExportedPart(ExportedPartRole.PairedVideo, file("m.mov", motion), "video/quicktime", false),
+            ),
+        )
+        var transcodeReached = false
+        val busy = object : TranscodeGuard {
+            override fun giveWayIfBusy() = throw VideoWorkYieldedException()
+            override suspend fun invoke(transcode: suspend () -> HandOffResult): HandOffResult? {
+                transcodeReached = true
+                throw VideoWorkYieldedException()
+            }
+        }
+
+        assertFailsWith<VideoWorkYieldedException> { uploader.handOff(row, uniqueId, busy) }
+
+        assertFalse(transcodeReached, "it gave way before its thumbnails and still were built")
     }
 
     @Test

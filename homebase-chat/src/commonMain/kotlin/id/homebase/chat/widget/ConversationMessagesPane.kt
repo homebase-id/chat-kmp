@@ -279,7 +279,6 @@ internal fun ConversationMessagesPane(
                                 launchers = launchers,
                                 revealed = transition.currentState == EnterExitState.Visible,
                                 momentSendQuality = uiState.momentSendQuality,
-                                momentSharing = data.conversationId in uiState.sharingMomentIn,
                                 onUiAction = onUiAction,
                             )
                         }

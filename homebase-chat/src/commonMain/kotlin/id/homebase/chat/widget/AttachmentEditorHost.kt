@@ -54,7 +54,6 @@ import id.homebase.resources.MR
 import id.homebase.resources.cd_send_to
 import id.homebase.resources.chat_moment_caption_hint
 import id.homebase.resources.chat_moment_destination
-import id.homebase.resources.chat_moment_sharing
 import id.homebase.resources.chat_moment_toggle
 import org.jetbrains.compose.resources.stringResource
 
@@ -75,7 +74,6 @@ internal fun AttachmentEditorHost(
     // Null: no Moment switch.
     onShareMoment: ((caption: String, quality: SendQuality) -> Unit)? = null,
     momentSendQuality: SendQuality = sendQuality,
-    momentSharing: Boolean = false,
 ) {
     var captionEmojiPickerOpen by remember { mutableStateOf(false) }
     val viewOnceState = rememberViewOnceComposerState()
@@ -100,9 +98,8 @@ internal fun AttachmentEditorHost(
             if (moment) momentToggle = MomentToggle(it)
             else onUiAction(ConversationListUiAction.SetSendQuality(it))
         },
-        editingEnabled = !momentSharing,
         centerImageInPage = true,
-        addMoreEnabled = !viewOnce && !momentSharing,
+        addMoreEnabled = !viewOnce,
         onAddFile = onAddFile,
         onAddImage = onAddImage,
         onCameraClick = onCameraClick,
@@ -163,7 +160,7 @@ internal fun AttachmentEditorHost(
         collapseSecondaryChrome = captionEmojiPickerOpen,
         qualityLabelShown = !(momentOffered && narrowWindow),
         toolRowEndSlot = {
-            if (momentOffered) MomentSwitch(checked = moment, enabled = !momentSharing, narrow = narrowWindow) {
+            if (momentOffered) MomentSwitch(checked = moment, narrow = narrowWindow) {
                 momentToggle = momentToggle.toggled(momentSendQuality)
             }
         },
@@ -183,8 +180,6 @@ internal fun AttachmentEditorHost(
                     }
                 },
                 nextInsteadOfSend = data.isChatListCapture,
-                inFlight = if (moment) momentSharing else null,
-                inFlightDescription = stringResource(MR.string.chat_moment_sharing),
                 placeholder = if (moment) stringResource(MR.string.chat_moment_caption_hint) else null,
                 onEmojiPickerVisibilityChanged = { captionEmojiPickerOpen = it },
                 onPasteImage = { imageBytes ->
@@ -203,13 +198,13 @@ internal fun AttachmentEditorHost(
 }
 
 @Composable
-private fun MomentSwitch(checked: Boolean, enabled: Boolean, narrow: Boolean, onToggle: () -> Unit) {
+private fun MomentSwitch(checked: Boolean, narrow: Boolean, onToggle: () -> Unit) {
     val narrowLabelWidth = with(LocalDensity.current) { MOMENT_LABEL_NARROW_WIDTH.toDp() }
     Row(
         modifier = Modifier
             .heightIn(min = SEND_OPTION_HEIGHT)
             .clip(MaterialTheme.shapes.small)
-            .toggleable(checked, enabled = enabled, role = Role.Switch) { onToggle() }
+            .toggleable(checked, role = Role.Switch) { onToggle() }
             .testTag(MOMENT_SWITCH_TAG),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else 8.dp),
@@ -220,7 +215,7 @@ private fun MomentSwitch(checked: Boolean, enabled: Boolean, narrow: Boolean, on
             color = MaterialTheme.colorScheme.onSurface,
             style = if (narrow) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
         )
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
