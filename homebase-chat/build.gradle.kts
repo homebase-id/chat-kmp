@@ -126,6 +126,10 @@ kotlin {
         androidMain.get().dependsOn(nonWebMain)
         jvmMain.get().dependsOn(nonWebMain)
         nativeMain.get().dependsOn(nonWebMain)
+        val nonWebTest = create("nonWebTest") { dependsOn(commonTest.get()) }
+        getByName("androidHostTest").dependsOn(nonWebTest)
+        jvmTest.get().dependsOn(nonWebTest)
+        nativeTest.get().dependsOn(nonWebTest)
         androidMain.get().dependsOn(webrtcKmpMain)
         appleMain.get().dependsOn(webrtcKmpMain)
         getByName("androidHostTest").dependencies {

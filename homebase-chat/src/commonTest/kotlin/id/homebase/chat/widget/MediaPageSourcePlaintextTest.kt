@@ -65,7 +65,7 @@ class MediaPageSourcePlaintextTest {
     }
 
     @Test
-    fun `an unencrypted file shows the sent copy, the sender's own file standing in`() {
+    fun `an unencrypted file shows the sent copy with the sender's own file standing in`() {
         val result = resolveMediaPageSource(
             localContext = imageContext("/tmp/photo.jpg"),
             rawIvPresent = false,

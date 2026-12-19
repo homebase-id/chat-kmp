@@ -31,7 +31,7 @@ class LiveMentionRefreshTest {
     }
 
     @Test
-    fun `a live seed starts at the boundary frozen on open, not the advanced lastRead`() {
+    fun `a live seed starts at the boundary frozen on open rather than the advanced lastRead`() {
         val frozen = Instant.fromEpochMilliseconds(1_000)
         val advanced = Instant.fromEpochMilliseconds(5_000)
         assertEquals(1_000L, mentionCursorSeed(frozen, advanced))
