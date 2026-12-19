@@ -1700,13 +1700,6 @@ private fun MomentDetailContent(
         targetValue = if (commentsOpen) MOMENT_MEDIA_FRACTION_WITH_COMMENTS else 1f,
         label = "momentMediaShrink",
     )
-    // Flip crop/fit only once the height animation settles, so the frame doesn't re-crop mid-shrink.
-    val fitVideoToBand by remember(commentsOpen) {
-        derivedStateOf {
-            val fraction = mediaHeightFraction.value
-            if (commentsOpen) fraction == MOMENT_MEDIA_FRACTION_WITH_COMMENTS else fraction < 1f
-        }
-    }
 
     // Share the mute toggle with the feed via the app-session singleton so a
     // single tap persists across nav-in / nav-out of the detail screen.
@@ -1946,7 +1939,7 @@ private fun MomentDetailContent(
                             animatedVisibilityScope = animatedVisibilityScope,
                             modifier = Modifier.fillMaxSize(),
                             tapMode = MomentVideoTapMode.ButtonOnly,
-                            fitToContent = fitVideoToBand,
+                            fitToContent = true,
                         )
                     } else {
                         MomentMediaItem(
