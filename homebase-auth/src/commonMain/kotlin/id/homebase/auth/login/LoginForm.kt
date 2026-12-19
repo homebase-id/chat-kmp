@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,9 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import id.homebase.api.util.cleanDomain
@@ -82,18 +81,10 @@ internal fun LoginForm(
     scale: Float = 1f,
 ) {
     val focusRequester = remember { FocusRequester() }
-    var homebaseIdField by remember {
-        mutableStateOf(TextFieldValue(homebaseId, selection = TextRange(homebaseId.length)))
-    }
-
-    // The field owns what the user types, so it seeds from state rather than reading it. Re-seed
-    // when a new value does arrive: sign-up hands back the domain it created while this screen is
-    // already composed, and a once-only seed would drop it. Typing must never write back into
-    // homebaseId or this effect re-fires and drags the caret to the end on every keystroke.
-    LaunchedEffect(homebaseId) {
-        if (homebaseId.isNotBlank() && homebaseId != homebaseIdField.text) {
-            homebaseIdField = TextFieldValue(homebaseId, selection = TextRange(homebaseId.length))
-        }
+    // The field owns what the user types and seeds from homebaseId. Sign-up hands back the domain it created while
+    // this screen is already composed, so a new homebaseId re-seeds it; typing never writes back into homebaseId.
+    var typedId by remember(homebaseId) {
+        mutableStateOf(homebaseId.cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false))
     }
 
     // Focus the ID field once on first entry — not on every re-entry/recomposition, which kept
@@ -110,67 +101,57 @@ internal fun LoginForm(
     val motion = MaterialTheme.motionScheme
 
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        HomebaseIdField(
-            value = homebaseIdField,
-            onValueChange = {
-                homebaseIdField = it.copy(text = it.text.cleanDomain().replace(".", " "))
-                onIdentityInput(
-                    homebaseIdField.text.cleanDomain(
-                        preserveTrailingDot = false,
-                        preserveTrailingDash = false,
-                    )
-                )
-            },
-            modifier = Modifier.heightIn(min = 56.dp * scale),
-            textStyle =
-                if (scale >= 1.4f) MaterialTheme.typography.titleLarge
-                else LocalTextStyle.current,
-            label = {
-                // The label, not the placeholder, is what an unfocused field shows — and growing
-                // the container via textStyle without this widened the mismatch it meant to close.
-                Text(
-                    text = stringResource(MR.string.login_id_label),
-                    style =
-                        if (scale >= 1.4f) MaterialTheme.typography.titleLarge
-                        else LocalTextStyle.current,
-                )
-            },
-            placeholder = {
-                Text(
-                    text = stringResource(MR.string.login_id_placeholder),
-                    style =
-                        if (scale >= 1.4f) MaterialTheme.typography.titleLarge
-                        else LocalTextStyle.current,
-                )
-            },
-            isError = errorMessage != null,
-            // Read-only, not disabled: this is the control naming the identity being signed in, and
-            // the disabled fill dropped it to 1.10:1 against the pane.
-            readOnly = busy,
-            // Always a slot, never a conditional one: the column is vertically centred, so a field
-            // that changes height when the error arrives shifts the whole form under the cursor.
-            supportingText = {
-                errorMessage?.let {
+        key(homebaseId) {
+            HomebaseIdField(
+                homebaseId = homebaseId,
+                onHomebaseIdChange = {
+                    typedId = it
+                    onIdentityInput(it)
+                },
+                modifier = Modifier.heightIn(min = 56.dp * scale),
+                textStyle =
+                    if (scale >= 1.4f) MaterialTheme.typography.titleLarge
+                    else LocalTextStyle.current,
+                label = {
+                    // The label, not the placeholder, is what an unfocused field shows — and growing
+                    // the container via textStyle without this widened the mismatch it meant to close.
                     Text(
-                        text = it,
+                        text = stringResource(MR.string.login_id_label),
                         style =
-                            if (scale >= 1.4f) MaterialTheme.typography.bodyLarge
+                            if (scale >= 1.4f) MaterialTheme.typography.titleLarge
                             else LocalTextStyle.current,
-                        modifier = Modifier.testTag("error_message"),
                     )
-                }
-            },
-            focusRequester = focusRequester,
-            imeAction = ImeAction.Done,
-            onImeAction = {
-                onLoginClick(
-                    homebaseIdField.text.cleanDomain(
-                        preserveTrailingDot = false,
-                        preserveTrailingDash = false,
+                },
+                placeholder = {
+                    Text(
+                        text = stringResource(MR.string.login_id_placeholder),
+                        style =
+                            if (scale >= 1.4f) MaterialTheme.typography.titleLarge
+                            else LocalTextStyle.current,
                     )
-                )
-            },
-        )
+                },
+                isError = errorMessage != null,
+                // Read-only, not disabled: this is the control naming the identity being signed in, and
+                // the disabled fill dropped it to 1.10:1 against the pane.
+                readOnly = busy,
+                // Always a slot, never a conditional one: the column is vertically centred, so a field
+                // that changes height when the error arrives shifts the whole form under the cursor.
+                supportingText = {
+                    errorMessage?.let {
+                        Text(
+                            text = it,
+                            style =
+                                if (scale >= 1.4f) MaterialTheme.typography.bodyLarge
+                                else LocalTextStyle.current,
+                            modifier = Modifier.testTag("error_message"),
+                        )
+                    }
+                },
+                focusRequester = focusRequester,
+                imeAction = ImeAction.Done,
+                onImeAction = onLoginClick,
+            )
+        }
         AnimatedContent(
             targetState = errorDetails.takeIf { errorMessage != null },
             modifier = Modifier.fillMaxWidth(),
@@ -193,12 +174,7 @@ internal fun LoginForm(
             // one moment the user needs to see the app is working. The spinner carries the state.
             onClick = {
                 if (!busy) {
-                    onLoginClick(
-                        homebaseIdField.text.cleanDomain(
-                            preserveTrailingDot = false,
-                            preserveTrailingDash = false,
-                        )
-                    )
+                    onLoginClick(typedId)
                 }
             },
             modifier = Modifier.fillMaxWidth()
