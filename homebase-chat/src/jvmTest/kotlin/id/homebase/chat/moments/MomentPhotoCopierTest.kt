@@ -21,7 +21,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
-/** PHOTOS_SYNC.md section 3.6, "When": which moments reach Photos, once each, never backfilled. */
+/** PHOTOS_SYNC.md section 3.6, "When": which moments reach Photos, once each. */
 class MomentPhotoCopierTest {
     private val chat = ChatMessageStreamTestFixture.conversationId
     private val anna = "anna.test"
@@ -32,7 +32,6 @@ class MomentPhotoCopierTest {
     private var known = true
     private var namesKnown = true
     private var conversation: ConversationUiModel = testConversation(chat, ChatMessageStreamTestFixture.testDomain, listOf(anna)).copy(name = "Anna")
-    private var now = 0L
 
     private val library = object : MomentPhotoLibrary {
         var readyNow = true
@@ -71,14 +70,7 @@ class MomentPhotoCopierTest {
     }
 
     private val ledger = object : MomentCopyLedger {
-        var since: Long? = null
         val handled = mutableSetOf<Pair<Uuid, String>>()
-
-        override suspend fun copiesSince() = since
-
-        override suspend fun startCopying(atMs: Long) {
-            since = atMs
-        }
 
         override suspend fun handled(momentIds: List<Uuid>) = handled.filterTo(mutableSetOf()) { it.first in momentIds }
 
@@ -128,7 +120,6 @@ class MomentPhotoCopierTest {
             conversationOf = { id -> conversation.takeIf { known && it.id == id } },
             albumNameOf = { it.name.takeIf { namesKnown } },
             writer = { _, _ -> { true } },
-            now = { now },
         )
         try {
             f.block(copier) { f.stream.fetchMessages(chat, datatypesAnyOf = listOf(ChatProtocol.ChatMomentMessageDataType)).records }
@@ -179,34 +170,14 @@ class MomentPhotoCopierTest {
     }
 
     @Test
-    fun momentsFromBeforePhotosWasReadyAreNeverCopied() = withCopier { copier, moments ->
+    fun aMomentFromBeforePhotosWasReadyIsCopiedOnceItIs() = withCopier { copier, moments ->
         library.readyNow = false
         moment(2_000, MomentDescriptor.shared("", emptyMap()), media("chat_web0"))
         copier.copy(moments())
-        assertNull(ledger.since, "not ready yet: no start noted")
 
         library.readyNow = true
-        now = 5_000
-        copier.copy(moments())
-        moment(6_000, MomentDescriptor.shared("", emptyMap()), media("chat_web0"))
         copier.copy(moments())
 
-        assertEquals(5_000, ledger.since)
-        assertEquals(listOf(6_000L), library.copied.map { it.sentAtMs })
-    }
-
-    @Test
-    fun aMomentThatArrivesLateIsCopiedWhenTheServerMadeItAfterPhotosWasSetUp() = withCopier { copier, moments ->
-        now = 1_500
-        copier.photosSetUp()
-        moment(1_000, MomentDescriptor.shared("", emptyMap()), media("chat_web0"))
-        moment(2_000, MomentDescriptor.shared("", emptyMap()), media("chat_web0"))
-        now = 9_000
-
-        copier.copy(moments())
-        copier.photosSetUp()
-
-        assertEquals(1_500, ledger.since, "set once, when Photos was set up")
         assertEquals(listOf(2_000L), library.copied.map { it.sentAtMs })
     }
 

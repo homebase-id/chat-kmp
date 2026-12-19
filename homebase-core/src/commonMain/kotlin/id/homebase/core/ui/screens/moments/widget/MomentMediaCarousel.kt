@@ -263,7 +263,7 @@ fun MomentMediaCarousel(
                     modifier = Modifier.fillMaxSize(),
                     stepUpToPayload = pagerState.settledPage == pageIndex,
                     // Fit, as the zoom path draws, so a photo looks the same with zoom on or off.
-                    fitBounds = true,
+                    preserveAspectRatio = true,
                     shape = RectangleShape,
                     onClick = onMediaClick?.let { handler -> { handler(payload) } },
                     onDoubleTap = onDoubleTap,

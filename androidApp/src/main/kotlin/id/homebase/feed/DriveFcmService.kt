@@ -27,7 +27,7 @@ class DriveFcmService : FirebaseMessagingService() {
     private val pushLocationCapture: PushLocationCapture by inject()
     private val photoBackupTrigger: PhotoBackupTrigger by inject()
 
-    // Changing how the push token arrives needs testing on a phone with real push.
+    // Firebase calls onRegistered instead only with firebase_messaging_installation_id_enabled, which we don't set.
     @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
     override fun onNewToken(token: String) {
         super.onNewToken(token)

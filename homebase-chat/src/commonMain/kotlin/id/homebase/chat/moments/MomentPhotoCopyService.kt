@@ -6,8 +6,6 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.query.QueryBatchCursor
-import id.homebase.api.client.drives.query.TimeRowCursor
-import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.client.drives.FileStateFilter
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.eventbus.BackendEvent
@@ -45,13 +43,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
-/** What this device has handled, and since when it copies; kept on the device, wiped on sign-out. */
+/** What this device has handled; kept on the device, wiped on sign-out. */
 interface MomentCopyLedger {
-    /** Null until Photos was first found ready on this device. */
-    suspend fun copiesSince(): Long?
-
-    suspend fun startCopying(atMs: Long)
-
     /** Each (moment, payload key) of [momentIds] handled already. */
     suspend fun handled(momentIds: List<Uuid>): Set<Pair<Uuid, String>>
 
@@ -64,8 +57,8 @@ interface MomentCopyLedger {
 }
 
 /**
- * Copies each new moment's photos and videos into Photos (PHOTOS_SYNC.md section 3.6): once per item and device,
- * only moments the server created after Photos was first ready here, and only for chats whose setting is on.
+ * Copies each moment's photos and videos into Photos (PHOTOS_SYNC.md section 3.6): once per item and device, and
+ * only for chats whose setting is on.
  */
 class MomentPhotoCopier(
     private val library: MomentPhotoLibrary,
@@ -77,25 +70,16 @@ class MomentPhotoCopier(
     /** Null while it can't be told yet: those chats' moments wait for the next scan. */
     private val albumNameOf: (ConversationUiModel) -> String?,
     private val writer: (source: MessageUiModel, payload: PayloadDescriptor) -> suspend (path: String) -> Boolean,
-    private val now: () -> Long,
 ) {
     // One run at a time: two would both find an item unhandled and copy it twice.
     private val runLock = Mutex()
 
     val ready: Flow<Boolean> get() = library.ready
 
-    /** No backfill: moments the server created before Photos was first ready here are never copied. */
-    suspend fun photosSetUp() = runLock.withLock {
-        if (ledger.copiesSince() == null) ledger.startCopying(now())
-    }
-
-    /** Copies what [read] gives, read only from the moments the server made since copying started. */
-    suspend fun copy(read: suspend (sinceMs: Long) -> List<MessageUiModel>) = runLock.withLock {
+    suspend fun copy(read: suspend () -> List<MessageUiModel>) = runLock.withLock {
         if (!library.isReady()) return@withLock
-        val since = ledger.copiesSince() ?: now().also { ledger.startCopying(it) }
-        val found = read(since).filter {
-            it.dataType == ChatProtocol.ChatMomentMessageDataType && !it.isDeleted && !it.isPendingSend &&
-                it.created.toEpochMilliseconds() >= since
+        val found = read().filter {
+            it.dataType == ChatProtocol.ChatMomentMessageDataType && !it.isDeleted && !it.isPendingSend
         }
         val done = ledger.done(found.map { it.id })
         val moments = found.filter { it.id !in done }
@@ -178,7 +162,7 @@ class MomentPhotoCopier(
 
 /**
  * The copier on what can bring a moment to copy: a chat batch, a REST sync round, an own moment sent, Photos becoming
- * ready, the chats loaded, and the start. Each asks for one scan of every moment since copying started not yet done.
+ * ready, the chats loaded, and the start. Each asks for one scan of every moment not yet done.
  */
 class MomentPhotoCopyService(
     private val library: MomentPhotoLibrary?,
@@ -208,7 +192,6 @@ class MomentPhotoCopyService(
             conversationOf = conversationStream::getConversationById,
             albumNameOf = ::albumNameOf,
             writer = ::writer,
-            now = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
         )
     }
 
@@ -217,13 +200,10 @@ class MomentPhotoCopyService(
         val copier = copier ?: return
         if (!started.compareAndSet(expect = false, update = true)) return
         scope.launch {
-            for (scan in scans) guarded { copier.copy(::momentsSince) }
+            for (scan in scans) guarded { copier.copy(::momentsNotDone) }
         }
         scope.launch {
-            copier.ready.filter { it }.collect {
-                guarded { copier.photosSetUp() }
-                scan()
-            }
+            copier.ready.filter { it }.collect { scan() }
         }
         scope.launch {
             conversationStream.conversations.map { it.dataReady }.distinctUntilChanged().filter { it }.collect { scan() }
@@ -255,11 +235,10 @@ class MomentPhotoCopyService(
         scans.trySend(Unit)
     }
 
-    /** Every moment the server made since [sinceMs] that isn't done. */
-    private suspend fun momentsSince(sinceMs: Long): List<MessageUiModel> {
+    private suspend fun momentsNotDone(): List<MessageUiModel> {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return emptyList()
         val files = mutableListOf<HomebaseFile>()
-        var cursor = QueryBatchCursor(stop = TimeRowCursor(UnixTimeUtc(sinceMs - 1)))
+        var cursor: QueryBatchCursor? = null
         do {
             val page = QueryBatch(identityId).queryBatchAsync(
                 dbm = dbm,
@@ -339,12 +318,6 @@ class MomentPhotoCopyService(
 }
 
 private class DbMomentCopyLedger(private val dbm: DatabaseManager) : MomentCopyLedger {
-    override suspend fun copiesSince(): Long? = dbm.keyValue.selectByKey(SINCE_KEY)?.data_?.decodeToString()?.toLongOrNull()
-
-    override suspend fun startCopying(atMs: Long) {
-        dbm.keyValue.upsertValue(SINCE_KEY, atMs.toString().encodeToByteArray())
-    }
-
     override suspend fun handled(momentIds: List<Uuid>): Set<Pair<Uuid, String>> =
         dbm.autoSavedMedia.savedIn(momentIds.map { it.toString() }).mapNotNullTo(HashSet()) { (momentId, key) ->
             key.removePrefix(KEY_PREFIX).takeIf { key.startsWith(KEY_PREFIX) }?.let { Uuid.parse(momentId) to it }
@@ -358,7 +331,6 @@ private class DbMomentCopyLedger(private val dbm: DatabaseManager) : MomentCopyL
     override suspend fun markDone(momentId: Uuid) = dbm.autoSavedMedia.markSaved(momentId.toString(), DONE_KEY)
 
     private companion object {
-        val SINCE_KEY: Uuid = Uuid.parse("5e0c7a1b-94d2-4f3e-8a61-2b7d9c0e4f18")
         // The shared ledger's rows for this consumer: the auto-save keys its own by file id, unprefixed.
         const val KEY_PREFIX = "moment-photos/"
         const val DONE_KEY = "moment-photos-done"

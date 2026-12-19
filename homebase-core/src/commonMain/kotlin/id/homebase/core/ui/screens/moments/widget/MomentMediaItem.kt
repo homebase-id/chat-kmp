@@ -10,7 +10,6 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -85,9 +84,6 @@ fun MomentMediaItem(
     keyHeader: KeyHeader,
     isEncrypted: Boolean,
     preserveAspectRatio: Boolean = false,
-    // Set when the host gives an explicit size (comments-shrink band, detail/reels pager page): without it the
-    // intrinsic `.aspectRatio()` below sizes the image to its own ratio and overflows that box.
-    fitBounds: Boolean = false,
     onClick: (() -> Unit)? = null,
     onDoubleTap: (() -> Unit)? = null,
     onLongPress: ((Offset) -> Unit)? = null,
@@ -114,32 +110,13 @@ fun MomentMediaItem(
     peer: PeerFileRef?,
 ) {
     val contentType = payload.contentType ?: ""
-    val imageContentScale = if (preserveAspectRatio || fitBounds) ContentScale.Fit else ContentScale.Crop
+    val imageContentScale = if (preserveAspectRatio) ContentScale.Fit else ContentScale.Crop
     val localVideoContextStore = koinInject<LocalAttachmentContextStore>()
     val localContext = if (messageId != null) {
         localVideoContextStore.collectContext(messageId, payload.key).value
     } else null
 
-    val aspectRatioThumbnail = payload.thumbnails?.lastOrNull() ?: payload.previewThumbnail
-    val aspectRatio =
-        remember(aspectRatioThumbnail) {
-            val width = aspectRatioThumbnail?.pixelWidth
-            val height = aspectRatioThumbnail?.pixelHeight
-            if (width != null && height != null && width > 0 && height > 0) {
-                width.toFloat() / height.toFloat()
-            } else {
-                null
-            }
-        }
-
     val baseModifier = modifier.clip(shape)
-
-    val finalModifier =
-        if (preserveAspectRatio && aspectRatio != null && !fitBounds) {
-            baseModifier.aspectRatio(aspectRatio)
-        } else {
-            baseModifier
-        }
 
     when {
         payload.key == ChatProtocol.PAYLOAD_KEY_LINKS -> {
@@ -227,7 +204,7 @@ fun MomentMediaItem(
             }
             ZoomableSubSamplingImage(
                 source = zoomSource,
-                modifier = finalModifier,
+                modifier = baseModifier,
                 contentDescription = stringResource(MR.string.chat_message_image_attachment),
                 // At base scale the component doesn't consume taps, so this
                 // still opens comments/detail; while zoomed it pans instead.
@@ -251,7 +228,7 @@ fun MomentMediaItem(
                 LocalFileImage(
                     localOnly,
                     contentDescription = stringResource(MR.string.chat_message_image_attachment),
-                    modifier = finalModifier.mediaGestures(
+                    modifier = baseModifier.mediaGestures(
                         onClick, onLongPress, mediaSharedKey(fileId, payload.key), sharedTransitionScope, animatedVisibilityScope,
                         onDoubleTap,
                     ),
@@ -280,7 +257,7 @@ fun MomentMediaItem(
                     imageData = imageData,
                     standIn = localContext.imageStandIn,
                     stepUpToPayload = stepUpToPayload,
-                    modifier = finalModifier,
+                    modifier = baseModifier,
                     contentScale = imageContentScale,
                     contentDescription = stringResource(MR.string.chat_message_image_attachment),
                     onClick = onClick,
@@ -349,7 +326,7 @@ fun MomentMediaItem(
                     (e - s).takeIf { it > 0 }
                 } else videoDescriptor?.durationMs
             }
-            Box(modifier = finalModifier) {
+            Box(modifier = baseModifier) {
                 if (videoLocalContext != null) {
                     val uploadBitmap = remember(videoLocalContext.thumbnailBytes) {
                         videoLocalContext.thumbnailBytes.toImageBitmap()
