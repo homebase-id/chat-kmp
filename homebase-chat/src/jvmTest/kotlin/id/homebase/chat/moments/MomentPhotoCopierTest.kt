@@ -21,7 +21,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
-/** PHOTOS_SYNC.md section 3.6, "When": which moments reach Photos, once each, never backfilled. */
+/** PHOTOS_SYNC.md section 3.6, "When": which moments reach Photos, once each. */
 class MomentPhotoCopierTest {
     private val chat = ChatMessageStreamTestFixture.conversationId
     private val anna = "anna.test"

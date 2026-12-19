@@ -76,7 +76,6 @@ class MomentPhotoCopier(
 
     val ready: Flow<Boolean> get() = library.ready
 
-    /** Copies what [read] gives. */
     suspend fun copy(read: suspend () -> List<MessageUiModel>) = runLock.withLock {
         if (!library.isReady()) return@withLock
         val found = read().filter {
