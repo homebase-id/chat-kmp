@@ -184,10 +184,7 @@ private fun SingleImageLayout(
             isEncrypted = isEncrypted,
             previewThumbnail = previewThumbnail,
             modifier = cellModifier,
-            // fitBounds routes MomentMediaItem to ContentScale.Fit and makes it honour [cellModifier] instead of
-            // re-imposing the image's intrinsic aspect ratio.
-            preserveAspectRatio = fitToContent,
-            fitBounds = fitToContent || (minAspect != null && !cropToCell),
+            preserveAspectRatio = fitToContent || (minAspect != null && !cropToCell),
             shape = RectangleShape,
             // Keep the nullability: wrapping a nullable handler in a non-null lambda made the item ALWAYS
             // register a pointer detector that silently consumed taps, breaking the card-level multi-tap one.
