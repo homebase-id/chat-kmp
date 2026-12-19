@@ -286,14 +286,14 @@ member who has Photos set up, so it stays theirs whatever happens to the chat.
 - **When.** `MomentPhotoCopyService` (homebase-chat) scans on whatever can bring a moment to copy: a chat batch
   that arrives, a REST sync round of the chat drive that found something, an own moment's send that completes,
   Photos becoming set up and unlocked, the chats loaded, and the app's start. Each scan, one at a time, reads
-  every moment message, shared or marked, the server made since copying started and not yet done. One it can't
+  every moment message, shared or marked, not yet done. One it can't
   copy yet (its chat or its marked message not synced, the contacts not loaded to name the album, Photos locked, a
   failure) stays to the next scan. One that never can is done: its marked message deleted, no photo or video
   (stickers and audio aren't copied), a descriptor that doesn't parse, an own send that failed, every item held by
   an earlier moment, or hidden from me by my leaving the chat (`exitedAt`), as the chat hides it.
   It copies only while Photos is set up and unlocked on this device.
-- **No backfill.** When a device first finds Photos set up and unlocked it notes the time; moments the server
-  created before it are never copied by that device.
+- **Older moments too.** A moment from before Photos was set up on this device is copied once it is, as is
+  every moment on a device that signs in again.
 - **Per chat, on by default.** The chat's settings screen has "Copy moments to Photos". Off is a local tag
   on the conversation file (`ConversationMomentsNotCopiedTag`), so it follows the user to their other
   devices. A moment that arrives while it's off is handled without a copy and isn't copied when it's
