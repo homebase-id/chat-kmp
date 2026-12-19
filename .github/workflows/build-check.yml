@@ -67,6 +67,7 @@ jobs:
         with:
           files: |
             **/build/test-results/jvmTest/TEST-*.xml
+            **/build/test-results/jvmArchitectureTest/TEST-*.xml
             **/build/test-results/testDebugUnitTest/TEST-*.xml
             **/build/test-results/wasmJsBrowserTest/TEST-*.xml
           # Branch protection on `main` requires the literal context "JVM Test Results".
