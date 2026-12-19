@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextFieldColors
+import androidx.compose.material3.TextFieldLabelScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,21 +35,22 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import id.homebase.api.util.cleanDomain
+import kotlinx.coroutines.flow.drop
 
 // No theme token lands on 6dp (small is 8, extraSmall is 4) and the radius was picked by hand.
 val HomebaseFieldShape = RoundedCornerShape(6.dp)
 
 /**
- * Shared input for a Homebase id (domain). It keeps its own text, seeded once from [homebaseId], and reports the
+ * Shared input for a Homebase id (domain). It keeps its own text, seeded once from [initialHomebaseId], and reports the
  * dotted id as the user edits it. A space shows as a dot, so a typed space works as a dot and mobile IMEs behave
  * predictably (no auto-period after double-space, etc.).
  */
 @Composable
 fun HomebaseIdField(
-    homebaseId: String,
+    initialHomebaseId: String,
     onHomebaseIdChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    label: @Composable (() -> Unit)? = null,
+    label: @Composable (TextFieldLabelScope.() -> Unit)? = null,
     placeholder: @Composable (() -> Unit)? = null,
     supportingText: @Composable (() -> Unit)? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
@@ -60,16 +62,10 @@ fun HomebaseIdField(
     imeAction: ImeAction = ImeAction.Done,
     onImeAction: ((homebaseId: String) -> Unit)? = null,
 ) {
-    val state = remember { TextFieldState(homebaseId) }
+    val state = remember { TextFieldState(initialHomebaseId) }
     val reportChange by rememberUpdatedState(onHomebaseIdChange)
     LaunchedEffect(state) {
-        var reported = homebaseId
-        snapshotFlow { state.text.toString().dottedHomebaseId() }.collect { dotted ->
-            if (dotted != reported) {
-                reported = dotted
-                reportChange(dotted)
-            }
-        }
+        snapshotFlow { state.text.toString().dottedHomebaseId() }.drop(1).collect { reportChange(it) }
     }
 
     val baseModifier = modifier
@@ -94,7 +90,7 @@ fun HomebaseIdField(
         state = state,
         modifier = fieldModifier,
         textStyle = textStyle,
-        label = label?.let { { it() } },
+        label = label,
         placeholder = placeholder,
         supportingText = supportingText,
         trailingIcon = trailingIcon,
@@ -145,7 +141,8 @@ fun homebaseFieldColors(enabled: Boolean, isError: Boolean, focused: Boolean): T
     )
 }
 
-private fun String.dottedHomebaseId() = cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false)
+/** The id a Homebase id field's text stands for. */
+fun String.dottedHomebaseId() = cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false)
 
 /**
  * What the field stores for [typed], or null to keep it as typed. Clean text is kept: rewriting a typed '.' to ' '
@@ -164,6 +161,5 @@ private val CleanHomebaseIdInput = InputTransformation {
 }
 
 private val SpacesAsDots = OutputTransformation {
-    val spaces = asCharSequence().indices.filter { asCharSequence()[it] == ' ' }
-    for (i in spaces) replace(i, i + 1, ".")
+    for (i in 0 until length) if (charAt(i) == ' ') replace(i, i + 1, ".")
 }

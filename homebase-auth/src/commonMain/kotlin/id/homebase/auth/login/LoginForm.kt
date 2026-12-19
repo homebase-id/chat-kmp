@@ -49,9 +49,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import id.homebase.api.util.cleanDomain
 import id.homebase.core.clipboard.clipEntryOf
 import id.homebase.core.widget.HomebaseIdField
+import id.homebase.core.widget.dottedHomebaseId
 import id.homebase.resources.MR
 import id.homebase.resources.copied
 import id.homebase.resources.copy_details
@@ -81,10 +81,14 @@ internal fun LoginForm(
     scale: Float = 1f,
 ) {
     val focusRequester = remember { FocusRequester() }
-    // The field owns what the user types and seeds from homebaseId. Sign-up hands back the domain it created while
-    // this screen is already composed, so a new homebaseId re-seeds it; typing never writes back into homebaseId.
-    var typedId by remember(homebaseId) {
-        mutableStateOf(homebaseId.cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false))
+    var seed by remember { mutableStateOf(homebaseId) }
+    var typedId by remember { mutableStateOf(homebaseId.dottedHomebaseId()) }
+    // Sign-up hands back the domain it created while the form is on screen; Sign in only echoes the typed id.
+    LaunchedEffect(homebaseId) {
+        if (homebaseId.isNotBlank() && homebaseId != typedId) {
+            seed = homebaseId
+            typedId = homebaseId.dottedHomebaseId()
+        }
     }
 
     // Focus the ID field once on first entry — not on every re-entry/recomposition, which kept
@@ -101,9 +105,9 @@ internal fun LoginForm(
     val motion = MaterialTheme.motionScheme
 
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        key(homebaseId) {
+        key(seed) {
             HomebaseIdField(
-                homebaseId = homebaseId,
+                initialHomebaseId = seed,
                 onHomebaseIdChange = {
                     typedId = it
                     onIdentityInput(it)

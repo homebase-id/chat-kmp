@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -66,5 +67,18 @@ class LoginFormIdFieldTest {
         onNodeWithTag("login_button").performClick()
         assertEquals(listOf("sam.dotyou.cloud"), signIns)
         assertEquals(emptyList(), inputs)
+    }
+
+    @Test
+    fun theTypedIdEchoedBack_keepsTheFieldAndItsFocus() = runComposeUiTest {
+        var homebaseId by mutableStateOf("")
+        showForm { homebaseId }
+        val field = onNode(hasSetTextAction())
+        field.performTextInput("frodo dotyou")
+        field.assertIsFocused()
+        // Signing in writes the id it signs in with back into homebaseId.
+        homebaseId = "frodo.dotyou"
+        waitForIdle()
+        onNode(hasSetTextAction()).assertIsFocused()
     }
 }

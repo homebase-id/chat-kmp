@@ -21,7 +21,7 @@ class HomebaseIdFieldReportTest {
         var homebaseId by mutableStateOf("frodo")
         setContent {
             MaterialTheme {
-                HomebaseIdField(homebaseId = homebaseId, onHomebaseIdChange = { homebaseId = it })
+                HomebaseIdField(initialHomebaseId = homebaseId, onHomebaseIdChange = { homebaseId = it })
             }
         }
         waitForIdle()
@@ -40,7 +40,7 @@ class HomebaseIdFieldReportTest {
         val reports = mutableListOf<String>()
         setContent {
             MaterialTheme {
-                HomebaseIdField(homebaseId = "frodo.dotyou.cloud", onHomebaseIdChange = { reports += it })
+                HomebaseIdField(initialHomebaseId = "Frodo.DotYou.Cloud", onHomebaseIdChange = { reports += it })
             }
         }
         waitForIdle()
@@ -54,7 +54,7 @@ class HomebaseIdFieldReportTest {
     fun aTypedSpace_showsAsADot() = runComposeUiTest {
         setContent {
             MaterialTheme {
-                HomebaseIdField(homebaseId = "", onHomebaseIdChange = {})
+                HomebaseIdField(initialHomebaseId = "", onHomebaseIdChange = {})
             }
         }
         val field = onNode(hasSetTextAction())
