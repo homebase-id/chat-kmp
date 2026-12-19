@@ -150,7 +150,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import org.jetbrains.compose.resources.getString
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.runtime.rememberUpdatedState
-import id.homebase.core.util.boundedFirstVisibleItemIndex
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.resources.MR
 import kotlin.time.Instant
@@ -284,7 +283,7 @@ internal fun MomentsAdaptiveContent(
     header: (@Composable (Modifier) -> Unit)? = null,
     initialMomentIds: List<Uuid> = emptyList(),
     onInitialMomentMissing: () -> Unit = {},
-    onNewestShown: (MomentFeedItem) -> Unit = {},
+    onMomentsShown: (List<MomentFeedItem>) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     var initialMomentOpened by rememberSaveable { mutableStateOf(false) }
@@ -314,12 +313,13 @@ internal fun MomentsAdaptiveContent(
         }
     }
 
-    val newestShown by rememberUpdatedState(onNewestShown)
-    // The list is newest first, so its first visible moment is the newest on screen.
+    val momentsShown by rememberUpdatedState(onMomentsShown)
+    // By key from the last layout, not by index: a moment synced in on top hasn't been drawn yet.
     LaunchedEffect(listState, uiState.moments, viewMode) {
         if (viewMode != MomentsViewMode.Timeline) return@LaunchedEffect
-        snapshotFlow { listState.boundedFirstVisibleItemIndex(uiState.moments.size) }
-            .collect { index -> index?.let { newestShown(uiState.moments[it]) } }
+        val byKey = uiState.moments.associateBy { it.id.toString() }
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { byKey[it.key] } }
+            .collect { shown -> if (shown.isNotEmpty()) momentsShown(shown) }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -1749,7 +1749,7 @@ fun ChatMomentsScreen(
             header = { modifier -> ChatMomentsTopAppBar(title, onNavigateBack, modifier) },
             initialMomentIds = initialMomentIds,
             onInitialMomentMissing = { scope.launch { snackbarHostState.showSnackbar(unavailable) } },
-            onNewestShown = feedViewModel::markShown,
+            onMomentsShown = feedViewModel::markShown,
         )
         SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }

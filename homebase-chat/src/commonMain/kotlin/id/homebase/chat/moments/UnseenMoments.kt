@@ -6,7 +6,7 @@ import kotlin.uuid.Uuid
 
 data class UnseenMoments(
     val unseenCount: Int,
-    /** Where a tap opens the viewer: the oldest unseen moment, else the newest. */
+    /** Where a tap opens the newest-first Timeline: the newest unseen moment, so the rest are below it, else the newest. */
     val openAt: Uuid,
 )
 
@@ -14,8 +14,8 @@ data class UnseenMoments(
 fun unseenMoments(moments: List<ChatMoment>, seenUpTo: Instant?, self: OdinId?): UnseenMoments? {
     val newest = moments.maxByOrNull { it.message.created } ?: return null
     val unseen = moments.filter { it.isUnseen(seenUpTo, self) }
-    val oldestUnseen = unseen.minByOrNull { it.message.created }
-    return UnseenMoments(unseen.size, (oldestUnseen ?: newest).momentMessageId)
+    val newestUnseen = unseen.maxByOrNull { it.message.created }
+    return UnseenMoments(unseen.size, (newestUnseen ?: newest).momentMessageId)
 }
 
 /** Someone else's moment the server stamped after [seenUpTo]; the sender can't set `created`. */

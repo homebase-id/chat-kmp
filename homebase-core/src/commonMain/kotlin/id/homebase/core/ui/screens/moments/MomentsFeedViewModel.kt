@@ -144,13 +144,14 @@ class MomentsFeedViewModel(
         }
     }
 
-    fun markShown(moment: MomentFeedItem) {
+    /** Newest first: the source skips what can't be unseen, and an older one can't move the seen-up-to back. */
+    fun markShown(moments: List<MomentFeedItem>) {
         viewModelScope.launch {
             try {
-                momentsSource.markShown(moment)
+                moments.forEach { momentsSource.markShown(it) }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Logger.e(throwable = e, tag = TAG) { "markShown failed for moment=${moment.id}" }
+                Logger.e(throwable = e, tag = TAG) { "markShown failed for ${moments.size} moments" }
             }
         }
     }

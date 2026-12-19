@@ -78,10 +78,10 @@ class UnseenMomentsTest {
     }
 
     @Test
-    fun opensAtTheOldestUnseen() {
-        val oldestUnseen = moment(ben, 3)
-        val moments = listOf(moment(anna, 5), moment(anna, 1), oldestUnseen, moment(carl, 4))
-        assertEquals(oldestUnseen.momentMessageId, unseenMoments(moments, seenUpTo = at(2), self = me)!!.openAt)
+    fun opensAtTheNewestUnseen() {
+        val newestUnseen = moment(anna, 5)
+        val moments = listOf(moment(me, 6), newestUnseen, moment(anna, 1), moment(ben, 3), moment(carl, 4))
+        assertEquals(newestUnseen.momentMessageId, unseenMoments(moments, seenUpTo = at(2), self = me)!!.openAt)
     }
 
     @Test
